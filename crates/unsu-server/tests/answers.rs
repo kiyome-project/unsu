@@ -1,0 +1,152 @@
+//! What answers take that repeat a node's data for each of its instances (ruling
+//! M5-Q73). Its own test binary, so `dhat` can be the global allocator.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
+
+mod support;
+
+use support::{Cluster, Opts, Result, enc, raw, sim};
+use unsu_rpc::Request;
+use unsu_server::{Permit, Server};
+use unsu_structs::{
+    HealthCheck, IndexedServiceNodes, NodeService, PreparedQuery, PreparedQueryExecuteRequest,
+    PreparedQueryExecuteResponse, PreparedQueryRequest, RegisterRequest, ServiceQuery,
+    ServiceSpecificRequest,
+};
+
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
+const TOO_LARGE: &str = "the answer is larger than 64 MiB; a filter makes it smaller, and so \
+                         does the limit of a prepared query";
+
+/// Registers `node` with `meta` bytes of metadata, `checks` node checks with `status` and
+/// `instances` of `service`, past the checks of an endpoint.
+async fn node(
+    s: &Server,
+    node: &str,
+    meta: usize,
+    (checks, status): (usize, &str),
+    (instances, service): (usize, &str),
+) -> Result {
+    let checks = (0..checks).map(|i| HealthCheck {
+        node: node.into(),
+        check_id: format!("c{i:04}"),
+        status: status.into(),
+        ..HealthCheck::default()
+    });
+    let register = |r: RegisterRequest| s.propose(raw(0, &enc(&r)));
+    let first = RegisterRequest {
+        node: node.into(),
+        address: "192.0.2.1".into(),
+        node_meta: Some([("m".to_owned(), "v".repeat(meta))].into_iter().collect()),
+        checks: Some(checks.collect()),
+        ..RegisterRequest::default()
+    };
+    register(first).await?;
+    for i in 0..instances {
+        let one = RegisterRequest {
+            node: node.into(),
+            skip_node_update: true,
+            service: Some(Box::new(NodeService {
+                id: format!("{service}{i:04}"),
+                service: service.into(),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        register(one).await?;
+    }
+    let query = PreparedQueryRequest {
+        op: "create".into(),
+        query: Some(Box::new(PreparedQuery {
+            name: format!("q-{service}"),
+            service: ServiceQuery {
+                service: service.into(),
+                ..ServiceQuery::default()
+            },
+            ..PreparedQuery::default()
+        })),
+        ..PreparedQueryRequest::default()
+    };
+    called(s, Request::PreparedQueryApply(Box::new(query)))
+        .await?
+        .decode::<String>(&Permit::default())?;
+    Ok(())
+}
+
+async fn called(
+    s: &Server,
+    request: Request,
+) -> std::result::Result<unsu_server::RawReply, String> {
+    s.call(request, "192.0.2.9:40000".parse().unwrap()).await
+}
+
+fn of_service(service: &str, health_filter_type: i64) -> Box<ServiceSpecificRequest> {
+    Box::new(ServiceSpecificRequest {
+        service_name: service.into(),
+        health_filter_type,
+        ..ServiceSpecificRequest::default()
+    })
+}
+
+fn execute(service: &str, limit: i64) -> Request {
+    Request::PreparedQueryExecute(Box::new(PreparedQueryExecuteRequest {
+        query_id_or_name: format!("q-{service}"),
+        limit,
+        ..PreparedQueryExecuteRequest::default()
+    }))
+}
+
+fn on_leader<T: Future<Output = Result> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
+    let mut sim = sim(600);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        test(c.server(1).unwrap()).await
+    });
+    sim.run().unwrap();
+}
+
+// req: CAT-003, PQ-001, ARC-6
+#[test]
+fn an_answer_that_repeats_a_node_is_limited() {
+    on_leader(async |s| {
+        // 40 MiB and 80 MiB of metadata in the answer.
+        node(&s, "a", 1 << 20, (1, "passing"), (40, "small")).await?;
+        node(&s, "b", 1 << 20, (1, "passing"), (80, "large")).await?;
+        let requests = |service: &str| {
+            [
+                Request::CatalogServiceNodes(of_service(service, 0)),
+                Request::HealthServiceNodes(of_service(service, 0)),
+                execute(service, 0),
+            ]
+        };
+        for request in requests("small") {
+            let reply = called(&s, request).await?;
+            assert!(reply.len() > 40 << 20, "{}", reply.len());
+        }
+        for request in requests("large") {
+            let method = request.method();
+            // Counted from here, so the state does not count.
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let refused = called(&s, request).await.err();
+            let peak = dhat::HeapStats::get().max_bytes;
+            assert_eq!(refused.as_deref(), Some(TOO_LARGE), "{method:?}");
+            assert!(peak < 8 << 20, "{method:?}: {peak} bytes");
+        }
+        // The way out.
+        let one = called(&s, execute("large", 1)).await?;
+        let one: PreparedQueryExecuteResponse = one.decode(&Permit::default())?;
+        assert_eq!(one.nodes.map(|n| n.len()), Some(1));
+        let filtered = ServiceSpecificRequest {
+            filter: "ServiceID == large0007".into(),
+            ..*of_service("large", 0)
+        };
+        let one = called(&s, Request::CatalogServiceNodes(Box::new(filtered))).await?;
+        let one: IndexedServiceNodes = one.decode(&Permit::default())?;
+        assert_eq!(one.service_nodes.map(|n| n.len()), Some(1));
+        Ok(())
+    });
+}

@@ -738,11 +738,17 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
 
 /// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
 async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
-    offload(is_large(|out| reply.serialize(out)), move || {
+    offload(exceeds(LARGE, |out| reply.serialize(out)), move || {
         encode_reply(method, &reply)
     })
     .await
 }
+
+/// The most bytes, as JSON, of an answer with the instances of a service. Each repeats the data of
+/// its node, so a small store can make a list that no server has the memory for (unsu value: what
+/// servers pass between each other).
+// ruling: M5-Q73
+const INSTANCES_MAX: usize = 64 << 20;
 
 /// [`encode`] of a list: `reply` of the `item` of each of `rows`, which hold the store's `Arc`s.
 /// The copies are made with the permit, so what waits for one is small (ruling M5-Q43).
@@ -752,9 +758,43 @@ async fn encode_list<R, T: Serialize, U: Serialize>(
     item: impl Fn(&R) -> T,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    let long = is_large(|out| out.collect_seq(rows.iter().flatten().map(&item)));
-    offload(long, move || {
-        let list = rows.map(|rows| rows.iter().map(&item).collect());
+    encode_rows(method, rows, None, item, reply).await
+}
+
+/// [`encode_list`] of the instances of a service, refused above [`INSTANCES_MAX`]. They are counted
+/// one by one before the list is made (ruling M5-Q73).
+async fn encode_instances<R, T: Serialize, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    encode_rows(method, rows, Some(INSTANCES_MAX), item, reply).await
+}
+
+async fn encode_rows<R, T: Serialize, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    most: Option<usize>,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    let above = |most| {
+        exceeds(most, |out| {
+            out.collect_seq(rows.iter().flatten().map(&item))
+        })
+    };
+    let long = above(LARGE);
+    offload(long, || {
+        if long && most.is_some_and(above) {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "the answer is larger than {} MiB; a filter makes it smaller, and so does the \
+                 limit of a prepared query",
+                INSTANCES_MAX >> 20
+            )));
+        }
+        let list = rows.as_ref().map(|rows| rows.iter().map(&item).collect());
         encode_reply(method, &reply(list))
     })
     .await
@@ -765,11 +805,13 @@ fn copied<T: Clone>(row: &Arc<T>) -> T {
     (**row).clone()
 }
 
-/// Whether what `write` writes has [`LARGE`] bytes, as JSON, of which no more than those are made.
-fn is_large(
+/// Whether what `write` writes has more than `most` bytes, as JSON, of which no more than those are
+/// made.
+fn exceeds(
+    most: usize,
     write: impl FnOnce(&mut serde_json::Serializer<Room>) -> Result<(), serde_json::Error>,
 ) -> bool {
-    write(&mut serde_json::Serializer::new(Room(LARGE))).is_err()
+    write(&mut serde_json::Serializer::new(Room(most))).is_err()
 }
 
 /// Takes this many bytes, then fails.

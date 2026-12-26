@@ -2805,6 +2805,7 @@ name = "unsu-server"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "dhat",
  "flate2",
  "h2",
  "http",

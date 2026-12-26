@@ -29,7 +29,10 @@ use unsu_structs::{
 use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
-use super::{Served, WithMeta as _, copied, encode, encode_list, entry, refused, unexpected};
+use super::{
+    Served, WithMeta as _, copied, encode, encode_instances, encode_list, entry, refused,
+    unexpected,
+};
 use crate::raft::MAX_ENTRY;
 use crate::{REQUEST_TOO_LARGE, Server};
 
@@ -576,7 +579,7 @@ impl Server {
                 (found, s.service_index(&r.service_name))
             })
             .await?;
-        encode_list(Method::CatalogServiceNodes, found, item, |service_nodes| {
+        encode_instances(Method::CatalogServiceNodes, found, item, |service_nodes| {
             let reply = IndexedServiceNodes {
                 service_nodes,
                 ..IndexedServiceNodes::default()

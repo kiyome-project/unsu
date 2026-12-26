@@ -22,8 +22,8 @@ use super::health::{Instance, check_service_node};
 use super::near::by_distance;
 use super::session::DRAWS;
 use super::{
-    RAFT_APPLY_FAILED, Served, WithMeta as _, copied, encode, encode_list, entry, failed, refused,
-    unexpected,
+    RAFT_APPLY_FAILED, Served, WithMeta as _, copied, encode, encode_instances, encode_list, entry,
+    failed, refused, unexpected,
 };
 use crate::Server;
 
@@ -328,7 +328,7 @@ impl Server {
             })
             .await?;
         let method = Method::PreparedQueryExecute;
-        encode_list(method, nodes, check_service_node, |nodes| {
+        encode_instances(method, nodes, check_service_node, |nodes| {
             let reply = PreparedQueryExecuteResponse {
                 service,
                 nodes,

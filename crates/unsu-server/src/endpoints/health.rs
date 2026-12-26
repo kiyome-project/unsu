@@ -16,7 +16,7 @@ use unsu_structs::{
 
 use super::catalog::{instances, listed, node_meta_matches};
 use super::filter::compile;
-use super::{WithMeta as _, copied, encode_list};
+use super::{WithMeta as _, copied, encode_instances, encode_list};
 use crate::Server;
 
 /// Whether an instance with `checks` passes `HealthFilterType` (ruling M4c-Q127): 1 drops one
@@ -141,7 +141,7 @@ impl Server {
                 (found, s.service_index(&r.service_name))
             })
             .await?;
-        encode_list(
+        encode_instances(
             Method::HealthServiceNodes,
             found,
             check_service_node,

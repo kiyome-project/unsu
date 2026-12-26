@@ -38,6 +38,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+dhat.workspace = true
 # Tests repack archives.
 flate2.workspace = true
 # The tests run the server on turmoil (M4c-Q32).
