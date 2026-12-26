@@ -841,8 +841,8 @@ fn a_txn_through_a_follower() {
         let big = "the answer to the transaction would take more than 33554432 bytes, ask for \
                    less at once";
         // ruling: M5-Q67
-        let long = "n".repeat(4097);
-        let name = "the name of the node has 4097 bytes, at most 4096 are allowed";
+        let long = "n".repeat(513);
+        let name = "the name of the node has 513 bytes, at most 512 are allowed";
         for host in [&t.leader, &t.follower] {
             for (ops, errors) in [
                 // http-api.md §9.6, §9.15

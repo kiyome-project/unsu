@@ -194,20 +194,27 @@ fn refusal(text: &str) -> Served {
     Err(ErrorReply::from(text.to_owned()).into())
 }
 
-/// The most bytes of the name of a node, and of the ID and the name of a service or a check. They
-/// are part of every key of the catalog.
+/// The most bytes of the name of a node, and of the ID and the name of a service. Each check repeats
+/// them, in its keys as well, so a short request with many checks would take a server's memory. DNS
+/// carries names of up to 253 bytes.
 // ruling: M5-Q67
-const NAME_MAX: usize = 4096;
+const NAME_MAX: usize = 512;
 
-/// Refuses the text `name`, which is the `what`, over [`NAME_MAX`].
-fn short(what: &str, name: &str) -> Result<(), String> {
-    match name.len() {
-        ..=NAME_MAX => Ok(()),
-        // unsu text
-        n => Err(format!(
-            "the {what} has {n} bytes, at most {NAME_MAX} are allowed"
-        )),
+/// The most bytes of the ID and the name of a check, and of the texts of a node that its checks do
+/// not repeat in memory.
+// ruling: M5-Q67, M5-Q72
+const TEXT_MAX: usize = 4096;
+
+/// Refuses the text `text`, which is the `what`, with more than `most` bytes.
+fn short(what: &str, text: &str, most: usize) -> Result<(), String> {
+    if text.len() <= most {
+        return Ok(());
     }
+    // unsu text
+    Err(format!(
+        "the {what} has {} bytes, at most {most} are allowed",
+        text.len()
+    ))
 }
 
 /// The most pairs in the metadata and in the tagged addresses of a node, and the most bytes of a key
@@ -223,11 +230,11 @@ const VALUE_MAX: usize = 512;
 /// Refuses a registration, or a `set` or `cas` of a transaction, whose node has too large fields.
 /// Each of its services and checks repeats them in a snapshot, and each instance in an answer.
 pub(super) fn check_node_fields(node: &RegisterRequest) -> Result<(), String> {
-    short("address of the node", &node.address)?;
-    short("datacenter of the node", &node.datacenter)?;
+    short("address of the node", &node.address, TEXT_MAX)?;
+    short("datacenter of the node", &node.datacenter, TEXT_MAX)?;
     if let Some(locality) = &node.locality {
-        short("region of the node", &locality.region)?;
-        short("zone of the node", &locality.zone)?;
+        short("region of the node", &locality.region, TEXT_MAX)?;
+        short("zone of the node", &locality.zone, TEXT_MAX)?;
     }
     for (what, pairs) in [
         ("metadata", &node.node_meta),
@@ -263,22 +270,22 @@ pub(super) fn check_node_fields(node: &RegisterRequest) -> Result<(), String> {
     Ok(())
 }
 
-/// Refuses names over [`NAME_MAX`] in a registration, or in a `set` or `cas` of a transaction.
+/// Refuses names that are too long in a registration, or in a `set` or `cas` of a transaction.
 pub(super) fn check_names<'a>(
     node: &str,
     service: Option<&NodeService>,
     checks: impl Iterator<Item = &'a HealthCheck>,
 ) -> Result<(), String> {
-    short("name of the node", node)?;
+    short("name of the node", node, NAME_MAX)?;
     if let Some(s) = service {
-        short("ID of the service", &s.id)?;
-        short("name of the service", &s.service)?;
+        short("ID of the service", &s.id, NAME_MAX)?;
+        short("name of the service", &s.service, NAME_MAX)?;
     }
     for c in checks {
         // The node in the spelling of the check.
-        short("name of the node", &c.node)?;
-        short("ID of the check", &c.check_id)?;
-        short("name of the check", &c.name)?;
+        short("name of the node", &c.node, NAME_MAX)?;
+        short("ID of the check", &c.check_id, TEXT_MAX)?;
+        short("name of the check", &c.name, TEXT_MAX)?;
     }
     Ok(())
 }

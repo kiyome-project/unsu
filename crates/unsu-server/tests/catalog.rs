@@ -2142,22 +2142,18 @@ fn a_registration_that_would_grow_too_large_is_refused() {
             ..HealthCheck::default()
         };
         let index = s.reader().snapshot().table_index_for(&[Table::Nodes]);
-        for r in [
-            // The name of the node in each check, and each name again as an ID.
-            request(4096, (0..1100).map(named).collect()),
-            request(1, (0..600).map(long).collect()),
-        ] {
-            let body = enc(&r);
-            // Refused for what it becomes, not for what it is.
-            assert!(body.len() + 1 < MAX_ENTRY, "{}", body.len());
-            let sent = refused(1, "Catalog.Register", &body).await;
-            assert_eq!(sent, REQUEST_TOO_LARGE);
-            let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
-            assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()));
-        }
-        // 80 MB: an empty check is one byte on the wire.
+        // Each name again as an ID.
+        let r = request(1, (0..600).map(long).collect());
+        let body = enc(&r);
+        // Refused for what it becomes, not for what it is.
+        assert!(body.len() + 1 < MAX_ENTRY, "{}", body.len());
+        let sent = refused(1, "Catalog.Register", &body).await;
+        assert_eq!(sent, REQUEST_TOO_LARGE);
+        let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
+        assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()));
+        // The name of the node in each check, 10 MB: an empty one is one byte on the wire.
         let checks = vec![json!({}); 20_000];
-        let r = json!({"Node": "n".repeat(4096), "Address": "192.0.2.1", "Checks": checks});
+        let r = json!({"Node": "n".repeat(512), "Address": "192.0.2.1", "Checks": checks});
         let sent = refused(1, "Catalog.Register", &enc(&r)).await;
         assert_eq!(sent, REQUEST_TOO_LARGE);
         // An entry of the largest size, before its check gets a status.
@@ -2178,7 +2174,7 @@ fn a_registration_that_would_grow_too_large_is_refused() {
         let now = s.reader().snapshot().table_index_for(&[Table::Nodes]);
         assert_eq!(now, index);
         // A long name alone is no reason.
-        let r = request(4096, (0..20).map(named).collect());
+        let r = request(512, (0..20).map(named).collect());
         let name = r.node.clone();
         rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
         assert_eq!(stored(&s, &name).await.2.len(), 20);
@@ -2207,29 +2203,29 @@ fn names_in_the_catalog_are_limited() {
         };
         put(&s, "n", json!({"Service": {"Service": "s"}})).await?;
         // What has the name, and [`Make`].
-        let named: [(&str, Make<'_>); 5] = [
-            ("name of the node", &|name| {
+        let named: [(&str, usize, Make<'_>); 5] = [
+            ("name of the node", 512, &|name| {
                 let node = json!({"Node": name, "Address": "192.0.2.1"});
                 (node.clone(), txn_of("Node", json!({ "Node": node })))
             }),
-            ("ID of the service", &|id| {
+            ("ID of the service", 512, &|id| {
                 let service = json!({"Service": "s", "ID": id});
                 let op = json!({"Node": "n", "Service": service});
                 (json!({ "Service": service }), txn_of("Service", op))
             }),
-            ("name of the service", &|name| {
+            ("name of the service", 512, &|name| {
                 let service = json!({"Service": name, "ID": "s1"});
                 let op = json!({"Node": "n", "Service": service});
                 (json!({ "Service": service }), txn_of("Service", op))
             }),
-            ("ID of the check", &|id| {
+            ("ID of the check", 4096, &|id| {
                 let check = json!({"Node": "n", "Name": "c", "CheckID": id});
                 (
                     json!({"Checks": [{"Name": "c"}, check]}),
                     txn_of("Check", json!({ "Check": check })),
                 )
             }),
-            ("name of the check", &|name| {
+            ("name of the check", 4096, &|name| {
                 let check = json!({"Node": "n", "Name": name, "CheckID": "c1"});
                 (
                     json!({ "Check": check }),
@@ -2237,9 +2233,10 @@ fn names_in_the_catalog_are_limited() {
                 )
             }),
         ];
-        for (what, make) in named {
-            let text = format!("the {what} has 4097 bytes, at most 4096 are allowed");
-            let (registration, txn) = make(&"x".repeat(4097));
+        for (what, most, make) in named {
+            let over = most + 1;
+            let text = format!("the {what} has {over} bytes, at most {most} are allowed");
+            let (registration, txn) = make(&"x".repeat(over));
             let index = s.reader().snapshot().index();
             let r = request(registration);
             assert_eq!(refused(1, "Catalog.Register", &enc(&r)).await, text);
@@ -2253,7 +2250,7 @@ fn names_in_the_catalog_are_limited() {
             );
             assert_eq!(s.reader().snapshot().index(), index);
 
-            let (registration, txn) = make(&"x".repeat(4096));
+            let (registration, txn) = make(&"x".repeat(most));
             rpc(&addr(1), "Catalog.Register", &enc(&request(registration))).await?;
             let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&txn)).await?);
             assert_eq!(answer.errors, None, "{what}");

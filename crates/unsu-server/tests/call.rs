@@ -302,15 +302,15 @@ fn call_refuses_what_servers_would_not_pass_on() {
             // ruling: M5-Q50
             let got = call::<bool>(&s, set((4 << 20) - (64 << 10))).await;
             assert_eq!(got.unwrap_err(), REQUEST_TOO_LARGE, "s{i}");
-            // 0.4 MB that becomes 4.9 MB: each check gets the name of the node.
+            // 2.8 MB that becomes 5.2 MB: each check gets its name as its ID.
             let named = HealthCheck {
-                name: "c".into(),
+                name: "c".repeat(4096),
                 ..HealthCheck::default()
             };
             let grows = RegisterRequest {
-                node: "n".repeat(4096),
+                node: "n".into(),
                 address: "192.0.2.1".into(),
-                checks: Some(vec![named; 1100]),
+                checks: Some(vec![named; 600]),
                 ..RegisterRequest::default()
             };
             let got = call::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(grows))).await;
