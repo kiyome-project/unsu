@@ -147,9 +147,9 @@ impl Write<'_> {
     /// - `cas` does so only if `ModifyIndex` is the key's (0: the key is
     ///   absent);
     /// - `delete` removes the key and leaves a tombstone; `delete-cas` only
-    ///   if `ModifyIndex` is the key's, and it is true for a missing key; `delete-tree` removes every key under the
-    ///   prefix and leaves one tombstone, keyed by the prefix (`snapshot.md`
-    ///   §8);
+    ///   if `ModifyIndex` is the key's, and it is true for a missing key;
+    ///   `delete-tree` removes every key under the prefix and leaves one
+    ///   tombstone, keyed by the prefix (`snapshot.md` §8);
     /// - `lock` acquires the key for `Session` (`LockIndex` counts each new
     ///   holder); `unlock` releases it if `Session` holds it. Both write the
     ///   value and flags.

@@ -15,8 +15,8 @@ use crate::watch::WatchKey;
 
 const RELEASE: &str = "release";
 const DELETE: &str = "delete";
-// shortcut: the TTL bounds are Consul's defaults (`[10s=24h0m0s]` in the recorded text), not
-// read from `session_ttl_min`; take them from the config when the server wires it (M4).
+// The TTL bounds are Consul's defaults (`[10s=24h0m0s]` in the recorded text). `session_ttl_min`
+// counts at the leader's endpoint only: a config must not decide here, as servers would differ.
 const MIN_TTL: i64 = 10_000_000_000;
 const MAX_TTL: i64 = 24 * 3_600_000_000_000;
 

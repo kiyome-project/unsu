@@ -15,8 +15,8 @@ use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{
-    Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, check_node_id, folds_equal,
-    node_key,
+    Data, IndexKey, Snapshot, StateError, Table, TableIndexFor as _, WatchKey, check_node_id,
+    folds_equal, node_key,
 };
 use unsu_structs::go::{Opaque, quote};
 use unsu_structs::{
@@ -517,10 +517,10 @@ impl Server {
     // Which of several faults is named is not recorded.
     pub(super) async fn catalog_register(&self, r: &RegisterRequest) -> Served {
         if r.node.is_empty() {
-            return refusal("Must provide node");
+            return refusal(&StateError::MissingNode.to_string());
         }
         if r.address.is_empty() && !r.skip_node_update {
-            return refusal("Must provide address if SkipNodeUpdate is not set");
+            return refusal(&StateError::MissingAddress.to_string());
         }
         if let Err(e) = check_node_id(&r.id) {
             return refusal(&e.to_string());
@@ -528,12 +528,12 @@ impl Server {
         if let Some(s) = r.service.as_deref()
             && s.service.is_empty()
         {
-            return refusal(if s.id.is_empty() {
-                "service name (Service.Service) is required; both Service ID (Service.ID) and \
-                 Service Name cannot be empty"
+            let missing = if s.id.is_empty() {
+                StateError::MissingService
             } else {
-                "Must provide service name (Service.Service) when service ID is provided"
-            });
+                StateError::MissingServiceName
+            };
+            return refusal(&missing.to_string());
         }
         let peer = r.service.as_deref().map_or("", |s| &s.peer_name);
         let mut peers = checks(r).map(|c| &*c.peer_name).chain([peer, &r.peer_name]);
@@ -559,7 +559,7 @@ impl Server {
     /// not exist (§9.12).
     pub(super) async fn catalog_deregister(&self, r: &DeregisterRequest) -> Served {
         if r.node.is_empty() {
-            return refusal("Must provide node");
+            return refusal(&StateError::MissingNode.to_string());
         }
         let committed = self.propose(entry(MessageType::Deregister, r)?).await;
         written(committed.map_err(|e| refused("", e))?.applied)
