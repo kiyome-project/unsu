@@ -523,7 +523,11 @@ fn execute_parameters() {
         let near = json!({ "Name": "qn", "Service": { "Service": "web", "Near": "_agent" } });
         let id = create(app, &near).await;
         let a = get(app, &format!("{QUERY}/qn/execute")).await;
-        assert_eq!(nodes(&a), ["ext-2", "ext-1", "ext-3"]);
+        // Unsorted ones are shuffled, so one answer could be right by chance.
+        for _ in 0..10 {
+            let a = get(app, &format!("{QUERY}/qn/execute")).await;
+            assert_eq!(nodes(&a), ["ext-2", "ext-1", "ext-3"]);
+        }
 
         // http-api.md §9.4: absent tags, and checks (§7.2).
         let first = &a.json()["Nodes"][0];
