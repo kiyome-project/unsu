@@ -8,7 +8,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates. It has no writes yet; they come with a later part of the current milestone (M5), and the same clients can then use them |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; register and remove nodes, services and checks, and change coordinates. Writes of KV and sessions come with a later part of the current milestone (M5), and the same clients can then use them |
 | HTTPS API | nobody, it is off | the same |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
