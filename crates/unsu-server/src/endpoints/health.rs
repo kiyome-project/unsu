@@ -68,7 +68,7 @@ impl Instance {
 
     /// Whether the reply with `rows` is a [`LARGE`] one.
     pub(super) fn are_large(rows: Option<&[Self]>) -> bool {
-        !Room(LARGE).takes_all(rows, Self::fits)
+        !Room::json(LARGE).takes_all(rows, Self::fits)
     }
 }
 

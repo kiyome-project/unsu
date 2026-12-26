@@ -153,6 +153,44 @@ fn an_answer_that_repeats_a_node_is_limited() {
     });
 }
 
+// req: CAT-003, WIRE-004, ARC-6
+#[test]
+fn leader_and_follower_limit_the_same_answer() {
+    let mut sim = sim(600);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let leader = c.server(l).unwrap();
+        let follower = c.server(if l == 1 { 2 } else { 1 }).unwrap();
+        // A check has twice the bytes between servers that it has as JSON.
+        node(&leader, "a", 0, (1000, "passing"), (120, "fits")).await?;
+        node(&leader, "b", 0, (1000, "passing"), (145, "more")).await?;
+        let there = called(&leader, Request::HealthServiceNodes(of_service("fits", 0))).await?;
+        let here = called(
+            &follower,
+            Request::HealthServiceNodes(of_service("fits", 0)),
+        )
+        .await?;
+        assert_eq!(there.len(), here.len());
+        assert!((50 << 20..64 << 20).contains(&here.len()), "{}", here.len());
+        for request in [
+            Request::HealthServiceNodes(of_service("more", 0)),
+            execute("more", 0),
+        ] {
+            let method = request.method();
+            let there = called(&leader, request.clone()).await.err();
+            assert_eq!(there.as_deref(), Some(TOO_LARGE), "{method:?}");
+            // rpc.md §9.4: the prefix of a forwarded call.
+            let text = format!("rpc error making call: {TOO_LARGE}");
+            let here = called(&follower, request).await.err();
+            assert_eq!(here, Some(text), "{method:?}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 /// The reads that answer checks, those of the instances of `x` among them, from `min_query_index` on
 /// for 5 s.
 fn reads_of_checks(min_query_index: u64) -> Vec<Request> {

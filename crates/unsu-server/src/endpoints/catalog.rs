@@ -638,7 +638,7 @@ impl Server {
                 let near = &r.source.node;
                 listed(s, rows, item, filter.as_ref(), near, |x| &x.0.node)
             },
-            |found| !Room(LARGE).takes_all(found.as_deref(), parts),
+            |found| !Room::json(LARGE).takes_all(found.as_deref(), parts),
             |found, meta| {
                 let method = Method::CatalogServiceNodes;
                 encode_instances(method, found, parts, item, |service_nodes| {

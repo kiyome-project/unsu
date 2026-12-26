@@ -808,13 +808,13 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
 
 /// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
 async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
-    let large = !Room(LARGE).takes(&reply);
+    let large = !Room::json(LARGE).takes(&reply);
     offload(large, move || encode_reply(method, &reply)).await
 }
 
-/// The most bytes, as JSON, of an answer with the instances of a service. Each repeats the data of
-/// its node, so a small store can make a list that no server has the memory for (unsu value: what
-/// servers pass between each other).
+/// The most bytes of a reply with the instances of a service. Each repeats the data of its node, so a
+/// small store can make a list that no server has the memory for (unsu value: the longest reply that
+/// a server takes from the leader, so both answer alike).
 // ruling: M5-Q73
 const INSTANCES_MAX: usize = 64 << 20;
 
@@ -833,7 +833,7 @@ async fn encode_list<T: Serialize + Clone, U: Serialize>(
 
 /// Whether the reply with `rows` is a [`LARGE`] one.
 fn are_large<T: Serialize>(rows: Option<&[Arc<T>]>) -> bool {
-    !Room(LARGE).takes_all(rows, |row, room| room.takes(&**row))
+    !Room::json(LARGE).takes_all(rows, |row, room| room.takes(&**row))
 }
 
 /// `method`'s reply body: `reply` of the `item` of each of `rows`.
@@ -855,15 +855,20 @@ fn encode_instances<R, T, U: Serialize>(
     item: impl Fn(&R) -> T,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    if !Room(INSTANCES_MAX).takes_all(rows.as_deref(), parts) {
+    // To count exactly is as much work as to encode. An answer far below as JSON needs it not.
+    let fits = Room::json(INSTANCES_MAX / 16).takes_all(rows.as_deref(), &parts)
+        || Room::instances().takes_all(rows.as_deref(), &parts);
+    let reply = fits.then(|| encode_rows(method, rows, item, reply));
+    match reply.transpose()? {
+        // What is around the parts is not counted with them.
+        Some(reply) if reply.len() <= INSTANCES_MAX => Ok(reply),
         // unsu text
-        return Err(ErrorReply::from(format!(
+        _ => Err(ErrorReply::from(format!(
             "the answer is larger than {} MiB; a filter makes it smaller, and so does the limit of \
              a prepared query",
             INSTANCES_MAX >> 20
-        )));
+        ))),
     }
-    encode_rows(method, rows, item, reply)
 }
 
 /// A copy of what the store holds: the `item` of a list of it.
@@ -871,14 +876,38 @@ fn copied<T: Clone>(row: &Arc<T>) -> T {
     (**row).clone()
 }
 
-/// The bytes that are left for an answer, as JSON.
-struct Room(usize);
+/// The bytes that are left for an answer.
+struct Room {
+    left: usize,
+    /// Counts them as in the reply, for which each part is encoded; else as JSON, of which no more
+    /// is made than fits.
+    exact: bool,
+}
 
 impl Room {
-    /// Whether `part` fits, of which no more is made than fits.
+    fn json(left: usize) -> Self {
+        let exact = false;
+        Self { left, exact }
+    }
+
+    /// Up to [`INSTANCES_MAX`].
+    fn instances() -> Self {
+        Self {
+            left: INSTANCES_MAX,
+            exact: true,
+        }
+    }
+
+    /// Whether `part` fits.
     fn takes(&mut self, part: &impl Serialize) -> bool {
-        part.serialize(&mut serde_json::Serializer::new(self))
-            .is_ok()
+        if !self.exact {
+            let mut json = serde_json::Serializer::new(self);
+            return part.serialize(&mut json).is_ok();
+        }
+        let bytes = kiyome_codec::to_vec_with(part, Options::consul());
+        let left = bytes.ok().and_then(|b| self.left.checked_sub(b.len()));
+        self.left = left.unwrap_or(0);
+        left.is_some()
     }
 
     /// Whether the `parts` of all `rows` fit.
@@ -889,8 +918,8 @@ impl Room {
 
 impl io::Write for Room {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let left = self.0.checked_sub(bytes.len());
-        self.0 = left.ok_or(io::ErrorKind::WriteZero)?;
+        let left = self.left.checked_sub(bytes.len());
+        self.left = left.ok_or(io::ErrorKind::WriteZero)?;
         Ok(bytes.len())
     }
 
