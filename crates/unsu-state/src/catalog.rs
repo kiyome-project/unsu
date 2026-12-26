@@ -481,6 +481,9 @@ impl Write<'_> {
         if node.node.is_empty() {
             return Err(StateError::MissingNode);
         }
+        // Only a transaction can send one, HTTP ignores it, and a snapshot has none: a server
+        // restored from it would differ.
+        node.partition.clear();
         let (k, id) = (node_key(&node.node), fold(&node.id));
         let old = self.data().nodes.get(&k).cloned();
         let renamed = self.data().other_holder(&id, &k).cloned();

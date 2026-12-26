@@ -2226,6 +2226,36 @@ fn names_in_the_catalog_are_limited() {
     });
 }
 
+// req: CAT-001, TXN-001, SNAP-001
+#[test]
+fn a_node_keeps_only_what_a_snapshot_has() {
+    on_reference(async |s| {
+        let set = |fields: &Value| {
+            let mut node = json!({"Node": "n", "Address": "x"});
+            node.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            enc(&json!({"Ops": [{"Node": {"Verb": "set", "Node": node}}]}))
+        };
+        let txn = async |fields: Value| -> Result<TxnResponse> {
+            Ok(de(&rpc(&addr(1), "Txn.Apply", &set(&fields)).await?))
+        };
+        let reply = txn(json!({"Partition": "x".repeat(4097)})).await?;
+        assert_eq!(reply.errors, None);
+        let answer = reply.results.unwrap().pop().unwrap().node.unwrap();
+        let stored = s.reader().snapshot().node("n").cloned().unwrap();
+        for node in [&*answer, &stored] {
+            // snapshot.md §6: a record of a node has no such key.
+            assert_eq!(node.partition.len(), 0);
+        }
+        // No limit of their own is needed.
+        for fields in [json!({"PeerName": "p"}), json!({"ID": "x".repeat(4097)})] {
+            assert!(txn(fields).await?.errors.is_some());
+        }
+        Ok(())
+    });
+}
+
 // req: CAT-001, TXN-001, ARC-6
 #[test]
 #[allow(clippy::too_many_lines, reason = "one case per field and limit")]
