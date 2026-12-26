@@ -2613,6 +2613,7 @@ dependencies = [
  "kiyome-core",
  "kiyome-gossip",
  "kiyome-rpc",
+ "kiyome-xtask",
  "nix",
  "predicates",
  "rcgen",
