@@ -1,0 +1,833 @@
+# item w18, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== 1. a held key
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT cas=MOD: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+    PUT release=S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT cas=1: 200 false
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT cas=0: 200 false
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT acquire=S1&flags=5: 200 true
+        LockIndex 1, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    SAME acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 5, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+    PUT release=S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT release=S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    SAME : 200 true
+        LockIndex 0, Session S1, Flags 3, Value dg==; moved: ModifyIndex
+    SAME : 200 true
+        LockIndex 0, Session S1, Flags 3, Value dg==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT acquire=S2: 200 false
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT release=S2: 200 false
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT release=S1: 200 true
+        LockIndex 1, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    DELETE: 200 true
+        no key
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    DELETE: 200 true
+        no key
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT cas=MOD: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+    PUT release=S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT cas=1: 200 false
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT cas=0: 200 false
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT acquire=S1&flags=5: 200 true
+        LockIndex 2, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    SAME acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 5, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+    PUT release=S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT release=S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    SAME : 200 true
+        LockIndex 0, Session S1, Flags 3, Value dg==; moved: ModifyIndex
+    SAME : 200 true
+        LockIndex 0, Session S1, Flags 3, Value dg==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT acquire=S2: 200 false
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT release=S2: 200 false
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT release=S1: 200 true
+        LockIndex 2, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 3, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    DELETE: 200 true
+        no key
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    DELETE: 200 true
+        no key
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==
+== 2. a key released before
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT cas=MOD: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT cas=1: 200 false
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S2: 200 true
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    SAME : 200 true
+        LockIndex 0, Session no key, Flags 3, Value dg==; moved: ModifyIndex
+    SAME : 200 true
+        LockIndex 0, Session no key, Flags 3, Value dg==; moved: nothing
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT acquire=S2: 200 true
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT release=S1: 200 false
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    PUT cas=MOD: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    PUT cas=1: 200 false
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S2: 200 true
+        LockIndex 3, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    SAME : 200 true
+        LockIndex 0, Session no key, Flags 3, Value dg==; moved: ModifyIndex
+    SAME : 200 true
+        LockIndex 0, Session no key, Flags 3, Value dg==; moved: nothing
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    PUT acquire=S2: 200 true
+        LockIndex 3, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    PUT release=S1: 200 false
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+== 3. in PUT /v1/txn
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k35","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k36","Flags":5,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k37","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k38","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k39","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k40","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k41","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":1}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \"k42\", index is stale"}]}
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":1,"Key":"k43","Flags":5,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to lock key \"k44\", lock is already held"}]}
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Index":1}}]: 200 {"Results":[{"KV":{"LockIndex":1,"Key":"k45","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: nothing
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":1,"Key":"k46","Flags":5,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session no key, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to unlock key \"k47\", lock isn't held, or is held by another session"}]}
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 1, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":1,"Key":"k50","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k50","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k50","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k50","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":1,"Key":"k50","Flags":0,"Value":null,"Session":"S2","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k51","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k52","Flags":5,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k53","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k54","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k55","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k56","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k57","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":1}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \"k58\", index is stale"}]}
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k59","Flags":5,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 2, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to lock key \"k60\", lock is already held"}]}
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Index":1}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k61","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k62","Flags":5,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 2, Session no key, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to unlock key \"k63\", lock isn't held, or is held by another session"}]}
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 2, Session S1, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k66","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k66","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k66","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k66","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":1,"Key":"k66","Flags":0,"Value":null,"Session":"S2","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k67","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k68","Flags":5,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k69","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k70","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k71","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k72","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k73","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":1}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \"k74\", index is stale"}]}
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k75","Flags":5,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 2, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k76","Flags":0,"Value":null,"Session":"S2","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 false
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: nothing
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Index":1}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k77","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: nothing
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to unlock key \"k78\", lock isn't held, or is held by another session"}]}
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to unlock key \"k79\", lock isn't held, or is held by another session"}]}
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":2,"Key":"k82","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k82","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k82","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k82","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":1,"Key":"k82","Flags":0,"Value":null,"Session":"S2","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k83","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k84","Flags":5,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k85","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k86","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k87","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k88","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":MOD,"Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k89","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":1}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \"k90\", index is stale"}]}
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 200 {"Results":[{"KV":{"LockIndex":3,"Key":"k91","Flags":5,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 3, Session S1, Flags 5, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":3,"Key":"k92","Flags":0,"Value":null,"Session":"S2","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 3, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 false
+        LockIndex 3, Session S2, Flags 0, Value dw==; moved: nothing
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","Index":1}}]: 200 {"Results":[{"KV":{"LockIndex":3,"Key":"k93","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: nothing
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1","Flags":5}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to unlock key \"k94\", lock isn't held, or is held by another session"}]}
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"failed to unlock key \"k95\", lock isn't held, or is held by another session"}]}
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1","LockIndex":7}}]: 400 Failed to parse body: json: unknown field "LockIndex"
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    txn [{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"set","Key":"KEY","Value":"dw=="}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"unlock","Key":"KEY","Value":"dw==","Session":"S1"}},{"KV":{"Verb":"lock","Key":"KEY","Value":"dw==","Session":"S2"}}]: 200 {"Results":[{"KV":{"LockIndex":3,"Key":"k98","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k98","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k98","Flags":0,"Value":null,"Session":"S1","CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":0,"Key":"k98","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}},{"KV":{"LockIndex":1,"Key":"k98","Flags":0,"Value":null,"Session":"S2","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+== 3. on 0x04, with fields that HTTP does not take
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    kvs set {"LockIndex":7}: Error "", false
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    kvs set {"Session":"S1"}: Error "", false
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    kvs set {"Session":"S2","LockIndex":7,"CreateIndex":7}: Error "", false
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    kvs cas {"ModifyIndex":MOD,"LockIndex":7,"Session":"S2"}: Error "", true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    kvs lock {"Session":"S1","LockIndex":7}: Error "", true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    kvs unlock {"Session":"S1","LockIndex":7}: Error "", true
+        LockIndex 2, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    rtxn set {"LockIndex":7}: Error "", Errors null
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    rtxn set {"Session":"S1"}: Error "", Errors null
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    rtxn set {"Session":"S2","LockIndex":7,"CreateIndex":7}: Error "", Errors null
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    rtxn cas {"ModifyIndex":MOD,"LockIndex":7,"Session":"S2"}: Error "", Errors null
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 7, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    rtxn lock {"Session":"S1","LockIndex":7}: Error "", Errors null
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 2, Session S1, Flags 0, Value dw==; moved: nothing
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    rtxn unlock {"Session":"S1","LockIndex":7}: Error "", Errors null
+        LockIndex 2, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    kvs set {"LockIndex":7}: Error "", false
+        LockIndex 7, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 8, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    kvs set {"Session":"S1"}: Error "", false
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    kvs set {"Session":"S2","LockIndex":7,"CreateIndex":7}: Error "", false
+        LockIndex 7, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 8, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    kvs cas {"ModifyIndex":MOD,"LockIndex":7,"Session":"S2"}: Error "", true
+        LockIndex 7, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 8, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    kvs lock {"Session":"S1","LockIndex":7}: Error "", true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: nothing
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    kvs unlock {"Session":"S1","LockIndex":7}: Error "", false
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    rtxn set {"LockIndex":7}: Error "", Errors null
+        LockIndex 7, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 8, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    rtxn set {"Session":"S1"}: Error "", Errors null
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    rtxn set {"Session":"S2","LockIndex":7,"CreateIndex":7}: Error "", Errors null
+        LockIndex 7, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 8, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    rtxn cas {"ModifyIndex":MOD,"LockIndex":7,"Session":"S2"}: Error "", Errors null
+        LockIndex 7, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 8, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    rtxn lock {"Session":"S1","LockIndex":7}: Error "", Errors null
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: nothing
+  released 2: LockIndex 2, Session no key, Flags 3, Value dg==
+    rtxn unlock {"Session":"S1","LockIndex":7}: Error "", Errors [{"OpIndex": 0, "What": "failed to unlock key \"k122\", lock isn't held, or is held by another session"}]
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S1: 200 true
+        LockIndex 3, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+  no key: no key
+    txn [{"KV":{"Verb":"set","Key":"KEY","Value":"dw==","Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k123","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: nothing
+  no key: no key
+    txn [{"KV":{"Verb":"cas","Key":"KEY","Value":"dw==","Index":0,"Session":"S1"}}]: 200 {"Results":[{"KV":{"LockIndex":0,"Key":"k124","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}
+        LockIndex 0, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: nothing
+  no key: no key
+    kvs set {"Session":"S1","LockIndex":7,"CreateIndex":7}: Error "", false
+        LockIndex 7, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 8, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 8, Session S2, Flags 0, Value dw==; moved: nothing
+  no key: no key
+    rtxn set {"Session":"S1","LockIndex":7,"CreateIndex":7}: Error "", Errors null
+        LockIndex 7, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 8, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 8, Session S2, Flags 0, Value dw==; moved: nothing
+  no key: no key
+    kvs lock {"Session":"S1","LockIndex":7}: Error "", true
+        LockIndex 1, Session S1, Flags 0, Value dw==
+    PUT acquire=S2: 200 false
+        LockIndex 1, Session S1, Flags 0, Value dw==; moved: nothing
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+== 4. the session is destroyed
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: ModifyIndex
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: ModifyIndex
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 2, Session no key, Flags 3, Value dg==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 3, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S2: 200 true
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: nothing
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1, behaviour delete: LockIndex 1, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        no key
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 1, behaviour delete: LockIndex 1, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        no key
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==
+  held 1, behaviour delete: LockIndex 1, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        no key
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==
+  held 2, behaviour delete: LockIndex 2, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        no key
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  held 2, behaviour delete: LockIndex 2, Session S1, Flags 3, Value dg==
+    destroy S1: 200 true
+        no key
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==
+  held 2, behaviour delete: LockIndex 2, Session S1, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session S1, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        no key
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==
+  released 1, behaviour delete: LockIndex 1, Session no key, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1, behaviour delete: LockIndex 1, Session no key, Flags 3, Value dg==
+    destroy S1: 200 true
+        LockIndex 1, Session no key, Flags 3, Value dg==; moved: nothing
+    PUT acquire=S2: 200 true
+        LockIndex 2, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+  released 1, behaviour delete: LockIndex 1, Session no key, Flags 3, Value dg==
+    PUT : 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: ModifyIndex
+    destroy S1: 200 true
+        LockIndex 0, Session no key, Flags 0, Value dw==; moved: nothing
+    PUT acquire=S2: 200 true
+        LockIndex 1, Session S2, Flags 0, Value dw==; moved: ModifyIndex
+== 5. token=secret beside a fault
+  PUT /v1/kv/k?cas=1&acquire=x: 400 'Conflicting flags: acquire=x&cas=1\n'
+  PUT /v1/kv/k?token=secret&release=x&acquire=y: 400 'Conflicting flags: acquire=y&release=x&token=secret\n'
+  PUT /v1/kv/k?cas=1&acquire=x&token=secret: 400 'Conflicting flags: acquire=x&cas=1&token=secret\n'
+  PUT /v1/kv/k?cas=1&acquire=x&token=secret&token=second&foo=bar&flags=5&dc=unsu-ref&empty: 400 'Conflicting flags: acquire=x&cas=1&dc=unsu-ref&empty=&flags=5&foo=bar&token=secret&token=second\n'
+  PUT /v1/kv/k?cas=1&acquire=x&token=a%20b%26c%2Fd&foo=%C3%A4+%3Cb%3E: 400 'Conflicting flags: acquire=x&cas=1&foo=%C3%A4+%3Cb%3E&token=a+b%26c%2Fd\n'
+  PUT /v1/kv/k?cas=1&acquire=x&Token=secret: 400 'Conflicting flags: Token=secret&acquire=x&cas=1\n'
+  DELETE /v1/kv/k?recurse&cas=1&token=secret: 400 'Conflicting flags: cas=1&recurse=&token=secret\n'
+  PUT /v1/kv/k?flags=abc&token=secret: 500 'strconv.ParseUint: parsing "abc": invalid syntax'
+  PUT /v1/kv/k?cas=abc&token=secret: 500 'strconv.ParseUint: parsing "abc": invalid syntax'
+  PUT /v1/kv/k?acquire=x&token=secret: 500 'raft apply failed: invalid session "x"'
+  PUT /v1/kv/k?acquire=&token=secret: 500 'raft apply failed: missing session'
+  PUT /v1/kv/k?ns=x&token=secret: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  PUT /v1/kv/k?index=abc&token=secret: 400 'Invalid index'
+  PUT /v1/kv/k?dc=nope&token=secret: 500 'No path to datacenter'
+  DELETE /v1/kv/?token=secret: 400 'Missing key name'
+  GET /v1/kv/k?index=abc&token=secret: 400 'Invalid index'
+  GET /v1/kv/k?wait=abc&token=secret: 400 'Invalid wait time'
+  GET /v1/kv/k?max_stale=abc&token=secret: 400 'Invalid max_stale value "abc"'
+  GET /v1/kv/k?stale&consistent&token=secret: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  GET /v1/health/service/s?passing=x&token=secret: 400 'Invalid value for ?passing'
+  GET /v1/catalog/nodes?filter=x&token=secret: 500 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'Failed to create boolean expression evaluator: 1:2 (1): no match found, expected: "!=", ".", "==", "[", [ \\t\\r\\n] or [a-zA-Z0-9_]'
+  GET /v1/catalog/nodes?partition=x&token=secret: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  GET /v1/nope?token=secret: 404 'Invalid URL path: not a recognized HTTP API endpoint\n'
+  GET /v1/kv/k?a=%zz&token=secret: 500 ''
+== the lines of agent.http in the server's log for the requests with token=
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?token=<hidden>&release=x&acquire=y"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?cas=1&acquire=x&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?cas=1&acquire=x&token=<hidden>&token=<hidden>&foo=bar&flags=5&dc=unsu-ref&empty"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?cas=1&acquire=x&token=a%20b%26c%2Fd&foo=%C3%A4+%3Cb%3E"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?recurse&cas=1&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?flags=abc&token=<hidden>"
+[ERROR] agent.http: Request error: method=PUT url="/v1/kv/k?flags=abc&token=<hidden>" from=PROBE error="strconv.ParseUint: parsing \"abc\": invalid syntax"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?cas=abc&token=<hidden>"
+[ERROR] agent.http: Request error: method=PUT url="/v1/kv/k?cas=abc&token=<hidden>" from=PROBE error="strconv.ParseUint: parsing \"abc\": invalid syntax"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?acquire=x&token=<hidden>"
+[ERROR] agent.http: Request error: method=PUT url="/v1/kv/k?acquire=x&token=<hidden>" from=PROBE error="raft apply failed: invalid session \"x\""
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?acquire=&token=<hidden>"
+[ERROR] agent.http: Request error: method=PUT url="/v1/kv/k?acquire=&token=<hidden>" from=PROBE error="raft apply failed: missing session"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?ns=x&token=<hidden>"
+[ERROR] agent.http: Request error: method=PUT url="/v1/kv/k?ns=x&token=<hidden>" from=PROBE error="Invalid query parameter: \"ns\" - Namespaces are a Consul Enterprise feature"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?index=abc&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?dc=nope&token=<hidden>"
+[ERROR] agent.http: Request error: method=PUT url="/v1/kv/k?dc=nope&token=<hidden>" from=PROBE error="No path to datacenter"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl=/v1/kv/?token=<hidden>
+[ERROR] agent.http: Request error: method=DELETE url=/v1/kv/?token=<hidden> from=PROBE error="Missing key name"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?index=abc&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?wait=abc&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?max_stale=abc&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/kv/k?stale&consistent&token=<hidden>"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/health/service/s?passing=x&token=<hidden>"
+[ERROR] agent.http: Request error: method=GET url="/v1/health/service/s?passing=x&token=<hidden>" from=PROBE error="Invalid value for ?passing"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/catalog/nodes?filter=x&token=<hidden>"
+[ERROR] agent.http: Request error: method=GET url="/v1/catalog/nodes?filter=x&token=<hidden>" from=PROBE error="Failed to create boolean expression evaluator: 1:2 (1): no match found, expected: \"!=\", \".\", \"==\", \"[\", [ \t\r\n] or [a-zA-Z0-9_]"
+[WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/catalog/nodes?partition=x&token=<hidden>"
+[ERROR] agent.http: Request error: method=GET url="/v1/catalog/nodes?partition=x&token=<hidden>" from=PROBE error="Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature"

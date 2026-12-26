@@ -301,6 +301,9 @@ main() {
             probe w11 ;;
         w[1-9] | w1[023457]) solo; probe "$ITEM" ;;
         w16) w16 ;;
+        w18) solo; probe w18
+            echo "== the lines of agent.http in the server's log for the requests with token="
+            podman logs "$C-s1" 2>&1 | grep 'agent.http.*[Tt]oken' | sed "s/^[^ ]* //; s/from=$P.50:[0-9]*/from=PROBE/" ;;
         f18) f18 ;;
         f7) f7 ;;
         f7-verify)

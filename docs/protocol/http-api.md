@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w17`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w18`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -345,7 +345,7 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 - `GET /v1/kv/:key` is a one-element list `{LockIndex, Key, Flags, Value (base64), CreateIndex, ModifyIndex}` (plus `Session` while locked). `?raw` is the value bytes as `text/plain`. A missing key is 404, empty body. `?recurse` lists the prefix (404 when empty), `?keys` lists key names (with `?separator=/` the child "directories" are folded: `app/sub/`).
 - `PUT` answers `true` or `false` (JSON); the RPC `KVS.Apply` reply for set and delete is `false` (`rpc.md` section 5), so the HTTP layer does not pass the RPC bool through. `?flags=` sets `Flags`. `?cas=N` writes only if `ModifyIndex == N`, `?cas=0` only if the key is absent; a failed CAS is 200 `false`. `DELETE` answers `true` also for a missing key; `DELETE ?cas=` with a wrong index answers `false`; `?recurse` deletes the prefix.
 - Sessions: `?acquire=<sid>` answers `true` and sets `Session`, increments `LockIndex`; `LockIndex` becomes 1 on the first acquire; the same session acquiring again is `true` and leaves it at 1; another session gets `false`; `?release=<sid>` by a different session is `false`, by the holder `true` (the value is updated, `Session` removed, `LockIndex` kept); acquiring again after a release makes `LockIndex` 2. Destroying a session with behaviour `release` keeps the key and removes `Session`. An unknown session ID is the 500 above. (`LockIndex` is an index key in these recordings, so its rank equals its value only because 1 and 2 are the lowest numbers present.)
-- *Open:* `?acquire` on a key that is already locked by another session with a non-zero `LockDelay` was not recorded (all sessions here use `LockDelay: 0s`); `Behavior: delete` on destroy is covered only by `session`, not by a held key. *Lock delay: see `server.md` section 6.3.*
+- *Open:* `?acquire` on a key that is already locked by another session with a non-zero `LockDelay` was not recorded (all sessions here use `LockDelay: 0s`); *Closed by 9.24:* `Behavior: delete` on destroy, with a held key. *Lock delay: see `server.md` section 6.3.*
 
 ### 4.6 Session (`session`)
 
@@ -744,7 +744,7 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 | two `Host` lines, a request line without a version, anything that is not HTTP | 400 `400 Bad Request`, closed |
 | `HTTP/3.0` in the request line | 505 `505 HTTP Version Not Supported: unsupported protocol version`, closed |
 
-### 9.10 Parameters [`f11`, `f11-stale`, `f11-discovery`]
+### 9.10 Parameters [`f11`, `f11-stale`, `f11-discovery`, `w18`]
 
 **`index` and `wait`**
 
@@ -791,8 +791,12 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 | `flags=` or `cas=` empty, `abc`, `-1` | 500 `strconv.ParseUint: parsing "": invalid syntax` |
 | above 2^64 | the same with `value out of range` |
 | `acquire=` or `release=` empty | 500 `raft apply failed: missing session` |
-| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: acquire=&release=` (the parameters sorted by name, each with a `=`: `?recurse&cas=1` reads `cas=1&recurse=`) and a newline |
+| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: ` and **the whole query, `token` included**, and a newline: `Conflicting flags: acquire=x&cas=1&token=secret` (below) |
 | `DELETE /v1/kv/` without `recurse` | 400 `Missing key name` |
+
+**The text of `Conflicting flags`** [`w18`] is every parameter of the request with its value, unknown ones (`foo=bar`), `dc` and `flags` too, encoded again: sorted by name with capitals first (`Token=secret&acquire=x&cas=1`), several values of one name in the order sent, a name without a value with `=` (`?recurse&cas=1` is `cas=1&recurse=`), a space as `+` (`token=a%20b%26c%2Fd` comes back as `token=a+b%26c%2Fd`). So **a `token` in the query is sent back in the answer**, both values if there are two; the same on `DELETE`.
+
+No other text repeats it. Tried with `token=secret`: on `PUT /v1/kv/:key` `flags=abc`, `cas=abc`, `acquire=x`, `acquire=`, `ns=x`, `index=abc`, `dc=nope`; on reads `index`, `wait`, `max_stale`, `stale` with `consistent`, `passing=x`, `filter=x`, `partition=x`; `DELETE /v1/kv/`, `/v1/nope`, a query with `%zz`. The server's log writes `token=<hidden>` in the URL, but the value `a%20b%26c%2Fd` stood there in full. A token in a header was not tried.
 
 What the write routes check of the parameters of a read, and in which order: 9.18.
 
@@ -1367,7 +1371,7 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 | `check-index` that fails | `failed index check for key "k", current modify index 63 != 1` |
 | both, missing key | `failed to check session, key "none" doesn't exist`, `failed to check index, key "none" doesn't exist` |
 | `check-not-exists` | 200, `Results` `[]`; else 409 `key "k" exists` |
-| `lock` | sets value and flags, also again for the holder (`LockIndex` stays 1); held by another: 409 `failed to lock key "l", lock is already held` |
+| `lock` | sets value and flags, also again for the holder (`LockIndex` stays; 9.24); held by another: 409 `failed to lock key "l", lock is already held` |
 | `unlock` | by the holder: sets value and flags, removes the session; else, and for a missing key, 409 `failed to unlock key "l", lock isn't held, or is held by another session` |
 | `lock`, `unlock` without `Session` | 409 `missing session` |
 | `set` of a key that is held | written, the lock stays |
@@ -1439,7 +1443,7 @@ Framing headers, on `PUT /v1/kv/:key`:
 | two equal `Content-Length` | 200 |
 | two different ones; `-5`; `+5`; `x`; `5, 5` | 400, body `400 Bad Request`, closed |
 
-### 9.24 Small ones [`w12`]
+### 9.24 Small ones [`w12`, `w18`]
 
 **`DELETE` with a body.** A body of 1 KiB, or a chunked one, is read and dropped, and the connection serves the next request. With 300 KiB and 600 KiB the key is deleted, the answer has `Connection: close`, and the connection is closed. With 1024 bytes announced and none sent there is no answer within 5 s.
 
@@ -1449,10 +1453,39 @@ Framing headers, on `PUT /v1/kv/:key`:
 |---|---|
 | `acquire=S1&flags=5`; again with `flags=6`; again without `flags` | `true`; value and flags are written each time (`5`, `6`, `0`), `LockIndex` stays 1 |
 | `acquire=S2` | `false`, nothing changes |
-| a plain `PUT` of the held key | `true`; value and flags are written, `Session` stays, **`LockIndex` becomes 0** |
+| a plain `PUT` of the held key | `true`; value and flags are written, `Session` stays, **`LockIndex` becomes 0** (all writes: below) |
 | `release=S2`; `release=S1&flags=9`; `release=S1` again | `false`; `true` (value and flags written, session gone); `false`, nothing changes |
 | `release` of a missing key | `false`, no key is made |
 | `acquire` with an unknown ID, or one that is no UUID (`x`) | 500 `raft apply failed: invalid session "x"` |
+
+**What a write does to `LockIndex`, `Session` and the indexes** [`w18`]. Each case began with a new key that was held or released, once with `LockIndex` 1 (locked once) and once with 2 (locked, released, locked again); N is that number. The two never differed. Sessions with `LockDelay` 0.
+
+| Write | Held by S1 | Released |
+|---|---|---|
+| a plain `PUT`; `?cas=` with the right index; `set` and `cas` in `PUT /v1/txn` | **`LockIndex` 0**, `Session` stays S1 | **`LockIndex` 0** |
+| `?cas=` with a wrong index or 0; `cas` in a transaction | `false`; 409: nothing changes | the same (0 was not tried) |
+| `?acquire=S1`; `lock` | `LockIndex` stays N | N + 1 |
+| `?acquire=S2`; `lock` | `false`; 409 | N + 1 |
+| `?release=S1`; `unlock` | `Session` gone, `LockIndex` stays N | `false`; 409 |
+| `DELETE`, then `PUT` or `?acquire=` | a new key: 0; 1 | not tried |
+
+- **Every `set` writes 0, and an acquire counts on from what is there.** After a plain `PUT` or `cas` of a held key an `acquire` by the holder leaves 0, the release leaves 0, and the next acquire, by any session, makes 1. After a plain `PUT` or `cas` of a released key the next acquire makes 1 as well, whether it was 1 or 2 before. A `cas` that fails does not reset: the next acquire makes N + 1.
+- **`Flags` and `Value` are those of the write** each time it is carried out, `Flags` 0 without the parameter; also for acquire, release, `lock` and `unlock`.
+- `CreateIndex` stays with every write to a key that exists (after a `DELETE` it was not compared). `ModifyIndex` moves with each write that is carried out, **unless nothing changes**: the same `PUT`, or the same `acquire` by the holder, with the same value and flags leaves it. The first plain `PUT` with the same value and flags after a lock still moves it, as `LockIndex` goes to 0.
+- **In a transaction** `Session` beside `set` and `cas` is accepted and ignored, S1 or S2, on a held, a released and a missing key: it neither locks nor unlocks, nor does it have to be the holder. `Index` beside `lock` is ignored. `LockIndex` is 400 `Failed to parse body: json: unknown field "LockIndex"`. Each entry of the answer shows the key after its own operation: `lock` S1, `set`, `lock` S1, `unlock` S1, `lock` S2 in one body answer `LockIndex` N (N + 1 on a released key), 0, 0, 0, 1.
+- **On `0x04` a `set` or `cas` stores the `LockIndex` of its `DirEnt`** (`KVS.Apply` and `Txn.Apply`; 7 is stored as 7, and the next acquire makes 8), 0 if it is absent. `lock` and `unlock` ignore it. `Session` in a `set` or `cas` is ignored here too, and `CreateIndex` in a `set`.
+
+**The session is destroyed** (`PUT /v1/session/destroy/:id`) [`w18`]:
+
+| Key | `Behavior` `release` | `delete` |
+|---|---|---|
+| held, `LockIndex` N | `Session` gone, **`LockIndex` stays N**, value and flags stay, `ModifyIndex` moves | the key is gone |
+| held, with `LockIndex` 0 after a plain `PUT` | `Session` gone, 0 stays | the key is gone |
+| released before by this session | nothing changes | **nothing changes** |
+| then `?acquire=S2` | N + 1 (1 after 0) | a new key: 1 |
+| then a plain `PUT`, then `?acquire=S2` | 0, then 1 | a new key: 0, then 1 |
+
+*Not recorded:* a session that ends by its TTL or by a check, and `delete-cas`, `delete-tree` on a held key.
 
 **Prepared queries**
 

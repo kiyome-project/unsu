@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W17: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W18: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -2992,6 +2992,103 @@ def w17():
             print(f"  {key}: {v}")
             for path, body in (("register", '{"Node":"ns","Address":"192.0.2.1",%s}'), ("register", '{"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",%s}}'), ("register", '{"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",%s}}'), ("deregister", '{"Node":"ns",%s}')):
                 say(f"  {path} {body % '...'}", raw("PUT", f"/v1/catalog/{path}", body % f'"{key}":{v}'))
+
+
+@item
+def w18():
+    """LockIndex, Session, Flags and the indexes of a key through locks, writes, transactions and the end of a session; whether an error text repeats the token."""
+    from rpc_probe import DC, Session, enc
+
+    n, one = [0], Session(S1)
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    new = lambda behavior="release": json.loads(put("/v1/session/create", {"Node": "n", "Checks": [], "LockDelay": "0s", "Behavior": behavior}).body)["ID"]  # noqa: E731
+
+    def scenario(start, steps, behavior="release"):
+        """Brings a new key into the state start, then runs the steps; after each what the key shows."""
+        n[0] += 1
+        key, ids, old = f"k{n[0]}", {"S1": new(behavior), "S2": new()}, {}
+
+        def fill(text):
+            for name, i in ids.items():
+                text = text.replace(name, i)
+            return text.replace("MOD", str(old.get("ModifyIndex", 0))).replace("KEY", key)
+
+        def show(before):
+            r = raw("GET", f"/v1/kv/{key}")
+            if r.code() == "404":
+                old.clear()
+                return "no key"
+            e = json.loads(r.body)[0]
+            moved = [k for k in ("CreateIndex", "ModifyIndex") if before and e[k] != before.get(k)]
+            old.clear()
+            old.update(e)
+            sess = {v: k for k, v in ids.items()}.get(e.get("Session"), e.get("Session", "no key"))
+            return f"LockIndex {e['LockIndex']}, Session {sess}, Flags {e['Flags']}, Value {e['Value']}" + (f"; moved: {', '.join(moved) or 'nothing'}" if before else "")
+
+        for q in {"no key": [], "held 1": ["acquire=S1"], "held 2": ["acquire=S1", "release=S1", "acquire=S1"], "released 1": ["acquire=S1", "release=S1"], "released 2": ["acquire=S1", "release=S1", "acquire=S1", "release=S1"]}[start]:
+            put(f"/v1/kv/{key}?flags=3&{fill(q)}", "v")
+        print(f"  {start}{'' if behavior == 'release' else ', behaviour ' + behavior}: {show(None)}")
+        for step in steps:
+            kind, _, rest = step.partition(" ")
+            before = dict(old)
+            if kind == "PUT":
+                r = raw("PUT", f"/v1/kv/{key}?{fill(rest)}", "w")
+            elif kind == "SAME":  # the value and the flags it has
+                r = raw("PUT", f"/v1/kv/{key}?flags={old['Flags']}&{fill(rest)}", {"dg==": "v", "dw==": "w"}[old["Value"]])
+            elif kind == "DELETE":
+                r = raw("DELETE", f"/v1/kv/{key}")
+            elif kind == "destroy":
+                r = raw("PUT", f"/v1/session/destroy/{ids[rest]}")
+            elif kind == "txn":
+                r = raw("PUT", "/v1/txn", fill(rest))
+            else:  # kvs or rtxn: 0x04
+                op, _, ent = rest.partition(" ")
+                ent = {"Key": key, "Value": "w", **json.loads(fill(ent or "{}"))}
+                m, body = ("KVS.Apply", {"Op": op, "DirEnt": ent}) if kind == "kvs" else ("Txn.Apply", {"Ops": [{"KV": {"Verb": op, "DirEnt": ent}}]})
+                h, v, _ = one.call(one.open(), m, enc({"Datacenter": DC, **body}), 1)
+                r = f"Error {json.dumps(h['Error'])}, " + (json.dumps(v) if kind == "kvs" or not isinstance(v, dict) else f"Errors {json.dumps(v['Errors'])}")
+            text = r if isinstance(r, str) else f"{r.code()} {r.body.decode()}"
+            for name, i in ids.items():
+                text = text.replace(i, name)
+            text = re.sub(r'((?:Create|Modify)Index":)\d+', r"\1N", text)  # not LockIndex, as short() does
+            print(f"    {step}: {text}\n        {show(before)}")
+
+    held, released = ("held 1", "held 2"), ("released 1", "released 2")
+    print("== 1. a held key")
+    for start in held:
+        for steps in (["PUT cas=MOD", "PUT acquire=S1", "PUT release=S1", "PUT acquire=S2"], ["PUT cas=1", "PUT cas=0"], ["PUT acquire=S1&flags=5", "SAME acquire=S1"], ["PUT ", "PUT acquire=S1", "PUT acquire=S1", "PUT release=S1", "PUT acquire=S2"], ["PUT ", "PUT release=S1", "PUT acquire=S2"], ["SAME ", "SAME "], ["PUT acquire=S2", "PUT release=S2"],
+                      ["PUT release=S1", "PUT acquire=S2"], ["DELETE", "PUT ", "PUT acquire=S2"], ["DELETE", "PUT acquire=S2"]):
+            scenario(start, steps)
+    print("== 2. a key released before")
+    for start in released:
+        for steps in (["PUT ", "PUT acquire=S2"], ["PUT cas=MOD", "PUT acquire=S2"], ["PUT cas=1", "PUT acquire=S2"], ["SAME ", "SAME "], ["PUT acquire=S1"], ["PUT acquire=S2"], ["PUT release=S1", "PUT acquire=S1"]):
+            scenario(start, steps)
+    print("== 3. in PUT /v1/txn")
+    op = lambda verb, more="": f'{{"KV":{{"Verb":"{verb}","Key":"KEY","Value":"dw=="{more}}}}}'  # noqa: E731
+    s1, s2 = ',"Session":"S1"', ',"Session":"S2"'
+    for start in held + released:
+        for verb, more in (("set", ""), ("set", ',"Flags":5'), ("set", s1), ("set", s2), ("cas", ',"Index":MOD'), ("cas", ',"Index":MOD' + s1), ("cas", ',"Index":MOD' + s2), ("cas", ',"Index":1'), ("lock", s1 + ',"Flags":5'), ("lock", s2), ("lock", s1 + ',"Index":1'), ("unlock", s1 + ',"Flags":5'), ("unlock", s2), ("set", ',"LockIndex":7'), ("lock", s1 + ',"LockIndex":7')):
+            scenario(start, [f"txn [{op(verb, more)}]", "PUT acquire=S1"])
+        scenario(start, [f"txn [{op('lock', s1)},{op('set')},{op('lock', s1)},{op('unlock', s1)},{op('lock', s2)}]"])
+    print("== 3. on 0x04, with fields that HTTP does not take")
+    for start in ("held 2", "released 2"):
+        for kind in ("kvs", "rtxn"):
+            for o, ent in (("set", '{"LockIndex":7}'), ("set", '{"Session":"S1"}'), ("set", '{"Session":"S2","LockIndex":7,"CreateIndex":7}'), ("cas", '{"ModifyIndex":MOD,"LockIndex":7,"Session":"S2"}'), ("lock", '{"Session":"S1","LockIndex":7}'), ("unlock", '{"Session":"S1","LockIndex":7}')):
+                scenario(start, [f"{kind} {o} {ent}", "PUT acquire=S1"])
+    for step in (f"txn [{op('set', s1)}]", f"txn [{op('cas', ',\"Index\":0' + s1)}]", 'kvs set {"Session":"S1","LockIndex":7,"CreateIndex":7}', 'rtxn set {"Session":"S1","LockIndex":7,"CreateIndex":7}', 'kvs lock {"Session":"S1","LockIndex":7}'):
+        scenario("no key", [step, "PUT acquire=S2", "destroy S1"])
+    print("== 4. the session is destroyed")
+    for behavior in ("release", "delete"):
+        for start in held + ("released 1",):
+            for steps in (["destroy S1", "PUT ", "PUT acquire=S2"], ["destroy S1", "PUT acquire=S2"], ["PUT ", "destroy S1", "PUT acquire=S2"]):
+                scenario(start, steps, behavior)
+
+    print("== 5. token=secret beside a fault")
+    put("/v1/kv/k", "v")
+    for m, path in (("PUT", "/v1/kv/k?cas=1&acquire=x"), ("PUT", "/v1/kv/k?token=secret&release=x&acquire=y"), ("PUT", "/v1/kv/k?cas=1&acquire=x&token=secret"), ("PUT", "/v1/kv/k?cas=1&acquire=x&token=secret&token=second&foo=bar&flags=5&dc=unsu-ref&empty"), ("PUT", "/v1/kv/k?cas=1&acquire=x&token=a%20b%26c%2Fd&foo=%C3%A4+%3Cb%3E"),
+                    ("PUT", "/v1/kv/k?cas=1&acquire=x&Token=secret"), ("DELETE", "/v1/kv/k?recurse&cas=1&token=secret"), ("PUT", "/v1/kv/k?flags=abc&token=secret"), ("PUT", "/v1/kv/k?cas=abc&token=secret"), ("PUT", "/v1/kv/k?acquire=x&token=secret"), ("PUT", "/v1/kv/k?acquire=&token=secret"), ("PUT", "/v1/kv/k?ns=x&token=secret"), ("PUT", "/v1/kv/k?index=abc&token=secret"), ("PUT", "/v1/kv/k?dc=nope&token=secret"),
+                    ("DELETE", "/v1/kv/?token=secret"), ("GET", "/v1/kv/k?index=abc&token=secret"), ("GET", "/v1/kv/k?wait=abc&token=secret"), ("GET", "/v1/kv/k?max_stale=abc&token=secret"), ("GET", "/v1/kv/k?stale&consistent&token=secret"), ("GET", "/v1/health/service/s?passing=x&token=secret"), ("GET", "/v1/catalog/nodes?filter=x&token=secret"), ("GET", "/v1/catalog/nodes?partition=x&token=secret"), ("GET", "/v1/nope?token=secret"), ("GET", "/v1/kv/k?a=%zz&token=secret")):
+        say(f"{m} {path}", raw(m, path, "w" if m == "PUT" else None))
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

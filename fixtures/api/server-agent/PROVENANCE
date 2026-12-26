@@ -71,3 +71,5 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  which server the client agent asks (a request through s2 is shown as from .12), a WARN line of s1
   w17            types, null and PeerName in a deregistration; two spellings of a key with a fault or an empty value; AI, a sidecar's ID
                  and Ports on 0x04, on HTTP and in transactions; Namespace in other cases. Differs: the order of two keys of a map
+  w18            LockIndex, Session, Flags and indexes of a key through locks, writes, transactions (0x04 too) and the end of a
+                 session; token=secret beside a fault, with the lines of agent.http in the log
