@@ -757,3 +757,81 @@ fn reset_during_a_relay_resumes_the_leaders_heartbeats() {
     });
     sim.run().unwrap();
 }
+
+// req: RFT-004, RFT-005, WIRE-007
+#[test]
+fn transfer_in_the_process() {
+    let mut sim = support::sim(120);
+    // The dial of a crashed leader fails before the followers elect a new one.
+    let opts = Opts {
+        hcl: "limits {\n  rpc_handshake_timeout = \"200ms\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let mut leader = up(&c).await?;
+        let follower = |l: usize| c.all().into_iter().find(|i| *i != l).unwrap();
+        // On the leader, then through a follower.
+        for through in [false, true] {
+            let i = if through { follower(leader) } else { leader };
+            let s = c.server(i).unwrap();
+            // rpc.md §5.1, http-api.md §7.3.
+            let own = id(leader, 3);
+            assert_eq!(
+                s.transfer_leadership(Some(&own)).await,
+                Err("cannot transfer leadership to itself".into())
+            );
+            for id in ["nope", "%41"] {
+                assert_eq!(
+                    s.transfer_leadership(Some(id)).await,
+                    Err(format!("Could not find address for server id {id}"))
+                );
+            }
+            assert_eq!(s.transfer_leadership(None).await, Ok(()));
+            leader = moved_from(&c, leader).await?;
+            let named = id((1..=3).find(|i| *i != leader).unwrap(), 3);
+            let i = if through { follower(leader) } else { leader };
+            let s = c.server(i).unwrap();
+            assert_eq!(s.transfer_leadership(Some(&named)).await, Ok(()));
+            leader = moved_from(&c, leader).await?;
+        }
+
+        // ruling M4c-Q147: as over gRPC. The calls dial from the test's own host.
+        let f = follower(leader);
+        let s = c.server(f).unwrap();
+        turmoil::hold("test", host(leader));
+        let relays: Vec<_> = (0..4)
+            .map(|_| {
+                let s = s.clone();
+                tokio::spawn(async move { s.transfer_leadership(None).await })
+            })
+            .collect();
+        wait_until("four relays", || s.grpc_relays() == 4).await?;
+        assert_eq!(
+            s.transfer_leadership(None).await,
+            Err("too many leadership transfers in flight".into())
+        );
+        turmoil::release("test", host(leader));
+        let mut done = 0;
+        for r in relays {
+            match r.await? {
+                Ok(()) => done += 1,
+                Err(e) => assert_eq!(e, IN_PROGRESS),
+            }
+        }
+        assert_eq!((done, s.grpc_relays()), (1, 0));
+        leader = moved_from(&c, leader).await?;
+
+        // ruling M4c-Q146: a relay that fails has the prefix of rpc.md §9.4.
+        let f = follower(leader);
+        c.crash(leader);
+        wait_until("the crash", || c.server(leader).is_none()).await?;
+        let s = c.server(f).unwrap();
+        assert_eq!(s.leader_addr(), Some(addr(leader)));
+        let e = s.transfer_leadership(None).await.unwrap_err();
+        assert!(e.starts_with("rpc error making call: "), "{e}");
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
