@@ -5,7 +5,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use indexmap::IndexSet;
 use kiyome_core::Rng;
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
@@ -105,18 +104,36 @@ async fn queries_reply(
     .await
 }
 
-/// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
-/// M4c-Q136).
-// Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
-fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
-    if tags.is_empty() {
-        return true;
+/// The `Tags` of a query, each once: those a service must have, and those it must not, which are
+/// stored with a `!` (ruling M4c-Q136).
+#[derive(Default)]
+struct WantedTags<'a> {
+    present: HashSet<&'a str>,
+    absent: HashSet<&'a str>,
+}
+
+impl<'a> WantedTags<'a> {
+    fn new(tags: impl IntoIterator<Item = &'a String>) -> Self {
+        let mut wanted = Self::default();
+        for tag in tags {
+            match tag.strip_prefix('!') {
+                Some(tag) => wanted.absent.insert(tag),
+                None => wanted.present.insert(tag),
+            };
+        }
+        wanted
     }
-    let have = distinct(service.tags.iter().flatten());
-    tags.iter().all(|t| match t.strip_prefix('!') {
-        Some(absent) => !have.contains(absent),
-        None => have.contains(t),
-    })
+
+    /// By the tags of `service`, not by the wanted ones: a query can store 50 000 of these, and
+    /// each instance is matched.
+    fn matches(&self, service: &NodeService) -> bool {
+        if self.present.is_empty() && self.absent.is_empty() {
+            return true;
+        }
+        let have = distinct(service.tags.iter().flatten());
+        let found = have.iter().filter(|tag| self.present.contains(*tag));
+        found.count() == self.present.len() && !have.iter().any(|tag| self.absent.contains(tag))
+    }
 }
 
 /// The checks `q` ignores (`IgnoreCheckIDs`), folded.
@@ -157,14 +174,14 @@ fn instances(
     if q.connect || r.connect || !q.peer.is_empty() || !q.sameness_group.is_empty() {
         return Vec::new();
     }
-    let tags = distinct(q.tags.iter().flatten());
+    let tags = WantedTags::new(q.tags.iter().flatten());
     let ignored = ignored(q);
     let mut nodes: Vec<_> = s
         .service_nodes(&q.service)
         .filter(|(node, svc)| {
             meta_matches(node, q.node_meta.as_ref())
                 && pairs_match(svc.meta.as_ref(), q.service_meta.as_ref())
-                && tags_match(&tags, svc)
+                && tags.matches(svc)
         })
         .filter_map(|(node, svc)| {
             let checks: Vec<_> = s.instance_checks(&node.node, &svc.id).cloned().collect();
@@ -356,11 +373,11 @@ mod tests {
     fn tags_and_health_follow_http_api_7_2() {
         let want = |t: &[&str]| t.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
         let tags = want(&["a", "!b"]);
-        let tags = distinct(&tags);
-        assert!(tags_match(&tags, &svc(&["a"])));
-        assert!(!tags_match(&tags, &svc(&["a", "b"])));
-        assert!(!tags_match(&tags, &svc(&["c"])));
-        assert!(tags_match(&IndexSet::new(), &svc(&[])));
+        let tags = WantedTags::new(&tags);
+        assert!(tags.matches(&svc(&["a"])) && tags.matches(&svc(&["a", "c", "a"])));
+        assert!(!tags.matches(&svc(&["a", "b"])));
+        assert!(!tags.matches(&svc(&["c"])) && !tags.matches(&svc(&[])));
+        assert!(WantedTags::default().matches(&svc(&[])));
 
         let mut q = ServiceQuery::default();
         let none = HashSet::new();
@@ -381,17 +398,16 @@ mod tests {
         // Final review A-M1: 65 536 copies of one string answer like one.
         let many = |t: &str| vec![t.to_owned(); 1 << 16];
         let (a, not_b, w) = (many("a"), many("!b"), many("w"));
-        for (list, one) in [(&a, ["a"]), (&not_b, ["!b"])] {
-            assert_eq!(distinct(list), IndexSet::from(one));
-        }
+        assert_eq!(WantedTags::new(&a).present, HashSet::from(["a"]));
+        assert_eq!(WantedTags::new(&not_b).absent, HashSet::from(["b"]));
         let q = ServiceQuery {
             only_passing: true,
             ignore_check_i_ds: Some(w),
             ..ServiceQuery::default()
         };
         assert_eq!(ignored(&q).len(), 1);
-        assert!(tags_match(&distinct(&a), &svc(&["a"])));
-        assert!(!tags_match(&distinct(&not_b), &svc(&["b"])));
+        assert!(WantedTags::new(&a).matches(&svc(&["a"])));
+        assert!(!WantedTags::new(&not_b).matches(&svc(&["b"])));
         assert!(healthy(&q, &ignored(&q), &checks(&[("w", "warning")])));
 
         // Security review F13: many distinct wanted and absent tags against many service tags.
@@ -399,10 +415,10 @@ mod tests {
         let have: Vec<&str> = want.iter().map(String::as_str).collect();
         let service = svc(&have);
         want.extend((0..4096).map(|i| format!("!x{i}")));
-        assert!(tags_match(&distinct(&want), &service));
+        assert!(WantedTags::new(&want).matches(&service));
         want.push("!t4095".into());
-        assert!(!tags_match(&distinct(&want), &service));
-        assert!(!tags_match(&distinct(&["T0".to_owned()]), &service));
+        assert!(!WantedTags::new(&want).matches(&service));
+        assert!(!WantedTags::new(&["T0".to_owned()]).matches(&service));
     }
 
     // req: ARC-7
