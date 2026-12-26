@@ -15,15 +15,18 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde_json::json;
 use support::{Cluster, Opts, Result, addr, kv_set, sim, wait_until, within};
 use tokio::time::Instant;
 use tracing::Level;
 use unsu_rpc::{BODY_MAX_ELEMENTS, Request};
+use unsu_server::raft::MAX_ENTRY;
 use unsu_server::{REQUEST_TOO_LARGE, Server};
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DirEntry, HealthCheck, IndexedDirEntries, KVSRequest, KeyRequest, NodeService, RegisterRequest,
+    TxnRequest,
 };
 
 /// `performance.rpc_hold_timeout` by default (config.md §5.7).
@@ -287,6 +290,16 @@ fn call_refuses_what_servers_would_not_pass_on() {
                 ..KVSRequest::default()
             }))
         };
+        let txn = |notes: usize| {
+            let check = json!({ "Node": "n", "Name": "c", "Notes": "x".repeat(notes) });
+            let op = json!({ "Check": { "Verb": "set", "Check": check } });
+            let r: TxnRequest = serde_json::from_value(json!({ "Ops": [op] })).unwrap();
+            Request::TxnApply(Box::new(r))
+        };
+        let fits = {
+            let notes = 3 << 20;
+            MAX_ENTRY - 1 - (txn(notes).encode().map_err(|e| e.text)?.len() - notes)
+        };
         for i in [leader, f] {
             let s = c.server(i).unwrap();
             // ruling: M5-Q50
@@ -304,6 +317,9 @@ fn call_refuses_what_servers_would_not_pass_on() {
                 ..RegisterRequest::default()
             };
             let got = call::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(grows))).await;
+            assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()), "s{i}");
+            // Fits as it is, but not with its `CheckID` and `Status` filled in.
+            let got = call::<IgnoredAny>(&s, txn(fits)).await;
             assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()), "s{i}");
         }
         for i in c.all() {

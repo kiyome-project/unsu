@@ -18,7 +18,8 @@ use crate::kv::under;
 
 /// The most bytes that the results of one transaction take, and the most that its errors take, as
 /// [`Answer`] counts them. Replicated semantics: servers that count differently answer
-/// the same entry differently.
+/// the same entry differently. A new field in a struct that is counted, or a change of its encoding,
+/// moves the limit and needs a migration plan, as a log-format change does (M4c-Q11).
 // ruling: M5-Q64
 pub(crate) const TXN_ANSWER_MAX: usize = 32 << 20;
 
