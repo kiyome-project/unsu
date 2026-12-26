@@ -207,17 +207,29 @@ fn http_config_takes_the_keys_of_consul() {
             "http_config.write_timeout"
         ]
     );
-    // ruling: M5-Q19. Both close the API to someone, so they are not passed over.
-    for (inner, key) in [
-        (
-            "allow_write_http_from = [\"127.0.0.0/8\"]",
-            "allow_write_http_from",
-        ),
-        ("block_endpoints = [\"/v1/kv\"]", "block_endpoints"),
+    // Both close the API to someone, so neither is accepted without an effect.
+    for (key, entry) in [
+        ("allow_write_http_from", "127.0.0.0/8"),
+        ("block_endpoints", "/v1/kv"),
     ] {
+        let list = format!("{key} = [\"{entry}\"]");
+        assert_eq!(load(&block(&list)).unwrap().ignored, [""; 0], "{key}");
+        assert_eq!(err(&hcl(&list)), format!("invalid config key {key}"));
+        for (value, got) in [
+            (format!("\"{entry}\""), "string"),
+            ("1".into(), "int"),
+            ("true".into(), "bool"),
+        ] {
+            assert_eq!(
+                err(&block(&format!("{key} = {value}"))),
+                format!(
+                    "'http_config.{key}' expected type 'slice', got unconvertible type '{got}'"
+                )
+            );
+        }
         assert_eq!(
-            err(&block(inner)),
-            format!("invalid config key http_config.{key}")
+            err(&block(&format!("{key} = [\"{entry}\", 1]"))),
+            format!("'http_config.{key}[1]' expected type 'string', got unconvertible type 'int'")
         );
     }
 }

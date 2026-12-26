@@ -1,7 +1,7 @@
 //! The typed agent config (config.md §4, §5, §9).
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -154,6 +154,64 @@ pub struct HttpConfig {
     /// `response_headers`, names as written. [`load`](crate::load) has checked each with
     /// `HeaderName::from_bytes` and `HeaderValue::from_bytes`; two names may differ in case only.
     pub response_headers: BTreeMap<String, String>,
+    /// `allow_write_http_from` (config.md §5.8): whose `PUT`, `POST` and `DELETE` are taken, by
+    /// the address of the TCP connection; empty is everybody. Loopback is not exempt.
+    pub allow_write_http_from: Vec<Cidr>,
+    /// `block_endpoints` (config.md §5.8): refused is each path that begins with one of these once
+    /// it is decoded. This does not protect a key: a transaction, or a path that is cleaned to
+    /// the same key (`/v1/kv/x%2F..%2Fa`), still reaches it (http-api.md §9.12; ruling M5-Q57).
+    pub block_endpoints: Vec<String>,
+}
+
+/// The addresses that begin with the same bits. IPv4 and IPv6 hold nothing of each other, but an
+/// IPv4-mapped address counts as IPv4.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cidr {
+    /// Canonical, and 0 behind the first `bits`.
+    addr: IpAddr,
+    bits: u8,
+}
+
+impl Cidr {
+    /// `address/length`; `None` for anything else, an address without a length too.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        let (addr, length) = s.split_once('/')?;
+        let addr: IpAddr = addr.parse().ok()?;
+        let mut bits: u8 = length.parse().ok()?;
+        // Neither `+8` nor `010`.
+        if bits.to_string() != length {
+            return None;
+        }
+        let canonical = addr.to_canonical();
+        if canonical != addr {
+            // Behind `::ffff:`.
+            bits = bits.checked_sub(96)?;
+        }
+        let addr = network(canonical, bits)?;
+        Some(Self { addr, bits })
+    }
+
+    /// Whether `ip` is one of them.
+    #[must_use]
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        network(ip.to_canonical(), self.bits) == Some(self.addr)
+    }
+}
+
+/// The first `bits` of `ip`, the others 0; `None` when it has fewer.
+fn network(ip: IpAddr, bits: u8) -> Option<IpAddr> {
+    let bits = u32::from(bits);
+    Some(match ip {
+        IpAddr::V4(ip) => {
+            let mask = u32::MAX.checked_shl(32_u32.checked_sub(bits)?);
+            Ipv4Addr::from_bits(ip.to_bits() & mask.unwrap_or(0)).into()
+        }
+        IpAddr::V6(ip) => {
+            let mask = u128::MAX.checked_shl(128_u32.checked_sub(bits)?);
+            Ipv6Addr::from_bits(ip.to_bits() & mask.unwrap_or(0)).into()
+        }
+    })
 }
 
 /// `performance` (config.md §5.7, §9.2).
@@ -462,6 +520,11 @@ impl Tree {
 fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
     // unsu text: Consul's out-of-range error was not recorded.
     T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
+}
+
+fn cidr(key: &str, s: &str) -> Result<Cidr, ConfigError> {
+    // config.md §5.8
+    Cidr::parse(s).ok_or_else(|| ConfigError::Invalid(format!("{key}: invalid cidr: {s}")))
 }
 
 /// One address. A go-sockaddr template fails (ruling: M4c-Q24).
@@ -900,6 +963,12 @@ pub(crate) fn build(
         addresses,
         http_config: HttpConfig {
             response_headers: t.str_map("http_config.response_headers"),
+            allow_write_http_from: t
+                .strings("http_config.allow_write_http_from")
+                .iter()
+                .map(|s| cidr("allow_write_http_from", s))
+                .collect::<Result<_, _>>()?,
+            block_endpoints: t.strings("http_config.block_endpoints"),
         },
         disable_http_unprintable_char_filter: t
             .bool("disable_http_unprintable_char_filter")

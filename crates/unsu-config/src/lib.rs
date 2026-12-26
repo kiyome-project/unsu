@@ -31,7 +31,7 @@ use crate::tree::Map;
 
 pub use advertise::resolve_advertise;
 pub use config::{
-    Addresses, Autopilot, Config, HttpConfig, Limits, Performance, Ports,
+    Addresses, Autopilot, Cidr, Config, HttpConfig, Limits, Performance, Ports,
     REENCODE_EXTRA_BYTES_PER_UNIT, REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING,
     RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS, Tls, TlsKeys,
 };

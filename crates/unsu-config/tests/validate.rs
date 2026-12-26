@@ -8,7 +8,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use common::{err, golden, hcl, server_hcl, sources_from_cmd};
-use unsu_config::{Config, ConfigError, Flags, Secret, Source, Sources, load, resolve_advertise};
+use unsu_config::{
+    Cidr, Config, ConfigError, Flags, Secret, Source, Sources, load, resolve_advertise,
+};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -727,6 +729,143 @@ fn framing_response_headers_refuse_the_start() {
             )
         );
     }
+}
+
+// req: SEC-005, API-008
+#[test]
+fn cidrs() {
+    // config.md §5.8, http-api.md §9.12
+    let cidr = |s: &str| Cidr::parse(s).unwrap_or_else(|| panic!("{s}"));
+    for (list, inside, outside) in [
+        (
+            "10.0.0.0/8",
+            &["10.0.0.0", "10.1.2.3", "10.255.255.255", "::ffff:10.1.2.3"][..],
+            &[
+                "9.255.255.255",
+                "11.0.0.1",
+                "::ffff:11.0.0.1",
+                "::10.1.2.3",
+                "a00::",
+            ][..],
+        ),
+        (
+            "192.0.2.1/32",
+            &["192.0.2.1", "::ffff:192.0.2.1"],
+            &["192.0.2.0", "192.0.2.2"],
+        ),
+        (
+            "192.0.2.128/25",
+            &["192.0.2.128", "192.0.2.255"],
+            &["192.0.2.127"],
+        ),
+        (
+            "0.0.0.0/0",
+            &[
+                "0.0.0.0",
+                "127.0.0.1",
+                "255.255.255.255",
+                "::ffff:192.0.2.1",
+            ],
+            &["::", "::1", "2001:db8::1"],
+        ),
+        (
+            "::/0",
+            &["::", "::1", "2001:db8::1", "ffff::"],
+            &["0.0.0.0", "127.0.0.1", "::ffff:192.0.2.1"],
+        ),
+        ("::1/128", &["::1"], &["::", "::2", "127.0.0.1"]),
+        (
+            "2001:db8:8000::/33",
+            &["2001:db8:8000::1", "2001:db8:ffff::"],
+            &["2001:db8:7fff::1", "2001:db9:8000::"],
+        ),
+    ] {
+        for ip in inside {
+            assert!(cidr(list).contains(ip.parse().unwrap()), "{list} {ip}");
+        }
+        for ip in outside {
+            assert!(!cidr(list).contains(ip.parse().unwrap()), "{list} {ip}");
+        }
+    }
+    for (one, same) in [
+        ("10.1.2.3/8", "10.0.0.0/8"),
+        ("192.0.2.1/0", "0.0.0.0/0"),
+        ("2001:db8::1/32", "2001:db8::/32"),
+        // unsu's choice: clients with such an address count as IPv4.
+        ("::ffff:10.1.2.3/104", "10.0.0.0/8"),
+        ("::ffff:0:0/96", "0.0.0.0/0"),
+    ] {
+        assert_eq!(cidr(one), cidr(same), "{one}");
+    }
+    assert_ne!(cidr("10.0.0.0/8"), cidr("10.0.0.0/9"));
+    for none in [
+        "10.0.0.0/33",
+        "10.0.0.0/-1",
+        "10.0.0.0/",
+        "10.0.0.0",
+        "10.0.0.0/+8",
+        "10.0.0.0/08",
+        "10.0.0.0/264",
+        "10.0.0.0/8/8",
+        "10.0.0.0/255.0.0.0",
+        " 10.0.0.0/8",
+        "10.0.0.0/8 ",
+        "10.0.0/8",
+        "010.0.0.0/8",
+        "::/129",
+        "[::1]/128",
+        "fe80::1%eth0/64",
+        "::ffff:10.0.0.0/95",
+        "localhost/8",
+        "/8",
+        "/",
+        "",
+    ] {
+        assert_eq!(Cidr::parse(none), None, "{none:?}");
+    }
+}
+
+// req: SEC-005, API-008, AGT-001
+#[test]
+fn who_may_write_is_a_list_of_cidrs() {
+    let list = |entries: &str| {
+        server_hcl(&format!(
+            "http_config {{ allow_write_http_from = [{entries}] }}"
+        ))
+    };
+    // config.md §5.8; `fixtures/api/server-agent/logs/f10-1.txt`
+    for bad in ["192.0.2.1", "x", "", "0.0.0.0/33"] {
+        let want = format!("allow_write_http_from: invalid cidr: {bad}");
+        assert_eq!(err(&list(&format!("\"10.0.0.0/8\", \"{bad}\""))), want);
+        let mut flag = server_hcl("");
+        flag.flags.allow_write_http_from = vec!["10.0.0.0/8".into(), bad.into()];
+        assert_eq!(err(&flag), want);
+    }
+    let loaded = |s: &Sources| load(s).unwrap().config.http_config.allow_write_http_from;
+    let cidrs = |all: &[&str]| -> Vec<Cidr> {
+        let parsed = all.iter().map(|s| Cidr::parse(s).unwrap());
+        parsed.collect()
+    };
+    // An empty list is everybody.
+    assert_eq!(loaded(&list("")), cidrs(&[]));
+    let mut both = list("\"192.0.2.0/24\", \"::1/128\"");
+    assert_eq!(loaded(&both), cidrs(&["192.0.2.0/24", "::1/128"]));
+    // config.md §9.4: the flags' first.
+    both.flags.allow_write_http_from = vec!["10.0.0.0/8".into(), "127.0.0.1/32".into()];
+    assert_eq!(
+        loaded(&both),
+        cidrs(&["10.0.0.0/8", "127.0.0.1/32", "192.0.2.0/24", "::1/128"])
+    );
+}
+
+// req: API-008, AGT-001
+#[test]
+fn blocked_endpoints_are_kept_as_written() {
+    // http-api.md §9.12: one that matches nothing is no error.
+    let s = server_hcl("http_config { block_endpoints = [\"/v1/kv/C\", \"v1/kv\", \"/v1/%61/\"] }");
+    let c = load(&s).unwrap().config;
+    let want = ["/v1/kv/C", "v1/kv", "/v1/%61/"];
+    assert_eq!(c.http_config.block_endpoints, want);
 }
 
 // req: AGT-001, SEC-010

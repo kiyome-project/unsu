@@ -256,8 +256,9 @@ const KEYS: &[Key] = &[
     Key("check", Ty::Obj, I),
     Key("checks", Ty::Objs, I),
     Key("watches", Ty::Objs, I),
-    // §5.8: http_config. `allow_write_http_from` and `block_endpoints` close the API to someone, so
-    // they stay unknown, not ignored (ruling M5-Q19)
+    // §5.8: http_config
+    Key("http_config.allow_write_http_from", Ty::List, U),
+    Key("http_config.block_endpoints", Ty::List, U),
     Key("http_config.response_headers", Ty::StrMap, U),
     Key("http_config.use_cache", Ty::Bool, I),
     Key("http_config.max_header_bytes", Ty::Int, I),
