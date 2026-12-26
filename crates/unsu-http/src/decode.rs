@@ -12,7 +12,7 @@
 //! - A body has at most 65 536 values, and the structs it becomes have at most as many fields
 //!   (M5-Q51).
 //! - At most 40 structs and 200 levels in each other (M5-Q61).
-//! - Of a second spelling, any `_` is ignored (M5-Q56).
+//! - In `Proxy`, its `Upstreams` and `Expose.Paths`, a key may have any `_` (M5-Q56).
 //! - A key of a struct that comes twice, with an object or a list the second time, is refused;
 //!   Consul merges the two (M5-Q62, §9.14).
 //! - An error text repeats at most 1 KiB of what was sent; Consul repeats all of it (M5-Q62,
@@ -34,9 +34,10 @@ use serde::de::{
     DeserializeOwned, DeserializeSeed, Error as _, IntoDeserializer as _, MapAccess, SeqAccess,
     Visitor,
 };
-use serde::{Deserialize as _, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use unsu_rpc::BODY_MAX_ELEMENTS;
 use unsu_structs::ServicePort;
+use unsu_structs::go::Opaque;
 
 use crate::conventions::text;
 
@@ -147,10 +148,50 @@ const NAMELESS: &[&str] = &[
     "ExposePath",
     "ServiceConnect",
     "ServiceDefinition",
+    "AI",
+    "AIMCPServer",
 ];
 const DEFINITION: &str = "HealthCheckDefinition";
 /// Unknown keys are ignored in them (§9.20).
 const LENIENT: &[&str] = &[DEFINITION, "ServiceConnect"];
+/// The second spellings (§9.20): the struct, the key and the field. Of two for one field, the first
+/// here counts.
+#[rustfmt::skip]
+const SPELLINGS: &[(&str, &str, &str)] = &[
+    ("ConnectProxyConfig", "destination_service_name", "DestinationServiceName"),
+    ("ConnectProxyConfig", "destination_service_id", "DestinationServiceID"),
+    ("ConnectProxyConfig", "local_service_address", "LocalServiceAddress"),
+    ("ConnectProxyConfig", "local_service_ports", "LocalServicePorts"),
+    ("ConnectProxyConfig", "local_service_port", "LocalServicePort"),
+    ("ConnectProxyConfig", "local_service_socket_path", "LocalServiceSocketPath"),
+    ("ConnectProxyConfig", "mesh_gateway", "MeshGateway"),
+    ("ConnectProxyConfig", "transparent_proxy", "TransparentProxy"),
+    ("ConnectProxyConfig", "access_logs", "AccessLogs"),
+    ("Upstream", "destination_name", "DestinationName"),
+    ("Upstream", "destination_port", "DestinationPort"),
+    ("Upstream", "local_bind_port", "LocalBindPort"),
+    ("ExposePath", "listener_port", "ListenerPort"),
+    ("ServiceConnect", "sidecar_service", "SidecarService"),
+    ("ServiceDefinition", "enable_tag_override", "EnableTagOverride"),
+    ("ServiceDefinition", "tagged_addresses", "TaggedAddresses"),
+    ("AI", "inference_model", "InferenceModel"),
+    ("AI", "mcp_server", "MCPServer"),
+    ("AIMCPServer", "protocol_version", "ProtocolVersion"),
+    ("CheckType", "args", "ScriptArgs"),
+    ("CheckType", "script_args", "ScriptArgs"),
+    ("CheckType", "deregister_critical_service_after", "DeregisterCriticalServiceAfter"),
+    ("CheckType", "docker_container_id", "DockerContainerID"),
+    ("CheckType", "tls_server_name", "TLSServerName"),
+    ("CheckType", "tls_skip_verify", "TLSSkipVerify"),
+    ("CheckType", "tcp_use_tls", "TCPUseTLS"),
+    ("CheckType", "grpc_use_tls", "GRPCUseTLS"),
+    ("CheckType", "h2ping_use_tls", "H2PingUseTLS"),
+    // No field of the struct: read and dropped.
+    ("CheckType", "ServiceID", "ServiceID"),
+    ("CheckType", "service_id", "ServiceID"),
+];
+/// Whose keys may have any `_`. ruling: M5-Q56
+const ANY_SNAKE: &[&str] = &["ConnectProxyConfig", "Upstream", "ExposePath"];
 /// Fields that JSON does not know (§9.20): "msgpack only" in `unsu-structs/src/generated.rs`.
 const MSGPACK_ONLY: &[(&str, &str)] = &[
     ("NodeService", "LocallyRegisteredAsSidecar"),
@@ -166,6 +207,8 @@ const DURATIONS: &[&str] = &[
 ];
 /// A list of [`ServicePort`]: the schema does not know its items, and serde would take anything.
 const PORTS: &str = "structs.ServicePorts";
+/// A [`ServiceAI`], which the schema leaves open as well (§9.20).
+const AI: &str = r#"struct { InferenceModelSnake *structs.AIInferenceModel "json:\"inference_model\""; MCPServerSnake *structs.AIMCPServer "json:\"mcp_server\""; *structs.Alias }"#;
 
 /// The Go types that serde does not know, by struct and field (§9.19, ruling M5-Q45). Those of
 /// `types` are plain ones in package `api`.
@@ -178,14 +221,15 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("HealthCheck", "Definition", "struct { Interval interface {}; Timeout interface {}; DeregisterCriticalServiceAfter interface {}; TTL interface {}; *structs.Alias }"),
     (DEFINITION, "OutputMaxSize", "uint"),
     ("CheckType", "CheckID", "types.CheckID"),
+    ("CheckType", "ServiceID", "string"),
     ("NodeService", "Kind", "structs.ServiceKind"),
     ("NodeService", "Ports", PORTS),
-    ("NodeService", "Connect", r#"struct { SidecarServiceSnake *structs.ServiceDefinition "json:\"sidecar_service\""; *structs.Alias }"#),
-    ("NodeService", "Proxy", r#"struct { DestinationServiceNameSnake string "json:\"destination_service_name\""; DestinationServiceIDSnake string "json:\"destination_service_id\""; LocalServiceAddressSnake string "json:\"local_service_address\""; LocalServicePortsSnake structs.ServicePorts "json:\"local_service_ports\""; LocalServicePortSnake int "json:\"local_service_port\""; LocalServiceSocketPathSnake string "json:\"local_service_socket_path\""; MeshGatewaySnake structs.MeshGatewayConfig "json:\"mesh_gateway\""; TransparentProxySnake structs.TransparentProxyConfig "json:\"transparent_proxy\""; AccessLogsSnake structs.AccessLogsConfig "json:\"access_logs\""; *structs.Alias }"#),
+    ("NodeService", "AI", AI),
     ("ServiceConnect", "SidecarService", r#"struct { EnableTagOverrideSnake bool "json:\"enable_tag_override\""; TaggedAddressesSnake map[string]structs.ServiceAddress "json:\"tagged_addresses\""; *structs.Alias }"#),
     ("ServiceDefinition", "Kind", "structs.ServiceKind"),
     ("ServiceDefinition", "Checks", "structs.CheckTypes"),
     ("ServiceDefinition", "Ports", PORTS),
+    ("ServiceDefinition", "AI", AI),
     ("ConnectProxyConfig", "Mode", "structs.ProxyMode"),
     ("ConnectProxyConfig", "Config", "map[string]interface {}"),
     ("ConnectProxyConfig", "LocalServicePorts", PORTS),
@@ -200,8 +244,62 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
 ];
 /// A `CheckType`, also as an item of `Checks` (§9.19).
 const CHECK_TYPE: &str = r#"struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; ServiceID string "json:\"ServiceID\""; ServiceIDSnake string "json:\"service_id\""; *structs.Alias }"#;
+/// The `Proxy` and the `Connect` of a service or a sidecar (§9.19, §9.20).
+const PROXY: &str = r#"struct { DestinationServiceNameSnake string "json:\"destination_service_name\""; DestinationServiceIDSnake string "json:\"destination_service_id\""; LocalServiceAddressSnake string "json:\"local_service_address\""; LocalServicePortsSnake structs.ServicePorts "json:\"local_service_ports\""; LocalServicePortSnake int "json:\"local_service_port\""; LocalServiceSocketPathSnake string "json:\"local_service_socket_path\""; MeshGatewaySnake structs.MeshGatewayConfig "json:\"mesh_gateway\""; TransparentProxySnake structs.TransparentProxyConfig "json:\"transparent_proxy\""; AccessLogsSnake structs.AccessLogsConfig "json:\"access_logs\""; *structs.Alias }"#;
+const CONNECT: &str = r#"struct { SidecarServiceSnake *structs.ServiceDefinition "json:\"sidecar_service\""; *structs.Alias }"#;
+/// `MCPServer` of `AI` (§9.20, log `w15`).
+const MCP_SERVER: &str =
+    r#"struct { ProtocolVersionSnake string "json:\"protocol_version\""; *structs.Alias }"#;
 /// `Definition` in package `api` (§9.19).
 const API_DEFINITION: &str = "struct { IntervalDuration interface {}; TimeoutDuration interface {}; DeregisterCriticalServiceAfterDuration interface {}; *api.Alias }";
+
+/// `AI` as Go stores it (§9.20). The types of `Agent` and `Defaults` are not recorded, so any value
+/// is kept in them.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename = "AI", rename_all = "PascalCase")]
+struct ServiceAI {
+    agent: Opaque,
+    inference_model: Option<InferenceModel>,
+    #[serde(rename = "MCPServer")]
+    mcp_server: Option<McpServer>,
+    role: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename = "AIInferenceModel", rename_all = "PascalCase")]
+struct InferenceModel {
+    defaults: Opaque,
+    path: String,
+    protocol: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename = "AIMCPServer", rename_all = "PascalCase")]
+struct McpServer {
+    path: String,
+    protocol_version: String,
+    transport: String,
+}
+
+/// A key as the struct knows it.
+#[derive(Clone, Copy)]
+struct Spelling {
+    field: &'static str,
+    /// Its word in a path.
+    word: &'static str,
+    /// 0 for the plain one. Of two for one field, the lower counts.
+    rank: usize,
+}
+
+impl Spelling {
+    const fn plain(field: &'static str) -> Self {
+        Self {
+            field,
+            word: field,
+            rank: 0,
+        }
+    }
+}
 
 impl Shape {
     fn go_type(&self, owner: &str, field: &str) -> Option<&'static str> {
@@ -224,28 +322,39 @@ impl Shape {
         }
     }
 
-    /// The field of `owner` that `key` names, and whether by its second spelling (§9.20).
-    fn field(
+    /// What `key` is in `owner`.
+    fn spelling(
         &self,
         owner: &str,
         fields: &'static [&'static str],
         key: &str,
-    ) -> Option<(&'static str, bool)> {
+    ) -> Option<Spelling> {
         let find = |key: &str| fields.iter().copied().find(|field| same(key, field));
-        let (field, is_second) = if let Some(field) = find(key) {
-            (field, false)
-        } else if owner != DEFINITION {
-            // ruling: M5-Q56
-            let plain = NAMELESS.contains(&owner).then(|| key.replace('_', ""))?;
-            (find(&plain)?, true)
-        } else if self.package == Package::Api {
-            // http-api.md §9.21
-            let long = |field: &&str| *field != "TTL" && same(key, &format!("{field}Duration"));
-            (DURATIONS.iter().copied().find(long)?, true)
+        let mut rows = SPELLINGS.iter().zip(1..);
+        let known = if let Some(field) = find(key) {
+            Spelling::plain(field)
+        } else if let Some((row, rank)) = rows.find(|(row, _)| row.0 == owner && same(key, row.1)) {
+            Spelling {
+                field: row.2,
+                word: row.1,
+                rank,
+            }
         } else {
-            return None;
+            let field = if ANY_SNAKE.contains(&owner) {
+                find(&key.replace('_', ""))?
+            } else if owner == DEFINITION && self.package == Package::Api {
+                // http-api.md §9.21
+                let long = |field: &&str| *field != "TTL" && same(key, &format!("{field}Duration"));
+                DURATIONS.iter().copied().find(long)?
+            } else {
+                return None;
+            };
+            Spelling {
+                rank: usize::MAX,
+                ..Spelling::plain(field)
+            }
         };
-        (!MSGPACK_ONLY.contains(&(owner, field))).then_some((field, is_second))
+        (!MSGPACK_ONLY.contains(&(owner, known.field))).then_some(known)
     }
 }
 
@@ -285,7 +394,9 @@ impl serde::de::Error for Error {
 /// The last word of a path, and those before it.
 struct Word<'a> {
     before: Option<&'a Word<'a>>,
-    word: &'static str,
+    text: &'static str,
+    /// Whether it is one of [`DURATIONS`].
+    is_duration: bool,
 }
 
 /// Where in the body a value stands.
@@ -338,7 +449,7 @@ impl At<'_> {
 
     fn words(&self) -> String {
         let words = iter::successors(self.path, |word| word.before);
-        let mut words: Vec<_> = words.map(|word| word.word).collect();
+        let mut words: Vec<_> = words.map(|word| word.text).collect();
         words.reverse();
         words.join(".")
     }
@@ -376,6 +487,17 @@ struct De<'a> {
 
 fn kind(node: Option<&Node>) -> Option<&'static str> {
     node.map(Node::kind)
+}
+
+/// `node` as Go stores a `T`, for a field that the schema leaves open (§9.20).
+fn stored<'de, T: DeserializeOwned + Serialize, V: Visitor<'de>>(
+    node: Node,
+    at: At<'_>,
+    visitor: V,
+) -> Result<V::Value, Error> {
+    let node = Some(node);
+    let stored = serde_json::to_value(T::deserialize(De { node, at })?).map_err(Error::custom)?;
+    stored.deserialize_any(visitor).map_err(Error::custom)
 }
 
 impl De<'_> {
@@ -437,13 +559,17 @@ impl<'de> Deserializer<'de> for De<'_> {
             Node::Null => visitor.visit_unit(),
             _ if at.is_reset => visitor.visit_unit(),
             Node::Array(_) if at.go == Some(PORTS) => {
-                // Stored in Go's spelling (§9.20).
-                let node = Some(node);
-                let ports = Vec::<ServicePort>::deserialize(De { node, at })?;
-                let ports = serde_json::to_value(ports).map_err(Error::custom)?;
-                ports.deserialize_any(visitor).map_err(Error::custom)
+                stored::<Vec<ServicePort>, _>(node, at, visitor)
             }
-            _ if at.go == Some(PORTS) => Err(at.wrong(Some(node.kind()), PORTS)),
+            Node::Object(_) if at.go == Some(AI) => stored::<ServiceAI, _>(node, at, visitor),
+            _ if at.go == Some(PORTS) || at.go == Some(AI) => {
+                Err(at.wrong(Some(node.kind()), PORTS))
+            }
+            // What is dropped has a type too.
+            _ if at.go == Some("string") => {
+                let node = Some(node);
+                visitor.visit_string(De { node, at }.string()?)
+            }
             Node::Bool(b) => visitor.visit_bool(b),
             Node::String(text) => visitor.visit_string(text),
             // http-api.md §9.22
@@ -472,8 +598,7 @@ impl<'de> Deserializer<'de> for De<'_> {
     }
 
     fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        let field = self.at.path.map(|word| word.word);
-        visitor.visit_i64(if field.is_some_and(|field| DURATIONS.contains(&field)) {
+        visitor.visit_i64(if self.at.path.is_some_and(|word| word.is_duration) {
             self.duration()?
         } else {
             self.integer("int")?
@@ -560,6 +685,9 @@ impl<'de> Deserializer<'de> for De<'_> {
                 let go = match name {
                     "CoordinateCoordinate" => "coordinate.Coordinate".to_owned(),
                     "CheckType" => CHECK_TYPE.to_owned(),
+                    "ConnectProxyConfig" => PROXY.to_owned(),
+                    "ServiceConnect" => CONNECT.to_owned(),
+                    "AIMCPServer" => MCP_SERVER.to_owned(),
                     _ => format!("structs.{}", shape.go_name(name)),
                 };
                 return Err(self.at.wrong(kind(other.as_ref()), &go));
@@ -573,7 +701,8 @@ impl<'de> Deserializer<'de> for De<'_> {
         let is_root = self.at.path.is_none();
         let alias = Word {
             before: self.at.path,
-            word: "Alias",
+            text: "Alias",
+            is_duration: false,
         };
         let mut at = self.at.inside()?;
         at.structs += 1;
@@ -614,12 +743,28 @@ impl<'de> Deserializer<'de> for De<'_> {
 
 /// A member of an object that becomes a struct.
 struct Member {
-    /// The field it sets, or what is wrong with its key.
-    field: Result<&'static str, Error>,
-    is_second: bool,
+    /// What it sets, or what is wrong with its key.
+    key: Result<Spelling, Error>,
     /// Whether a `null` came after it.
     is_reset: bool,
     node: Node,
+}
+
+impl Member {
+    fn is_of(&self, field: &str) -> bool {
+        matches!(&self.key, Ok(key) if key.field == field)
+    }
+
+    /// Whether another spelling counts instead, if there is one (§9.20).
+    fn is_empty(&self) -> bool {
+        match &self.node {
+            Node::Null | Node::Bool(false) => true,
+            Node::String(text) => text.is_empty(),
+            Node::Number(n) => n.parse() == Ok(0.0),
+            Node::Array(items) => self.is_reset || items.is_empty(),
+            Node::Bool(true) | Node::Object(_) => false,
+        }
+    }
 }
 
 /// The members that count, in the order of the body, up to the first wrong key.
@@ -632,52 +777,62 @@ fn known(
 ) -> Vec<Member> {
     let mut known: Vec<Member> = Vec::new();
     let refuse = |problem| Member {
-        field: Err(Error(problem)),
-        is_second: false,
+        key: Err(Error(problem)),
         is_reset: false,
         node: Node::Null,
     };
-    for (key, node) in members {
-        let is_ignored = |(name, ignored): &(&str, &str)| *name == owner && same(&key, ignored);
-        let Some((field, is_second)) = shape.field(owner, fields, &key) else {
+    for (sent, node) in members {
+        let is_ignored = |(name, ignored): &(&str, &str)| *name == owner && same(&sent, ignored);
+        let Some(key) = shape.spelling(owner, fields, &sent) else {
             if is_lenient || shape.ignored.iter().any(is_ignored) {
                 continue;
             }
-            let key = kiyome_gotypes::quote(&cut(key));
-            known.push(refuse(format!("json: unknown field {key}")));
+            let sent = kiyome_gotypes::quote(&cut(sent));
+            known.push(refuse(format!("json: unknown field {sent}")));
             break;
         };
-        let is_same = |member: &Member| matches!(member.field, Ok(name) if name == field);
-        let earlier = known.iter().position(is_same);
+        let new = Member {
+            key: Ok(key),
+            is_reset: false,
+            node,
+        };
+        let earlier = known.iter().position(|member| member.is_of(key.field));
         if let Some((i, member)) = earlier.and_then(|i| Some((i, known.get_mut(i)?))) {
-            if member.is_second != is_second {
-                // The plain spelling wins (§9.20).
-                if is_second || node == Node::Null {
-                    continue;
-                }
-            } else if node == Node::Null {
-                member.is_reset = true;
+            let rank = member.key.as_ref().map_or(0, |key| key.rank);
+            if new.node == Node::Null {
+                member.is_reset |= rank == key.rank;
                 continue;
-            } else if matches!(node, Node::Array(_) | Node::Object(_))
-                || node.kind() != member.node.kind() && !DURATIONS.contains(&field)
-            {
+            }
+            let is_open = matches!(new.node, Node::Array(_) | Node::Object(_));
+            let is_other = new.node.kind() != member.node.kind();
+            if rank == key.rank && (is_open || is_other && !DURATIONS.contains(&key.field)) {
                 // The earlier one stays: its fault is the first, and of two kinds one is wrong.
-                let key = kiyome_gotypes::quote(&key);
+                let sent = kiyome_gotypes::quote(&sent);
                 // unsu text, ruling M5-Q62
-                known.push(refuse(format!("the key {key} comes twice")));
+                known.push(refuse(format!("the key {sent} comes twice")));
                 break;
+            }
+            if rank < key.rank && !member.is_empty() || rank > key.rank && new.is_empty() {
+                continue;
             }
             known.remove(i);
         }
         // http-api.md §9.14: as if absent.
-        if node != Node::Null {
-            known.push(Member {
-                field: Ok(field),
-                is_second,
-                is_reset: false,
-                node,
-            });
+        if new.node != Node::Null {
+            known.push(new);
         }
+    }
+    // http-api.md §9.20
+    let mut pings = known.iter().filter(|member| member.is_of("H2PING"));
+    if owner == "CheckType"
+        && pings.any(|ping| !ping.is_empty())
+        && !known.iter().any(|member| member.is_of("H2PingUseTLS"))
+    {
+        known.push(Member {
+            key: Ok(Spelling::plain("H2PingUseTLS")),
+            is_reset: false,
+            node: Node::Bool(true),
+        });
     }
     known
 }
@@ -685,7 +840,7 @@ fn known(
 /// The members of a struct.
 struct Fields<'a> {
     members: IntoIter<Member>,
-    value: Option<(&'static str, bool, Node)>,
+    value: Option<(Spelling, bool, Node)>,
     owner: &'static str,
     at: At<'a>,
 }
@@ -700,23 +855,26 @@ impl<'de> MapAccess<'de> for Fields<'_> {
         let Some(member) = self.members.next() else {
             return Ok(None);
         };
-        let field = member.field?;
-        self.value = Some((field, member.is_reset, member.node));
-        seed.deserialize(field.into_deserializer()).map(Some)
+        let key = member.key?;
+        self.value = Some((key, member.is_reset, member.node));
+        seed.deserialize(key.field.into_deserializer()).map(Some)
     }
 
     fn next_value_seed<S: DeserializeSeed<'de>>(&mut self, seed: S) -> Result<S::Value, Error> {
-        let (word, is_reset, node) = self.value.take().unwrap_or(("", false, Node::Null));
-        let go = self.at.shape.go_type(self.owner, word);
+        let absent = (Spelling::plain(""), false, Node::Null);
+        let (key, is_reset, node) = self.value.take().unwrap_or(absent);
+        // A second spelling stands beside the `Alias` (§9.19).
+        let alias = self.at.path.filter(|_| key.rank > 0);
         let word = Word {
-            before: self.at.path,
-            word,
+            before: alias.map_or(self.at.path, |alias| alias.before),
+            text: key.word,
+            is_duration: DURATIONS.contains(&key.field),
         };
         seed.deserialize(De {
             node: Some(node),
             at: At {
                 path: Some(&word),
-                go,
+                go: self.at.shape.go_type(self.owner, key.field),
                 is_reset,
                 ..self.at
             },
@@ -992,6 +1150,116 @@ mod tests {
         assert_eq!((refused, taken), (40, 45));
     }
 
+    /// `v` without what is empty, as the log shows it.
+    fn pruned(v: Value) -> Value {
+        match v {
+            Value::Array(items) => items.into_iter().map(pruned).collect(),
+            Value::Object(members) => {
+                let members = members.into_iter().map(|(key, v)| (key, pruned(v)));
+                let empty = [
+                    json!(null),
+                    json!(""),
+                    json!(0),
+                    json!(false),
+                    json!([]),
+                    json!({}),
+                ];
+                Value::Object(members.filter(|(_, v)| !empty.contains(v)).collect())
+            }
+            v => v,
+        }
+    }
+
+    // req: API-003
+    #[test]
+    fn keys_of_a_sidecar_and_an_upstream_are_as_recorded() {
+        // http-api.md §9.19, §9.20
+        const SIDECAR: &str = "/Connect/SidecarService";
+        let log = include_str!("../../../fixtures/api/server-agent/logs/w15-1.txt");
+        let (mut section, mut key) = ("", "");
+        let (mut refused, mut taken) = (0, 0);
+        for line in log.lines() {
+            if let Some(next) = line.strip_prefix("== ") {
+                section = next.split([':', ',']).next().unwrap();
+            }
+            let codes = [": 200 ", ": 400 ", ": 500 "];
+            let Some(at) = codes.iter().filter_map(|code| line.find(code)).min() else {
+                continue;
+            };
+            let (sent, answer) = (line[..at].trim_start(), &line[at + 2..]);
+            let mut value = sent;
+            if section.starts_with("keys of") && line.as_bytes()[2] != b' ' {
+                (key, value) = sent.split_once(" = ").unwrap();
+            }
+            let member = format!("{{\"{key}\":{value}}}");
+            let sidecar =
+                |part: &str| format!(r#"{{"Service":"s","Connect":{{"SidecarService":{part}}}}}"#);
+            let check = |part: &str| {
+                vec![
+                    (
+                        format!("{SIDECAR}/Check"),
+                        sidecar(&format!(r#"{{"Check":{part}}}"#)),
+                    ),
+                    // "0 of 162 differ"
+                    (
+                        format!("{SIDECAR}/Checks/0"),
+                        sidecar(&format!(r#"{{"Checks":[{part}]}}"#)),
+                    ),
+                ]
+            };
+            let one = |path: &str, service| vec![(path.to_owned(), service)];
+            let services = match (section, key) {
+                ("keys of Connect.SidecarService.Check", _) => check(&member),
+                ("both spellings in one check", _) => check(&format!("{{{sent}}}")),
+                ("keys of Connect.SidecarService", _) => one(SIDECAR, sidecar(&member)),
+                ("keys of Service", "Service.AI") => {
+                    one("/AI", format!(r#"{{"Service":"s","AI":{value}}}"#))
+                }
+                ("keys of Service", "SidecarService.AI") => {
+                    let path = format!("{SIDECAR}/AI");
+                    one(&path, sidecar(&format!(r#"{{"AI":{value}}}"#)))
+                }
+                ("keys of Service", _) => one("", member),
+                ("keys of Proxy.Upstreams" | "keys of Proxy.Upstreams of a connect-proxy", _) => {
+                    let proxy = format!(r#"{{"Service":"s","Proxy":{{"Upstreams":[{member}]}}}}"#);
+                    one("/Proxy/Upstreams/0", proxy)
+                }
+                ("every key and value on 0x04", _) => one("", sent.to_owned()),
+                _ => panic!("{section}"),
+            };
+            for (path, sent) in services {
+                let got = service(&sent);
+                if let Some(recorded) = answer.strip_prefix("400 ") {
+                    let recorded = recorded.strip_prefix(R.prefix).unwrap();
+                    // The tail comes with the route.
+                    let end = " - Namespaces are a Consul Enterprise feature";
+                    let mut recorded = recorded.trim_end_matches(end).to_owned();
+                    if path.ends_with("/Checks/0") {
+                        recorded = recorded.replace(".Check.", ".Checks.");
+                    }
+                    assert_eq!(got.expect_err(&sent), recorded, "{sent}");
+                    refused += 1;
+                    continue;
+                }
+                let got = kiyome_codec::to_vec(&got.expect(&sent)).unwrap();
+                let got: Value = kiyome_codec::from_slice(&got).unwrap();
+                taken += 1;
+                // The 500s are the server's; the last line stands for what follows it.
+                let stored = answer.rsplit_once("0x04 ").map(|(_, stored)| stored);
+                let stored = stored.or(answer.strip_prefix("200 {").map(|_| &answer[4..]));
+                if let Some(stored) = stored {
+                    let stored: Value = serde_json::from_str(stored).unwrap();
+                    let got = got.pointer(&path).unwrap();
+                    assert!(
+                        *got == stored || pruned(got.clone()) == stored,
+                        "{sent}: {got}"
+                    );
+                }
+            }
+        }
+        assert_eq!((refused, taken), (214, 180));
+    }
+
     // req: API-003
     #[test]
     fn a_transaction_has_names_of_its_own() {
@@ -1114,8 +1382,9 @@ mod tests {
                         is_known || row.2 == go || row.2 == format!("structs.{go}"),
                         "{row:?}"
                     );
-                } else if !basic.contains(&base) && get(base).is_none() {
-                    assert_eq!(key, "AI", "{name} {go}");
+                } else {
+                    let is_known = basic.contains(&base) || get(base).is_some();
+                    assert!(is_known, "{name}.{key} {go}");
                 }
                 if ["int", "time.Duration"].contains(&go) && key != "LockDelay" {
                     assert_eq!(
@@ -1125,6 +1394,18 @@ mod tests {
                     );
                 }
             }
+        }
+        // Read and dropped.
+        rows.insert(("CheckType", "ServiceID"));
+        // `AI`, whose structs are not generated.
+        reached.extend(["AI", "AIMCPServer"]);
+        for (owner, _, field) in SPELLINGS {
+            let has = |fields: &Vec<(&str, &str, &str)>| fields.iter().any(|f| f.0 == *field);
+            assert!(
+                schema.get(owner).is_none_or(has) || *field == "ServiceID",
+                "{owner}.{field}"
+            );
+            assert!(NAMELESS.contains(owner), "{owner}");
         }
         assert_eq!(rows, GO_TYPES.iter().map(|row| (row.0, row.1)).collect());
         assert_eq!(hidden, MSGPACK_ONLY.iter().copied().collect());
@@ -1250,10 +1531,53 @@ mod tests {
             (format!("{snake},{plain}"), "a"),
             (format!("{snake},{snake}"), "b"),
             (format!(r#""DestinationServiceName":null,{snake}"#), "b"),
+            (format!(r#""DestinationServiceName":"",{snake}"#), "b"),
+            (format!(r#"{snake},"DestinationServiceName":"""#), "b"),
+            // ruling: M5-Q56
+            (r#""Destination_ServiceName":"c""#.into(), "c"),
         ] {
             let got = service(&format!(r#"{{"Proxy":{{{sent}}}}}"#)).unwrap();
             assert_eq!(got.proxy.destination_service_name, name, "{sent}");
         }
+        // §9.19: without the last `Alias`, also further down.
+        for (sent, end) in [
+            (
+                r#"{"local_service_port":"x"}"#,
+                "local_service_port of type int",
+            ),
+            (
+                r#"{"access_logs":{"Enabled":"x"}}"#,
+                "access_logs.Enabled of type bool",
+            ),
+        ] {
+            let got = service(&format!(r#"{{"Proxy":{sent}}}"#)).unwrap_err();
+            let text =
+                "json: cannot unmarshal string into Go struct field NodeService.Service.Proxy";
+            assert_eq!(got, format!("{text}.{end}"));
+        }
+        let check = |sent: &str| {
+            let sent = format!(r#"{{"Connect":{{"SidecarService":{{"Check":{sent}}}}}}}"#);
+            service(&sent)
+                .unwrap()
+                .connect
+                .sidecar_service
+                .unwrap()
+                .check
+        };
+        // An empty one gives way, and what a `null` ended.
+        for sent in [
+            r#"{"ScriptArgs":[],"script_args":["a"]}"#,
+            r#"{"script_args":["a"],"args":[]}"#,
+            r#"{"ScriptArgs":["b"],"ScriptArgs":null,"args":["a"]}"#,
+            r#"{"args":["a"],"ScriptArgs":null}"#,
+        ] {
+            assert_eq!(check(sent).script_args.unwrap(), ["a"], "{sent}");
+        }
+        let got =
+            check(r#"{"deregister_critical_service_after":5,"DeregisterCriticalServiceAfter":0}"#);
+        assert_eq!(got.deregister_critical_service_after, 5);
+        // `null` is as if absent (§9.14).
+        assert!(check(r#"{"H2PING":"v","H2PingUseTLS":null}"#).h2_ping_use_tls);
     }
 
     // req: API-003
@@ -1524,9 +1848,6 @@ mod tests {
             "json: cannot unmarshal number 1e400 into Go struct field \
              NodeService.Service.Proxy.Alias.Config of type float64"
         );
-        let got = service(r#"{"AI":{"a":1}}"#).unwrap();
-        let ai = Opaque::Map(vec![(Opaque::str("a"), Opaque::F64(1.0))]);
-        assert_eq!(got.ai, ai);
     }
 
     // req: API-003, FSM-1
@@ -1658,6 +1979,7 @@ mod tests {
         } else {
             match (go, key) {
                 (_, "Ports" | "LocalServicePorts") => json!([of("ServicePort")]),
+                (_, "AI") => json!({ "InferenceModel": { "Path": key }, "Role": key }),
                 ("interface{}", _) => json!([1.5, null, { "b": "c" }]),
                 ("time.Duration", _) if more.contains("string in JSON") => json!("1m30s"),
                 ("time.Duration" | "int" | "uint" | "uint64", _) => json!(key.len()),
