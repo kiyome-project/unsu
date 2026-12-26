@@ -356,6 +356,11 @@ mod tests {
         w.prune_lock_delays();
         let keys: Vec<_> = w.data().lock_delays.keys().cloned().collect();
         assert_eq!(keys, ["c"]);
+        // Nothing more is over: the map stays as it is, however many it holds.
+        let before = w.data().lock_delays.clone();
+        w.pruned = false;
+        w.prune_lock_delays();
+        assert!(w.data().lock_delays.ptr_eq(&before));
     }
 
     // req: ARC-6, KV-001

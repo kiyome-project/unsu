@@ -179,6 +179,8 @@ impl Write<'_> {
             if !seen.insert(k.1.clone()) {
                 continue;
             }
+            #[cfg(test)]
+            tests::LOOKED_UP.with(|n| n.set(n.get() + 1));
             match self.data().checks.get(&k) {
                 None if id.is_empty() => return Err(StateError::UnnamedCheck),
                 None => return Err(StateError::MissingCheckRegistration(id.to_owned())),
@@ -245,11 +247,18 @@ impl Write<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use unsu_structs::{HealthCheck, RegisterRequest, ServiceCheck};
 
     use super::*;
     use crate::data::{Snapshot, Store, write};
     use crate::restore::Restore;
+
+    thread_local! {
+        /// The checks that creates looked up on this thread.
+        pub(super) static LOOKED_UP: Cell<usize> = const { Cell::new(0) };
+    }
 
     /// `node` with the checks `ids` in `status`.
     fn checks(node: &str, ids: &[&str], status: &str) -> RegisterRequest {
@@ -279,6 +288,26 @@ mod tests {
 
     fn ids(snap: &Snapshot) -> Vec<&str> {
         snap.sessions().map(|s| s.id.as_str()).collect()
+    }
+
+    // req: ARC-6, KV-001
+    #[test]
+    fn a_create_looks_a_check_up_once() {
+        // Each lookup compares the name of the node, which can be long.
+        let mut store = Store::new();
+        commit(&mut store, |w| {
+            w.ensure_registration(&checks("n", &["a", "b"], "passing"))
+                .unwrap();
+            w.create_session(Session {
+                id: "s".into(),
+                node: "n".into(),
+                checks: Some(["a", "A", "b", "a"].map(Into::into).to_vec()),
+                node_checks: Some(vec!["B".into()]),
+                ..Session::default()
+            })
+            .unwrap();
+        });
+        assert_eq!(LOOKED_UP.with(Cell::get), 2);
     }
 
     // M5-Q66.
