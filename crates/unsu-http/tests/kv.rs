@@ -469,6 +469,10 @@ fn unreadable_parameters_write_nothing() {
             assert_eq!(write(&host.app, "PUT", path).await, done(true), "{path}");
         }
         assert_eq!(write(&host.app, "DELETE", "a?cas=0").await, done(false));
+        // http-api.md §4.5, `w20`
+        for path in ["none?cas=5", "none?cas=0"] {
+            assert_eq!(write(&host.app, "DELETE", path).await, done(true), "{path}");
+        }
     });
 }
 

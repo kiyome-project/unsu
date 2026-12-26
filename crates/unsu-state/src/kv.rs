@@ -147,7 +147,7 @@ impl Write<'_> {
     /// - `cas` does so only if `ModifyIndex` is the key's (0: the key is
     ///   absent);
     /// - `delete` removes the key and leaves a tombstone; `delete-cas` only
-    ///   under the `cas` rule; `delete-tree` removes every key under the
+    ///   if `ModifyIndex` is the key's, and it is true for a missing key; `delete-tree` removes every key under the
     ///   prefix and leaves one tombstone, keyed by the prefix (`snapshot.md`
     ///   §8);
     /// - `lock` acquires the key for `Session` (`LockIndex` counts each new
@@ -166,8 +166,8 @@ impl Write<'_> {
     /// [`StateError::MissingSession`] for a lock or unlock without a session,
     /// [`StateError::InvalidSession`] for a lock by a session that does not
     /// exist, [`StateError::UnknownOperation`] for another `Op`.
-    // ruling: deleting a missing key writes nothing, not even a tombstone — DELETE answers true
-    // (`kv` recording, delete-missing) and no index was observed; a tombstone needs a key to bury.
+    // http-api.md §4.5, `w20`: deleting a missing key answers true and moves no index, so it writes
+    // nothing, not even a tombstone.
     // ruling: a delete removes a locked key as well, and its lock with it — no recording deletes a
     // held key; the lock lives on the entry.
     pub fn kvs_apply(&mut self, req: &KVSRequest) -> Result<bool, StateError> {
@@ -178,7 +178,8 @@ impl Write<'_> {
             .as_ref()
             .map_or((String::new(), 0), |o| (o.session.clone(), o.lock_index));
         match req.op.as_str() {
-            "cas" | "delete-cas" if e.modify_index != current => return Ok(false),
+            "cas" if e.modify_index != current => return Ok(false),
+            "delete-cas" if old.is_some() && e.modify_index != current => return Ok(false),
             "set" | "cas" => self.put_kv(entry(e, session, e.lock_index), old.as_deref()),
             "delete" | "delete-cas" => {
                 if self.remove_kv(&e.key) {

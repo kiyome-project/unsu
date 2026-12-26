@@ -218,6 +218,8 @@ fn kvs_apply_reply_bool_per_op() {
         let modify = c.server(1).unwrap().reader().snapshot().kv_get("b/k").1;
         assert!(!kv_apply(&kvs("delete-cas", "b/k", "", modify - 1)).await);
         assert!(kv_apply(&kvs("delete-cas", "b/k", "", modify)).await);
+        // http-api.md §4.5, `w20`: true for a missing key.
+        assert!(kv_apply(&kvs("delete-cas", "b/k", "", modify)).await);
         assert!(!kv_apply(&kvs("set", "b/k", "", 0)).await);
         assert!(!kv_apply(&kvs("delete", "b/k", "", 0)).await);
         assert!(!kv_apply(&kvs("set", "b/t/1", "", 0)).await);

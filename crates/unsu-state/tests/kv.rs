@@ -229,6 +229,24 @@ fn failed_cas_returns_false() {
     assert_eq!(snap.kv_get("app/a"), (None, 8));
 }
 
+// req: KV-001, STS-4
+#[test]
+fn delete_cas_of_a_missing_key_is_true() {
+    // http-api.md §4.5, `w20`: with any index, and no index of the reads moves.
+    let mut store = Store::new();
+    set(&mut store, 1, "keep", "v");
+    set(&mut store, 2, "gone", "v");
+    kv(&mut store, 3, &req("delete", "gone", None));
+    let cases = ["none", "gone", "keep"].map(|key| [(key, 5), (key, 0)]);
+    for (at, (key, index)) in (4..).zip(cases.concat()) {
+        let mut del = req("delete-cas", key, None);
+        del.dir_ent.modify_index = index;
+        let (ok, snap) = kv(&mut store, at, &del);
+        assert_eq!(ok, key != "keep", "{key} {index}");
+        assert_eq!(snap.table_index_for(&[Table::Kvs, Table::Tombstones]), 3);
+    }
+}
+
 // req: STS-4, KV-001, BQ-2
 #[test]
 fn delete_leaves_a_tombstone_and_moves_the_prefix_index() {
