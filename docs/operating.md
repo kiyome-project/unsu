@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
 
-The HTTP API has no routes below `/v1/agent`, `/v1/operator`, `/v1/snapshot` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
+The HTTP API has no routes below `/v1/agent`, `/v1/snapshot` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
 
 ## Who can reach the API, and what they can do
 
@@ -10,7 +10,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration |
 | HTTPS API | nobody, it is off | the same |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
@@ -103,6 +103,8 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 - Where others write too, use `?cas=` with the `ModifyIndex` that you read. If the first `PUT` was done, the second answers `false` and changes nothing. Then read the key to see whose value it has.
 - A session that is created again exists twice. Give it a `Name`, and look for that in `/v1/session/list` first. A prepared query with a `Name` cannot exist twice: if the first try was done, the second fails with `aliases an existing query name`.
 - **A transaction** can be sent again if each of its operations that write is a `cas` or a `delete-cas` with the index that you read: if the first try was done, the second changes nothing, and is a 409 if there is a `cas` in it. Without them it writes twice. Asked through a follower it can also end in `RPC call timed out` after the leader has applied it, and the text does not say so.
+- **`DELETE /v1/operator/raft/peer` for the leader itself**, asked through a follower, answers 500 `rpc error making call: the leader changed during the call` although the server is removed. Look at `/v1/operator/raft/configuration` before you try again.
+- **`POST /v1/operator/raft/transfer-leader?id=` answers `{"Success":true}` also when another server than the one you named leads afterwards.** `/v1/operator/raft/configuration` shows which one does.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
 
 Four things are different from Consul for a program that writes:

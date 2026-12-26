@@ -8,9 +8,9 @@
 //! # Accepted risks
 //!
 //! The `unsu` binary has only `agent` and `version` yet, and the HTTP API has no route below
-//! `/v1/operator` or `/v1/agent`: the commands that these rows and some errors and warnings name,
-//! `operator raft remove-peer` and `list-peers`, come with M7 and their HTTP routes later in M5;
-//! until then only the RPC methods behind them serve.
+//! `/v1/agent`: the commands that these rows and some errors and warnings name, `operator raft
+//! remove-peer` and `list-peers`, come with M7; until then their HTTP routes serve, `DELETE
+//! /v1/operator/raft/peer` and `GET /v1/operator/raft/configuration`.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
@@ -38,9 +38,11 @@
 //!   (`Operator.AutopilotSetConfiguration`) and move the leadership (gRPC `TransferLeader` on
 //!   `0x08`), as in Consul with ACLs off. The autopilot configuration acts: such a host can
 //!   clear `MinQuorum`, turn dead-server cleanup on and set `ServerStabilizationTime` to 0, so
-//!   the `min_quorum` advice below holds only while port 8300 is authenticated. Looped
-//!   `TransferLeader` calls delay the leader's own work (the next row). TLS with
-//!   `verify_incoming` is the defence.
+//!   the `min_quorum` advice below holds only while port 8300 is authenticated and the HTTP API
+//!   refuses its writes. Looped `TransferLeader` calls delay the leader's own work ("Leadership
+//!   transfer under load"). TLS with `verify_incoming` is the defence. Whoever reaches the HTTP API
+//!   can do all of this below `/v1/operator` too (the next row); there
+//!   `http_config.allow_write_http_from` is one more defence.
 //! - **Unauthenticated HTTP API** (rulings M5-Q10, Q29, Q39). Until ACLs exist, whoever can connect
 //!   to `ports.http` can use every route, and to `ports.https` whoever has a certificate of the CA,
 //!   or everyone without `tls.https.verify_incoming`. That is only this machine at the default
