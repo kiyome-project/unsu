@@ -12,9 +12,9 @@ use unsu_rpc::Request;
 use unsu_server::{Permit, Server};
 use unsu_structs::{
     ChecksInStateRequest, DCSpecificRequest, DirEntry, HealthCheck, IndexedCheckServiceNodes,
-    IndexedServiceNodes, KVSRequest, KeyListRequest, NodeService, NodeSpecificRequest,
+    IndexedServiceNodes, KVSRequest, KeyListRequest, Node, NodeService, NodeSpecificRequest,
     PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryRequest,
-    QueryMeta, RegisterRequest, ServiceQuery, ServiceSpecificRequest,
+    QueryMeta, RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnNodeOp, TxnOp, TxnRequest,
 };
 
 #[global_allocator]
@@ -353,8 +353,32 @@ fn a_blocked_read_keeps_no_long_list_of_names() {
             ..RegisterRequest::default()
         };
         s.propose(raw(0, &enc(&tagged))).await?;
+        // And nodes: a list of them has 8 bytes for each, so it is counted for more reads.
+        for part in 0..5 {
+            let ops = (0..4000).map(|i| TxnOp {
+                node: Some(Box::new(TxnNodeOp {
+                    verb: "set".into(),
+                    node: Node {
+                        node: format!("n-{part}-{i}"),
+                        address: "192.0.2.1".into(),
+                        ..Node::default()
+                    },
+                })),
+                ..TxnOp::default()
+            });
+            let nodes = TxnRequest {
+                ops: Some(ops.collect()),
+                ..TxnRequest::default()
+            };
+            s.propose(raw(8, &enc(&nodes))).await?;
+        }
         let reads = |min_query_index| {
             [
+                Request::CatalogListNodes(Box::new(DCSpecificRequest {
+                    min_query_index,
+                    max_query_time: 5_000_000_000,
+                    ..DCSpecificRequest::default()
+                })),
                 Request::KvsListKeys(Box::new(KeyListRequest {
                     prefix: "k/".into(),
                     min_query_index,

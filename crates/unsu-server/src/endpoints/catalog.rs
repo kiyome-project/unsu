@@ -30,8 +30,8 @@ use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
 use super::{
-    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_list,
-    encode_rows, entry, many, refused, sizes_are_large, unexpected,
+    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_rows,
+    entry, many, refused, sizes_are_large, unexpected,
 };
 use crate::offload::{Kind, LARGE};
 use crate::raft::MAX_ENTRY;
@@ -568,32 +568,41 @@ impl Server {
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<Node>(&r.filter).await?;
-        let kind = Kind::filter(filter.is_some());
-        let (nodes, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
+        let min_index = r.min_query_index;
+        self.read_list(
+            Asked {
+                min_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::filter(filter.is_some()),
+            },
+            |s, set| {
                 set.table(Table::Nodes);
+                let index = s.table_index_for(&[Table::Nodes, Table::Services]);
+                (index, many(s.nodes()))
+            },
+            |s| {
                 let found = s
                     .nodes()
                     .filter(|n| meta_matches(n, r.node_meta_filters.as_ref()))
                     .cloned();
-                let index = s.table_index_for(&[Table::Nodes, Table::Services]);
-                let nodes = listed(s, found, copied, filter.as_ref(), &r.source.node, |n| {
-                    &n.node
-                });
-                (nodes, index)
-            })
-            .await?;
-        let mut nodes = nodes;
-        if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
-            nodes = None;
-        }
-        encode_list(Method::CatalogListNodes, nodes, |nodes| {
-            let reply = IndexedNodes {
-                nodes,
-                ..IndexedNodes::default()
-            };
-            reply.with_meta(&meta)
-        })
+                let near = &r.source.node;
+                listed(s, found, copied, filter.as_ref(), near, |n| &n.node)
+            },
+            |nodes| are_large(nodes.as_deref()),
+            |mut nodes, meta| {
+                let mut meta = meta.clone();
+                if not_modified(r.allow_not_modified_response, min_index, &mut meta) {
+                    nodes = None;
+                }
+                encode_rows(Method::CatalogListNodes, nodes, copied, |nodes| {
+                    let reply = IndexedNodes {
+                        nodes,
+                        ..IndexedNodes::default()
+                    };
+                    reply.with_meta(&meta)
+                })
+            },
+        )
         .await
     }
 
