@@ -384,10 +384,14 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         } else {
             "any host that reaches it"
         };
+        let can = if cfg.http_config.allow_write_http_from.is_empty() {
+            "read and write all data"
+        } else {
+            "read all data, and write it from an address in http_config.allow_write_http_from"
+        };
         // unsu text
         all.push(format!(
-            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can read and write all \
-             data",
+            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can {can}",
             ips.join(", ")
         ));
     }

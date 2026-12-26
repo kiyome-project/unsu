@@ -859,6 +859,23 @@ fn dev_agent_serves_http_on_loopback() {
     assert_eq!(agent.listening(), 4);
 }
 
+// req: SEC-005, API-008, AGT-001
+#[test]
+fn the_agent_restricts_who_may_write() {
+    let tmp = tmp();
+    // http-api.md §9.12: loopback is not exempt.
+    let agent = Agent::start(&["-dev", "-allow-write-http-from=10.0.0.0/8"], tmp.path());
+    let mut io = TcpStream::connect(agent.http_addr()).unwrap();
+    io.set_read_timeout(Some(BOUND)).unwrap();
+    let put = b"PUT /v1/kv/a HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 1\r\n\r\nx";
+    std::io::Write::write_all(&mut io, put).unwrap();
+    let got = http::answer(&mut io);
+    assert!(got.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{got}");
+    assert!(got.ends_with("\r\n\r\nAccess is restricted"), "{got}");
+    let got = http::get(&agent.http_addr(), "/v1/status/leader");
+    assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+}
+
 // req: AGT-001
 #[test]
 fn taken_http_port_refuses_the_start() {

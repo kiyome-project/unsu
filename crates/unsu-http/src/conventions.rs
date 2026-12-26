@@ -2,6 +2,7 @@
 //! `?pretty`, compression and `response_headers`.
 
 use std::io;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
@@ -21,9 +22,9 @@ use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
 use unsu_server::{LARGE, Permit};
 
-use crate::Api;
 use crate::budget::Charge;
 use crate::params::{Query, decode};
+use crate::{Api, ConnInfo};
 
 /// 200 with `body` as JSON (http-api.md §3.1), made under the permit of `charge`, which goes on
 /// with the answer.
@@ -361,11 +362,22 @@ async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
     res
 }
 
-/// The request's query, or the answer that needs no handler.
+/// The request's query, or the answer that needs no handler. The order of the checks is that of
+/// http-api.md §9.12.
 fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
     // http-api.md §9.10, §9.12: before the method.
     let query = Query::parse(req.uri().query())
         .ok_or_else(|| text(StatusCode::INTERNAL_SERVER_ERROR, ""))?;
+    let Some(config) = req.extensions().get::<Arc<Config>>() else {
+        // unsu text
+        let problem = "unsu: nothing says who may send this request";
+        return Err(text(StatusCode::INTERNAL_SERVER_ERROR, problem));
+    };
+    let rules = &config.http_config;
+    if is_blocked(rules, req.uri().path()) {
+        let problem = "Endpoint is blocked by agent configuration";
+        return Err(text(StatusCode::FORBIDDEN, problem));
+    }
     let method = req.method();
     if !methods.contains(method) {
         // http-api.md §3.5; below `/v1/query/` §9.24.
@@ -389,8 +401,26 @@ fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
         }
         return Err(res);
     }
+    if method != Method::GET && !may_write(rules, req.extensions().get()) {
+        return Err(text(StatusCode::FORBIDDEN, "Access is restricted"));
+    }
     refuse_enterprise(method, req.uri().path(), &query)?;
     Ok(query)
+}
+
+/// Whether an entry of `block_endpoints` is the beginning of the decoded path, not of the key that
+/// the path is cleaned to (http-api.md §9.12; ruling M5-Q57).
+fn is_blocked(rules: &HttpConfig, path: &str) -> bool {
+    let mut entries = rules.block_endpoints.iter();
+    decode(path).is_none_or(|path| entries.any(|entry| path.starts_with(entry.as_bytes())))
+}
+
+/// Whether `allow_write_http_from` lets in the other end of the connection; no header counts
+/// (http-api.md §9.12).
+fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
+    let allowed = &rules.allow_write_http_from;
+    allowed.is_empty()
+        || conn.is_some_and(|c| allowed.iter().any(|cidr| cidr.contains(c.client().ip())))
 }
 
 /// `ns` and `partition` may be empty only, but the status routes, a transaction, the routes of
@@ -512,7 +542,6 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
@@ -521,7 +550,6 @@ mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
-    use crate::ConnInfo;
 
     fn charge(size: usize) -> Charge {
         Charge::new(size).unwrap_or_else(|_| panic!("no room"))
@@ -626,7 +654,9 @@ mod tests {
                 let app = route("/", &[Method::PUT], put(handler)).with_state(api.clone());
                 for (len, status) in [(524_288, 200), (524_289, 413)] {
                     let addr = "127.0.0.1:1".parse()?;
-                    let request = Request::put("/").extension(ConnInfo::new(addr, addr));
+                    let request = Request::put("/")
+                        .extension(ConnInfo::new(addr, addr))
+                        .extension(Arc::clone(&api.config));
                     let request = request.body(Body::from(vec![b'x'; len])).unwrap();
                     let res = app.clone().oneshot(request).await.unwrap();
                     assert_eq!(res.status().as_u16(), status);
@@ -652,11 +682,18 @@ mod tests {
         sim.client("test", async move {
             c.started().await?;
             let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let config = Arc::clone(&api.config);
             let app = route("/", &[Method::GET, Method::PUT], put(async || "put")).with_state(api);
             let ask = |method| {
                 let request = Request::builder().method(method).uri("/");
+                let request = request.extension(Arc::clone(&config));
                 tokio::spawn(app.clone().oneshot(request.body(Body::empty()).unwrap()))
             };
+            // Without the config nobody gets in.
+            let Ok(res) = app.clone().oneshot(Request::new(Body::empty())).await;
+            assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let text = body(res).await;
+            assert_eq!(text, b"unsu: nothing says who may send this request");
             let Ok(res) = ask(Method::PUT).await.unwrap();
             assert_eq!(body(res).await, b"put");
             let got = ask(Method::GET).await;

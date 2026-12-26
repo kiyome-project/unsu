@@ -203,6 +203,39 @@ async fn an_answer_before_the_value_is_read_closes() {
     }
 }
 
+// req: SEC-005, API-008
+#[tokio::test]
+async fn a_refused_write_does_not_wait_for_its_body() {
+    let hcl = r#"http_config {
+        allow_write_http_from = ["10.0.0.0/8"]
+        block_endpoints = ["/v1/kv/b"]
+    }"#;
+    let s = start_with(-1, hcl, "127.0.0.1:0").await;
+    // http-api.md §9.12; `fixtures/api/server-agent/logs/w11-1.txt`
+    for (path, text) in [
+        ("/v1/kv/a", "Access is restricted"),
+        ("/v1/txn", "Access is restricted"),
+        ("/v1/kv/b", "Endpoint is blocked by agent configuration"),
+    ] {
+        for body in [
+            "Content-Length: 524289\r\n\r\n",
+            "Content-Length: 524289\r\n\r\n[",
+            "Content-Length: 10\r\nExpect: 100-continue\r\n\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n5\r\nab",
+        ] {
+            let request = format!(
+                "PUT {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 10.0.0.1\r\n{body}"
+            );
+            // Until the server closes, though the rest never comes.
+            let got = read(&mut send(s.addr, &request).await).await;
+            assert!(got.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{got}");
+            assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+            assert!(got.ends_with(&format!("\r\n\r\n{text}")), "{got}");
+        }
+    }
+    assert_eq!(s.server.client_writes(), 0);
+}
+
 // req: API-003, KV-001
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_reads_no_body() {

@@ -624,6 +624,8 @@ Observed on 2.1.1 (`consul validate`, start-up and `DebugConfig`; `fixtures/api/
 
 Any other key is `invalid config key http_config.<name>`. `allow_write_http_from` at the top level is an invalid key too; the cap on request bodies is under `limits` (5.7).
 
+In unsu the first three keys have an effect (`docs/operating.md`); the others are accepted and named in the log at the start as ignored.
+
 ## 6. `service`/`services`, `check`/`checks`, `watches`
 
 - `service { }` registers one service; `services [ ]` several (config files only, not the HTTP API). `check { }` is one check inside a service; `checks [ ]` several. Service and check definitions are reloadable (docs). Config-file registration needs `acl.tokens.config_file_service_registration` or the definition's `token` when ACLs are on.

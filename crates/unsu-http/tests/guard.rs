@@ -1,4 +1,5 @@
-//! The browser guard (rulings M5-Q10, Q42; http-api.md §9.12).
+//! The browser guard (rulings M5-Q10, Q42), `allow_write_http_from` and `block_endpoints`
+//! (http-api.md §9.12).
 #![allow(clippy::unwrap_used, clippy::panic)] // test-only crate
 
 mod common;
@@ -6,7 +7,7 @@ mod common;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Request, Version, header};
-use common::{Answer, on_server, request, send};
+use common::{Answer, cut, get, on_host, on_server, put, request, send, send_body};
 use unsu_http::ConnInfo;
 
 const LEADER: &str = "/v1/status/leader";
@@ -343,5 +344,204 @@ fn compat_mode_turns_the_guard_off() {
         }
         let script = from_site(asked("GET", LAN, &["10.0.0.5"], &[]), &["cross-site"]);
         assert_eq!(status(&app, script).await, 200);
+    });
+}
+
+const RESTRICTED: &str = "Access is restricted";
+const BLOCKED: &str = "Endpoint is blocked by agent configuration";
+
+/// `r` on a connection from `client`.
+fn from(client: &str, mut r: Request<Body>) -> Request<Body> {
+    let (client, local) = (format!("{client}:40000"), LAN.parse().unwrap());
+    let conn = ConnInfo::new(client.parse().unwrap(), local);
+    r.extensions_mut().insert(conn);
+    r
+}
+
+/// The 403 with this text and the headers of every route.
+fn assert_403(a: &Answer, text: &str, what: &str) {
+    assert_eq!((a.status.as_u16(), a.text()), (403, text), "{what}");
+    for (name, value) in [
+        ("content-type", Some("text/plain; charset=utf-8")),
+        ("vary", Some("Accept-Encoding")),
+        ("x-consul-default-acl-policy", Some("allow")),
+        ("allow", None),
+    ] {
+        assert_eq!(a.header(name), value, "{what}: {name}");
+    }
+}
+
+// req: SEC-005, API-008
+#[test]
+fn writes_from_elsewhere_are_refused() {
+    // http-api.md §9.12; `fixtures/api/server-agent/logs/f10-1.txt`
+    let hcl = r#"http_config { allow_write_http_from = ["127.0.0.0/8"] }"#;
+    on_host(hcl, async |host| {
+        let app = &host.app;
+        for (method, path) in [
+            ("PUT", "/v1/kv/a"),
+            ("DELETE", "/v1/kv/a"),
+            ("PUT", "/v1/catalog/register"),
+            ("PUT", "/v1/catalog/deregister"),
+            ("PUT", "/v1/txn"),
+            ("PUT", "/v1/session/create"),
+            ("PUT", "/v1/session/renew/x"),
+            ("PUT", "/v1/session/destroy/x"),
+            ("POST", "/v1/query"),
+            ("PUT", "/v1/query/x"),
+            ("DELETE", "/v1/query/x"),
+            ("PUT", "/v1/coordinate/update"),
+            // Before `ns` and the key.
+            ("PUT", "/v1/kv/?ns=x"),
+        ] {
+            for client in ["10.0.0.9", "[::1]", "[::ffff:10.0.0.9]", "128.0.0.1"] {
+                // Reading this body would be another error.
+                let mut r = from(client, request(method, path));
+                *r.body_mut() = cut("{");
+                let what = format!("{method} {path} {client}");
+                assert_403(&send(app, r).await, RESTRICTED, &what);
+            }
+        }
+        // Also a transaction that only reads.
+        let read = r#"[{"KV":{"Verb":"get-tree","Key":""}}]"#;
+        let read = common::with_body(request("PUT", "/v1/txn"), read);
+        assert_403(&send(app, from("10.0.0.9", read)).await, RESTRICTED, "read");
+        for header in ["x-forwarded-for", "x-real-ip", "forwarded"] {
+            let mut r = from("10.0.0.9", request("PUT", "/v1/kv/a"));
+            let value = HeaderValue::from_static("127.0.0.1");
+            r.headers_mut().insert(header, value);
+            assert_403(&send(app, r).await, RESTRICTED, header);
+        }
+        // Not even with a connection unknown.
+        let mut r = request("PUT", "/v1/kv/a");
+        r.extensions_mut().remove::<ConnInfo>();
+        assert_403(&send(app, r).await, RESTRICTED, "no ConnInfo");
+        assert_eq!(host.server.client_writes(), 0);
+
+        for (method, path, want) in [
+            ("GET", "/v1/kv/a", 404),
+            ("GET", "/v1/kv/?keys", 200),
+            ("GET", "/v1/session/list", 200),
+            ("OPTIONS", "/v1/kv/a", 200),
+            ("OPTIONS", "/v1/txn", 200),
+            ("PUT", "/v1/nope", 404),
+            ("PUT", "/v1/catalog/nodes", 405),
+            ("PUT", "/v1/query/x/execute", 405),
+            ("POST", "/v1/kv/a", 405),
+            ("HEAD", "/v1/kv/a", 405),
+            ("put", "/v1/kv/a", 405),
+            ("POST", "/v1/kv/a?ns=x", 405),
+            ("PUT", "/v1/kv/a?%zz", 500),
+        ] {
+            let r = from("10.0.0.9", request(method, path));
+            assert_eq!(status(app, r).await, want, "{method} {path}");
+        }
+        for client in ["127.0.0.1", "[::ffff:127.0.0.1]", "127.9.9.9"] {
+            for method in ["PUT", "DELETE"] {
+                let a = send(app, from(client, request(method, "/v1/kv/a"))).await;
+                assert_eq!((a.status.as_u16(), a.text()), (200, "true"), "{client}");
+            }
+        }
+    });
+    // Loopback is not exempt, and no entry is everybody.
+    for (list, want) in [
+        (r#""10.0.0.0/8""#, 403),
+        (r#""10.0.0.0/8", "127.0.0.1/32""#, 200),
+        ("", 200),
+    ] {
+        let hcl = format!("http_config {{ allow_write_http_from = [{list}] }}");
+        on_server(&hcl, async move |app| {
+            let put = request("PUT", "/v1/kv/a");
+            assert_eq!(status(&app, put).await, want);
+        });
+    }
+}
+
+// req: API-008
+#[test]
+fn blocked_paths() {
+    // http-api.md §9.12, without `/v1/agent`; `fixtures/api/server-agent/logs/w11-1.txt`
+    let hcl = r#"http_config {
+        block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/", "/v1/status/leader/",
+            "v1/status/peers", "/v1/kv/C", "/v1/kv/s%2Fx"]
+        allow_write_http_from = ["127.0.0.0/8"]
+    }"#;
+    on_host(hcl, async |host| {
+        let app = &host.app;
+        for path in [
+            "/v1/kv/a",
+            "/v1/kv/%61",
+            "/v1/kv/a?raw",
+            "/v1/kv/a?ns=x",
+            "/v1/kv/a/",
+            "/v1/kv/ab",
+            "/v1/kv/a/b",
+            "/v1/kv/a%2Fb",
+            "/v1/kv/a%2F..%2Fc",
+            "/v1/kv/a%ff",
+            "/v1/kv/b/",
+            "/v1/kv/b%2F",
+            "/v1/kv/b/c",
+            "/v1/kv/C",
+            "http://other.example/v1/kv/a",
+        ] {
+            for method in ["GET", "OPTIONS", "PUT", "DELETE", "POST", "PATCH"] {
+                for client in ["127.0.0.1", "10.0.0.9"] {
+                    let a = send(app, from(client, request(method, path))).await;
+                    assert_403(&a, BLOCKED, &format!("{method} {path} {client}"));
+                }
+            }
+            let a = send(app, request("HEAD", path)).await;
+            assert_eq!((a.status.as_u16(), a.text()), (403, ""), "{path}");
+        }
+        assert_eq!(host.server.client_writes(), 0);
+        for key in ["b", "c", "s/x"] {
+            put(&host.server, key, 0, b"v").await;
+        }
+        for (path, want) in [
+            ("/v1/kv/b", 200),
+            ("/v1/kv/c", 200),
+            ("/v1/kv/s%2Fx", 200),
+            ("/v1/kv/s/x", 200),
+            ("/v1/status/leader", 200),
+            ("/v1/status/peers", 200),
+            ("/v1/kv/", 400),
+            ("/v1/kv/A", 404),
+            ("/v1/nope", 404),
+            ("/v1/nope?%zz", 404),
+            // ruling: M5-Q16: no route, where Consul has the 403.
+            ("/v1/%6Bv/a", 404),
+            ("/v1/kv//a", 307),
+            ("/v1/kv/./a", 307),
+            ("/v1/kv/a%0A", 400),
+        ] {
+            assert_eq!(get(app, path).await.status, want, "{path}");
+        }
+        for method in ["GET", "OPTIONS", "PUT", "POST"] {
+            let a = send(app, request(method, "/v1/kv/a?%zz")).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, ""), "{method}");
+        }
+        assert_eq!(status(app, request("PUT", "/v1/nope")).await, 404);
+    });
+}
+
+// req: API-008
+#[test]
+fn a_block_does_not_guard_a_key() {
+    // ruling: M5-Q57
+    let hcl = r#"http_config {
+        block_endpoints = ["/v1/kv/a"]
+        response_headers { "X-Own" = "1" }
+    }"#;
+    on_server(hcl, async |app| {
+        let other = "/v1/kv/x%2F..%2Fa";
+        let raw = format!("{other}?raw");
+        assert_eq!(send_body(&app, "PUT", other, "one").await.text(), "true");
+        assert_eq!(get(&app, &raw).await.text(), "one");
+        let set = r#"[{"KV":{"Verb":"set","Key":"a","Value":"dHdv"}}]"#;
+        assert_eq!(send_body(&app, "PUT", "/v1/txn", set).await.status, 200);
+        assert_eq!(get(&app, &raw).await.text(), "two");
+        let a = get(&app, "/v1/kv/a").await;
+        assert_eq!((a.text(), a.header("x-own")), (BLOCKED, Some("1")));
     });
 }

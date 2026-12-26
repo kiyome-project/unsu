@@ -147,7 +147,7 @@ pub fn router(api: Api) -> Router {
     Router::new().fallback(answer).with_state(front)
 }
 
-async fn answer(State(front): State<Front>, request: Request) -> Response {
+async fn answer(State(front): State<Front>, mut request: Request) -> Response {
     // Outside `response_headers` (ruling M5-Q19).
     let checked = conventions::check_host(&request)
         .and_then(|()| conventions::check_path(&front.config, &request));
@@ -158,6 +158,8 @@ async fn answer(State(front): State<Front>, request: Request) -> Response {
     {
         refusal
     } else {
+        // For `conventions::admit`.
+        request.extensions_mut().insert(Arc::clone(&front.config));
         let Ok(answer) = front.routes.oneshot(request).await;
         answer
     };
@@ -395,6 +397,74 @@ mod tests {
                 assert_eq!(txn("", &ops, free).await.0, 503, "{free}");
             }
             assert!(!is_stored("never"));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: API-008, SEC-005
+    #[test]
+    fn every_route_is_behind_the_rules() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // axum prints the paths of the router, however they came into it.
+            let routes = format!("{:?}", routes::router());
+            let is_route =
+                |s: &&str| s.starts_with('/') && *s != "/" && !s.contains("__private__axum");
+            let paths: Vec<_> = routes.split('"').filter(is_route).collect();
+            for known in ["/v1/kv/{*rest}", "/v1/query", "/v1/status/peers", "/v1/txn"] {
+                assert!(paths.contains(&known), "{known}: {routes}");
+            }
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            let ask = async |hcl: &str, method: &str, path: &str| {
+                let config = config(&c.dir(1), "", &format!("http_config {{ {hcl} }}"));
+                let request = Request::builder().method(method).uri(path).extension(conn);
+                let request = request.header("host", "localhost").body(Body::empty());
+                let app = router(Api::new(c.server(1).unwrap(), config));
+                let (parts, body) = app.oneshot(request.unwrap()).await.unwrap().into_parts();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                let text = String::from_utf8(body.into()).unwrap();
+                let allow = parts
+                    .headers
+                    .get("allow")
+                    .map(|a| a.to_str().unwrap().to_owned());
+                (parts.status.as_u16(), text, allow)
+            };
+            let block = r#"block_endpoints = ["/v1/"]"#;
+            let restrict = r#"allow_write_http_from = ["10.0.0.0/8"]"#;
+            let methods = ["GET", "HEAD", "PUT", "POST", "DELETE", "PATCH"];
+            for path in paths {
+                let path = path.replace("{*rest}", "x");
+                assert!(!path.contains('{'), "{path}");
+                let (status, _, allow) = ask(restrict, "OPTIONS", &path).await;
+                assert_eq!(status, 200, "{path}");
+                let allow = allow.unwrap();
+                for method in methods {
+                    let (status, text, _) = ask(restrict, method, &path).await;
+                    let what = format!("{method} {path}: {status} {text}");
+                    if !allow.split(',').any(|m| m == method) {
+                        assert_eq!(status, 405, "{what}");
+                    } else if method == "GET" {
+                        assert_ne!(status, 403, "{what}");
+                    } else {
+                        assert_eq!((status, &*text), (403, "Access is restricted"), "{what}");
+                    }
+                }
+                for method in methods.into_iter().chain(["OPTIONS"]) {
+                    let (status, text, _) = ask(block, method, &path).await;
+                    assert_eq!(status, 403, "{method} {path}: {text}");
+                    let is_blocked = text == "Endpoint is blocked by agent configuration";
+                    assert!(is_blocked || method == "HEAD", "{method} {path}: {text}");
+                }
+            }
+            for method in methods {
+                for hcl in [block, restrict] {
+                    assert_eq!(ask(hcl, method, "/v1/nope").await.0, 404, "{method}");
+                }
+            }
             Ok(())
         });
         sim.run().unwrap();

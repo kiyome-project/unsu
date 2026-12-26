@@ -1460,6 +1460,31 @@ fn public_client_addr_warns() {
     }
 }
 
+// req: AGT-001, SEC-005
+#[test]
+fn an_api_open_to_others_warns_that_they_read_what_they_may_not_write() {
+    let any = "client_addr = \"0.0.0.0\"\nports { http = 8500, https = 8501 }";
+    let tmp = tempfile::tempdir().unwrap();
+    for (list, writes) in [("\"127.0.0.0/8\"", false), ("", true)] {
+        let own = format!("http_config {{ allow_write_http_from = [{list}] }}");
+        let hcl = format!("{any}\n{own}\ntls {{ https {{ verify_incoming = true }} }}");
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl));
+        got.retain(|w| w.contains(" API "));
+        assert_eq!(got.len(), 2, "{got:?}");
+        for (line, who) in got.iter().zip([
+            "any host that reaches it",
+            "any client with a certificate of the CA",
+        ]) {
+            let can = if writes {
+                "can read and write all data"
+            } else {
+                "can read all data, and write it from an address in http_config.allow_write_http_from"
+            };
+            assert!(line.ends_with(&format!("{who} {can}")), "{line}");
+        }
+    }
+}
+
 // req: AGT-001, SEC-010
 #[test]
 fn an_api_open_to_other_web_pages_warns() {

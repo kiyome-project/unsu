@@ -14,6 +14,15 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 A config that turns ACLs on (`acl.enabled = true`, or a `default_policy` other than `allow`) stops the agent at the start, so that nobody relies on them. The agent also logs a warning at the start when it opens the API on an address that others can reach, or port 8300 without the two settings below.
 
+Two keys of `http_config` make this less for HTTP and HTTPS:
+
+| Key | What it does | What it does not do |
+|---|---|---|
+| `allow_write_http_from = ["192.0.2.0/24", "127.0.0.1/32"]`, or the flag `-allow-write-http-from`, once for each entry | Only these addresses may write (`PUT`, `POST`, `DELETE`), everybody else gets a 403 `Access is restricted`. An entry needs its length: one address is `/32`, or `/128` for IPv6. The entries of all files and flags count together; an empty list is everybody | **Everybody who reaches the API still reads all data.** 127.0.0.1 is no exception: list it if programs on the machine write. A transaction that only reads is refused too. Behind a proxy the address of the proxy counts, not that of its client, and `X-Forwarded-For` is not read; behind a published container port it is often an address of the container network |
+| `block_endpoints = ["/v1/query", "/v1/txn"]` | Every path that begins with an entry gets a 403 `Endpoint is blocked by agent configuration`, from every address and with every method. `/v1/kv/a` blocks `/v1/kv/ab` too | **It does not protect a key.** A transaction, or `/v1/kv/x%2F..%2Fa`, still reaches the key `a`. An entry with no `/` at its start, in percent encoding (`/v1/kv/%61`) or in another case than the path blocks nothing, and nothing warns about it |
+
+Both hold for the server that has them in its config: set them on every server, since a write to any one of them is passed on to the leader. Neither closes port 8300.
+
 What to do:
 
 - Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
