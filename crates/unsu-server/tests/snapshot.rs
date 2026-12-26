@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use kiyome_rpc::{ClientTls, Preamble, TurmoilNet};
 use serde::de::DeserializeOwned;
 use support::{
     Cluster, Opts, TICK, addr, archive_with, enc, kv_set, members, node_id, random, read_all,
@@ -1345,6 +1346,15 @@ fn restore_in_the_process() {
     sim.run().unwrap();
 }
 
+/// Ends the file of the save that host `l` sends after `len` bytes, so it stops and closes the
+/// connection.
+fn cut_save(c: &Cluster, l: usize, len: u64) {
+    let files = unnamed(&c.snapshots(l));
+    assert_eq!(files.len(), 1);
+    let file = std::fs::File::options().write(true).open(&files[0]);
+    file.unwrap().set_len(len).unwrap();
+}
+
 /// Reads `archive` on: an error, and never an end. The bytes before it.
 async fn broken_off(archive: &mut Archive) -> usize {
     let mut rest = Vec::new();
@@ -1370,13 +1380,7 @@ fn a_cut_save_is_an_error() {
         let f = c.server(followers(&c, l)[0]).unwrap();
         let whole = save(&f, false).await?.1;
         assert!(whole.len() > 2 * HALF);
-        // The leader's file ends early, so it stops and closes the connection.
-        let halve = || {
-            let files = unnamed(&c.snapshots(l));
-            assert_eq!(files.len(), 1);
-            let file = std::fs::File::options().write(true).open(&files[0]);
-            file.unwrap().set_len(HALF as u64).unwrap();
-        };
+        let halve = || cut_save(&c, l, HALF as u64);
 
         // What the leader sends another server: the length between the reply and the archive.
         let relayed = async || {
@@ -1432,6 +1436,59 @@ fn a_cut_save_is_an_error() {
         Ok(())
     });
     cc.run(&mut sim);
+}
+
+// req: WIRE-004, WIRE-006, SNAP-001
+#[test]
+fn a_cut_save_over_tls_has_no_clean_end() {
+    // ruling: M5-Q78: on 0x05 through a follower, without `close_notify`.
+    let pki = support::Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_incoming = true"),
+        ..Opts::default()
+    };
+    let client = pki.client("client.dc1.consul");
+    let mut sim = sim(200);
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        // Far more than the servers and the network hold.
+        for i in 0..12 {
+            c.propose(&c.all(), kv_set(&format!("pad{i}"), random(i, 512 << 10)))
+                .await?;
+        }
+        let preamble = Preamble {
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: client,
+                server_name: "server.dc1.consul".try_into()?,
+            }),
+            byte: 0x05,
+        };
+        let f = addr(followers(&c, l)[0]);
+        for cut in [false, true] {
+            let mut s = kiyome_rpc::dial(&TurmoilNet, &f, &preamble, AT_ONCE * 100).await?;
+            s.write_all(&snapshot_header(SAVE, false, DC)).await?;
+            s.shutdown().await?;
+            let mut bytes = vec![0; 1 << 10];
+            s.read_exact(&mut bytes).await?;
+            if cut {
+                cut_save(&c, l, 1 << 20);
+            }
+            let end = s.read_to_end(&mut bytes).await.map_err(|e| e.kind());
+            let archive = snapshot_reply(&bytes).await?.1;
+            if cut {
+                assert_eq!(end, Err(io::ErrorKind::UnexpectedEof));
+                assert!(archive.len() < 3 << 20, "{}", archive.len());
+            } else {
+                end.unwrap();
+                kiyome_snapshot::read_archive(&archive[..])?;
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
 }
 
 /// A stream that fails: the end of an HTTP body that was cut.
@@ -1597,6 +1654,7 @@ fn stale_save_without_a_leader(led: bool) {
         c.crash(killed);
         c.crash(f[1]);
         let server = c.server(s).unwrap();
+        // On the test's clock, for the calls in the process.
         wait_until("the survivor to lose its leader", || {
             server.leader_addr().is_none()
         })
@@ -1609,8 +1667,15 @@ fn stale_save_without_a_leader(led: bool) {
             let body = rpc(&addr(s), "KVS.List", &list).await?;
             support::Result::Ok(de::<QueryMeta>(&body))
         };
+        // On its own clock, which can be behind.
+        let before = loop {
+            let read = read().await?;
+            if !read.known_leader {
+                break read;
+            }
+            tokio::time::sleep(TICK).await;
+        };
         // http-api.md §9.26: an archive, X-Consul-Knownleader false, the age as of other reads.
-        let before = read().await?;
         let header = snapshot_header(SAVE, true, DC);
         let asked = snapshot_call(&addr(s), &header, None, false).await?;
         let after = read().await?;
@@ -1621,7 +1686,7 @@ fn stale_save_without_a_leader(led: bool) {
         let saves = [asked, save(&server, true).await?];
         for (reply, archive) in saves {
             assert_eq!(reply.error, "");
-            assert_eq!((before.known_leader, reply.known_leader), (false, false));
+            assert!(!reply.known_leader);
             assert!(reply.last_contact > 0);
             assert_eq!(reply.index, server.reader().snapshot().index());
             assert_eq!(restored(&archive), c.data(s).unwrap());
