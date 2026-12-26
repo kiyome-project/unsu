@@ -393,13 +393,10 @@ impl Server {
         let write = tokio::spawn(async move {
             // ruling: M4d-Q40 (a): the server-wide permit bounds running writes only.
             let _permit = permit;
-            let serve = tokio::time::timeout_at(deadline, this.serve(&request));
-            let served = match this.0.stop.run_until_cancelled(serve).await {
-                Some(Ok(served)) => served,
-                Some(Err(_)) => Err(ErrorReply::from(NO_LEADER).into()),
-                // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
-                None => Err(Refusal::Changed),
-            };
+            let serve = this.serve_write(&request, deadline);
+            let served = this.0.stop.run_until_cancelled(serve).await;
+            // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
+            let served = served.unwrap_or(Err(Refusal::Changed));
             // ruling: M4d-Q7, Q40 (a): the reply keeps the client slot until written.
             (
                 served.map(|reply| holding(Body::new(reply), Some(slot))),
@@ -411,6 +408,19 @@ impl Server {
         write
             .await
             .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
+    }
+
+    /// Runs the write `request`, which ends at `deadline`. A transaction that has applied by then
+    /// is answered, however long its large reply waits for a permit (ruling M5-Q40).
+    async fn serve_write(&self, request: &Request, deadline: Instant) -> Served {
+        let timed_out = |_| Refusal::from(ErrorReply::from(NO_LEADER));
+        if let Request::TxnApply(r) = request {
+            let txn = tokio::time::timeout_at(deadline, self.txn_apply(r));
+            let txn = txn.await.map_err(timed_out)??;
+            return Ok(encode(Method::TxnApply, txn).await?);
+        }
+        let serve = tokio::time::timeout_at(deadline, self.serve(request));
+        serve.await.map_err(timed_out)?
     }
 
     /// A slot of client IP `ip` to forward a blocking read with a body of `len` bytes.
@@ -603,7 +613,8 @@ impl Server {
             Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
             Request::SessionRenew(r) => Ok(self.session_renew(r).await?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
-            Request::TxnApply(r) => self.txn_apply(r).await,
+            // See `serve_write`.
+            Request::TxnApply(r) => Ok(encode(Method::TxnApply, self.txn_apply(r).await?).await?),
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),

@@ -4,12 +4,11 @@ use std::iter;
 
 use kiyome_rpc::ErrorReply;
 use unsu_fsm::{Applied, MessageType};
-use unsu_rpc::{Method, encode_reply};
 use unsu_structs::go::quote;
 use unsu_structs::{TxnError, TxnErrors, TxnOp, TxnRequest, TxnResponse};
 
 use super::catalog::{check_names, check_service, fill_check, fill_service};
-use super::{Served, entry, refused, unexpected};
+use super::{Refusal, entry, refused, unexpected};
 use crate::raft::MAX_ENTRY;
 use crate::{REQUEST_TOO_LARGE, Server};
 
@@ -27,12 +26,11 @@ fn error(i: usize, what: String) -> TxnError {
 }
 
 /// The reply of a transaction that fails with `errors`.
-fn failed(errors: TxnErrors) -> Served {
-    let response = TxnResponse {
+fn failed(errors: TxnErrors) -> TxnResponse {
+    TxnResponse {
         errors,
         results: None,
-    };
-    Ok(encode_reply(Method::TxnApply, &response)?)
+    }
 }
 
 impl Server {
@@ -103,10 +101,10 @@ impl Server {
     /// not the RPC error (`rpc.md` §9.12; ruling M4c-Q65). So are the operations that
     /// [`filled_txn`](Self::filled_txn) refuses, before the proposal. `lock` verbs on keys in
     /// their lock delay fail it before the proposal too (`server.md` §6.3; ruling M4c-Q68).
-    pub(super) async fn txn_apply(&self, r: &TxnRequest) -> Served {
+    pub(super) async fn txn_apply(&self, r: &TxnRequest) -> Result<TxnResponse, Refusal> {
         let entry = match self.filled_txn(r)? {
             Ok(entry) => entry,
-            Err(errors) => return failed(errors),
+            Err(errors) => return Ok(failed(errors)),
         };
         let locks: Vec<(usize, &str)> = r
             .ops
@@ -138,17 +136,67 @@ impl Server {
             });
             match checked.await {
                 Ok(Ok(committed)) => Ok(committed),
-                Ok(Err(errors)) => return failed(Some(errors)),
+                Ok(Err(errors)) => return Ok(failed(Some(errors))),
                 Err(e) => Err(e),
             }
         };
         // ruling: M4c-Q65: a `ProposeError` is answered bare.
-        let reply = match committed.map_err(|e| refused("", e))?.applied {
-            Applied::Txn(txn) => encode_reply(Method::TxnApply, &txn),
+        match committed.map_err(|e| refused("", e))?.applied {
+            Applied::Txn(txn) => Ok(txn),
             // ruling: M4d-Q100: refused whole by the size of the state.
-            Applied::Error(text) => return Err(ErrorReply::from(text).into()),
-            other => Err(unexpected(&other)),
-        };
-        Ok(reply?)
+            Applied::Error(text) => Err(ErrorReply::from(text).into()),
+            other => Err(unexpected(&other).into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use unsu_rpc::Request;
+    use unsu_state::KvRead as _;
+
+    use super::*;
+    use crate::offload::{LARGE, all_permits};
+    use crate::support::{Cluster, Opts, sim, wait_until};
+
+    // req: TXN-001, ARC-3
+    #[test]
+    fn an_applied_txn_answers_once_a_permit_is_free() {
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let value = "dmFs".repeat(LARGE / 4);
+            let kv = |verb: &str| {
+                json!({ "KV": { "Verb": verb, "DirEnt": { "Key": "a", "Value": value } } })
+            };
+            let r: TxnRequest = serde_json::from_value(json!({ "Ops": [kv("set"), kv("get")] }))?;
+            // ruling: M5-Q40
+            let held = all_permits().await;
+            let server = s.clone();
+            let call = tokio::spawn(async move {
+                let request = Request::TxnApply(Box::new(r));
+                let client = "192.0.2.9:40000".parse().unwrap();
+                server.call(request, client).await
+            });
+            let stored = || !s.reader().snapshot().kv_keys("", "").0.is_empty();
+            wait_until("the transaction to apply", stored).await?;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            assert!(!call.is_finished());
+            // Past the end of the write's time.
+            tokio::time::sleep(s.0.config.performance.rpc_hold_timeout).await;
+            drop(held);
+            let reply = call.await?.map_err(|e| format!("applied, but: {e}"))?;
+            let permit = reply.permit().await;
+            let answer: TxnResponse = reply.decode(&permit)?;
+            assert_eq!(answer.errors, None);
+            let read = answer.results.unwrap().pop().unwrap().kv.unwrap();
+            assert_eq!(read.value.unwrap().0.len(), LARGE / 4 * 3);
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 }
