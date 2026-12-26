@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use unsu_structs::{AutopilotConfig, AutopilotSetConfigRequest};
 
-use crate::catalog::stamp;
 use crate::data::{Data, Write};
 use crate::error::StateError;
 
@@ -31,7 +30,7 @@ impl Write<'_> {
     /// None today; the result is the shape the FSM applies every write by.
     // ruling: the configuration has no index record in snapshots (`snapshot.md` §8.2 lists none),
     // so no table index moves; `GET .../autopilot/configuration` sends no index header (§7.4).
-    // ruling: a write that changes nothing moves no `ModifyIndex`, as everywhere else.
+    // A write that changes nothing moves `ModifyIndex` too, unlike others (`http-api.md` §9.26).
     #[allow(
         clippy::unnecessary_wraps,
         reason = "every write answers with a Result, as the FSM dispatches them alike"
@@ -44,10 +43,12 @@ impl Write<'_> {
         if req.cas && req.config.modify_index != old.as_ref().map_or(0, |o| o.modify_index) {
             return Ok(false);
         }
-        let mut new = req.config.clone();
-        if stamp(&mut new, old.as_deref(), self.index()) {
-            self.data_mut().autopilot = Some(Arc::new(new));
-        }
+        let index = self.index();
+        self.data_mut().autopilot = Some(Arc::new(AutopilotConfig {
+            create_index: old.map_or(index, |o| o.create_index),
+            modify_index: index,
+            ..req.config.clone()
+        }));
         Ok(req.cas)
     }
 }

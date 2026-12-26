@@ -72,7 +72,8 @@ fn autopilot_cas() {
         (1, 0, 4)
     );
 
-    // An identical write moves nothing; the request's own indexes are ignored.
+    // An identical write moves `ModifyIndex` (http-api.md §9.26); the request's own `CreateIndex`
+    // is ignored.
     assert!(set(&mut store, 9, true, cfg(1, 8)));
     assert!(set(
         &mut store,
@@ -80,10 +81,11 @@ fn autopilot_cas() {
         true,
         AutopilotConfig {
             create_index: 77,
-            ..cfg(1, 8)
+            ..cfg(1, 9)
         }
     ));
-    assert_eq!(store.snapshot().autopilot_config().unwrap().modify_index, 8);
+    let c = store.snapshot().autopilot_config().unwrap().clone();
+    assert_eq!((c.create_index, c.modify_index), (4, 10));
 
     // CAS 0 on an empty store creates it.
     let mut fresh = Store::new();
