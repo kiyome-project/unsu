@@ -62,12 +62,7 @@ fn terms(expr: &Expr) -> Vec<(&[String], Op)> {
 pub(super) async fn compile<T: DeserializeOwned>(
     filter: &str,
 ) -> Result<Option<Filter>, ErrorReply> {
-    let kind = if filter.is_empty() {
-        Kind::Short
-    } else {
-        Kind::Filter
-    };
-    offload(kind, || parse::<T>(filter)).await
+    offload(Kind::filter(!filter.is_empty()), || parse::<T>(filter)).await
 }
 
 /// `filter` for items of type `T`; `None` for `""`. One over [`FILTER_MAX_BYTES`] is refused unread

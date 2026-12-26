@@ -786,8 +786,8 @@ fn names_differing_in_case_are_one_node() {
                 let sessions: Vec<_> = snap.node_sessions(name).cloned().collect();
                 let svc = format!("{stored}-svc");
                 assert_eq!(snap.node_service(name, &svc), services.first(), "{name}");
-                let of_instance: Vec<_> = snap.instance_checks(name, &svc).cloned().collect();
-                assert_eq!(of_instance, checks, "{name}");
+                let of_node: Vec<_> = snap.bound_checks(name, "").cloned().collect();
+                assert_eq!(of_node, checks, "{name}");
                 (
                     checks,
                     services,
@@ -1078,7 +1078,8 @@ fn service_and_check_ids_differing_in_case_are_one() {
             // The service's check is still its check, and says what it was written with.
             let bound: Vec<_> = snap.service_checks("web").collect();
             assert_eq!((bound.len(), &*bound[0].service_id), (1, first));
-            assert_eq!(snap.instance_checks("n1", third).count(), 2);
+            assert_eq!(snap.bound_checks("n1", third).count(), 1);
+            assert_eq!(snap.bound_checks("n1", "").count(), 1);
 
             // Any spelling removes.
             let snap = if txn {

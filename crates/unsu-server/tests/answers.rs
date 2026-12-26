@@ -1,4 +1,4 @@
-//! What answers take that repeat a node's data for each of its instances (ruling
+//! What answers take that repeat a node's data for each of its instances (rulings M5-Q40,
 //! M5-Q73). Its own test binary, so `dhat` can be the global allocator.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
@@ -9,9 +9,9 @@ use support::{Cluster, Opts, Result, enc, raw, sim};
 use unsu_rpc::Request;
 use unsu_server::{Permit, Server};
 use unsu_structs::{
-    HealthCheck, IndexedServiceNodes, NodeService, PreparedQuery, PreparedQueryExecuteRequest,
-    PreparedQueryExecuteResponse, PreparedQueryRequest, RegisterRequest, ServiceQuery,
-    ServiceSpecificRequest,
+    HealthCheck, IndexedCheckServiceNodes, IndexedServiceNodes, NodeService, PreparedQuery,
+    PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryRequest,
+    RegisterRequest, ServiceQuery, ServiceSpecificRequest,
 };
 
 #[global_allocator]
@@ -147,6 +147,37 @@ fn an_answer_that_repeats_a_node_is_limited() {
         let one = called(&s, Request::CatalogServiceNodes(Box::new(filtered))).await?;
         let one: IndexedServiceNodes = one.decode(&Permit::default())?;
         assert_eq!(one.service_nodes.map(|n| n.len()), Some(1));
+        Ok(())
+    });
+}
+
+// req: CAT-003, PQ-001, ARC-3
+#[test]
+fn the_checks_of_a_node_are_judged_once() {
+    on_leader(async |s| {
+        node(&s, "a", 0, (1000, "critical"), (1000, "ill")).await?;
+        node(&s, "b", 0, (1000, "passing"), (1000, "well")).await?;
+        let cases = [
+            (Request::HealthServiceNodes(of_service("ill", 2)), 0),
+            (execute("ill", 0), 0),
+            (execute("well", 1), 1),
+        ];
+        for (request, instances) in cases {
+            let method = request.method();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let reply = called(&s, request).await?;
+            let blocks = dhat::HeapStats::get().total_blocks;
+            let found = if method == unsu_rpc::Method::HealthServiceNodes {
+                let all: IndexedCheckServiceNodes = reply.decode(&Permit::default())?;
+                all.nodes
+            } else {
+                let all: PreparedQueryExecuteResponse = reply.decode(&Permit::default())?;
+                all.nodes
+            };
+            assert_eq!(found.map_or(0, |n| n.len()), instances, "{method:?}");
+            // Once for each check of each instance they would be a million and more.
+            assert!(blocks < 100_000, "{method:?}: {blocks} allocations");
+        }
         Ok(())
     });
 }

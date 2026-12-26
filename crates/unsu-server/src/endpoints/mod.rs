@@ -684,16 +684,14 @@ impl Server {
 
 impl Server {
     /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
-    /// matching: a failure answers at once, without the blocking wait. `filter` says
-    /// whether there is one.
+    /// matching: a failure answers at once, without the blocking wait.
     async fn read_or_fail<T>(
         &self,
         min_index: u64,
         max_query_time: i64,
-        filter: bool,
+        kind: Kind,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
     ) -> Result<(T, QueryMeta), ErrorReply> {
-        let kind = if filter { Kind::Filter } else { Kind::Short };
         let (answer, meta) = self
             .read_until(min_index, max_query_time, kind, |s, set| {
                 let (answer, index) = run(s, set);
@@ -1477,6 +1475,85 @@ mod tests {
                 over.await?.unwrap_err(),
                 "leadership transfer did not complete: Raft stopped"
             );
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-3
+    #[test]
+    fn the_first_read_of_many_instances_waits_for_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::{
+            HealthCheck, NodeService, PreparedQuery, PreparedQueryExecuteRequest,
+            PreparedQueryRequest, RegisterRequest, ServiceQuery, ServiceSpecificRequest,
+        };
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let register = |i: usize| RegisterRequest {
+                node: "n1".into(),
+                address: "192.0.2.1".into(),
+                service: Some(Box::new(NodeService {
+                    id: format!("web{i}"),
+                    service: "web".into(),
+                    ..NodeService::default()
+                })),
+                check: Some(Box::new(HealthCheck {
+                    check_id: "c".into(),
+                    status: "critical".into(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            let query = PreparedQueryRequest {
+                op: "create".into(),
+                query: Some(Box::new(PreparedQuery {
+                    name: "q".into(),
+                    service: ServiceQuery {
+                        service: "web".into(),
+                        ..ServiceQuery::default()
+                    },
+                    ..PreparedQuery::default()
+                })),
+                ..PreparedQueryRequest::default()
+            };
+            rpc(&addr(1), Method::PreparedQueryApply.name(), &enc(&query)).await?;
+            // Neither has a large answer.
+            let passing = enc(&ServiceSpecificRequest {
+                service_name: "web".into(),
+                health_filter_type: 2,
+                ..ServiceSpecificRequest::default()
+            });
+            let execute = enc(&PreparedQueryExecuteRequest {
+                query_id_or_name: "q".into(),
+                ..PreparedQueryExecuteRequest::default()
+            });
+            // ruling: M5-Q40
+            for (more, waits) in [(0..999, false), (999..1000, true)] {
+                for i in more {
+                    s.propose(entry(MessageType::Register, &register(i)).unwrap())
+                        .await?;
+                }
+                let _held = all_permits().await;
+                for (method, request) in [
+                    (Method::HealthServiceNodes, &passing),
+                    (Method::PreparedQueryExecute, &execute),
+                ] {
+                    let at = addr(1);
+                    let call = rpc(&at, method.name(), request);
+                    let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                    assert_eq!(done.is_err(), waits, "{}", method.name());
+                }
+            }
             Ok(())
         });
         sim.run().unwrap();

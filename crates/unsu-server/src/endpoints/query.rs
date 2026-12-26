@@ -17,8 +17,8 @@ use unsu_structs::{
     PreparedQueryRequest, PreparedQuerySpecificRequest, QueryMeta, ServiceQuery,
 };
 
-use super::catalog::{distinct, meta_matches, pairs_match};
-use super::health::{Instance, check_service_node};
+use super::catalog::{distinct, many, meta_matches, pairs_match};
+use super::health::{Instance, check_service_node, with_checks};
 use super::near::by_distance;
 use super::session::DRAWS;
 use super::{
@@ -26,6 +26,7 @@ use super::{
     failed, refused, unexpected,
 };
 use crate::Server;
+use crate::offload::{Kind, offload};
 
 /// The length of a query ID (`http-api.md` §7.2).
 const ID_LEN: usize = 36;
@@ -144,13 +145,11 @@ fn ignored(q: &ServiceQuery) -> HashSet<String> {
     ids.map(|id| fold(id)).collect()
 }
 
-/// Whether an instance with `checks` is kept (ruling M4c-Q136): no critical check, nor a
-/// warning one with `OnlyPassing`, among those not [`ignored`].
-fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, checks: &[Arc<HealthCheck>]) -> bool {
-    !checks
-        .iter()
-        .filter(|c| !ignored.contains(&fold(&c.check_id)))
-        .any(|c| c.status == "critical" || (q.only_passing && c.status == "warning"))
+/// Whether an instance with `check` is kept, for all that this check says (ruling M4c-Q136): it is
+/// not critical, nor a warning one with `OnlyPassing`, or it is among the [`ignored`].
+fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, check: &HealthCheck) -> bool {
+    let ill = check.status == "critical" || (q.only_passing && check.status == "warning");
+    !ill || ignored.contains(&fold(&check.check_id))
 }
 
 /// Shuffles `items` with `rng` (Fisher–Yates; ruling M4c-Q128).
@@ -163,7 +162,8 @@ fn shuffle<T>(items: &mut [T], rng: &dyn Rng) {
 }
 
 /// The instances `q` answers on `s` for `r` (`http-api.md` §7.2, rulings M4c-Q128, Q136),
-/// shuffled with `rng`, sorted by distance from the source and cut at `Limit`.
+/// shuffled with `rng`, sorted by distance from the source and cut at `Limit`. Those past the limit
+/// have their checks not looked at.
 fn instances(
     s: &Data,
     q: &ServiceQuery,
@@ -183,11 +183,6 @@ fn instances(
                 && pairs_match(svc.meta.as_ref(), q.service_meta.as_ref())
                 && tags.matches(svc)
         })
-        .filter_map(|(node, svc)| {
-            let checks: Vec<_> = s.instance_checks(&node.node, &svc.id).cloned().collect();
-            // ruling: M4c-Q136: the ignored checks too.
-            healthy(q, &ignored, &checks).then(|| (Arc::clone(node), Arc::clone(svc), checks))
-        })
         .collect();
     shuffle(&mut nodes, rng);
     // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent,
@@ -201,12 +196,11 @@ fn instances(
     if !source.is_empty() {
         by_distance(s, source, &mut nodes, |n| &n.0.node);
     }
-    if let Ok(limit) = usize::try_from(r.limit)
-        && limit > 0
-    {
-        nodes.truncate(limit);
-    }
-    nodes
+    let limit = usize::try_from(r.limit).ok().filter(|limit| *limit > 0);
+    // ruling: M4c-Q136: the instances have the ignored checks too.
+    with_checks(s, nodes, |c| healthy(q, &ignored, c))
+        .take(limit.unwrap_or(usize::MAX))
+        .collect()
 }
 
 impl Server {
@@ -281,8 +275,9 @@ impl Server {
                 "failed prepared query lookup: index error: UUID must be 36 characters".to_owned(),
             ));
         }
+        let kind = Kind::Short;
         let (queries, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, false, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 set.table(Table::PreparedQueries);
                 let found = s.prepared_query(id).filter(|q| q.id == id);
                 match found {
@@ -319,18 +314,21 @@ impl Server {
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
     /// with `Index` 1.
     pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
-        let rng = &*self.0.rng;
-        let ((nodes, service, dns), meta) = self
-            .read_resolved(r, |s, q| {
-                let nodes = instances(s, &q.service, r, rng);
-                let nodes = (!nodes.is_empty()).then_some(nodes);
-                (nodes, q.service.service, q.dns)
-            })
+        let ((many, q), meta) = self
+            .read_resolved(r, |s, q| (many(s, &q.service.service), q))
             .await?;
+        let (query, dns, rng) = (q.service, q.dns, &*self.0.rng);
+        // Of the state as it is once there is a permit: a snapshot kept until then would keep all
+        // that is overwritten meanwhile.
+        let nodes = offload(many, || {
+            instances(&self.reader().snapshot(), &query, r, rng)
+        })
+        .await;
+        let nodes = (!nodes.is_empty()).then_some(nodes);
         let method = Method::PreparedQueryExecute;
         encode_instances(method, nodes, check_service_node, |nodes| {
             let reply = PreparedQueryExecuteResponse {
-                service,
+                service: query.service,
                 nodes,
                 dns,
                 // http-api.md §7.2: missing failover datacenters are skipped.
@@ -367,13 +365,12 @@ mod tests {
         }
     }
 
-    fn checks(statuses: &[(&str, &str)]) -> Vec<Arc<HealthCheck>> {
-        let checks = statuses.iter().map(|(id, s)| HealthCheck {
-            check_id: (*id).into(),
-            status: (*s).into(),
+    fn check(id: &str, status: &str) -> HealthCheck {
+        HealthCheck {
+            check_id: id.into(),
+            status: status.into(),
             ..HealthCheck::default()
-        });
-        checks.map(Arc::new).collect()
+        }
     }
 
     // req: PQ-001
@@ -389,11 +386,11 @@ mod tests {
 
         let mut q = ServiceQuery::default();
         let none = HashSet::new();
-        let (warn, crit) = (checks(&[("W", "warning")]), checks(&[("c", "critical")]));
+        let (warn, crit) = (check("W", "warning"), check("c", "critical"));
         assert!(healthy(&q, &none, &warn) && !healthy(&q, &none, &crit));
         q.only_passing = true;
         assert!(!healthy(&q, &none, &warn));
-        assert!(healthy(&q, &none, &checks(&[("p", "passing")])));
+        assert!(healthy(&q, &none, &check("p", "passing")));
         // server.md §5.6: `w` is the check `W`, and `C` is `c`.
         q.ignore_check_i_ds = Some(want(&["w", "C"]));
         let ignored = ignored(&q);
@@ -416,7 +413,7 @@ mod tests {
         assert_eq!(ignored(&q).len(), 1);
         assert!(WantedTags::new(&a).matches(&svc(&["a"])));
         assert!(!WantedTags::new(&not_b).matches(&svc(&["b"])));
-        assert!(healthy(&q, &ignored(&q), &checks(&[("w", "warning")])));
+        assert!(healthy(&q, &ignored(&q), &check("w", "warning")));
 
         // Many distinct wanted and absent tags against many service tags.
         let mut want: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();

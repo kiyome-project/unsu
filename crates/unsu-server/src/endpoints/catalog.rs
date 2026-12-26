@@ -33,6 +33,7 @@ use super::{
     Served, WithMeta as _, copied, encode, encode_instances, encode_list, entry, refused,
     unexpected,
 };
+use crate::offload::Kind;
 use crate::raft::MAX_ENTRY;
 use crate::{REQUEST_TOO_LARGE, Server};
 
@@ -159,6 +160,15 @@ pub(super) fn instances<'a>(
             meta_matches(node, filters) && tags_match(wanted.as_ref(), service)
         })
         .collect()
+}
+
+/// From so many instances on, the first run of a read of a service is long work too (unsu value).
+// ruling: M5-Q40
+const MANY: usize = 1000;
+
+/// Whether the service `name` has [`MANY`] instances.
+pub(super) fn many(s: &Data, name: &str) -> bool {
+    s.service_nodes(name).nth(MANY - 1).is_some()
 }
 
 /// The `rows` whose `item` passes `filter`, sorted by their `node`'s distance from `source` (ruling
@@ -497,6 +507,15 @@ impl Server {
         written(committed.map_err(|e| refused("", e))?.applied)
     }
 
+    /// What a read of the instances of `service` is, with a filter if it is `filtered`.
+    pub(super) fn instances_kind(&self, filtered: bool, service: &str) -> Kind {
+        if filtered {
+            Kind::Filter
+        } else {
+            many(&self.reader().snapshot(), service).into()
+        }
+    }
+
     /// The local datacenter alone, without query meta (`http-api.md` §4.3; ruling M4c-Q131).
     pub(super) fn catalog_datacenters(&self) -> Reply {
         encode_reply(Method::CatalogListDatacenters, &[&self.0.config.datacenter])
@@ -506,9 +525,9 @@ impl Server {
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<Node>(&r.filter).await?;
-        let filtered = filter.is_some();
+        let kind = Kind::filter(filter.is_some());
         let (nodes, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 set.table(Table::Nodes);
                 let found = s
                     .nodes()
@@ -539,9 +558,9 @@ impl Server {
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let filtered = filter.is_some();
+        let kind = Kind::filter(filter.is_some());
         let (services, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 set.table(Table::Services);
                 let index = s.table_index_for(&[Table::Services]);
                 (union(s, r, filter.as_ref()), index)
@@ -568,9 +587,9 @@ impl Server {
             node
         };
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let filtered = filter.is_some();
+        let kind = self.instances_kind(filter.is_some(), &r.service_name);
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 let rows = instances(s, r, set).into_iter();
                 let rows = rows.map(|(n, svc)| (Arc::clone(n), Arc::clone(svc)));
                 let found = listed(s, rows, item, filter.as_ref(), &r.source.node, |x| {
@@ -592,9 +611,9 @@ impl Server {
     /// The node and its services as a map by ID; nil for an unknown node.
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter).await?;
-        let filtered = filter.is_some();
+        let kind = Kind::filter(filter.is_some());
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 (node_services(s, &r.node, filter.as_ref()), index)
             })
@@ -624,9 +643,9 @@ impl Server {
     /// The node and its services as a list.
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter).await?;
-        let filtered = filter.is_some();
+        let kind = Kind::filter(filter.is_some());
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref());
                 (found, index)

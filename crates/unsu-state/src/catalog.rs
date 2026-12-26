@@ -330,20 +330,15 @@ impl Data {
             .map(|(_, _, c)| c)
     }
 
-    /// The checks of one instance (`http-api.md` §4.4): the node checks of `node` and the
-    /// checks bound to its service `service_id`, by check ID.
+    /// The checks of `node` bound to its service `service_id`, by check ID; for `""` its node
+    /// checks. An instance has both (`http-api.md` §4.4).
     // From the service index, not a scan of all the node's checks.
-    pub fn instance_checks<'a>(
+    pub fn bound_checks<'a>(
         &'a self,
         node: &'a str,
-        service_id: &'a str,
-    ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
-        let mut ids: Vec<&String> = self.check_ids(node, "").collect();
-        if !service_id.is_empty() {
-            ids.extend(self.check_ids(node, service_id));
-            ids.sort_unstable();
-        }
-        ids.into_iter()
+        service_id: &str,
+    ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + use<'a> {
+        self.check_ids(node, service_id)
             .filter_map(move |c| self.checks.get(&key(node, c)))
     }
 
@@ -373,10 +368,8 @@ impl Data {
         &'a self,
         name: &'a str,
     ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
-        members(&self.services_by_name, fold(name)).flat_map(move |(node, sid)| {
-            self.check_ids(node, sid)
-                .filter_map(move |c| self.checks.get(&key(node, c)))
-        })
+        members(&self.services_by_name, fold(name))
+            .flat_map(move |(node, sid)| self.bound_checks(node, sid))
     }
 
     /// The checks with `status`, by node then check ID; `any` is every check
@@ -929,7 +922,7 @@ mod tests {
 
     // req: CAT-001
     #[test]
-    fn instance_checks_are_node_and_service_checks() {
+    fn bound_checks_are_those_of_the_node_or_of_one_service() {
         let mut store = Store::new();
         let n1 = |index: u64, svc: &str, c: HealthCheck| {
             (
@@ -951,12 +944,10 @@ mod tests {
             register(&mut store, index, &req).unwrap();
         }
         let snap = store.reader().snapshot();
-        let ids: Vec<&str> = snap
-            .instance_checks("n1", "web")
-            .map(|c| c.check_id.as_str())
-            .collect();
-        // http-api.md §4.4: the service's checks and the node's, here by check ID.
-        assert_eq!(ids, ["c-web", "n1"]);
+        for (service, id) in [("web", "c-web"), ("db", "c-db"), ("", "n1")] {
+            let ids: Vec<_> = snap.bound_checks("n1", service).collect();
+            assert_eq!((ids.len(), &*ids[0].check_id), (1, id), "{service}");
+        }
         assert_eq!(
             snap.services().into_keys().collect::<Vec<_>>(),
             ["db", "web"]

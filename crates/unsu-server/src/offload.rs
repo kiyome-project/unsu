@@ -64,6 +64,13 @@ pub(crate) enum Kind {
     Filter,
 }
 
+impl Kind {
+    /// The work of a client's filter, if there is `one`.
+    pub(crate) fn filter(one: bool) -> Self {
+        if one { Self::Filter } else { Self::Short }
+    }
+}
+
 impl From<bool> for Kind {
     fn from(long: bool) -> Self {
         if long { Self::Long } else { Self::Short }
