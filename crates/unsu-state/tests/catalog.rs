@@ -28,6 +28,12 @@ use unsu_structs::{
     SessionRequest, TxnCheckOp, TxnError, TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp,
 };
 
+// IDs of nodes.
+const OLD: &str = "00000000-0000-4000-8000-000000000001";
+const NEW: &str = "00000000-0000-4000-8000-000000000002";
+const ID_1: &str = "00000000-0000-4000-8000-000000000003";
+const ID_2: &str = "00000000-0000-4000-8000-000000000004";
+
 fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }
@@ -96,7 +102,7 @@ fn ids<'a, T: 'a>(
 fn register_node_service_and_check() {
     let mut store = Store::new();
     let req = RegisterRequest {
-        id: "a1b2".into(),
+        id: "0000a1b2-0000-4000-8000-000000000000".into(),
         datacenter: "unsu-ref".into(),
         node_meta: map(&[("rack", "r1")]),
         tagged_addresses: map(&[("lan", "192.0.2.51")]),
@@ -114,7 +120,7 @@ fn register_node_service_and_check() {
 
     let node = snap.node("ext-1").unwrap();
     assert_eq!(node.address, "192.0.2.51");
-    assert_eq!(node.id, "a1b2");
+    assert_eq!(node.id, "0000a1b2-0000-4000-8000-000000000000");
     assert_eq!(node.datacenter, "unsu-ref");
     assert_eq!(node.meta, map(&[("rack", "r1")]));
     assert_eq!(node.tagged_addresses, req.tagged_addresses);
@@ -213,7 +219,7 @@ fn a_check_keeps_its_spelling_of_the_node() {
 fn reregister_replaces_node_fields() {
     let mut store = Store::new();
     let first = RegisterRequest {
-        id: "a1b2".into(),
+        id: "0000a1b2-0000-4000-8000-000000000000".into(),
         node_meta: map(&[("rack", "r1")]),
         tagged_addresses: map(&[("lan", "192.0.2.51"), ("wan", "198.51.100.51")]),
         service: service("web1", "web", &[]),
@@ -596,18 +602,20 @@ fn id_change_follows_the_recorded_table() {
         (&[("disk", "critical")], false),
     ];
     for (checks, protects) in rows {
-        for old_id in ["i-old", ""] {
+        for old_id in [OLD, ""] {
             for txn in [false, true] {
                 let case = format!("{checks:?}, ID {old_id:?}, txn {txn}");
                 let mut store = Store::new();
                 full_node(&mut store, 1, "n1", old_id, checks);
                 let before = on_node(&store.snapshot(), "n1");
-                let set = set_node(&mut store, 2, ("n1", "i-new", "192.0.2.52"), txn);
+                let set = set_node(&mut store, 2, ("n1", NEW, "192.0.2.52"), txn);
                 if protects && !old_id.is_empty() {
                     assert_eq!(
                         set.unwrap_err(),
-                        "Error while renaming Node ID: \"i-new\": Node name n1 is reserved by \
-                         node i-old with name n1 (192.0.2.51)",
+                        format!(
+                            "Error while renaming Node ID: \"{NEW}\": Node name n1 is reserved \
+                             by node {OLD} with name n1 (192.0.2.51)"
+                        ),
                         "{case}"
                     );
                     continue;
@@ -616,7 +624,7 @@ fn id_change_follows_the_recorded_table() {
                 let node = snap.node("n1").unwrap();
                 assert_eq!(
                     (node.id.as_str(), node.address.as_str()),
-                    ("i-new", "192.0.2.52"),
+                    (NEW, "192.0.2.52"),
                     "{case}"
                 );
                 assert_eq!((node.create_index, node.modify_index), (1, 2), "{case}");
@@ -624,8 +632,8 @@ fn id_change_follows_the_recorded_table() {
                 assert_eq!((before.checks.len(), before.coordinates), (checks.len(), 1));
                 assert_eq!(before.holder, "n1-s");
                 // The old ID is free: another node takes it, and `n1` stays.
-                let snap = set_node(&mut store, 3, ("n2", "i-old", "192.0.2.53"), txn).unwrap();
-                assert_eq!(ids(snap.nodes(), |n| &n.id), ["i-new", "i-old"], "{case}");
+                let snap = set_node(&mut store, 3, ("n2", OLD, "192.0.2.53"), txn).unwrap();
+                assert_eq!(ids(snap.nodes(), |n| &n.id), [NEW, OLD], "{case}");
             }
         }
     }
@@ -637,7 +645,7 @@ fn an_empty_id_clears_the_stored_one() {
     // server.md §5.6: also while `serfHealth` passes.
     for txn in [false, true] {
         let mut store = Store::new();
-        full_node(&mut store, 1, "n1", "i1", &[("serfHealth", "passing")]);
+        full_node(&mut store, 1, "n1", ID_1, &[("serfHealth", "passing")]);
         let before = on_node(&store.snapshot(), "n1");
         let snap = set_node(&mut store, 2, ("n1", "", "192.0.2.52"), txn).unwrap();
         let node = snap.node("n1").unwrap();
@@ -647,7 +655,7 @@ fn an_empty_id_clears_the_stored_one() {
         );
         assert_eq!(on_node(&snap, "n1"), before);
         // The ID names nobody now, so its next user renames nothing.
-        let snap = set_node(&mut store, 3, ("n2", "i1", "192.0.2.53"), txn).unwrap();
+        let snap = set_node(&mut store, 3, ("n2", ID_1, "192.0.2.53"), txn).unwrap();
         assert_eq!(ids(snap.nodes(), |n| &n.node), ["n1", "n2"]);
     }
 }
@@ -658,17 +666,19 @@ fn serf_health_in_the_request_does_not_count() {
     // server.md §5.6: `a3` (passing) and `X-d1` (critical), the stored one passing.
     for status in ["passing", "critical"] {
         let mut store = Store::new();
-        full_node(&mut store, 1, "n1", "i-old", &[("serfHealth", "passing")]);
+        full_node(&mut store, 1, "n1", OLD, &[("serfHealth", "passing")]);
         let req = RegisterRequest {
-            id: "i-new".into(),
+            id: NEW.into(),
             check: Some(Box::new(check("serfHealth", "", status))),
             ..node_req("n1")
         };
         let err = apply(&mut store, 2, |w| w.ensure_registration(&req)).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "failed inserting node: Error while renaming Node ID: \"i-new\": Node name n1 is \
-             reserved by node i-old with name n1 (192.0.2.51)"
+            format!(
+                "failed inserting node: Error while renaming Node ID: \"{NEW}\": Node name n1 is \
+                 reserved by node {OLD} with name n1 (192.0.2.51)"
+            )
         );
     }
 }
@@ -678,10 +688,10 @@ fn serf_health_in_the_request_does_not_count() {
 fn skip_node_update_with_another_id_writes_only_the_checks() {
     // server.md §5.6, `X-d2`.
     let mut store = Store::new();
-    full_node(&mut store, 1, "n1", "i-old", &[("serfHealth", "passing")]);
+    full_node(&mut store, 1, "n1", OLD, &[("serfHealth", "passing")]);
     let node = store.snapshot().node("n1").cloned();
     let req = RegisterRequest {
-        id: "i-new".into(),
+        id: NEW.into(),
         address: "192.0.2.52".into(),
         skip_node_update: true,
         check: Some(Box::new(check("serfHealth", "", "critical"))),
@@ -692,8 +702,8 @@ fn skip_node_update_with_another_id_writes_only_the_checks() {
     let status = |snap: &Snapshot| ids(snap.node_checks("n1"), |c| &c.status);
     assert_eq!(status(&snap), ["critical"]);
     // Without the flag the ID is taken now.
-    let snap = set_node(&mut store, 3, ("n1", "i-new", "192.0.2.52"), false).unwrap();
-    assert_eq!(snap.node("n1").unwrap().id, "i-new");
+    let snap = set_node(&mut store, 3, ("n1", NEW, "192.0.2.52"), false).unwrap();
+    assert_eq!(snap.node("n1").unwrap().id, NEW);
     assert_eq!(status(&snap), ["critical"]);
 
     // server.md §5.6, `SkipNodeUpdate` (NI-M): a new name with a held ID is a rename, whatever
@@ -705,9 +715,9 @@ fn skip_node_update_with_another_id_writes_only_the_checks() {
     ];
     for checks in all {
         let mut store = Store::new();
-        full_node(&mut store, 1, "n1", "i1", checks);
+        full_node(&mut store, 1, "n1", ID_1, checks);
         let created = RegisterRequest {
-            id: "i1".into(),
+            id: ID_1.into(),
             address: "192.0.2.52".into(),
             skip_node_update: true,
             service: service("web1", "web", &[]),
@@ -718,7 +728,7 @@ fn skip_node_update_with_another_id_writes_only_the_checks() {
         assert_eq!(ids(snap.nodes(), |n| &n.node), ["n2"], "{checks:?}");
         assert_eq!(on_node(&snap, "n1"), OnNode::default(), "{checks:?}");
         let node = snap.node("n2").unwrap();
-        assert_eq!((&*node.id, &*node.address), ("i1", "192.0.2.52"));
+        assert_eq!((&*node.id, &*node.address), (ID_1, "192.0.2.52"));
         assert_eq!(ids(snap.node_services("n2"), |s| &s.id), ["web1"]);
         assert_eq!(ids(snap.node_checks("n2"), |c| &c.check_id), ["c1"]);
     }
@@ -768,7 +778,7 @@ fn names_differing_in_case_are_one_node() {
     for (a, b) in ONE_NODE {
         for (stored, asked, txn) in [(a, b, false), (b, a, false), (a, b, true), (b, a, true)] {
             let mut store = Store::new();
-            full_node(&mut store, 1, stored, "i1", passing);
+            full_node(&mut store, 1, stored, ID_1, passing);
             // Its key is `{stored}-key`, so only the objects by node are read by both names.
             let on = |snap: &Snapshot, name: &str| {
                 let checks: Vec<_> = snap.node_checks(name).cloned().collect();
@@ -795,15 +805,15 @@ fn names_differing_in_case_are_one_node() {
 
             // The request's spelling comes first, the stored one second.
             assert_eq!(
-                set_node(&mut store, 2, (asked, "i2", "192.0.2.52"), txn).unwrap_err(),
+                set_node(&mut store, 2, (asked, ID_2, "192.0.2.52"), txn).unwrap_err(),
                 format!(
-                    "Error while renaming Node ID: \"i2\": Node name {asked} is reserved by node \
-                     i1 with name {stored} (192.0.2.51)"
+                    "Error while renaming Node ID: \"{ID_2}\": Node name {asked} is reserved by node \
+                     {ID_1} with name {stored} (192.0.2.51)"
                 )
             );
             // With its own ID, and with none, the node takes the new spelling; what is on it
             // keeps its own ("What keeps the old spelling after a change of case").
-            for (index, id) in [(2, "i1"), (3, "")] {
+            for (index, id) in [(2, ID_1), (3, "")] {
                 let snap = set_node(&mut store, index, (asked, id, "192.0.2.52"), txn).unwrap();
                 assert_eq!(ids(snap.nodes(), |n| &n.node), [asked]);
                 let node = snap.node(stored).unwrap();
@@ -1146,7 +1156,7 @@ fn service_names_differing_in_case_answer_as_one() {
 #[test]
 fn a_rename_wakes_the_watchers_of_both_names() {
     let mut store = Store::new();
-    full_node(&mut store, 1, "n1", "i1", &[("serfHealth", "passing")]);
+    full_node(&mut store, 1, "n1", ID_1, &[("serfHealth", "passing")]);
     let reader = store.reader();
     let keys = [
         WatchKey::node("n1"),
@@ -1164,7 +1174,7 @@ fn a_rename_wakes_the_watchers_of_both_names() {
         })
         .collect();
     assert!(!watches.iter_mut().any(fired));
-    set_node(&mut store, 2, ("n2", "i1", "192.0.2.52"), false).unwrap();
+    set_node(&mut store, 2, ("n2", ID_1, "192.0.2.52"), false).unwrap();
     for (key, watch) in keys.iter().zip(&mut watches) {
         assert!(fired(watch), "{key:?}");
     }
@@ -1178,8 +1188,8 @@ fn rename_drops_the_old_node_with_everything_on_it() {
     for status in ["passing", "warning", "critical"] {
         for txn in [false, true] {
             let mut store = Store::new();
-            full_node(&mut store, 1, "n1", "i1", &[("serfHealth", status)]);
-            let snap = set_node(&mut store, 2, ("n2", "i1", "192.0.2.52"), txn).unwrap();
+            full_node(&mut store, 1, "n1", ID_1, &[("serfHealth", status)]);
+            let snap = set_node(&mut store, 2, ("n2", ID_1, "192.0.2.52"), txn).unwrap();
             assert_eq!(ids(snap.nodes(), |n| &n.node), ["n2"]);
             // The key stays, held by nobody.
             assert_eq!(on_node(&snap, "n1"), OnNode::default());
@@ -1190,7 +1200,7 @@ fn rename_drops_the_old_node_with_everything_on_it() {
             assert_eq!(snap.index_entry(&IndexKey::Node("n1".into())), 0);
             // The new name keeps the `CreateIndex` (server.md §5.6, `index-{1,2}.txt`).
             let node = snap.node("n2").unwrap();
-            assert_eq!(node.id, "i1");
+            assert_eq!(node.id, ID_1);
             assert_eq!((node.create_index, node.modify_index), (1, 2));
         }
     }
@@ -1209,20 +1219,20 @@ fn rename_onto_a_taken_name_follows_that_names_serf_health() {
     ];
     let cases = |(checks, refused)| {
         let of = move |m_id| [false, true].map(|txn| (checks, refused, m_id, txn));
-        ["i-m", ""].into_iter().flat_map(of)
+        [ID_1, ""].into_iter().flat_map(of)
     };
     for (checks, refused, m_id, txn) in rows.into_iter().flat_map(cases) {
         let case = format!("{checks:?}, ID {m_id:?}, txn {txn}");
         let mut store = Store::new();
-        full_node(&mut store, 1, "n", "i-n", &[("serfHealth", "passing")]);
+        full_node(&mut store, 1, "n", ID_2, &[("serfHealth", "passing")]);
         full_node(&mut store, 2, "m", m_id, checks);
         let before = on_node(&store.snapshot(), "m");
-        let set = set_node(&mut store, 3, ("m", "i-n", "192.0.2.53"), txn);
+        let set = set_node(&mut store, 3, ("m", ID_2, "192.0.2.53"), txn);
         if refused {
             assert_eq!(
                 set.unwrap_err(),
                 format!(
-                    "Error while renaming Node ID: \"i-n\" (192.0.2.53): Node name m is \
+                    "Error while renaming Node ID: \"{ID_2}\" (192.0.2.53): Node name m is \
                          reserved by node {m_id} with name m (192.0.2.51)"
                 ),
                 "{case}"
@@ -1236,7 +1246,7 @@ fn rename_onto_a_taken_name_follows_that_names_serf_health() {
         let node = snap.node("m").unwrap();
         assert_eq!(
             (node.id.as_str(), node.address.as_str()),
-            ("i-n", "192.0.2.53"),
+            (ID_2, "192.0.2.53"),
             "{case}"
         );
         // server.md §5.6, `index-{1,2}.txt`: the `CreateIndex` of `n`, which was renamed.
@@ -1937,8 +1947,8 @@ fn address(addr: bool) -> String {
 fn node_id(id: u8) -> String {
     match id {
         0 => String::new(),
-        1..=3 => format!("i{id}"),
-        _ => format!("I{}", id - 3),
+        1..=3 => format!("00000000-0000-4000-8000-00000000000{:x}", id + 9),
+        _ => node_id(id - 3).to_uppercase(),
     }
 }
 

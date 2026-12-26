@@ -1718,14 +1718,14 @@ pub(crate) mod tests {
             ..node("n2", "")
         };
         let requests = [
-            node("n1\nforged", "i1"),
-            node("n1\nforged", "i2"),
+            node("n1\nforged", "00000000-0000-4000-8000-000000000001"),
+            node("n1\nforged", "00000000-0000-4000-8000-000000000002"),
             bad_meta,
             node("", ""),
-            node(&"x".repeat(100_000), "i1"),
+            node(&"x".repeat(100_000), "00000000-0000-4000-8000-000000000001"),
             // A rename onto the long name: refused, with that name in the text twice.
-            node("n3", "i3"),
-            node(&"x".repeat(100_000), "i3"),
+            node("n3", "00000000-0000-4000-8000-000000000003"),
+            node(&"x".repeat(100_000), "00000000-0000-4000-8000-000000000003"),
         ];
         let entries: Vec<_> = (1..)
             .zip(&requests)
@@ -1769,7 +1769,7 @@ pub(crate) mod tests {
         assert_eq!(
             [first],
             [
-                r#"unsu_server::raft::machine message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
+                r#"unsu_server::raft::machine message=node registration refused error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000002\": Node name n1\nforged is reserved by node 00000000-0000-4000-8000-000000000001 with name n1\nforged (192.0.2.1)""#
             ]
         );
     }

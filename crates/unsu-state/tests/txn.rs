@@ -768,16 +768,19 @@ fn txn_text_has_no_prefix() {
     };
     let mut store = Store::new();
     let serf_health = check("set", "n1", "serfHealth", "");
-    run(&mut store, 1, vec![set("i-old"), serf_health]).unwrap();
-    let text = "Error while renaming Node ID: \"i-new\": Node name n1 is reserved by node i-old \
-                with name n1 (192.0.2.70)";
-    let err = run(&mut store, 2, vec![set("i-new")]).unwrap_err();
-    assert_eq!(what(&err), [(0, text)]);
+    let [old, new] = [1, 2].map(|i| format!("00000000-0000-4000-8000-00000000000{i}"));
+    run(&mut store, 1, vec![set(&old), serf_health]).unwrap();
+    let text = format!(
+        "Error while renaming Node ID: \"{new}\": Node name n1 is reserved by node {old} with \
+         name n1 (192.0.2.70)"
+    );
+    let err = run(&mut store, 2, vec![set(&new)]).unwrap_err();
+    assert_eq!(what(&err), [(0, &*text)]);
     let err = write(&mut store, 2)
         .unwrap()
         .ensure_registration(&RegisterRequest {
             node: "n1".into(),
-            id: "i-new".into(),
+            id: new,
             address: "192.0.2.71".into(),
             ..RegisterRequest::default()
         })

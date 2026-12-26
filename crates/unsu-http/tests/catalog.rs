@@ -333,6 +333,10 @@ fn catalog_writes_answer_as_recorded() {
             assert_eq!(a.status, 405, "{path}");
             assert_eq!(a.header("allow"), Some("OPTIONS,PUT"), "{path}");
         }
+        // http-api.md §9.20, `w20`
+        let sent = r#"{"Node":"n","Address":"x","ID":"x"}"#;
+        let text = "Bad node ID: uuid string is wrong length".to_owned();
+        assert_eq!(write(&host.app, REGISTER, sent).await, (500, text));
     });
 }
 

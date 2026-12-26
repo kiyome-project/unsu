@@ -209,28 +209,38 @@ fn restored_ids_are_indexed_and_name_one_node() {
     let mut r = Restore::new();
     // The last record of a node wins, its ID included; nodes without an ID do not collide.
     for (name, id) in [
-        ("n1", "i1"),
-        ("n1", "i2"),
-        ("n2", "i1"),
+        ("n1", "00000000-0000-4000-8000-0000000000a1"),
+        ("n1", "00000000-0000-4000-8000-0000000000a2"),
+        ("n2", "00000000-0000-4000-8000-0000000000a1"),
         ("n3", ""),
         ("n4", ""),
     ] {
         r.register(node(name, id)).unwrap();
     }
     // ruling: M4d-Q109.
-    let err = r.clone().register(node("n5", "i2")).unwrap_err();
+    let err = r
+        .clone()
+        .register(node("n5", "00000000-0000-4000-8000-0000000000a2"))
+        .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "nodes \"n1\" and \"n5\" of the snapshot both have the ID \"i2\""
+        "nodes \"n1\" and \"n5\" of the snapshot both have the ID \"00000000-0000-4000-8000-0000000000a2\""
     );
     // server.md §5.6, `index-{1,2}.txt`: an ID in another case is the same.
-    let err = r.clone().register(node("n5", "I2")).unwrap_err();
+    let err = r
+        .clone()
+        .register(node("n5", "00000000-0000-4000-8000-0000000000A2"))
+        .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "nodes \"n1\" and \"n5\" of the snapshot both have the ID \"I2\""
+        "nodes \"n1\" and \"n5\" of the snapshot both have the ID \"00000000-0000-4000-8000-0000000000A2\""
     );
     // Two names that are one, whatever their IDs.
-    for (name, id) in [("N1", "i2"), ("N1", "i9"), ("N1", "")] {
+    for (name, id) in [
+        ("N1", "00000000-0000-4000-8000-0000000000a2"),
+        ("N1", "00000000-0000-4000-8000-0000000000a9"),
+        ("N1", ""),
+    ] {
         let err = r.clone().register(node(name, id)).unwrap_err();
         assert_eq!(
             err.to_string(),
@@ -241,7 +251,8 @@ fn restored_ids_are_indexed_and_name_one_node() {
     r.install(&mut store, 10).unwrap();
     // A write finds the restored ID: a rename.
     let mut w = write(&mut store, 11).unwrap();
-    w.ensure_registration(&node("n5", "i2")).unwrap();
+    w.ensure_registration(&node("n5", "00000000-0000-4000-8000-0000000000a2"))
+        .unwrap();
     let snap = w.commit();
     let names: Vec<_> = snap.nodes().map(|n| n.node.as_str()).collect();
     assert_eq!(names, ["n2", "n3", "n4", "n5"]);
@@ -286,11 +297,11 @@ fn service(id: &str, name: &str) -> Option<Box<NodeService>> {
 /// One write of [`case_change_installs_as_the_live_state`].
 type Step = fn(&mut unsu_state::Write<'_>);
 
-/// A registration of the node with ID `i1` as `name`.
+/// A registration of the node with ID `…11` as `name`.
 fn req(name: &str) -> RegisterRequest {
     RegisterRequest {
         node: name.into(),
-        id: "i1".into(),
+        id: "00000000-0000-4000-8000-000000000011".into(),
         address: "192.0.2.1".into(),
         ..RegisterRequest::default()
     }
@@ -523,7 +534,7 @@ fn records_are_in_the_order_of_names_without_case() {
         for (name, id) in names {
             w.ensure_registration(&RegisterRequest {
                 node: (*name).into(),
-                id: (*id).into(),
+                id: format!("00000000-0000-4000-8000-00000000000{id}"),
                 address: "192.0.2.1".into(),
                 ..RegisterRequest::default()
             })

@@ -100,6 +100,34 @@ pub(crate) fn exact_key(node: &str, rest: &str) -> Key {
     (node_key(node), rest.to_owned())
 }
 
+/// Refuses a node ID that is not empty and no UUID (`http-api.md` §9.20).
+// ruling: of several bytes that are no hex digits the first is named, and a control character is not
+// shown: neither is recorded.
+fn check_node_id(id: &str) -> Result<(), StateError> {
+    let bad = |text: String| Err(StateError::BadNodeId(text));
+    if id.is_empty() {
+        return Ok(());
+    }
+    if id.len() != 36 {
+        return bad("uuid string is wrong length".into());
+    }
+    let dash = |i| matches!(i, 8 | 13 | 18 | 23);
+    if id.bytes().enumerate().any(|(i, b)| dash(i) && b != b'-') {
+        return bad("uuid is improperly formatted".into());
+    }
+    let mut digits = id.bytes().enumerate().filter(|(i, _)| !dash(*i));
+    let Some((_, b)) = digits.find(|(_, b)| !b.is_ascii_hexdigit()) else {
+        return Ok(());
+    };
+    let c = char::from(b);
+    let shown = if c.is_control() {
+        String::new()
+    } else {
+        format!(" '{c}'")
+    };
+    bad(format!("encoding/hex: invalid byte: U+{b:04X}{shown}"))
+}
+
 /// The ID a service is stored under.
 // ruling: an empty service ID takes the service name — the simplest reading that gives every
 // instance a key; `docs/protocol/` records no registration without an ID.
@@ -355,7 +383,7 @@ impl Write<'_> {
     /// the node exists.
     ///
     /// # Errors
-    /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
+    /// [`StateError::MissingNode`], [`StateError::MissingAddress`], [`StateError::BadNodeId`],
     /// [`StateError::MissingServiceName`],
     /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
     /// [`StateError::InsertingService`] for a service `Meta` over its limits,
@@ -371,6 +399,7 @@ impl Write<'_> {
         if req.address.is_empty() && !req.skip_node_update {
             return Err(StateError::MissingAddress);
         }
+        check_node_id(&req.id)?;
         let service = req.service.as_deref();
         if service.is_some_and(|s| s.service.is_empty()) {
             return Err(StateError::MissingServiceName);

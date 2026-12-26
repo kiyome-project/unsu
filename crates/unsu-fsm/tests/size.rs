@@ -34,7 +34,12 @@ const PHASE1: &[u8] = include_bytes!("../../../fixtures/snapshot/consul-2.1.1/sn
 
 // `K` is U+212A, three bytes long, and folds to `k`; `Ⱥ` has two bytes and its lower case three.
 const NODES: [&str; 6] = ["n1", "N1", "k2", "K2", "\u{212a}2", "Ⱥ"];
-const NODE_IDS: [&str; 4] = ["", "id-a", "ID-A", "id-\u{212a}"];
+const NODE_IDS: [&str; 4] = [
+    "",
+    "00000000-0000-4000-8000-00000000abcd",
+    "00000000-0000-4000-8000-00000000ABCD",
+    "00000000-0000-4000-8000-000000000001",
+];
 const SERVICES: [&str; 5] = ["web", "WEB", "\u{212a}v", "kv", "db"];
 const SERVICE_IDS: [&str; 5] = ["", "web", "Web", "\u{212a}v", "kv"];
 const CHECKS: [&str; 5] = ["serfHealth", "c1", "C1", "ck", "c\u{212a}"];

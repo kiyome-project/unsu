@@ -952,9 +952,9 @@ fn id_tag(m: &MemberView) -> &str {
 }
 
 /// Whether two node IDs are one: as UUIDs, else as text without case (`server.md` §5.6).
-// shortcut: the state compares text alone, so a member whose UUID a client registered in another
-// form (without hyphens) is not repaired, and a new address is refused while `serfHealth` passes;
-// upgrade if clients are seen to register such IDs.
+// shortcut: the state compares text alone, so a member whose UUID a snapshot brought in another form
+// (without hyphens) is not repaired, and a new address is refused while `serfHealth` passes; upgrade
+// if such snapshots are seen. A registration refuses these IDs.
 fn same_id(a: &str, b: &str) -> bool {
     match (uuid::Uuid::parse_str(a), uuid::Uuid::parse_str(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1223,7 +1223,8 @@ mod tests {
             r.reconcile_all().await;
             let snap = s.reader().snapshot();
             for m in &bad {
-                assert!(snap.node(&m.name).is_some(), "{}", m.name);
+                // http-api.md §9.20: no node has the ID of `m1`.
+                assert_eq!(snap.node(&m.name).is_some(), m.name != "m1", "{}", m.name);
                 assert_eq!(snap.node_services(&m.name).count(), 0, "{}", m.name);
             }
             let voters = s
@@ -2263,8 +2264,8 @@ mod tests {
     fn an_unchanged_member_still_writes_nothing() {
         let id = "00000000-0000-4000-8000-00000000abcd";
         let c1 = member("c1", MemberStatus::Alive, &[("id", id)]);
-        // The same UUID in the three spellings a client may register.
-        for stored in [id.to_owned(), id.to_uppercase(), id.replace('-', "")] {
+        // The same UUID in the two spellings a client may register.
+        for stored in [id.to_owned(), id.to_uppercase()] {
             writes_nothing(c1.clone(), stored);
         }
     }

@@ -21,6 +21,9 @@ pub enum StateError {
     /// A service without a name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
+    /// A node with an `ID` that is no UUID (`http-api.md` §9.20).
+    #[error("Bad node ID: {0}")]
+    BadNodeId(String),
     /// A node name registered with the `ID` of another node, or with another `ID` than its node
     /// has, while the stored `serfHealth` is not critical (`server.md` §5.6).
     #[error(

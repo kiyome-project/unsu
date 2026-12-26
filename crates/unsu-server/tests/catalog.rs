@@ -1628,6 +1628,46 @@ fn peers_are_refused() {
 
 // req: CAT-001, WIRE-004
 #[test]
+fn a_node_id_is_a_uuid() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w20`
+        let length = "Bad node ID: uuid string is wrong length";
+        let format = "Bad node ID: uuid is improperly formatted";
+        for (id, text) in [
+            ("x", length),
+            ("abcdef01-2345-4678-9abc-def01234567", length),
+            ("abcdef01-2345-4678-9abc-def0123456780", length),
+            ("abcdef01234546789abcdef012345678", length),
+            ("{abcdef01-2345-4678-9abc-def012345678}", length),
+            ("gggggggggggggggggggggggggggggggggggg", format),
+            ("abcdef0123454678-9abc-def012345678--", format),
+            (
+                "abcdef01-2345-4678-9abc-def01234567g",
+                "Bad node ID: encoding/hex: invalid byte: U+0067 'g'",
+            ),
+        ] {
+            refuses(&s, "n", json!({ "ID": id }), text).await;
+        }
+        for id in [
+            "",
+            "ABCDEF01-2345-4678-9ABC-DEF012345678",
+            "abcdef01-2345-4678-9abc-def012345678",
+            "aBCDEF01-2345-4678-9abc-def012345010",
+        ] {
+            put(&s, "same", json!({ "ID": id })).await?;
+            assert_eq!(stored(&s, "same").await.0.unwrap().id, id);
+        }
+        // Another node with the same ID in capitals: a rename.
+        let id = "ABCDEF01-2345-4678-9ABC-DEF012345010";
+        put(&s, "other", json!({ "ID": id })).await?;
+        assert_eq!(stored(&s, "same").await.0, None);
+        assert_eq!(stored(&s, "other").await.0.unwrap().id, id);
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
 fn a_native_service_needs_a_port() {
     on_reference(async |s| {
         // http-api.md §9.20
