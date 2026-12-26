@@ -14,7 +14,8 @@
 //! - At most 40 structs and 200 levels in each other (M5-Q61).
 //! - In `Proxy`, its `Upstreams` and `Expose.Paths`, a key may have any `_` (M5-Q56).
 //! - A key of a struct that comes twice, with an object or a list the second time, is refused;
-//!   Consul merges the two (M5-Q62, §9.14).
+//!   Consul merges the two (M5-Q62, §9.14). So it is with its two spellings, where Consul takes one
+//!   (§9.20); only the arguments of a check may come in both.
 //! - An error text repeats at most 1 KiB of what was sent; Consul repeats all of it (M5-Q62,
 //!   §9.14).
 
@@ -803,11 +804,13 @@ fn known(
                 member.is_reset |= rank == key.rank;
                 continue;
             }
-            let is_open = matches!(new.node, Node::Array(_) | Node::Object(_));
+            // `ScriptArgs` beside `args` is recorded (§9.20).
+            let is_open = matches!(new.node, Node::Array(_) | Node::Object(_))
+                && (rank == key.rank || key.field != "ScriptArgs");
             let is_other = new.node.kind() != member.node.kind();
-            if rank == key.rank && (is_open || is_other && !DURATIONS.contains(&key.field)) {
+            if is_open || is_other && !DURATIONS.contains(&key.field) {
                 // The earlier one stays: its fault is the first, and of two kinds one is wrong.
-                let sent = kiyome_gotypes::quote(&sent);
+                let sent = kiyome_gotypes::quote(&cut(sent));
                 // unsu text, ruling M5-Q62
                 known.push(refuse(format!("the key {sent} comes twice")));
                 break;
@@ -1625,6 +1628,27 @@ mod tests {
             ),
             (r#"{"Service":{"Ports":[],"Ports":[]}}"#, "Ports"),
             (r#"{"Service":{},"Service":null,"Service":{}}"#, "Service"),
+            // Beside the other spelling (§9.20).
+            (
+                r#"{"Service":{"Proxy":{"mesh_gateway":{"Mode":"local"},"MeshGateway":{}}}}"#,
+                "MeshGateway",
+            ),
+            (
+                r#"{"Service":{"Proxy":{"LocalServicePorts":[],"local_service_ports":[null]}}}"#,
+                "local_service_ports",
+            ),
+            (
+                r#"{"Service":{"Proxy":{"access_logs":{},"Access_Logs":{}}}}"#,
+                "Access_Logs",
+            ),
+            (
+                r#"{"Service":{"Connect":{"SidecarService":{},"sidecar_service":{}}}}"#,
+                "sidecar_service",
+            ),
+            (
+                r#"{"Service":{"Proxy":{"LocalServicePort":1,"local_service_port":"x"}}}"#,
+                "local_service_port",
+            ),
             // One of the two is no text, so Consul refuses as well.
             (r#"{"Node":"a","Node":5}"#, "Node"),
         ] {
@@ -1686,6 +1710,10 @@ mod tests {
         let got = service(&format!(r#"{{"Port":{}}}"#, "9".repeat(5_000))).unwrap_err();
         let number = format!("number {}... into", "9".repeat(1_024));
         assert!(got.contains(&number) && got.len() < 1_200, "{got}");
+        let long = format!("mesh{}gateway", "_".repeat(5_000));
+        let got = service(&format!(r#"{{"Proxy":{{"{long}":{{}},"{long}":{{}}}}}}"#));
+        let shown = format!("the key \"mesh{}...\" comes twice", "_".repeat(1_020));
+        assert_eq!(got.unwrap_err(), shown);
         // What is long and good is read.
         let got = definition(&format!(r#"{{"TTL":"{}"}}"#, "1ns".repeat(500)), &R).unwrap();
         assert_eq!(got.ttl, 500);
