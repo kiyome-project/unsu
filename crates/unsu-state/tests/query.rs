@@ -494,6 +494,74 @@ fn template_regexps_are_limited() {
 
 // req: PQ-001, ARC-6
 #[test]
+fn wide_classes_of_a_template_regexp_are_counted() {
+    let create = |regexp: &str| {
+        assert!(regexp.len() <= 4096, "{regexp}");
+        let q = template(query(1, "t", "web"), regexp);
+        let created = run(&mut Store::new(), 1, "create", q);
+        created.map(drop).map_err(|e| e.to_string())
+    };
+    let refused = Err(
+        // unsu text; ruling M5-Q69.
+        "failed compiling template: Bad Regexp: pattern has too many wide character classes"
+            .to_owned(),
+    );
+    // Each took 0.08 s to 2.4 s to compile, and all but one fitted the other limits.
+    let any = |n: usize| r"\p{Any}".repeat(n);
+    let ranges = r"[!-\u{FFFF}!-\u{FFFF}!-\u{FFFF}!-\u{FFFF}]".repeat(90);
+    for regexp in [
+        format!("(?i)[{}]", any(584)),
+        format!("(?i)[{}]", format!("[{}]", any(5)).repeat(100)),
+        format!("(?i)[{ranges}]"),
+        format!("(?i)^([{}])*$", any(100)),
+        format!("(?i)^([{}])*$", any(20)),
+        format!("(?i){}", any(584)),
+        // One class, and a set around it that is folded again and again.
+        format!(r"(?i){}\p{{Any}}{}", "[a".repeat(100), "]".repeat(100)),
+        format!("(?i){}[^a]{}", "[b".repeat(100), "]".repeat(100)),
+        // Wherever they stand.
+        format!("a{{0}}(?:(?i:({}))){{0}}", any(5)),
+        format!("(?xi) {} # \n", any(5)),
+    ] {
+        assert_eq!(create(&regexp), refused, "{regexp:.60}");
+    }
+    // As many as there can be, and one more.
+    for (class, most) in [
+        (r"\p{Any}", 4),
+        (r"\P{Any}", 4),
+        (r"[\p{Any}]", 2),
+        (r"[^\p{Any}a]", 2),
+        (r"[!-\x{10FFFF}]", 4),
+        (r"[^!-\x{10FFFF}]", 4),
+        (r"[!-\u{1FFF}]{0}", 160),
+        (r"[[^a]]", 4),
+        (r"[\W]", 4),
+        (r"[[:^alpha:]]", 4),
+        (r"[a-z&&[^aeiou]]", 2),
+        (r"[a-z--[^aeiou]]", 2),
+        (r"[a-z~~[^aeiou]]", 2),
+    ] {
+        for flags in ["", "(?i)", "(?s)", "(?x)"] {
+            let regexp = |n: usize| format!("{flags}{}", class.repeat(n));
+            assert_eq!(create(&regexp(most)), Ok(()), "{flags}{class}");
+            assert_eq!(create(&regexp(most + 1)), refused, "{flags}{class}");
+        }
+    }
+    for regexp in [
+        r"(?i)^([^.]+)\.([^.]+)\.([^.]+)\.([^.]+)\.([^.]+)\.([^.]+)$",
+        r"(?i)^([a-zà-ÿ]+)-([a-zà-ÿ]+)-([a-zà-ÿ]+)-([a-zà-ÿ]+)-([a-zà-ÿ]+)$",
+        r"(?i)^([а-яё]+)-([\w.-]+)-([^\s]+)-(\W)-(\D)-(\S)$",
+        r"(?i)^(\pL+)-(.*)$",
+        r"(?i)^([\pL.-]+)$",
+        r"(?i)^([\p{Greek}.-]+)-([\p{Greek}.-]+)$",
+        r"(?is)^(.)(.)(.)(.)(.)(.)$",
+    ] {
+        assert_eq!(create(regexp), Ok(()), "{regexp}");
+    }
+}
+
+// req: PQ-001, ARC-6
+#[test]
 fn a_regexp_takes_short_names_only() {
     let with = |regexp: &str| template(query(1, "", "${name.full}"), regexp);
     let expand = |regexp: &str, len: usize| {
@@ -755,6 +823,17 @@ fn resolve_query_tries_id_then_static_name_then_template() {
         "nope"
     );
     assert_eq!(snap.resolve_query("geo-x-y").unwrap().unwrap().id, id(1));
+
+    // ruling: M5-Q69: only an expansion compiles a regexp.
+    for (name, compiles) in [
+        ("geo-db-v2", true),
+        ("geo-", true),
+        ("geo-web-v1", false),
+        ("nope", false),
+        (id(1).as_str(), false),
+    ] {
+        assert_eq!(snap.resolves_by_regexp(name), compiles, "{name}");
+    }
 }
 
 // req: PQ-001
