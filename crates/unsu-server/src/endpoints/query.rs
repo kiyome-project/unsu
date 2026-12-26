@@ -11,6 +11,7 @@ use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Data, Snapshot, StateError, Table, TableIndexFor as _, fold};
+use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{
     DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService, PreparedQuery,
     PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryExplainResponse,
@@ -58,6 +59,22 @@ fn name_checked(name: &str) -> Result<&str, ErrorReply> {
         )));
     }
     Ok(name)
+}
+
+/// Refuses a `DNS.TTL` that is no duration of 0 or more (http-api.md §9.14).
+fn check_ttl(q: &PreparedQuery) -> Result<(), ErrorReply> {
+    let ttl = &q.dns.ttl;
+    if ttl.is_empty() {
+        return Ok(());
+    }
+    let problem = match parse_go_signed(ttl) {
+        Ok(nanos) if nanos < 0 => format!("DNS TTL '{nanos}', must be >=0"),
+        Ok(_) => return Ok(()),
+        Err(e) => format!("Bad DNS TTL '{ttl}': {e}"),
+    };
+    Err(ErrorReply::from(format!(
+        "Invalid prepared query: {problem}"
+    )))
 }
 
 /// The queries `found`, nil when there are none (ruling M4c-Q134), and the `PreparedQueries`
@@ -177,8 +194,8 @@ fn instances(
 
 impl Server {
     /// Creates a query under a new ID and answers the ID, or updates or deletes one and answers
-    /// `""` (`rpc.md` §5.1). `Data::check_prepared_query` refuses a request bare before its
-    /// proposal; an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133).
+    /// `""` (`rpc.md` §5.1). `Data::check_prepared_query` refuses a request before its proposal;
+    /// an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133).
     pub(super) async fn query_apply(&self, r: &PreparedQueryRequest) -> Served {
         let mut r = r.clone();
         if r.op == "create" {
@@ -195,6 +212,11 @@ impl Server {
                 .unwrap_or_default();
             r.query.get_or_insert_default().id = id;
         }
+        if r.op != "delete"
+            && let Some(q) = &r.query
+        {
+            check_ttl(q)?;
+        }
         let checked = self.propose_checked(entry(MessageType::PreparedQuery, &r)?, |s, _| match s
             .check_prepared_query(&r)
         {
@@ -203,6 +225,12 @@ impl Server {
         });
         let committed = match checked.await.map_err(|e| refused(RAFT_APPLY_FAILED, e))? {
             Ok(committed) => committed,
+            // As if the apply had refused them (`fixtures/api/recorded-server/query.json`).
+            Err(
+                e @ (StateError::BadTemplate(_)
+                | StateError::QueryNameAliases(_)
+                | StateError::QueryTemplateEmptyName),
+            ) => return Err(failed(RAFT_APPLY_FAILED, e).into()),
             Err(e) => return Err(ErrorReply::from(e.to_string()).into()),
         };
         let reply = match committed.applied {

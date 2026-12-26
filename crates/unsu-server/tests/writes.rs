@@ -620,8 +620,8 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
 }
 
 /// The `PreparedQuery` rows of [`rpc_error_texts_match_http_api`] (ruling M4c-Q133): refused
-/// bare before the proposal, except an unknown session, which takes a Raft entry and gets the
-/// apply's prefix (rpc.md §9.12); each with the body `{}`.
+/// before the proposal, except an unknown session, which takes a Raft entry; each with the body
+/// `{}`.
 async fn query_rows(c: &Cluster, raw: &mut Raw) -> Result {
     let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
     let q = |name: &str, service: &str| PreparedQuery {
@@ -696,9 +696,10 @@ async fn query_rows(c: &Cluster, raw: &mut Raw) -> Result {
                 .into(),
             0,
         ),
+        // `fixtures/api/recorded-server/query.json`
         (
             body("create", bad_type),
-            "failed compiling template: Bad Template.Type 'x'".into(),
+            "raft apply failed: failed compiling template: Bad Template.Type 'x'".into(),
             0,
         ),
     ];

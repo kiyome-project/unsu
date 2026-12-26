@@ -330,8 +330,8 @@ impl Write<'_> {
     /// (update, delete), or [`StateError::UnknownOperation`] for another
     /// `Op`.
     // ruling: M4c-Q133: the checks are [`Data::check_prepared_query`], which the endpoint runs
-    // before proposing and answers bare; what reaches the apply and fails gets the RPC layer's
-    // "raft apply failed: " prefix.
+    // before proposing; what reaches the apply and fails gets the RPC layer's "raft apply failed: "
+    // prefix.
     // ruling: a delete of a name or any ID that is not 36 characters is the same lookup failure
     // as an update (§7.2 records it for update only); an empty-named query with a session and no
     // template is allowed more than once.

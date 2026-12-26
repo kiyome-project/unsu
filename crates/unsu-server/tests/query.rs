@@ -284,6 +284,48 @@ fn an_id_in_a_create_is_refused() {
 
 // req: PQ-001, WIRE-004
 #[test]
+fn a_dns_ttl_is_a_duration_of_zero_or_more() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let with_ttl = |id: &str, ttl: &str| {
+            let mut query = PreparedQuery {
+                id: id.into(),
+                ..query("a", "web")
+            };
+            query.dns.ttl = ttl.into();
+            query
+        };
+        let id = apply(1, "create", with_ttl("", "0s")).await;
+        let log = last_log(&c, 1);
+        // http-api.md §9.14.
+        for (ttl, text) in [
+            (
+                "abc",
+                r#"Invalid prepared query: Bad DNS TTL 'abc': time: invalid duration "abc""#,
+            ),
+            (
+                "-1s",
+                "Invalid prepared query: DNS TTL '-1000000000', must be >=0",
+            ),
+        ] {
+            for (op, id) in [("create", ""), ("update", &*id)] {
+                let body = apply_body(op, with_ttl(id, ttl));
+                assert_eq!(refused(1, "PreparedQuery.Apply", &body).await, text, "{op}");
+            }
+        }
+        assert_eq!(last_log(&c, 1), log);
+        // A delete looks at the ID alone.
+        apply(1, "delete", with_ttl(&id, "abc")).await;
+        assert_eq!(list("").await.0, None);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: PQ-001, WIRE-004
+#[test]
 fn prepared_query_crud_follows_section_5_1() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
