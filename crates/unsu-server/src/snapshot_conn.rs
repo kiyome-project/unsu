@@ -1,11 +1,10 @@
 //! The snapshot stream `0x05` (`rpc.md` §6, §9.7, §9.11, §9.17 r; rulings M4c-Q37, Q38, Q93,
 //! Q102, Q105): one request header, then a save's archive from the server or a restore's
-//! archive from the client.
+//! archive from the client. The same operations as calls in this process (ruling M5-Q77).
 
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -13,8 +12,12 @@ use kiyome_codec::Options;
 use kiyome_rpc::{BoxIo, Conn, ValueReader};
 use kiyome_snapshot::ArchiveError;
 use tokio::fs::File;
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, ReadBuf};
+use tokio::io::{
+    AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, DuplexStream, ReadBuf,
+};
+use tokio::sync::OwnedMutexGuard;
 use tokio::time::timeout;
+use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::SnapshotError;
 use unsu_rpc::{
     FORWARDED, FORWARDED_SNAPSHOT_BYTE, NO_LEADER, NO_PATH, Route, SNAPSHOT_HEADER_MAX,
@@ -35,13 +38,14 @@ const RESTORE: i64 = 1;
 // unsu text
 const SAVE_BUSY: &str = "a snapshot save is already running";
 
-/// The length of a gzip header (RFC 1952): an archive cut inside it does not decompress.
+/// The length of a gzip header (RFC 1952).
 const GZIP_HEADER: usize = 10;
 
 /// The most bytes one read takes from the client or the leader.
 const CHUNK: usize = 8 << 10;
 
-/// The most bytes of a save's archive that are read from its file at once.
+/// The most bytes of a save's archive that are read from its file at once, and that wait for the
+/// reader of an [`Archive`].
 const FILE_CHUNK: usize = 64 << 10;
 
 /// The most bytes one read takes while the header is read.
@@ -68,7 +72,10 @@ pub(crate) async fn serve_snapshot(server: Server, conn: Conn<Route>) {
         Ok((taken, raw, left))
     };
     let outcome = match timeout(idle, read).await {
-        Ok(Ok((true, raw, left))) => serve(&server, &mut Pushback::new(io, left), &raw).await,
+        Ok(Ok((true, raw, left))) => {
+            let relayed = conn.route == Route::ForwardedSnapshot;
+            serve(&server, &mut Pushback::new(io, left), &raw, relayed).await
+        }
         Ok(Ok((false, _, left))) => refuse(&mut Pushback::new(io, left), NO_LEADER).await,
         Ok(Err(e)) => Err(e),
         // unsu text
@@ -198,80 +205,98 @@ impl<R: AsyncWrite + Unpin> AsyncWrite for Pushback<R> {
     }
 }
 
-async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
+/// Serves the request `raw`; `relayed` when another server sent it.
+async fn serve(server: &Server, io: &mut Io, raw: &[u8], relayed: bool) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
     let req: SnapshotRequest = decode_body(raw).map_err(|e| e.text)?;
+    let (leader, slot) = match admit(server, &req).await {
+        Ok(admitted) => admitted,
+        Err(text) => return refuse(io, &text).await,
+    };
+    if req.op == SAVE {
+        if matches!(leader, Leader::Other(_)) {
+            half_closed(io, idle).await?;
+        }
+        return match save(server, leader, slot, raw).await {
+            Ok(mut saved) => {
+                let mut head = encode(&saved.reply)?;
+                if relayed {
+                    // ruling: M5-Q78
+                    head.extend(saved.len.to_be_bytes());
+                }
+                write(io, &head, idle).await?;
+                // One that was cut is not closed in good order, which a client sees over TLS.
+                saved.send(io, idle).await?;
+                close(io, idle).await
+            }
+            Err(text) => answer(io, &failure(text)?, idle).await,
+        };
+    }
+    // ruling: M4c-Q93: up to the half-close, under the bound of Q15.
+    let done = match read_archive(server, io).await? {
+        Ok(archive) => restore(server, leader, slot, raw, archive).await,
+        Err(text) => Err(text),
+    };
+    // rpc.md §9.7: Error "", Index 0, KnownLeader false.
+    answer(io, &failure(done.err().unwrap_or_default())?, idle).await
+}
+
+/// Who does the operation `req` asks for, and this server's slot for it; the refusal otherwise,
+/// before any archive byte past the header's last chunk is read (rulings M4c-Q93, Q102, Q119).
+async fn admit(
+    server: &Server,
+    req: &SnapshotRequest,
+) -> Result<(Leader, OwnedMutexGuard<()>), String> {
     let restore = req.op == RESTORE;
-    // ruling: M4c-Q93: refusals before anything else, the archive unread (rpc.md §9.11, §9.17 r).
+    // rpc.md §9.11, §9.17 r
     let dc = &req.datacenter;
     if !dc.is_empty() && *dc != server.0.config.datacenter {
-        return refuse(io, NO_PATH).await;
+        return Err(NO_PATH.to_owned());
     }
     if req.op != SAVE && !restore {
         // rpc.md §9.17 r
-        return refuse(io, &format!("unrecognized snapshot op {}", req.op)).await;
+        return Err(format!("unrecognized snapshot op {}", req.op));
     }
     if restore && req.allow_stale {
-        return refuse(io, STALE_RESTORE).await;
+        return Err(STALE_RESTORE.to_owned());
     }
     // rpc.md §9.11: no hold.
-    let Some(leader) = server.await_leader(Duration::ZERO).await else {
-        return refuse(io, NO_LEADER).await;
-    };
-    // ruling: M4c-Q102: after the header checks, before any archive byte past the header's
-    // last chunk (ruling M4c-Q119).
-    let Some(slot) = server.snapshot_slot() else {
-        let busy = if restore {
+    let leader = server.await_leader(Duration::ZERO).await.ok_or(NO_LEADER)?;
+    let slot = server.snapshot_slot().ok_or_else(|| {
+        if restore {
             RestoreError::Busy.to_string()
         } else {
             SAVE_BUSY.to_owned()
-        };
-        return refuse(io, &busy).await;
-    };
+        }
+    })?;
     let leader = match leader {
         // rpc.md §9.11: a stale save answers from this server's state.
         Leader::Other(_) if req.allow_stale => Leader::Me,
         l => l,
     };
-    if !restore {
-        return match leader {
-            Leader::Me => save(server, io, slot, idle).await,
-            Leader::Other(leader) => relay_save(server, io, &leader, raw, idle).await,
-        };
-    }
-    // ruling: M4c-Q93: up to the half-close, under the bound of Q15.
-    let archive = match read_archive(io, server.0.machine.user_bound(), idle).await? {
-        Ok(archive) => archive,
-        Err(len) => {
-            let e = server.0.machine.check_len(len).err();
-            let text = e.map_or_else(String::new, |e| {
-                restore_text(&RestoreError::Refused(e), false)
-            });
-            return answer(io, &failure(text)?, idle).await;
-        }
-    };
+    Ok((leader, slot))
+}
+
+/// Restores `archive` on every server; `header` is the request, for the leader. The error is the
+/// `Error` of the reply.
+async fn restore(
+    server: &Server,
+    leader: Leader,
+    slot: OwnedMutexGuard<()>,
+    header: &[u8],
+    archive: Vec<u8>,
+) -> Result<(), String> {
     match leader {
         // Asked only now, as the archive can take long to come. Nothing is proposed yet.
-        Leader::Me if server.defers(true) => {
-            answer(io, &failure(NO_LEADER.to_owned())?, idle).await
-        }
+        Leader::Me if server.defers(true) => Err(NO_LEADER.to_owned()),
         Leader::Me => {
-            let not_gzip = not_gzip(&archive);
-            let cut = archive.len() < GZIP_HEADER;
-            let reply = match server.restore_in(slot, archive).await {
-                // rpc.md §9.7: Error "", Index 0, KnownLeader false.
-                Ok(_) => failure(String::new())?,
-                Err(RestoreError::Refused(e)) if not_gzip.is_some() && !bare(&e) => {
-                    failure(not_gzip.unwrap_or_default().to_owned())?
-                }
-                Err(e) => failure(restore_text(&e, cut))?,
-            };
-            answer(io, &reply, idle).await
+            if let Some(text) = not_gzip(&archive) {
+                return Err(text.to_owned());
+            }
+            let done = server.restore_in(slot, archive).await;
+            done.map(drop).map_err(|e| restore_text(&e))
         }
-        Leader::Other(leader) => {
-            let wait = first_byte_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX));
-            relay_restore(server, io, &leader, raw, archive, wait).await
-        }
+        Leader::Other(leader) => relay_restore(server, &leader, header, archive).await,
     }
 }
 
@@ -283,8 +308,8 @@ fn failure(error: String) -> Result<Vec<u8>, String> {
     })
 }
 
-fn encode(reply: &SnapshotResponse) -> Result<Vec<u8>, String> {
-    kiyome_codec::to_vec_with(reply, Options::consul()).map_err(|e| e.to_string())
+fn encode(value: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+    kiyome_codec::to_vec_with(value, Options::consul()).map_err(|e| e.to_string())
 }
 
 /// Answers `text` and closes without reading on: with an archive unread, the close is a reset
@@ -347,26 +372,27 @@ fn reserve_within(v: &mut Vec<u8>, room: usize, limit: usize) {
     }
 }
 
-/// The client's archive up to its half-close, or its length once it is over `bound`. `Err`
-/// when the client sent no byte within `idle` (ruling M4c-Q93: a close without a reply).
+/// The client's archive up to its end, or the text for one over the bound. `Err` when it failed
+/// or sent no byte within the client timeout (ruling M4c-Q93: a close without a reply).
 async fn read_archive(
-    io: &mut Io,
-    bound: u64,
-    idle: Duration,
-) -> Result<Result<Vec<u8>, u64>, String> {
+    server: &Server,
+    from: &mut (impl AsyncRead + Unpin),
+) -> Result<Result<Vec<u8>, String>, String> {
+    let bound = server.0.machine.user_bound();
+    let idle = server.0.config.limits.rpc_client_timeout;
     let mut archive = Vec::new();
     let limit = usize::try_from(bound.saturating_add(1)).unwrap_or(usize::MAX);
     loop {
         let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
-        if len > bound {
-            return Ok(Err(len));
+        if let Err(e) = server.0.machine.check_len(len) {
+            return Ok(Err(e.to_string()));
         }
         let room = bound
             .saturating_add(1)
             .saturating_sub(len)
             .min(CHUNK as u64);
         reserve_within(&mut archive, usize::try_from(room).unwrap_or(CHUNK), limit);
-        let n = timeout(idle, (&mut *io).take(room).read_buf(&mut archive))
+        let n = timeout(idle, (&mut *from).take(room).read_buf(&mut archive))
             .await
             // unsu text
             .map_err(|_| "no archive byte within the client timeout".to_owned())?
@@ -377,38 +403,83 @@ async fn read_archive(
     }
 }
 
-/// Saves this server's state: the reply, then the archive (ruling M4c-Q93) from its file, each
-/// chunk within `idle`, so a client that stops reading holds neither slot nor file for longer
-/// (ruling M4d-Q101).
+/// A save: the reply, and the archive that follows it.
+struct Saved {
+    reply: SnapshotResponse,
+    /// The archive's length.
+    len: u64,
+    from: Box<dyn AsyncRead + Send + Unpin>,
+    /// Held until the archive is sent (ruling M4c-Q102).
+    _slot: OwnedMutexGuard<()>,
+}
+
+impl Saved {
+    /// Copies the archive to `to`, each chunk within `idle`, so a client that stops reading holds
+    /// neither slot nor file for longer (ruling M4d-Q101). `Ok` only for all of it (rulings
+    /// M5-Q77, Q78).
+    async fn send(
+        &mut self,
+        to: &mut (impl AsyncWrite + Unpin),
+        idle: Duration,
+    ) -> Result<(), String> {
+        let mut buf = vec![0; CHUNK];
+        let mut left = self.len;
+        loop {
+            let n = read_some(&mut self.from, &mut buf, idle).await?;
+            if n == 0 && left == 0 {
+                return Ok(());
+            }
+            left = left
+                .checked_sub(u64::try_from(n).unwrap_or(u64::MAX))
+                .filter(|_| n > 0)
+                // unsu text
+                .ok_or("the archive does not have the length it was announced with")?;
+            write(to, buf.get(..n).unwrap_or_default(), idle).await?;
+        }
+    }
+}
+
+/// Saves this server's state, or has the leader save its own; `header` is the request, for the
+/// leader. The error is the `Error` of the reply.
 async fn save(
     server: &Server,
-    io: &mut Io,
-    slot: tokio::sync::OwnedMutexGuard<()>,
-    idle: Duration,
-) -> Result<(), String> {
+    leader: Leader,
+    slot: OwnedMutexGuard<()>,
+    header: &[u8],
+) -> Result<Saved, String> {
+    if let Leader::Other(leader) = leader {
+        return relay_save(server, &leader, slot, header).await;
+    }
     let machine = server.0.machine.clone();
-    // The work owns the slot (ruling M4c-Q102), and the slot is held until the archive is sent.
-    let (_slot, saved) = tokio::task::spawn_blocking(move || (slot, machine.save_user()))
-        .await
-        .map_err(|e| e.to_string())?;
+    // The work owns the slot (ruling M4c-Q102).
+    let (slot, saved) = tokio::task::spawn_blocking(move || {
+        let saved = machine.save_user().and_then(|(archive, index)| {
+            let len = archive.metadata()?.len();
+            Ok((archive, len, index))
+        });
+        (slot, saved)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     #[cfg(test)]
     tokio::time::sleep(tests::save_delay()).await;
-    let (archive, index) = match saved {
-        Ok(saved) => saved,
-        Err(e) => return answer(io, &failure(e.to_string())?, idle).await,
-    };
+    let (archive, len, index) = saved.map_err(|e| e.to_string())?;
     // ruling: M4c-Q62: on the leader KnownLeader true and LastContact 0.
     let (known_leader, last_contact) = server.contact_meta();
-    let reply = encode(&SnapshotResponse {
-        index,
-        known_leader,
-        last_contact,
-        ..SnapshotResponse::default()
-    })?;
-    write(io, &reply, idle).await?;
-    let mut archive = BufReader::with_capacity(FILE_CHUNK, File::from_std(archive));
-    relay(io, &mut archive, idle, idle, &AtomicBool::new(true)).await?;
-    close(io, idle).await
+    Ok(Saved {
+        reply: SnapshotResponse {
+            index,
+            known_leader,
+            last_contact,
+            ..SnapshotResponse::default()
+        },
+        len,
+        from: Box::new(BufReader::with_capacity(
+            FILE_CHUNK,
+            File::from_std(archive),
+        )),
+        _slot: slot,
+    })
 }
 
 /// Opens a snapshot connection to `leader` for it alone (ruling M4d-Q118) and sends it the
@@ -426,36 +497,24 @@ async fn dial_leader(
     Ok(io)
 }
 
-/// Copies `from` to the client until `from` ends or fails, the first read within `wait`, the
-/// others within `idle`; sets `copied` once a byte reached the client. Returns how `from` ended:
-/// the bytes read before an error are passed on first.
-async fn relay(
-    io: &mut Io,
+/// The reply of the leader within `wait`, and the bytes read past it.
+async fn read_reply(
+    server: &Server,
     from: &mut (impl AsyncRead + Unpin),
     wait: Duration,
-    idle: Duration,
-    copied: &AtomicBool,
-) -> Result<(), String> {
-    let mut buf = vec![0; CHUNK];
-    loop {
-        let within = if copied.load(Ordering::Relaxed) {
-            idle
-        } else {
-            wait
-        };
-        let n = match read_some(from, &mut buf, within).await? {
-            0 => return Ok(()),
-            n => n,
-        };
-        copied.store(true, Ordering::Relaxed);
-        write(io, buf.get(..n).unwrap_or_default(), idle).await?;
-    }
+) -> Result<(SnapshotResponse, Vec<u8>), String> {
+    let budget = Arc::clone(&server.0.listener_budget);
+    let (raw, left) = timeout(wait, read_header(from, budget))
+        .await
+        // unsu text
+        .map_err(|_| "no reply within the timeout".to_owned())??;
+    Ok((decode_body(&raw).map_err(|e| e.text)?, left))
 }
 
-/// How long a relay waits for the leader's first byte when the leader proposes an archive of
+/// How long a relay waits for the leader's reply when the leader proposes an archive of
 /// `len` bytes: each part within `propose_timeout`, then the `Restore` entry (ruling M4c-Q101),
 /// and the client timeout on top.
-fn first_byte_wait(server: &Server, len: u64) -> Duration {
+fn reply_wait(server: &Server, len: u64) -> Duration {
     let parts = len.div_ceil(RESTORE_PART as u64).saturating_add(1);
     server
         .0
@@ -464,41 +523,16 @@ fn first_byte_wait(server: &Server, len: u64) -> Duration {
         .saturating_add(server.0.config.limits.rpc_client_timeout)
 }
 
-/// Ends a relay: a client that got none of the leader's reply gets the error after Consul's
-/// prefix (rpc.md §9.4; ruling M4c-Q118), any other is closed.
-async fn finish(
-    io: &mut Io,
-    copied: bool,
-    end: Result<(), String>,
-    idle: Duration,
-) -> Result<(), String> {
-    match end {
-        // unsu text, after Consul's prefix
-        Err(e) if !copied => answer(io, &failure(format!("{FORWARDED}{e}"))?, idle).await,
-        end => {
-            let closed = close(io, idle).await;
-            end.and(closed)
-        }
-    }
-}
-
-/// A save on a follower: after the client's half-close, the leader's reply and archive
-/// (`rpc.md` §9.11, ruling M4c-Q38).
-async fn relay_save(
-    server: &Server,
-    io: &mut Io,
-    leader: &Peer,
-    header: &[u8],
-    idle: Duration,
-) -> Result<(), String> {
-    // A save carries nothing after its header; what the client sends is dropped, up to the
-    // header's bound (ruling M4c-Q118).
+/// Waits for the client's half-close: before it a follower does not ask the leader (`rpc.md`
+/// §9.11). A save carries nothing after its header; what the client sends is dropped, up to the
+/// header's bound (ruling M4c-Q118).
+async fn half_closed(io: &mut Io, idle: Duration) -> Result<(), String> {
     let mut buf = vec![0; CHUNK];
     let mut dropped = 0;
     loop {
         let n = read_some(io, &mut buf, idle).await?;
         if n == 0 {
-            break;
+            return Ok(());
         }
         dropped += n;
         if dropped > SNAPSHOT_HEADER_MAX {
@@ -506,67 +540,175 @@ async fn relay_save(
             return Err("bytes after a save header".to_owned());
         }
     }
-    let sent = async {
-        let mut leader = dial_leader(server, leader, header, idle).await?;
-        leader.shutdown().await.map_err(|e| e.to_string())?;
-        Ok::<_, String>(leader)
-    };
+}
+
+/// A save on a follower: the leader's reply and archive (`rpc.md` §9.11, ruling M4c-Q38). A
+/// leader that cannot be asked is the error after Consul's prefix (rpc.md §9.4; ruling M4c-Q118).
+async fn relay_save(
+    server: &Server,
+    leader: &Peer,
+    slot: OwnedMutexGuard<()>,
+    header: &[u8],
+) -> Result<Saved, String> {
+    let idle = server.0.config.limits.rpc_client_timeout;
     // The leader builds the whole archive before its first byte; it is given
     // the time a restore at this server's bound would take, as its build has no bound of its own.
-    let wait = first_byte_wait(server, server.0.machine.user_bound());
-    let copied = AtomicBool::new(false);
-    let end = match sent.await {
-        Ok(mut leader) => relay(io, &mut leader, wait, idle, &copied).await,
-        Err(e) => Err(e),
+    let wait = reply_wait(server, server.0.machine.user_bound());
+    let ask = async {
+        let mut leader = dial_leader(server, leader, header, idle).await?;
+        leader.shutdown().await.map_err(|e| e.to_string())?;
+        let (reply, left) = read_reply(server, &mut leader, wait).await?;
+        let mut from = Pushback::new(leader, left);
+        let mut len = [0; 8];
+        if reply.error.is_empty() {
+            // ruling: M5-Q78
+            timeout(idle, from.read_exact(&mut len))
+                .await
+                // unsu text
+                .map_err(|_| "no byte within the timeout".to_owned())?
+                .map_err(|e| e.to_string())?;
+        }
+        Ok::<_, String>((reply, u64::from_be_bytes(len), from))
     };
-    finish(io, copied.load(Ordering::Relaxed), end, idle).await
+    let (reply, len, from) = ask.await.map_err(|e| format!("{FORWARDED}{e}"))?;
+    if !reply.error.is_empty() {
+        return Err(reply.error);
+    }
+    Ok(Saved {
+        reply,
+        len,
+        from: Box::new(from),
+        _slot: slot,
+    })
 }
 
 /// A restore on a follower: the archive to the leader, then its reply (`rpc.md` §9.11,
 /// ruling M4c-Q38). The reply is read while the archive is sent, so a leader that refuses
-/// before reading it (busy, no leader, its own bound) is still heard.
+/// before reading it (busy, no leader, its own bound) is still heard. The errors are as for
+/// [`relay_save`].
 async fn relay_restore(
     server: &Server,
-    io: &mut Io,
     leader: &Peer,
     header: &[u8],
     archive: Vec<u8>,
-    wait: Duration,
 ) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
-    let leader = match dial_leader(server, leader, header, idle).await {
-        Ok(leader) => leader,
-        Err(e) => return finish(io, false, Err(e), idle).await,
-    };
+    let wait = reply_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX));
+    let leader = dial_leader(server, leader, header, idle)
+        .await
+        .map_err(|e| format!("{FORWARDED}{e}"))?;
     let (mut from, mut to) = tokio::io::split(leader);
-    let copied = AtomicBool::new(false);
-    let (end, written) = {
-        let upload = async move {
-            for chunk in archive.chunks(CHUNK) {
-                write(&mut to, chunk, idle).await?;
-            }
-            // Not held while the leader applies it.
-            drop(archive);
-            to.shutdown().await.map_err(|e| e.to_string())
-        };
-        let recv = relay(io, &mut from, wait, idle, &copied);
-        tokio::pin!(upload, recv);
-        let mut written = None;
-        loop {
-            tokio::select! {
-                w = &mut upload, if written.is_none() => written = Some(w),
-                end = &mut recv => break (end, written),
-                // Once the upload failed, a reply comes soon or not at all;
-                // the failed write is the answer.
-                () = tokio::time::sleep(idle), if matches!(written, Some(Err(_))) => {
-                    break (Ok(()), written);
-                }
+    let upload = async move {
+        for chunk in archive.chunks(CHUNK) {
+            write(&mut to, chunk, idle).await?;
+        }
+        // Not held while the leader applies it.
+        drop(archive);
+        to.shutdown().await.map_err(|e| e.to_string())
+    };
+    let recv = read_reply(server, &mut from, wait);
+    tokio::pin!(upload, recv);
+    let mut written = Ok(());
+    let mut uploading = true;
+    let reply = loop {
+        tokio::select! {
+            w = &mut upload, if uploading => (uploading, written) = (false, w),
+            reply = &mut recv => break reply,
+            // Once the upload failed, a reply comes soon or not at all.
+            () = tokio::time::sleep(idle), if written.is_err() => {
+                break Err("no reply within the timeout".to_owned());
             }
         }
     };
-    // A write that failed explains a reply that never came.
-    let end = written.unwrap_or(Ok(())).and(end);
-    finish(io, copied.load(Ordering::Relaxed), end, idle).await
+    match reply {
+        Ok((reply, _)) if reply.error.is_empty() => Ok(()),
+        Ok((reply, _)) => Err(reply.error),
+        // A write that failed explains a reply that never came.
+        Err(e) => Err(format!("{FORWARDED}{}", written.err().unwrap_or(e))),
+    }
+}
+
+/// A saved archive as it is sent. Ends only at its true end; an error where it was cut (ruling
+/// M5-Q77). Dropping it ends the save.
+pub struct Archive {
+    from: DuplexStream,
+    task: AbortOnDropHandle<Result<(), String>>,
+    /// How `task` ended.
+    end: Option<Result<(), String>>,
+}
+
+impl AsyncRead for Archive {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let before = buf.remaining();
+        ready!(Pin::new(&mut this.from).poll_read(cx, buf))?;
+        if before == 0 || buf.remaining() < before {
+            return Poll::Ready(Ok(()));
+        }
+        // The end of the pipe does not say why it ended.
+        let end = if let Some(end) = &this.end {
+            end
+        } else {
+            let end = ready!(Pin::new(&mut this.task).poll(cx));
+            this.end.insert(end.unwrap_or_else(|e| Err(e.to_string())))
+        };
+        let cut = |e: String| io::Error::new(io::ErrorKind::UnexpectedEof, e);
+        Poll::Ready(end.clone().map_err(cut))
+    }
+}
+
+impl Server {
+    /// Saves the state as a `0x05` save does (`rpc.md` §6): the leader's, or with `allow_stale`
+    /// this server's own. Sets the request's `op` itself, as
+    /// [`restore_snapshot`](Self::restore_snapshot) does. The [`Archive`] holds this server's one
+    /// snapshot slot until it is read or dropped, or its reader takes nothing for
+    /// `limits.rpc_client_timeout`.
+    ///
+    /// # Errors
+    /// The `Error` that a client on `0x05` reads.
+    pub async fn save_snapshot(
+        &self,
+        mut request: SnapshotRequest,
+    ) -> Result<(SnapshotResponse, Archive), String> {
+        request.op = SAVE;
+        let (leader, slot) = admit(self, &request).await?;
+        let mut saved = save(self, leader, slot, &encode(&request)?).await?;
+        let reply = std::mem::take(&mut saved.reply);
+        let (mut to, from) = tokio::io::duplex(FILE_CHUNK);
+        let idle = self.0.config.limits.rpc_client_timeout;
+        let task = tokio::spawn(async move { saved.send(&mut to, idle).await });
+        let archive = Archive {
+            from,
+            task: AbortOnDropHandle::new(task),
+            end: None,
+        };
+        Ok((reply, archive))
+    }
+
+    /// Replaces the state of every server with `archive`, as a `0x05` restore does (`rpc.md`
+    /// §9.7). Reads `archive` to its end first, a byte at least every `limits.rpc_client_timeout`.
+    /// An error of the reader restores nothing. Goes on when the caller is dropped after that.
+    ///
+    /// # Errors
+    /// The error of the reader, or the `Error` that a client on `0x05` reads.
+    pub async fn restore_snapshot(
+        &self,
+        mut request: SnapshotRequest,
+        mut archive: impl AsyncRead + Send + Unpin + 'static,
+    ) -> Result<(), String> {
+        request.op = RESTORE;
+        let (leader, slot) = admit(self, &request).await?;
+        let archive = read_archive(self, &mut archive).await??;
+        let header = encode(&request)?;
+        let server = self.clone();
+        tokio::spawn(async move { restore(&server, leader, slot, &header, archive).await })
+            .await
+            .map_err(|e| e.to_string())?
+    }
 }
 
 /// Whether `e` is answered bare: the limits name their config key (ruling M4c-Q105).
@@ -578,26 +720,24 @@ fn bare(e: &MachineError) -> bool {
     )
 }
 
-/// `rpc.md` §9.17 r: the answer to an input that is not gzip (`1f 8b 08`, §6).
+/// The answer to an input that is not gzip (`1f 8b 08`, `rpc.md` §6, §9.17 r), or is shorter than
+/// its header (`http-api.md` §7.5; ruling M5-Q80).
 fn not_gzip(archive: &[u8]) -> Option<&'static str> {
     match archive {
         [] => Some("failed to decompress snapshot: EOF"),
-        [0x1f] | [0x1f, 0x8b] | [0x1f, 0x8b, 8, ..] => None,
+        _ if archive.len() < GZIP_HEADER => Some("failed to decompress snapshot: unexpected EOF"),
+        [0x1f, 0x8b, 8, ..] => None,
         _ => Some("failed to decompress snapshot: gzip: invalid header"),
     }
 }
 
-/// The `Error` of a restore that failed (ruling M4c-Q105); `cut` when the archive is shorter
-/// than a gzip header.
-fn restore_text(e: &RestoreError, cut: bool) -> String {
+/// The `Error` of a restore that failed (ruling M4c-Q105).
+fn restore_text(e: &RestoreError) -> String {
     let RestoreError::Refused(m) = e else {
         return e.to_string();
     };
     match m {
         _ if bare(m) => m.to_string(),
-        MachineError::Snapshot(SnapshotError::Archive(ArchiveError::Gzip(g))) if cut => {
-            format!("failed to decompress snapshot: {g}")
-        }
         // rpc.md §9.17 r
         MachineError::Snapshot(SnapshotError::Archive(ArchiveError::Tar(t))) => {
             format!("{SNAPSHOT_READ_FAILED}failed reading snapshot: {t}")

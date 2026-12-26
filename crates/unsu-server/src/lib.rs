@@ -622,7 +622,8 @@
 //!   `verify_server_hostname` the defence.
 //! - **One snapshot operation per server** (rulings M4c-Q37, Q102). A `0x05` client that keeps
 //!   its connection open holds the server's one snapshot slot, sending a byte at least every
-//!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile.
+//!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile. So does
+//!   the caller of [`Server::save_snapshot`] or [`Server::restore_snapshot`].
 //!   `0x05` headers of up to 4 MiB being read share the `0x04` listener budget, so many large
 //!   headers at once can refuse `0x04` calls until they are read. The header is read in 1 KiB
 //!   chunks (ruling M4c-Q119), so up to 1 KiB of an archive is read with it: a refused archive
@@ -795,3 +796,4 @@ pub use offload::{LARGE, Permit};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
 pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};
+pub use snapshot_conn::Archive;

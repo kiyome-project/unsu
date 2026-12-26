@@ -76,7 +76,7 @@ while it knows none, and the node ID of the leader, 16 bytes each, big-endian.
 | Type byte | Where the two IDs are |
 |---|---|
 | `0x04` | behind the method name of each call: `KVS.Apply@` and 64 lower-case hex digits, the group first |
-| `0x56` | the first 32 bytes; what follows is a `0x05` connection (rpc.md §6) |
+| `0x56` | the first 32 bytes; what follows is a `0x05` connection (rpc.md §6), but for the length of a save (below) |
 
 - The receiver checks them before it decodes the request. It answers `No cluster leader` and does nothing when
   the node ID is not its own, when both group IDs are known and differ, and when only the sender knows one. A
@@ -84,6 +84,9 @@ while it knows none, and the node ID of the leader, 16 bytes each, big-endian.
 - A call without them is a client's and is served as in Consul. A `ServiceMethod` with an `@` that is not the
   suffix of a method unsu serves gets the texts of rpc.md §9.2, unchanged.
 - They are no authentication.
+- On `0x56` the leader sends the length of a saved archive, 8 bytes, big-endian, between its reply and the
+  archive (ruling M5-Q78, added with M5c): the end of the stream does not say whether the archive is whole.
+  A reply with an `Error` has no length behind it.
 - `Status.*` calls between servers ask one server, whichever it is, and carry none. Nor does a relayed
   `TransferLeader` (`0x08`): it changes no data, and a leader that lost its group ID, which would have to
   refuse it, is helped by just that call (ruling M4d-Q95).
