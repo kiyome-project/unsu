@@ -30,7 +30,6 @@ const REGISTER: Shape = Shape {
 };
 const DEREGISTER: Shape = Shape {
     is_alias: true,
-    ignored: &[("DeregisterRequest", "Address")],
     explains_namespace: true,
     ..Shape::new("struct { Address string; *structs.Alias }")
 };

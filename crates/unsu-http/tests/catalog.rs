@@ -383,6 +383,10 @@ fn namespace_has_its_own_text() {
                     r#""x""#,
                     " - Namespaces are a Consul Enterprise feature",
                 ),
+                // Log `w17`
+                ("namespace", r#""x""#, ""),
+                ("NAMESPACE", r#""""#, ""),
+                ("nameSpace", "null", ""),
                 ("Partition", r#""x""#, ""),
                 ("WriteRequest", "{}", ""),
             ] {
@@ -395,13 +399,38 @@ fn namespace_has_its_own_text() {
     });
 }
 
-// req: API-001, CAT-001
+// req: API-001, API-003, CAT-001
 #[test]
-fn deregister_takes_an_address() {
-    on_server("", async |app| {
-        // http-api.md §9.19
-        let body = r#"{"Node":"n","Address":"x"}"#;
-        assert_eq!(write(&app, DEREGISTER, body).await, done());
+fn a_deregistration_answers_as_recorded() {
+    on_host("", async |host| {
+        // http-api.md §9.14, §9.19
+        let log = include_str!("../../../fixtures/api/server-agent/logs/w17-1.txt");
+        let log = log.split("\n== 2. ").next().unwrap();
+        let mut seen = 0;
+        for line in log.lines().filter(|line| line.starts_with("  {")) {
+            let (sent, answer) = line.trim_start().split_once("}: ").unwrap();
+            let (code, answer) = answer.split_once(" '").unwrap();
+            let (text, left) = answer.rsplit_once("'; node").unwrap();
+            let checks = json!([{ "Name": "nc" }, { "Name": "sc", "ServiceID": "s" }]);
+            let body = json!({ "Node": "n", "Address": "192.0.2.1", "Service": { "Service": "s" },
+                "Checks": checks });
+            register(&host.server, body).await;
+            let got = write(&host.app, DEREGISTER, format!("{sent}}}")).await;
+            assert_eq!(got, (code.parse().unwrap(), text.to_owned()), "{sent}");
+            let node = get(&host.app, "/v1/catalog/node/n").await.json();
+            let got = if node.is_null() {
+                " gone".to_owned()
+            } else {
+                let services: Vec<_> = node["Services"].as_object().unwrap().keys().collect();
+                let checks = get(&host.app, "/v1/health/node/n").await.json();
+                let checks = checks.as_array().unwrap().iter();
+                let checks: Vec<_> = checks.map(|c| c["CheckID"].as_str().unwrap()).collect();
+                format!(", services {services:?}, checks {checks:?}").replace('"', "'")
+            };
+            assert_eq!(got, left, "{sent}");
+            seen += 1;
+        }
+        assert_eq!(seen, 55);
     });
 }
 
@@ -731,6 +760,15 @@ fn a_follower_answers_as_the_leader() {
                 let text = format!("{prefix}Must provide node");
                 assert_eq!(write(&host.app, path, "{}").await, (500, text), "{path}");
             }
+            // Both come before the way to the leader is taken (§9.6, §9.14).
+            let nope = r#"{"Node":"n","Address":"x","Datacenter":"nope"}"#;
+            for path in [REGISTER, DEREGISTER] {
+                let want = (500, "No path to datacenter".into());
+                assert_eq!(write(&host.app, path, nope).await, want, "{path}");
+            }
+            let text = "deregistering peer-imported catalog objects is not supported";
+            let got = write(&host.app, DEREGISTER, r#"{"PeerName":"p"}"#).await;
+            assert_eq!(got, (500, text.into()), "{prefix}");
             let short = recorded("coordinate", "update-short-vec").body.to_string();
             let text = format!("{prefix}incompatible coordinate");
             assert_eq!(write(&host.app, UPDATE, short).await, (500, text));

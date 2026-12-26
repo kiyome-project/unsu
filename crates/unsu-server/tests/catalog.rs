@@ -1931,6 +1931,63 @@ fn a_registration_is_refused_as_recorded() {
     });
 }
 
+// req: CAT-001, WIRE-004
+#[test]
+fn a_deregistration_on_the_rpc_port_is_as_recorded() {
+    on_reference(async |s| {
+        // http-api.md §9.14
+        let list = |ids: Vec<String>| {
+            let ids: Vec<_> = ids.iter().map(|id| format!("'{id}'")).collect();
+            format!("[{}]", ids.join(", "))
+        };
+        let (mut sent, mut seen, mut nil) = ("", 0, 0);
+        for line in w17("== 1. ", "\n== 2. ").lines().skip(1) {
+            let Some(answer) = line.strip_prefix("      0x04: Error ") else {
+                sent = &line[..=line.find("}: ").unwrap()];
+                continue;
+            };
+            let (text, left) = answer.split_once(" {}; ").unwrap();
+            let text: String = serde_json::from_str(text)?;
+            let checks = json!([{"Name": "nc"}, {"Name": "sc", "ServiceID": "s"}]);
+            put(
+                &s,
+                "n",
+                json!({"Service": {"Service": "s"}, "Checks": checks}),
+            )
+            .await?;
+            let body = enc(&serde_json::from_str::<Value>(sent)?);
+            let got = match rpc(&addr(1), "Catalog.Deregister", &body).await {
+                Err(CallError::Remote(e)) => e,
+                other => other.map(|_| String::new())?,
+            };
+            seen += 1;
+            let mut left = left;
+            if got.starts_with("codec.decoder: ") {
+                // unsu's codec has other words for a wrong type, and nil is one for a text: that
+                // is refused where Consul has it as absent.
+                if !text.starts_with("codec.decoder: ") {
+                    assert!(sent.contains(":null}"), "{sent}: {got}");
+                    nil += 1;
+                }
+                left = "node, services ['s'], checks ['nc', 'sc']";
+            } else {
+                assert_eq!(got, text, "{sent}");
+            }
+            let (node, services, checks) = stored(&s, "n").await;
+            let got = if node.is_some() {
+                let services = list(services.into_iter().map(|s| s.id).collect());
+                let checks = list(checks.into_iter().map(|c| c.check_id).collect());
+                format!("node, services {services}, checks {checks}")
+            } else {
+                "node gone".to_owned()
+            };
+            assert_eq!(got, left, "{sent}");
+        }
+        assert_eq!((seen, nil), (47, 5));
+        Ok(())
+    });
+}
+
 // req: CAT-001, SNAP-001, WIRE-004
 #[test]
 fn the_fields_of_a_sidecar_and_an_upstream_are_kept() {

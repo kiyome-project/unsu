@@ -69,8 +69,6 @@ pub(crate) struct Shape {
     pub package: Package,
     /// Whether the body is an object without a name: paths then begin `.Alias.` (§9.19).
     pub is_alias: bool,
-    /// Keys taken and thrown away, by the struct they stand in.
-    pub ignored: &'static [(&'static str, &'static str)],
     /// Whether unknown keys of the root are ignored (session create).
     pub is_lenient: bool,
     /// Whether the text for an unknown `Namespace` says more (§9.14, §9.20).
@@ -84,7 +82,6 @@ impl Shape {
             go,
             package: Package::Structs,
             is_alias: false,
-            ignored: &[],
             is_lenient: false,
             explains_namespace: false,
         }
@@ -196,6 +193,7 @@ const SPELLINGS: &[(&str, &str, &str)] = &[
     // No field of the struct: read and dropped.
     ("CheckType", "ServiceID", "ServiceID"),
     ("CheckType", "service_id", "ServiceID"),
+    ("DeregisterRequest", "Address", "Address"),
 ];
 /// Whose keys may have any `_`. ruling: M5-Q56
 const ANY_SNAKE: &[&str] = &["ConnectProxyConfig", "Upstream", "ExposePath"];
@@ -224,6 +222,7 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("RegisterRequest", "ID", "types.NodeID"),
     ("RegisterRequest", "Checks", "structs.HealthChecks"),
     ("DeregisterRequest", "CheckID", "types.CheckID"),
+    ("DeregisterRequest", "Address", "string"),
     ("HealthCheck", "CheckID", "types.CheckID"),
     ("HealthCheck", "Definition", "struct { Interval interface {}; Timeout interface {}; DeregisterCriticalServiceAfter interface {}; TTL interface {}; *structs.Alias }"),
     (DEFINITION, "OutputMaxSize", "uint"),
@@ -916,9 +915,8 @@ fn known(
     // Of each field the first member, and the last of each spelling by its rank.
     let mut places: BTreeMap<&str, (usize, BTreeMap<usize, usize>)> = BTreeMap::new();
     for (sent, node) in members {
-        let is_ignored = |(name, ignored): &(&str, &str)| *name == owner && same(&sent, ignored);
         let Some(key) = shape.spelling(owner, fields, &sent) else {
-            if is_lenient || shape.ignored.iter().any(is_ignored) {
+            if is_lenient {
                 continue;
             }
             let end = if shape.explains_namespace && sent == "Namespace" {
@@ -1117,7 +1115,6 @@ pub mod fuzzing {
         let alias = Shape {
             is_alias: true,
             is_lenient: true,
-            ignored: &[("DeregisterRequest", "Address")],
             ..Shape::new("struct { *structs.Alias }")
         };
         match which % 6 {
@@ -1156,7 +1153,6 @@ mod tests {
     };
     const DEREGISTER: Shape = Shape {
         is_alias: true,
-        ignored: &[("DeregisterRequest", "Address")],
         ..Shape::new("struct { Address string; *structs.Alias }")
     };
     const SESSION: Shape = Shape {
@@ -1746,16 +1742,19 @@ mod tests {
             }
         }
         // Read and dropped.
-        rows.insert(("CheckType", "ServiceID"));
+        let dropped = [("CheckType", "ServiceID"), ("DeregisterRequest", "Address")];
+        rows.extend(dropped);
         // `AI`, whose structs are not generated.
         reached.extend(["AI", "AIMCPServer"]);
         for (owner, _, field) in SPELLINGS {
             let has = |fields: &Vec<(&str, &str, &str)>| fields.iter().any(|f| f.0 == *field);
             assert!(
-                schema.get(owner).is_none_or(has) || *field == "ServiceID",
+                schema.get(owner).is_none_or(has) || dropped.contains(&(owner, field)),
                 "{owner}.{field}"
             );
-            assert!(NAMELESS.contains(owner), "{owner}");
+            // The whole body of a deregistration has no name either (§9.19).
+            let is_body = *owner == "DeregisterRequest";
+            assert!(NAMELESS.contains(owner) || is_body, "{owner}");
         }
         assert_eq!(rows, GO_TYPES.iter().map(|row| (row.0, row.1)).collect());
         assert_eq!(hidden, MSGPACK_ONLY.iter().copied().collect());
@@ -1824,7 +1823,7 @@ mod tests {
         assert_eq!(config.keys().collect::<Vec<_>>(), ["a_b", "Nope"]);
 
         // What a route takes and ignores.
-        let sent = r#"{"Address":5,"Node":"n"}"#;
+        let sent = r#"{"Address":"x","Node":"n"}"#;
         assert_eq!(
             read::<DeregisterRequest>(sent, &DEREGISTER).unwrap().node,
             "n"

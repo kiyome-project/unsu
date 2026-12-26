@@ -185,6 +185,11 @@ impl Server {
         peer: SocketAddr,
         forwarded: bool,
     ) -> ChargedReply {
+        // http-api.md §9.14: before the datacenter is looked at.
+        if matches!(&request, Request::CatalogDeregister(r) if !r.peer_name.is_empty()) {
+            let text = "deregistering peer-imported catalog objects is not supported";
+            return Err(ErrorReply::from(text.to_owned()));
+        }
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
         if !dc.is_empty() && dc != self.0.config.datacenter {

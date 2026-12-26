@@ -129,4 +129,14 @@ mod tests {
             want
         );
     }
+
+    // req: API-003
+    #[test]
+    fn a_token_of_the_request_overrules_that_of_the_body() {
+        for (given, want) in [("given", "given"), ("", "sent")] {
+            let mut token = "sent".to_owned();
+            overrule(&mut token, given.to_owned());
+            assert_eq!(token, want);
+        }
+    }
 }
