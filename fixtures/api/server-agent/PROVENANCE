@@ -82,3 +82,5 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  and in how long s1's node list keeps client-2
   w21            null, [null] and [""] in allow_write_http_from, block_endpoints and retry_join, in a .json and a .hcl file; the files
                  are printed in the log
+  w22            node_meta and tagged_addresses of an agent's own configuration, in a file and by flag, up to and over the limits, and the
+                 node in the catalog (cases and output: conf/w22-cases.py); client agents as m5f<n>-client; a node with 65 pairs by HTTP

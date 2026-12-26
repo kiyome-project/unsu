@@ -282,7 +282,7 @@ Field sets are in the recordings; only behaviour is listed.
 
 Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server/m4d2-meta/logs/`, two equal runs), unless marked "docs". In the `limits` runs every accepted write was read back and was stored as sent. The `pernode` runs read back the 524 288-byte bodies the same way, but check the services, checks and transactions of many operations by count only.
 
-**No limit on the length, count or characters of a node's fields was found on any catalog write path, apart from the HTTP body cap; service `Meta` has the same limits on all paths.** Only an empty name and, on two of the three paths, an empty address are refused. *Reading of the docs (the agent's refusal was not run):* the documented node metadata rules bind the agent's own `node_meta`; a catalog write is not held to them, so a client can write node metadata that an agent may not be configured with.
+**No limit on the length, count or characters of a node's fields was found on any catalog write path, apart from the HTTP body cap; service `Meta` has the same limits on all paths.** Only an empty name and, on two of the three paths, an empty address are refused. The agent's own `node_meta` does have the limits of a service's `Meta`, and an agent over them does not start (`config.md` 5.1, item `w22` of `fixtures/api/server-agent/`); a catalog write is not held to them, so a client can write node metadata that an agent may not be configured with (there again: 65 pairs, one value of 513 bytes, 200 and stored).
 
 | Field | `PUT /v1/catalog/register` | `PUT /v1/txn` | `Catalog.Register` (`0x04`) |
 |---|---|---|---|
@@ -330,7 +330,7 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 
 **What the docs say** (read 2026-12-23, section 1):
 
-- `-node-meta` (agent command page): at most 64 pairs per node; keys of 1 to 128 characters, alphanumeric, `-` and `_` only, not starting with `consul-`; values of 0 to 512 characters. These are the numbers observed for service `Meta`. The `node_meta` configuration page states no limit and points to the flag. The agent's refusal of its own configuration was not run.
+- `-node-meta` (agent command page): at most 64 pairs per node; keys of 1 to 128 characters, alphanumeric, `-` and `_` only, not starting with `consul-`; values of 0 to 512 characters. These are the numbers observed for service `Meta`. The `node_meta` configuration page states no limit and points to the flag. An agent refuses its own configuration by them (`config.md` 5.1).
 - `meta` of a service definition: 64 pairs, keys of 128 characters from the same set, values of 512 characters. The page does not mention the reserved prefix.
 - The node name: no whitespace and no quotation marks (`-node`); no length. The catalog does accept both (above). The catalog, txn and agent service API pages state no limit for `NodeMeta`, `TaggedAddresses`, `Node` or `Meta`.
 

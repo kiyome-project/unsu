@@ -186,6 +186,47 @@ c = json.loads(t)["DebugConfig"] if t[:1] == "{" else {}
 print("    DebugConfig:", json.dumps({k: c[k] for k in ("AllowWriteHTTPFrom", "HTTPBlockEndpoints", "RetryJoinLAN") if k in c}) if c else t)'
     podman logs "$C-s1" 2>&1 | grep -iE 'retry_join|join.*lan|http_config' | sed 's/^20[^ ]* //; s/^/    log: /' | cut -c1-300 | sort -u | head -8 || true
 }
+w22() { # node_meta and tagged_addresses of the agent's own configuration
+    TLS=$(mktemp -d)
+    chmod 755 "$TLS"
+    python3 -I "$HERE/conf/w22-cases.py" "$TLS"
+    local d
+    for d in "$TLS"/s-*; do w22_case "$d" server-1 agent 1 -bootstrap-expect=1; done
+    cleanup_agents
+    solo
+    for d in "$TLS"/c-*; do w22_case "$d" "client-${d##*-}" w22_client "client-${d##*-}"; done
+    echo "=== PUT /v1/catalog/register: a node with 65 pairs, the first value of 513 bytes"
+    podman exec "$C-s1" curl -s -w ' %{http_code}\n' -X PUT -d @/tls/register.json http://127.0.0.1:8500/v1/catalog/register
+    podman exec "$C-s1" curl -s http://127.0.0.1:8500/v1/catalog/node/ext | python3 -I "$HERE/conf/w22-cases.py" node
+}
+w22_client() { # NODE ARGS...: a client agent of s1; each with a name of its own, since s1 keeps the nodes
+    local node=$1
+    shift
+    podman run -d --name "$C-client" --network "$NET" --ip "$P.31" -v "$TLS:/tls:ro,z" "$CONSUL_IMAGE" agent -datacenter=unsu-ref -data-dir=/consul/data -bind="$P.31" -client=0.0.0.0 -node="$node" \
+        -retry-join="$P.11" -hcl 'disable_update_check = true' "$@" >/dev/null
+}
+w22_case() { # DIR NODE COMMAND...: an agent with the c.json and the flags of DIR; its exit, or its node in the catalog
+    local d=$1 node=$2 c="$C-s1" a=() out
+    shift 2
+    [ "$node" = server-1 ] || c="$C-client"
+    mapfile -t a <"$d/flags"
+    [ ! -e "$d/c.json" ] || a+=("-config-file=/tls/${d##*/}/c.json")
+    echo "=== $node, $(cat "$d/title")"
+    podman rm -f -v -t 0 "$c" >/dev/null 2>&1 || true
+    "$@" "${a[@]}"
+    for _ in $(seq 1 60); do
+        if [ "$(podman inspect "$c" --format '{{.State.Running}}')" != true ]; then
+            echo "    exit code $(podman inspect "$c" --format '{{.State.ExitCode}}'), the whole output:"
+            podman logs "$c" 2>&1 | python3 -I "$HERE/conf/w22-cases.py" text
+            return 0
+        fi
+        out=$(podman exec "$C-s1" curl -s "http://127.0.0.1:8500/v1/catalog/node/$node" 2>/dev/null || true)
+        [[ $out != *consul-network-segment* ]] || break # the agent's own sync has been there
+        sleep 1
+    done
+    python3 -I "$HERE/conf/w22-cases.py" node "$d/c.json" <<<"$out"
+    podman logs "$c" 2>&1 | grep -E 'WARN|ERROR' | grep -iE 'meta|tagged|sync|address' | grep -vE 'No cluster leader|No known Consul servers' | sed 's/^20[^ ]* //; s/^/log: /' | python3 -I "$HERE/conf/w22-cases.py" text || true
+}
 f20() {
     echo "== consul validate: http_config { KEY = VALUE }"
     podman run --rm --network none -v "$HERE/conf:/m5f:ro,z" --entrypoint /bin/sh "$CONSUL_IMAGE" /m5f/f20-validate.sh
@@ -336,6 +377,7 @@ main() {
         w[1-9] | w1[023457]) solo; probe "$ITEM" ;;
         w16) w16 ;;
         w21) w21 ;;
+        w22) w22 ;;
         w19)
             tapped
             probe w19

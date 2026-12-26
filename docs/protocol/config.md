@@ -1,6 +1,6 @@
 # Agent configuration
 
-Status: 2026-12-26: `null` inside a list of a `.json` file (3.1, 5.8). 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) and section 3.2 (syntax) are new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
+Status: 2026-12-26: `null` inside a list of a `.json` file (3.1, 5.8); the limits of `node_meta`, and `tagged_addresses` (5.1). 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) and section 3.2 (syntax) are new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
 
 ## 1. Sources (CR-1)
 
@@ -454,7 +454,8 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 |---|---|---|---|---|
 | `node_name` | string | hostname | not stated | No whitespace or quotes. |
 | `node_id` | string (36 chars) | generated, persisted | not stated | |
-| `node_meta` | map | none | yes (docs list node metadata as reloadable; paraphrase) | |
+| `node_meta` (flag `-node-meta key:value`, repeatable) | map of strings | none | yes (docs list node metadata as reloadable; paraphrase) | Limited, below. |
+| `tagged_addresses` | map of strings | none | not stated | Not limited, below. |
 | `disable_host_node_id` | bool | `false` | not stated | |
 | `primary_datacenter` | string | not stated | not stated | Required to enable ACLs. |
 | `domain` | string | `consul.` | not stated | |
@@ -477,6 +478,24 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `disable_update_check` | bool | not stated | not stated | |
 | `enable_debug` | bool | `false` | no (docs: restart required) | |
 | `watches` | list of objects | none | yes (docs) | See section 6. |
+
+**`node_meta` out of bounds stops the agent** (observed, item `w22` of `fixtures/api/server-agent/`, `logs/w22-*.txt`). The exit code is 1 and the one line below is the whole output, before any log line. A file and the flag give the same, a server and a client agent too. The texts are the REASONs of a service's `Meta` (`http-api.md` 4.3.1) after `==> node_meta invalid: `:
+
+| `node_meta` | Accepted | Refused with |
+|---|---|---|
+| Pairs, of file and flag together | 64 | 65: `Node metadata cannot contain more than 64 key/value pairs` |
+| Key length | 128 bytes | 129: `Couldn't load metadata pair ('<key>', 'v'): Key is too long (limit: 128 characters)` |
+| Value length, in UTF-8 bytes (256 `é` accepted, 257 refused) | 512, also `""` | 513: `Couldn't load metadata pair ('k', '<value>'): Value is too long (limit: 512 characters)` |
+| Key empty (`-node-meta=:v` too) | | `Couldn't load metadata pair ('', 'v'): Key cannot be blank` |
+| Key characters | `a_b-C` | `a.b`, `a b`, `é`: `Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters` |
+| Key prefix | `Consul-x`, `rfc1035-x` | `consul-x`, `consul-version`, `consul-network-segment`: `Couldn't load metadata pair ('consul-x', 'v'): Key prefix 'consul-' is reserved for internal use` |
+
+- With 65 pairs and a bad key the number is named.
+- So an agent never runs with more than the limits. With 64 pairs the catalog has all 64 as configured, and `consul-network-segment` and `consul-version`, which the agent adds and which do not count.
+- `-node-meta=k` and `k:` give `k` an empty value; `k:a:b` gives `a:b`. A flag replaces the pair of the same key in a file, which then counts once.
+- *Not recorded:* a reload with bad `node_meta`.
+
+**`tagged_addresses`** (same item) has no limit that was found, and nothing in it is checked. Accepted and in the catalog as configured: an unknown name (`x`), a value that is no address, an empty name, an empty value, the names `a.b`, `a b` and `consul-x`, 1000 names, a name and a value of 10,000 bytes. **`lan`, `wan`, `lan_ipv4` and `wan_ipv4` are ignored without an effect on the catalog**: it shows the agent's own four, whatever was configured (`lan` = `nope` starts too). `Address` of the node stays as it was.
 
 ### 5.2 `ports` and `addresses`
 
