@@ -80,3 +80,5 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  of a transaction; Session.Get and Session.Renew of a follower (tap.py); the push/pull replies of a client agent that
                  leaves (gossiplib.py of fixtures/wire/gossip/). The runs differ in IDs, clock times and the seconds of the leave,
                  and in how long s1's node list keeps client-2
+  w21            null, [null] and [""] in allow_write_http_from, block_endpoints and retry_join, in a .json and a .hcl file; the files
+                 are printed in the log

@@ -841,6 +841,7 @@ So the reference stops the server first and the API last, and gives open request
 | `/v1/kv/b/`, `/v1/kv/b/c` | 403; `/v1/kv/b` is served: a `/` at the end of an entry counts |
 | `/v1/kv/c`; `/v1/status/leader`; `/v1/status/peers`; `/v1/kv/s%2Fx` and `/v1/kv/s/x` | served: the case counts, an entry without the first `/` and an entry in percent encoding match nothing |
 | `/v1/nope` (also as `PUT`), `/v1/agent` | 404, unknown path (3.6) |
+| with an empty entry, or `null` in the list of a `.json` file [`w21`]: `/v1/kv/a`, `/v1/status/leader`, `/v1/agent/self` | 403: it is a prefix of every path (`config.md` 5.8) |
 | `/v1/kv/x%2F..%2Fa`, whose key is cleaned to `a` (9.3); a `set` of the key `a` in `PUT /v1/txn` | **served**: the path is compared, not the key |
 
 Order of the checks: an unclean or unprintable path (307 and 400 of 9.3) and an unknown path (404, also with `?%zz`), then a query string that does not parse (500, empty), then `block_endpoints` (403), the method (405), `allow_write_http_from` (403), and only then `ns` and the other parameters and the size of the body.

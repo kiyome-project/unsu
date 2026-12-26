@@ -155,6 +155,37 @@ for line in sys.stdin:
 '
     cleanup_agents
 }
+w21() { # null in the lists of http_config; the slot's network is inside 10.0.0.0/8, 127.0.0.1 is outside
+    TLS=$(mktemp -d) # start mounts it
+    chmod 755 "$TLS"
+    w21_case json '{"http_config": {}}'
+    for v in null '[null]' '["10.0.0.0/8", null]' '[null, "10.0.0.0/8"]' '["10.0.0.0/8"]' '[]' '[""]'; do w21_case json "{\"http_config\": {\"allow_write_http_from\": $v}}"; done
+    for v in null '[null]' '["/v1/kv/", null]' '["/v1/kv/"]' '[]' '[""]'; do w21_case json "{\"http_config\": {\"block_endpoints\": $v}}"; done
+    for v in null '[null]' '["192.0.2.1", null]' '[""]'; do w21_case json "{\"retry_join\": $v}"; done
+    w21_case json '{"http_config": null}'
+    for v in null '[null]' '["10.0.0.0/8", null]'; do w21_case hcl "http_config { allow_write_http_from = $v }"; done
+    for v in null '[null]' '["/v1/kv/", null]'; do w21_case hcl "http_config { block_endpoints = $v }"; done
+    for v in 'retry_join = null' 'retry_join = [null]' 'http_config = null'; do w21_case hcl "$v"; done
+}
+w21_case() { # EXT TEXT: a server with this file; then what a client can do
+    echo "=== c.$1: $2"
+    printf '%s\n' "$2" >"$TLS/c.$1"
+    chmod 644 "$TLS/c.$1"
+    start 1 -config-file="/tls/c.$1"
+    [ "$UP" = 1 ] || return 0
+    for r in "PUT 127.0.0.1 /v1/kv/a" "PUT $P.11 /v1/kv/a" "GET 127.0.0.1 /v1/kv/a?raw" "GET 127.0.0.1 /v1/status/leader"; do
+        read -r m h p <<<"$r"
+        d=()
+        [ "$m" = GET ] || d=(-d v)
+        echo "    $m $p from $h: $(podman exec "$C-s1" curl -s -X "$m" -w ' %{http_code}' "${d[@]}" "http://$h:8500$p")"
+    done
+    podman exec "$C-s1" curl -s http://127.0.0.1:8500/v1/agent/self | python3 -Ic '
+import json, sys
+t = sys.stdin.read()
+c = json.loads(t)["DebugConfig"] if t[:1] == "{" else {}
+print("    DebugConfig:", json.dumps({k: c[k] for k in ("AllowWriteHTTPFrom", "HTTPBlockEndpoints", "RetryJoinLAN") if k in c}) if c else t)'
+    podman logs "$C-s1" 2>&1 | grep -iE 'retry_join|join.*lan|http_config' | sed 's/^20[^ ]* //; s/^/    log: /' | cut -c1-300 | sort -u | head -8 || true
+}
 f20() {
     echo "== consul validate: http_config { KEY = VALUE }"
     podman run --rm --network none -v "$HERE/conf:/m5f:ro,z" --entrypoint /bin/sh "$CONSUL_IMAGE" /m5f/f20-validate.sh
@@ -304,6 +335,7 @@ main() {
             probe w11 ;;
         w[1-9] | w1[023457]) solo; probe "$ITEM" ;;
         w16) w16 ;;
+        w21) w21 ;;
         w19)
             tapped
             probe w19
