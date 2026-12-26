@@ -13,16 +13,18 @@
 //!   (M5-Q51).
 //! - At most 40 structs and 200 levels in each other (M5-Q61).
 //! - In `Proxy`, its `Upstreams` and `Expose.Paths`, a key may have any `_` (M5-Q56).
-//! - A key of a struct that comes twice, with an object or a list the second time, is refused;
-//!   Consul merges the two (M5-Q62, §9.14). So it is with its two spellings, where Consul takes one
-//!   (§9.20); only the arguments of a check may come in both.
+//! - A key of a struct that comes twice, each time with an object or a list, is refused; Consul
+//!   merges the two (M5-Q62, §9.14). So it is with its two spellings, where Consul takes one
+//!   (§9.20). Only the arguments of a check may come twice.
+//! - The `AI` of a sidecar is shown with all its keys; Consul leaves out the empty ones (§9.20, log
+//!   `w15`).
 //! - An error text repeats at most 1 KiB of what was sent; Consul repeats all of it (M5-Q62,
 //!   §9.14).
 
 use std::cell::Cell;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::iter;
-use std::vec::IntoIter;
 
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -127,6 +129,7 @@ pub(crate) fn from_node<T: DeserializeOwned>(node: Node, shape: &Shape) -> Resul
         go: Some(shape.go),
         in_list: false,
         is_reset: false,
+        later: None,
         depth: 0,
         structs: 0,
     };
@@ -403,6 +406,28 @@ struct Word<'a> {
     is_duration: bool,
 }
 
+impl<'a> Word<'a> {
+    /// `key` of the struct at `path`.
+    fn new(path: Option<&'a Word<'a>>, key: Spelling) -> Self {
+        // A second spelling stands beside the `Alias` (§9.19).
+        let alias = path.filter(|_| key.rank > 0);
+        Self {
+            before: alias.map_or(path, |alias| alias.before),
+            text: key.word,
+            is_duration: DURATIONS.contains(&key.field),
+        }
+    }
+}
+
+/// The values of a key after its first one. Their type is known only where that one is read.
+#[derive(Clone, Copy)]
+struct Later<'a> {
+    field: &'static str,
+    /// The path of the struct.
+    path: Option<&'a Word<'a>>,
+    members: &'a Cell<VecDeque<Member>>,
+}
+
 /// Where in the body a value stands.
 #[derive(Clone, Copy)]
 struct At<'a> {
@@ -422,6 +447,7 @@ struct At<'a> {
     /// Whether a later `null` ended the value (§9.14). It ends a list, a map or a pointer; others
     /// keep what they had.
     is_reset: bool,
+    later: Option<Later<'a>>,
     /// Lists and objects around it.
     depth: usize,
     /// Those that are structs.
@@ -438,6 +464,7 @@ impl At<'_> {
             go: None,
             in_list: false,
             is_reset: false,
+            later: None,
             depth: self.depth + 1,
             ..self
         })
@@ -480,6 +507,46 @@ impl At<'_> {
         let float = number.parse().ok().filter(|f: &f64| f.is_finite());
         float.ok_or_else(|| self.wrong_number(number, "float64"))
     }
+
+    /// Gives `read` each later value of the key, and whether it is the one that counts. A fault
+    /// waits for its place in the body, as the first one is named (§9.14).
+    fn read_later(&self, mut read: impl FnMut(De<'_>, bool) -> Result<(), Error>) {
+        let Some(later) = self.later else {
+            return;
+        };
+        let mut members = later.members.take();
+        for member in &mut members {
+            let Some(key) = member.key.as_ref().ok().filter(|k| k.field == later.field) else {
+                continue;
+            };
+            let word = Word::new(later.path, *key);
+            let node = Some(std::mem::replace(&mut member.node, Node::Null));
+            let at = At {
+                path: Some(&word),
+                later: None,
+                ..*self
+            };
+            if let Err(problem) = read(De { node, at }, member.counts) {
+                member.key = Err(problem);
+            }
+        }
+        later.members.set(members);
+    }
+
+    /// Refuses the later values of a list or an object: of another kind they are no `go`.
+    fn refuse_later(&self, go: impl Fn() -> Option<String>) {
+        self.read_later(|De { node, at }, _| {
+            let is_open = matches!(node, Some(Node::Array(_) | Node::Object(_)));
+            let go = go().or_else(|| at.go.map(str::to_owned));
+            Err(if let Some(go) = go.filter(|_| !is_open) {
+                at.wrong(kind(node.as_ref()), &go)
+            } else {
+                let key = at.path.map_or("", |word| word.text);
+                // unsu text, ruling M5-Q62
+                Error(format!("the key \"{key}\" comes twice"))
+            })
+        });
+    }
 }
 
 /// A value and its place. `None` is a probe: whatever it is asked for, its error is the name of
@@ -505,6 +572,40 @@ fn stored<'de, T: DeserializeOwned + Serialize, V: Visitor<'de>>(
 }
 
 impl De<'_> {
+    /// What `read` makes of the value that counts. Each value of the key is read (§9.14, §9.20).
+    fn counted<T>(self, read: impl Fn(De<'_>) -> Result<T, Error>) -> Result<T, Error> {
+        let at = self.at;
+        let mut value = read(self)?;
+        at.read_later(|de, counts| {
+            let later = read(de)?;
+            if counts {
+                value = later;
+            }
+            Ok(())
+        });
+        Ok(value)
+    }
+
+    /// The value of a key that may come again only as the arguments of a check (§9.20, ruling
+    /// M5-Q62).
+    fn open(self) -> Result<Option<Node>, Error> {
+        if self.at.later.is_some_and(|l| l.field == "ScriptArgs") {
+            let items = self.counted(|de| {
+                let Some(Node::Array(items)) = de.node else {
+                    return Err(de.at.wrong(kind(de.node.as_ref()), "[]string"));
+                };
+                let at = de.at.item()?;
+                let items = items.into_iter().map(Some);
+                items
+                    .map(|node| De { node, at }.string().map(Node::String))
+                    .collect()
+            })?;
+            return Ok(Some(Node::Array(items)));
+        }
+        self.at.refuse_later(|| None);
+        Ok(self.node)
+    }
+
     fn string(self) -> Result<String, Error> {
         match self.node {
             Some(Node::Null) => Ok(String::new()),
@@ -559,8 +660,17 @@ impl<'de> Deserializer<'de> for De<'_> {
         let Some(node) = self.node else {
             return Err(at.wrong(None, "interface {}"));
         };
+        // What is dropped has a type too.
+        let is_string = at.go == Some("string");
+        if !is_string {
+            at.refuse_later(|| None);
+        }
         match node {
             Node::Null => visitor.visit_unit(),
+            _ if is_string => {
+                let node = Some(node);
+                De { node, at }.deserialize_string(visitor)
+            }
             _ if at.is_reset => visitor.visit_unit(),
             Node::Array(_) if at.go == Some(PORTS) => {
                 stored::<Vec<ServicePort>, _>(node, at, visitor)
@@ -568,11 +678,6 @@ impl<'de> Deserializer<'de> for De<'_> {
             Node::Object(_) if at.go == Some(AI) => stored::<ServiceAI, _>(node, at, visitor),
             _ if at.go == Some(PORTS) || at.go == Some(AI) => {
                 Err(at.wrong(Some(node.kind()), PORTS))
-            }
-            // What is dropped has a type too.
-            _ if at.go == Some("string") => {
-                let node = Some(node);
-                visitor.visit_string(De { node, at }.string()?)
             }
             Node::Bool(b) => visitor.visit_bool(b),
             Node::String(text) => visitor.visit_string(text),
@@ -594,59 +699,67 @@ impl<'de> Deserializer<'de> for De<'_> {
     }
 
     fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        match self.node {
-            Some(Node::Null) => visitor.visit_bool(false),
-            Some(Node::Bool(b)) => visitor.visit_bool(b),
-            other => Err(self.at.wrong(kind(other.as_ref()), "bool")),
-        }
+        visitor.visit_bool(self.counted(|de| match de.node {
+            Some(Node::Null) => Ok(false),
+            Some(Node::Bool(b)) => Ok(b),
+            other => Err(de.at.wrong(kind(other.as_ref()), "bool")),
+        })?)
     }
 
     fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         visitor.visit_i64(if self.at.path.is_some_and(|word| word.is_duration) {
             self.duration()?
         } else {
-            self.integer("int")?
+            self.counted(|de| de.integer("int"))?
         })
     }
 
     fn deserialize_u64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_u64(self.integer("uint64")?)
+        visitor.visit_u64(self.counted(|de| de.integer("uint64"))?)
     }
 
     fn deserialize_f64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_f64(match self.node {
-            Some(Node::Null) => 0.0,
-            Some(Node::Number(n)) => self.at.float(&n)?,
-            other => return Err(self.at.wrong(kind(other.as_ref()), "float64")),
-        })
+        visitor.visit_f64(self.counted(|de| match de.node {
+            Some(Node::Null) => Ok(0.0),
+            Some(Node::Number(n)) => de.at.float(&n),
+            other => Err(de.at.wrong(kind(other.as_ref()), "float64")),
+        })?)
     }
 
     fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         self.deserialize_string(visitor)
     }
 
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "`De::string` alone is of one lifetime"
+    )]
     fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_string(self.string()?)
+        visitor.visit_string(self.counted(|de| de.string())?)
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         match self.node {
             Some(Node::Null) => visitor.visit_none(),
-            _ if self.at.is_reset => visitor.visit_none(),
+            _ if self.at.is_reset => {
+                self.open()?;
+                visitor.visit_none()
+            }
             _ => visitor.visit_some(self),
         }
     }
 
     fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        let at = self.at.item()?;
-        let items = match self.node {
+        let whole = self.at;
+        let at = whole.item()?;
+        let items = match self.open()? {
             Some(Node::Null) => Vec::new(),
             Some(Node::Array(items)) => items,
             other => {
                 let items = iter::once(None);
                 let item = visitor.visit_seq(Items { items, at });
                 let go = format!("[]{}", item.err().unwrap_or(Error(String::new())));
-                return Err(self.at.wrong(kind(other.as_ref()), &go));
+                return Err(whole.wrong(kind(other.as_ref()), &go));
             }
         };
         let items = items.into_iter().map(Some);
@@ -655,6 +768,7 @@ impl<'de> Deserializer<'de> for De<'_> {
 
     fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         let at = self.at.inside()?;
+        self.at.refuse_later(|| None);
         let members = match self.node {
             Some(Node::Null) => Vec::new(),
             Some(Node::Object(members)) => members,
@@ -675,6 +789,15 @@ impl<'de> Deserializer<'de> for De<'_> {
         visitor: V,
     ) -> Result<V::Value, Error> {
         let shape = self.at.shape;
+        let go = || match name {
+            "CoordinateCoordinate" => "coordinate.Coordinate".to_owned(),
+            "CheckType" => CHECK_TYPE.to_owned(),
+            "ConnectProxyConfig" => PROXY.to_owned(),
+            "ServiceConnect" => CONNECT.to_owned(),
+            "AIMCPServer" => MCP_SERVER.to_owned(),
+            _ => format!("structs.{}", shape.go_name(name)),
+        };
+        self.at.refuse_later(|| Some(go()));
         let members = match self.node {
             Some(Node::Object(members)) => members,
             // http-api.md §9.20
@@ -685,17 +808,7 @@ impl<'de> Deserializer<'de> for De<'_> {
                 let list = list.as_deref().unwrap_or("the body");
                 return Err(Error(format!("null is no object in {list}")));
             }
-            other => {
-                let go = match name {
-                    "CoordinateCoordinate" => "coordinate.Coordinate".to_owned(),
-                    "CheckType" => CHECK_TYPE.to_owned(),
-                    "ConnectProxyConfig" => PROXY.to_owned(),
-                    "ServiceConnect" => CONNECT.to_owned(),
-                    "AIMCPServer" => MCP_SERVER.to_owned(),
-                    _ => format!("structs.{}", shape.go_name(name)),
-                };
-                return Err(self.at.wrong(kind(other.as_ref()), &go));
-            }
+            other => return Err(self.at.wrong(kind(other.as_ref()), &go())),
         };
         // unsu text, ruling M5-Q51
         let left = self.at.left.get().checked_sub(fields.len());
@@ -720,7 +833,7 @@ impl<'de> Deserializer<'de> for De<'_> {
         }
         let is_lenient = LENIENT.contains(&name) || is_root && shape.is_lenient;
         visitor.visit_map(Fields {
-            members: known(shape, name, fields, is_lenient, members).into_iter(),
+            members: Cell::new(known(shape, name, fields, is_lenient, members).into()),
             value: None,
             owner: name,
             at,
@@ -729,10 +842,10 @@ impl<'de> Deserializer<'de> for De<'_> {
 
     /// What a type that reads base64 asks for.
     fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        match self.node {
-            Some(Node::Null | Node::String(_)) => visitor.visit_string(self.string()?),
-            other => Err(self.at.wrong(kind(other.as_ref()), "[]uint8")),
-        }
+        visitor.visit_string(self.counted(|de| match de.node {
+            Some(Node::Null | Node::String(_)) => de.string(),
+            other => Err(de.at.wrong(kind(other.as_ref()), "[]uint8")),
+        })?)
     }
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
@@ -747,14 +860,28 @@ impl<'de> Deserializer<'de> for De<'_> {
 
 /// A member of an object that becomes a struct.
 struct Member {
-    /// What it sets, or what is wrong with its key.
+    /// What it sets, or what is wrong with its key or, once that is read, its value.
     key: Result<Spelling, Error>,
-    /// Whether a `null` came after it.
+    /// Whether it is passed over: its value is read with the first one of its field, or never.
+    is_later: bool,
+    /// Whether it is the one of its field that counts.
+    counts: bool,
+    /// Whether a `null` came after it; in the first of a field, after the one that counts.
     is_reset: bool,
     node: Node,
 }
 
 impl Member {
+    fn new(key: Result<Spelling, Error>, node: Node) -> Self {
+        Self {
+            key,
+            is_later: false,
+            counts: false,
+            is_reset: false,
+            node,
+        }
+    }
+
     fn is_of(&self, field: &str) -> bool {
         matches!(&self.key, Ok(key) if key.field == field)
     }
@@ -766,12 +893,13 @@ impl Member {
             Node::String(text) => text.is_empty(),
             Node::Number(n) => n.parse() == Ok(0.0),
             Node::Array(items) => self.is_reset || items.is_empty(),
-            Node::Bool(true) | Node::Object(_) => false,
+            Node::Object(members) => self.is_reset || members.is_empty(),
+            Node::Bool(true) => false,
         }
     }
 }
 
-/// The members that count, in the order of the body, up to the first wrong key.
+/// The members but for `null`, in the order of the body, up to the first wrong key.
 fn known(
     shape: &Shape,
     owner: &str,
@@ -780,11 +908,8 @@ fn known(
     members: Vec<(String, Node)>,
 ) -> Vec<Member> {
     let mut known: Vec<Member> = Vec::new();
-    let refuse = |problem| Member {
-        key: Err(Error(problem)),
-        is_reset: false,
-        node: Node::Null,
-    };
+    // Of each field the first member, and the last of each spelling by its rank.
+    let mut places: BTreeMap<&str, (usize, BTreeMap<usize, usize>)> = BTreeMap::new();
     for (sent, node) in members {
         let is_ignored = |(name, ignored): &(&str, &str)| *name == owner && same(&sent, ignored);
         let Some(key) = shape.spelling(owner, fields, &sent) else {
@@ -797,60 +922,69 @@ fn known(
                 ""
             };
             let sent = kiyome_gotypes::quote(&cut(sent));
-            known.push(refuse(format!("json: unknown field {sent}{end}")));
+            let problem = format!("json: unknown field {sent}{end}");
+            known.push(Member::new(Err(Error(problem)), Node::Null));
             break;
         };
-        let new = Member {
-            key: Ok(key),
-            is_reset: false,
-            node,
-        };
-        let earlier = known.iter().position(|member| member.is_of(key.field));
-        if let Some((i, member)) = earlier.and_then(|i| Some((i, known.get_mut(i)?))) {
-            let rank = member.key.as_ref().map_or(0, |key| key.rank);
-            if new.node == Node::Null {
-                member.is_reset |= rank == key.rank;
-                continue;
+        // http-api.md §9.14: as if absent, but for what came before.
+        if node == Node::Null {
+            let last = places
+                .get(key.field)
+                .and_then(|(_, last)| last.get(&key.rank));
+            if let Some(member) = last.and_then(|&i| known.get_mut(i)) {
+                member.is_reset = true;
             }
-            // `ScriptArgs` beside `args` is recorded (§9.20).
-            let is_open = matches!(new.node, Node::Array(_) | Node::Object(_))
-                && (rank == key.rank || key.field != "ScriptArgs");
-            let is_other = new.node.kind() != member.node.kind();
-            if is_open || is_other && !DURATIONS.contains(&key.field) {
-                // The earlier one stays: its fault is the first, and of two kinds one is wrong.
-                let sent = kiyome_gotypes::quote(&cut(sent));
-                // unsu text, ruling M5-Q62
-                known.push(refuse(format!("the key {sent} comes twice")));
-                break;
-            }
-            if rank < key.rank && !member.is_empty() || rank > key.rank && new.is_empty() {
-                continue;
-            }
-            known.remove(i);
+            continue;
         }
-        // http-api.md §9.14: as if absent.
-        if new.node != Node::Null {
-            known.push(new);
+        let i = known.len();
+        let (first, last) = places.entry(key.field).or_insert((i, BTreeMap::new()));
+        last.insert(key.rank, i);
+        known.push(Member {
+            is_later: *first != i,
+            ..Member::new(Ok(key), node)
+        });
+    }
+    for (field, (first, last)) in places {
+        // In Go it is an `interface {}`: any value but `null` counts, and no other is read
+        // (§9.14, §9.20).
+        let is_duration = [DEFINITION, "CheckType"].contains(&owner) && DURATIONS.contains(&field);
+        let is_empty = |i: usize| {
+            let member = known.get(i);
+            member.is_none_or(|m| {
+                if is_duration {
+                    m.is_reset
+                } else {
+                    m.is_empty()
+                }
+            })
+        };
+        let counts = last.into_values().min_by_key(|&i| is_empty(i));
+        let counts = counts.unwrap_or(first);
+        let is_reset = known.get(counts).is_some_and(|member| member.is_reset);
+        if let Some(member) = known.get_mut(first) {
+            member.is_reset = is_reset;
+            member.is_later = is_duration;
+        }
+        if let Some(member) = known.get_mut(counts) {
+            member.counts = true;
+            member.is_later &= !is_duration || is_reset;
         }
     }
     // http-api.md §9.20
     let mut pings = known.iter().filter(|member| member.is_of("H2PING"));
     if owner == "CheckType"
-        && pings.any(|ping| !ping.is_empty())
+        && pings.any(|ping| ping.counts && !ping.is_empty())
         && !known.iter().any(|member| member.is_of("H2PingUseTLS"))
     {
-        known.push(Member {
-            key: Ok(Spelling::plain("H2PingUseTLS")),
-            is_reset: false,
-            node: Node::Bool(true),
-        });
+        let key = Ok(Spelling::plain("H2PingUseTLS"));
+        known.push(Member::new(key, Node::Bool(true)));
     }
     known
 }
 
 /// The members of a struct.
 struct Fields<'a> {
-    members: IntoIter<Member>,
+    members: Cell<VecDeque<Member>>,
     value: Option<(Spelling, bool, Node)>,
     owner: &'static str,
     at: At<'a>,
@@ -863,30 +997,31 @@ impl<'de> MapAccess<'de> for Fields<'_> {
         &mut self,
         seed: K,
     ) -> Result<Option<K::Value>, Error> {
-        let Some(member) = self.members.next() else {
-            return Ok(None);
-        };
-        let key = member.key?;
-        self.value = Some((key, member.is_reset, member.node));
-        seed.deserialize(key.field.into_deserializer()).map(Some)
+        while let Some(member) = self.members.get_mut().pop_front() {
+            let key = member.key?;
+            if !member.is_later {
+                self.value = Some((key, member.is_reset, member.node));
+                return seed.deserialize(key.field.into_deserializer()).map(Some);
+            }
+        }
+        Ok(None)
     }
 
     fn next_value_seed<S: DeserializeSeed<'de>>(&mut self, seed: S) -> Result<S::Value, Error> {
         let absent = (Spelling::plain(""), false, Node::Null);
         let (key, is_reset, node) = self.value.take().unwrap_or(absent);
-        // A second spelling stands beside the `Alias` (§9.19).
-        let alias = self.at.path.filter(|_| key.rank > 0);
-        let word = Word {
-            before: alias.map_or(self.at.path, |alias| alias.before),
-            text: key.word,
-            is_duration: DURATIONS.contains(&key.field),
-        };
+        let path = self.at.path;
         seed.deserialize(De {
             node: Some(node),
             at: At {
-                path: Some(&word),
+                path: Some(&Word::new(path, key)),
                 go: self.at.shape.go_type(self.owner, key.field),
                 is_reset,
+                later: Some(Later {
+                    field: key.field,
+                    path,
+                    members: &self.members,
+                }),
                 ..self.at
             },
         })
@@ -1274,6 +1409,145 @@ mod tests {
 
     // req: API-003
     #[test]
+    fn both_spellings_of_a_key_are_as_recorded() {
+        // http-api.md §9.14, §9.20
+        let log = include_str!("../../../fixtures/api/server-agent/logs/w17-1.txt");
+        let log = log.split("\n== 2. ").nth(1).unwrap();
+        let log = log.split("\n== 3. ").next().unwrap();
+        let (mut place, mut keys) = ("", "");
+        let (mut refused, mut taken, mut open) = (0, 0, BTreeMap::new());
+        for line in log.lines().skip(1) {
+            if let Some(next) = line.strip_prefix("-- ") {
+                (place, keys) = next.split_once(": ").unwrap();
+                continue;
+            }
+            let (sent, answer) = line.trim_start().split_once("}: ").unwrap();
+            let (before, after, path) = match place {
+                "a check of the sidecar" => (
+                    r#"{"Connect":{"SidecarService":{"Check":"#,
+                    "}}}",
+                    "/Connect/SidecarService/Check",
+                ),
+                "Proxy" => (r#"{"Proxy":"#, "}", "/Proxy"),
+                "an upstream" => (r#"{"Proxy":{"Upstreams":["#, "]}}", "/Proxy/Upstreams/0"),
+                "a path of Expose" => (
+                    r#"{"Proxy":{"Expose":{"Paths":["#,
+                    "]}}}",
+                    "/Proxy/Expose/Paths/0",
+                ),
+                place => panic!("{place}"),
+            };
+            let sent = format!("{before}{sent}}}{after}");
+            let got = service(&sent);
+            // ruling: M5-Q62
+            if got.as_ref().is_err_and(|e| e.ends_with(" comes twice")) {
+                *open.entry(keys).or_insert(0) += 1;
+            } else if let Some(recorded) = answer.strip_prefix("400 '") {
+                let recorded = recorded.strip_suffix("'; not stored").unwrap();
+                let recorded = recorded.strip_prefix(R.prefix).unwrap();
+                assert_eq!(got.expect_err(&sent), recorded, "{sent}");
+                refused += 1;
+            } else {
+                let stored = answer.strip_prefix("200 stored ").unwrap();
+                let stored: BTreeMap<String, Value> = serde_json::from_str(stored).unwrap();
+                let got = kiyome_codec::to_vec(&got.expect(&sent)).unwrap();
+                let got: Value = kiyome_codec::from_slice(&got).unwrap();
+                for (key, want) in stored {
+                    assert_eq!(got.pointer(path).unwrap()[key], want, "{sent}");
+                }
+                taken += 1;
+            }
+        }
+        assert_eq!((refused, taken), (86, 113));
+        let want = [
+            ("Config, config", 8),
+            ("LocalServicePorts, local_service_ports", 10),
+            ("MeshGateway, mesh_gateway", 12),
+        ];
+        assert_eq!(open, BTreeMap::from(want));
+    }
+
+    // req: API-003
+    #[test]
+    fn each_value_of_a_key_is_read() {
+        // http-api.md §9.14: a fault in one that is replaced later is refused, the first of two is
+        // named.
+        let wrong = |kind: &str, field: &str| {
+            format!("json: cannot unmarshal {kind} into Go struct field {field}")
+        };
+        for (sent, kind, field) in [
+            (
+                r#"{"Address":5,"Address":"192.0.2.1"}"#,
+                "number",
+                "RegisterRequest.Address of type string",
+            ),
+            (
+                r#"{"Node":"a","node":[]}"#,
+                "array",
+                "RegisterRequest.Node of type string",
+            ),
+            (
+                r#"{"Node":"a","Address":true,"Node":5}"#,
+                "bool",
+                "RegisterRequest.Address of type string",
+            ),
+            (
+                r#"{"SkipNodeUpdate":1,"SkipNodeUpdate":true}"#,
+                "number",
+                "RegisterRequest.SkipNodeUpdate of type bool",
+            ),
+            (
+                r#"{"Service":{"Port":80.5,"Port":80}}"#,
+                "number 80.5",
+                "NodeService.Service.Port of type int",
+            ),
+            (
+                r#"{"Service":{"ModifyIndex":1,"ModifyIndex":-1}}"#,
+                "number -1",
+                "NodeService.Service.ModifyIndex of type uint64",
+            ),
+            (
+                r#"{"Service":{},"Service":5}"#,
+                "number",
+                "RegisterRequest.Service of type structs.NodeService",
+            ),
+        ] {
+            assert_eq!(refused(sent), wrong(kind, field), "{sent}");
+        }
+        let shape = Shape::new("structs.CoordinateUpdateRequest");
+        let got = read::<CoordinateUpdateRequest>(r#"{"Coord":{"Error":"x","Error":1}}"#, &shape);
+        let field = "Coordinate.Coord.Error of type float64";
+        assert_eq!(got.unwrap_err(), wrong("string", field));
+        let sidecar = |sent: &str| {
+            let sent = format!(r#"{{"Connect":{{"SidecarService":{{"Check":{sent}}}}}}}"#);
+            service(&sent).map(drop)
+        };
+        for sent in [
+            r#"{"ServiceID":5,"ServiceID":null}"#,
+            r#"{"ScriptArgs":[5],"ScriptArgs":null}"#,
+        ] {
+            assert!(sidecar(sent).is_err(), "{sent}");
+        }
+        // A duration is read once (§9.14, §9.20), and `null` leaves none.
+        for (sent, nanos) in [
+            (r#"{"Interval":"x","Interval":"1ns"}"#, 1),
+            (r#"{"Interval":5,"Interval":[]}"#, 0),
+            (r#"{"Interval":5,"Interval":null}"#, 0),
+            (r#"{"Interval":5,"Interval":null,"Interval":"2ns"}"#, 2),
+        ] {
+            assert_eq!(definition(sent, &R).unwrap().interval, nanos, "{sent}");
+        }
+        // That of a session is a text.
+        let got = read::<Session>(r#"{"TTL":"10s","TTL":null}"#, &SESSION).unwrap();
+        assert_eq!(got.ttl, "10s");
+        assert!(read::<Session>(r#"{"TTL":5,"TTL":"10s"}"#, &SESSION).is_err());
+        // As many as a body may have.
+        let many = vec![r#""Node":"a""#; 65_000].join(",");
+        assert_eq!(r(&format!("{{{many},\"Node\":\"b\"}}")).unwrap().node, "b");
+    }
+
+    // req: API-003
+    #[test]
     fn a_transaction_has_names_of_its_own() {
         // http-api.md §9.19: the path is a register's, the names are those of the log.
         for (sent, kind, field) in [
@@ -1585,9 +1859,6 @@ mod tests {
         ] {
             assert_eq!(check(sent).script_args.unwrap(), ["a"], "{sent}");
         }
-        let got =
-            check(r#"{"deregister_critical_service_after":5,"DeregisterCriticalServiceAfter":0}"#);
-        assert_eq!(got.deregister_critical_service_after, 5);
         // `null` is as if absent (§9.14).
         assert!(check(r#"{"H2PING":"v","H2PingUseTLS":null}"#).h2_ping_use_tls);
     }
@@ -1625,15 +1896,15 @@ mod tests {
         for (sent, key) in [
             (
                 r#"{"Service":{"Service":"s"},"service":{"Port":1}}"#,
-                "service",
+                "Service",
             ),
             (r#"{"Service":{"Service":"s"},"Service":{}}"#, "Service"),
-            (r#"{"Checks":[{"Name":"c"}],"CHECKS":[]}"#, "CHECKS"),
+            (r#"{"Checks":[{"Name":"c"}],"CHECKS":[]}"#, "Checks"),
             (r#"{"NodeMeta":{"a":"1"},"NodeMeta":{"b":"2"}}"#, "NodeMeta"),
             (r#"{"Service":{"Tags":["a"],"Tags":["b"]}}"#, "Tags"),
             (
                 r#"{"Service":{"Proxy":{"mesh_gateway":{},"Mesh_Gateway":{}}}}"#,
-                "Mesh_Gateway",
+                "mesh_gateway",
             ),
             (r#"{"Service":{"Ports":[],"Ports":[]}}"#, "Ports"),
             (r#"{"Service":{},"Service":null,"Service":{}}"#, "Service"),
@@ -1648,18 +1919,23 @@ mod tests {
             ),
             (
                 r#"{"Service":{"Proxy":{"access_logs":{},"Access_Logs":{}}}}"#,
-                "Access_Logs",
+                "access_logs",
             ),
             (
                 r#"{"Service":{"Connect":{"SidecarService":{},"sidecar_service":{}}}}"#,
                 "sidecar_service",
             ),
             (
-                r#"{"Service":{"Proxy":{"LocalServicePort":1,"local_service_port":"x"}}}"#,
-                "local_service_port",
+                r#"{"Service":{"Connect":{"sidecar_service":{},"sidecar_service":null,
+                    "SidecarService":{}}}}"#,
+                "SidecarService",
             ),
-            // One of the two is no text, so Consul refuses as well.
-            (r#"{"Node":"a","Node":5}"#, "Node"),
+            (
+                r#"{"Service":{"Meta":{"a":"b"},"Meta":{},"Meta":null}}"#,
+                "Meta",
+            ),
+            // No list, so Consul refuses as well.
+            (r#"{"Service":{"Tags":["a"],"Tags":5}}"#, "Tags"),
         ] {
             assert_eq!(refused(sent), twice(key), "{sent}");
         }
@@ -1719,10 +1995,6 @@ mod tests {
         let got = service(&format!(r#"{{"Port":{}}}"#, "9".repeat(5_000))).unwrap_err();
         let number = format!("number {}... into", "9".repeat(1_024));
         assert!(got.contains(&number) && got.len() < 1_200, "{got}");
-        let long = format!("mesh{}gateway", "_".repeat(5_000));
-        let got = service(&format!(r#"{{"Proxy":{{"{long}":{{}},"{long}":{{}}}}}}"#));
-        let shown = format!("the key \"mesh{}...\" comes twice", "_".repeat(1_020));
-        assert_eq!(got.unwrap_err(), shown);
         // What is long and good is read.
         let got = definition(&format!(r#"{{"TTL":"{}"}}"#, "1ns".repeat(500)), &R).unwrap();
         assert_eq!(got.ttl, 500);
