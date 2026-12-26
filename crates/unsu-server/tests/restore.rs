@@ -400,10 +400,9 @@ fn archive_with_pax_or_extra_members_is_refused_before_propose() {
         ("state.bin", b'0', state),
         ("SHA256SUMS", b'0', sums),
     ]);
-    assert_eq!(
-        restored_or_refused(pax).unwrap_err(),
-        "snapshot archive: expected the regular file state.bin, found \"PaxHeaders/state.bin\" of tar type 'x'"
-    );
+    // The archive reader of kiyome-crates v0.16.0 refuses it first, with a text of its own.
+    let refused = restored_or_refused(pax).unwrap_err();
+    assert!(refused.contains("PaxHeaders/state.bin"), "{refused}");
     let reordered = tar_gz(&[
         ("meta.json", b'0', meta),
         ("SHA256SUMS", b'0', sums),
