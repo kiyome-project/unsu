@@ -6,8 +6,9 @@ use axum::response::Response;
 use axum::routing::put;
 use axum::{Extension, Router};
 use serde::Deserialize;
-use serde::de::{Deserializer, Visitor};
+use serde::de::{Deserializer, IgnoredAny, Visitor};
 use unsu_rpc::Request;
+use unsu_server::RawReply;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DirEntry, TxnCheckOp, TxnKVOp, TxnNodeOp, TxnReadResponse, TxnRequest, TxnResponse,
@@ -16,11 +17,12 @@ use unsu_structs::{
 
 use super::kv::{ABSOLUTE, TRAVERSAL};
 use super::{PUT, WriteArgs};
-use crate::Api;
 use crate::body::{Cap, bytes};
-use crate::conventions::{json, route, text, too_large};
+use crate::budget::Charge;
+use crate::conventions::{Applied, applied, json, route, text, too_large};
 use crate::decode::{Package, Shape, decode};
 use crate::params::{ReadParams, dc, token};
+use crate::{Api, refused};
 
 const TXN: Shape = Shape {
     prefix: "Failed to parse body: ",
@@ -176,6 +178,20 @@ fn check_key(key: &str) -> Result<(), Response> {
     Err(text(StatusCode::BAD_REQUEST, problem))
 }
 
+/// Whether the transaction that `reply` answers was applied. Its results are passed over, not
+/// decoded.
+async fn is_applied(reply: RawReply) -> Result<bool, Response> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Outcome {
+        errors: Option<IgnoredAny>,
+    }
+
+    let permit = reply.permit().await;
+    let outcome: Outcome = reply.decode(&permit).map_err(refused)?;
+    Ok(outcome.errors.is_none())
+}
+
 /// The order of the checks is that of http-api.md §9.21. One that only reads goes the same way as
 /// a write.
 async fn txn(
@@ -203,7 +219,17 @@ async fn txn(
         ops: Some(ops.into_iter().map(Into::into).collect()),
         token: token(&query, &headers),
     }));
-    let (reply, charge) = api.call::<TxnResponse>(request, conn).await?;
+    // As `Api::ask`, but for the answer without room.
+    let reply = api.server.call(request, conn.client()).await;
+    let reply = reply.map_err(refused)?;
+    let mut charge = match Charge::new(reply.len()) {
+        Ok(charge) => charge,
+        // ruling: M5-Q68
+        Err(_) if meta == Meta::None && is_applied(reply).await? => return Err(applied()),
+        Err(no_room) => return Err(no_room),
+    };
+    charge.permit = reply.permit().await;
+    let reply: TxnResponse = reply.decode(&charge.permit).map_err(refused)?;
     let is_failed = reply.errors.is_some();
     let mut res = if meta == Meta::None {
         json(reply, charge)
@@ -233,6 +259,8 @@ async fn txn(
         *res.status_mut() = StatusCode::CONFLICT;
         let kind = HeaderValue::from_static("application/json; charset=utf-8");
         res.headers_mut().insert(header::CONTENT_TYPE, kind);
+    } else if meta == Meta::None {
+        res.extensions_mut().insert(Applied);
     }
     Ok(res)
 }

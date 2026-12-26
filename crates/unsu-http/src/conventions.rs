@@ -93,6 +93,19 @@ pub(crate) fn too_large(problem: impl Into<String>) -> Response {
     res
 }
 
+/// The answer in place of that of a write which was applied, when there is no room for it (ruling
+/// M5-Q68). Not the 503: that asks for a second try, which would write again.
+pub(crate) fn applied() -> Response {
+    // unsu text
+    let problem = "unsu: the transaction was applied, only its answer is missing: other large \
+                   answers take all the memory there is for them; do not send it again";
+    text(StatusCode::INTERNAL_SERVER_ERROR, problem)
+}
+
+/// In the extensions of an answer: without room for it, it becomes [`applied`].
+#[derive(Clone)]
+pub(crate) struct Applied;
+
 /// In the extensions of an answer: it goes out without the ACL header (http-api.md §9.14).
 #[derive(Clone)]
 pub(crate) struct NoPolicy;
@@ -415,9 +428,10 @@ static ENCODERS: Semaphore = Semaphore::const_new(4);
 
 /// `?pretty` for JSON, then gzip (http-api.md §3.1, §9.2), for a body that is held in memory;
 /// another goes out as it is. A large one is charged with the size it has, until it is sent, and
-/// is a 503 where there is no room for it (ruling M5-Q43).
+/// is a 503 where there is no room for it (ruling M5-Q43), or [`applied`].
 async fn finish(mut res: Response, pretty: bool, gzip: bool) -> Response {
     let charge = Charge::of(&mut res);
+    let is_applied = res.extensions_mut().remove::<Applied>().is_some();
     let (parts, body) = res.into_parts();
     let kind = parts.headers.get(header::CONTENT_TYPE);
     let pretty = pretty && kind.is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
@@ -427,7 +441,7 @@ async fn finish(mut res: Response, pretty: bool, gzip: bool) -> Response {
     }
     finish_charged(parts, body, charge, pretty, gzip)
         .await
-        .unwrap_or_else(|refusal| refusal)
+        .unwrap_or_else(|refusal| if is_applied { applied() } else { refusal })
 }
 
 async fn finish_charged(

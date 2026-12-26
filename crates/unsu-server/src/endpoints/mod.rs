@@ -613,7 +613,8 @@ impl Server {
             Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
             Request::SessionRenew(r) => Ok(self.session_renew(r).await?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
-            // See `serve_write`.
+            // Not reached: a write goes through `serve_write`. Called for one under a deadline, this
+            // would drop the answer to a transaction that has applied and waits for its permit.
             Request::TxnApply(r) => Ok(encode(Method::TxnApply, self.txn_apply(r).await?).await?),
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),

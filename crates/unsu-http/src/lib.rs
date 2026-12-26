@@ -168,6 +168,8 @@ async fn answer(State(front): State<Front>, request: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
+    use serde_json::{Value, json};
+    use unsu_state::KvRead as _;
     use unsu_structs::go::Bytes;
     use unsu_structs::{DirEntry, KVSRequest};
 
@@ -262,6 +264,107 @@ mod tests {
                 let (_reply, charge) = answer.unwrap_or_else(|_| panic!());
                 assert_eq!(charge.permit.is_long(), long, "{key}");
             }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-6, TXN-001
+    #[test]
+    fn an_applied_txn_without_room_says_so() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let server = c.server(1).unwrap();
+            let app = router(Api::new(server.clone(), config(&c.dir(1), "", "")));
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            // With `free` KiB of room; gives the status and the text.
+            let txn = async |query: &str, ops: &Value, free: usize| {
+                let _held = budget::Charge::new((ALL - free) << 10).unwrap_or_else(|_| panic!());
+                let request = Request::put(format!("/v1/txn{query}")).extension(conn);
+                let request = request.header("host", "localhost");
+                let body = Body::from(ops.to_string());
+                let res = app.clone().oneshot(request.body(body).unwrap()).await;
+                let (parts, body) = res.unwrap().into_parts();
+                let kind = parts.headers["content-type"].to_str().unwrap().to_owned();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                (
+                    parts.status.as_u16(),
+                    kind,
+                    String::from_utf8(body.into()).unwrap(),
+                )
+            };
+            let is_stored = |key: &str| server.reader().snapshot().kv_get(key).0.is_some();
+            let get = json!({ "KV": { "Verb": "get", "Key": "big" } });
+            let value = "dmFs".repeat((100 << 10) / 3);
+            let set = json!([{ "KV": { "Verb": "set", "Key": "big", "Value": value } }]);
+            assert_eq!(txn("", &set, 0).await.0, 200);
+
+            // ruling: M5-Q68: the reply has 100 KiB, its JSON 134.
+            for (key, free, status) in [("a", 50, 500), ("b", 120, 500), ("c", 150, 200)] {
+                let cas = json!({ "KV": { "Verb": "cas", "Key": key, "Value": "dg==" } });
+                let (got, kind, text) = txn("", &json!([cas, get]), free).await;
+                assert_eq!(got, status, "{key}: {text}");
+                assert!(is_stored(key), "{key}");
+                if status == 500 {
+                    assert_eq!(kind, "text/plain; charset=utf-8");
+                    assert!(
+                        text.starts_with("unsu: the transaction was applied"),
+                        "{text}"
+                    );
+                    assert!(!text.contains("try again"), "{text}");
+                    // One that only reads may be sent again.
+                    assert_eq!(txn("", &json!([get]), free).await.0, 503);
+                }
+            }
+
+            // Without a `get`, and where `?pretty` alone needs more.
+            let services = |name: &str| {
+                let service = |i| {
+                    // Short ones: between servers they take less than in JSON.
+                    let tags = vec!["t"; 300];
+                    let service = json!({ "Service": format!("{name}{i}"), "Tags": tags });
+                    json!({ "Service": { "Verb": "set", "Node": "n", "Service": service } })
+                };
+                json!((0..127).map(service).collect::<Vec<_>>())
+            };
+            let node = json!({ "Node": "n", "Address": "192.0.2.1" });
+            let node = json!([{ "Node": { "Verb": "set", "Node": node } }]);
+            assert_eq!(txn("", &node, 0).await.0, 200);
+            let (status, _, plain) = txn("", &services("x"), ALL).await;
+            assert_eq!(status, 200);
+            let free = plain.len().div_ceil(1_024) + 2;
+            assert_eq!(txn("", &services("y"), free).await.0, 200);
+            for (name, query, free) in [("z", "?pretty", free), ("w", "", 60)] {
+                let (status, _, text) = txn(query, &services(name), free).await;
+                assert_eq!(status, 500, "{name}: {text}");
+                assert!(
+                    text.starts_with("unsu: the transaction was applied"),
+                    "{text}"
+                );
+                let last = format!("{name}126");
+                assert!(
+                    server
+                        .reader()
+                        .snapshot()
+                        .node_service("n", &last)
+                        .is_some()
+                );
+            }
+
+            // Refused: the reply names the key, and its JSON is twice as long.
+            let key = "\"".repeat(100 << 10);
+            let ops = json!([
+                { "KV": { "Verb": "set", "Key": "never" } },
+                { "KV": { "Verb": "cas", "Key": key, "Index": 5 } },
+            ]);
+            assert_eq!(txn("", &ops, ALL).await.0, 409);
+            for free in [70, 250] {
+                assert_eq!(txn("", &ops, free).await.0, 503, "{free}");
+            }
+            assert!(!is_stored("never"));
             Ok(())
         });
         sim.run().unwrap();
