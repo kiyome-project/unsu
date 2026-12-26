@@ -179,7 +179,7 @@ fn a_list_of_999_rows_and_one_of_1000_have_the_same_form() {
         assert_eq!(few.json().as_array().unwrap().len(), 999);
         assert_eq!(many.json().as_array().unwrap().len(), 1000);
         let first = few.text().strip_suffix(']').unwrap();
-        let last = many.text().strip_prefix(first).unwrap();
-        assert!(last.starts_with(",{") && last.ends_with("}]"), "{last}");
+        let added = many.text().strip_prefix(first).unwrap();
+        assert!(added.starts_with(",{") && added.ends_with("}]"), "{added}");
     });
 }
