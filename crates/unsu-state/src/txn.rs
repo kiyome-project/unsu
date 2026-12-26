@@ -55,7 +55,9 @@ impl Answer {
         object: &T,
         result: impl FnOnce(Box<T>) -> TxnResult,
     ) -> Done {
-        self.room.take(size(object))?;
+        // One that comes after the refusal is not counted, which would encode it for nothing.
+        let size = if self.room.0 == 0 { 1 } else { size(object) };
+        self.room.take(size)?;
         self.results.push(result(Box::new(object.clone())));
         Ok(())
     }
