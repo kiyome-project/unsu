@@ -433,6 +433,83 @@ fn session_again(store: &mut Store, index: u64) {
     .unwrap();
 }
 
+/// unsu text; ruling M5-Q69.
+const TOO_LARGE: &str =
+    "failed compiling template: Bad Regexp: pattern compiles to more than 69632 bytes";
+
+// req: PQ-001, ARC-6
+#[test]
+fn template_regexps_are_limited() {
+    // The whole match and one group of `regexp` for `name`.
+    let expanded = |regexp: &str, name: &str| {
+        let q = template(query(1, "", "${match(0)}|${match(1)}"), regexp);
+        unsu_state::expand_query(&q, name).unwrap().service.service
+    };
+    let create = |regexp: &str| {
+        let q = template(query(1, "t", "web"), regexp);
+        run(&mut Store::new(), 1, "create", q).map(drop)
+    };
+    let fifty = |name: &str| (0..50).map(|i| format!("{name}-{i}")).collect::<Vec<_>>();
+    let fifty = fifty("a-service-name").join("|");
+    for (regexp, name, want) in [
+        (r"^geo-db-(.*?)-([^\-]+?)$", "geo-db-eu-1", "geo-db-eu-1|eu"),
+        (r"^(\w+)-(\w+)-(\w+)-(\w+)$", "a-b_1-c-d", "a-b_1-c-d|a"),
+        (r"(?i)^(\pL+)-(.*)$", "Éa-x", "Éa-x|Éa"),
+        (
+            &format!("(?i)^({fifty})$"),
+            "A-SERVICE-NAME-49",
+            "A-SERVICE-NAME-49|A-SERVICE-NAME-49",
+        ),
+        (
+            &format!("^({fifty})$"),
+            "a-service-name-7",
+            "a-service-name-7|a-service-name-7",
+        ),
+        (&"(a?)".repeat(32), "a", "a|a"),
+        // http-api.md §9.25: Go's `\w`, `\d`, `\s` and `\b` know ASCII only, also in brackets.
+        (r"^(\w*)", "aé", "a|a"),
+        (r"([\d.]+)$", "٣5.1", "5.1|5.1"),
+        (r"^[^\W]([\W])", "aé", "aé|é"),
+        (r"(\S+)\s", "a\u{a0}b c", "a\u{a0}b |a\u{a0}b"),
+        (r"(\ba)", "éa", "a|a"),
+        (r"^(a\B)", "aé", "|"),
+        (r"^(\\w)", "a", "|"),
+    ] {
+        assert_eq!(create(regexp), Ok(()), "{regexp}");
+        assert_eq!(expanded(regexp, name), want, "{regexp}");
+    }
+    // Each matches its name, but not here: only a restore can bring one.
+    let groups = "failed compiling template: Bad Regexp: pattern has more than 32 groups";
+    for (regexp, want) in [
+        ("(a?)".repeat(33), groups),
+        ("(a*)".repeat(1000), TOO_LARGE),
+        (format!("^(?:{}){{4}}$", "(a*)".repeat(1000)), TOO_LARGE),
+        (format!("^(?:{}){{160}}$", "(a*)".repeat(32)), TOO_LARGE),
+    ] {
+        assert!(regexp.len() <= 4096);
+        assert_eq!(create(&regexp).unwrap_err().to_string(), want);
+        assert_eq!(expanded(&regexp, &"a".repeat(200)), "|", "{want}");
+    }
+}
+
+// req: PQ-001, ARC-6
+#[test]
+fn a_regexp_takes_short_names_only() {
+    let with = |regexp: &str| template(query(1, "", "${name.full}"), regexp);
+    let expand = |regexp: &str, len: usize| {
+        let name = "a".repeat(len);
+        let got = unsu_state::expand_query(&with(regexp), &name);
+        got.map(|q| q.service.service.len())
+    };
+    // ruling: M5-Q69
+    assert_eq!(expand("^(a*)$", 253), Ok(253));
+    assert_eq!(
+        expand("^(a*)$", 254).unwrap_err().to_string(),
+        "a prepared query template with a Regexp takes names of up to 253 bytes"
+    );
+    assert_eq!(expand("", 1024), Ok(1024));
+}
+
 // req: PQ-001
 #[test]
 fn oversized_template_regexp_is_rejected() {
@@ -447,7 +524,7 @@ fn oversized_template_regexp_is_rejected() {
         ),
         "failed compiling template: Bad Regexp: pattern longer than 4096 bytes"
     );
-    // At the cap it is judged by the compiled size: this one exceeds 1 MiB.
+    // At the cap it is judged by the compiled size.
     let big = "(a{100}){100}".to_owned() + &"b?".repeat(100);
     let big = format!("(({big}){{100}}){{100}}");
     assert!(big.len() <= 4096);
@@ -457,10 +534,7 @@ fn oversized_template_regexp_is_rejected() {
         "create",
         template(query(1, "t", "web"), &big),
     );
-    assert!(
-        e.starts_with("failed compiling template: Bad Regexp: "),
-        "{e}"
-    );
+    assert_eq!(e, TOO_LARGE);
     // Deep nesting is refused too.
     let deep = format!("{}a{}", "(".repeat(300), ")".repeat(300));
     let e = err(
@@ -757,7 +831,7 @@ fn expansion_growth_is_bounded() {
         snap.resolve_query(&name),
         Err(StateError::QueryExpansionTooLarge(EXPANSION_GROWTH_MAX))
     );
-    // ruling: M4c-Q144: a restored regexp over the apply's cap is not compiled.
+    // ruling: M4c-Q144: a restored regexp over the apply's cap matches nothing.
     // Compiled, it would match "geo-x" whole.
     let regexp = format!("^geo-x{}", "(?:b)?".repeat(700));
     assert!(regexp.len() > 4096);

@@ -14,21 +14,73 @@ use crate::watch::WatchKey;
 /// A UUID's length: the ID lookup of an update or delete rejects anything else.
 const ID_LEN: usize = 36;
 const MAX_REGEXP_LEN: usize = 4096;
-const REGEXP_SIZE_LIMIT: usize = 1 << 20;
+/// The compiled size of a `Regexp`, in bytes: as much as one of a filter has, but not the constant
+/// of `kiyome-bexpr`, whose next version could change it.
+const REGEXP_SIZE_LIMIT: usize = 68 << 10;
 const REGEXP_NEST_LIMIT: u32 = 250;
+const REGEXP_GROUPS_MAX: usize = 32;
+/// The longest name matched against a `Regexp`, in bytes: a DNS name has no more. A name of 1 KiB
+/// took up to 34 ms within the other limits, one of this length up to 4 ms.
+// ruling: M5-Q69
+const REGEXP_NAME_MAX: usize = 253;
 const NAME_PREFIX_MATCH: &str = "name_prefix_match";
 
 fn is_template(q: &PreparedQuery) -> bool {
     !q.template.r#type.is_empty()
 }
 
-/// Compiles a template's `Regexp` with the bounds of the apply (see `validate_query`), for the
-/// apply and the expansion alike.
-fn compile_regexp(re: &str) -> Result<Regex, regex::Error> {
-    regex::RegexBuilder::new(re)
+/// Compiles a template's `Regexp` within the limits, for the apply and the expansion alike. The
+/// error is what follows `Bad Regexp: `.
+///
+/// Replicated semantics: every server decides by these limits, all pure functions of the pattern,
+/// whether an entry applies. A change needs a migration plan for mixed-version clusters, as a
+/// change of [`fold`](crate::fold) does.
+// ruling: M4c-Q144, M5-Q69: the limits and their texts are unsu's. The search for the groups of a
+// match takes time by their number and by the size, so both have a limit.
+fn compile_regexp(re: &str) -> Result<Regex, String> {
+    if re.len() > MAX_REGEXP_LEN {
+        return Err(format!("pattern longer than {MAX_REGEXP_LEN} bytes"));
+    }
+    let regexp = regex::RegexBuilder::new(&with_ascii_classes(re))
         .size_limit(REGEXP_SIZE_LIMIT)
         .nest_limit(REGEXP_NEST_LIMIT)
         .build()
+        .map_err(|e| match e {
+            regex::Error::CompiledTooBig(max) => {
+                format!("pattern compiles to more than {max} bytes")
+            }
+            e => go_regexp_error(re, &e),
+        })?;
+    // The first is the whole match.
+    if regexp.captures_len() > REGEXP_GROUPS_MAX + 1 {
+        return Err(format!("pattern has more than {REGEXP_GROUPS_MAX} groups"));
+    }
+    Ok(regexp)
+}
+
+/// `re` with the classes of Go, `\w`, `\d`, `\s` and `\b`, that know ASCII only (http-api.md
+/// §9.25). Those of the crate know Unicode, and one `\w` of it has 50 KiB.
+fn with_ascii_classes(re: &str) -> String {
+    let mut out = String::with_capacity(re.len());
+    let mut chars = re.chars();
+    while let Some(c) = chars.next() {
+        let escaped = if c == '\\' { chars.next() } else { None };
+        match escaped {
+            Some('d') => out.push_str("[0-9]"),
+            Some('D') => out.push_str("[^0-9]"),
+            Some('w') => out.push_str("[0-9A-Za-z_]"),
+            Some('W') => out.push_str("[^0-9A-Za-z_]"),
+            Some('s') => out.push_str(r"[\t\n\f\r ]"),
+            Some('S') => out.push_str(r"[^\t\n\f\r ]"),
+            Some('b') => out.push_str(r"(?-u:\b)"),
+            Some('B') => out.push_str(r"(?-u:\B)"),
+            escaped => {
+                out.push(c);
+                out.extend(escaped);
+            }
+        }
+    }
+    out
 }
 
 /// The most bytes an expansion may add over the template's own string bytes.
@@ -47,7 +99,8 @@ pub const EXPANSION_GROWTH_MAX: usize = 64 << 10;
 /// # Errors
 /// [`StateError::QueryExpansionTooLarge`] when the expansion would add more than
 /// [`EXPANSION_GROWTH_MAX`] bytes over the template's own (ruling M4c-Q144); nothing past that
-/// is allocated.
+/// is allocated. [`StateError::QueryNameTooLong`] for a `name` over 253 bytes with a `Regexp`
+/// (ruling M5-Q69).
 // ruling: the text is scanned once, so a value put in is never expanded again; a group number
 // the regexp does not have gives "" like a group that did not match.
 // shortcut: the regexp is compiled on every expansion; cache it per query if executions show
@@ -58,9 +111,12 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, 
         return Ok(q);
     }
     let t = &query.template;
-    // A regexp that does not compile, or longer than the apply allows, matches nothing: only a
-    // restored snapshot can hold one (ruling M4c-Q144).
-    let regexp = (!t.regexp.is_empty() && t.regexp.len() <= MAX_REGEXP_LEN)
+    if !t.regexp.is_empty() && name.len() > REGEXP_NAME_MAX {
+        return Err(StateError::QueryNameTooLong(REGEXP_NAME_MAX));
+    }
+    // One that does not compile matches nothing: only a restored snapshot can hold it (ruling
+    // M4c-Q144).
+    let regexp = (!t.regexp.is_empty())
         .then(|| compile_regexp(&t.regexp).ok())
         .flatten();
     let captures = regexp.as_ref().and_then(|re| re.captures(name));
@@ -304,7 +360,7 @@ fn go_regexp_error(re: &str, err: &regex::Error) -> String {
         let last = text.lines().last().unwrap_or_default();
         format!("{}: `{re}`", last.trim_start_matches("error: "))
     };
-    format!("Bad Regexp: error parsing regexp: {why}")
+    format!("error parsing regexp: {why}")
 }
 
 impl Write<'_> {
@@ -405,18 +461,9 @@ impl Data {
                     t.r#type
                 )));
             }
-            // ruling: the apply runs on every replica, so compiling must be bounded and must
-            // decide alike everywhere: a length cap, a compiled-size limit and a nesting limit,
-            // all pure functions of the pattern. The cap and the text are unsu's; Go has no such
-            // limit recorded.
-            if t.regexp.len() > MAX_REGEXP_LEN {
-                return Err(StateError::BadTemplate(format!(
-                    "Bad Regexp: pattern longer than {MAX_REGEXP_LEN} bytes"
-                )));
-            }
             if !t.regexp.is_empty() {
                 compile_regexp(&t.regexp)
-                    .map_err(|e| StateError::BadTemplate(go_regexp_error(&t.regexp, &e)))?;
+                    .map_err(|e| StateError::BadTemplate(format!("Bad Regexp: {e}")))?;
             }
         }
         if !q.name.is_empty() {

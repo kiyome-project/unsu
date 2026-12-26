@@ -656,6 +656,52 @@ fn explain_expands_templates() {
     sim.run().unwrap();
 }
 
+// req: PQ-001, ARC-6, FSM-2
+#[test]
+fn a_restored_template_beyond_the_limits_matches_nothing() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // ruling: M5-Q69: it held a thread for 5.6 s once it matched.
+        let bad = PreparedQuery {
+            template: QueryTemplateOptions {
+                r#type: "name_prefix_match".into(),
+                regexp: format!("^(?:{}){{4}}$", "(a*)".repeat(1000)),
+                ..QueryTemplateOptions::default()
+            },
+            ..query("a", "web${match(0)}")
+        };
+        let body = apply_body("create", bad.clone());
+        assert_eq!(
+            refused(1, "PreparedQuery.Apply", &body).await,
+            "raft apply failed: failed compiling template: Bad Regexp: pattern compiles to more \
+             than 69632 bytes"
+        );
+        let good = kiyome_snapshot::read_archive(&support::archive_with(5, &[])[..])?;
+        let mut bin = good.state_bin.clone();
+        let bad = PreparedQuery {
+            id: "6f2a9c1e-0000-4000-8000-000000000001".into(),
+            ..bad
+        };
+        kiyome_snapshot::StateBin::write_record(&mut bin, 7, &enc(&bad));
+        let archive = kiyome_snapshot::write_archive(Vec::new(), &good.meta, &bin, 0)?;
+        let server = c.server(1).unwrap();
+        server.restore(archive).await?;
+        let body = enc(&exec_req(&"a".repeat(200)));
+        let explained = rpc(&addr(1), "PreparedQuery.Explain", &body).await?;
+        let explained: PreparedQueryExplainResponse = de(&explained);
+        assert_eq!(explained.query.id, bad.id);
+        assert_eq!(explained.query.service.service, "web");
+        let executed = rpc(&addr(1), "PreparedQuery.Execute", &body).await?;
+        let executed: PreparedQueryExecuteResponse = de(&executed);
+        assert_eq!(executed.service, "web");
+        assert_eq!(server.halted(), None);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: PQ-001, WIRE-004
 #[test]
 fn execute_and_explain_do_not_block() {

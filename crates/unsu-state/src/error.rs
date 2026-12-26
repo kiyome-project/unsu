@@ -221,6 +221,10 @@ pub enum StateError {
     /// A template expansion that would add more than the limit's bytes.
     #[error("prepared query template expansion would add more than {0} bytes")]
     QueryExpansionTooLarge(usize),
+    // ruling: M5-Q69: the text is unsu's.
+    /// A name longer than the limit's bytes for a template with a `Regexp`.
+    #[error("a prepared query template with a Regexp takes names of up to {0} bytes")]
+    QueryNameTooLong(usize),
     // ruling: an entry needs a key — no text is recorded for system metadata, this one is unsu's.
     /// A system metadata write without an entry or with an empty key.
     #[error("system metadata needs a key")]
