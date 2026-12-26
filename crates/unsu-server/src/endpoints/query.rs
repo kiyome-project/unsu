@@ -212,7 +212,8 @@ fn instances(
 impl Server {
     /// Creates a query under a new ID and answers the ID, or updates or deletes one and answers
     /// `""` (`rpc.md` §5.1). `Data::check_prepared_query` refuses a request before its proposal;
-    /// an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133).
+    /// an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133). Which
+    /// texts have the prefix of an apply is as recorded (ruling M5-Q54).
     pub(super) async fn query_apply(&self, r: &PreparedQueryRequest) -> Served {
         let mut r = r.clone();
         if r.op == "create" {
