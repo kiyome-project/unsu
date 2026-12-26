@@ -211,6 +211,8 @@ pub struct Write<'a> {
     /// index.
     // ruling: M5-Q65
     pub(crate) moved_nodes: BTreeSet<String>,
+    /// Whether the lock delays that are over are gone.
+    pub(crate) pruned: bool,
 }
 
 /// Opens a write for the Raft entry at `index`.
@@ -223,6 +225,7 @@ pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::E
         now: 0,
         check_copies: 0,
         moved_nodes: BTreeSet::new(),
+        pruned: false,
     })
 }
 

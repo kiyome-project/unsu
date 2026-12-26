@@ -254,17 +254,21 @@ impl Write<'_> {
         self.touch(Table::Tombstones, &[]);
     }
 
-    /// Drops the lock delays that are over at this write's time; run once per invalidation.
+    /// Drops the lock delays that are over at this write's time, once in this `Write`: those that
+    /// it starts end later.
     // ruling: pruning by `now` is replica-local: `lock_delays` is outside `Data` equality and
     // snapshots, and reads compare `now < until` regardless.
     pub(crate) fn prune_lock_delays(&mut self) {
+        if std::mem::replace(&mut self.pruned, true) {
+            return;
+        }
         let now = self.now();
         let delays = &mut self.data_mut().lock_delays;
-        *delays = delays
-            .iter()
-            .filter(|(_, u)| **u > now)
-            .map(|(k, u)| (k.clone(), *u))
-            .collect();
+        let over = delays.iter().filter(|(_, until)| **until <= now);
+        let over: Vec<String> = over.map(|(k, _)| k.clone()).collect();
+        for k in over {
+            delays.remove(&k);
+        }
     }
 
     /// Frees `held` from its invalidated session: deletes it (with a
@@ -328,9 +332,11 @@ impl Write<'_> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use unsu_structs::DirEntry;
+    use std::sync::Arc;
 
-    use crate::data::{Store, write};
+    use unsu_structs::{DirEntry, Session};
+
+    use crate::data::{Store, Write, write};
 
     // req: KV-001
     #[test]
@@ -351,5 +357,46 @@ mod tests {
         w.prune_lock_delays();
         let keys: Vec<_> = w.data().lock_delays.keys().cloned().collect();
         assert_eq!(keys, ["c"]);
+    }
+
+    // req: ARC-6, KV-001
+    #[test]
+    fn an_entry_prunes_lock_delays_once() {
+        let mut store = Store::new();
+        let mut w = write(&mut store, 1).unwrap();
+        for id in ["s1", "s2", "s3"] {
+            w.data_mut().put_session(Arc::new(Session {
+                id: id.into(),
+                lock_delay: 50,
+                ..Session::default()
+            }));
+            w.data_mut().put_kv(Arc::new(DirEntry {
+                key: format!("of-{id}"),
+                session: id.into(),
+                ..DirEntry::default()
+            }));
+        }
+        w.data_mut().lock_delays.insert("over".into(), 100);
+        w.set_now(100);
+        w.invalidate_session("s1");
+        let delays = |w: &Write<'_>| -> Vec<(String, u64)> {
+            let delays = w.data().lock_delays.iter();
+            delays.map(|(k, until)| (k.clone(), *until)).collect()
+        };
+        let is = |all: &[(&str, u64)]| -> Vec<(String, u64)> {
+            all.iter().map(|(k, until)| ((*k).into(), *until)).collect()
+        };
+        assert_eq!(delays(&w), is(&[("of-s1", 150)]));
+        // Looked at again, it would go.
+        w.data_mut().lock_delays.insert("later".into(), 100);
+        w.invalidate_session("s2");
+        let all = is(&[("later", 100), ("of-s1", 150), ("of-s2", 150)]);
+        assert_eq!(delays(&w), all);
+        w.commit();
+
+        let mut w = write(&mut store, 2).unwrap();
+        w.set_now(150);
+        w.invalidate_session("s3");
+        assert_eq!(delays(&w), is(&[("of-s3", 200)]));
     }
 }
