@@ -14,7 +14,7 @@ use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{
     DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService, PreparedQuery,
     PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryExplainResponse,
-    PreparedQueryRequest, PreparedQuerySpecificRequest, ServiceQuery,
+    PreparedQueryRequest, PreparedQuerySpecificRequest, QueryMeta, ServiceQuery,
 };
 
 use super::catalog::{distinct, meta_matches, pairs_match};
@@ -297,21 +297,34 @@ impl Server {
         queries_reply(Method::PreparedQueryGet, queries, &meta).await
     }
 
+    /// `run` on the query `QueryIDOrName` names, with `Index` 1. The regexp of a template is
+    /// compiled as long work (rulings M5-Q40, M5-Q69).
+    async fn read_resolved<T>(
+        &self,
+        r: &PreparedQueryExecuteRequest,
+        mut run: impl FnMut(&Data, PreparedQuery) -> T,
+    ) -> Result<(T, QueryMeta), ErrorReply> {
+        let name = name_checked(&r.query_id_or_name)?;
+        // A template written just now may still be compiled as short work: that does no harm.
+        let long = self.reader().snapshot().resolves_by_regexp(name);
+        let (answer, meta) = self
+            .read_until(0, r.max_query_time, long, |s, _| {
+                // http-api.md §7.2; ruling: M4c-Q134.
+                (resolved(s, name).map(|q| run(s, q)), 1, false)
+            })
+            .await;
+        Ok((answer?, meta))
+    }
+
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
     /// with `Index` 1.
     pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
-        let name = name_checked(&r.query_id_or_name)?;
         let rng = &*self.0.rng;
         let ((nodes, service, dns), meta) = self
-            .read_or_fail(0, r.max_query_time, false, |s, _| {
-                let q = match resolved(s, name) {
-                    Ok(q) => q,
-                    Err(e) => return (Err(e), 1),
-                };
+            .read_resolved(r, |s, q| {
                 let nodes = instances(s, &q.service, r, rng);
                 let nodes = (!nodes.is_empty()).then_some(nodes);
-                // http-api.md §7.2; ruling: M4c-Q134.
-                (Ok((nodes, q.service.service, q.dns)), 1)
+                (nodes, q.service.service, q.dns)
             })
             .await?;
         let method = Method::PreparedQueryExecute;
@@ -332,13 +345,7 @@ impl Server {
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with
     /// `Index` 1.
     pub(super) async fn query_explain(&self, r: &PreparedQueryExecuteRequest) -> Reply {
-        let name = name_checked(&r.query_id_or_name)?;
-        let (query, meta) = self
-            .read_or_fail(0, r.max_query_time, false, |s, _| {
-                // http-api.md §7.2; ruling: M4c-Q134.
-                (resolved(s, name), 1)
-            })
-            .await?;
+        let (query, meta) = self.read_resolved(r, |_, q| q).await?;
         let reply = PreparedQueryExplainResponse {
             query,
             ..PreparedQueryExplainResponse::default()
@@ -437,5 +444,66 @@ mod tests {
         assert!(seen.len() > 1, "{seen:?}");
         let mut empty: [u8; 0] = [];
         shuffle(&mut empty, &SeededRng::new(0));
+    }
+
+    // req: PQ-001, ARC-3
+    #[test]
+    fn a_template_with_a_regexp_is_expanded_under_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::QueryTemplateOptions;
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            for (name, r#type, regexp) in [
+                ("a-static", "", ""),
+                ("b-", "name_prefix_match", ""),
+                ("a-", "name_prefix_match", "^a-(.*)$"),
+            ] {
+                let mut query = PreparedQuery {
+                    name: name.into(),
+                    template: QueryTemplateOptions {
+                        r#type: r#type.into(),
+                        regexp: regexp.into(),
+                        ..QueryTemplateOptions::default()
+                    },
+                    ..PreparedQuery::default()
+                };
+                query.service.service = "web".into();
+                let request = enc(&PreparedQueryRequest {
+                    op: "create".into(),
+                    query: Some(Box::new(query)),
+                    ..PreparedQueryRequest::default()
+                });
+                rpc(&addr(1), Method::PreparedQueryApply.name(), &request).await?;
+            }
+            let held = all_permits().await;
+            let call = async |method: Method, name: &str| {
+                let request = enc(&PreparedQueryExecuteRequest {
+                    query_id_or_name: name.into(),
+                    ..PreparedQueryExecuteRequest::default()
+                });
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                done.map(|r| r.unwrap()).is_err()
+            };
+            // ruling: M5-Q40, M5-Q69
+            for method in [Method::PreparedQueryExecute, Method::PreparedQueryExplain] {
+                for (name, waits) in [("a-static", false), ("b-x", false), ("a-x", true)] {
+                    assert_eq!(call(method, name).await, waits, "{} {name}", method.name());
+                }
+            }
+            drop(held);
+            assert!(!call(Method::PreparedQueryExplain, "a-x").await);
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 }
