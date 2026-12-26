@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d0aa107814b52f3bd3093e079bc03ff42e818451832c5fca426c0851efb73c98 # shrinks to ops = [Register { node: 0, service: Some((0, 0)), check: Some((0, Some(0), 0)) }, Register { node: 0, service: Some((0, 1)), check: None }, DeregisterNode(0)]
+cc b256f8b6cfcf1c6366842dbb067e75e7b00b02e6760b35277e66b6db63ec4cba # shrinks to groups = [[Register { node: 4, id: 1, addr: false, skip_node_update: false, service: Some((0, 0)), check: None }], [Register { node: 4, id: 0, addr: false, skip_node_update: false, service: None, check: None }]]

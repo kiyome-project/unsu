@@ -1,0 +1,143 @@
+# item w22, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== server-1, node_meta in a file: 64 pairs
+    the catalog has 64 pairs: k01 is "v", and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: 65 pairs
+    exit code 1, the whole output:
+    ==> node_meta invalid: Node metadata cannot contain more than 64 key/value pairs
+=== server-1, node_meta in a file: a key of 128 bytes
+    the catalog has 1 pairs: {"<k*128>": "v"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: a key of 129 bytes
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('<k*129>', 'v'): Key is too long (limit: 128 characters)
+=== server-1, node_meta in a file: a value of 512 bytes
+    the catalog has 1 pairs: {"k": "<v*512>"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: a value of 513 bytes
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)
+=== server-1, node_meta in a file: a value of 256 times e acute, 512 bytes
+    the catalog has 1 pairs: {"k": "<é*256>"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: 257 times, 514 bytes
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('k', '<é*257>'): Value is too long (limit: 512 characters)
+=== server-1, node_meta in a file: an empty value
+    the catalog has 1 pairs: {"k": ""}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: 65 pairs, one key a.b
+    exit code 1, the whole output:
+    ==> node_meta invalid: Node metadata cannot contain more than 64 key/value pairs
+=== server-1, node_meta in a file: the key ""
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('', 'v'): Key cannot be blank
+=== server-1, node_meta in a file: the key "a.b"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
+=== server-1, node_meta in a file: the key "a b"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('a b', 'v'): Key contains invalid characters
+=== server-1, node_meta in a file: the key "é"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('é', 'v'): Key contains invalid characters
+=== server-1, node_meta in a file: the key "a_b-C"
+    the catalog has 1 pairs: {"a_b-C": "v"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: the key "consul-x"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('consul-x', 'v'): Key prefix 'consul-' is reserved for internal use
+=== server-1, node_meta in a file: the key "consul-version"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('consul-version', 'v'): Key prefix 'consul-' is reserved for internal use
+=== server-1, node_meta in a file: the key "consul-network-segment"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('consul-network-segment', 'v'): Key prefix 'consul-' is reserved for internal use
+=== server-1, node_meta in a file: the key "Consul-x"
+    the catalog has 1 pairs: {"Consul-x": "v"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, node_meta in a file: the key "rfc1035-x"
+    the catalog has 1 pairs: {"rfc1035-x": "v"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== server-1, -node-meta: 64 pairs
+    the catalog has 64 pairs: k01 is "v", and {"consul-network-segment": "", "consul-version": "2.1.1"}
+=== server-1, -node-meta: 65 pairs
+    exit code 1, the whole output:
+    ==> node_meta invalid: Node metadata cannot contain more than 64 key/value pairs
+=== server-1, -node-meta: a key of 128 bytes
+    the catalog has 1 pairs: {"<k*128>": "v"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+=== server-1, -node-meta: a key of 129 bytes
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('<k*129>', 'v'): Key is too long (limit: 128 characters)
+=== server-1, -node-meta: a value of 512 bytes
+    the catalog has 1 pairs: {"k": "<v*512>"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+=== server-1, -node-meta: a value of 513 bytes
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)
+=== server-1, -node-meta=:v
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('', 'v'): Key cannot be blank
+=== server-1, -node-meta=k
+    the catalog has 1 pairs: {"k": ""}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+=== server-1, -node-meta=k:
+    the catalog has 1 pairs: {"k": ""}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+=== server-1, -node-meta=k:a:b
+    the catalog has 1 pairs: {"k": "a:b"}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+=== server-1, -node-meta=a.b:v
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
+=== server-1, -node-meta=consul-x:v
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('consul-x', 'v'): Key prefix 'consul-' is reserved for internal use
+=== server-1, 64 pairs in a file and one more with -node-meta
+    exit code 1, the whole output:
+    ==> node_meta invalid: Node metadata cannot contain more than 64 key/value pairs
+=== server-1, 64 pairs in a file and one of them again with -node-meta
+    the catalog has 64 pairs: k01 is "flag", and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: no
+=== server-1, tagged_addresses in a file: an unknown name
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 5 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11", "x": "192.0.2.1"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: a value that is no address
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 5 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11", "x": "nope"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: an empty name and an empty value
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 6 names, those not t0...: {"": "192.0.2.1", "lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11", "y": ""}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: the names a.b, consul-x and a b
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 7 names, those not t0...: {"a b": "3", "a.b": "1", "consul-x": "2", "lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: lan and wan
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 4 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: lan as nope
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 4 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: lan_ipv4 and wan_ipv4
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 4 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: 1000 names
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 1004 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11"}
+    Address 10.89.22x.11
+=== server-1, tagged_addresses in a file: a name and a value of 10000 bytes
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 5 names, those not t0...: {"lan": "10.89.22x.11", "lan_ipv4": "10.89.22x.11", "<n*10000>": "<a*10000>", "wan": "10.89.22x.11", "wan_ipv4": "10.89.22x.11"}
+    Address 10.89.22x.11
+=== client-44, node_meta in a file: 64 pairs
+    the catalog has 64 pairs: k01 is "v", and {"consul-network-segment": "", "consul-version": "2.1.1"}; the file's pairs as they were: yes
+=== client-45, node_meta in a file: 65 pairs
+    exit code 1, the whole output:
+    ==> node_meta invalid: Node metadata cannot contain more than 64 key/value pairs
+=== client-46, node_meta in a file: a value of 513 bytes
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)
+=== client-47, node_meta in a file: the key "consul-x"
+    exit code 1, the whole output:
+    ==> node_meta invalid: Couldn't load metadata pair ('consul-x', 'v'): Key prefix 'consul-' is reserved for internal use
+=== client-48, tagged_addresses in a file: an unknown name and lan
+    the catalog has 0 pairs: {}, and {"consul-network-segment": "", "consul-version": "2.1.1"}
+    TaggedAddresses, 5 names, those not t0...: {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31", "x": "nope"}
+    Address 10.89.22x.31
+=== PUT /v1/catalog/register: a node with 65 pairs, the first value of 513 bytes
+true 200
+    the catalog has 65 pairs: k01 is "<v*513>", and {}
+    TaggedAddresses, 0 names, those not t0...: {}

@@ -228,7 +228,7 @@ fn follower_forwards_transfer_leader_with_authority_leader() {
 // req: RFT-005
 #[test]
 fn relay_waits_for_the_leaders_bound_not_the_client_timeout() {
-    // Final review B-M1: a step-down takes at least the election timeout (1 s), longer than
+    // A step-down takes at least the election timeout (1 s), longer than
     // this `rpc_client_timeout`; the relay waits for the leader's hold and bound besides.
     let mut sim = support::sim(120);
     let opts = Opts {
@@ -251,7 +251,7 @@ fn relay_waits_for_the_leaders_bound_not_the_client_timeout() {
 // req: RFT-005, WIRE-006
 #[test]
 fn follower_relays_transfer_leader_over_tls() {
-    // Final review B-M4: under `verify_incoming` a plain `0x08` is refused, so the client and the
+    // Under `verify_incoming` a plain `0x08` is refused, so the client and the
     // follower's relay both go through `0x03`, TLS, then the inner `0x08` (rpc.md §1, §8.1).
     let pki = support::Pki::new();
     let hcl = pki.hcl("verify_incoming = true\n    verify_server_hostname = true");

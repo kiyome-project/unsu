@@ -34,7 +34,14 @@ const PHASE1: &[u8] = include_bytes!("../../../fixtures/snapshot/consul-2.1.1/sn
 
 // `K` is U+212A, three bytes long, and folds to `k`; `Ⱥ` has two bytes and its lower case three.
 const NODES: [&str; 6] = ["n1", "N1", "k2", "K2", "\u{212a}2", "Ⱥ"];
-const NODE_IDS: [&str; 4] = ["", "id-a", "ID-A", "id-\u{212a}"];
+// The state takes an ID that is no UUID from a registration in the log.
+const NODE_IDS: [&str; 5] = [
+    "",
+    "00000000-0000-4000-8000-00000000abcd",
+    "00000000-0000-4000-8000-00000000ABCD",
+    "00000000-0000-4000-8000-000000000001",
+    "id-\u{212a}",
+];
 const SERVICES: [&str; 5] = ["web", "WEB", "\u{212a}v", "kv", "db"];
 const SERVICE_IDS: [&str; 5] = ["", "web", "Web", "\u{212a}v", "kv"];
 const CHECKS: [&str; 5] = ["serfHealth", "c1", "C1", "ck", "c\u{212a}"];
@@ -974,6 +981,22 @@ fn freeing() -> Vec<Op> {
         ]),
         txn(vec![txn_service("delete", "n1", "web", "web")]),
         txn(vec![txn_node("delete", "n1")]),
+        // `filled` writes the node and all that is on it at 300.
+        txn(vec![{
+            let mut op = txn_check("delete-cas", "n1", "c1");
+            op.check.as_mut().unwrap().check.modify_index = 300;
+            op
+        }]),
+        txn(vec![{
+            let mut op = txn_service("delete-cas", "n1", "web", "web");
+            op.service.as_mut().unwrap().service.modify_index = 300;
+            op
+        }]),
+        txn(vec![{
+            let mut op = txn_node("delete-cas", "n1");
+            op.node.as_mut().unwrap().node.modify_index = 300;
+            op
+        }]),
         txn(vec![txn_session("delete", 1)]),
     ]
 }

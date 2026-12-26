@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use kiyome_codec::Options;
 use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
 use kiyome_state::WatchSet;
-use serde::{Serialize, Serializer as _};
+use serde::Serialize;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
@@ -47,8 +47,7 @@ use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 ///   routed again;
 /// - `Changed`: the leadership was lost after the proposal, so it is never sent again (ruling
 ///   M4c-Q83);
-/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader` (review
-///   M3);
+/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader`;
 /// - `Reply`: the endpoint's error reply.
 pub(crate) enum Refusal {
     NotLeader,
@@ -185,6 +184,11 @@ impl Server {
         peer: SocketAddr,
         forwarded: bool,
     ) -> ChargedReply {
+        // http-api.md §9.14: before the datacenter is looked at.
+        if matches!(&request, Request::CatalogDeregister(r) if !r.peer_name.is_empty()) {
+            let text = "deregistering peer-imported catalog objects is not supported";
+            return Err(ErrorReply::from(text.to_owned()));
+        }
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
         if !dc.is_empty() && dc != self.0.config.datacenter {
@@ -200,7 +204,7 @@ impl Server {
         let stale = class == Class::Read && options.is_some_and(|o| o.allow_stale);
         // rpc.md §9.3: `Status.*` at once; ruling: M4c-Q59: stale reads here.
         let local = class == Class::Status || stale;
-        // ruling: M4c-Q73: a stale read waits for state of the leader's term. Final review I2:
+        // ruling: M4c-Q73: a stale read waits for state of the leader's term. It is
         // read from the metrics, not the machine, whose mutex an apply batch or a snapshot
         // install holds for as long as it runs.
         let unsynced = self.0.raft.metrics().borrow().last_applied.is_none();
@@ -322,7 +326,7 @@ impl Server {
                 });
             }
             if here {
-                // Review M3: a write ends with the hold. A write still queued on a backlogged
+                // A write ends with the hold. A write still queued on a backlogged
                 // but healthy leader at the hold's end answers `No cluster leader` too, not the
                 // Q30 text: one hold per call.
                 let (served, back) = self.detached_write(&request, body, peer, deadline).await;
@@ -362,7 +366,7 @@ impl Server {
         peer: SocketAddr,
         deadline: Instant,
     ) -> (Result<Body, Refusal>, Body) {
-        // Not proposed: the hold's end, as for a write that timed out (review M3).
+        // Not proposed: the hold's end, as for a write that timed out.
         let timed_out = || Err(ErrorReply::from(NO_LEADER).into());
         let slot = match self.client_write_slot(peer.ip(), deadline).await {
             Ok(slot) => slot,
@@ -388,13 +392,10 @@ impl Server {
         let write = tokio::spawn(async move {
             // ruling: M4d-Q40 (a): the server-wide permit bounds running writes only.
             let _permit = permit;
-            let serve = tokio::time::timeout_at(deadline, this.serve(&request));
-            let served = match this.0.stop.run_until_cancelled(serve).await {
-                Some(Ok(served)) => served,
-                Some(Err(_)) => Err(ErrorReply::from(NO_LEADER).into()),
-                // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
-                None => Err(Refusal::Changed),
-            };
+            let serve = this.serve_write(&request, deadline);
+            let served = this.0.stop.run_until_cancelled(serve).await;
+            // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
+            let served = served.unwrap_or(Err(Refusal::Changed));
             // ruling: M4d-Q7, Q40 (a): the reply keeps the client slot until written.
             (
                 served.map(|reply| holding(Body::new(reply), Some(slot))),
@@ -406,6 +407,19 @@ impl Server {
         write
             .await
             .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
+    }
+
+    /// Runs the write `request`, which ends at `deadline`. A transaction that has applied by then
+    /// is answered, however long its large reply waits for a permit (ruling M5-Q40).
+    async fn serve_write(&self, request: &Request, deadline: Instant) -> Served {
+        let timed_out = |_| Refusal::from(ErrorReply::from(NO_LEADER));
+        if let Request::TxnApply(r) = request {
+            let txn = tokio::time::timeout_at(deadline, self.txn_apply(r));
+            let txn = txn.await.map_err(timed_out)??;
+            return Ok(encode(Method::TxnApply, txn).await?);
+        }
+        let serve = tokio::time::timeout_at(deadline, self.serve(request));
+        serve.await.map_err(timed_out)?
     }
 
     /// A slot of client IP `ip` to forward a blocking read with a body of `len` bytes.
@@ -598,7 +612,9 @@ impl Server {
             Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
             Request::SessionRenew(r) => Ok(self.session_renew(r).await?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
-            Request::TxnApply(r) => self.txn_apply(r).await,
+            // Not reached: a write goes through `serve_write`. Called for one under a deadline, this
+            // would drop the answer to a transaction that has applied and waits for its permit.
+            Request::TxnApply(r) => Ok(encode(Method::TxnApply, self.txn_apply(r).await?).await?),
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
@@ -660,24 +676,27 @@ impl Server {
             let _blocking = Counted::new(&self.0.blocking_reads);
             block(&self.reader(), min_index, wait, kind, at_least_1).await
         };
+        (answer, self.meta(index))
+    }
+
+    /// The query meta of an answer with `index`.
+    fn meta(&self, index: u64) -> QueryMeta {
         let (known_leader, last_contact) = self.contact_meta();
         // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
-        (answer, query_meta(index, known_leader, last_contact, ""))
+        query_meta(index, known_leader, last_contact, "")
     }
 }
 
 impl Server {
     /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
-    /// matching: a failure answers at once, without the blocking wait (review m1). `filter` says
-    /// whether there is one.
+    /// matching: a failure answers at once, without the blocking wait.
     async fn read_or_fail<T>(
         &self,
         min_index: u64,
         max_query_time: i64,
-        filter: bool,
+        kind: Kind,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
     ) -> Result<(T, QueryMeta), ErrorReply> {
-        let kind = if filter { Kind::Filter } else { Kind::Short };
         let (answer, meta) = self
             .read_until(min_index, max_query_time, kind, |s, set| {
                 let (answer, index) = run(s, set);
@@ -687,6 +706,76 @@ impl Server {
             .await;
         Ok((answer?, meta))
     }
+
+    /// The reply of a read of a list: its `rows`, `encoded`, which is long work if they are `large`.
+    /// `watch` gives the index that the read reports, and whether there are [`many`] rows.
+    ///
+    /// The wait keeps no list of many: each blocked client would hold one. They are read after it,
+    /// and encoded in the same piece of long work, so none wait for a permit either. A restore thus
+    /// answers such a read from the state it brought, not with the answer from before (`http-api.md`
+    /// §3.4.3 run R).
+    // ruling: M5-Q40, M5-Q43
+    async fn read_list<T>(
+        &self,
+        asked: Asked,
+        watch: impl Fn(&Snapshot, &mut WatchSet<Table>) -> (u64, bool),
+        rows: impl Fn(&Snapshot) -> Result<T, ErrorReply>,
+        large: impl Fn(&T) -> bool,
+        encoded: impl FnOnce(T, &QueryMeta) -> Reply,
+    ) -> Reply {
+        let Asked {
+            min_index,
+            max_query_time,
+            kind,
+        } = asked;
+        let (few, meta) = self
+            .read_or_fail(min_index, max_query_time, kind, |s, set| {
+                let (index, many) = watch(s, set);
+                let few = if !many {
+                    rows(s).map(Some)
+                } else if kind == Kind::Filter && index <= min_index {
+                    // A filter that fails does so at once.
+                    rows(s).map(|_| None)
+                } else {
+                    Ok(None)
+                };
+                (few, index)
+            })
+            .await?;
+        if let Some(few) = few {
+            return offload(large(&few), || encoded(few, &meta)).await;
+        }
+        let kind = if kind == Kind::Short {
+            Kind::Long
+        } else {
+            kind
+        };
+        offload(kind, || {
+            let snapshot = self.reader().snapshot();
+            let (index, _) = watch(&snapshot, &mut WatchSet::new());
+            let found = rows(&snapshot)?;
+            drop(snapshot);
+            encoded(found, &self.meta(index.max(1)))
+        })
+        .await
+    }
+}
+
+/// What a read of a list is asked: to wait for an index above `min_index` for so many nanoseconds,
+/// and what kind of work a list of few rows is.
+struct Asked {
+    min_index: u64,
+    max_query_time: i64,
+    kind: Kind,
+}
+
+/// From so many rows on, a list is made and encoded in one piece of long work (unsu value).
+// ruling: M5-Q40
+const MANY: usize = 1000;
+
+/// Whether there are [`MANY`] of these; walks no further.
+fn many<T>(mut rows: impl Iterator<Item = T>) -> bool {
+    rows.nth(MANY - 1).is_some()
 }
 
 /// One in a count, until dropped.
@@ -722,26 +811,76 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
 
 /// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
 async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
-    offload(is_large(|out| reply.serialize(out)), move || {
-        encode_reply(method, &reply)
+    let large = !Room::json(LARGE).takes(&reply);
+    offload(large, move || encode_reply(method, &reply)).await
+}
+
+/// The most bytes of a reply with the instances of a service. Each repeats the data of its node, so a
+/// small store can make a list that no server has the memory for (unsu value: the longest reply that
+/// a server takes from the leader, so both answer alike).
+// ruling: M5-Q73
+const INSTANCES_MAX: usize = 64 << 20;
+
+/// [`encode`] of a list of what the store holds: `reply` of a copy of each of `rows`. The copies are
+/// made with the permit, so what waits for one is small (ruling M5-Q43).
+async fn encode_list<T: Serialize + Clone, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<Arc<T>>>,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    offload(are_large(rows.as_deref()), || {
+        encode_rows(method, rows, copied, reply)
     })
     .await
 }
 
-/// [`encode`] of a list: `reply` of the `item` of each of `rows`, which hold the store's `Arc`s.
-/// The copies are made with the permit, so what waits for one is small (ruling M5-Q43).
-async fn encode_list<R, T: Serialize, U: Serialize>(
+/// Whether the reply with `rows` is a [`LARGE`] one.
+fn are_large<T: Serialize>(rows: Option<&[Arc<T>]>) -> bool {
+    !Room::json(LARGE).takes_all(rows, |row, room| room.takes(&**row))
+}
+
+/// About what an entry of a list takes beside its texts: the names of its fields.
+const ENTRY: usize = 80;
+
+/// Whether these sizes make a [`LARGE`] reply; looks at no more than it needs.
+fn sizes_are_large(mut sizes: impl Iterator<Item = usize>) -> bool {
+    let room = sizes.try_fold(LARGE, usize::checked_sub);
+    room.is_none()
+}
+
+/// `method`'s reply body: `reply` of the `item` of each of `rows`.
+fn encode_rows<R, T, U: Serialize>(
     method: Method,
     rows: Option<Vec<R>>,
     item: impl Fn(&R) -> T,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    let long = is_large(|out| out.collect_seq(rows.iter().flatten().map(&item)));
-    offload(long, move || {
-        let list = rows.map(|rows| rows.iter().map(&item).collect());
-        encode_reply(method, &reply(list))
-    })
-    .await
+    encode_reply(method, &reply(rows.map(|r| r.iter().map(item).collect())))
+}
+
+/// [`encode_rows`] of the instances of a service, refused above [`INSTANCES_MAX`]. Their `parts` are
+/// counted one by one before the list is made (ruling M5-Q73).
+fn encode_instances<R, T, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    parts: impl Fn(&R, &mut Room) -> bool,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    // To count exactly is as much work as to encode. An answer far below as JSON needs it not.
+    let fits = Room::json(INSTANCES_MAX / 16).takes_all(rows.as_deref(), &parts)
+        || Room::instances().takes_all(rows.as_deref(), &parts);
+    let reply = fits.then(|| encode_rows(method, rows, item, reply));
+    match reply.transpose()? {
+        // What is around the parts is not counted with them.
+        Some(reply) if reply.len() <= INSTANCES_MAX => Ok(reply),
+        // unsu text
+        _ => Err(ErrorReply::from(format!(
+            "the answer is larger than {} MiB; a filter makes it smaller, and so does the limit of \
+             a prepared query",
+            INSTANCES_MAX >> 20
+        ))),
+    }
 }
 
 /// A copy of what the store holds: the `item` of a list of it.
@@ -749,20 +888,50 @@ fn copied<T: Clone>(row: &Arc<T>) -> T {
     (**row).clone()
 }
 
-/// Whether what `write` writes has [`LARGE`] bytes, as JSON, of which no more than those are made.
-fn is_large(
-    write: impl FnOnce(&mut serde_json::Serializer<Room>) -> Result<(), serde_json::Error>,
-) -> bool {
-    write(&mut serde_json::Serializer::new(Room(LARGE))).is_err()
+/// The bytes that are left for an answer.
+struct Room {
+    left: usize,
+    /// Counts them as in the reply, for which each part is encoded; else as JSON, of which no more
+    /// is made than fits.
+    exact: bool,
 }
 
-/// Takes this many bytes, then fails.
-struct Room(usize);
+impl Room {
+    fn json(left: usize) -> Self {
+        let exact = false;
+        Self { left, exact }
+    }
+
+    /// Up to [`INSTANCES_MAX`].
+    fn instances() -> Self {
+        Self {
+            left: INSTANCES_MAX,
+            exact: true,
+        }
+    }
+
+    /// Whether `part` fits.
+    fn takes(&mut self, part: &impl Serialize) -> bool {
+        if !self.exact {
+            let mut json = serde_json::Serializer::new(self);
+            return part.serialize(&mut json).is_ok();
+        }
+        let bytes = kiyome_codec::to_vec_with(part, Options::consul());
+        let left = bytes.ok().and_then(|b| self.left.checked_sub(b.len()));
+        self.left = left.unwrap_or(0);
+        left.is_some()
+    }
+
+    /// Whether the `parts` of all `rows` fit.
+    fn takes_all<R>(&mut self, rows: Option<&[R]>, parts: impl Fn(&R, &mut Self) -> bool) -> bool {
+        rows.into_iter().flatten().all(|row| parts(row, self))
+    }
+}
 
 impl io::Write for Room {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let left = self.0.checked_sub(bytes.len());
-        self.0 = left.ok_or(io::ErrorKind::WriteZero)?;
+        let left = self.left.checked_sub(bytes.len());
+        self.left = left.ok_or(io::ErrorKind::WriteZero)?;
         Ok(bytes.len())
     }
 
@@ -780,7 +949,7 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
         ProposeError::NotLeader { .. } => Refusal::NotLeader,
         ProposeError::LeaderChanged { .. } => Refusal::Changed,
         ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
-        // Final review m2: a halt reason or a Raft error can carry paths and I/O errors, so the
+        // A halt reason or a Raft error can carry paths and I/O errors, so the
         // client gets a fixed text and the log the detail.
         ProposeError::Halted(_) | ProposeError::Raft(_) => {
             tracing::warn!("write refused: {:?}", crate::raft::logged(&e.to_string()));
@@ -1042,9 +1211,11 @@ mod tests {
             c.wait_leader(&[1]).await?;
             // Six bytes each as JSON.
             let long = "\u{1}".repeat(LARGE / 5);
+            let meta = (0..32).map(|i| (i.to_string(), "\u{1}".repeat(512)));
             let register = RegisterRequest {
                 node: "n1".into(),
-                address: long.clone(),
+                address: "192.0.2.1".into(),
+                node_meta: Some(meta.collect()),
                 service: Some(Box::new(NodeService {
                     service: "web".into(),
                     address: long.clone(),
@@ -1111,7 +1282,7 @@ mod tests {
     // req: FSM-2
     #[test]
     fn internal_failures_answer_a_fixed_text() {
-        // Final review m2: the detail (a path, an I/O error) goes to the log only.
+        // The detail (a path, an I/O error) goes to the log only.
         let text = |e| match refused(RAFT_APPLY_FAILED, e) {
             Refusal::Reply(r) => r.text,
             _ => String::new(),
@@ -1419,6 +1590,134 @@ mod tests {
                 over.await?.unwrap_err(),
                 "leadership transfer did not complete: Raft stopped"
             );
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-6, CAT-003
+    #[test]
+    fn a_read_of_a_service_watches_one_key() {
+        use std::time::Duration;
+
+        use unsu_structs::{NodeService, RegisterRequest, ServiceSpecificRequest};
+
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            for i in 0..50 {
+                let register = RegisterRequest {
+                    node: format!("n{i}"),
+                    address: "192.0.2.1".into(),
+                    service: Some(Box::new(NodeService {
+                        service: "web".into(),
+                        ..NodeService::default()
+                    })),
+                    ..RegisterRequest::default()
+                };
+                s.propose(entry(MessageType::Register, &register).unwrap())
+                    .await?;
+            }
+            for method in [Method::CatalogServiceNodes, Method::HealthServiceNodes] {
+                let request = enc(&ServiceSpecificRequest {
+                    service_name: "web".into(),
+                    min_query_index: 1 << 20,
+                    ..ServiceSpecificRequest::default()
+                });
+                let watched = || s.reader().watch_registrations();
+                let before = watched();
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                let mut call = std::pin::pin!(call);
+                let waits = tokio::time::timeout(Duration::from_secs(1), &mut call).await;
+                assert!(waits.is_err(), "{}", method.name());
+                // The other one hears of a restore.
+                assert!(watched() <= before + 2, "{}: {}", method.name(), watched());
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-3
+    #[test]
+    fn the_first_read_of_many_instances_waits_for_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::{
+            HealthCheck, NodeService, PreparedQuery, PreparedQueryExecuteRequest,
+            PreparedQueryRequest, RegisterRequest, ServiceQuery, ServiceSpecificRequest,
+        };
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let register = |i: usize| RegisterRequest {
+                node: "n1".into(),
+                address: "192.0.2.1".into(),
+                service: Some(Box::new(NodeService {
+                    id: format!("web{i}"),
+                    service: "web".into(),
+                    ..NodeService::default()
+                })),
+                check: Some(Box::new(HealthCheck {
+                    check_id: "c".into(),
+                    status: "critical".into(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            let query = PreparedQueryRequest {
+                op: "create".into(),
+                query: Some(Box::new(PreparedQuery {
+                    name: "q".into(),
+                    service: ServiceQuery {
+                        service: "web".into(),
+                        ..ServiceQuery::default()
+                    },
+                    ..PreparedQuery::default()
+                })),
+                ..PreparedQueryRequest::default()
+            };
+            rpc(&addr(1), Method::PreparedQueryApply.name(), &enc(&query)).await?;
+            // Neither has a large answer.
+            let passing = enc(&ServiceSpecificRequest {
+                service_name: "web".into(),
+                health_filter_type: 2,
+                ..ServiceSpecificRequest::default()
+            });
+            let execute = enc(&PreparedQueryExecuteRequest {
+                query_id_or_name: "q".into(),
+                ..PreparedQueryExecuteRequest::default()
+            });
+            // ruling: M5-Q40. The check of the node counts with each instance.
+            for (more, waits) in [(0..499, false), (499..500, true)] {
+                for i in more {
+                    s.propose(entry(MessageType::Register, &register(i)).unwrap())
+                        .await?;
+                }
+                let _held = all_permits().await;
+                for (method, request) in [
+                    (Method::HealthServiceNodes, &passing),
+                    (Method::PreparedQueryExecute, &execute),
+                ] {
+                    let at = addr(1);
+                    let call = rpc(&at, method.name(), request);
+                    let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                    assert_eq!(done.is_err(), waits, "{}", method.name());
+                }
+            }
             Ok(())
         });
         sim.run().unwrap();

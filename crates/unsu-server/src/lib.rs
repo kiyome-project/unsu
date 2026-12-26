@@ -7,10 +7,10 @@
 //!
 //! # Accepted risks
 //!
-//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API of the agent only reads:
-//! the commands that these rows and some errors and warnings name, `operator raft remove-peer` and
-//! `list-peers`, come with M7 and their HTTP routes later in M5; until then only the RPC methods
-//! behind them serve.
+//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API has no route below
+//! `/v1/operator` or `/v1/agent`: the commands that these rows and some errors and warnings name,
+//! `operator raft remove-peer` and `list-peers`, come with M7 and their HTTP routes later in M5;
+//! until then only the RPC methods behind them serve.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
@@ -47,6 +47,10 @@
 //!   `client_addr`; an address that others reach is a start warning. A web page in a browser that
 //!   reaches such an address can read there too, by DNS rebinding. Three client addresses can use up
 //!   the connections of the API at a limit of 1024 open files, but not those of the other ports.
+//!   The headers of a read that waits, and what its client sends behind it, count in no budget: up
+//!   to some 400 KiB for each connection, a third of it in the kernel's socket buffers. So 41
+//!   addresses with the 8192 connections of ruling M5-Q75 take 3.1 GiB for up to ten minutes, over
+//!   HTTP and HTTPS alike, beside what the state and the answers take.
 //!   `docs/operating.md` says what an operator can do.
 //! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
 //!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
@@ -171,6 +175,12 @@
 //!   that time, as its `.json` has no checksum: the server does not start and keeps every pair.
 //!   Such nodes or services that are only in the log are merged without a line. All servers
 //!   upgrade together, as the Raft frames and the forwarded calls changed (M4d-Q70, Q94, Q118).
+//!   A log from before the HTTP API could write is replayed by other rules too: KV `set` and `cas`
+//!   store the `LockIndex` they carry, `unlock` without a session is an error, `delete-cas` of a
+//!   missing key is true, a transaction checks node IDs, a node has no `Partition`, and the limits
+//!   of M5-Q63, Q64 and Q69 apply. Of two servers, one that starts from a snapshot and one that
+//!   replays the log before it can so end with different states: reset the cluster, or upgrade all
+//!   servers together from a fresh snapshot.
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
@@ -214,8 +224,9 @@
 //! - **Filter cost** (rulings M4c-Q126, Q141, M5-Q40). A read's `Filter` is at most 64 KiB, 256
 //!   terms and 64 levels deep, with at most 16 `matches` or `not matches` among them. It is
 //!   evaluated on every instance or entry the read lists, again on every rerun of a blocking read.
-//!   One evaluation takes at most 5 s, looked at before each item: the item then in work is still
-//!   finished, so an item with a very long field can add minutes to that.
+//!   One evaluation takes at most 5 s, looked at before each term of each item: the term then in
+//!   work is still finished, and one search over a very long text can run past the 5 s, up to 51 s
+//!   measured for 4 MiB.
 //! - **Long reads** (ruling M5-Q40). Filters, all KV lists, reruns whose last run took 1 ms and the
 //!   encoding and decoding of replies from 64 KiB on run off the runtime's threads, four at a time
 //!   in the process, first come, first served. At most two of the four are filters, those of all
@@ -224,9 +235,19 @@
 //!   wait for minutes, and one that asks for very long lists the other lists for some 15 s. Through
 //!   a follower such a read fails after 14 s with `RPC call timed out`. A blocked read runs again
 //!   ten times the length of its last run after that at the earliest, at most 1 s, so under steady
-//!   writes it hears of a change that much later. The first run of an unfiltered catalog or health
-//!   read, whatever its size, is on the runtime's threads; of a long list it copies only the names
-//!   and tags of `Catalog.ListServices`, the rest under a permit (ruling M5-Q43).
+//!   writes it hears of a change that much later.
+//!
+//!   A read of all nodes, of the instances of a service, of checks, or of a node and its services
+//!   waits for a change with the index alone if there are 1000 such rows or more, the checks of each
+//!   instance among them. So do `KVS.ListKeys` and `Catalog.ListServices` if what they walk has
+//!   64 KiB, however short the reply: each key under the prefix, or the name and tags of each
+//!   instance, and 80 bytes for each, so some 800 of them. Only then is the list made and
+//!   encoded, in one piece of long work, so neither a blocked read nor one that waits for a permit
+//!   keeps it. A restore thus answers such a read from the state it brought, not with the old
+//!   answer (`http-api.md` §3.4.3 run R). The other lists (KV entries, sessions, coordinates,
+//!   queries) are made on the runtime's threads, but for KV entries, and each read that waits keeps
+//!   8 to 16 bytes for each row: 100 000 entries and 1000 blocked reads of them take 0.8 to 1.6 GB.
+//!   Their copies are made under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
@@ -251,10 +272,9 @@
 //!   (M4d-Q76). What the decode as a whole can take is under "Restore memory" below.
 //! - **State size** (rulings M4d-Q75, Q77, Q79, Q80, Q100). The state has a size limit, so that a
 //!   snapshot of it can always be built and restored: the apply ceiling of 16 GiB of `state.bin`,
-//!   16 GiB of name copies when restored, and 2^28 elements. Records repeat their node's fields,
-//!   which have no limit of their own, as none was found in Consul (`http-api.md` §4.3.1; only a
-//!   service's `Meta` is bounded, M4d-Q78), so a node with large `NodeMeta` and many checks gets
-//!   there fast. Every server tracks the size and answers alike:
+//!   16 GiB of name copies when restored, and 2^28 elements. Records repeat their node's fields, some
+//!   100 KiB at most for a node that a client registers (M5-Q72), so one with large `NodeMeta` and
+//!   many checks gets there fast. Every server tracks the size and answers alike:
 //!   - A cluster refuses growing writes at 12 GiB of `state.bin`, 3/4 of the ceiling (and so for
 //!     name copies and elements), with `the cluster state has reached its size limit: delete data
 //!     before writing more`; an agent's new services are refused then too. So is an update of the
@@ -281,15 +301,21 @@
 //!   file system remounted read-only), Raft stops on that server, without a halt reason, and the
 //!   node has to exit ([`ServerNode::fatal`]). A user save (`0x05`) of a state over the ceiling
 //!   fails.
-//! - **Installs hold the state in memory** (rulings M4d-Q75, Q101). Only builds, sends and saves
-//!   stream. A server that receives a snapshot or a user restore still needs memory for the archive
-//!   and the decoded state, and so does one that starts from its own pair: a server can build a
-//!   snapshot that it has not the memory to start from. Records repeat their node's fields, so one
-//!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is enough
-//!   for a `state.bin` near the ceiling of 16 GiB, and until ACLs exist any host that reaches port
-//!   8300 can send it. The OOM killer can then stop every server that restarts or installs, again
-//!   and again. The size limit above does not help a server with less memory than that; TLS with
-//!   `verify_incoming` is the defence.
+//! - **Installs hold the state in memory** (rulings M4d-Q75, Q101, M5-Q72). Only builds, sends and
+//!   saves stream. A server that receives a snapshot or a user restore still needs memory for the
+//!   archive and the decoded state, and so does one that starts from its own pair: a server can
+//!   build a snapshot that it has not the memory to start from. Records repeat their node's
+//!   fields, up to about 100 KiB for each service and check of a node, so some MB of small writes
+//!   are enough for a `state.bin` at the size limit above. Until ACLs exist any host that reaches
+//!   port 8300 can send them, and so can any that may write to the HTTP API, for which TLS with
+//!   `verify_incoming` on port 8300 is no defence. The OOM killer can then stop every server that
+//!   restarts or installs, again and again. Measured with 8 GiB: 1.2 MB in 44
+//!   requests gave a `state.bin` of 5.9 GiB, and a start took 6.1 GiB; 1.7 MB in 66 requests gave
+//!   8.9 GiB, and no start succeeded, while the running server had used 0.3 GiB. A start takes about
+//!   the size of `state.bin` and that of the running server together, so with many small checks
+//!   several times the first: 1.3 GiB for 0.4 GiB. The size limit does not help a server with less
+//!   memory than that. The way out is to delete the node while the servers run and to wait for the
+//!   next snapshot, as a start loads the last one (`docs/operating.md`).
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -323,7 +349,9 @@
 //!   streams per session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100
 //!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
 //!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
-//!   what it answers and holds no budget.
+//!   what it answers and holds no budget. Only an answer that repeats a node's data for each
+//!   instance of a service has a limit, the same 64 MiB, so that a follower answers what the leader
+//!   answers (M5-Q73): the others are in proportion to the state.
 //! - **In-process calls** (rulings M5-Q2, Q3). [`Server::call`] takes the path of an RPC client and
 //!   counts against the same write slots and forwarded blocking reads per IP, with these
 //!   differences, which its caller must bound:
@@ -335,9 +363,8 @@
 //!   - What a reply holds until written (the row above) goes when the call returns. What the caller
 //!     then holds counts against no IP, and against no budget here. The HTTP API has one of its own
 //!     (M5-Q43).
-//!   - The request holds no listener budget, and the 4 MiB limit of a request body does not apply:
-//!     the leader refuses a larger write by the size of its entry, but a call that a follower
-//!     forwards fails with `rpc error making call: stream closed before the reply`.
+//!   - The request holds no listener budget. One of 4 MiB less 64 KiB or more is refused at once,
+//!     on the leader too ([`REQUEST_TOO_LARGE`], M5-Q50).
 //!   - The RPC port ends its calls at [`Server::shutdown`] by closing its sessions; nothing ends a
 //!     read served here, and a new read is still served or forwarded. The caller must stop calling
 //!     and drop its calls.
@@ -349,6 +376,27 @@
 //!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
 //!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
 //!   cluster.
+//! - **Large answers of transactions** (rulings M5-Q40, M5-Q64, M5-Q68, M5-Q71).
+//!   - The results of a transaction, up to 32 MiB, are held while they wait for a permit for long
+//!     work, in no budget. The HTTP API of each server runs at most 8 at once whose results can be
+//!     large. The RPC port has no such limit before it gets a budget for its replies (M8): there
+//!     only the write slots above bound them, 64 for a client IP and 1024 in all. Before the limit
+//!     200 connections, each with an answer of 32 MiB, got a server with 8 GiB killed.
+//!   - openraft holds the answers of all entries that it applies at once, up to 300. A server makes
+//!     results only while a caller of its own waits, and then for every transaction after the end
+//!     of the log as the oldest of these callers found it. So a server that starts, follows or
+//!     catches up makes none, and neither does a new leader for what its log had before. A leader
+//!     that falls behind can hold up to 32 MiB for each transaction that came meanwhile, also for
+//!     those whose callers have given up.
+//!   - One that finds no place in the HTTP API within the hold is a 503, and was not proposed.
+//!   - A follower stops waiting 14 s after a call came (the hold and `propose_timeout`), also when
+//!     the leader has applied the transaction and only the answer waits for its permit. The client
+//!     then reads `RPC call timed out`, which does not say that it was applied.
+//! - **Transactions that change nothing** (M5). Each server does all operations of a transaction,
+//!   one after the other with everything else it applies, and drops them all if one fails. One with
+//!   `delete-tree` of all keys and `get` of a missing one has some 600 bytes, is a 409 and changes
+//!   nothing. With 1 000 000 keys it takes 0.5 s on each server; 20 at once took 10.6 s, in which
+//!   the write of another client waited 4.2 s. Reads go on. Only the number of keys bounds it.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
@@ -556,7 +604,9 @@
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
 //!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
-//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds, sends and saves
+//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. The index of the sessions of a check
+//!   (M5-Q66) is in no byte budget: it has one small entry for each check that a session names, at
+//!   most the 2^28 elements. Snapshot builds, sends and saves
 //!   hold neither archive nor `state.bin` in memory (M4d-Q101).
 //!   Up to four versions of the state exist at once (M4d-Q80): the current one, one a
 //!   build writes, one captured for the next build, and one being checked. They share what has
@@ -735,7 +785,7 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
-pub use call::RawReply;
+pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 pub use gossip::{
     EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,

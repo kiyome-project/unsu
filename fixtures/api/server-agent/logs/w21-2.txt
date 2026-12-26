@@ -1,0 +1,196 @@
+# item w21, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== c.json: {"http_config": {}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"allow_write_http_from": null}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"allow_write_http_from": [null]}}
+=== start -config-file=/tls/c.json
+    exit code 1
+    ==> 1 error occurred:
+    	* allow_write_http_from: invalid cidr: 
+=== c.json: {"http_config": {"allow_write_http_from": ["10.0.0.0/8", null]}}
+=== start -config-file=/tls/c.json
+    exit code 1
+    ==> 1 error occurred:
+    	* allow_write_http_from: invalid cidr: 
+=== c.json: {"http_config": {"allow_write_http_from": [null, "10.0.0.0/8"]}}
+=== start -config-file=/tls/c.json
+    exit code 1
+    ==> 1 error occurred:
+    	* allow_write_http_from: invalid cidr: 
+=== c.json: {"http_config": {"allow_write_http_from": ["10.0.0.0/8"]}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: Access is restricted 403
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": ["10.0.0.0/8"], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"allow_write_http_from": []}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"allow_write_http_from": [""]}}
+=== start -config-file=/tls/c.json
+    exit code 1
+    ==> 1 error occurred:
+    	* allow_write_http_from: invalid cidr: 
+=== c.json: {"http_config": {"block_endpoints": null}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"block_endpoints": [null]}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    PUT /v1/kv/a from 10.89.22x.11: Endpoint is blocked by agent configuration 403
+    GET /v1/kv/a?raw from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    GET /v1/status/leader from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    DebugConfig: Endpoint is blocked by agent configuration
+=== c.json: {"http_config": {"block_endpoints": ["/v1/kv/", null]}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    PUT /v1/kv/a from 10.89.22x.11: Endpoint is blocked by agent configuration 403
+    GET /v1/kv/a?raw from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    GET /v1/status/leader from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    DebugConfig: Endpoint is blocked by agent configuration
+=== c.json: {"http_config": {"block_endpoints": ["/v1/kv/"]}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    PUT /v1/kv/a from 10.89.22x.11: Endpoint is blocked by agent configuration 403
+    GET /v1/kv/a?raw from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": ["/v1/kv/"], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"block_endpoints": []}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": {"block_endpoints": [""]}}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    PUT /v1/kv/a from 10.89.22x.11: Endpoint is blocked by agent configuration 403
+    GET /v1/kv/a?raw from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    GET /v1/status/leader from 127.0.0.1: Endpoint is blocked by agent configuration 403
+    DebugConfig: Endpoint is blocked by agent configuration
+=== c.json: {"retry_join": null}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"retry_join": [null]}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"retry_join": ["192.0.2.1", null]}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": ["192.0.2.1"]}
+    log: [INFO]  agent: Joining cluster...: cluster=LAN
+    log: [INFO]  agent: (LAN) joining: lan_addresses=["192.0.2.1"]
+    log: [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+    log: [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=30s
+=== c.json: {"retry_join": [""]}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.json: {"http_config": null}
+=== start -config-file=/tls/c.json
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    PUT /v1/kv/a from 127.0.0.1: true 200
+    PUT /v1/kv/a from 10.89.22x.11: true 200
+    GET /v1/kv/a?raw from 127.0.0.1: v 200
+    GET /v1/status/leader from 127.0.0.1: "10.89.22x.11:8300" 200
+    DebugConfig: {"AllowWriteHTTPFrom": [], "HTTPBlockEndpoints": [], "RetryJoinLAN": []}
+=== c.hcl: http_config { allow_write_http_from = null }
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:39: Unknown token: 1:39 IDENT null
+=== c.hcl: http_config { allow_write_http_from = [null] }
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:40: unexpected token while parsing list: IDENT
+=== c.hcl: http_config { allow_write_http_from = ["10.0.0.0/8", null] }
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:54: unexpected token while parsing list: IDENT
+=== c.hcl: http_config { block_endpoints = null }
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:33: Unknown token: 1:33 IDENT null
+=== c.hcl: http_config { block_endpoints = [null] }
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:34: unexpected token while parsing list: IDENT
+=== c.hcl: http_config { block_endpoints = ["/v1/kv/", null] }
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:45: unexpected token while parsing list: IDENT
+=== c.hcl: retry_join = null
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:14: Unknown token: 1:14 IDENT null
+=== c.hcl: retry_join = [null]
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:15: unexpected token while parsing list: IDENT
+=== c.hcl: http_config = null
+=== start -config-file=/tls/c.hcl
+    exit code 1
+    ==> failed to parse /tls/c.hcl: At 1:15: Unknown token: 1:15 IDENT null

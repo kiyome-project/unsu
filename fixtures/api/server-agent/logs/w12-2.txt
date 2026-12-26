@@ -1,0 +1,99 @@
+# item w12, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== DELETE with a body, then a second request on the connection
+  DELETE /v1/kv/k, 1 KiB: 200 'true'; not stored
+    the second request, GET /v1/status/leader: 200 '"10.89.22x.11:8300"'
+  DELETE /v1/kv/k, 300 KiB: 200 [Connection: close] 'true'; not stored
+    the second request, GET /v1/status/leader: no answer, connection closed, b'' ''
+  DELETE /v1/kv/k, 600 KiB: 200 [Connection: close] 'true'; not stored
+    the second request, GET /v1/status/leader: no answer, connection closed, b'' ''
+  DELETE /v1/kv/k, chunked: 200 'true'; not stored
+    the second request, GET /v1/status/leader: 200 '"10.89.22x.11:8300"'
+  DELETE /v1/kv/k, 1024 announced, none sent: no answer within 5 s
+== acquire and release with flags
+  acquire by S1, flags=5: 200 'true'
+      [{"LockIndex":1,"Key":"l","Flags":5,"Value":"b25l","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  again by S1, flags=6: 200 'true'
+      [{"LockIndex":1,"Key":"l","Flags":6,"Value":"dHdv","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  again by S1, no flags: 200 'true'
+      [{"LockIndex":1,"Key":"l","Flags":0,"Value":"dGhyZWU=","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  by S2: 200 'false'
+      [{"LockIndex":1,"Key":"l","Flags":0,"Value":"dGhyZWU=","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  plain, flags=8: 200 'true'
+      [{"LockIndex":0,"Key":"l","Flags":8,"Value":"Zml2ZQ==","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  plain, no flags: 200 'true'
+      [{"LockIndex":0,"Key":"l","Flags":0,"Value":"c2l4","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  release by S2, flags=9: 200 'false'
+      [{"LockIndex":0,"Key":"l","Flags":0,"Value":"c2l4","Session":"S1","CreateIndex":N,"ModifyIndex":N}]
+  release by S1, flags=9: 200 'true'
+      [{"LockIndex":0,"Key":"l","Flags":9,"Value":"ZWlnaHQ=","CreateIndex":N,"ModifyIndex":N}]
+  release again: 200 'false'
+      [{"LockIndex":0,"Key":"l","Flags":9,"Value":"ZWlnaHQ=","CreateIndex":N,"ModifyIndex":N}]
+  cas=0 on a key: 200 'false'
+      [{"LockIndex":0,"Key":"l","Flags":9,"Value":"ZWlnaHQ=","CreateIndex":N,"ModifyIndex":N}]
+  release of a missing key: 200 'false'; not stored
+  acquire with an unknown session: 500 'raft apply failed: invalid session "00000000-0000-4000-8000-0000000000ff"'; not stored
+  acquire with a session that is no UUID: 500 'raft apply failed: invalid session "x"'; not stored
+== prepared queries
+  GET /v1/query/: 500 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'failed prepared query lookup: index error: UUID must be 36 characters'
+  PUT /v1/query/: 500 'Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters'
+  DELETE /v1/query/: 500 'Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters'
+  POST /v1/query/: 405 [Allow: GET,PUT,DELETE] 'method POST not allowed'
+  OPTIONS /v1/query/: 200 [Allow: OPTIONS,GET,PUT,DELETE] '{}'
+  OPTIONS /v1/query: 200 [Allow: OPTIONS,GET,POST] ''
+  PUT /v1/query: 405 [Allow: OPTIONS,GET,POST] 'method PUT not allowed'
+  GET /v1/query/a/b/execute: 404 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'Query not found'
+  GET /v1/query/a/b/explain: 404 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'Query not found'
+  GET /v1/query/a/b: 500 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'failed prepared query lookup: index error: UUID must be 36 characters'
+  GET /v1/query//execute: 307 [Location: /v1/query/execute] '<a href="/v1/query/execute">Temporary Redirect</a>.\n\n'
+  GET /v1/query/execute: 404 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'Query not found'
+  GET /v1/query/explain: 404 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'Query not found'
+  GET /v1/query/QID/execute/: 500 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'failed prepared query lookup: index error: UUID must be 36 characters'
+  GET /v1/query/QID/: 500 [X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] 'failed prepared query lookup: index error: UUID must be 36 characters'
+  GET /v1/query/QID%2Fexecute: 200 [X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] '{"Service":"s","Nodes":[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"p2","Service":"s"... (1521 chars)'
+  OPTIONS /v1/query/QID/execute: 200 [Allow: OPTIONS,GET] '{}'
+  OPTIONS /v1/query/QID/explain: 200 [Allow: OPTIONS,GET] '{}'
+  OPTIONS /v1/query/QID: 200 [Allow: OPTIONS,GET,PUT,DELETE] '{}'
+  PUT /v1/query/QID/execute: 405 [Allow: GET] 'method PUT not allowed'
+  PUT /v1/query/QID/explain: 405 [Allow: GET] 'method PUT not allowed'
+  DELETE /v1/query/QID/explain: 405 [Allow: GET] 'method DELETE not allowed'
+  POST /v1/query/QID: 405 [Allow: GET,PUT,DELETE] 'method POST not allowed'
+  execute q, ?: 200 ['p1', 'p2', 'p3']
+  execute q, ?limit=: 200 ['p1', 'p2', 'p3']
+  execute q, ?limit=0: 200 ['p1', 'p2', 'p3']
+  execute q, ?limit=1: 200 1 node
+  execute q, ?limit=-1: 200 ['p1', 'p2', 'p3']
+  execute q, ?limit=1.5: 500 Bad limit: strconv.Atoi: parsing "1.5": invalid syntax
+  execute q, ?limit=99999999999999999999: 500 Bad limit: strconv.Atoi: parsing "99999999999999999999": value out of range
+  execute q, ?limit=%2B1: 200 ['p1']
+  execute q, ?connect: 200 ['p1', 'p2', 'p3']
+  execute q, ?connect=true: 200 ['p3']
+  execute q, ?connect=false: 200 ['p1', 'p2', 'p3']
+  execute q, ?connect=0: 200 ['p1', 'p2', 'p3']
+  execute q, ?connect=x: 500 Error parsing 'connect' value: strconv.ParseBool: parsing "x": invalid syntax
+  execute q, ?connect=: 200 ['p1', 'p2', 'p3']
+  execute q, ?near=none: 200 ['p1', 'p2', 'p3']
+  execute qc, stored with Connect true, ?: 200 ['p3']
+  execute qc, stored with Connect true, ?limit=: 200 ['p3']
+  execute qc, stored with Connect true, ?limit=0: 200 ['p3']
+  execute qc, stored with Connect true, ?limit=1: 200 1 node
+  execute qc, stored with Connect true, ?limit=-1: 200 ['p3']
+  execute qc, stored with Connect true, ?limit=1.5: 500 Bad limit: strconv.Atoi: parsing "1.5": invalid syntax
+  execute qc, stored with Connect true, ?limit=99999999999999999999: 500 Bad limit: strconv.Atoi: parsing "99999999999999999999": value out of range
+  execute qc, stored with Connect true, ?limit=%2B1: 200 ['p3']
+  execute qc, stored with Connect true, ?connect: 200 ['p3']
+  execute qc, stored with Connect true, ?connect=true: 200 ['p3']
+  execute qc, stored with Connect true, ?connect=false: 200 ['p3']
+  execute qc, stored with Connect true, ?connect=0: 200 ['p3']
+  execute qc, stored with Connect true, ?connect=x: 500 Error parsing 'connect' value: strconv.ParseBool: parsing "x": invalid syntax
+  execute qc, stored with Connect true, ?connect=: 200 ['p3']
+  execute qc, stored with Connect true, ?near=none: 200 ['p3']
+== a check whose Node differs from the request's in case only
+  Node 'case1', Check Node 'CASE1': 200 'true'; [["CASE1", "c"]]
+  Node 'CASE2', Check Node 'case2': 200 'true'; [["case2", "c"]]
+  Node 'case3', Checks Node 'Case3': 200 'true'; [["Case3", "c"]]
+  Node 'case4', Check Node 'case4 ': 500 "Node 'case4 ' for check 'c' doesn't match register request node 'case4'"; []
+  Node 'cäse5', Check Node 'CÄSE5': 200 'true'; [["C\u00c4SE5", "c"]]
+  register {"Node": "case1", "Address": "192.0.2.1", "NodeMeta": {"a": "b"}}: 200 'true'; [["case1", {"a": "b"}]]
+  register {"Node": "CASE1", "Address": "192.0.2.1", "NodeMeta": {"a": "c"}}: 200 'true'; [["CASE1", {"a": "c"}]]
+  GET /v1/health/node/CASE1: 200 [X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query] '[{"Node":"CASE1","CheckID":"c","Name":"c","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+  a transaction with a check of node CASE1: 200 '{"Results":[{"Check":{"Node":"CASE1","CheckID":"t","Name":"t","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'

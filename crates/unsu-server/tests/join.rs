@@ -1,4 +1,4 @@
-//! `retry_join` (Task 11): a server joins the LAN pool through its `retry_join` entries every
+//! `retry_join`: a server joins the LAN pool through its `retry_join` entries every
 //! `retry_interval` until one answers, at most `retry_max + 1` times, and refuses cloud auto-join
 //! entries without echoing them (`config.md` §5.1, §9.2; ruling M4d-Q26).
 
@@ -175,7 +175,7 @@ fn odd_retry_join_entries_are_refused_without_echo() {
         let cfg = config(dir.path(), "", &format!("retry_join = [\"{entry}\"]"));
         let e = NodeOptions::from_config(cfg, &SeqIdGen::default()).unwrap_err();
         let (display, debug) = (e.to_string(), format!("{e:?}"));
-        // unsu text (Task 11 review Minor 3)
+        // unsu text
         assert_eq!(display, "retry_join: an entry is not [name/]host[:port]");
         assert!(
             !display.contains("SECRET") && !debug.contains("SECRET"),

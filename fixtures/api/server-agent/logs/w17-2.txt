@@ -1,0 +1,565 @@
+# item w17, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== 1. PUT /v1/catalog/deregister and Catalog.Deregister of a node n with a service s and the checks sc (of s) and nc (of n)
+  {"Node":"n"}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","Address":"192.0.2.9"}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"node":"n","ServiceID":"s"}: 200 'true'; node, services [], checks ['nc']
+      0x04: Error "Must provide node" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","Address":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "" {}; node gone
+  {"Node":"n","Address":{}}: 400 'Request decode failed: json: cannot unmarshal object into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "" {}; node gone
+  {"Node":"n","Address":[]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "" {}; node gone
+  {"Node":"n","Address":true}: 400 'Request decode failed: json: cannot unmarshal bool into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "" {}; node gone
+  {"Node":"n","Address":null}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","address":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","address":"x"}: 200 'true'; node gone
+  {"Node":"n","address":null}: 200 'true'; node gone
+  {"Node":"n","ADDRESS":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "" {}; node gone
+  {"Node":"n","ADDRESS":"x"}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","ADDRESS":null}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.Node of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 5, dec: 5" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":{}}: 400 'Request decode failed: json: cannot unmarshal object into Go struct field .Alias.Node of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 80, dec: 128" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":[]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field .Alias.Node of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 90, dec: 144" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":true}: 400 'Request decode failed: json: cannot unmarshal bool into Go struct field .Alias.Node of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: c3, dec: 195" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":null}: 500 'Must provide node'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "Must provide node" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","ServiceID":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.ServiceID of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 5, dec: 5" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","ServiceID":"x"}: 200 'true'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","ServiceID":null}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","CheckID":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.CheckID of type types.CheckID'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 5, dec: 5" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","CheckID":{}}: 400 'Request decode failed: json: cannot unmarshal object into Go struct field .Alias.CheckID of type types.CheckID'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 80, dec: 128" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","CheckID":[]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field .Alias.CheckID of type types.CheckID'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 90, dec: 144" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","CheckID":true}: 400 'Request decode failed: json: cannot unmarshal bool into Go struct field .Alias.CheckID of type types.CheckID'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: c3, dec: 195" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","CheckID":null}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","checkid":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.CheckID of type types.CheckID'; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","checkid":"x"}: 200 'true'; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","checkid":null}: 200 'true'; node gone
+  {"Node":"n","PeerName":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.PeerName of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 5, dec: 5" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"x"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":null}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","Datacenter":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.Datacenter of type string'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 5, dec: 5" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","Datacenter":"x"}: 500 'No path to datacenter'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "No path to datacenter" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","Datacenter":null}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Address":5,"Node":"n","Address":"192.0.2.1"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Address of type string'; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"p"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"p","ServiceID":"s"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"p","CheckID":"nc"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"p","CheckID":"sc"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"p","ServiceID":"s","CheckID":"sc"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":""}: 200 'true'; node gone
+      0x04: Error "" {}; node gone
+  {"Node":"n","PeerName":"","ServiceID":"s"}: 200 'true'; node, services [], checks ['nc']
+      0x04: Error "" {}; node, services [], checks ['nc']
+  {"Node":"n","PeerName":"","CheckID":"nc"}: 200 'true'; node, services ['s'], checks ['sc']
+      0x04: Error "" {}; node, services ['s'], checks ['sc']
+  {"Node":"n","PeerName":"","CheckID":"sc"}: 200 'true'; node, services ['s'], checks ['nc']
+      0x04: Error "" {}; node, services ['s'], checks ['nc']
+  {"Node":"n","PeerName":"","ServiceID":"s","CheckID":"sc"}: 200 'true'; node, services [], checks ['nc']
+      0x04: Error "" {}; node, services [], checks ['nc']
+  {"Node":"n","PeerName":"local"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"local","ServiceID":"s"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"local","CheckID":"nc"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"local","CheckID":"sc"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"local","ServiceID":"s","CheckID":"sc"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"PeerName":"p"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","PeerName":"p","Datacenter":"x"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+      0x04: Error "deregistering peer-imported catalog objects is not supported" {}; node, services ['s'], checks ['nc', 'sc']
+  {"Node":"n","peername":"p"}: 500 'deregistering peer-imported catalog objects is not supported'; node, services ['s'], checks ['nc', 'sc']
+== 2. two spellings of one key
+-- a check of the sidecar: ScriptArgs, args
+  {"ScriptArgs":["a"],"args":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string'; not stored
+  {"args":[5],"ScriptArgs":["a"]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string'; not stored
+  {"ScriptArgs":[5],"args":["b"]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ScriptArgs of type string'; not stored
+  {"args":["b"],"ScriptArgs":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ScriptArgs of type string'; not stored
+  {"ScriptArgs":["a"],"args":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type []string'; not stored
+  {"args":"x","ScriptArgs":["a"]}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type []string'; not stored
+  {"ScriptArgs":"x","args":["b"]}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ScriptArgs of type []string'; not stored
+  {"args":["b"],"ScriptArgs":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ScriptArgs of type []string'; not stored
+  {"args":["b"],"args":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string'; not stored
+  {"ScriptArgs":["a"],"args":["b"],"ScriptArgs":[]}: 200 stored {"ScriptArgs": ["b"]}
+  {"ScriptArgs":["a"],"args":["b"],"ScriptArgs":null}: 200 stored {"ScriptArgs": ["b"]}
+  {"ScriptArgs":["a"],"ScriptArgs":[],"args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"ScriptArgs":["a"],"ScriptArgs":null,"args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"args":["b"],"ScriptArgs":["a"],"args":[]}: 200 stored {"ScriptArgs": ["a"]}
+  {"args":["b"],"ScriptArgs":["a"],"args":null}: 200 stored {"ScriptArgs": ["a"]}
+  {"ScriptArgs":[],"args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"ScriptArgs":null,"args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"ScriptArgs":["a"],"args":[]}: 200 stored {"ScriptArgs": ["a"]}
+  {"ScriptArgs":["a"],"args":null}: 200 stored {"ScriptArgs": ["a"]}
+-- a check of the sidecar: args, script_args
+  {"args":["a"],"script_args":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.script_args of type string'; not stored
+  {"script_args":[5],"args":["a"]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.script_args of type string'; not stored
+  {"args":[5],"script_args":["b"]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string'; not stored
+  {"script_args":["b"],"args":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string'; not stored
+  {"script_args":["b"],"script_args":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.script_args of type string'; not stored
+  {"args":["a"],"script_args":["b"],"args":[]}: 200 stored {"ScriptArgs": ["b"]}
+  {"args":["a"],"script_args":["b"],"args":null}: 200 stored {"ScriptArgs": ["b"]}
+  {"args":["a"],"args":[],"script_args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"args":["a"],"args":null,"script_args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"script_args":["b"],"args":["a"],"script_args":[]}: 200 stored {"ScriptArgs": ["a"]}
+  {"script_args":["b"],"args":["a"],"script_args":null}: 200 stored {"ScriptArgs": ["a"]}
+  {"args":[],"script_args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"args":null,"script_args":["b"]}: 200 stored {"ScriptArgs": ["b"]}
+  {"args":["a"],"script_args":[]}: 200 stored {"ScriptArgs": ["a"]}
+  {"args":["a"],"script_args":null}: 200 stored {"ScriptArgs": ["a"]}
+-- a check of the sidecar: TLSServerName, tls_server_name
+  {"TLSServerName":"x","tls_server_name":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_server_name of type string'; not stored
+  {"tls_server_name":5,"TLSServerName":"x"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_server_name of type string'; not stored
+  {"TLSServerName":5,"tls_server_name":"s"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TLSServerName of type string'; not stored
+  {"tls_server_name":"s","TLSServerName":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TLSServerName of type string'; not stored
+  {"tls_server_name":"s","tls_server_name":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_server_name of type string'; not stored
+  {"TLSServerName":"x","tls_server_name":"s","TLSServerName":""}: 200 stored {"TLSServerName": "s"}
+  {"TLSServerName":"x","tls_server_name":"s","TLSServerName":null}: 200 stored {"TLSServerName": "x"}
+  {"TLSServerName":"x","TLSServerName":"","tls_server_name":"s"}: 200 stored {"TLSServerName": "s"}
+  {"TLSServerName":"x","TLSServerName":null,"tls_server_name":"s"}: 200 stored {"TLSServerName": "x"}
+  {"tls_server_name":"s","TLSServerName":"x","tls_server_name":""}: 200 stored {"TLSServerName": "x"}
+  {"tls_server_name":"s","TLSServerName":"x","tls_server_name":null}: 200 stored {"TLSServerName": "x"}
+  {"TLSServerName":"","tls_server_name":"s"}: 200 stored {"TLSServerName": "s"}
+  {"TLSServerName":null,"tls_server_name":"s"}: 200 stored {"TLSServerName": "s"}
+  {"TLSServerName":"x","tls_server_name":""}: 200 stored {"TLSServerName": "x"}
+  {"TLSServerName":"x","tls_server_name":null}: 200 stored {"TLSServerName": "x"}
+-- a check of the sidecar: TLSSkipVerify, tls_skip_verify
+  {"TLSSkipVerify":true,"tls_skip_verify":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_skip_verify of type bool'; not stored
+  {"tls_skip_verify":5,"TLSSkipVerify":true}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_skip_verify of type bool'; not stored
+  {"TLSSkipVerify":5,"tls_skip_verify":true}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TLSSkipVerify of type bool'; not stored
+  {"tls_skip_verify":true,"TLSSkipVerify":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TLSSkipVerify of type bool'; not stored
+  {"tls_skip_verify":true,"tls_skip_verify":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_skip_verify of type bool'; not stored
+  {"TLSSkipVerify":true,"tls_skip_verify":true,"TLSSkipVerify":false}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":true,"tls_skip_verify":true,"TLSSkipVerify":null}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":true,"TLSSkipVerify":false,"tls_skip_verify":true}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":true,"TLSSkipVerify":null,"tls_skip_verify":true}: 200 stored {"TLSSkipVerify": true}
+  {"tls_skip_verify":true,"TLSSkipVerify":true,"tls_skip_verify":false}: 200 stored {"TLSSkipVerify": true}
+  {"tls_skip_verify":true,"TLSSkipVerify":true,"tls_skip_verify":null}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":false,"tls_skip_verify":true}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":null,"tls_skip_verify":true}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":true,"tls_skip_verify":false}: 200 stored {"TLSSkipVerify": true}
+  {"TLSSkipVerify":true,"tls_skip_verify":null}: 200 stored {"TLSSkipVerify": true}
+-- a check of the sidecar: DeregisterCriticalServiceAfter, deregister_critical_service_after
+  {"DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":"x"}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"deregister_critical_service_after":"x","DeregisterCriticalServiceAfter":"1s"}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"DeregisterCriticalServiceAfter":"x","deregister_critical_service_after":"2s"}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+  {"deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":"x"}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+  {"DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":[]}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"deregister_critical_service_after":[],"DeregisterCriticalServiceAfter":"1s"}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"DeregisterCriticalServiceAfter":[],"deregister_critical_service_after":"2s"}: 200 stored {"DeregisterCriticalServiceAfter": 0}
+  {"deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":[]}: 200 stored {"DeregisterCriticalServiceAfter": 0}
+  {"deregister_critical_service_after":"2s","deregister_critical_service_after":"x"}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+  {"DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":"0s"}: 200 stored {"DeregisterCriticalServiceAfter": 0}
+  {"DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":null}: 200 stored {"DeregisterCriticalServiceAfter": 2000000000}
+  {"DeregisterCriticalServiceAfter":"1s","DeregisterCriticalServiceAfter":"0s","deregister_critical_service_after":"2s"}: 200 stored {"DeregisterCriticalServiceAfter": 0}
+  {"DeregisterCriticalServiceAfter":"1s","DeregisterCriticalServiceAfter":null,"deregister_critical_service_after":"2s"}: 200 stored {"DeregisterCriticalServiceAfter": 2000000000}
+  {"deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":"0s"}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":null}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"DeregisterCriticalServiceAfter":"0s","deregister_critical_service_after":"2s"}: 200 stored {"DeregisterCriticalServiceAfter": 0}
+  {"DeregisterCriticalServiceAfter":null,"deregister_critical_service_after":"2s"}: 200 stored {"DeregisterCriticalServiceAfter": 2000000000}
+  {"DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":"0s"}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":null}: 200 stored {"DeregisterCriticalServiceAfter": 1000000000}
+  {"DeregisterCriticalServiceAfter":"0s","deregister_critical_service_after":"x"}: 200 stored {"DeregisterCriticalServiceAfter": 0}
+  {"DeregisterCriticalServiceAfter":null,"deregister_critical_service_after":"x"}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+-- Proxy: LocalServicePort, local_service_port
+  {"LocalServicePort":1,"local_service_port":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.local_service_port of type int'; not stored
+  {"local_service_port":"x","LocalServicePort":1}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.local_service_port of type int'; not stored
+  {"LocalServicePort":"x","local_service_port":2}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.LocalServicePort of type int'; not stored
+  {"local_service_port":2,"LocalServicePort":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.LocalServicePort of type int'; not stored
+  {"LocalServicePort":1,"local_service_port":80.5}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.local_service_port of type int'; not stored
+  {"local_service_port":80.5,"LocalServicePort":1}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.local_service_port of type int'; not stored
+  {"LocalServicePort":80.5,"local_service_port":2}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.LocalServicePort of type int'; not stored
+  {"local_service_port":2,"LocalServicePort":80.5}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.LocalServicePort of type int'; not stored
+  {"local_service_port":2,"local_service_port":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.local_service_port of type int'; not stored
+  {"LocalServicePort":1,"local_service_port":2,"LocalServicePort":0}: 200 stored {"LocalServicePort": 2}
+  {"LocalServicePort":1,"local_service_port":2,"LocalServicePort":null}: 200 stored {"LocalServicePort": 1}
+  {"LocalServicePort":1,"LocalServicePort":0,"local_service_port":2}: 200 stored {"LocalServicePort": 2}
+  {"LocalServicePort":1,"LocalServicePort":null,"local_service_port":2}: 200 stored {"LocalServicePort": 1}
+  {"local_service_port":2,"LocalServicePort":1,"local_service_port":0}: 200 stored {"LocalServicePort": 1}
+  {"local_service_port":2,"LocalServicePort":1,"local_service_port":null}: 200 stored {"LocalServicePort": 1}
+  {"LocalServicePort":0,"local_service_port":2}: 200 stored {"LocalServicePort": 2}
+  {"LocalServicePort":null,"local_service_port":2}: 200 stored {"LocalServicePort": 2}
+  {"LocalServicePort":1,"local_service_port":0}: 200 stored {"LocalServicePort": 1}
+  {"LocalServicePort":1,"local_service_port":null}: 200 stored {"LocalServicePort": 1}
+-- Proxy: DestinationServiceName, destination_service_name
+  {"DestinationServiceName":"x","destination_service_name":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.destination_service_name of type string'; not stored
+  {"destination_service_name":5,"DestinationServiceName":"x"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.destination_service_name of type string'; not stored
+  {"DestinationServiceName":5,"destination_service_name":"s"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.DestinationServiceName of type string'; not stored
+  {"destination_service_name":"s","DestinationServiceName":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.DestinationServiceName of type string'; not stored
+  {"destination_service_name":"s","destination_service_name":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.destination_service_name of type string'; not stored
+  {"DestinationServiceName":"x","destination_service_name":"s","DestinationServiceName":""}: 200 stored {"DestinationServiceName": "s"}
+  {"DestinationServiceName":"x","destination_service_name":"s","DestinationServiceName":null}: 200 stored {"DestinationServiceName": "x"}
+  {"DestinationServiceName":"x","DestinationServiceName":"","destination_service_name":"s"}: 200 stored {"DestinationServiceName": "s"}
+  {"DestinationServiceName":"x","DestinationServiceName":null,"destination_service_name":"s"}: 200 stored {"DestinationServiceName": "x"}
+  {"destination_service_name":"s","DestinationServiceName":"x","destination_service_name":""}: 200 stored {"DestinationServiceName": "x"}
+  {"destination_service_name":"s","DestinationServiceName":"x","destination_service_name":null}: 200 stored {"DestinationServiceName": "x"}
+  {"DestinationServiceName":"","destination_service_name":"s"}: 200 stored {"DestinationServiceName": "s"}
+  {"DestinationServiceName":null,"destination_service_name":"s"}: 200 stored {"DestinationServiceName": "s"}
+  {"DestinationServiceName":"x","destination_service_name":""}: 200 stored {"DestinationServiceName": "x"}
+  {"DestinationServiceName":"x","destination_service_name":null}: 200 stored {"DestinationServiceName": "x"}
+-- Proxy: MeshGateway, mesh_gateway
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.mesh_gateway of type structs.MeshGatewayConfig'; not stored
+  {"mesh_gateway":5,"MeshGateway":{"Mode":"local"}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.mesh_gateway of type structs.MeshGatewayConfig'; not stored
+  {"MeshGateway":5,"mesh_gateway":{"Mode":"remote"}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.MeshGateway of type structs.MeshGatewayConfig'; not stored
+  {"mesh_gateway":{"Mode":"remote"},"MeshGateway":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.MeshGateway of type structs.MeshGatewayConfig'; not stored
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":{"Mode":5}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.mesh_gateway.Mode of type structs.MeshGatewayMode'; not stored
+  {"mesh_gateway":{"Mode":5},"MeshGateway":{"Mode":"local"}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.mesh_gateway.Mode of type structs.MeshGatewayMode'; not stored
+  {"MeshGateway":{"Mode":5},"mesh_gateway":{"Mode":"remote"}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.MeshGateway.Mode of type structs.MeshGatewayMode'; not stored
+  {"mesh_gateway":{"Mode":"remote"},"MeshGateway":{"Mode":5}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.MeshGateway.Mode of type structs.MeshGatewayMode'; not stored
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"mesh_gateway":{"Nope":1},"MeshGateway":{"Mode":"local"}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"MeshGateway":{"Nope":1},"mesh_gateway":{"Mode":"remote"}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"mesh_gateway":{"Mode":"remote"},"MeshGateway":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"mesh_gateway":{"Mode":"remote"},"mesh_gateway":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.mesh_gateway of type structs.MeshGatewayConfig'; not stored
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":{"Mode":"remote"},"MeshGateway":{}}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":{"Mode":"remote"},"MeshGateway":null}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"MeshGateway":{"Mode":"local"},"MeshGateway":{},"mesh_gateway":{"Mode":"remote"}}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"MeshGateway":{"Mode":"local"},"MeshGateway":null,"mesh_gateway":{"Mode":"remote"}}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"mesh_gateway":{"Mode":"remote"},"MeshGateway":{"Mode":"local"},"mesh_gateway":{}}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"mesh_gateway":{"Mode":"remote"},"MeshGateway":{"Mode":"local"},"mesh_gateway":null}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"MeshGateway":{},"mesh_gateway":{"Mode":"remote"}}: 200 stored {"MeshGateway": {"Mode": "remote"}}
+  {"MeshGateway":null,"mesh_gateway":{"Mode":"remote"}}: 200 stored {"MeshGateway": {"Mode": "remote"}}
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":{}}: 200 stored {"MeshGateway": {"Mode": "local"}}
+  {"MeshGateway":{"Mode":"local"},"mesh_gateway":null}: 200 stored {"MeshGateway": {"Mode": "local"}}
+-- Proxy: LocalServicePorts, local_service_ports
+  {"LocalServicePorts":[{"Name":"x"}],"local_service_ports":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.local_service_ports of type structs.ServicePorts'; not stored
+  {"local_service_ports":5,"LocalServicePorts":[{"Name":"x"}]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.local_service_ports of type structs.ServicePorts'; not stored
+  {"LocalServicePorts":5,"local_service_ports":[{"Name":"s"}]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts of type structs.ServicePorts'; not stored
+  {"local_service_ports":[{"Name":"s"}],"LocalServicePorts":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts of type structs.ServicePorts'; not stored
+  {"LocalServicePorts":[{"Name":"x"}],"local_service_ports":[{"Nope":1}]}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"local_service_ports":[{"Nope":1}],"LocalServicePorts":[{"Name":"x"}]}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"LocalServicePorts":[{"Nope":1}],"local_service_ports":[{"Name":"s"}]}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"local_service_ports":[{"Name":"s"}],"LocalServicePorts":[{"Nope":1}]}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  {"local_service_ports":[{"Name":"s"}],"local_service_ports":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.local_service_ports of type structs.ServicePorts'; not stored
+  {"LocalServicePorts":[{"Name":"x"}],"local_service_ports":[{"Name":"s"}],"LocalServicePorts":[]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "s", "Port": 0}]}
+  {"LocalServicePorts":[{"Name":"x"}],"local_service_ports":[{"Name":"s"}],"LocalServicePorts":null}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "s", "Port": 0}]}
+  {"LocalServicePorts":[{"Name":"x"}],"LocalServicePorts":[],"local_service_ports":[{"Name":"s"}]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "s", "Port": 0}]}
+  {"LocalServicePorts":[{"Name":"x"}],"LocalServicePorts":null,"local_service_ports":[{"Name":"s"}]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "s", "Port": 0}]}
+  {"local_service_ports":[{"Name":"s"}],"LocalServicePorts":[{"Name":"x"}],"local_service_ports":[]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "x", "Port": 0}]}
+  {"local_service_ports":[{"Name":"s"}],"LocalServicePorts":[{"Name":"x"}],"local_service_ports":null}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "x", "Port": 0}]}
+  {"LocalServicePorts":[],"local_service_ports":[{"Name":"s"}]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "s", "Port": 0}]}
+  {"LocalServicePorts":null,"local_service_ports":[{"Name":"s"}]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "s", "Port": 0}]}
+  {"LocalServicePorts":[{"Name":"x"}],"local_service_ports":[]}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "x", "Port": 0}]}
+  {"LocalServicePorts":[{"Name":"x"}],"local_service_ports":null}: 200 stored {"LocalServicePorts": [{"Default": false, "Name": "x", "Port": 0}]}
+-- an upstream: LocalBindPort, local_bind_port
+  {"LocalBindPort":1,"local_bind_port":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Upstreams.local_bind_port of type int'; not stored
+  {"local_bind_port":"x","LocalBindPort":1}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Upstreams.local_bind_port of type int'; not stored
+  {"LocalBindPort":"x","local_bind_port":2}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.LocalBindPort of type int'; not stored
+  {"local_bind_port":2,"LocalBindPort":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.LocalBindPort of type int'; not stored
+  {"LocalBindPort":1,"local_bind_port":80.5}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Upstreams.local_bind_port of type int'; not stored
+  {"local_bind_port":80.5,"LocalBindPort":1}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Upstreams.local_bind_port of type int'; not stored
+  {"LocalBindPort":80.5,"local_bind_port":2}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.LocalBindPort of type int'; not stored
+  {"local_bind_port":2,"LocalBindPort":80.5}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.LocalBindPort of type int'; not stored
+  {"local_bind_port":2,"local_bind_port":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Upstreams.local_bind_port of type int'; not stored
+  {"LocalBindPort":1,"local_bind_port":2,"LocalBindPort":0}: 200 stored {"LocalBindPort": 2}
+  {"LocalBindPort":1,"local_bind_port":2,"LocalBindPort":null}: 200 stored {"LocalBindPort": 1}
+  {"LocalBindPort":1,"LocalBindPort":0,"local_bind_port":2}: 200 stored {"LocalBindPort": 2}
+  {"LocalBindPort":1,"LocalBindPort":null,"local_bind_port":2}: 200 stored {"LocalBindPort": 1}
+  {"local_bind_port":2,"LocalBindPort":1,"local_bind_port":0}: 200 stored {"LocalBindPort": 1}
+  {"local_bind_port":2,"LocalBindPort":1,"local_bind_port":null}: 200 stored {"LocalBindPort": 1}
+  {"LocalBindPort":0,"local_bind_port":2}: 200 stored {"LocalBindPort": 2}
+  {"LocalBindPort":null,"local_bind_port":2}: 200 stored {"LocalBindPort": 2}
+  {"LocalBindPort":1,"local_bind_port":0}: 200 stored {"LocalBindPort": 1}
+  {"LocalBindPort":1,"local_bind_port":null}: 200 stored {"LocalBindPort": 1}
+-- an upstream: DestinationName, destination_name
+  {"DestinationName":"x","destination_name":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.destination_name of type string'; not stored
+  {"destination_name":5,"DestinationName":"x"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.destination_name of type string'; not stored
+  {"DestinationName":5,"destination_name":"s"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.DestinationName of type string'; not stored
+  {"destination_name":"s","DestinationName":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.DestinationName of type string'; not stored
+  {"destination_name":"s","destination_name":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.destination_name of type string'; not stored
+  {"DestinationName":"x","destination_name":"s","DestinationName":""}: 200 stored {"DestinationName": "s"}
+  {"DestinationName":"x","destination_name":"s","DestinationName":null}: 200 stored {"DestinationName": "x"}
+  {"DestinationName":"x","DestinationName":"","destination_name":"s"}: 200 stored {"DestinationName": "s"}
+  {"DestinationName":"x","DestinationName":null,"destination_name":"s"}: 200 stored {"DestinationName": "x"}
+  {"destination_name":"s","DestinationName":"x","destination_name":""}: 200 stored {"DestinationName": "x"}
+  {"destination_name":"s","DestinationName":"x","destination_name":null}: 200 stored {"DestinationName": "x"}
+  {"DestinationName":"","destination_name":"s"}: 200 stored {"DestinationName": "s"}
+  {"DestinationName":null,"destination_name":"s"}: 200 stored {"DestinationName": "s"}
+  {"DestinationName":"x","destination_name":""}: 200 stored {"DestinationName": "x"}
+  {"DestinationName":"x","destination_name":null}: 200 stored {"DestinationName": "x"}
+-- an upstream: Config, config
+  {"Config":{"a":1},"config":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.Config of type map[string]interface {}'; not stored
+  {"config":5,"Config":{"a":1}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.Config of type map[string]interface {}'; not stored
+  {"Config":5,"config":{"b":2}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.Config of type map[string]interface {}'; not stored
+  {"config":{"b":2},"Config":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.Config of type map[string]interface {}'; not stored
+  {"config":{"b":2},"config":5}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.Config of type map[string]interface {}'; not stored
+  {"Config":{"a":1},"config":{"b":2},"Config":{}}: 200 stored {"Config": {"a": 1.0, "b": 2.0}}
+  {"Config":{"a":1},"config":{"b":2},"Config":null}: 200 stored {"Config": null}
+  {"Config":{"a":1},"Config":{},"config":{"b":2}}: 200 stored {"Config": {"a": 1.0, "b": 2.0}}
+  {"Config":{"a":1},"Config":null,"config":{"b":2}}: 200 stored {"Config": {"b": 2.0}}
+  {"config":{"b":2},"Config":{"a":1},"config":{}}: 200 stored {"Config": {"a": 1.0, "b": 2.0}}
+  {"config":{"b":2},"Config":{"a":1},"config":null}: 200 stored {"Config": null}
+  {"Config":{},"config":{"b":2}}: 200 stored {"Config": {"b": 2.0}}
+  {"Config":null,"config":{"b":2}}: 200 stored {"Config": {"b": 2.0}}
+  {"Config":{"a":1},"config":{}}: 200 stored {"Config": {"a": 1.0}}
+  {"Config":{"a":1},"config":null}: 200 stored {"Config": null}
+-- a path of Expose: ListenerPort, listener_port
+  {"ListenerPort":1,"listener_port":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.listener_port of type int'; not stored
+  {"listener_port":"x","ListenerPort":1}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.listener_port of type int'; not stored
+  {"ListenerPort":"x","listener_port":2}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.Alias.ListenerPort of type int'; not stored
+  {"listener_port":2,"ListenerPort":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.Alias.ListenerPort of type int'; not stored
+  {"ListenerPort":1,"listener_port":80.5}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.listener_port of type int'; not stored
+  {"listener_port":80.5,"ListenerPort":1}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.listener_port of type int'; not stored
+  {"ListenerPort":80.5,"listener_port":2}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.Alias.ListenerPort of type int'; not stored
+  {"listener_port":2,"ListenerPort":80.5}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.Alias.ListenerPort of type int'; not stored
+  {"listener_port":2,"listener_port":"x"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.Expose.Paths.listener_port of type int'; not stored
+  {"ListenerPort":1,"listener_port":2,"ListenerPort":0}: 200 stored {"ListenerPort": 2}
+  {"ListenerPort":1,"listener_port":2,"ListenerPort":null}: 200 stored {"ListenerPort": 1}
+  {"ListenerPort":1,"ListenerPort":0,"listener_port":2}: 200 stored {"ListenerPort": 2}
+  {"ListenerPort":1,"ListenerPort":null,"listener_port":2}: 200 stored {"ListenerPort": 1}
+  {"listener_port":2,"ListenerPort":1,"listener_port":0}: 200 stored {"ListenerPort": 1}
+  {"listener_port":2,"ListenerPort":1,"listener_port":null}: 200 stored {"ListenerPort": 1}
+  {"ListenerPort":0,"listener_port":2}: 200 stored {"ListenerPort": 2}
+  {"ListenerPort":null,"listener_port":2}: 200 stored {"ListenerPort": 2}
+  {"ListenerPort":1,"listener_port":0}: 200 stored {"ListenerPort": 1}
+  {"ListenerPort":1,"listener_port":null}: 200 stored {"ListenerPort": 1}
+== 3. Catalog.Register and /v1/catalog/register, 4. a set in PUT /v1/txn and in Txn.Apply
+  "AI":{}
+    0x04 register: Error "1 error occurred:\n\t* ai is ent only feature\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* ai is ent only feature\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* ai is ent only feature\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e233","Service":"e233","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "AI":null
+    0x04 register: Error ""; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+    HTTP register: 200 'true'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+    0x04 txn: Error "", Errors null; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e237","Service":"e237","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "AI":{"MCPServer":{"Path":"/m"}}
+    0x04 register: Error "1 error occurred:\n\t* ai is ent only feature\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* ai is ent only feature\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* ai is ent only feature\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e241","Service":"e241","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "AI":{"Role":"x"}
+    0x04 register: Error "1 error occurred:\n\t* ai is ent only feature\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* ai is ent only feature\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* ai is ent only feature\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e245","Service":"e245","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "Connect":{"SidecarService":{"ID":"i"}}
+    0x04 register: Error "1 error occurred:\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e249","Service":"e249","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "1 error occurred:\n\t* Cannot set both Port and Ports\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* Cannot set both Port and Ports\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* Cannot set both Port and Ports\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e253","Service":"e253","Tags":null,"Address":"","Meta":null,"Port":70,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 70, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 70, "ServicePorts": null}
+  "Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error ""; stored {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    HTTP register: 200 'true'; stored {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    0x04 txn: Error "", Errors null; stored {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e257","Service":"e257","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 0, "ServicePorts": null}
+  "AI":{},"Connect":{"SidecarService":{"ID":"i"}}
+    0x04 register: Error "2 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"; not stored
+    HTTP register: 500 '2 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "2 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e261","Service":"e261","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "AI":{},"Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "2 errors occurred:\n\t* ai is ent only feature\n\t* Cannot set both Port and Ports\n\n"; not stored
+    HTTP register: 500 '2 errors occurred:\n\t* ai is ent only feature\n\t* Cannot set both Port and Ports\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "2 errors occurred:\n\t* ai is ent only feature\n\t* Cannot set both Port and Ports\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e265","Service":"e265","Tags":null,"Address":"","Meta":null,"Port":70,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 70, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 70, "ServicePorts": null}
+  "Connect":{"SidecarService":{"ID":"i"}},"Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "2 errors occurred:\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n"; not stored
+    HTTP register: 500 '2 errors occurred:\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "2 errors occurred:\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e269","Service":"e269","Tags":null,"Address":"","Meta":null,"Port":70,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 70, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 70, "ServicePorts": null}
+  "AI":{},"Connect":{"SidecarService":{"ID":"i"}},"Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n"; not stored
+    HTTP register: 500 '3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e273","Service":"e273","Tags":null,"Address":"","Meta":null,"Port":70,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 70, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 70, "ServicePorts": null}
+  "Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}],"Connect":{"SidecarService":{"ID":"i"}},"AI":{}
+    0x04 register: Error "3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n"; not stored
+    HTTP register: 500 '3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e277","Service":"e277","Tags":null,"Address":"","Meta":null,"Port":70,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 70, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 70, "ServicePorts": null}
+  "AI":{},"Connect":{"SidecarService":{"ID":"i"}},"Port":70,"Ports":[{"Name":"b","Port":81}]
+    0x04 register: Error "4 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n"; not stored
+    HTTP register: 500 '4 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "4 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e281","Service":"e281","Tags":null,"Address":"","Meta":null,"Port":70,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 70, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 70, "ServicePorts": null}
+  "Kind":"connect-proxy","AI":{},"Connect":{"SidecarService":{"ID":"i"}}
+    0x04 register: Error "3 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"; not stored
+    HTTP register: 500 '3 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "3 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"2 errors occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\\n\\n"}]}'; not stored
+  "Kind":"connect-proxy","AI":{},"Connect":{"SidecarService":{"ID":"i"}},"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "3 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"; not stored
+    HTTP register: 500 '3 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "3 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"2 errors occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\\n\\n"}]}'; not stored
+  "AI":{},"Connect":{"Native":true,"SidecarService":{"ID":"i"}}
+    0x04 register: Error "3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Port or SocketPath must be set for a Connect native service.\n\n"; not stored
+    HTTP register: 500 '3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Port or SocketPath must be set for a Connect native service.\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "3 errors occurred:\n\t* ai is ent only feature\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\t* Port or SocketPath must be set for a Connect native service.\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e293","Service":"e293","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "Kind":"connect-proxy","AI":{}
+    0x04 register: Error "2 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n"; not stored
+    HTTP register: 500 '2 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "2 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"2 errors occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\\n\\n"}]}'; not stored
+  "Kind":"connect-proxy","AI":{},"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "2 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n"; not stored
+    HTTP register: 500 '2 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "2 errors occurred:\n\t* ai is ent only feature\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"2 errors occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\\n\\n"}]}'; not stored
+  "Kind":"connect-proxy","Connect":{"SidecarService":{"ID":"i"}}
+    0x04 register: Error "3 errors occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"; not stored
+    HTTP register: 500 '3 errors occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "3 errors occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"2 errors occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\\n\\n"}]}'; not stored
+  "Kind":"connect-proxy","Connect":{"SidecarService":{"ID":"i"}},"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04 register: Error "4 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"; not stored
+    HTTP register: 500 '4 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "4 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\t* A SidecarService cannot specify an ID as this is managed by the agent\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"2 errors occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\\n\\n"}]}'; not stored
+  "Connect":{"SidecarService":{}}
+    0x04 register: Error ""; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": {}}
+    HTTP register: 200 'true'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": {}}
+    0x04 txn: Error "", Errors null; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": {}}
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e313","Service":"e313","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+  "Ports":[{"Name":"a","Port":80,"Default":true}],"Connect":{"SidecarService":{}}
+    0x04 register: Error ""; stored {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "AI": null, "Native": false, "SidecarService": {}}
+      /v1/catalog/service: {"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    HTTP register: 200 'true'; stored {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "AI": null, "Native": false, "SidecarService": {}}
+      /v1/catalog/service: {"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    0x04 txn: Error "", Errors null; stored {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "AI": null, "Native": false, "SidecarService": {}}
+      /v1/catalog/service: {"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e317","Service":"e317","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 0, "ServicePorts": null}
+  "Ports":[{"Name":"a","Port":80,"Default":true}],"Connect":{"Native":true}
+    0x04 register: Error "1 error occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e321","Service":"e321","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 0, "ServicePorts": null}
+  "Ports":[{"Name":"b","Port":81}],"Connect":{"Native":true}
+    0x04 register: Error "2 errors occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\t* One of the Ports must be marked as Default\n\n"; not stored
+    HTTP register: 500 '2 errors occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\t* One of the Ports must be marked as Default\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "2 errors occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\t* One of the Ports must be marked as Default\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e325","Service":"e325","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 0, "ServicePorts": null}
+  "Ports":[{"Name":"b","Port":81}]
+    0x04 register: Error "1 error occurred:\n\t* One of the Ports must be marked as Default\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* One of the Ports must be marked as Default\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* One of the Ports must be marked as Default\n\n"}]; not stored
+    HTTP txn: 200 '{"Results":[{"Service":{"ID":"e329","Service":"e329","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored {"Port": 0, "Ports": null, "AI": null, "Native": false, "SidecarService": null}
+      /v1/catalog/service: {"ServicePort": 0, "ServicePorts": null}
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}
+    0x04 register: Error "1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n"; not stored
+    HTTP register: 500 '1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n'; not stored
+    0x04 txn: Error "", Errors [{"OpIndex": 0, "What": "1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n"}]; not stored
+    HTTP txn: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"1 error occurred:\\n\\t* Port or SocketPath must be set for a connect-proxy\\n\\n"}]}'; not stored
+== 4. are the values of these keys looked at in PUT /v1/txn
+  "AI":5: 400 'Failed to parse body: json: cannot unmarshal number into Go struct field AgentService.Service.Service.AI of type api.AgentServiceAI'
+  "AI":{"Nope":1}: 400 'Failed to parse body: json: unknown field "Nope"'
+  "Ports":5: 400 'Failed to parse body: json: cannot unmarshal number into Go struct field AgentService.Service.Service.Ports of type api.ServicePorts'
+  "Ports":[{"Nope":1}]: 400 'Failed to parse body: json: unknown field "Nope"'
+  "Connect":5: 400 'Failed to parse body: json: cannot unmarshal number into Go struct field AgentService.Service.Service.Connect of type api.AgentServiceConnect'
+  "Connect":{"SidecarService":5}: 400 'Failed to parse body: json: cannot unmarshal number into Go struct field AgentServiceConnect.Service.Service.Connect.SidecarService of type api.AgentServiceRegistration'
+  "Connect":{"SidecarService":{"Nope":1}}: 400 'Failed to parse body: json: unknown field "Nope"'
+  "Connect":{"Nope":1}: 400 'Failed to parse body: json: unknown field "Nope"'
+== 5. Namespace in other cases
+  Namespace: "x"
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+  Namespace: ""
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+  Namespace: null
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+  namespace: "x"
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "namespace"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "namespace"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "namespace"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "namespace"'
+  namespace: ""
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "namespace"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "namespace"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "namespace"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "namespace"'
+  namespace: null
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "namespace"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "namespace"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "namespace"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "namespace"'
+  NAMESPACE: "x"
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+  NAMESPACE: ""
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+  NAMESPACE: null
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "NAMESPACE"'
+  nameSpace: "x"
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "nameSpace"'
+  nameSpace: ""
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "nameSpace"'
+  nameSpace: null
+    register {"Node":"ns","Address":"192.0.2.1",...}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    register {"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",...}}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    register {"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",...}}: 400 'Request decode failed: json: unknown field "nameSpace"'
+    deregister {"Node":"ns",...}: 400 'Request decode failed: json: unknown field "nameSpace"'

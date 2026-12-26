@@ -693,6 +693,11 @@ fn filter_limits_answer_500() {
         };
         assert!(of(65_535).parse::<Uri>().is_err());
         assert_eq!(get(&host.app, &of(65_534)).await.text(), "[]");
+        // Refused before it is compiled, which would take minutes.
+        let sets = "%5Cp%7BAny%7D".repeat(65_000 / "%5Cp%7BAny%7D".len());
+        let a = nodes(&format!("Node%20matches%20%60(?i)%5B{sets}%5D%60")).await;
+        let text = "too many wide classes";
+        assert!(a.status == 500 && a.text().contains(text), "{}", a.text());
     });
 }
 

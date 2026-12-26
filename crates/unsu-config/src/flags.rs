@@ -16,6 +16,8 @@ pub struct Flags {
     pub bootstrap: Option<bool>,
     /// `-bootstrap-expect`.
     pub bootstrap_expect: Option<i64>,
+    /// `-allow-write-http-from`, repeatable.
+    pub allow_write_http_from: Vec<String>,
     /// `-retry-join`, repeatable.
     pub retry_join: Vec<String>,
     /// `-retry-interval`, a Go duration.
@@ -110,16 +112,17 @@ impl Flags {
         put("ui_config.enabled", self.ui.map(Node::Bool));
         put("rejoin_after_leave", self.rejoin.map(Node::Bool));
         put("log_level", text(&self.log_level));
-        if !self.retry_join.is_empty() {
-            put(
-                "retry_join",
-                Some(Node::List(
-                    self.retry_join
-                        .iter()
-                        .map(|s| Node::str(s.as_str()))
-                        .collect(),
-                )),
-            );
+        for (path, all) in [
+            ("retry_join", &self.retry_join),
+            (
+                "http_config.allow_write_http_from",
+                &self.allow_write_http_from,
+            ),
+        ] {
+            if !all.is_empty() {
+                let all = all.iter().map(|s| Node::str(s.as_str()));
+                put(path, Some(Node::List(all.collect())));
+            }
         }
         if !self.node_meta.is_empty() {
             // shortcut: a pair without `:` is a key with an empty value; the

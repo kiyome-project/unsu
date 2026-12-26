@@ -3,13 +3,22 @@
 //!
 //! hyper answers some requests itself, without a body, without `response_headers` and without a
 //! line in the log above DEBUG, and closes:
-//! - 431 for a header block of more than 417 792 bytes or 100 lines, where Consul takes 1 052 672
-//!   bytes and any number of lines (http-api.md §9.12);
-//! - 414 for a target of more than 65 534 bytes;
+//! - 431 for a request line and headers of more than 65 536 bytes together (ruling M5-Q75) or of
+//!   more than 100 lines, where Consul takes 1 052 672 bytes and any number of lines (http-api.md
+//!   §9.12), and for a `Content-Length` of 18446744073709551615 or one less;
 //! - 400 for what is no HTTP/1.0 or 1.1, and for a raw `<`, `>`, `` ` ``, control character or
-//!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9).
+//!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9);
+//! - 400 for a body whose end nobody can tell: a `Transfer-Encoding` that does not end in
+//!   `chunked`, where Consul has a 501, and a `Content-Length` that is no number or differs from
+//!   a second one (§9.23). A `Transfer-Encoding` that ends in `chunked` and says more is refused
+//!   here, as Consul does.
 //!
-//! It closes without an answer when it reads the preface of HTTP/2, where Consul has a 400 (§9.9).
+//! A chunked body closes the connection behind the answer, also one that was read whole, where
+//! Consul goes on serving it (§9.24): nothing here sees where such a body ends.
+//!
+//! It closes without an answer when it reads the preface of HTTP/2, where Consul has a 400 (§9.9),
+//! and when the client closes its sending side behind a whole request before the answer is there.
+//! With hyper's `half_close` it would answer then, but a blocked read would outlive its client.
 
 mod limit;
 mod timed;
@@ -40,7 +49,7 @@ use tracing::{debug, warn};
 
 use self::limit::{Full, Open};
 use self::timed::{Exchange, Timed};
-use crate::conventions::number_sign;
+use crate::conventions::{check_transfer_encoding, number_sign};
 use crate::{Api, ConnInfo, router};
 
 /// How long a request may still take when the API stops (ruling M5-Q15; Consul: 1 s, http-api.md
@@ -59,6 +68,20 @@ const TOO_MANY: &[u8] = b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/p
 
 /// What a client reads when all clients together are above theirs (ruling M5-Q39; unsu text).
 const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 50\r\nConnection: close\r\n\r\nToo many open connections, please try again later\n";
+
+/// The most bytes of a request line and its headers (unsu value; ruling M5-Q75): they are held for
+/// as long as a read blocks and count in no budget. A `?filter=` of 16 KiB fits, written as `%xx`.
+const HEADERS_MAX: usize = 64 << 10;
+
+/// The most connections of all clients together, however many files may be open (unsu value;
+/// ruling M5-Q75): each may hold some 400 KiB, see the accepted risks of `unsu-server`.
+const CONNS_MAX: u64 = 8192;
+
+/// The connections of all clients together, where so many files may be open. The RPC port, Raft and
+/// gossip need some as well (ruling M5-Q39).
+fn all_conns(open_files: u64) -> u64 {
+    (open_files / 2).min(CONNS_MAX)
+}
 
 /// How often a line that clients can cause is logged (unsu value; ruling M5-Q39).
 const LOG_EVERY: Duration = Duration::from_mins(1);
@@ -87,9 +110,8 @@ impl HttpServer {
     pub fn start(listeners: Vec<Listener>, api: Api) -> Self {
         let limits = ConnLimits {
             per_client: api.config.limits.http_max_conns_per_client,
-            // ruling: M5-Q39: the RPC port, Raft and gossip need files as well. The system does
-            // not refuse this; 1024 is its usual limit.
-            all: unsu_sys::open_files().unwrap_or(1024) / 2,
+            // The system does not refuse this; 1024 is its usual limit.
+            all: all_conns(unsu_sys::open_files().unwrap_or(1024)),
             handshake: api.config.limits.https_handshake_timeout,
         };
         let stopping = api.stopping.clone();
@@ -280,14 +302,17 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
         request.extensions_mut().insert(conn);
         let (app, exchange) = (app.clone(), exchange.clone());
         async move {
-            let mut answer = if is_cut {
+            let mut answer = if let Err(refusal) = check_transfer_encoding(request.headers()) {
+                refusal
+            } else if is_cut {
                 number_sign()
             } else {
                 let Ok(answer) = app.oneshot(request).await;
                 answer
             };
-            if length.is_none() {
-                // [`Timed`] would not see where the next request begins.
+            if exchange.owes_body() {
+                // ruling: M5-Q49. hyper would read once more and go on only if that was the rest,
+                // and [`Timed`] does not see where a chunked body ends.
                 let close = HeaderValue::from_static("close");
                 answer.headers_mut().insert(header::CONNECTION, close);
             }
@@ -295,6 +320,11 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
         }
     });
     let served = http1::Builder::new()
+        // The first is the border for headers; the second alone lets nearly twice that pass if it
+        // comes at once. The second limits what hyper reads and keeps behind them, of the next
+        // request, while this one is at work: up to some 400 KB without it.
+        .max_header_size(HEADERS_MAX)
+        .max_buf_size(HEADERS_MAX)
         // [`Timed`] has the timers.
         .header_read_timeout(None)
         // ruling: M5-Q27.
@@ -358,9 +388,9 @@ mod tests {
     use std::time::Duration;
 
     use axum::Router;
-    use axum::body::{Body, to_bytes};
+    use axum::body::{Body, Bytes};
     use axum::http::{StatusCode, Uri};
-    use axum::response::IntoResponse as _;
+    use axum::response::{IntoResponse as _, Response};
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use tokio::io::{
         AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, duplex,
@@ -377,22 +407,30 @@ mod tests {
     use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
     use tokio_util::sync::CancellationToken;
 
-    use super::{ConnLimits, HttpServer, Listener, prepare, serve_conn, start_with};
+    use super::{ConnLimits, HttpServer, Listener, all_conns, prepare, serve_conn, start_with};
     use crate::ConnInfo;
+    use crate::body::tests::limits;
+    use crate::body::{Cap, bytes};
+    use crate::budget::{Charge, body_room};
 
     /// Counts the requests that wait for the stop.
     type Waiting = Arc<Semaphore>;
 
-    /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, or `stopped`
+    /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, of at most
+    /// 1 KiB or as a value of the KV store, or `stopped`
     /// once the token is cancelled, or `ok`.
     fn app(stopping: &CancellationToken) -> (Router, Waiting) {
         let waiting = Waiting::new(Semaphore::new(0));
         let (stopping, count) = (stopping.clone(), Arc::clone(&waiting));
+        let limits = limits("http_max_request_body_size = 1024");
+        let or_refusal =
+            |body: Result<Bytes, Response>| body.map_or_else(|r| r, Bytes::into_response);
         let answer = async move |uri: Uri, body: Body| {
             let secs = uri.query().and_then(|q| q.parse().ok()).unwrap_or(0);
             sleep(Duration::from_secs(secs)).await;
             match uri.path() {
-                "/body" => to_bytes(body, 1024).await.unwrap().into_response(),
+                "/body" => or_refusal(bytes(&limits, body, Cap::General).await),
+                "/value" => or_refusal(bytes(&limits, body, Cap::Kv).await),
                 "/big" => vec![b'x'; 1 << 20].into_response(),
                 "/none" => StatusCode::NOT_FOUND.into_response(),
                 "/work" => tokio::task::block_in_place(|| {
@@ -1033,11 +1071,113 @@ mod tests {
         );
     }
 
-    /// A `PUT` to `target` whose body is a KiB less some bytes and ends in `end`, so that this
-    /// arrives with a read of its own.
+    /// A `PUT` to `target` whose body ends in `end`. For `/body` it is a KiB less some bytes, so
+    /// that this arrives with a read of its own; another route answers without a read, so there it
+    /// arrives with the header.
     pub(super) fn put(target: &str, end: &str) -> Vec<u8> {
-        let head = "HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\n";
-        format!("PUT {target} {head}{end:x>1000}").into_bytes()
+        let length = if target.starts_with("/body") {
+            1000
+        } else {
+            100
+        };
+        let head = format!("HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n");
+        format!("PUT {target} {head}{end:x>length$}").into_bytes()
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_an_unread_body_closes() {
+        for target in ["/none", "/none?1", "/big"] {
+            let request = put(target, "");
+            let body = request.len() - 100;
+            // http-api.md §9.18; ruling: M5-Q49.
+            let (mut client, _conn) = connect();
+            client.write_all(&request[..body + 10]).await.unwrap();
+            let (head, _) = read_answer(&mut client).await;
+            assert!(head.contains("\r\nConnection: close\r\n"), "{head}");
+            assert_eq!(rest(&mut client).await, b"");
+
+            let (mut client, _conn) = connect();
+            client.write_all(&request).await.unwrap();
+            let (head, _) = read_answer(&mut client).await;
+            assert!(!head.contains("Connection:"), "{head}");
+            assert_eq!(ask(&mut client, "/").await.1, b"ok0");
+        }
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn two_lengths_never_make_two_requests() {
+        let (length, chunked) = ("Content-Length: 4\r\n", "Transfer-Encoding: chunked\r\n");
+        for headers in [[length, chunked], [chunked, length]] {
+            let (mut client, _conn) = connect();
+            let request = format!(
+                "PUT /body HTTP/1.1\r\nHost: localhost\r\n{}\r\n3\r\nabc\r\n0\r\n\r\n",
+                headers.concat()
+            );
+            let all = [request.as_bytes(), &get("/")].concat();
+            client.write_all(&all).await.unwrap();
+            let read = String::from_utf8(rest(&mut client).await).unwrap();
+            // http-api.md §9.23: the chunks count.
+            assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
+            assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+            assert!(read.ends_with("\r\n\r\nabc"), "{read}");
+            assert_eq!(read.matches("HTTP/1.1 ").count(), 1, "{read}");
+        }
+    }
+
+    /// The header of a `PUT` to `/body` with this line in it.
+    pub(super) fn put_body(line: &str) -> Vec<u8> {
+        format!("PUT /body HTTP/1.1\r\nHost: localhost\r\n{line}\r\n\r\n").into_bytes()
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_half_closed_client_gets_its_error() {
+        // http-api.md §9.23; the chunk size that is none needs no end.
+        for (line, sent, closes) in [
+            ("Content-Length: 10", "hello", true),
+            ("Transfer-Encoding: chunked", "5\r\nhello\r\n", true),
+            ("Transfer-Encoding: chunked", "5\r\nhello\r\nzz\r\n", false),
+        ] {
+            let (mut client, conn) = connect();
+            client.write_all(&put_body(line)).await.unwrap();
+            client.write_all(sent.as_bytes()).await.unwrap();
+            if closes {
+                client.shutdown().await.unwrap();
+            }
+            let start = Instant::now();
+            let (head, body) = read_answer(&mut client).await;
+            assert!(head.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{head}");
+            assert_eq!(body, b"Request decode failed: unexpected EOF");
+            assert_eq!(rest(&mut client).await, b"");
+            assert_at(start, conn.ended().await, 0);
+        }
+    }
+
+    // req: API-003
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_expects_continue_gets_it() {
+        let expect =
+            |length: u64| put_body(&format!("Content-Length: {length}\r\nExpect: 100-continue"));
+        let (mut client, _conn) = connect();
+        client.write_all(&expect(5)).await.unwrap();
+        // http-api.md §9.14.
+        let mut go_on = [0; 25];
+        client.read_exact(&mut go_on).await.unwrap();
+        assert_eq!(&go_on, b"HTTP/1.1 100 Continue\r\n\r\n");
+        client.write_all(b"hello").await.unwrap();
+        let (head, body) = read_answer(&mut client).await;
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert_eq!(body, b"hello");
+        assert_eq!(ask(&mut client, "/").await.1, b"ok0");
+
+        let (mut client, _conn) = connect();
+        client.write_all(&expect(1025)).await.unwrap();
+        let (head, _) = read_answer(&mut client).await;
+        let want = "HTTP/1.1 413 Request Entity Too Large\r\n";
+        assert!(head.starts_with(want), "{head}");
+        assert_eq!(rest(&mut client).await, b"");
     }
 
     // req: API-003, KV-001
@@ -1109,6 +1249,59 @@ mod tests {
         assert!(read.ends_with("\r\n\r\n/#\n"), "{read}");
     }
 
+    // req: ARC-6, API-003, SEC-003
+    #[tokio::test]
+    async fn stalled_bodies_leave_room_for_small_ones() {
+        // ruling: M5-Q60
+        let (_server, addrs, _) = start(0, &[None]).await;
+        let send = async |length: usize, sent: usize| {
+            let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+            let head = format!(
+                "PUT /value HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n"
+            );
+            io.write_all(head.as_bytes()).await.unwrap();
+            io.write_all(&vec![b'x'; sent]).await.unwrap();
+            io
+        };
+        let until_free = async |kib| {
+            let free = async {
+                while body_room() != kib {
+                    sleep(S / 100).await;
+                }
+            };
+            let free = timeout(20 * S, free).await;
+            free.unwrap_or_else(|_| panic!("{} KiB are free, not {kib}", body_room()));
+        };
+        // All but 1 MiB, which two bodies fill.
+        let others = Charge::body(255 << 20).unwrap_or_else(|_| panic!());
+        let max = 512 << 10;
+        let stalled = [send(max, max - 1).await, send(max, max - 1).await];
+        until_free(0).await;
+
+        // What shows that it is a large one is the last that is sent, so nothing is left unread.
+        let mut large = send(max, (64 << 10) + 1).await;
+        let (head, body) = read_answer(&mut large).await;
+        assert!(
+            head.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("\r\nConnection: close\r\n"), "{head}");
+        assert!(body.starts_with(b"unsu: other large request bodies"));
+        assert_eq!(rest(&mut large).await, b"");
+        let mut small = send(64 << 10, 64 << 10).await;
+        let (head, body) = read_answer(&mut small).await;
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert_eq!(body.len(), 64 << 10);
+
+        drop(stalled);
+        until_free(1 << 10).await;
+        let mut large = send(max, max).await;
+        assert_eq!(read_answer(&mut large).await.1.len(), max);
+        until_free(1 << 10).await;
+        drop(others);
+        until_free(256 << 10).await;
+    }
+
     // req: ARC-6, WIRE-006
     #[tokio::test(start_paused = true)]
     async fn a_timeout_ends_the_connection_in_order() {
@@ -1129,6 +1322,45 @@ mod tests {
         assert!(!log.contains("writing"), "{log}");
     }
 
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn only_chunked_is_a_transfer_encoding() {
+        let ask = async |values: &[&str]| {
+            let lines = values.iter().map(|v| format!("Transfer-Encoding:{v}"));
+            let line = lines.collect::<Vec<_>>().join("\r\n");
+            let (mut client, _conn) = connect();
+            let all = [&put_body(&line)[..], b"3\r\nabc\r\n0\r\n\r\n", &get("/")].concat();
+            client.write_all(&all).await.unwrap();
+            String::from_utf8(rest(&mut client).await).unwrap()
+        };
+        // http-api.md §9.23 for the first; the others as that one.
+        for values in [
+            &["chunked, chunked"][..],
+            &["gzip, chunked"],
+            &["identity, chunked"],
+            &["chunked", "chunked"],
+            &["identity", "chunked"],
+            &["", "chunked"],
+        ] {
+            let read = ask(values).await;
+            assert!(
+                read.starts_with("HTTP/1.1 501 Not Implemented\r\n"),
+                "{values:?}: {read}"
+            );
+            assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+            let kind = "\r\nContent-Type: text/plain; charset=utf-8\r\n";
+            assert!(read.contains(kind), "{read}");
+            // And no answer of a handler.
+            let end = "\r\n\r\nUnsupported transfer encoding";
+            assert!(read.ends_with(end), "{read}");
+        }
+        for value in [" chunked", "Chunked", " \tCHUNKED \t"] {
+            let read = ask(&[value]).await;
+            assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
+            assert!(read.ends_with("\r\n\r\nabc"), "{read}");
+        }
+    }
+
     // req: ARC-6, API-003
     #[tokio::test(start_paused = true)]
     async fn what_hyper_refuses_itself() {
@@ -1145,12 +1377,7 @@ mod tests {
         // The module's docs list these.
         let bad = "400 Bad Request";
         for (request, want) in [
-            (get(&long(65_535)), "414 URI Too Long"),
             (lines(101).into(), "431 Request Header Fields Too Large"),
-            (
-                format!("GET / HTTP/1.1\r\nX: {}", long(417_792)).into(),
-                "431 Request Header Fields Too Large",
-            ),
             (get("/v1/kv/a<b"), bad),
             (get("/v1/kv/a>b"), bad),
             (get("/v1/kv/a`b"), bad),
@@ -1160,6 +1387,16 @@ mod tests {
             (b"GET / HTTP/3.0\r\n\r\n".into(), bad),
             (b"GET /\r\n\r\n".into(), bad),
             (b"GET / HTTP/1.1\r\nno colon\r\n\r\n".into(), bad),
+            (put_body("Transfer-Encoding: gzip"), bad),
+            (put_body("Transfer-Encoding: identity"), bad),
+            (put_body("Content-Length: 5\r\nContent-Length: 6"), bad),
+            (put_body("Content-Length: 5, 5"), bad),
+            (put_body("Content-Length: +5"), bad),
+            (put_body("Content-Length: -5"), bad),
+            (
+                put_body("Content-Length: 18446744073709551615"),
+                "431 Request Header Fields Too Large",
+            ),
         ] {
             let (head, _) = ask(&request).await;
             let (status, headers) = head.split_once("\r\n").unwrap();
@@ -1168,7 +1405,7 @@ mod tests {
             assert_eq!(headers, "Connection: close\r\nContent-Length: 0\r\n");
         }
         for request in [
-            get(&long(65_534)),
+            get(&long(65_000)),
             lines(100).into(),
             get("/v1/kv/a\"{}^|\\"),
             // Unlike other bytes above 0x7f.
@@ -1182,5 +1419,80 @@ mod tests {
         let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
         client.write_all(preface).await.unwrap();
         assert_eq!(rest(&mut client).await, b"");
+    }
+
+    // req: ARC-6, API-003
+    #[tokio::test]
+    async fn headers_have_at_most_64_kib() {
+        // ruling: M5-Q75.
+        async fn status<C: AsyncRead + AsyncWrite + Unpin>(
+            (mut client, _conn): (C, Conn),
+            sent: &str,
+        ) -> String {
+            // The server may close before it has all.
+            let _ = client.write_all(sent.as_bytes()).await;
+            let _ = client.flush().await;
+            read_answer(&mut client).await.0[9..12].to_owned()
+        }
+        let headers = |len: usize| {
+            let line = "GET / HTTP/1.1\r\n";
+            let end = "\r\n\r\n";
+            let value = "a".repeat(len - line.len() - "X: ".len() - end.len());
+            format!("{line}X: {value}{end}")
+        };
+        let not_ended = headers(65_537);
+        for (sent, want) in [
+            (&headers(65_536)[..], "200"),
+            (&headers(65_537), "431"),
+            (&headers(100_000), "431"),
+            (&not_ended[..65_536], "431"),
+        ] {
+            let len = sent.len();
+            // A little at a time, and all at once.
+            assert_eq!(status(connect(), sent).await, want, "{len}");
+            let (client, server) = duplex(1 << 20);
+            let at_once = (client, Conn::new(server, None, 5 * S));
+            assert_eq!(status(at_once, sent).await, want, "{len} at once");
+            assert_eq!(status(connect_tls().await, sent).await, want, "{len}, TLS");
+        }
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn little_is_read_behind_a_request_at_work() {
+        // ruling: M5-Q75.
+        let (mut client, server) = duplex(1 << 20);
+        let _conn = Conn::new(server, None, 5 * S);
+        // hyper reads more at once after a large body.
+        let value = vec![b'v'; 512 << 10];
+        let line = format!("Content-Length: {}", value.len());
+        let put = String::from_utf8(put_body(&line)).unwrap();
+        let put = put.replacen("/body", "/value", 1);
+        client.write_all(put.as_bytes()).await.unwrap();
+        client.write_all(&value).await.unwrap();
+        assert_eq!(read_answer(&mut client).await.1.len(), value.len());
+
+        let mut sent = get("/wait");
+        sent.resize(1 << 20, b'x');
+        client.write_all(&sent).await.unwrap();
+        sleep(S).await;
+        // The room is what the server has read.
+        let read = client.write(&sent).await.unwrap();
+        assert!(read <= 128 << 10, "{read}");
+    }
+
+    // req: ARC-6, API-001
+    #[test]
+    fn many_open_files_do_not_make_more_connections() {
+        // rulings: M5-Q39, M5-Q75.
+        for (files, conns) in [
+            (1024, 512),
+            (16_382, 8191),
+            (16_384, 8192),
+            (16_386, 8192),
+            (u64::MAX, 8192),
+        ] {
+            assert_eq!(all_conns(files), conns);
+        }
     }
 }

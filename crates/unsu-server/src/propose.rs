@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
 use kiyome_raft::openraft::error::{CheckIsLeaderError, ClientWriteError, RaftError};
+use unsu_fsm::MessageType;
 use unsu_rpc::GROUP_LEN;
 
 use crate::Server;
@@ -186,7 +187,7 @@ impl Server {
     async fn applied_all(&self) -> Result<(), ProposeError> {
         let mut metrics = self.0.raft.metrics();
         loop {
-            // Final review I1: copied out, the guard dropped before `leader_addr` borrows the
+            // Copied out, the guard dropped before `leader_addr` borrows the
             // channel again. tokio's watch is a std `RwLock`, which refuses a second read while
             // openraft's core waits to write: both would block for good. turmoil runs on one
             // thread, so no test can show it.
@@ -235,18 +236,37 @@ impl Server {
     /// [`ProposeError::NotLeader`] before openraft sees the entry; openraft's own refusal after
     /// that is [`ProposeError::LeaderChanged`] (ruling M4c-Q83).
     pub(crate) async fn write_entry(&self, entry: LogEntry) -> Result<Committed, ProposeError> {
-        // Final review I1: the borrow ends with this statement, before `leader_addr`'s.
-        let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
+        // The borrow ends with this block, before `leader_addr`'s.
+        let (leads, last) = {
+            let metrics = self.0.raft.metrics();
+            let m = metrics.borrow();
+            (
+                m.state == ServerState::Leader,
+                m.last_log_index.unwrap_or(0),
+            )
+        };
         if !leads {
             return Err(ProposeError::NotLeader {
                 leader: self.leader_addr(),
             });
         }
+        // Before the proposal, and given back however this ends, by a dropped future too. The entry
+        // comes after all that this leader's log has now, so a backlog that is still to apply has
+        // no results.
+        let is_txn = matches!(&entry, LogEntry::Fsm { entry, .. }
+            if entry.first() == Some(&(MessageType::Txn as u8)));
+        let awaited = is_txn.then(|| self.0.machine.await_results(last));
         // openraft 0.9.26 answers `ForwardToLeader` both before the append and for an appended
         // entry that a new leader's log truncated; neither can apply, but the second was
         // proposed, so it is never routed again.
         let written = self.0.raft.client_write(entry).await;
+        drop(awaited);
         match written {
+            // This server lost its place and won it again in between, and its log was cut: the
+            // entry has applied without its results.
+            Ok(response) if is_txn && response.log_id.index <= last => {
+                Err(ProposeError::LeaderChanged { leader: None })
+            }
             Ok(response) => Ok(response.data),
             Err(RaftError::APIError(ClientWriteError::ForwardToLeader(f))) => {
                 Err(ProposeError::LeaderChanged {

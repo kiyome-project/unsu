@@ -4,7 +4,7 @@
 //! §4.3; rulings M4c-Q126 to Q131). What each read reports and watches is `unsu-state`'s
 //! `watch.rs` (ruling M4c-Q129).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
@@ -14,18 +14,28 @@ use kiyome_state::WatchSet;
 use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
-use unsu_state::{Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, node_key};
+use unsu_state::{
+    Data, IndexKey, Snapshot, StateError, Table, TableIndexFor as _, WatchKey, check_node_id,
+    folds_equal, node_key,
+};
+use unsu_structs::go::{Opaque, quote};
 use unsu_structs::{
-    DCSpecificRequest, DeregisterRequest, IndexedNodeServiceList, IndexedNodeServices,
+    DCSpecificRequest, DeregisterRequest, HealthCheck, IndexedNodeServiceList, IndexedNodeServices,
     IndexedNodes, IndexedServiceNodes, IndexedServices, Node, NodeService, NodeServiceList,
-    NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
+    NodeServices, NodeSpecificRequest, QueryMeta, RegisterRequest, ServiceNode, ServicePort,
+    ServiceSpecificRequest, Weights,
 };
 
 use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
-use super::{Served, WithMeta as _, copied, encode, encode_list, entry, refused, unexpected};
-use crate::Server;
+use super::{
+    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_rows,
+    entry, many, refused, sizes_are_large, unexpected,
+};
+use crate::offload::{Kind, LARGE};
+use crate::raft::MAX_ENTRY;
+use crate::{REQUEST_TOO_LARGE, Server};
 
 /// A service-node entry (`http-api.md` §4.3): the node's fields and the `Service*` fields of
 /// `service`, with the instance's own indexes (`fixtures/api/recorded/catalog.json` step
@@ -88,7 +98,7 @@ pub(super) fn node_meta_matches(
 }
 
 /// The strings of `list`, each once, in the order of first occurrence.
-// Final review A-M1: a request or a stored query can repeat one string 65 536 times; each
+// A request or a stored query can repeat one string 65 536 times; each
 // instance is matched against the distinct strings only.
 pub(super) fn distinct<'a>(list: impl IntoIterator<Item = &'a String>) -> IndexSet<&'a str> {
     list.into_iter().map(String::as_str).collect()
@@ -112,7 +122,7 @@ fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
 }
 
 /// Whether `service` has each of `wanted`, exactly; anything matches without `wanted`.
-// Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
+// The instance's tags are hashed once, so the cost is linear in both lists.
 fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
     wanted.is_none_or(|w| {
         let have = distinct(service.tags.iter().flatten());
@@ -120,32 +130,28 @@ fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
     })
 }
 
-/// The instances of `r`'s service that pass `NodeMetaFilters` and the tags, by node then ID;
-/// none for `Connect`, `Ingress` or a `PeerName` (ruling M4c-Q127). It watches the service's
-/// instances and checks and each instance's node and node checks, before any filter, or tables
-/// `Nodes` and `Services` when there is none (`watch.rs`, ruling M4c-Q129).
-pub(super) fn instances<'a>(
-    s: &'a Snapshot,
-    r: &'a ServiceSpecificRequest,
-    set: &mut WatchSet<Table>,
-) -> Vec<(&'a Arc<Node>, &'a Arc<NodeService>)> {
-    let name = &r.service_name;
-    set.key(&WatchKey::service_name(name))
-        .key(&WatchKey::service_checks(name));
-    let all: Vec<_> = s.service_nodes(name).collect();
-    for (node, _) in &all {
-        set.key(&WatchKey::node(&node.node))
-            .key(&WatchKey::node_checks(&node.node));
-    }
-    if all.is_empty() {
+/// Watches the service `name`, and tables `Nodes` and `Services` when it has no instance
+/// (`watch.rs`, ruling M4c-Q129), and gives its index.
+pub(super) fn watch_service(s: &Snapshot, name: &str, set: &mut WatchSet<Table>) -> u64 {
+    set.key(&WatchKey::service_name(name));
+    if s.service_nodes(name).next().is_none() {
         set.table(Table::Nodes).table(Table::Services);
     }
+    s.service_index(name)
+}
+
+/// The instances of `r`'s service that pass `NodeMetaFilters` and the tags, by node then ID;
+/// none for `Connect`, `Ingress` or a `PeerName` (ruling M4c-Q127).
+pub(super) fn instances<'a>(
+    s: &'a Data,
+    r: &ServiceSpecificRequest,
+) -> Vec<(&'a Arc<Node>, &'a Arc<NodeService>)> {
     if r.connect || r.ingress || !r.peer_name.is_empty() {
         return Vec::new();
     }
     let filters = r.node_meta_filters.as_ref();
     let wanted = wanted_tags(r);
-    all.into_iter()
+    s.service_nodes(&r.service_name)
         .filter(|(node, service)| {
             meta_matches(node, filters) && tags_match(wanted.as_ref(), service)
         })
@@ -153,8 +159,8 @@ pub(super) fn instances<'a>(
 }
 
 /// The `rows` whose `item` passes `filter`, sorted by their `node`'s distance from `source` (ruling
-/// M4c-Q128), nil when none is left (ruling M4c-Q129). Rows hold the store's `Arc`s: a blocked
-/// read, and one that waits for a permit, keeps them and no copies.
+/// M4c-Q128), nil when none is left (ruling M4c-Q129). Rows hold the store's `Arc`s: a read that
+/// waits keeps them and no copies.
 pub(super) fn listed<R, T: Serialize>(
     data: &Data,
     rows: impl IntoIterator<Item = R>,
@@ -188,19 +194,267 @@ fn refusal(text: &str) -> Served {
     Err(ErrorReply::from(text.to_owned()).into())
 }
 
+/// The most bytes of the name of a node, and of the ID and the name of a service. Each check repeats
+/// them, in its keys as well, so a short request with many checks would take a server's memory. DNS
+/// carries names of up to 253 bytes.
+// ruling: M5-Q67
+const NAME_MAX: usize = 512;
+
+/// The most bytes of the ID and the name of a check, and of the texts of a node that its checks do
+/// not repeat in memory.
+// ruling: M5-Q67, M5-Q72
+const TEXT_MAX: usize = 4096;
+
+/// Refuses the text `text`, which is the `what`, with more than `most` bytes.
+fn short(what: &str, text: &str, most: usize) -> Result<(), String> {
+    if text.len() <= most {
+        return Ok(());
+    }
+    // unsu text
+    Err(format!(
+        "the {what} has {} bytes, at most {most} are allowed",
+        text.len()
+    ))
+}
+
+/// The most pairs in the metadata and in the tagged addresses of a node, and the most bytes of a key
+/// and of a value: those of a service's `Meta` (`http-api.md` §4.3.1). Only the sizes count here.
+/// The metadata of an agent has pairs of its own with the reserved prefix `consul-`, two for Consul
+/// 2.1.1 (`config.md` §5.1), of which [`RESERVED_MAX`] more are taken.
+// ruling: M5-Q72
+const PAIRS_MAX: usize = 64;
+const RESERVED_MAX: usize = 16;
+const KEY_MAX: usize = 128;
+const VALUE_MAX: usize = 512;
+
+/// Refuses a registration, or a `set` or `cas` of a transaction, whose node has too large fields.
+/// Each of its services and checks repeats them in a snapshot, and each instance in an answer.
+pub(super) fn check_node_fields(node: &RegisterRequest) -> Result<(), String> {
+    short("address of the node", &node.address, TEXT_MAX)?;
+    short("datacenter of the node", &node.datacenter, TEXT_MAX)?;
+    if let Some(locality) = &node.locality {
+        short("region of the node", &locality.region, TEXT_MAX)?;
+        short("zone of the node", &locality.zone, TEXT_MAX)?;
+    }
+    for (what, pairs) in [
+        ("metadata", &node.node_meta),
+        ("tagged addresses", &node.tagged_addresses),
+    ] {
+        // unsu texts
+        let reserved = |key: &str| what == "metadata" && key.starts_with("consul-");
+        let keys = || pairs.iter().flatten().map(|(key, _)| key);
+        let count = keys().filter(|key| !reserved(key)).count();
+        if count > PAIRS_MAX {
+            return Err(format!(
+                "the node has {count} pairs of {what}, at most {PAIRS_MAX} are allowed"
+            ));
+        }
+        let count = keys().count() - count;
+        if count > RESERVED_MAX {
+            return Err(format!(
+                "the node has {count} pairs of {what} with the prefix 'consul-', at most \
+                 {RESERVED_MAX} are allowed"
+            ));
+        }
+        for (key, value) in pairs.iter().flatten() {
+            for (part, text, most) in [("key", key, KEY_MAX), ("value", value, VALUE_MAX)] {
+                if text.len() > most {
+                    return Err(format!(
+                        "the node has a {part} of {what} of {} bytes, at most {most} are allowed",
+                        text.len()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses names that are too long in a registration, or in a `set` or `cas` of a transaction.
+pub(super) fn check_names<'a>(
+    node: &str,
+    service: Option<&NodeService>,
+    checks: impl Iterator<Item = &'a HealthCheck>,
+) -> Result<(), String> {
+    short("name of the node", node, NAME_MAX)?;
+    if let Some(s) = service {
+        short("ID of the service", &s.id, NAME_MAX)?;
+        short("name of the service", &s.service, NAME_MAX)?;
+    }
+    for c in checks {
+        // The node in the spelling of the check.
+        short("name of the node", &c.node, NAME_MAX)?;
+        short("ID of the check", &c.check_id, TEXT_MAX)?;
+        short("name of the check", &c.name, TEXT_MAX)?;
+    }
+    Ok(())
+}
+
+/// What `http-api.md` §9.14 stores for an absent field: `CheckID` from `Name`, `Status` `critical`.
+pub(super) fn fill_check(check: &mut HealthCheck) {
+    if check.check_id.is_empty() {
+        check.check_id.clone_from(&check.name);
+    }
+    if check.status.is_empty() {
+        "critical".clone_into(&mut check.status);
+    }
+}
+
+/// What `http-api.md` §9.20 stores: `Weights` of 0 and 0 are 1 and 1, `[]` in
+/// `Proxy.LocalServicePorts` is nil.
+pub(super) fn fill_service(service: &mut NodeService) {
+    let weights = service.weights.get_or_insert_default();
+    if **weights == Weights::default() {
+        **weights = Weights {
+            passing: 1,
+            warning: 1,
+        };
+    }
+    let ports = &mut service.proxy.local_service_ports;
+    if *ports == Opaque::Array(vec![]) {
+        *ports = Opaque::Nil;
+    }
+}
+
+/// The checks of `r`, of `Check` and `Checks`.
+fn checks(r: &RegisterRequest) -> impl Iterator<Item = &HealthCheck> {
+    let one = r.check.as_deref().into_iter();
+    one.chain(r.checks.iter().flatten())
+}
+
+/// The port of the default entry of `ports`, or the text for the first fault in them
+/// (`http-api.md` §9.20).
+fn default_port(ports: &[ServicePort]) -> Result<i64, String> {
+    let mut names = HashSet::new();
+    let mut default = None;
+    for p in ports {
+        if p.name.is_empty() {
+            return Err("Ports.Name cannot be empty".into());
+        }
+        if p.port <= 0 {
+            return Err("Ports.Port must be greater than zero".into());
+        }
+        if !names.insert(&p.name) {
+            return Err(format!("Ports.Name {} has to be unique", quote(&p.name)));
+        }
+        if p.default && default.replace(p.port).is_some() {
+            return Err("Only one port can be marked as default".into());
+        }
+    }
+    default.ok_or_else(|| "One of the Ports must be marked as Default".into())
+}
+
+/// Refuses what `http-api.md` §9.20 refuses of a service, and makes the port of the default entry of
+/// `Ports` its `Port`. `Err` is the recorded text, with a line for each fault in the recorded order.
+pub(super) fn check_service(s: &mut NodeService) -> Result<(), String> {
+    let ports = kiyome_codec::to_vec(&s.ports)
+        .and_then(|b| kiyome_codec::from_slice::<Option<Vec<Option<ServicePort>>>>(&b));
+    let Ok(ports) = ports else {
+        // unsu text
+        return Err("1 error occurred:\n\t* Ports is not a list of ports\n\n".into());
+    };
+    let ports = ports.unwrap_or_default();
+    let ports: Vec<_> = ports.into_iter().map(Option::unwrap_or_default).collect();
+    // The port of the default entry does not count.
+    let no_port = s.port == 0 && s.socket_path.is_empty();
+    let proxy = s.kind == "connect-proxy";
+    let mut port = s.port;
+    let mut faults = Vec::new();
+    if s.ai != Opaque::Nil {
+        faults.push("ai is ent only feature".to_owned());
+    } else if proxy {
+        if !ports.is_empty() {
+            faults.push("Ports cannot be set for a connect-proxy".into());
+        }
+        if no_port {
+            faults.push("Port or SocketPath must be set for a connect-proxy".into());
+        }
+    }
+    if proxy && s.proxy.destination_service_name.is_empty() {
+        faults.push(
+            "Proxy.DestinationServiceName must be non-empty for Connect proxy services".into(),
+        );
+    }
+    let sidecar = s.connect.sidecar_service.as_deref();
+    if sidecar.is_some_and(|s| !s.id.is_empty()) {
+        faults.push("A SidecarService cannot specify an ID as this is managed by the agent".into());
+    }
+    if s.connect.native && no_port {
+        faults.push("Port or SocketPath must be set for a Connect native service.".into());
+    }
+    if !proxy && !ports.is_empty() {
+        if s.port != 0 {
+            faults.push("Cannot set both Port and Ports".into());
+        }
+        match default_port(&ports) {
+            Ok(default) => port = default,
+            Err(text) => faults.push(text),
+        }
+    }
+    let errors = match faults.len() {
+        0 => {
+            s.port = port;
+            return Ok(());
+        }
+        1 => "error",
+        _ => "errors",
+    };
+    Err(format!(
+        "{} {errors} occurred:\n\t* {}\n\n",
+        faults.len(),
+        faults.join("\n\t* ")
+    ))
+}
+
+/// The text for a check of `r` that names another node (`http-api.md` §9.14, §9.24).
+fn other_node(r: &RegisterRequest) -> Option<String> {
+    let c = checks(r).find(|c| !c.node.is_empty() && !folds_equal(&c.node, &r.node))?;
+    let id = [&c.check_id, &c.name].into_iter().find(|t| !t.is_empty());
+    Some(format!(
+        "Node '{}' for check '{}' doesn't match register request node '{}'",
+        c.node,
+        id.map_or("", |id| id),
+        r.node
+    ))
+}
+
+/// About the bytes that `r` takes as an entry once its checks have their node and their `CheckID`. A
+/// long node name and many checks in one request come to gigabytes.
+fn filled_size(r: &RegisterRequest) -> Result<usize, ErrorReply> {
+    let copied = |c: &HealthCheck| {
+        let node = if c.node.is_empty() { r.node.len() } else { 0 };
+        let id = if c.check_id.is_empty() {
+            c.name.len()
+        } else {
+            0
+        };
+        node.saturating_add(id)
+    };
+    let sent = entry(MessageType::Register, r)?.len();
+    Ok(checks(r).map(copied).fold(sent, usize::saturating_add))
+}
+
+/// The text for a check of `r` with neither `CheckID` nor `Name` (`http-api.md` §9.14).
+fn nameless(r: &RegisterRequest) -> Option<String> {
+    checks(r).any(|c| c.check_id.is_empty()).then(|| {
+        format!(
+            "failed inserting check on node {}: failed health check lookup: index error: object \
+             is missing a value for this index",
+            quote(&r.node)
+        )
+    })
+}
+
 /// rpc.md §9.12: a `Check` or `Checks` entry whose `ServiceID` is neither the request's
 /// service (its ID, or its name when the ID is empty) nor a service of the node, in the same
 /// spelling (`server.md` §5.6).
-// Final review A-M3: a keyed lookup, as it runs under the write lane.
+// A keyed lookup, as it runs under the write lane.
 fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
     let own = r
         .service
         .as_deref()
         .map(|s| if s.id.is_empty() { &s.service } else { &s.id });
-    r.check
-        .as_deref()
-        .into_iter()
-        .chain(r.checks.iter().flatten())
+    checks(r)
         .find(|c| {
             let sid = &c.service_id;
             !sid.is_empty() && own != Some(sid) && s.service_of_check(&r.node, sid).is_none()
@@ -214,28 +468,79 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
 }
 
 impl Server {
-    /// Checks the request (rpc.md §9.17 v, ruling M4c-Q131, in its order), then proposes it
-    /// if its checks name known services on the leader's latest state (§9.12); `{}` after the
-    /// commit.
+    /// `r` with its absent fields filled, and its Raft entry.
+    ///
+    /// # Errors
+    /// [`REQUEST_TOO_LARGE`] for an entry above [`MAX_ENTRY`], or a refusal of its service.
+    pub(crate) fn filled(
+        &self,
+        r: &RegisterRequest,
+    ) -> Result<(RegisterRequest, Vec<u8>), ErrorReply> {
+        check_names(&r.node, r.service.as_deref(), checks(r)).map_err(ErrorReply::from)?;
+        check_node_fields(r).map_err(ErrorReply::from)?;
+        let too_large = || ErrorReply::from(REQUEST_TOO_LARGE.to_owned());
+        // Before the clone.
+        if filled_size(r)? > MAX_ENTRY {
+            return Err(too_large());
+        }
+        let mut r = r.clone();
+        // http-api.md §9.14; another one never gets here.
+        r.datacenter.clone_from(&self.0.config.datacenter);
+        if let Some(service) = &mut r.service {
+            fill_service(service);
+            check_service(service).map_err(ErrorReply::from)?;
+        }
+        let one = r.check.as_deref_mut().into_iter();
+        for check in one.chain(r.checks.iter_mut().flatten()) {
+            fill_check(check);
+            if check.node.is_empty() {
+                check.node.clone_from(&r.node);
+            }
+        }
+        let entry = entry(MessageType::Register, &r)?;
+        // The status and the longer headers of the texts are not in `filled_size`.
+        if entry.len() > MAX_ENTRY {
+            return Err(too_large());
+        }
+        Ok((r, entry))
+    }
+
+    /// Checks the request (rpc.md §9.17 v, ruling M4c-Q131, in its order; then http-api.md §9.14,
+    /// §9.20), fills its absent fields before it is logged (ruling M5-Q53), and proposes it if its
+    /// checks name known services on the leader's latest state (§9.12); `{}` after the commit.
+    // Which of several faults is named is not recorded.
     pub(super) async fn catalog_register(&self, r: &RegisterRequest) -> Served {
         if r.node.is_empty() {
-            return refusal("Must provide node");
+            return refusal(&StateError::MissingNode.to_string());
         }
         if r.address.is_empty() && !r.skip_node_update {
-            return refusal("Must provide address if SkipNodeUpdate is not set");
+            return refusal(&StateError::MissingAddress.to_string());
+        }
+        if let Err(e) = check_node_id(&r.id) {
+            return refusal(&e.to_string());
         }
         if let Some(s) = r.service.as_deref()
             && s.service.is_empty()
         {
-            return refusal(if s.id.is_empty() {
-                "service name (Service.Service) is required; both Service ID (Service.ID) and \
-                 Service Name cannot be empty"
+            let missing = if s.id.is_empty() {
+                StateError::MissingService
             } else {
-                "Must provide service name (Service.Service) when service ID is provided"
-            });
+                StateError::MissingServiceName
+            };
+            return refusal(&missing.to_string());
         }
-        let checked = self.propose_checked(entry(MessageType::Register, r)?, |snap, _| {
-            unknown_service(snap, r).map_or(Ok(()), Err)
+        let peer = r.service.as_deref().map_or("", |s| &s.peer_name);
+        let mut peers = checks(r).map(|c| &*c.peer_name).chain([peer, &r.peer_name]);
+        if peers.any(|p| !p.is_empty()) {
+            return refusal("cannot register requests with PeerName in them");
+        }
+        if let Some(text) = other_node(r) {
+            return refusal(&text);
+        }
+        let (r, entry) = self.filled(r)?;
+        let checked = self.propose_checked(entry, |snap, _| {
+            let text = unknown_service(snap, &r).or_else(|| nameless(&r));
+            text.map_or(Ok(()), Err)
         });
         match checked.await.map_err(|e| refused("", e))? {
             Ok(committed) => written(committed.applied),
@@ -248,7 +553,7 @@ impl Server {
     /// not exist (§9.12).
     pub(super) async fn catalog_deregister(&self, r: &DeregisterRequest) -> Served {
         if r.node.is_empty() {
-            return refusal("Must provide node");
+            return refusal(&StateError::MissingNode.to_string());
         }
         let committed = self.propose(entry(MessageType::Deregister, r)?).await;
         written(committed.map_err(|e| refused("", e))?.applied)
@@ -263,32 +568,41 @@ impl Server {
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<Node>(&r.filter).await?;
-        let filtered = filter.is_some();
-        let (nodes, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+        let min_index = r.min_query_index;
+        self.read_list(
+            Asked {
+                min_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::filter(filter.is_some()),
+            },
+            |s, set| {
                 set.table(Table::Nodes);
+                let index = s.table_index_for(&[Table::Nodes, Table::Services]);
+                (index, many(s.nodes()))
+            },
+            |s| {
                 let found = s
                     .nodes()
                     .filter(|n| meta_matches(n, r.node_meta_filters.as_ref()))
                     .cloned();
-                let index = s.table_index_for(&[Table::Nodes, Table::Services]);
-                let nodes = listed(s, found, copied, filter.as_ref(), &r.source.node, |n| {
-                    &n.node
-                });
-                (nodes, index)
-            })
-            .await?;
-        let mut nodes = nodes;
-        if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
-            nodes = None;
-        }
-        encode_list(Method::CatalogListNodes, nodes, copied, |nodes| {
-            let reply = IndexedNodes {
-                nodes,
-                ..IndexedNodes::default()
-            };
-            reply.with_meta(&meta)
-        })
+                let near = &r.source.node;
+                listed(s, found, copied, filter.as_ref(), near, |n| &n.node)
+            },
+            |nodes| are_large(nodes.as_deref()),
+            |mut nodes, meta| {
+                let mut meta = meta.clone();
+                if not_modified(r.allow_not_modified_response, min_index, &mut meta) {
+                    nodes = None;
+                }
+                encode_rows(Method::CatalogListNodes, nodes, copied, |nodes| {
+                    let reply = IndexedNodes {
+                        nodes,
+                        ..IndexedNodes::default()
+                    };
+                    reply.with_meta(&meta)
+                })
+            },
+        )
         .await
     }
 
@@ -296,109 +610,142 @@ impl Server {
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let filtered = filter.is_some();
-        let (services, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+        let min_index = r.min_query_index;
+        self.read_list(
+            Asked {
+                min_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::filter(filter.is_some()),
+            },
+            |s, set| {
                 set.table(Table::Services);
-                let index = s.table_index_for(&[Table::Services]);
-                (union(s, r, filter.as_ref()), index)
-            })
-            .await?;
-        let mut services = services;
-        if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
-            services = None;
-        }
-        let reply = IndexedServices {
-            services,
-            ..IndexedServices::default()
-        };
-        encode(Method::CatalogListServices, reply.with_meta(&meta)).await
+                // The answer has copies of the names and tags.
+                let sizes = s.instances().map(|(_, service)| {
+                    let tags = service.tags.iter().flatten().map(String::len);
+                    service.service.len() + tags.sum::<usize>() + ENTRY
+                });
+                (
+                    s.table_index_for(&[Table::Services]),
+                    sizes_are_large(sizes),
+                )
+            },
+            |s| union(s, r, filter.as_ref()),
+            |services| !Room::json(LARGE).takes(services),
+            |mut services, meta| {
+                let mut meta = meta.clone();
+                if not_modified(r.allow_not_modified_response, min_index, &mut meta) {
+                    services = None;
+                }
+                let reply = IndexedServices {
+                    services,
+                    ..IndexedServices::default()
+                };
+                encode_reply(Method::CatalogListServices, &reply.with_meta(&meta))
+            },
+        )
+        .await
     }
 
     /// The instances of `ServiceName` as service-node entries; index `service_index`.
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
-        let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| service_node(n, svc);
+        let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| {
+            let mut node = service_node(n, svc);
+            // Never nil, in this method alone (http-api.md §9.4, §9.14).
+            node.service_tags.get_or_insert_default();
+            node.service_meta.get_or_insert_default();
+            node
+        };
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let filtered = filter.is_some();
-        let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
-                let rows = instances(s, r, set).into_iter();
+        let name = &r.service_name;
+        let parts = |row: &_, room: &mut Room| room.takes(&item(row));
+        self.read_list(
+            Asked {
+                min_index: r.min_query_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::filter(filter.is_some()),
+            },
+            |s, set| (watch_service(s, name, set), many(s.service_nodes(name))),
+            |s| {
+                let rows = instances(s, r).into_iter();
                 let rows = rows.map(|(n, svc)| (Arc::clone(n), Arc::clone(svc)));
-                let found = listed(s, rows, item, filter.as_ref(), &r.source.node, |x| {
-                    &x.0.node
-                });
-                (found, s.service_index(&r.service_name))
-            })
-            .await?;
-        encode_list(Method::CatalogServiceNodes, found, item, |service_nodes| {
-            let reply = IndexedServiceNodes {
-                service_nodes,
-                ..IndexedServiceNodes::default()
-            };
-            reply.with_meta(&meta)
-        })
+                let near = &r.source.node;
+                listed(s, rows, item, filter.as_ref(), near, |x| &x.0.node)
+            },
+            |found| !Room::json(LARGE).takes_all(found.as_deref(), parts),
+            |found, meta| {
+                let method = Method::CatalogServiceNodes;
+                encode_instances(method, found, parts, item, |service_nodes| {
+                    let reply = IndexedServiceNodes {
+                        service_nodes,
+                        ..IndexedServiceNodes::default()
+                    };
+                    reply.with_meta(meta)
+                })
+            },
+        )
         .await
     }
 
     /// The node and its services as a map by ID; nil for an unknown node.
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<NodeService>(&r.filter).await?;
-        let filtered = filter.is_some();
-        let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
-                let index = watch_node(s, &r.node, set);
-                (node_services(s, &r.node, filter.as_ref()), index)
+        let method = Method::CatalogNodeServices;
+        self.read_node(r, |node, services, meta| {
+            encode_rows(method, services, copied, |services| {
+                let services = services.map(|l| {
+                    let by_id = l.into_iter().map(|x| (x.id.clone(), Some(x)));
+                    by_id.collect()
+                });
+                let node_services = node.map(|node| {
+                    Box::new(NodeServices {
+                        node: Some(Box::new(node)),
+                        services,
+                    })
+                });
+                let reply = IndexedNodeServices {
+                    node_services,
+                    ..IndexedNodeServices::default()
+                };
+                reply.with_meta(meta)
             })
-            .await?;
-        let (node, services) = found.unzip();
-        let services = services.flatten();
-        encode_list(Method::CatalogNodeServices, services, copied, |services| {
-            let services = services.map(|l| {
-                let by_id = l.into_iter().map(|x| (x.id.clone(), Some(x)));
-                by_id.collect()
-            });
-            let node_services = node.map(|n| {
-                Box::new(NodeServices {
-                    node: Some(Box::new(copied(&n))),
-                    services,
-                })
-            });
-            let reply = IndexedNodeServices {
-                node_services,
-                ..IndexedNodeServices::default()
-            };
-            reply.with_meta(&meta)
         })
         .await
     }
 
     /// The node and its services as a list.
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<NodeService>(&r.filter).await?;
-        let filtered = filter.is_some();
-        let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
-                let index = watch_node(s, &r.node, set);
-                let found = node_services(s, &r.node, filter.as_ref());
-                (found, index)
-            })
-            .await?;
-        let (node, services) = found.unzip();
-        let services = services.flatten();
-        encode_list(
-            Method::CatalogNodeServiceList,
-            services,
-            copied,
-            |services| {
+        let method = Method::CatalogNodeServiceList;
+        self.read_node(r, |node, services, meta| {
+            encode_rows(method, services, copied, |services| {
                 let reply = IndexedNodeServiceList {
                     node_services: NodeServiceList {
-                        node: node.map(|n| Box::new(copied(&n))),
+                        node: node.map(Box::new),
                         services,
                     },
                     ..IndexedNodeServiceList::default()
                 };
-                reply.with_meta(&meta)
+                reply.with_meta(meta)
+            })
+        })
+        .await
+    }
+
+    /// The node of `r` and its services, `encoded`; neither for an unknown node.
+    async fn read_node(
+        &self,
+        r: &NodeSpecificRequest,
+        encoded: impl FnOnce(Option<Node>, Option<Vec<Arc<NodeService>>>, &QueryMeta) -> Reply,
+    ) -> Reply {
+        let filter = compile::<NodeService>(&r.filter).await?;
+        self.read_list(
+            Asked {
+                min_index: r.min_query_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::filter(filter.is_some()),
             },
+            |s, set| (watch_node(s, &r.node, set), many(s.node_services(&r.node))),
+            |s| node_services(s, &r.node, filter.as_ref()),
+            |(_, services)| are_large(services.as_deref()),
+            |(node, services), meta| encoded(node.as_ref().map(copied), services, meta),
         )
         .await
     }
@@ -413,26 +760,17 @@ fn watch_node(s: &Snapshot, node: &str, set: &mut WatchSet<Table>) -> u64 {
     s.index_entry(&IndexKey::Node(node_key(node)))
 }
 
-type NodeAndServices = (Arc<Node>, Option<Vec<Arc<NodeService>>>);
+type NodeAndServices = (Option<Arc<Node>>, Option<Vec<Arc<NodeService>>>);
 
-/// The node `name` and its services that pass `filter`; `None` for an unknown node.
+/// The node `name` and its services that pass `filter`; neither for an unknown node.
 fn node_services(
     s: &Data,
     name: &str,
     filter: Option<&Filter>,
-) -> Result<Option<NodeAndServices>, ErrorReply> {
-    let Some(node) = s.node(name) else {
-        return Ok(None);
-    };
-    let services = listed(
-        s,
-        s.node_services(name).cloned(),
-        copied,
-        filter,
-        "",
-        |_| "",
-    )?;
-    Ok(Some((Arc::clone(node), services)))
+) -> Result<NodeAndServices, ErrorReply> {
+    let services = s.node_services(name).cloned();
+    let services = listed(s, services, copied, filter, "", |_| "")?;
+    Ok((s.node(name).cloned(), services))
 }
 
 /// The `Catalog.ListServices` map: each name with an instance that passes `NodeMetaFilters`
@@ -454,7 +792,7 @@ fn union(
         return Ok((!all.is_empty()).then_some(all));
     }
     // One pass, however many spellings a name has, and insertion-ordered sets: linear in the
-    // instances and their tags (security review S2).
+    // instances and their tags.
     let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
     let until = evaluation_ends();
     for (node, service) in s.instances() {
@@ -507,7 +845,7 @@ mod tests {
     // req: CAT-003, ARC-6
     #[test]
     fn repeated_service_tags_count_once() {
-        // Final review A-M1: 65 536 copies of one tag answer like one.
+        // 65 536 copies of one tag answer like one.
         let tagged = |tags: Vec<String>| ServiceSpecificRequest {
             service_tags: Some(tags),
             tag_filter: true,
@@ -522,7 +860,7 @@ mod tests {
         };
         assert!(tags_match(wanted_tags(&many).as_ref(), &svc(&["b", "a"])));
         assert!(!tags_match(wanted_tags(&many).as_ref(), &svc(&["b"])));
-        // Security review F13: many distinct tags on both sides, matched exactly.
+        // Many distinct tags on both sides, matched exactly.
         let names: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();
         let all: Vec<&str> = names.iter().map(String::as_str).collect();
         let request = tagged(names.clone());

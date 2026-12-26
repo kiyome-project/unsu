@@ -17,9 +17,7 @@ use unsu_structs::{
 };
 
 use super::read::query_meta;
-use super::{
-    APPLY_FAILED, Served, WithMeta as _, copied, encode_list, entry, failed, refused, unexpected,
-};
+use super::{APPLY_FAILED, Served, WithMeta as _, encode_list, entry, failed, refused, unexpected};
 use crate::Server;
 
 /// The session TTL bounds without `session_ttl_min` (`server.md` §6.1).
@@ -183,7 +181,7 @@ fn answer(applied: Applied) -> Reply {
 }
 
 async fn reply(method: Method, sessions: Option<Vec<Arc<Session>>>, meta: &QueryMeta) -> Reply {
-    encode_list(method, sessions, copied, |sessions| {
+    encode_list(method, sessions, |sessions| {
         let reply = IndexedSessions {
             sessions,
             ..IndexedSessions::default()

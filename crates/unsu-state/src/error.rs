@@ -2,6 +2,9 @@
 
 use unsu_structs::go::quote;
 
+use crate::data::CHECK_COPIES_MAX;
+use crate::txn::TXN_ANSWER_MAX;
+
 /// What [`StateError::InsertingNode`] puts before the refusal of a registration's node
 /// (`server.md` §5.6). No other error's text begins with it.
 pub const INSERTING_NODE: &str = "failed inserting node: ";
@@ -16,9 +19,18 @@ pub enum StateError {
     /// A registration without an address that does not skip the node update.
     #[error("Must provide address if SkipNodeUpdate is not set")]
     MissingAddress,
-    /// A service without a name.
+    /// A service without a name and an ID (`http-api.md` §9.21).
+    #[error(
+        "service name (Service.Service) is required; both Service ID (Service.ID) and Service Name \
+         cannot be empty"
+    )]
+    MissingService,
+    /// A service with an ID and no name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
+    /// A node with an `ID` that is no UUID (`http-api.md` §9.20).
+    #[error("Bad node ID: {0}")]
+    BadNodeId(String),
     /// A node name registered with the `ID` of another node, or with another `ID` than its node
     /// has, while the stored `serfHealth` is not critical (`server.md` §5.6).
     #[error(
@@ -121,6 +133,21 @@ pub enum StateError {
         /// The check's `CheckID`.
         check: String,
     },
+    // ruling: M5-Q63: the text is unsu's. It repeats nothing of the request: each check of a
+    // transaction that comes after the limit gets it too.
+    /// The checks of one write would copy more than 64 MiB from their services.
+    #[error(
+        "the checks would copy more than {CHECK_COPIES_MAX} bytes of service names and tags, \
+         register fewer at once"
+    )]
+    CheckCopiesTooLarge,
+    // ruling: M5-Q64: the text is unsu's. It repeats nothing of the request, as above.
+    /// The results or the errors of one transaction would take more than 32 MiB.
+    #[error(
+        "the answer to the transaction would take more than {TXN_ANSWER_MAX} bytes, ask for less \
+         at once"
+    )]
+    TxnAnswerTooLarge,
     // ruling: the session text is unrecorded — `http-api.md` §4.7 records only the KV form for
     // txn, and unsu reuses it with `session` for `Session.Apply`.
     /// A KV or session request with an operation unsu does not know (the
@@ -158,9 +185,10 @@ pub enum StateError {
     /// A session naming a check its node does not have.
     #[error("Missing check '{0}' registration")]
     MissingCheckRegistration(String),
-    // ruling: a session cannot be created on a critical check — it would be invalid at once (a
-    // check turning critical invalidates its sessions); the text is unsu's, none is recorded.
-    /// A session naming a check that is critical.
+    /// A session naming a check without a name (`http-api.md` §9.14).
+    #[error("failed check lookup: index error: object is missing a value for this index")]
+    UnnamedCheck,
+    /// A session naming a check that is critical (`http-api.md` §9.14): it would be invalid at once.
     #[error("Check '{0}' is in critical state")]
     CriticalCheck(String),
     /// A prepared query that fails the checks `http-api.md` §7.2 records
@@ -193,6 +221,10 @@ pub enum StateError {
     /// A template expansion that would add more than the limit's bytes.
     #[error("prepared query template expansion would add more than {0} bytes")]
     QueryExpansionTooLarge(usize),
+    // ruling: M5-Q69: the text is unsu's.
+    /// A name longer than the limit's bytes for a template with a `Regexp`.
+    #[error("a prepared query template with a Regexp takes names of up to {0} bytes")]
+    QueryNameTooLong(usize),
     // ruling: an entry needs a key — no text is recorded for system metadata, this one is unsu's.
     /// A system metadata write without an entry or with an empty key.
     #[error("system metadata needs a key")]

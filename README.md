@@ -2,7 +2,7 @@
 
 A clean-room reimplementation of the Consul service-networking platform in Rust. The goal is compatibility with Consul 2.1.x (baseline 2.1.1) at the HTTP API, DNS, CLI, gRPC/xDS and server↔agent wire level, with a server-rendered web UI built on Tabler and htmx 4.
 
-> **Status: Phase 1 (single-datacenter control plane), in progress.** `unsu agent` runs a server: it forms a cluster with other unsu servers, keeps the catalog, health checks, KV store and sessions, and serves Consul's server RPC and, so far for reading only, its HTTP API. There are no ACLs, client agents, DNS or web UI yet, and `agent` and `version` are the only commands. Read [Operating unsu](docs/operating.md) before you run a server.
+> **Status: Phase 1 (single-datacenter control plane), in progress.** `unsu agent` runs a server: it forms a cluster with other unsu servers, keeps the catalog, health checks, KV store and sessions, and serves Consul's server RPC and a part of its HTTP API: reads and writes of all of these, transactions, and prepared queries. There are no ACLs, client agents, DNS or web UI yet, and `agent` and `version` are the only commands. Read [Operating unsu](docs/operating.md) before you run a server.
 
 unsu is an independent project. It is not affiliated with or endorsed by HashiCorp or IBM. "Consul" is a trademark of HashiCorp, used here only to describe compatibility.
 

@@ -178,11 +178,11 @@ fn update_without_coord_answers_an_error_and_stays_up() {
     let c = Cluster::start(&mut sim, 3, &Opts::default());
     sim.client("test", async move {
         let (leader, _) = up(&c, &["n1"]).await?;
-        // http-api.md §7.1: an error, and the server stays up; ruling M4c-Q95: the text.
+        // http-api.md §7.1: an error, and the server stays up; ruling: M5-Q24, Q54: the text.
         let body = update("n1", None);
         assert_eq!(
             refused(leader, "Coordinate.Update", &body).await,
-            "missing coordinate"
+            "invalid coordinate"
         );
         let l: String = de(&rpc(&addr(leader), "Status.Leader", &EMPTY_MAP).await?);
         assert_eq!(l, addr(leader));

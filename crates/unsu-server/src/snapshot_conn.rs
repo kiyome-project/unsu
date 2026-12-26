@@ -116,7 +116,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for Chunks<'_, R> {
 /// one per byte; up to 1 KiB of the archive may be read with the header, so a refused archive
 /// that fits in the header's last chunk closes with a FIN, not a reset. The left-over is the
 /// tail of the last chunk because the header is the stream's first value and `ValueReader`
-/// scans what it holds before every read (kiyome-rpc v0.8.1, still in v0.13.0): its value ends
+/// scans what it holds before every read (kiyome-rpc v0.8.1, still in v0.15.0): its value ends
 /// inside the last chunk. A kiyome-rpc upgrade must re-check this.
 async fn read_header<R: AsyncRead + Unpin>(
     io: &mut R,
@@ -339,7 +339,7 @@ async fn read_some(
 }
 
 /// Reserves room for `room` more bytes in `v`, growing by doubling but never beyond `limit`
-/// bytes in all (review M8): `room` is at most `limit - v.len()`.
+/// bytes in all: `room` is at most `limit - v.len()`.
 fn reserve_within(v: &mut Vec<u8>, room: usize, limit: usize) {
     if v.capacity() - v.len() < room {
         let cap = v.capacity().saturating_mul(2).max(CHUNK).min(limit);
@@ -428,7 +428,7 @@ async fn dial_leader(
 
 /// Copies `from` to the client until `from` ends or fails, the first read within `wait`, the
 /// others within `idle`; sets `copied` once a byte reached the client. Returns how `from` ended:
-/// the bytes read before an error are passed on first (review I1).
+/// the bytes read before an error are passed on first.
 async fn relay(
     io: &mut Io,
     from: &mut (impl AsyncRead + Unpin),
@@ -511,7 +511,7 @@ async fn relay_save(
         leader.shutdown().await.map_err(|e| e.to_string())?;
         Ok::<_, String>(leader)
     };
-    // Final review M9: the leader builds the whole archive before its first byte; it is given
+    // The leader builds the whole archive before its first byte; it is given
     // the time a restore at this server's bound would take, as its build has no bound of its own.
     let wait = first_byte_wait(server, server.0.machine.user_bound());
     let copied = AtomicBool::new(false);
@@ -524,7 +524,7 @@ async fn relay_save(
 
 /// A restore on a follower: the archive to the leader, then its reply (`rpc.md` §9.11,
 /// ruling M4c-Q38). The reply is read while the archive is sent, so a leader that refuses
-/// before reading it (busy, no leader, its own bound) is still heard (review I1).
+/// before reading it (busy, no leader, its own bound) is still heard.
 async fn relay_restore(
     server: &Server,
     io: &mut Io,
@@ -545,7 +545,7 @@ async fn relay_restore(
             for chunk in archive.chunks(CHUNK) {
                 write(&mut to, chunk, idle).await?;
             }
-            // Final review M1: not held while the leader applies it.
+            // Not held while the leader applies it.
             drop(archive);
             to.shutdown().await.map_err(|e| e.to_string())
         };
@@ -556,7 +556,7 @@ async fn relay_restore(
             tokio::select! {
                 w = &mut upload, if written.is_none() => written = Some(w),
                 end = &mut recv => break (end, written),
-                // Final review M3: once the upload failed, a reply comes soon or not at all;
+                // Once the upload failed, a reply comes soon or not at all;
                 // the failed write is the answer.
                 () = tokio::time::sleep(idle), if matches!(written, Some(Err(_))) => {
                     break (Ok(()), written);
@@ -763,7 +763,7 @@ mod tests {
     // req: ARC-6
     #[test]
     fn archive_buffer_stays_within_its_limit() {
-        // review M8: doubling stops at the limit.
+        // Doubling stops at the limit.
         let limit = 5 * CHUNK + 123;
         let mut v = Vec::new();
         while v.len() < limit {
@@ -779,7 +779,7 @@ mod tests {
     // req: WIRE-004, SNAP-001
     #[test]
     fn relayed_save_waits_for_a_slow_leader() {
-        // Final review M9: the leader builds for longer than the client timeout.
+        // The leader builds for longer than the client timeout.
         let mut sim = sim(120);
         let opts = Opts {
             hcl: "limits {\n  rpc_client_timeout = \"2s\"\n}".into(),

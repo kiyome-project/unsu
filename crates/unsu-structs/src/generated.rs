@@ -1279,6 +1279,9 @@ pub struct CheckType {
     /// Wire key `TCP`, Go type `string`.
     #[serde(rename = "TCP")]
     pub tcp: String,
+    /// Wire key `TCPUseTLS`, Go type `bool`.
+    #[serde(rename = "TCPUseTLS")]
+    pub tcp_use_tls: bool,
     /// Wire key `TLSServerName`, Go type `string`.
     #[serde(rename = "TLSServerName")]
     pub tls_server_name: String,
@@ -1298,7 +1301,7 @@ pub struct CheckType {
 
 impl Serialize for CheckType {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let mut st = s.serialize_struct("CheckType", 33)?;
+        let mut st = s.serialize_struct("CheckType", 34)?;
         st.serialize_field("AliasNode", &self.alias_node)?;
         st.serialize_field("AliasService", &self.alias_service)?;
         st.serialize_field("Body", &self.body)?;
@@ -1330,6 +1333,7 @@ impl Serialize for CheckType {
         st.serialize_field("Status", &self.status)?;
         st.serialize_field("SuccessBeforePassing", &self.success_before_passing)?;
         st.serialize_field("TCP", &self.tcp)?;
+        st.serialize_field("TCPUseTLS", &self.tcp_use_tls)?;
         st.serialize_field("TLSServerName", &self.tls_server_name)?;
         st.serialize_field("TLSSkipVerify", &self.tls_skip_verify)?;
         st.serialize_field("TTL", &self.ttl)?;
@@ -1369,6 +1373,7 @@ impl GoZero for CheckType {
             && self.status.is_go_zero()
             && self.success_before_passing.is_go_zero()
             && self.tcp.is_go_zero()
+            && self.tcp_use_tls.is_go_zero()
             && self.tls_server_name.is_go_zero()
             && self.tls_skip_verify.is_go_zero()
             && self.ttl.is_go_zero()
@@ -5941,6 +5946,9 @@ impl GoZero for ServiceConnect {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ServiceDefinition {
+    /// Wire key `AI`, Go type `interface{}`; omitted when zero in json.
+    #[serde(rename = "AI")]
+    pub ai: Opaque,
     /// Wire key `Address`, Go type `string`.
     #[serde(rename = "Address")]
     pub address: String,
@@ -5974,6 +5982,9 @@ pub struct ServiceDefinition {
     /// Wire key `Port`, Go type `int`.
     #[serde(rename = "Port")]
     pub port: i64,
+    /// Wire key `Ports`, Go type `[]ServicePort`.
+    #[serde(rename = "Ports")]
+    pub ports: Option<Vec<ServicePort>>,
     /// Wire key `Proxy`, Go type `*ConnectProxyConfig`.
     #[serde(rename = "Proxy")]
     pub proxy: Option<Box<ConnectProxyConfig>>,
@@ -5997,7 +6008,10 @@ pub struct ServiceDefinition {
 impl Serialize for ServiceDefinition {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let json = s.is_human_readable();
-        let mut st = s.serialize_struct("ServiceDefinition", 17)?;
+        let mut st = s.serialize_struct("ServiceDefinition", 19)?;
+        if !json || !self.ai.is_go_zero() {
+            st.serialize_field("AI", &self.ai)?;
+        }
         st.serialize_field("Address", &self.address)?;
         st.serialize_field("Check", &self.check)?;
         st.serialize_field("Checks", &self.checks)?;
@@ -6011,6 +6025,7 @@ impl Serialize for ServiceDefinition {
         st.serialize_field("Meta", &self.meta)?;
         st.serialize_field("Name", &self.name)?;
         st.serialize_field("Port", &self.port)?;
+        st.serialize_field("Ports", &self.ports)?;
         st.serialize_field("Proxy", &self.proxy)?;
         st.serialize_field("SocketPath", &self.socket_path)?;
         st.serialize_field("TaggedAddresses", &self.tagged_addresses)?;
@@ -6023,7 +6038,8 @@ impl Serialize for ServiceDefinition {
 
 impl GoZero for ServiceDefinition {
     fn is_go_zero(&self) -> bool {
-        self.address.is_go_zero()
+        self.ai.is_go_zero()
+            && self.address.is_go_zero()
             && self.check.is_go_zero()
             && self.checks.is_go_zero()
             && self.connect.is_go_zero()
@@ -6034,6 +6050,7 @@ impl GoZero for ServiceDefinition {
             && self.meta.is_go_zero()
             && self.name.is_go_zero()
             && self.port.is_go_zero()
+            && self.ports.is_go_zero()
             && self.proxy.is_go_zero()
             && self.socket_path.is_go_zero()
             && self.tagged_addresses.is_go_zero()
@@ -7520,6 +7537,9 @@ pub struct Upstream {
     /// Wire key `DestinationPeer`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationPeer")]
     pub destination_peer: String,
+    /// Wire key `DestinationPort`, Go type `string`; omitted when zero in json.
+    #[serde(rename = "DestinationPort")]
+    pub destination_port: String,
     /// Wire key `DestinationType`, Go type `string`.
     #[serde(rename = "DestinationType")]
     pub destination_type: String,
@@ -7546,7 +7566,7 @@ pub struct Upstream {
 impl Serialize for Upstream {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let json = s.is_human_readable();
-        let mut st = s.serialize_struct("Upstream", 14)?;
+        let mut st = s.serialize_struct("Upstream", 15)?;
         if !json || !self.centrally_configured.is_go_zero() {
             st.serialize_field("CentrallyConfigured", &self.centrally_configured)?;
         }
@@ -7563,6 +7583,9 @@ impl Serialize for Upstream {
         }
         if !json || !self.destination_peer.is_go_zero() {
             st.serialize_field("DestinationPeer", &self.destination_peer)?;
+        }
+        if !json || !self.destination_port.is_go_zero() {
+            st.serialize_field("DestinationPort", &self.destination_port)?;
         }
         st.serialize_field("DestinationType", &self.destination_type)?;
         if !json {
@@ -7594,6 +7617,7 @@ impl GoZero for Upstream {
             && self.destination_namespace.is_go_zero()
             && self.destination_partition.is_go_zero()
             && self.destination_peer.is_go_zero()
+            && self.destination_port.is_go_zero()
             && self.destination_type.is_go_zero()
             && self.ingress_hosts.is_go_zero()
             && self.local_bind_address.is_go_zero()

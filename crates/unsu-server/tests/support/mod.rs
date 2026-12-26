@@ -725,7 +725,7 @@ impl Cluster {
                     .map(|j| format!("{}:{SERF_LAN}", turmoil::lookup(host(j))))
                     .collect();
                 if i > 1 && !o.retry_join_to_first {
-                    // Until one is up; `join.rs` is Task 11's.
+                    // Until one is up; `join.rs` tests the join itself.
                     while node.membership().lan().join(&to).await.is_err() {
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
@@ -1038,6 +1038,11 @@ pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
     for (i, (key, value)) in (first..).zip(kv) {
         fsm.apply(i, 0, &kv_set(key, value.clone())).unwrap();
     }
+    archive_of(index, &fsm)
+}
+
+/// A Consul archive of `fsm`, saved at `index` (`snapshot.md` §1).
+pub fn archive_of(index: u64, fsm: &unsu_fsm::Fsm) -> Vec<u8> {
     let meta = kiyome_snapshot::SnapshotMeta::new(
         1,
         index,
@@ -1476,4 +1481,11 @@ pub mod capture {
         fn enter(&self, _: &Id) {}
         fn exit(&self, _: &Id) {}
     }
+}
+
+/// The text between the headings `from` and `to` of the log `w17`.
+pub fn w17(from: &str, to: &str) -> &'static str {
+    let log = include_str!("../../../../fixtures/api/server-agent/logs/w17-1.txt");
+    let log = log.split_once(from).unwrap().1;
+    log.split_once(to).unwrap().0
 }

@@ -1,0 +1,223 @@
+# item w1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== PUT /v1/kv/<key>
+  nothing: 200 'true'; stored 'v'
+  index=abc: 400 'Invalid index'; not stored
+  wait=abc: 400 'Invalid wait time'; not stored
+  stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'; not stored
+  max_stale=abc: 400 'Invalid max_stale value "abc"'; not stored
+  max_stale=1s&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'; not stored
+  near=x&cached: 200 'true'; stored 'v'
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  ns=: 200 'true'; stored 'v'
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; not stored
+  Cache-Control: max-age=abc: 400 'Invalid Cache-Control header.'; not stored
+== DELETE /v1/kv/<key>
+  nothing: 200 'true'; deleted
+  index=abc: 400 'Invalid index'; still there
+  wait=abc: 400 'Invalid wait time'; still there
+  stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'; still there
+  max_stale=abc: 400 'Invalid max_stale value "abc"'; still there
+  max_stale=1s&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'; still there
+  near=x&cached: 200 'true'; deleted
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; still there
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; still there
+  ns=: 200 'true'; deleted
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; still there
+  Cache-Control: max-age=abc: 400 'Invalid Cache-Control header.'; still there
+== PUT /v1/catalog/register
+  nothing: 200 'true'; stored
+  index=abc: 200 'true'; stored
+  wait=abc: 200 'true'; stored
+  stale&consistent: 200 'true'; stored
+  max_stale=abc: 200 'true'; stored
+  max_stale=1s&consistent: 200 'true'; stored
+  near=x&cached: 200 'true'; stored
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  ns=: 200 'true'; stored
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; not stored
+  Cache-Control: max-age=abc: 200 'true'; stored
+== PUT /v1/catalog/deregister
+  nothing: 200 'true'; gone
+  index=abc: 200 'true'; gone
+  wait=abc: 200 'true'; gone
+  stale&consistent: 200 'true'; gone
+  max_stale=abc: 200 'true'; gone
+  max_stale=1s&consistent: 200 'true'; gone
+  near=x&cached: 200 'true'; gone
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; still there
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; still there
+  ns=: 200 'true'; gone
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; still there
+  Cache-Control: max-age=abc: 200 'true'; gone
+== PUT /v1/session/create
+  nothing: 200 '{"ID":"<uuid>"}'; carried out
+  index=abc: 200 '{"ID":"<uuid>"}'; carried out
+  wait=abc: 200 '{"ID":"<uuid>"}'; carried out
+  stale&consistent: 200 '{"ID":"<uuid>"}'; carried out
+  max_stale=abc: 200 '{"ID":"<uuid>"}'; carried out
+  max_stale=1s&consistent: 200 '{"ID":"<uuid>"}'; carried out
+  near=x&cached: 200 '{"ID":"<uuid>"}'; carried out
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not carried out
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not carried out
+  ns=: 200 '{"ID":"<uuid>"}'; carried out
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; not carried out
+  Cache-Control: max-age=abc: 200 '{"ID":"<uuid>"}'; carried out
+== PUT /v1/session/renew/<id>
+  nothing: 200 '[{"ID":"<uuid>","Name":"","Node":"sess","LockDelay":15000000000,"Behavior":"release","TTL":"","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  index=abc: 400 'Invalid index'
+  wait=abc: 400 'Invalid wait time'
+  stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  max_stale=abc: 400 'Invalid max_stale value "abc"'
+  max_stale=1s&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  near=x&cached: 200 '[{"ID":"<uuid>","Name":"","Node":"sess","LockDelay":15000000000,"Behavior":"release","TTL":"","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  ns=: 200 '[{"ID":"<uuid>","Name":"","Node":"sess","LockDelay":15000000000,"Behavior":"release","TTL":"","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  Cache-Control: max-age=abc: 400 'Invalid Cache-Control header.'
+== PUT /v1/session/destroy/<id>
+  nothing: 200 'true'; carried out
+  index=abc: 200 'true'; carried out
+  wait=abc: 200 'true'; carried out
+  stale&consistent: 200 'true'; carried out
+  max_stale=abc: 200 'true'; carried out
+  max_stale=1s&consistent: 200 'true'; carried out
+  near=x&cached: 200 'true'; carried out
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not carried out
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not carried out
+  ns=: 200 'true'; carried out
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; not carried out
+  Cache-Control: max-age=abc: 200 'true'; carried out
+== PUT /v1/txn, a set
+  nothing: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t0","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  index=abc: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t1","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  wait=abc: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t2","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  stale&consistent: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t3","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  max_stale=abc: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t4","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  max_stale=1s&consistent: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t5","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  near=x&cached: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t6","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  ns=x: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t7","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  ns=default: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t8","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  ns=: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t9","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  partition=x: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t10","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+  Cache-Control: max-age=abc: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"t11","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'; stored 'v'
+== PUT /v1/txn, a get
+  nothing: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[{"KV":{"LockIndex":N,"Key":"p0","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  index=abc: 400 'Invalid index'
+  wait=abc: 400 'Invalid wait time'
+  stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  max_stale=abc: 400 'Invalid max_stale value "abc"'
+  max_stale=1s&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  near=x&cached: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[{"KV":{"LockIndex":N,"Key":"p0","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  ns=x: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[{"KV":{"LockIndex":N,"Key":"p0","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  ns=default: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[{"KV":{"LockIndex":N,"Key":"p0","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  ns=: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[{"KV":{"LockIndex":N,"Key":"p0","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  partition=x: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[{"KV":{"LockIndex":N,"Key":"p0","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  Cache-Control: max-age=abc: 400 'Invalid Cache-Control header.'
+== POST /v1/query
+  nothing: 200 '{"ID":"<uuid>"}'; carried out
+  index=abc: 200 '{"ID":"<uuid>"}'; carried out
+  wait=abc: 200 '{"ID":"<uuid>"}'; carried out
+  stale&consistent: 200 '{"ID":"<uuid>"}'; carried out
+  max_stale=abc: 200 '{"ID":"<uuid>"}'; carried out
+  max_stale=1s&consistent: 200 '{"ID":"<uuid>"}'; carried out
+  near=x&cached: 200 '{"ID":"<uuid>"}'; carried out
+  ns=x: 200 '{"ID":"<uuid>"}'; carried out
+  ns=default: 200 '{"ID":"<uuid>"}'; carried out
+  ns=: 200 '{"ID":"<uuid>"}'; carried out
+  partition=x: 200 '{"ID":"<uuid>"}'; carried out
+  Cache-Control: max-age=abc: 200 '{"ID":"<uuid>"}'; carried out
+== PUT /v1/query/<id>
+  nothing: 200 ''; changed
+  index=abc: 200 ''; changed
+  wait=abc: 200 ''; changed
+  stale&consistent: 200 ''; changed
+  max_stale=abc: 200 ''; changed
+  max_stale=1s&consistent: 200 ''; changed
+  near=x&cached: 200 ''; changed
+  ns=x: 200 ''; changed
+  ns=default: 200 ''; changed
+  ns=: 200 ''; changed
+  partition=x: 200 ''; changed
+  Cache-Control: max-age=abc: 200 ''; changed
+== DELETE /v1/query/<id>
+  nothing: 200 ''; carried out
+  index=abc: 200 ''; carried out
+  wait=abc: 200 ''; carried out
+  stale&consistent: 200 ''; carried out
+  max_stale=abc: 200 ''; carried out
+  max_stale=1s&consistent: 200 ''; carried out
+  near=x&cached: 200 ''; carried out
+  ns=x: 200 ''; carried out
+  ns=default: 200 ''; carried out
+  ns=: 200 ''; carried out
+  partition=x: 200 ''; carried out
+  Cache-Control: max-age=abc: 200 ''; carried out
+== PUT /v1/operator/autopilot/configuration
+  nothing: 200 'true'; stored
+  index=abc: 200 'true'; stored
+  wait=abc: 200 'true'; stored
+  stale&consistent: 200 'true'; stored
+  max_stale=abc: 200 'true'; stored
+  max_stale=1s&consistent: 200 'true'; stored
+  near=x&cached: 200 'true'; stored
+  ns=x: 200 'true'; stored
+  ns=default: 200 'true'; stored
+  ns=: 200 'true'; stored
+  partition=x: 200 'true'; stored
+  Cache-Control: max-age=abc: 200 'true'; stored
+== PUT /v1/coordinate/update
+  nothing: 200 ''; stored
+  index=abc: 200 ''; stored
+  wait=abc: 200 ''; stored
+  stale&consistent: 200 ''; stored
+  max_stale=abc: 200 ''; stored
+  max_stale=1s&consistent: 200 ''; stored
+  near=x&cached: 200 ''; stored
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  ns=: 200 ''; stored
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'; not stored
+  Cache-Control: max-age=abc: 200 ''; stored
+== what is refused first, PUT /v1/kv with 524289 bytes
+  PUT /v1/kv/big?, 524289 bytes: 413 [Connection: close] 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'; not stored
+  PUT /v1/kv/big?, 1 byte: 200 'true'; stored 'x'
+  PUT /v1/kv/big?ns=x, 524289 bytes: 400 [Connection: close] 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  PUT /v1/kv/big?ns=x, 1 byte: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  PUT /v1/kv/big?flags=abc, 524289 bytes: 500 [Connection: close] 'strconv.ParseUint: parsing "abc": invalid syntax'; not stored
+  PUT /v1/kv/big?flags=abc, 1 byte: 500 'strconv.ParseUint: parsing "abc": invalid syntax'; not stored
+  PUT /v1/kv/big?cas=1&acquire=x, 524289 bytes: 400 [Connection: close] 'Conflicting flags: acquire=x&cas=1\n'; not stored
+  PUT /v1/kv/big?cas=1&acquire=x, 1 byte: 400 'Conflicting flags: acquire=x&cas=1\n'; not stored
+  PUT /v1/kv/big?acquire=, 524289 bytes: 413 [Connection: close] 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'; not stored
+  PUT /v1/kv/big?acquire=, 1 byte: 500 'raft apply failed: missing session'; not stored
+  PUT /v1/kv/big?cas=abc, 524289 bytes: 500 [Connection: close] 'strconv.ParseUint: parsing "abc": invalid syntax'; not stored
+  PUT /v1/kv/big?cas=abc, 1 byte: 500 'strconv.ParseUint: parsing "abc": invalid syntax'; not stored
+  PUT /v1/kv/big?dc=nope, 524289 bytes: 413 [Connection: close] 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'; not stored
+  PUT /v1/kv/big?dc=nope, 1 byte: 500 'No path to datacenter'; not stored
+  PUT /v1/kv/big?index=abc, 524289 bytes: 400 [Connection: close] 'Invalid index'; not stored
+  PUT /v1/kv/big?index=abc, 1 byte: 400 'Invalid index'; not stored
+  PUT /v1/kv/big?flags=abc&cas=1&acquire=x, 524289 bytes: 400 [Connection: close] 'Conflicting flags: acquire=x&cas=1&flags=abc\n'; not stored
+  PUT /v1/kv/big?flags=abc&cas=1&acquire=x, 1 byte: 400 'Conflicting flags: acquire=x&cas=1&flags=abc\n'; not stored
+  PUT /v1/kv/big?cas=1&acquire=x&ns=x, 524289 bytes: 400 [Connection: close] 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  PUT /v1/kv/big?cas=1&acquire=x&ns=x, 1 byte: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  PUT /v1/kv/big?flags=abc&ns=x, 524289 bytes: 400 [Connection: close] 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  PUT /v1/kv/big?flags=abc&ns=x, 1 byte: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'; not stored
+  PUT /v1/kv/?ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  DELETE /v1/kv/?ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  PUT /v1/kv/%2Fa?ns=x: 500 "invalid key name, must not begin with '/'"
+  PUT /v1/kv/%2Fa?flags=abc: 500 "invalid key name, must not begin with '/'"
+  PUT /v1/kv/%2Fa?cas=1&acquire=x: 500 "invalid key name, must not begin with '/'"
+  PUT /v1/kv/k?ns=x&partition=y: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  POST /v1/kv/k?ns=x: 405 [Allow: OPTIONS,GET,PUT,DELETE] 'method POST not allowed'
+  PUT /v1/catalog/nodes?ns=x: 405 [Allow: OPTIONS,GET] 'method PUT not allowed'
+  PUT /v1/nope?ns=x: 404 'Invalid URL path: not a recognized HTTP API endpoint\n'
+  PUT /v1/catalog/register?ns=x, body '{': 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  PUT /v1/catalog/register?ns=x, body '< *524289>': 413 [Connection: close] 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/create?ns=x, body '{': 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  PUT /v1/session/create?dc=nope, body '{': 400 'Request decode failed: unexpected EOF'
+  PUT /v1/txn?ns=x, body '{': 400 'Failed to parse body: unexpected EOF'
+  PUT /v1/txn?dc=nope, body '{': 400 'Failed to parse body: unexpected EOF'
+  PUT /v1/session/renew/x?ns=x, body '': 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  PUT /v1/session/renew/?ns=x, body '': 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'

@@ -42,7 +42,7 @@ fn follower(c: &Cluster, leader: usize) -> usize {
     c.all().into_iter().rev().find(|i| *i != leader).unwrap()
 }
 
-/// Task 10's session entries: register `n1`, create session `s1` with `LockDelay` 10 s, lock
+/// Session entries: register `n1`, create session `s1` with `LockDelay` 10 s, lock
 /// `k` with it, destroy it.
 fn session_entries() -> Vec<Vec<u8>> {
     let session = |op: &str| {

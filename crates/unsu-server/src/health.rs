@@ -366,7 +366,7 @@ impl Server {
     /// The membership and this server's own figures: `LastContact` 0 on the leader, else
     /// [`Server::contact_age`] (rulings M4d-Q53, Q62).
     pub(crate) fn view(&self) -> View {
-        // Before the metrics are borrowed (final review I1).
+        // Before the metrics are borrowed.
         let age = self.contact_age();
         let m = self.0.raft.metrics();
         let m = m.borrow();

@@ -1,5 +1,6 @@
 //! The tables, the store types and the write transaction.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet, Vector};
@@ -58,6 +59,11 @@ pub struct Data {
     pub(crate) sessions: OrdMap<String, Arc<Session>>,
     /// `(node, session ID)` of every session.
     pub(crate) sessions_by_node: OrdSet<(String, String)>,
+    /// `(hash of node and check, session ID)` for every check that a session names, by
+    /// [`check_hash`](crate::session::check_hash). A name can be long and is in the session
+    /// already; the ID is shared by the entries of a session.
+    // ruling: M5-Q66
+    pub(crate) sessions_by_check: OrdSet<(u64, Arc<str>)>,
     /// Coordinates by `(node, segment)`; by node is a range of this map.
     pub(crate) coordinates: OrdMap<Key, Arc<Coordinate>>,
     /// Prepared queries by ID.
@@ -98,6 +104,7 @@ impl PartialEq for Data {
             lock_delays: _,
             sessions,
             sessions_by_node,
+            sessions_by_check,
             coordinates,
             queries,
             queries_by_name,
@@ -120,6 +127,7 @@ impl PartialEq for Data {
             && *tombstones == other.tombstones
             && *sessions == other.sessions
             && *sessions_by_node == other.sessions_by_node
+            && *sessions_by_check == other.sessions_by_check
             && *coordinates == other.coordinates
             && *queries == other.queries
             && *queries_by_name == other.queries_by_name
@@ -181,12 +189,32 @@ impl TableIndexFor for kiyome_state::State<Data, Table> {
     }
 }
 
+/// The most bytes that the checks of one [`Write`] take from their services, which have them
+/// already: the names and tags, and [`TAG_ITSELF`] for each tag. Replicated semantics: servers
+/// that count differently answer the same entry differently.
+// ruling: M5-Q63
+pub(crate) const CHECK_COPIES_MAX: usize = 64 << 20;
+
+/// The size of a `String` without its text on a 64-bit server; a number, so that every server
+/// counts alike.
+pub(crate) const TAG_ITSELF: usize = 24;
+
 /// One Raft entry's writes. Nothing is visible until [`commit`](Self::commit);
 /// dropping a `Write` discards it and wakes nobody.
 pub struct Write<'a> {
     txn: kiyome_state::Txn<'a, Data, Table>,
     /// Wall-clock time in Unix nanoseconds, for lock delays (0 if not set).
     now: u64,
+    /// The bytes counted against [`CHECK_COPIES_MAX`] so far, those of a refused check too.
+    pub(crate) check_copies: usize,
+    /// The nodes, by [`node_key`](crate::node_key), whose services' entries are at this write's
+    /// index.
+    // ruling: M5-Q65
+    pub(crate) moved_nodes: BTreeSet<String>,
+    /// Whether the lock delays that are over are gone.
+    pub(crate) pruned: bool,
+    /// See [`set_unanswered`](Self::set_unanswered).
+    pub(crate) unanswered: bool,
 }
 
 /// Opens a write for the Raft entry at `index`.
@@ -197,6 +225,10 @@ pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::E
     Ok(Write {
         txn: store.txn(index)?,
         now: 0,
+        check_copies: 0,
+        moved_nodes: BTreeSet::new(),
+        pruned: false,
+        unanswered: false,
     })
 }
 
@@ -213,6 +245,12 @@ impl Write<'_> {
     /// `LockDelay` after the epoch, so they never block.
     pub fn set_now(&mut self, unix_nanos: u64) {
         self.now = unix_nanos;
+    }
+
+    /// Says that nobody reads the answer of a [transaction](Self::txn): it counts its results and
+    /// its errors and does the same to the state, but has no results and no texts of errors.
+    pub fn set_unanswered(&mut self) {
+        self.unanswered = true;
     }
 
     /// The time given to [`set_now`](Self::set_now).
@@ -245,9 +283,13 @@ impl Write<'_> {
         self.txn.data_mut()
     }
 
-    /// Moves the named entry `key` to this write's index.
+    /// Moves the named entry `key` to this write's index, and wakes the reads of a service with its
+    /// entry: each change to what they answer comes by here.
     pub(crate) fn set_entry(&mut self, key: IndexKey) {
         let index = self.index();
+        if let IndexKey::Service(name) = &key {
+            self.txn.touch_key(&WatchKey::ServiceName(name.clone()));
+        }
         self.data_mut().index_entries.insert(key, index);
     }
 
@@ -268,7 +310,7 @@ mod tests {
     #[test]
     fn equality_compares_every_field_but_lock_delays() {
         let base = Data::default();
-        let changes: [fn(&mut Data); 21] = [
+        let changes: [fn(&mut Data); 22] = [
             |d| _ = d.nodes.insert(String::new(), Arc::default()),
             |d| _ = d.nodes_by_id.insert(String::new(), String::new()),
             |d| _ = d.services.insert(Key::default(), Arc::default()),
@@ -281,6 +323,7 @@ mod tests {
             |d| _ = d.tombstones.insert(String::new(), Arc::default()),
             |d| _ = d.sessions.insert(String::new(), Arc::default()),
             |d| _ = d.sessions_by_node.insert(Key::default()),
+            |d| _ = d.sessions_by_check.insert((0, Arc::from(""))),
             |d| _ = d.coordinates.insert(Key::default(), Arc::default()),
             |d| _ = d.queries.insert(String::new(), Arc::default()),
             |d| _ = d.queries_by_name.insert(String::new(), String::new()),

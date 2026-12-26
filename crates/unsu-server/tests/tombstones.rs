@@ -1,4 +1,4 @@
-//! The leader's tombstone GC (Task 14): a tombstone is reaped when the leader's wall clock
+//! The leader's tombstone GC: a tombstone is reaped when the leader's wall clock
 //! passes its delete, or the leader's establishment, plus 15 min rounded up to the next 30 s
 //! (`server.md` §7; rulings M4d-Q50, Q60). A delete beside the GC's own reap is checked by the
 //! unit test `tombstone_gc::tests::delete_beside_a_reap_is_hinted`.

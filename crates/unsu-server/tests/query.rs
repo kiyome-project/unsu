@@ -236,23 +236,16 @@ fn session_and_query_ids_are_assigned_before_propose() {
         });
         let session: String = de(&rpc(&addr(1), "Session.Apply", &s).await?);
         assert_eq!(session, expected.generate().to_string());
-        // A given `Query.ID` is ignored (http-api.md §7.2: the path decides).
-        let given = "6f2a9c1e-0000-4000-8000-000000000001";
         let id = apply(
             1,
             "create",
             PreparedQuery {
-                id: given.into(),
                 session,
                 ..query("", "web")
             },
         )
         .await;
         assert_eq!(id, expected.generate().to_string());
-        assert_eq!(
-            refused(1, "PreparedQuery.Get", &get_body(given)).await,
-            NOT_FOUND
-        );
         let reply = rpc(&addr(1), "PreparedQuery.Get", &get_body(&id)).await?;
         let queries = de::<IndexedPreparedQueries>(&reply).queries.unwrap();
         assert_eq!(queries.len(), 1);
@@ -260,6 +253,72 @@ fn session_and_query_ids_are_assigned_before_propose() {
             (queries[0].id.as_str(), queries[0].service.service.as_str()),
             (id.as_str(), "web")
         );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: PQ-001, WIRE-004
+#[test]
+fn an_id_in_a_create_is_refused() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let log = last_log(&c, 1);
+        // http-api.md §9.14; ruling: M5-Q54.
+        let given = PreparedQuery {
+            id: "6f2a9c1e-0000-4000-8000-000000000001".into(),
+            ..query("a", "web")
+        };
+        let body = apply_body("create", given);
+        assert_eq!(
+            refused(1, "PreparedQuery.Apply", &body).await,
+            "ID must be empty when creating a new prepared query"
+        );
+        assert_eq!((list("").await, last_log(&c, 1)), ((None, 1), log));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: PQ-001, WIRE-004
+#[test]
+fn a_dns_ttl_is_a_duration_of_zero_or_more() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let with_ttl = |id: &str, ttl: &str| {
+            let mut query = PreparedQuery {
+                id: id.into(),
+                ..query("a", "web")
+            };
+            query.dns.ttl = ttl.into();
+            query
+        };
+        let id = apply(1, "create", with_ttl("", "0s")).await;
+        let log = last_log(&c, 1);
+        // http-api.md §9.14.
+        for (ttl, text) in [
+            (
+                "abc",
+                r#"Invalid prepared query: Bad DNS TTL 'abc': time: invalid duration "abc""#,
+            ),
+            (
+                "-1s",
+                "Invalid prepared query: DNS TTL '-1000000000', must be >=0",
+            ),
+        ] {
+            for (op, id) in [("create", ""), ("update", &*id)] {
+                let body = apply_body(op, with_ttl(id, ttl));
+                assert_eq!(refused(1, "PreparedQuery.Apply", &body).await, text, "{op}");
+            }
+        }
+        assert_eq!(last_log(&c, 1), log);
+        // A delete looks at the ID alone.
+        apply(1, "delete", with_ttl(&id, "abc")).await;
+        assert_eq!(list("").await.0, None);
         Ok(())
     });
     sim.run().unwrap();
@@ -592,6 +651,52 @@ fn explain_expands_templates() {
         }
         let b = enc(&exec_req("nope"));
         assert_eq!(refused(1, "PreparedQuery.Explain", &b).await, NOT_FOUND);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: PQ-001, ARC-6, FSM-2
+#[test]
+fn a_restored_template_beyond_the_limits_matches_nothing() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // ruling: M5-Q69: it held a thread for 5.6 s once it matched.
+        let bad = PreparedQuery {
+            template: QueryTemplateOptions {
+                r#type: "name_prefix_match".into(),
+                regexp: format!("^(?:{}){{4}}$", "(a*)".repeat(1000)),
+                ..QueryTemplateOptions::default()
+            },
+            ..query("a", "web${match(0)}")
+        };
+        let body = apply_body("create", bad.clone());
+        assert_eq!(
+            refused(1, "PreparedQuery.Apply", &body).await,
+            "raft apply failed: failed compiling template: Bad Regexp: pattern compiles to more \
+             than 69632 bytes"
+        );
+        let good = kiyome_snapshot::read_archive(&support::archive_with(5, &[])[..])?;
+        let mut bin = good.state_bin.clone();
+        let bad = PreparedQuery {
+            id: "6f2a9c1e-0000-4000-8000-000000000001".into(),
+            ..bad
+        };
+        kiyome_snapshot::StateBin::write_record(&mut bin, 7, &enc(&bad));
+        let archive = kiyome_snapshot::write_archive(Vec::new(), &good.meta, &bin, 0)?;
+        let server = c.server(1).unwrap();
+        server.restore(archive).await?;
+        let body = enc(&exec_req(&"a".repeat(200)));
+        let explained = rpc(&addr(1), "PreparedQuery.Explain", &body).await?;
+        let explained: PreparedQueryExplainResponse = de(&explained);
+        assert_eq!(explained.query.id, bad.id);
+        assert_eq!(explained.query.service.service, "web");
+        let executed = rpc(&addr(1), "PreparedQuery.Execute", &body).await?;
+        let executed: PreparedQueryExecuteResponse = de(&executed);
+        assert_eq!(executed.service, "web");
+        assert_eq!(server.halted(), None);
         Ok(())
     });
     sim.run().unwrap();

@@ -1,6 +1,5 @@
 //! The timers of a connection's socket (http-api.md §9.7; ruling M5-Q12). They are absolute: a
-//! client that sends or reads a little now and then does not extend them. The body of a request that
-//! stops coming is not cut yet; that comes with the routes that read one (Task 11 of M5).
+//! client that sends or reads a little now and then does not extend them.
 //!
 //! [`Timed`] is the stream hyper works on. It shares its [`State`] with the [`Exchange`], by
 //! which the service tells where a request begins and its answer ends. hyper polls the stream on
@@ -24,7 +23,7 @@ use tokio::time::{Instant, Sleep, sleep_until};
 const HEADER: Duration = Duration::from_secs(10);
 /// Between an answer and the next request (http-api.md §9.7).
 const IDLE: Duration = Duration::from_secs(120);
-/// For an answer, from the end of its request's header (http-api.md §9.7).
+/// For a request's body and its answer together, from the end of the header (http-api.md §9.7).
 const ANSWER: Duration = Duration::from_mins(15);
 /// For what goes out without a request: hyper's own refusals and the end of TLS (unsu value).
 const CLOSE: Duration = Duration::from_secs(10);
@@ -53,7 +52,7 @@ enum Part {
     /// Behind a whole header, with these bytes. hyper has them too, and gives the request to the
     /// service, which tells the length of the body.
     Held(Vec<u8>),
-    /// In a body, that far from its end.
+    /// In a body, that far from its end; `u64::MAX` and less for one of unknown length.
     Body(u64),
 }
 
@@ -161,6 +160,14 @@ impl Exchange {
         is_cut
     }
 
+    /// Whether the client owes bytes of the body.
+    // shortcut: the end of a chunked body is not seen, so it is always owed, and a request with one
+    // is cut after `ANSWER` though the work goes on; no route works that long. Upgrade: a wrapper
+    // around the body that tells its end.
+    pub(super) fn owes_body(&self) -> bool {
+        matches!(self.state().part, Part::Body(left) if left > 0)
+    }
+
     /// hyper has the last of the answer. The idle time runs from its last write, see
     /// [`State::flushed`].
     pub(super) fn end(&self) {
@@ -177,6 +184,9 @@ pub(super) struct Timed<S> {
     /// Whether a read has told that the time is over. hyper takes that for the client's end and
     /// closes in order, for which writes must go on.
     read_is_over: bool,
+    /// Whether the time was over before the body was here. hyper then still writes the answer of
+    /// the service, of which nothing may go out (ruling M5-Q47).
+    body_is_over: bool,
 }
 
 impl<S> Timed<S> {
@@ -195,6 +205,7 @@ impl<S> Timed<S> {
             exchange: exchange.clone(),
             timer: Box::pin(sleep_until(by)),
             read_is_over: false,
+            body_is_over: false,
         };
         (timed, exchange)
     }
@@ -210,18 +221,27 @@ impl<S> Timed<S> {
         if self.timer.deadline() != by {
             self.timer.as_mut().reset(by);
         }
-        match self.timer.as_mut().poll(cx) {
-            Poll::Ready(()) => Err(io::ErrorKind::TimedOut.into()),
-            Poll::Pending => Ok(()),
+        // The timer alone does not tell it to a connection that is always busy: tokio then holds
+        // back both.
+        if self.timer.as_mut().poll(cx).is_ready() || Instant::now() >= by {
+            return Err(io::ErrorKind::TimedOut.into());
         }
+        Ok(())
     }
 
-    /// Holds a write, a flush or a shutdown that is pending to the deadline.
-    fn wrote<T>(
+    /// Polls a write, a flush or a shutdown, and holds one that is pending to the deadline.
+    fn timed_write<T>(
         &mut self,
         cx: &mut Context<'_>,
-        polled: Poll<io::Result<T>>,
-    ) -> Poll<io::Result<T>> {
+        poll: impl FnOnce(Pin<&mut S>, &mut Context<'_>) -> Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>>
+    where
+        S: Unpin,
+    {
+        if self.body_is_over {
+            return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+        }
+        let polled = poll(Pin::new(&mut self.io), cx);
         if polled.is_pending() {
             let by = Instant::now() + CLOSE;
             self.exchange.state().write_by.get_or_insert(by);
@@ -246,6 +266,10 @@ impl<S: AsyncRead + Unpin> AsyncRead for Timed<S> {
         let polled = Pin::new(&mut this.io).poll_read(cx, buf);
         if polled.is_pending() {
             let checked = this.check(cx);
+            if checked.is_err() && this.exchange.owes_body() {
+                this.body_is_over = true;
+                return Poll::Ready(checked);
+            }
             // Else the write fails.
             if !this.is_writing() {
                 this.read_is_over = checked.is_err();
@@ -269,9 +293,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let this = self.get_mut();
-        let polled = Pin::new(&mut this.io).poll_write(cx, buf);
-        this.wrote(cx, polled)
+        self.get_mut()
+            .timed_write(cx, |io, cx| io.poll_write(cx, buf))
     }
 
     fn poll_write_vectored(
@@ -279,9 +302,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
         cx: &mut Context<'_>,
         bufs: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        let this = self.get_mut();
-        let polled = Pin::new(&mut this.io).poll_write_vectored(cx, bufs);
-        this.wrote(cx, polled)
+        let write = |io: Pin<&mut S>, cx: &mut Context<'_>| io.poll_write_vectored(cx, bufs);
+        self.get_mut().timed_write(cx, write)
     }
 
     /// Without it hyper would copy every body into a buffer of its own.
@@ -291,7 +313,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        let polled = Pin::new(&mut this.io).poll_flush(cx);
+        let polled = this.timed_write(cx, AsyncWrite::poll_flush);
         if let Poll::Ready(Ok(())) = polled {
             this.exchange.state().flushed();
             // hyper does not read again after this, so nothing else would wake an idle connection.
@@ -300,13 +322,11 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
                 checked?;
             }
         }
-        this.wrote(cx, polled)
+        polled
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        let polled = Pin::new(&mut this.io).poll_shutdown(cx);
-        this.wrote(cx, polled)
+        self.get_mut().timed_write(cx, AsyncWrite::poll_shutdown)
     }
 }
 
@@ -316,7 +336,9 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     use super::*;
-    use crate::serve::tests::{Conn, assert_at, connect, connect_tls, get, put, read_answer};
+    use crate::serve::tests::{
+        Conn, assert_at, connect, connect_tls, get, put, put_body, read_answer,
+    };
 
     const S: Duration = Duration::from_secs(1);
 
@@ -330,6 +352,107 @@ mod tests {
         client.write_all(b"G").await.unwrap();
         // http-api.md §9.7.
         assert_at(start, conn.ended().await, 900);
+    }
+
+    /// Sends `sent` and then `step` every 10 s: the connection ends after 900 s, and the client
+    /// has read nothing.
+    async fn is_cut<C: AsyncRead + AsyncWrite + Unpin>(
+        (mut client, conn): (C, Conn),
+        sent: &[u8],
+        step: &[u8],
+    ) {
+        let start = Instant::now();
+        client.write_all(sent).await.unwrap();
+        client.flush().await.unwrap();
+        let steps = async {
+            loop {
+                sleep(10 * S).await;
+                let _ = client.write_all(step).await;
+                let _ = client.flush().await;
+            }
+        };
+        let end = tokio::select! { end = conn.ended() => end, () = steps => return };
+        // http-api.md §9.7; ruling: M5-Q12, Q47.
+        assert_at(start, end, 900);
+        let mut read = Vec::new();
+        // Over TLS this is an error, as the server ends without a word.
+        let _ = client.read_to_end(&mut read).await;
+        assert_eq!(String::from_utf8_lossy(&read), "");
+    }
+
+    // req: ARC-6, API-001, WIRE-006
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_body_is_cut_after_15_min() {
+        for (line, sent) in [
+            ("Content-Length: 10", "hello"),
+            ("Transfer-Encoding: chunked", "a\r\nhello"),
+        ] {
+            let request = [&put_body(line), sent.as_bytes()].concat();
+            is_cut(connect(), &request, b"").await;
+            is_cut(connect_tls().await, &request, b"").await;
+        }
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn a_trickled_body_is_cut_after_15_min() {
+        is_cut(connect(), &put_body("Content-Length: 1000"), b"x").await;
+        let chunked = put_body("Transfer-Encoding: chunked");
+        is_cut(connect_tls().await, &chunked, b"1\r\nx\r\n").await;
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn a_whole_body_is_answered_late_too() {
+        let (mut client, _conn) = connect();
+        for _ in 0..2 {
+            let request = [&put_body("Content-Length: 6")[..], b"hello"].concat();
+            client.write_all(&request).await.unwrap();
+            sleep(890 * S).await;
+            client.write_all(b"!").await.unwrap();
+            let (head, body) = read_answer(&mut client).await;
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            assert_eq!(body, b"hello!");
+        }
+    }
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_body_that_never_pauses_ends_too() {
+        // As an endless `0000...` for the size of a chunk does.
+        let (_client, server) = tokio::io::duplex(1024);
+        let (mut timed, exchange) = Timed::new(server);
+        exchange.begin(None);
+        sleep(900 * S).await;
+        let read = std::future::poll_fn(|cx| {
+            // tokio ends the turn of a task that is always busy, for its timers as well.
+            while let Poll::Ready(turn) = tokio::task::coop::poll_proceed(cx) {
+                turn.made_progress();
+            }
+            Poll::Ready(Pin::new(&mut timed).poll_read(cx, &mut ReadBuf::new(&mut [0])))
+        });
+        assert!(matches!(read.await, Poll::Ready(Err(_))));
+    }
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_written_behind_a_cut_body() {
+        // ruling: M5-Q47
+        let (mut client, server) = tokio::io::duplex(1024);
+        let (mut timed, exchange) = Timed::new(server);
+        exchange.begin(Some(1));
+        let start = Instant::now();
+        let read = timeout(1_000 * S, timed.read(&mut [0])).await;
+        let mut kinds = vec![read.expect("still open").unwrap_err().kind()];
+        assert_at(start, Instant::now(), 900);
+        kinds.push(timed.write(b"x").await.unwrap_err().kind());
+        let parts = [IoSlice::new(b"x")];
+        kinds.push(timed.write_vectored(&parts).await.unwrap_err().kind());
+        kinds.push(timed.flush().await.unwrap_err().kind());
+        kinds.push(timed.shutdown().await.unwrap_err().kind());
+        assert_eq!(kinds, [io::ErrorKind::TimedOut; 5]);
+        drop(timed);
+        assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
     }
 
     /// Waits until the server closes, which sends nothing before.
@@ -409,7 +532,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_rest_of_a_body_is_no_header() {
         let (mut client, _conn) = connect();
-        client.write_all(&put("/none?1", "\r\n")).await.unwrap();
+        client.write_all(&put("/body?1", "\r\n")).await.unwrap();
         read_answer(&mut client).await;
         // http-api.md §9.7.
         assert_at(Instant::now(), closed(&mut client).await, 120);

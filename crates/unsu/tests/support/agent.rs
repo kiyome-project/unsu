@@ -1,0 +1,136 @@
+//! `unsu agent` as a process on loopback, for the tests of the binary.
+#![allow(dead_code)] // each test crate uses a different part
+
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::support::port;
+
+/// The most anything here is waited for.
+pub const BOUND: Duration = Duration::from_secs(60);
+
+/// An `unsu agent`, killed when it goes out of scope.
+pub struct Agent {
+    pub child: Child,
+    pub stdout: Arc<Mutex<Vec<u8>>>,
+    pub stderr: Arc<Mutex<Vec<u8>>>,
+    /// Of the RPC, the LAN, the WAN and the HTTP API.
+    pub ports: [u16; 4],
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+pub fn unsu() -> Command {
+    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
+    // One worker: a start that blocks its thread must not hold up a signal.
+    cmd.arg("agent").env("TOKIO_WORKER_THREADS", "1");
+    cmd
+}
+
+pub fn ports() -> [u16; 4] {
+    std::array::from_fn(|_| port())
+}
+
+/// `unsu agent` with `args`, in which `HTTP_PORT` is the last of `ports`, on loopback `ports`.
+pub fn command(ports: [u16; 4], args: &[&str], tmp: &Path) -> Command {
+    let (mut cmd, http) = (unsu(), ports[3].to_string());
+    cmd.args(["-bind=127.0.0.1", "-advertise=127.0.0.1", "-node=n1"])
+        .arg(format!("-server-port={}", ports[0]))
+        .arg(format!("-serf-lan-port={}", ports[1]))
+        .arg(format!("-serf-wan-port={}", ports[2]))
+        .arg(format!("-http-port={http}"))
+        .args(args.iter().map(|a| a.replace("HTTP_PORT", &http)))
+        .env("TMPDIR", tmp)
+        .stdin(Stdio::null());
+    cmd
+}
+
+/// Collects what `from` gives, until it ends.
+pub fn collect(mut from: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>> {
+    let all = Arc::<Mutex<Vec<u8>>>::default();
+    let to = Arc::clone(&all);
+    std::thread::spawn(move || {
+        let mut buf = [0; 4096];
+        while let Ok(n @ 1..) = from.read(&mut buf) {
+            to.lock().unwrap().extend(&buf[..n]);
+        }
+    });
+    all
+}
+
+pub fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
+    let end = Instant::now() + bound;
+    while !cond() {
+        assert!(Instant::now() < end, "not within {bound:?}: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+impl Agent {
+    /// `unsu agent` with `args` on loopback `ports`.
+    pub fn spawn(ports: [u16; 4], args: &[&str], tmp: &Path) -> Self {
+        let mut child = command(ports, args, tmp)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Self {
+            stdout: collect(child.stdout.take().unwrap()),
+            stderr: collect(child.stderr.take().unwrap()),
+            child,
+            ports,
+        }
+    }
+
+    /// Starts an agent with `args`, on other ports when one was taken meanwhile, and waits until it
+    /// says that it has started.
+    pub fn start(args: &[&str], tmp: &Path) -> Self {
+        for _ in 0..20 {
+            let mut agent = Self::spawn(ports(), args, tmp);
+            wait_until("the start", BOUND, || {
+                agent.has("unsu server started") || agent.exited().is_some()
+            });
+            if agent.has("unsu server started") {
+                return agent;
+            }
+            let log = agent.ended().1;
+            assert!(log.contains("Address already in use"), "{log}");
+        }
+        panic!("no free port");
+    }
+
+    pub fn log(&self) -> String {
+        String::from_utf8(self.stderr.lock().unwrap().clone()).unwrap()
+    }
+
+    pub fn has(&self, text: &str) -> bool {
+        self.log().contains(text)
+    }
+
+    pub fn exited(&mut self) -> Option<ExitStatus> {
+        self.child.try_wait().unwrap()
+    }
+
+    /// Waits for the end; the exit code, and the whole log. Nothing is ever on stdout.
+    pub fn ended(&mut self) -> (Option<i32>, String) {
+        wait_until("the end", BOUND, || self.exited().is_some());
+        let code = self.exited().unwrap().code();
+        // The threads that collect hold the other handle until the pipe is empty.
+        wait_until("the log", BOUND, || {
+            Arc::strong_count(&self.stderr) == 1 && Arc::strong_count(&self.stdout) == 1
+        });
+        assert_eq!(*self.stdout.lock().unwrap(), b"");
+        (code, self.log())
+    }
+
+    pub fn http_addr(&self) -> String {
+        format!("127.0.0.1:{}", self.ports[3])
+    }
+}

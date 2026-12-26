@@ -8,7 +8,7 @@ mod machine;
 mod snapshot_buf;
 
 pub use entry::LogEntry;
-pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
+pub use machine::{Awaited, ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
 pub(crate) use machine::{has_pair, logged, sync_dir};
 pub use snapshot_buf::SnapshotBuf;
 

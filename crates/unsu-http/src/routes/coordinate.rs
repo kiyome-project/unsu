@@ -3,24 +3,43 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use axum::{Extension, Router};
+use serde::de::IgnoredAny;
 use unsu_rpc::{EmptyRequest, Request};
-use unsu_structs::{DatacenterMap, IndexedCoordinates};
+use unsu_structs::{CoordinateUpdateRequest, DatacenterMap, IndexedCoordinates};
 
-use super::{Args, GET};
+use super::{Args, GET, PUT, WriteArgs, overrule};
 use crate::Api;
-use crate::conventions::{json, param, route, route_below};
-use crate::params::ReadParams;
+use crate::body::{Cap, bytes};
+use crate::conventions::{json, no_content, param, route, route_below};
+use crate::decode::{Shape, decode};
+use crate::params::{ReadParams, dc, token};
 use crate::read::{Kind, query_options, read};
 
 const NODE: &str = "/v1/coordinate/node/";
 
+const UPDATE: Shape = Shape::new("structs.CoordinateUpdateRequest");
+
 pub(super) fn router() -> Router<Api> {
     Router::new()
+        .merge(route("/v1/coordinate/update", PUT, put(update)))
         .merge(route("/v1/coordinate/datacenters", GET, get(datacenters)))
         .merge(route("/v1/coordinate/nodes", GET, get(nodes)))
         .merge(route_below(NODE, GET, get(node)))
+}
+
+/// `?dc=` counts before the datacenter of the body (http-api.md §9.14).
+async fn update(
+    (State(api), Extension(conn), Extension(query), headers, _, body): WriteArgs,
+) -> Result<Response, Response> {
+    let body = bytes(&api.config.limits, body, Cap::General).await?;
+    let mut r: CoordinateUpdateRequest = decode(&body, &UPDATE)?;
+    overrule(&mut r.datacenter, dc(&query));
+    overrule(&mut r.token, token(&query, &headers));
+    let request = Request::CoordinateUpdate(Box::new(r));
+    api.call::<IgnoredAny>(request, conn).await?;
+    Ok(no_content())
 }
 
 /// Without index headers. Its request has no options (rpc.md §5.1), so `?dc=` changes nothing.

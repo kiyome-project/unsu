@@ -1,0 +1,6 @@
+/artifacts
+/corpus
+/coverage
+/target
+# A copy of the workspace's.
+/Cargo.lock

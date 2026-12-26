@@ -1,4 +1,4 @@
-//! The member reconciler and the Raft membership (Task 10): the leader registers the LAN
+//! The member reconciler and the Raft membership: the leader registers the LAN
 //! members with `serfHealth`, marks failed ones critical, deregisters left and reaped ones,
 //! repairs lost events every 60 s, and adds new unsu servers as non-voters (`server.md` §5;
 //! rulings M4d-Q10, Q19 to Q21, Q23, Q34, Q36).
@@ -880,7 +880,7 @@ fn membership_change_without_a_quorum_ends_at_the_propose_timeout() -> Result {
         x.addr = "192.0.2.99:8301".parse()?;
         x.tags.insert("id".into(), node_uuid(201).to_string());
         n.membership().inject(GossipEvent::Join(x));
-        // Review Minor 2: the add ends at the propose timeout, and the reconciler goes on; its
+        // The add ends at the propose timeout, and the reconciler goes on; its
         // writes for the failed peers time out too, so the tick comes late but comes.
         let seen = n.reconciles();
         within(2 * MINUTE, "the next tick", || n.reconciles() > seen).await?;

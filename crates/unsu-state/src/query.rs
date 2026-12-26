@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use regex::Regex;
+use regex_syntax::ast::{self, Ast, ClassSetBinaryOp, ClassSetItem};
 use unsu_structs::{PreparedQuery, PreparedQueryRequest};
 
 use crate::catalog::stamp;
@@ -14,21 +15,177 @@ use crate::watch::WatchKey;
 /// A UUID's length: the ID lookup of an update or delete rejects anything else.
 const ID_LEN: usize = 36;
 const MAX_REGEXP_LEN: usize = 4096;
-const REGEXP_SIZE_LIMIT: usize = 1 << 20;
+/// The compiled size of a `Regexp`, in bytes: as much as one of a filter has, but not the constant
+/// of `kiyome-bexpr`, whose next version could change it.
+const REGEXP_SIZE_LIMIT: usize = 68 << 10;
 const REGEXP_NEST_LIMIT: u32 = 250;
+const REGEXP_GROUPS_MAX: usize = 32;
+/// What a set that can be anything counts as, such as `\p{Any}`: the crate looks at each of its
+/// code points to find the other case, but skips those above the last letter quickly.
+const REGEXP_WIDE: u32 = 1 << 18;
+/// Less than five wide sets: one takes 2 ms with `(?i)`, and the slowest `Regexp` found within this
+/// limit took 12 ms to compile.
+const REGEXP_FOLDS_MAX: u32 = 5 * REGEXP_WIDE - 1;
+/// The longest name matched against a `Regexp`, in bytes: a DNS name has no more. A name of 1 KiB
+/// took up to 34 ms within the other limits, one of this length up to 4 ms.
+// ruling: M5-Q69
+const REGEXP_NAME_MAX: usize = 253;
 const NAME_PREFIX_MATCH: &str = "name_prefix_match";
 
 fn is_template(q: &PreparedQuery) -> bool {
     !q.template.r#type.is_empty()
 }
 
-/// Compiles a template's `Regexp` with the bounds of the apply (see `validate_query`), for the
-/// apply and the expansion alike.
-fn compile_regexp(re: &str) -> Result<Regex, regex::Error> {
-    regex::RegexBuilder::new(re)
+/// Compiles a template's `Regexp` within the limits, for the apply and the expansion alike. The
+/// error is what follows `Bad Regexp: `.
+///
+/// Replicated semantics: every server decides by these limits, all pure functions of the pattern,
+/// whether an entry applies. A change needs a migration plan for mixed-version clusters, as a
+/// change of [`fold`](crate::fold) does.
+// ruling: M4c-Q144, M5-Q69: the limits and their texts are unsu's. The search for the groups of a
+// match takes time by their number and by the size, so both have a limit; the build takes it by
+// the sets.
+fn compile_regexp(re: &str) -> Result<Regex, String> {
+    if re.len() > MAX_REGEXP_LEN {
+        return Err(format!("pattern longer than {MAX_REGEXP_LEN} bytes"));
+    }
+    let pattern = with_ascii_classes(re);
+    // The build finds the other case of each set before it knows any size: 2 s in 4096 bytes.
+    let ast = ast::parse::ParserBuilder::new()
+        .nest_limit(REGEXP_NEST_LIMIT)
+        .build()
+        .parse(&pattern);
+    // One that does not parse does not build either: that gives the text.
+    if ast.is_ok_and(|ast| ast::visit(&ast, Folds::default()).is_err()) {
+        return Err("pattern has too many wide character classes".into());
+    }
+    let regexp = regex::RegexBuilder::new(&pattern)
         .size_limit(REGEXP_SIZE_LIMIT)
         .nest_limit(REGEXP_NEST_LIMIT)
         .build()
+        .map_err(|e| match e {
+            regex::Error::CompiledTooBig(max) => {
+                format!("pattern compiles to more than {max} bytes")
+            }
+            e => go_regexp_error(re, &e),
+        })?;
+    // The first is the whole match.
+    if regexp.captures_len() > REGEXP_GROUPS_MAX + 1 {
+        return Err(format!("pattern has more than {REGEXP_GROUPS_MAX} groups"));
+    }
+    Ok(regexp)
+}
+
+/// Counts the code points whose other case the crate looks up when it compiles a pattern with
+/// `(?i)`, rather too many than too few, and fails above [`REGEXP_FOLDS_MAX`]. It looks them up for
+/// each `\p`, each pair of brackets, inner ones too, and each set operation. Single characters are
+/// not counted. Without `(?i)` the count is the same.
+#[derive(Default)]
+struct Folds {
+    /// The size of each set that is open, the innermost last.
+    sets: Vec<u32>,
+    count: u32,
+}
+
+impl Folds {
+    fn add(&mut self, size: u32) {
+        if let Some(set) = self.sets.last_mut() {
+            *set += size;
+        }
+    }
+
+    fn fold(&mut self, size: u32) -> Result<(), ()> {
+        self.count += size;
+        if self.count > REGEXP_FOLDS_MAX {
+            return Err(());
+        }
+        Ok(())
+    }
+}
+
+impl ast::Visitor for Folds {
+    type Output = ();
+    type Err = ();
+
+    fn finish(self) -> Result<(), ()> {
+        Ok(())
+    }
+
+    fn visit_pre(&mut self, ast: &Ast) -> Result<(), ()> {
+        if let Ast::ClassBracketed(_) = ast {
+            self.sets.push(0);
+        }
+        Ok(())
+    }
+
+    fn visit_post(&mut self, ast: &Ast) -> Result<(), ()> {
+        match ast {
+            Ast::ClassUnicode(_) => self.fold(REGEXP_WIDE),
+            Ast::ClassBracketed(_) => {
+                let size = self.sets.pop().unwrap_or_default();
+                self.fold(size)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn visit_class_set_item_pre(&mut self, item: &ClassSetItem) -> Result<(), ()> {
+        if let ClassSetItem::Bracketed(_) = item {
+            self.sets.push(0);
+        }
+        Ok(())
+    }
+
+    fn visit_class_set_item_post(&mut self, item: &ClassSetItem) -> Result<(), ()> {
+        match item {
+            ClassSetItem::Range(r) => {
+                let size = u32::from(r.end.c).saturating_sub(r.start.c.into());
+                self.add(size.min(REGEXP_WIDE));
+            }
+            ClassSetItem::Ascii(class) if class.negated => self.add(REGEXP_WIDE),
+            ClassSetItem::Unicode(_) => {
+                self.fold(REGEXP_WIDE)?;
+                self.add(REGEXP_WIDE);
+            }
+            ClassSetItem::Bracketed(set) => {
+                let size = self.sets.pop().unwrap_or_default();
+                self.fold(size)?;
+                self.add(if set.negated { REGEXP_WIDE } else { size });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn visit_class_set_binary_op_post(&mut self, _: &ClassSetBinaryOp) -> Result<(), ()> {
+        // Both sides, which are part of the open set.
+        self.fold(self.sets.last().copied().unwrap_or_default())
+    }
+}
+
+/// `re` with the classes of Go, `\w`, `\d`, `\s` and `\b`, that know ASCII only (http-api.md
+/// §9.25). Those of the crate know Unicode, and one `\w` of it has 50 KiB.
+fn with_ascii_classes(re: &str) -> String {
+    let mut out = String::with_capacity(re.len());
+    let mut chars = re.chars();
+    while let Some(c) = chars.next() {
+        let escaped = if c == '\\' { chars.next() } else { None };
+        match escaped {
+            Some('d') => out.push_str("[0-9]"),
+            Some('D') => out.push_str("[^0-9]"),
+            Some('w') => out.push_str("[0-9A-Za-z_]"),
+            Some('W') => out.push_str("[^0-9A-Za-z_]"),
+            Some('s') => out.push_str(r"[\t\n\f\r ]"),
+            Some('S') => out.push_str(r"[^\t\n\f\r ]"),
+            Some('b') => out.push_str(r"(?-u:\b)"),
+            Some('B') => out.push_str(r"(?-u:\B)"),
+            escaped => {
+                out.push(c);
+                out.extend(escaped);
+            }
+        }
+    }
+    out
 }
 
 /// The most bytes an expansion may add over the template's own string bytes.
@@ -47,20 +204,24 @@ pub const EXPANSION_GROWTH_MAX: usize = 64 << 10;
 /// # Errors
 /// [`StateError::QueryExpansionTooLarge`] when the expansion would add more than
 /// [`EXPANSION_GROWTH_MAX`] bytes over the template's own (ruling M4c-Q144); nothing past that
-/// is allocated.
+/// is allocated. [`StateError::QueryNameTooLong`] for a `name` over 253 bytes with a `Regexp`
+/// (ruling M5-Q69).
 // ruling: the text is scanned once, so a value put in is never expanded again; a group number
 // the regexp does not have gives "" like a group that did not match.
-// shortcut: the regexp is compiled on every expansion; cache it per query if executions show
-// it.
+// shortcut: the regexp is compiled on every expansion, in up to 16 ms; keep it with the query if
+// executions show it.
 pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, StateError> {
     let mut q = query.clone();
     if !is_template(query) {
         return Ok(q);
     }
     let t = &query.template;
-    // A regexp that does not compile, or longer than the apply allows, matches nothing: only a
-    // restored snapshot can hold one (ruling M4c-Q144).
-    let regexp = (!t.regexp.is_empty() && t.regexp.len() <= MAX_REGEXP_LEN)
+    if !t.regexp.is_empty() && name.len() > REGEXP_NAME_MAX {
+        return Err(StateError::QueryNameTooLong(REGEXP_NAME_MAX));
+    }
+    // One that does not compile matches nothing: only a restored snapshot can hold it (ruling
+    // M4c-Q144).
+    let regexp = (!t.regexp.is_empty())
         .then(|| compile_regexp(&t.regexp).ok())
         .flatten();
     let captures = regexp.as_ref().and_then(|re| re.captures(name));
@@ -123,7 +284,7 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, 
 
 /// `text` with each `${v}` for which `var` gives a value replaced by it, in one pass, each
 /// replacement charged to `budget` before it is written.
-// Final review A-I1: the `}` after a `${` is searched once and kept until the scan passes it,
+// The `}` after a `${` is searched once and kept until the scan passes it,
 // so a text of many `${` without a `}` costs linear time, not a search per `${`.
 fn expand<'a>(
     text: &str,
@@ -247,11 +408,26 @@ impl Data {
         if let Some(q) = self.queries.get(id_or_name) {
             return Ok(Some((**q).clone()));
         }
-        let found = (self.queries_by_name.get(id_or_name))
+        let found = self.query_named(id_or_name);
+        found.map(|q| expand_query(q, id_or_name)).transpose()
+    }
+
+    /// Whether [`resolve_query`](Self::resolve_query) compiles a `Regexp` for `id_or_name`: that
+    /// can take some 16 ms.
+    #[must_use]
+    pub fn resolves_by_regexp(&self, id_or_name: &str) -> bool {
+        !self.queries.contains_key(id_or_name)
+            && self
+                .query_named(id_or_name)
+                .is_some_and(|q| is_template(q) && !q.template.regexp.is_empty())
+    }
+
+    /// The static query `name`, else the template for it.
+    fn query_named(&self, name: &str) -> Option<&Arc<PreparedQuery>> {
+        (self.queries_by_name.get(name))
             .and_then(|id| self.queries.get(id))
             .filter(|q| !is_template(q))
-            .or_else(|| self.query_template_for(id_or_name));
-        found.map(|q| expand_query(q, id_or_name)).transpose()
+            .or_else(|| self.query_template_for(name))
     }
 
     /// What [`Write::prepared_query_apply`] refuses `req` with on this state, without writing;
@@ -304,7 +480,7 @@ fn go_regexp_error(re: &str, err: &regex::Error) -> String {
         let last = text.lines().last().unwrap_or_default();
         format!("{}: `{re}`", last.trim_start_matches("error: "))
     };
-    format!("Bad Regexp: error parsing regexp: {why}")
+    format!("error parsing regexp: {why}")
 }
 
 impl Write<'_> {
@@ -330,8 +506,8 @@ impl Write<'_> {
     /// (update, delete), or [`StateError::UnknownOperation`] for another
     /// `Op`.
     // ruling: M4c-Q133: the checks are [`Data::check_prepared_query`], which the endpoint runs
-    // before proposing and answers bare; what reaches the apply and fails gets the RPC layer's
-    // "raft apply failed: " prefix.
+    // before proposing; what reaches the apply and fails gets the RPC layer's "raft apply failed: "
+    // prefix.
     // ruling: a delete of a name or any ID that is not 36 characters is the same lookup failure
     // as an update (§7.2 records it for update only); an empty-named query with a session and no
     // template is allowed more than once.
@@ -405,18 +581,9 @@ impl Data {
                     t.r#type
                 )));
             }
-            // ruling: the apply runs on every replica, so compiling must be bounded and must
-            // decide alike everywhere: a length cap, a compiled-size limit and a nesting limit,
-            // all pure functions of the pattern. The cap and the text are unsu's; Go has no such
-            // limit recorded.
-            if t.regexp.len() > MAX_REGEXP_LEN {
-                return Err(StateError::BadTemplate(format!(
-                    "Bad Regexp: pattern longer than {MAX_REGEXP_LEN} bytes"
-                )));
-            }
             if !t.regexp.is_empty() {
                 compile_regexp(&t.regexp)
-                    .map_err(|e| StateError::BadTemplate(go_regexp_error(&t.regexp, &e)))?;
+                    .map_err(|e| StateError::BadTemplate(format!("Bad Regexp: {e}")))?;
             }
         }
         if !q.name.is_empty() {
@@ -490,7 +657,7 @@ mod tests {
     // req: PQ-001, ARC-6
     #[test]
     fn expansion_scans_each_byte_once() {
-        // Final review A-I1: about 3.9 MiB of `${`, then `${x}`: each `${` but the last runs to
+        // About 3.9 MiB of `${`, then `${x}`: each `${` but the last runs to
         // the same `}`, which a search per `${` would read about 2 million times.
         let opens = "${".repeat(2_044_723);
         let var = |v: &str| (v == "x").then_some("y");

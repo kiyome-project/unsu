@@ -41,7 +41,7 @@ const PHASE1_SNAPSHOT_RECORDS: usize = 84;
 const SNAPSHOT_HEADERS: usize = 6;
 /// Error replies (header `Error` set): `"{method} error"`, body `0x80`.
 const ERROR_REPLIES: usize = 3;
-/// `"-"` samples (samples.toml): Go `struct{}` replies and one request (the autopilot `State` reply is typed since M4c-2a Task 14).
+/// `"-"` samples (samples.toml): Go `struct{}` replies and one request (the autopilot `State` reply is typed).
 const UNTYPED: usize = 24;
 
 fn root() -> PathBuf {

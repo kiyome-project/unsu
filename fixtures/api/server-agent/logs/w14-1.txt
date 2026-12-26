@@ -1,0 +1,453 @@
+# item w14, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== 1. Service.Ports
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true}]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d1"}, "services": {"s": {"ID": "s", "Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": {}}
+        catalog/service [{"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}], "ServiceProxy": {}}]
+        health/service [{"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": {}}]
+        0x04 {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Ports":[{"name":"a","port":80,"default":true}]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d2"}, "services": {"s": {"ID": "s", "Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": {}}
+        catalog/service [{"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}], "ServiceProxy": {}}]
+        health/service [{"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": {}}]
+        0x04 {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true,"Nope":1}]}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":"80","Default":true}]}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field ServicePort.Service.Ports.Port of type int'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80.5,"Default":true}]}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field ServicePort.Service.Ports.Port of type int'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":5,"Port":80}]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field ServicePort.Service.Ports.Name of type string'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":"x"}]}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field ServicePort.Service.Ports.Default of type bool'; not stored
+  "Service":{"Service":"s","Ports":[5]}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Ports of type structs.ServicePort'; not stored
+  "Service":{"Service":"s","Ports":[null]}: 500 '1 error occurred:\n\t* Ports.Name cannot be empty\n\n'; not stored
+  "Service":{"Service":"s","Ports":[]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d10"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": [], "ServiceProxy": {}}]
+        health/service [{"Proxy": {}}]
+        0x04 {"Port": 0, "Ports": [], "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Ports":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d11"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {}}]
+        health/service [{"Proxy": {}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Ports":{}}: 400 'Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Ports of type structs.ServicePorts'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"a","Port":81}]}: 500 '1 error occurred:\n\t* Ports.Name "a" has to be unique\n\n'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81,"Default":true}]}: 500 '1 error occurred:\n\t* Only one port can be marked as default\n\n'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d15"}, "services": {"s": {"ID": "s", "Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}, {"Name": "b", "Port": 81}], "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": false}], "Proxy": {}}
+        catalog/service [{"ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": false}], "ServiceProxy": {}}]
+        health/service [{"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": false}], "Proxy": {}}]
+        0x04 {"Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}, {"Default": false, "Name": "b", "Port": 81}], "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80}]}: 500 '1 error occurred:\n\t* One of the Ports must be marked as Default\n\n'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80},{"Name":"b","Port":81}]}: 500 '1 error occurred:\n\t* One of the Ports must be marked as Default\n\n'; not stored
+  "Service":{"Service":"s","Ports":[{"Port":80,"Default":true}]}: 500 '1 error occurred:\n\t* Ports.Name cannot be empty\n\n'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Default":true}]}: 500 '1 error occurred:\n\t* Ports.Port must be greater than zero\n\n'; not stored
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":70000,"Default":true},{"Name":"A","Port":80}]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d20"}, "services": {"s": {"ID": "s", "Port": 70000, "Ports": [{"Default": true, "Name": "a", "Port": 70000}, {"Name": "A", "Port": 80}], "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Port": 70000, "Ports": [{"Name": "a", "Port": 70000, "Default": true}, {"Name": "A", "Port": 80, "Default": false}], "Proxy": {}}
+        catalog/service [{"ServicePort": 70000, "ServicePorts": [{"Name": "a", "Port": 70000, "Default": true}, {"Name": "A", "Port": 80, "Default": false}], "ServiceProxy": {}}]
+        health/service [{"Port": 70000, "Ports": [{"Name": "a", "Port": 70000, "Default": true}, {"Name": "A", "Port": 80, "Default": false}], "Proxy": {}}]
+        0x04 {"Port": 70000, "Ports": [{"Default": true, "Name": "a", "Port": 70000}, {"Default": false, "Name": "A", "Port": 80}], "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]}: 500 '1 error occurred:\n\t* Cannot set both Port and Ports\n\n'; not stored
+  "Service":{"Service":"s","Port":80,"Ports":[{"Name":"a","Port":80,"Default":true}]}: 500 '1 error occurred:\n\t* Cannot set both Port and Ports\n\n'; not stored
+  "Service":{"Service":"s","Port":70,"Ports":[]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d23"}, "services": {"s": {"ID": "s", "Port": 70, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Port": 70, "Proxy": {}}
+        catalog/service [{"ServicePort": 70, "ServicePorts": [], "ServiceProxy": {}}]
+        health/service [{"Port": 70, "Proxy": {}}]
+        0x04 {"Port": 70, "Ports": [], "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+== 1. Service.Proxy.LocalServicePorts
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80,"Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d24"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"name":"a","port":80,"default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d25"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80,"Default":true,"Nope":1}]}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":"80","Default":true}]}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts.Port of type int'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80.5,"Default":true}]}}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts.Port of type int'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":5,"Port":80}]}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts.Name of type string'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80,"Default":"x"}]}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts.Default of type bool'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[5]}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts of type structs.ServicePort'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[null]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d32"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "", "Port": 0, "Default": false}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "", "Port": 0, "Default": false}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "", "Port": 0, "Default": false}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": false, "Name": "", "Port": 0}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d33"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {}}]
+        health/service [{"Proxy": {}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":null}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d34"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {}}]
+        health/service [{"Proxy": {}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": null, "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":{}}}: 400 'Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Proxy.Alias.LocalServicePorts of type structs.ServicePorts'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80,"Default":true},{"Name":"a","Port":81}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d36"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}, {"Name": "a", "Port": 81}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "a", "Port": 81, "Default": false}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "a", "Port": 81, "Default": false}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "a", "Port": 81, "Default": false}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}, {"Default": false, "Name": "a", "Port": 81}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81,"Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d37"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}, {"Default": true, "Name": "b", "Port": 81}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}, {"Default": true, "Name": "b", "Port": 81}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d38"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}, {"Name": "b", "Port": 81}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": false}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": false}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}, {"Name": "b", "Port": 81, "Default": false}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}, {"Default": false, "Name": "b", "Port": 81}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d39"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": false}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": false}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": false}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": false, "Name": "a", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":80},{"Name":"b","Port":81}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d40"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80}, {"Name": "b", "Port": 81}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": false}, {"Name": "b", "Port": 81, "Default": false}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": false}, {"Name": "b", "Port": 81, "Default": false}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": false}, {"Name": "b", "Port": 81, "Default": false}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": false, "Name": "a", "Port": 80}, {"Default": false, "Name": "b", "Port": 81}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Port":80,"Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d41"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "", "Port": 80, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "", "Port": 80, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "", "Port": 80, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d42"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a"}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 0, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 0, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 0, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 0}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePorts":[{"Name":"a","Port":70000,"Default":true},{"Name":"A","Port":80}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d43"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 70000}, {"Name": "A", "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 70000, "Default": true}, {"Name": "A", "Port": 80, "Default": false}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 70000, "Default": true}, {"Name": "A", "Port": 80, "Default": false}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 70000, "Default": true}, {"Name": "A", "Port": 80, "Default": false}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 70000}, {"Default": false, "Name": "A", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"LocalServicePort":70,"LocalServicePorts":[{"Name":"a","Port":80,"Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d44"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePort": 70, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePort": 70, "LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePort": 70, "LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePort": 70, "LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 70, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+  "Service":{"Service":"s","Proxy":{"local_service_ports":[{"Name":"a","Port":80,"Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d45"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}
+        catalog/service [{"ServicePort": 0, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        health/service [{"Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        0x04 {"Port": 0, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+== 1. both, in a connect-proxy
+  "Service":{"Service":"s","Kind":"connect-proxy","Ports":[{"Name":"a","Port":80,"Default":true}],"Proxy":{"DestinationServiceName":"x","LocalServicePorts":[{"Name":"a","Port":80,"Default":true}]}}: 500 '2 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\n'; not stored
+  "Service":{"Service":"s","Kind":"connect-proxy","Port":1,"Proxy":{"DestinationServiceName":"x","LocalServicePorts":[{"Name":"a","Port":80,"Default":true}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d47"}, "services": {"s": {"ID": "s", "Kind": "connect-proxy", "Port": 1, "Proxy": {"DestinationServiceName": "x", "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}]}, "Service": "s", "TaggedAddresses": {"consul-virtual": {"Address": "240.0.0.1", "Port": 1}}, "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+      all keys with Port: catalog/node {"Port": 1, "Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}
+        catalog/service [{"ServicePort": 1, "ServicePorts": null, "ServiceProxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        health/service [{"Port": 1, "Proxy": {"LocalServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}}]
+        0x04 {"Port": 1, "Ports": null, "Proxy": {"LocalServicePort": 0, "LocalServicePorts": [{"Default": true, "Name": "a", "Port": 80}], "TransparentProxy": {"OutboundListenerPort": 0}}}
+== 2. checks of Connect.SidecarService
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"Nope":1}}}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"Nope":1}]}}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"Interval":"1s","Nope":1}}}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"Interval":"1s","Nope":1}]}}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"SuccessBeforePassing":"1s"}}}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.SuccessBeforePassing of type int'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"SuccessBeforePassing":"1s"}]}}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Checks.Alias.SuccessBeforePassing of type int'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"Interval":5}}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d54"}, "services": {"s": {"Connect": {"SidecarService": {"Check": {"Interval": 5}}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"Interval":5}]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d55"}, "services": {"s": {"Connect": {"SidecarService": {"Checks": [{"Interval": 5}]}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"Interval":true}}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d56"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"Interval":true}]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d57"}, "services": {"s": {"Connect": {"SidecarService": {"Checks": [{}]}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"Interval":"x"}}}}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"Interval":"x"}]}}}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"TTL":5}}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d60"}, "services": {"s": {"Connect": {"SidecarService": {"Check": {"TTL": 5}}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"TTL":5}]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d61"}, "services": {"s": {"Connect": {"SidecarService": {"Checks": [{"TTL": 5}]}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"HTTP":5}}}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.HTTP of type string'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"HTTP":5}]}}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Checks.Alias.HTTP of type string'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"Interval":"1s","HTTP":"http://x"}}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d64"}, "services": {"s": {"Connect": {"SidecarService": {"Check": {"HTTP": "http://x", "Interval": 1000000000}}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"Interval":"1s","HTTP":"http://x"}]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d65"}, "services": {"s": {"Connect": {"SidecarService": {"Checks": [{"HTTP": "http://x", "Interval": 1000000000}]}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":{"http":"http://x","interval":"1s"}}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d66"}, "services": {"s": {"Connect": {"SidecarService": {"Check": {"HTTP": "http://x", "Interval": 1000000000}}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[{"http":"http://x","interval":"1s"}]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d67"}, "services": {"s": {"Connect": {"SidecarService": {"Checks": [{"HTTP": "http://x", "Interval": 1000000000}]}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":5}}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check of type struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\\"args\\""; ScriptArgsSnake []string "json:\\"script_args\\""; DeregisterCriticalServiceAfterSnake interface {} "json:\\"deregister_critical_service_after\\""; DockerContainerIDSnake string "json:\\"docker_container_id\\""; TLSServerNameSnake string "json:\\"tls_server_name\\""; TLSSkipVerifySnake bool "json:\\"tls_skip_verify\\""; TCPUseTLSSnake bool "json:\\"tcp_use_tls\\""; GRPCUseTLSSnake bool "json:\\"grpc_use_tls\\""; H2PingUseTLSSnake bool "json:\\"h2ping_use_tls\\""; ServiceID string "json:\\"ServiceID\\""; ServiceIDSnake string "json:\\"service_id\\""; *structs.Alias }'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[5]}}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Checks of type struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\\"args\\""; ScriptArgsSnake []string "json:\\"script_args\\""; DeregisterCriticalServiceAfterSnake interface {} "json:\\"deregister_critical_service_after\\""; DockerContainerIDSnake string "json:\\"docker_container_id\\""; TLSServerNameSnake string "json:\\"tls_server_name\\""; TLSSkipVerifySnake bool "json:\\"tls_skip_verify\\""; TCPUseTLSSnake bool "json:\\"tcp_use_tls\\""; GRPCUseTLSSnake bool "json:\\"grpc_use_tls\\""; H2PingUseTLSSnake bool "json:\\"h2ping_use_tls\\""; ServiceID string "json:\\"ServiceID\\""; ServiceIDSnake string "json:\\"service_id\\""; *structs.Alias }'; not stored
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Check":null}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d70"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[null]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d71"}, "services": {"s": {"Connect": {"SidecarService": {"Checks": [null]}}, "ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":{"Checks":{}}}}: 400 'Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Checks of type structs.CheckTypes'; not stored
+== 3. a fault in a value that a later equal key replaces
+  "Address":5,"Address":"192.0.2.1": 400 'Request decode failed: json: cannot unmarshal number into Go struct field RegisterRequest.Address of type string'; not stored
+  "Service":{"Nope":1},"Service":{"Service":"s"}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Port":"x"},"service":{"Service":"s"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int'; not stored
+  "Service":5,"Service":{"Service":"s"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field RegisterRequest.Service of type structs.NodeService'; not stored
+  "Service":{"Service":"s","Port":"x","Port":1}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int'; not stored
+  "Service":{"Service":"s","Weights":{"Nope":1},"Weights":{"Passing":2}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Proxy":{"Nope":1},"Proxy":{"LocalServicePort":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePort":"x"},"Proxy":{"LocalServicePort":1}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Proxy.Alias.LocalServicePort of type int'; not stored
+  "Check":{"Name":"c","Definition":{"HTTP":5},"Definition":{"HTTP":"http://x"}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field HealthCheck.Check.Definition.Alias.HTTP of type string'; not stored
+  "Check":{"Name":"c","Definition":{"Interval":"x"},"Definition":{"Interval":"1s"}}: 400 'Request decode failed: time: invalid duration "x"'; not stored
+  "Check":{"Name":"c","Definition":{"Interval":"x","Interval":"1s"}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Definition": {"Interval": "1s"}, "Name": "c", "Node": "d83", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d83"}}
+      0x04: {"checks": [{"CheckID": "c", "Definition": {"Interval": 1000000000}, "Name": "c", "Node": "d83", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d83"}}
+  "NodeMeta":{"a":5},"NodeMeta":{"a":"1"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field RegisterRequest.NodeMeta of type string'; not stored
+  "NodeMeta":{"a":5,"a":"1"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field RegisterRequest.NodeMeta of type string'; not stored
+  "Service":{"Port":"x"},"Service":{"Nope":1}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int'; not stored
+== 4. the same key twice with good values
+  "Service":{"Service":"s","Port":1},"Service":{"Address":"a"}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d87"}, "services": {"s": {"Address": "a", "ID": "s", "Port": 1, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1},"Service":null: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d88"}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1},"Service":{}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d89"}, "services": {"s": {"ID": "s", "Port": 1, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Check":{"Name":"c","Notes":"n"},"Check":{"Output":"o"}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Name": "c", "Node": "d90", "Notes": "n", "Output": "o", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d90"}}
+      0x04: the same
+  "Check":{"Name":"c","Notes":"n"},"Check":null: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d91"}}
+      0x04: the same
+  "Check":{"Name":"c","Notes":"n"},"Check":{}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Name": "c", "Node": "d92", "Notes": "n", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d92"}}
+      0x04: the same
+  "Checks":[{"Name":"c","Notes":"n"},{"Name":"d"}],"Checks":[{"Name":"e"}]: 200 'true'
+      HTTP: {"checks": [{"CheckID": "e", "Name": "e", "Node": "d93", "Notes": "n", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d93"}}
+      0x04: the same
+  "Checks":[{"Name":"c","Notes":"n"},{"Name":"d"}],"Checks":null: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d94"}}
+      0x04: the same
+  "Checks":[{"Name":"c","Notes":"n"},{"Name":"d"}],"Checks":[]: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d95"}}
+      0x04: the same
+  "NodeMeta":{"a":"1"},"NodeMeta":{"b":"2"}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Meta": {"a": "1", "b": "2"}, "Node": "d96"}}
+      0x04: the same
+  "NodeMeta":{"a":"1"},"NodeMeta":null: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d97"}}
+      0x04: the same
+  "NodeMeta":{"a":"1"},"NodeMeta":{}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Meta": {"a": "1"}, "Node": "d98"}}
+      0x04: the same
+  "TaggedAddresses":{"lan":"192.0.2.7"},"TaggedAddresses":{"wan":"192.0.2.8"}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d99", "TaggedAddresses": {"lan": "192.0.2.7", "wan": "192.0.2.8"}}}
+      0x04: the same
+  "TaggedAddresses":{"lan":"192.0.2.7"},"TaggedAddresses":null: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d100"}}
+      0x04: the same
+  "TaggedAddresses":{"lan":"192.0.2.7"},"TaggedAddresses":{}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d101", "TaggedAddresses": {"lan": "192.0.2.7"}}}
+      0x04: the same
+  "Locality":{"Region":"r"},"Locality":{"Zone":"z"}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Locality": {"Region": "r", "Zone": "z"}, "Node": "d102"}}
+      0x04: the same
+  "Locality":{"Region":"r"},"Locality":null: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d103"}}
+      0x04: the same
+  "Locality":{"Region":"r"},"Locality":{}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Locality": {"Region": "r"}, "Node": "d104"}}
+      0x04: the same
+  "Service":{"Service":"s","Tags":["a","b"],"Tags":["c"]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d105"}, "services": {"s": {"ID": "s", "Service": "s", "Tags": ["c"], "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Tags":["a","b"],"Tags":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d106"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Tags":["a","b"],"Tags":[]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d107"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Weights":{"Passing":3},"Weights":{"Warning":2}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d108"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 3, "Warning": 2}}}}
+      0x04: the same
+  "Service":{"Service":"s","Weights":{"Passing":3},"Weights":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d109"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Weights":{"Passing":3},"Weights":{}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d110"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 3}}}}
+      0x04: the same
+  "Service":{"Service":"s","Meta":{"a":"1"},"Meta":{"b":"2"}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d111"}, "services": {"s": {"ID": "s", "Meta": {"a": "1", "b": "2"}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Meta":{"a":"1"},"Meta":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d112"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Meta":{"a":"1"},"Meta":{}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d113"}, "services": {"s": {"ID": "s", "Meta": {"a": "1"}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","TaggedAddresses":{"lan":{"Address":"192.0.2.7"}},"TaggedAddresses":{"lan":{"Port":7}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d114"}, "services": {"s": {"ID": "s", "Service": "s", "TaggedAddresses": {"lan": {"Port": 7}}, "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","TaggedAddresses":{"lan":{"Address":"192.0.2.7"}},"TaggedAddresses":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d115"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","TaggedAddresses":{"lan":{"Address":"192.0.2.7"}},"TaggedAddresses":{}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d116"}, "services": {"s": {"ID": "s", "Service": "s", "TaggedAddresses": {"lan": {"Address": "192.0.2.7"}}, "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}],"Ports":[{"Name":"c","Default":true}]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d117"}, "services": {"s": {"ID": "s", "Port": 80, "Ports": [{"Default": true, "Name": "c", "Port": 80}], "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}],"Ports":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d118"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}],"Ports":[]}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d119"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"LocalServicePort":1},"Proxy":{"LocalServiceAddress":"192.0.2.7"}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d120"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServiceAddress": "192.0.2.7", "LocalServicePort": 1}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"LocalServicePort":1},"Proxy":null}: no answer, connection closed, b'' ''; not stored
+  "Service":{"Service":"s","Proxy":{"LocalServicePort":1},"Proxy":{}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d122"}, "services": {"s": {"ID": "s", "Proxy": {"LocalServicePort": 1}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1,"Connect":{"Native":true},"Connect":{}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d123"}, "services": {"s": {"Connect": {"Native": true}, "ID": "s", "Port": 1, "Service": "s", "TaggedAddresses": {"consul-virtual": {"Address": "240.0.0.2", "Port": 1}}, "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1,"Connect":{"Native":true},"Connect":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d124"}, "services": {"s": {"Connect": {"Native": true}, "ID": "s", "Port": 1, "Service": "s", "TaggedAddresses": {"consul-virtual": {"Address": "240.0.0.2", "Port": 1}}, "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Config":{"a":1,"c":{"x":1}},"Config":{"b":2,"c":{"y":1}}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d125"}, "services": {"s": {"ID": "s", "Proxy": {"Config": {"a": 1, "b": 2, "c": {"y": 1}}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Config":{"a":1,"c":{"x":1}},"Config":null}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d126"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Config":{"a":1,"c":{"x":1}},"Config":{}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d127"}, "services": {"s": {"ID": "s", "Proxy": {"Config": {"a": 1, "c": {"x": 1}}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"MeshGateway":{"Mode":"local"},"MeshGateway":{}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d128"}, "services": {"s": {"ID": "s", "Proxy": {"MeshGateway": {"Mode": "local"}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"MeshGateway":{"Mode":"local"},"MeshGateway":null}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d129"}, "services": {"s": {"ID": "s", "Proxy": {"MeshGateway": {"Mode": "local"}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Expose":{"Checks":true},"Expose":{"Paths":[{"Path":"/"}]}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d130"}, "services": {"s": {"ID": "s", "Proxy": {"Expose": {"Checks": true, "Paths": [{"Path": "/"}]}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Expose":{"Checks":true},"Expose":null}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d131"}, "services": {"s": {"ID": "s", "Proxy": {"Expose": {"Checks": true}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Expose":{"Checks":true},"Expose":{}}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d132"}, "services": {"s": {"ID": "s", "Proxy": {"Expose": {"Checks": true}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Upstreams":[{"DestinationName":"u","LocalBindPort":1},{"DestinationName":"v","LocalBindPort":2}],"Upstreams":[{"Datacenter":"d"}]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d133"}, "services": {"s": {"ID": "s", "Proxy": {"Upstreams": [{"Datacenter": "d", "DestinationName": "u", "LocalBindPort": 1}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Upstreams":[{"DestinationName":"u","LocalBindPort":1},{"DestinationName":"v","LocalBindPort":2}],"Upstreams":null}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d134"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Proxy":{"Upstreams":[{"DestinationName":"u","LocalBindPort":1},{"DestinationName":"v","LocalBindPort":2}],"Upstreams":[]}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d135"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"HTTP":"http://x"},"Definition":{"Method":"GET"}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Definition": {"HTTP": "http://x", "Method": "GET"}, "Name": "c", "Node": "d136", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d136"}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"HTTP":"http://x"},"Definition":null}: no answer, connection closed, b'' ''; not stored
+  "Check":{"Name":"c","Definition":{"HTTP":"http://x"},"Definition":{}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Definition": {"HTTP": "http://x"}, "Name": "c", "Node": "d138", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d138"}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"Header":{"a":["1","2"]},"Header":{"b":["3"]}}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Definition": {"Header": {"a": ["1", "2"], "b": ["3"]}}, "Name": "c", "Node": "d139", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d139"}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"Header":{"a":["1","2"]},"Header":null}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Name": "c", "Node": "d140", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d140"}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"Header":{"a":["1","2"]},"Header":{}}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Definition": {"Header": {"a": ["1", "2"]}}, "Name": "c", "Node": "d141", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d141"}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"HTTP":"http://x","HTTP":""}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Name": "c", "Node": "d142", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d142"}}
+      0x04: the same
+  "Check":{"Name":"c","Definition":{"HTTP":"http://x","HTTP":null}}: 200 'true'
+      HTTP: {"checks": [{"CheckID": "c", "Definition": {"HTTP": "http://x"}, "Name": "c", "Node": "d143", "Status": "critical"}], "node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d143"}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1},"Service":{"Service":"t"}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d144"}, "services": {"t": {"ID": "t", "Port": 1, "Service": "t", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1},"service":{"Address":"a"}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d145"}, "services": {"s": {"Address": "a", "ID": "s", "Port": 1, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Port":1},"Service":null,"Service":{"Address":"a"}: 500 'service name (Service.Service) is required; both Service ID (Service.ID) and Service Name cannot be empty'; not stored
+  "Service":{"Service":"s","Port":1,"Port":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d147"}, "services": {"s": {"ID": "s", "Port": 1, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  PUT /v1/txn, Service twice: 200 '{"Results":[{"Service":{"ID":"tx","Service":"tx","Tags":null,"Address":"a","Meta":{"a":"1","b":"2"},"Port":1,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  null once
+  "Service":{"Service":"s","Proxy":null}: no answer, connection closed, b'' ''; not stored
+  "Service":{"Service":"s","Connect":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d149"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Connect":{"SidecarService":null}}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d150"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+  "Service":{"Service":"s","Weights":null}: 200 'true'
+      HTTP: {"node": {"Address": "192.0.2.1", "Datacenter": "unsu-ref", "Node": "d151"}, "services": {"s": {"ID": "s", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}}
+      0x04: the same
+== 5. long values (<x*N>: N times x)
+  PUT /v1/catalog/register {"<x*2000>":1}: 400 'Request decode failed: json: unknown field "<x*2000>"'; 2045 bytes, Content-Length 2045
+  PUT /v1/txn [{"KV":{"<x*2000>":1}}]: 400 'Failed to parse body: json: unknown field "<x*2000>"'; 2044 bytes, Content-Length 2044
+  PUT /v1/catalog/register {"Node":"long","Address":"192.0.2.1","Check":{"Name":"c","ServiceID":"<x*2000>"}}: 500 "Unknown service ID '<x*2000>' for check ID 'c'"; 2038 bytes, Content-Length 2038
+  PUT /v1/catalog/register {"<x*100000>":1}: 400 'Request decode failed: json: unknown field "<x*100000>"'; 100045 bytes, Content-Length None
+  PUT /v1/txn [{"KV":{"<x*100000>":1}}]: 400 'Failed to parse body: json: unknown field "<x*100000>"'; 100044 bytes, Content-Length None
+  PUT /v1/catalog/register {"Node":"long","Address":"192.0.2.1","Check":{"Name":"c","ServiceID":"<x*100000>"}}: 500 "Unknown service ID '<x*100000>' for check ID 'c'"; 100038 bytes, Content-Length None

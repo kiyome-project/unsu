@@ -4,17 +4,22 @@
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde::de::DeserializeOwned;
-use unsu_rpc::Request;
+use unsu_rpc::{FORWARDED, Request};
 use unsu_structs::{
     IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
     IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
     IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
+    PreparedQueryExecuteResponse, PreparedQueryExplainResponse,
 };
 
 use crate::budget::Charge;
 use crate::conventions::text;
 use crate::params::ReadParams;
 use crate::{Api, ConnInfo};
+
+/// How a read was answered (http-api.md §3.2).
+pub(crate) const EFFECTIVE_CONSISTENCY: HeaderName =
+    HeaderName::from_static("x-consul-effective-consistency");
 
 /// The query meta that the headers of a read show.
 #[derive(Clone, Copy)]
@@ -57,6 +62,8 @@ indexed!(
     IndexedServiceNodes,
     IndexedServices,
     IndexedSessions,
+    PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse,
 );
 
 /// The route group, which decides the headers of an answer and whether a bound on the contact
@@ -67,6 +74,8 @@ pub(crate) enum Kind {
     Catalog,
     /// `health/service`.
     Service,
+    /// Prepared queries.
+    Query,
     Kv,
     /// Session and coordinate.
     Plain,
@@ -105,9 +114,9 @@ pub(crate) async fn read<T: Indexed>(
     build: impl Fn(&ReadParams) -> Request,
 ) -> Result<(HeaderMap, T, Charge), Response> {
     let mut p = p.clone();
-    let grouped = matches!(kind, Kind::Catalog | Kind::Service);
+    let is_discovery = matches!(kind, Kind::Catalog | Kind::Service);
     let discovery = api.config.discovery_max_stale;
-    if grouped && !discovery.is_zero() && !(p.stale || p.consistent || p.cached) {
+    if is_discovery && !discovery.is_zero() && !(p.stale || p.consistent || p.cached) {
         // http-api.md §9.10.
         p.stale = true;
         p.max_stale = Some(i64::try_from(discovery.as_nanos()).unwrap_or(i64::MAX));
@@ -147,7 +156,7 @@ pub(crate) async fn read<T: Indexed>(
         p.max_stale = None;
         (reply, charge) = call(&p).await?;
         // http-api.md §9.10: `health/service` still says `stale`.
-        if kind == Kind::Catalog {
+        if kind != Kind::Service {
             consistency = "leader";
         }
     }
@@ -162,9 +171,8 @@ pub(crate) async fn read<T: Indexed>(
         "blocking-query"
     };
     let mut headers = index_headers(meta, backend);
-    if grouped {
-        let name = HeaderName::from_static("x-consul-effective-consistency");
-        headers.insert(name, HeaderValue::from_static(consistency));
+    if is_discovery || kind == Kind::Query {
+        headers.insert(EFFECTIVE_CONSISTENCY, HeaderValue::from_static(consistency));
     }
     Ok((headers, reply, charge))
 }
@@ -173,7 +181,7 @@ pub(crate) async fn read<T: Indexed>(
 /// (http-api.md §9.10; ruling M5-Q9).
 fn bound(kind: Kind, p: &ReadParams) -> Option<i64> {
     let counts = match kind {
-        Kind::Catalog | Kind::Service => !p.cached && !streams(kind, p),
+        Kind::Catalog | Kind::Service | Kind::Query => !p.cached && !streams(kind, p),
         Kind::Kv | Kind::Plain => false,
     };
     p.max_stale.filter(|_| counts)
@@ -184,10 +192,17 @@ fn streams(kind: Kind, p: &ReadParams) -> bool {
     kind == Kind::Service && (p.cached || p.index > 0)
 }
 
-/// A 500 with the server's text (http-api.md §9.6; rulings M5-Q17, Q30).
+/// A 500 with the server's text (http-api.md §9.6; rulings M5-Q17, Q30); a 404 for a prepared
+/// query that is not there (§7.2).
 fn failed(kind: Kind, problem: String) -> Response {
-    let mut res = text(StatusCode::INTERNAL_SERVER_ERROR, problem);
-    if matches!(kind, Kind::Catalog | Kind::Plain) {
+    let bare = problem.strip_prefix(FORWARDED).unwrap_or(&problem);
+    let status = if kind == Kind::Query && bare == "Query not found" {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    let mut res = text(status, problem);
+    if matches!(kind, Kind::Catalog | Kind::Query | Kind::Plain) {
         let meta = Meta {
             index: 1,
             known_leader: false,
@@ -267,13 +282,22 @@ mod tests {
     // req: API-006
     #[test]
     fn the_bound_by_route() {
-        const ALL: [Kind; 4] = [Kind::Catalog, Kind::Service, Kind::Kv, Kind::Plain];
+        const ALL: [Kind; 5] = [
+            Kind::Catalog,
+            Kind::Service,
+            Kind::Query,
+            Kind::Kv,
+            Kind::Plain,
+        ];
         // http-api.md §9.10; ruling: M5-Q9.
         for (query, want) in [
-            ("max_stale=7ns", [Some(7), Some(7), None, None]),
-            ("max_stale=7ns&index=1", [Some(7), None, None, None]),
-            ("max_stale=7ns&cached", [None; 4]),
-            ("stale", [None; 4]),
+            ("max_stale=7ns", [Some(7), Some(7), Some(7), None, None]),
+            (
+                "max_stale=7ns&index=1",
+                [Some(7), None, Some(7), None, None],
+            ),
+            ("max_stale=7ns&cached", [None; 5]),
+            ("stale", [None; 5]),
         ] {
             let query = Query::parse(Some(query)).unwrap();
             let p = ReadParams::parse(&query, &HeaderMap::new(), "node-1").unwrap();

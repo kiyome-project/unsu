@@ -1,26 +1,33 @@
-//! `GET /v1/kv/*` (http-api.md §3.1, §4.5, §9.2, §9.3, §9.10).
+//! `/v1/kv/*` (http-api.md §3.1, §4.5, §9.2, §9.3, §9.10, §9.18, §9.24).
 
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
+use kiyome_http::gojson::parse_uint;
 use unsu_rpc::Request;
-use unsu_structs::{IndexedDirEntries, IndexedKeyList};
+use unsu_structs::go::Bytes;
+use unsu_structs::{DirEntry, IndexedDirEntries, IndexedKeyList, KVSRequest};
 
-use super::{Args, GET};
-use crate::Api;
+use super::{Args, WriteArgs};
+use crate::body::{Cap, bytes};
 use crate::conventions::{json, rest, route_below, text};
-use crate::params::ReadParams;
+use crate::params::{Query, ReadParams};
 use crate::read::{Kind, query_options, read};
+use crate::{Api, ConnInfo};
 
 const KV: &str = "/v1/kv/";
+const METHODS: &[Method] = &[Method::GET, Method::PUT, Method::DELETE];
 /// The longest `?separator=`, in bytes: every key is searched for it (unsu value).
 // ruling: M5-Q40
 const SEPARATOR_MAX: usize = 512;
+/// http-api.md §9.3, also for the keys of a transaction.
+pub(super) const ABSOLUTE: &str = "invalid key name, must not begin with '/'";
+pub(super) const TRAVERSAL: &str = "invalid key name, path traversal is not allowed";
 
 pub(super) fn router() -> Router<Api> {
-    route_below(KV, GET, get(entries))
+    route_below(KV, METHODS, get(entries).put(put).delete(delete))
 }
 
 /// The key of a KV path: what follows `/v1/kv/`, decoded once and cleaned; empty without one.
@@ -32,13 +39,18 @@ pub(crate) fn key(uri: &Uri) -> Result<String, Response> {
     cleaned(&sent).map_err(|problem| text(StatusCode::INTERNAL_SERVER_ERROR, problem))
 }
 
+/// http-api.md §3.7, §9.10.
+fn missing_key() -> Response {
+    text(StatusCode::BAD_REQUEST, "Missing key name")
+}
+
 /// Step 4 of http-api.md §9.3.
 fn cleaned(sent: &str) -> Result<String, &'static str> {
     if sent.is_empty() {
         return Ok(String::new());
     }
     if sent.starts_with('/') {
-        return Err("invalid key name, must not begin with '/'");
+        return Err(ABSOLUTE);
     }
     let mut segments = Vec::new();
     for segment in sent.split('/') {
@@ -47,7 +59,7 @@ fn cleaned(sent: &str) -> Result<String, &'static str> {
             // One that has nothing to take away would stay at the front.
             ".." => {
                 let above = segments.pop();
-                above.ok_or("invalid key name, path traversal is not allowed")?;
+                above.ok_or(TRAVERSAL)?;
             }
             segment => segments.push(segment),
         }
@@ -69,8 +81,7 @@ async fn entries(
     let key = key(&uri)?;
     let (keys, recurse) = (query.flag("keys"), query.flag("recurse"));
     if key.is_empty() && !keys && !recurse {
-        // http-api.md §3.7.
-        return Err(text(StatusCode::BAD_REQUEST, "Missing key name"));
+        return Err(missing_key());
     }
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     if keys {
@@ -112,6 +123,99 @@ async fn entries(
         return Ok(charge.on(raw(headers, value.unwrap_or_default().0)));
     }
     Ok((headers, json(entries, charge)).into_response())
+}
+
+/// The order of the checks is that of http-api.md §9.18.
+async fn put(
+    (State(api), Extension(conn), Extension(query), headers, uri, body): WriteArgs,
+) -> Result<Response, Response> {
+    let key = key(&uri)?;
+    if key.is_empty() {
+        return Err(missing_key());
+    }
+    let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
+    refuse_two_of(&query, &["cas", "acquire", "release"])?;
+    let flags = number(&query, "flags")?.unwrap_or_default();
+    let cas = number(&query, "cas")?;
+    let (op, session) = match (query.get("acquire"), query.get("release")) {
+        (Some(id), _) => ("lock", id),
+        (_, Some(id)) => ("unlock", id),
+        _ if cas.is_some() => ("cas", ""),
+        _ => ("set", ""),
+    };
+    // Kept to the end, see [`WriteArgs`].
+    let body = bytes(&api.config.limits, body, Cap::Kv).await?;
+    let entry = DirEntry {
+        key,
+        flags,
+        // An empty value is stored as none (http-api.md §4.5).
+        value: (!body.is_empty()).then(|| Bytes(body.to_vec())),
+        session: session.to_owned(),
+        modify_index: cas.unwrap_or_default(),
+        ..DirEntry::default()
+    };
+    apply(&api, conn, p, op, entry).await
+}
+
+/// Does not read a body (http-api.md §9.24). One that is chunked, or that arrives after the header,
+/// closes the connection behind the answer (ruling M5-Q49); Consul keeps it.
+async fn delete(
+    (State(api), Extension(conn), Extension(query), headers, uri): Args,
+) -> Result<Response, Response> {
+    let key = key(&uri)?;
+    let recurse = query.flag("recurse");
+    if key.is_empty() && !recurse {
+        return Err(missing_key());
+    }
+    let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
+    refuse_two_of(&query, &["cas", "recurse"])?;
+    let cas = number(&query, "cas")?;
+    let op = match cas {
+        Some(_) => "delete-cas",
+        None if recurse => "delete-tree",
+        None => "delete",
+    };
+    let entry = DirEntry {
+        key,
+        modify_index: cas.unwrap_or_default(),
+        ..DirEntry::default()
+    };
+    apply(&api, conn, p, op, entry).await
+}
+
+/// Refuses a query with more than one of `names` (http-api.md §9.10).
+fn refuse_two_of(query: &Query, names: &[&str]) -> Result<(), Response> {
+    if names.iter().filter(|name| query.flag(name)).count() < 2 {
+        return Ok(());
+    }
+    let problem = format!("Conflicting flags: {}\n", query.sorted());
+    Err(text(StatusCode::BAD_REQUEST, problem))
+}
+
+/// The parameter `name`, a 500 when it is there and no number (http-api.md §9.10).
+fn number(query: &Query, name: &str) -> Result<Option<u64>, Response> {
+    let number = query.get(name).map(parse_uint).transpose();
+    number.map_err(|problem| text(StatusCode::INTERNAL_SERVER_ERROR, problem))
+}
+
+/// Whether `op` was carried out. The reply to a `set`, `delete` and `delete-tree` is always
+/// `false`, the answer always `true` (http-api.md §4.5).
+async fn apply(
+    api: &Api,
+    conn: ConnInfo,
+    p: ReadParams,
+    op: &str,
+    dir_ent: DirEntry,
+) -> Result<Response, Response> {
+    let request = Request::KvsApply(Box::new(KVSRequest {
+        datacenter: p.dc,
+        op: op.to_owned(),
+        dir_ent,
+        token: p.token,
+    }));
+    let (done, charge) = api.call::<bool>(request, conn).await?;
+    let always = matches!(op, "set" | "delete" | "delete-tree");
+    Ok(json(always || done, charge))
 }
 
 /// A 404 that a client can wait on: with the index headers (http-api.md §3.1).

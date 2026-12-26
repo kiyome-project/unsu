@@ -1206,7 +1206,6 @@ mod tests {
                 }
                 drop(held);
             });
-            // The re-review's R2.
             assert_eq!(others(&s), [lives]);
             Ok(())
         });
@@ -1381,8 +1380,7 @@ mod tests {
     // req: RFT-004
     #[test]
     fn a_live_server_that_an_open_change_drops_is_added_at_once() {
-        // Final review of M4d-3b, Minor 1: all left and came back, and the last to leave had
-        // begun to remove another.
+        // All left and came back, and the last to leave had begun to remove another.
         let mut sim = sim(200);
         let opts = NodeOpts {
             n: 3,

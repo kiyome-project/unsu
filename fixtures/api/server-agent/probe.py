@@ -1961,6 +1961,1410 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
+# ---- W1 to W20: what the write routes left open -----------------------------------------------------------------------
+NODE = {"Address": "192.0.2.1"}
+
+
+def say(label, r, more="", limit=900):
+    """One line: status, the headers that tell something, body, and what is stored."""
+    hs = "; ".join(re.sub(r"(Index: |Lastcontact: )[1-9]\d*", r"\1N", h) for h in r.headers if re.match(r"X-Consul-(?!Default-Acl)|Allow|Connection|Location", h))
+    print(f"  {label}: {r.code()}{' [' + hs + ']' if hs else ''} {short(r.body.decode('utf-8', 'backslashreplace'), limit)!r}{'; ' + more if more else ''}")
+    return r
+
+
+def kv_state(key):
+    r = raw("GET", f"/v1/kv/{key}?raw")
+    return f"stored {short(r.body.decode('utf-8', 'backslashreplace'), 60)!r}" if r.code() == "200" else "not stored"
+
+
+def node_state(name):
+    v = json.loads(raw("GET", f"/v1/catalog/node/{name}").body)
+    return "stored" if v else "not stored"
+
+
+def rpc(method, body):
+    from rpc_probe import DC, Session, enc
+
+    s = Session(S1)
+    h, b, _ = s.call(s.open(), method, enc({"Datacenter": DC, **body}), 1)
+    s.close()
+    return h.get("Error") or b
+
+
+@item
+def w1():
+    """Parameters and headers that belong to reads, on writes."""
+    params = [("", ()), ("index=abc", ()), ("wait=abc", ()), ("stale&consistent", ()), ("max_stale=abc", ()), ("max_stale=1s&consistent", ()), ("near=x&cached", ()), ("ns=x", ()), ("ns=default", ()), ("ns=", ()), ("partition=x", ()), ("", ("Cache-Control: max-age=abc",))]
+    put("/v1/catalog/register", {"Node": "sess", **NODE})
+    sid = lambda: json.loads(put("/v1/session/create", {"Node": "sess", "NodeChecks": []}).body)["ID"]  # noqa: E731
+    qid = lambda name: json.loads(raw("POST", "/v1/query", {"Name": name, "Service": {"Service": "s"}}).body)["ID"]  # noqa: E731
+    count = lambda p: len(json.loads(raw("GET", p).body))  # noqa: E731
+    keep = sid()
+    late = []
+
+    def ask(label, method, path, body, state):
+        print(f"== {method} {label}")
+        for i, (qs, hs) in enumerate(params):
+            p, b, before = path(i) if callable(path) else path, body(i) if callable(body) else body, state(i, None)[0]
+            r = raw(method, f"{p}?{qs}" if qs else p, b, headers=hs)
+            say(qs or (hs[0] if hs else "nothing"), r, state(i, before)[1])
+
+    def kv(i, before):
+        return None, kv_state(f"p{i}")
+
+    def dele(i, before):
+        if before is None:
+            put(f"/v1/kv/d{i}", "x")
+            return "x", ""
+        return None, "still there" if kv_state(f"d{i}") != "not stored" else "deleted"
+
+    def counted(path):
+        def f(i, before):
+            n = count(path)
+            return n, "" if before is None else ("carried out" if n != before else "not carried out")
+
+        return f
+
+    ask("/v1/kv/<key>", "PUT", lambda i: f"/v1/kv/p{i}", "v", kv)
+    ask("/v1/kv/<key>", "DELETE", lambda i: f"/v1/kv/d{i}", None, dele)
+    ask("/v1/catalog/register", "PUT", "/v1/catalog/register", lambda i: {"Node": f"n{i}", **NODE}, lambda i, b: (None, node_state(f"n{i}")))
+
+    def dereg(i, before):
+        if before is None:
+            put("/v1/catalog/register", {"Node": f"g{i}", **NODE})
+            return 1, ""
+        return None, "still there" if node_state(f"g{i}") == "stored" else "gone"
+
+    ask("/v1/catalog/deregister", "PUT", "/v1/catalog/deregister", lambda i: {"Node": f"g{i}"}, dereg)
+    ask("/v1/session/create", "PUT", "/v1/session/create", {"Node": "sess", "NodeChecks": []}, counted("/v1/session/list"))
+    ask("/v1/session/renew/<id>", "PUT", f"/v1/session/renew/{keep}", None, lambda i, b: (None, ""))
+    ask("/v1/session/destroy/<id>", "PUT", lambda i: f"/v1/session/destroy/{sid()}", None, counted("/v1/session/list"))
+    ask("/v1/txn, a set", "PUT", "/v1/txn", lambda i: [{"KV": {"Verb": "set", "Key": f"t{i}", "Value": "dg=="}}], lambda i, b: (None, kv_state(f"t{i}")))
+    ask("/v1/txn, a get", "PUT", "/v1/txn", [{"KV": {"Verb": "get", "Key": "p0"}}], lambda i, b: (None, ""))
+    ask("/v1/query", "POST", "/v1/query", lambda i: {"Name": f"q{i}", "Service": {"Service": "s"}}, counted("/v1/query"))
+    ask("/v1/query/<id>", "PUT", lambda i: f"/v1/query/{qid(f'u{i}')}", lambda i: {"Name": f"changed{i}", "Service": {"Service": "s"}}, lambda i, b: (None, "changed" if f'"changed{i}"' in raw("GET", "/v1/query").body.decode() else "unchanged"))
+    ask("/v1/query/<id>", "DELETE", lambda i: f"/v1/query/{qid(f'x{i}')}", None, counted("/v1/query"))
+    ask("/v1/operator/autopilot/configuration", "PUT", "/v1/operator/autopilot/configuration", lambda i: {"MaxTrailingLogs": 300 + i}, lambda i, b: (None, "stored" if f'"MaxTrailingLogs":{300 + i},' in raw("GET", "/v1/operator/autopilot/configuration").body.decode() else "not stored"))
+    print("== PUT /v1/coordinate/update")
+    coord = {"Vec": [0] * 8, "Error": 1.5, "Adjustment": 0, "Height": 1e-5}
+    for i, (qs, hs) in enumerate(params):
+        put("/v1/catalog/register", {"Node": f"c{i}", **NODE})
+        late.append((qs or (hs[0] if hs else "nothing"), raw("PUT", f"/v1/coordinate/update{'?' + qs if qs else ''}", {"Node": f"c{i}", "Coord": coord}, headers=hs), f"c{i}"))
+    time.sleep(12)
+    for label, r, name in late:
+        say(label, r, "stored" if raw("GET", f"/v1/coordinate/node/{name}").code() == "200" else "not stored")
+    print("== what is refused first, PUT /v1/kv with 524289 bytes")
+    big = b"x" * 524289
+    for qs in ("", "ns=x", "flags=abc", "cas=1&acquire=x", "acquire=", "cas=abc", "dc=nope", "index=abc", "flags=abc&cas=1&acquire=x", "cas=1&acquire=x&ns=x", "flags=abc&ns=x"):
+        say(f"PUT /v1/kv/big?{qs}, 524289 bytes", raw("PUT", f"/v1/kv/big?{qs}", big), kv_state("big"))
+        say(f"PUT /v1/kv/big?{qs}, 1 byte", raw("PUT", f"/v1/kv/big?{qs}", b"x"), kv_state("big"))
+        raw("DELETE", "/v1/kv/big")
+    for m, p in (("PUT", "/v1/kv/?ns=x"), ("DELETE", "/v1/kv/?ns=x"), ("PUT", "/v1/kv/%2Fa?ns=x"), ("PUT", "/v1/kv/%2Fa?flags=abc"), ("PUT", "/v1/kv/%2Fa?cas=1&acquire=x"), ("PUT", "/v1/kv/k?ns=x&partition=y"), ("POST", "/v1/kv/k?ns=x"), ("PUT", "/v1/catalog/nodes?ns=x"), ("PUT", "/v1/nope?ns=x")):
+        say(f"{m} {p}", raw(m, p, b"x"))
+    for p, b in (("/v1/catalog/register?ns=x", b"{"), ("/v1/catalog/register?ns=x", b" " * 524289), ("/v1/session/create?ns=x", b"{"), ("/v1/session/create?dc=nope", b"{"), ("/v1/txn?ns=x", b"{"), ("/v1/txn?dc=nope", b"{"), ("/v1/session/renew/x?ns=x", b""), ("/v1/session/renew/?ns=x", b"")):
+        say(f"PUT {p}, body {short(b.decode())!r}", raw("PUT", p, b))
+
+
+@item
+def w2():
+    """A value of the wrong type under every key of the bodies: the Go names in the text."""
+    n = [0]
+
+    def reg(path, bad):
+        """path: keys down to the bad value; a number stands for a list around the next."""
+        n[0] += 1
+        body = bad
+        for k in reversed(path):
+            body = [body] if k == 0 else {k: body}
+        base = {"Node": f"n{n[0]}", **NODE}
+        if path[0] == "Service" and isinstance(body["Service"], dict):
+            body["Service"] = {"Service": "s", **body["Service"]}
+        if path[0] == "Check" and isinstance(body["Check"], dict):
+            body["Check"] = {"Name": "c", **body["Check"]}
+        r = raw("PUT", "/v1/catalog/register", {**base, **body})
+        name = ".".join("[]" if k == 0 else k for k in path)
+        ans = r.body.decode()
+        print(f"  {name} = {json.dumps(bad)}: {r.code()} {ans!r}{'; ' + node_state(base['Node']) if r.code() == '200' or 'cannot unmarshal' not in ans else ''}")
+
+    print("== PUT /v1/catalog/register, the cases of the question")
+    for path, bad in ((["ID"], 5), (["Checks"], {}), (["Checks", 0, "Name"], 5), (["Check", "CheckID"], 5), (["Check", "Definition"], 5), (["Check", "Definition", "HTTP"], 5), (["Check", "Definition", "Interval"], True), (["Check", "Definition", "Interval"], 1.5),
+                      (["Check", "Definition", "OutputMaxSize"], "1"), (["Check", "Definition", "Header"], {"a": "b"}), (["Service", "Kind"], 5), (["Service", "Tags"], [1]), (["Service", "Weights", "Passing"], "1"), (["Service", "TaggedAddresses", "lan", "Port"], "1"),
+                      (["Service", "Proxy", "Mode"], 5), (["Service", "Proxy", "Upstreams", 0, "LocalBindPort"], "1")):
+        reg(path, bad)
+    print("== PUT /v1/catalog/register, the other keys")
+    S, N, B, L, M = 5, "1", "x", {}, 5  # wrong for a string, a number, a bool, a list, a map or struct
+    top = [("Node", S), ("Address", S), ("Datacenter", S), ("TaggedAddresses", M), ("NodeMeta", M), ("Service", M), ("Check", M), ("Checks", M), ("SkipNodeUpdate", B)]
+    chk = [("Node", S), ("Name", S), ("Status", S), ("Notes", S), ("Output", S), ("ServiceID", S), ("ServiceName", S), ("ServiceTags", L), ("Type", S), ("Interval", S), ("Timeout", S), ("ExposedPort", N)]
+    defi = [("Timeout", True), ("DeregisterCriticalServiceAfter", True), ("TTL", True), ("TTL", 1.5), ("TTL", "x"), ("Interval", []), ("Interval", {}), ("TLSServerName", S), ("TLSSkipVerify", B), ("Header", M), ("Header", {"a": [1]}), ("Method", S), ("Body", S), ("DisableRedirects", B), ("TCP", S), ("TCPUseTLS", B), ("UDP", S), ("H2PING", S),
+            ("H2PingUseTLS", B), ("OSService", S), ("ScriptArgs", L), ("ScriptArgs", [1]), ("DockerContainerID", S), ("Shell", S), ("GRPC", S), ("GRPCUseTLS", B), ("AliasNode", S), ("AliasService", S), ("SessionName", S)]
+    svc = [("ID", S), ("Service", S), ("Address", S), ("Port", N), ("SocketPath", S), ("Meta", M), ("Meta", {"a": 1}), ("Tags", L), ("TaggedAddresses", M), ("Weights", M), ("EnableTagOverride", B), ("Connect", M), ("Proxy", M), ("Locality", M), ("Ports", M)]
+    prox = [("DestinationServiceName", S), ("DestinationServiceID", S), ("LocalServiceAddress", S), ("LocalServicePort", N), ("LocalServiceSocketPath", S), ("Config", M), ("Upstreams", L), ("MeshGateway", M), ("Expose", M), ("TransparentProxy", M), ("AccessLogs", M), ("EnvoyExtensions", L), ("MutualTLSMode", S)]
+    ups = [("DestinationType", S), ("DestinationName", S), ("DestinationNamespace", S), ("Datacenter", S), ("LocalBindAddress", S), ("LocalBindSocketPath", S), ("Config", M), ("MeshGateway", M), ("CentrallyConfigured", B)]
+    for k, v in top:
+        reg([k], v)
+    for k, v in chk:
+        reg(["Check", k], v)
+    for k, v in chk[:3]:
+        reg(["Checks", 0, k], v)
+    for k, v in defi:
+        reg(["Check", "Definition", k], v)
+    for k, v in svc:
+        reg(["Service", k], v)
+    for path, v in ((["TaggedAddresses", "lan"], 5), (["TaggedAddresses", "lan", "Address"], 5), (["Weights", "Warning"], "1"), (["Connect", "Native"], "x"), (["Connect", "SidecarService"], 5), (["Locality", "Region"], 5)):
+        reg(["Service", *path], v)
+    for k, v in prox:
+        reg(["Service", "Proxy", k], v)
+    for k, v in ups:
+        reg(["Service", "Proxy", "Upstreams", 0, k], v)
+    for path, v in ((["MeshGateway", "Mode"], 5), (["Expose", "Checks"], "x"), (["Expose", "Paths"], {}), (["Expose", "Paths", 0, "ListenerPort"], "1"), (["Expose", "Paths", 0, "Path"], 5), (["TransparentProxy", "OutboundListenerPort"], "1"), (["TransparentProxy", "DialedDirectly"], "x"), (["AccessLogs", "Enabled"], "x")):
+        reg(["Service", "Proxy", *path], v)
+
+    def other(method, path, bodies):
+        print(f"== {method} {path}")
+        for b in bodies:
+            say(b, raw(method, path, b))
+
+    other("PUT", "/v1/coordinate/update", ('{"Coord":5}', '{"Coord":{"Vec":["x"]}}', '{"Coord":{"Vec":5}}', '{"Coord":{"Error":"x"}}', '{"Coord":{"Height":true}}', '{"Node":5}', '{"Segment":5}', '{"Datacenter":5}'))
+    other("PUT", "/v1/txn", ("[5]", "5", "{}", '"x"', '[{"KV":5}]', '[{"KV":{"Verb":5}}]', '[{"KV":{"Verb":"set","Key":5}}]', '[{"KV":{"Verb":"set","Key":"k","Value":5}}]', '[{"KV":{"Verb":"set","Key":"k","Flags":"1"}}]', '[{"KV":{"Verb":"set","Key":"k","Flags":-1}}]', '[{"KV":{"Verb":"set","Key":"k","Index":"1"}}]', '[{"KV":{"Verb":"set","Key":"k","Session":5}}]',
+                             '[{"Node":5}]', '[{"Node":{"Verb":5}}]', '[{"Node":{"Node":5}}]', '[{"Node":{"Node":{"Address":5}}}]', '[{"Node":{"Node":{"ID":5}}}]', '[{"Node":{"Node":{"Meta":5}}}]', '[{"Service":5}]', '[{"Service":{"Node":5}}]', '[{"Service":{"Service":5}}]', '[{"Service":{"Service":{"Port":"1"}}}]', '[{"Service":{"Service":{"Tags":[1]}}}]', '[{"Service":{"Service":{"Weights":{"Passing":"1"}}}}]',
+                             '[{"Check":5}]', '[{"Check":{"Check":5}}]', '[{"Check":{"Check":{"Name":5}}}]', '[{"Check":{"Check":{"CheckID":5}}}]', '[{"Check":{"Check":{"Definition":5}}}]', '[{"Check":{"Check":{"Definition":{"HTTP":5}}}}]', '[{"Check":{"Check":{"Definition":{"Interval":true}}}}]', '[{"Check":{"Check":{"Definition":{"Interval":"x"}}}}]'))
+    other("PUT", "/v1/session/create", ("5", '{"Name":5}', '{"Node":5}', '{"NodeChecks":5}', '{"NodeChecks":[5]}', '{"ServiceChecks":5}', '{"ServiceChecks":[5]}', '{"ServiceChecks":[{"ID":5}]}', '{"Checks":5}', '{"Behavior":5}', '{"TTL":5}', '{"LockDelay":"x"}'))
+    other("PUT", "/v1/catalog/deregister", ('{"Node":5}', '{"ServiceID":5}', '{"CheckID":5}', '{"Datacenter":5}', "[]", "5"))
+    other("POST", "/v1/query", ('{"Name":5}', '{"Session":5}', '{"Token":5}', '{"Template":5}', '{"Template":{"Type":5}}', '{"Template":{"RemoveEmptyTags":"x"}}', '{"Service":5}', '{"Service":{"Service":5}}', '{"Service":{"Failover":5}}', '{"Service":{"Failover":{"NearestN":"1"}}}', '{"Service":{"Failover":{"Datacenters":5}}}', '{"Service":{"OnlyPassing":"x"}}', '{"Service":{"Tags":5}}', '{"Service":{"NodeMeta":5}}', '{"Service":{"IgnoreCheckIDs":5}}', '{"Service":{"IgnoreCheckIDs":[5]}}', '{"DNS":5}', '{"DNS":{"TTL":5}}', "[]"))
+    other("PUT", "/v1/operator/autopilot/configuration", ('{"CleanupDeadServers":"x"}', '{"LastContactThreshold":true}', '{"LastContactThreshold":"x"}', '{"LastContactThreshold":1.5}', '{"MaxTrailingLogs":"1"}', '{"MaxTrailingLogs":-1}', '{"MinQuorum":"1"}', '{"MinQuorum":-1}', '{"ServerStabilizationTime":[]}', "[]"))
+
+
+@item
+def w3():
+    """Keys that the msgpack form of a registration has."""
+    cases = [('"Token":"x"', None), ('"CreateIndex":1', None), ('"ModifyIndex":1', None), ('"RaftIndex":{}', None), ('"PeerName":"p"', None), ('"SkipNodeUpdate":true', None), ('"EntMeta":{}', None), ('"EnterpriseMeta":{}', None), ('"AllowStale":true', None), ('"Locality":{"Region":"r"}', None), ('"NodeName":"x"', None),
+             (None, '"LocallyRegisteredAsSidecar":true'), (None, '"Proxy":{"destination_service_name":"x"}'), (None, '"Proxy":{"DestinationServiceName":"x"}'), (None, '"Proxy":{"Config":{"a_b":1}}'), (None, '"CreateIndex":1'), (None, '"ModifyIndex":1'), (None, '"PeerName":"p"'), (None, '"Datacenter":"unsu-ref"'), (None, '"ContentHash":"x"'),
+             (None, '"Namespace":"default"'), (None, '"Partition":"default"'), (None, '"Nope":1'), (None, '"Name":"x"'), (None, '"tagged_addresses":{}'), (None, '"TaggedAddresses":{"lan":{"address":"192.0.2.2","port":7}}'), (None, '"TaggedAddresses":{"lan":{"Address":"192.0.2.2","Nope":7}}'), (None, '"Weights":{"Passing":3}'), (None, '"Weights":{"Nope":3}'), (None, '"Weights":null'), (None, '"Weights":{}'),
+             (None, '"Connect":{"Native":true}'), (None, '"Connect":{"native":true}'), (None, '"Connect":{"Nope":true}'), (None, '"Connect":{"SidecarService":{}}'), (None, '"Port":1,"Connect":{"native":true}'), (None, '"Connect":{"sidecar_service":{"Nope":1}}'), (None, '"Connect":{"SidecarService":{"Nope":1}}'), (None, '"Ports":[]'), (None, '"Locality":{"Region":"r"}'), (None, '"Locality":{"Nope":"r"}')]
+    cases += [(None, f'"Proxy":{{{c}}}') for c in ('"Nope":1', '"MutualTLSMode":"x"', '"DestinationServiceName":"a","destination_service_name":"b"', '"destination_service_name":"b","DestinationServiceName":"a"', '"local_service_port":5', '"mesh_gateway":{"mode":"local"}', '"MeshGateway":{"Nope":1}', '"Expose":{"Nope":1}', '"Expose":{"Paths":[{"Nope":1}]}', '"Expose":{"Paths":[{"listener_port":5,"LocalPathPort":6}]}', '"Upstreams":[{"Nope":1}]',
+                                                   '"Upstreams":[{"destination_name":"u","local_bind_port":1}]', '"upstreams":[{"DestinationName":"u"}]', '"TransparentProxy":{"Nope":1}', '"TransparentProxy":{"outbound_listener_port":5}', '"transparent_proxy":{"OutboundListenerPort":5}', '"AccessLogs":{"Nope":1}', '"Config":{"A":{"Nope":1}}')]
+    cases += [("CHECK", c) for c in ('"CreateIndex":1', '"PeerName":"p"', '"Datacenter":"unsu-ref"', '"Namespace":"default"', '"Partition":"default"', '"Nope":1', '"id":"x"', '"Definition":{"Nope":1}', '"Definition":{"IntervalDuration":5}', '"Definition":{"interval":"10s"}', '"Definition":{"tls_skip_verify":true}', '"Definition":{"OutputMaxSize":1}', '"Definition":{"Interval":true}', '"Definition":{"Interval":1.5}', '"Definition":{"Interval":[]}', '"Definition":{"Interval":{},"HTTP":"http://x"}', '"Definition":{"TTL":true,"Timeout":1.5}')]
+    for i, (top, svc) in enumerate(cases):
+        name = f"n{i}"
+        base = f'"Node":"{name}","Address":"192.0.2.1"'
+        inner = '"Service":{"Service":"s"%s}' % ("," + svc if svc and top != "CHECK" else "")
+        body = "{%s,%s%s}" % (base, f'"Check":{{"Name":"c",{svc}}}' if top == "CHECK" else inner, "," + top if top and top != "CHECK" else "")
+        r = raw("PUT", "/v1/catalog/register", body)
+        say(top + ": " + svc if top == "CHECK" else (top or "Service: " + svc), r, "" if r.code() == "200" else node_state(name))
+        if r.code() == "200":
+            peer = {"PeerName": "p"} if "PeerName" in body else {}
+            ns = rpc("Catalog.NodeServices", {"Node": name, **peer})["NodeServices"]
+            if not ns:
+                print("      the node is not there without a peer:", node_state(name))
+                continue
+
+            def keep(d):
+                """d without the fields that hold nothing."""
+                if not isinstance(d, dict):
+                    return [keep(x) for x in d] if isinstance(d, list) else d
+                d = {k: keep(v) for k, v in sorted(d.items())}
+                return {k: v for k, v in d.items() if v not in (None, "", 0, False, [], {})}
+
+            print("      node   ", short(json.dumps(keep(ns["Node"])), 400))
+            if top == "CHECK":
+                print("      check  ", short(json.dumps([keep(c) for c in rpc("Health.NodeChecks", {"Node": name})["HealthChecks"]]), 900))
+            else:
+                print("      service", short(json.dumps({k: keep(s) for k, s in ns["Services"].items()}), 900))
+    print("== what CreateIndex and ModifyIndex became")
+    v = rpc("Catalog.NodeServices", {"Node": "n15"})["NodeServices"]
+    print("  a service sent with CreateIndex 1 has CreateIndex", "1" if v["Services"]["s"]["CreateIndex"] == 1 else "of its own write")
+
+
+@item
+def w4():
+    """Keys of the objects in a transaction."""
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"Service": "s"}})
+    n = [0]
+
+    def one(kind, extra, wrap=""):
+        n[0] += 1
+        i = n[0]
+        ident = {"Service": f'"Service":"s{i}","ID":"s{i}"', "Node": f'"Node":"t{i}","Address":"192.0.2.1"', "Check": f'"Node":"n","CheckID":"c{i}","Name":"c{i}"', "KV": f'"Verb":"set","Key":"k{i}","Value":"dg=="'}[kind]
+        head = '"Verb":"set","Node":"n",' if kind == "Service" else '"Verb":"set",'
+        ex = "," + extra if extra else ""
+        obj = f'{{"{kind}":{{{ident}{ex}}}}}' if kind == "KV" else f'{{"{kind}":{{{head}"{kind}":{{{ident}{ex}}}{"," + wrap if wrap else ""}}}}}'
+        r = raw("PUT", "/v1/txn", f'[{{"KV":{{"Verb":"set","Key":"with{i}","Value":"dg=="}}}},{obj}]')
+        say(f"{kind} with {extra or 'nothing'}{' and beside it ' + wrap if wrap else ''}", r, f"the set beside it {kv_state(f'with{i}')}", 1500)
+
+    for k in ("", '"Datacenter":"unsu-ref"', '"Datacenter":"nope"', '"ContentHash":"x"', '"Namespace":"default"', '"Namespace":""', '"Partition":"default"', '"Partition":""', '"CreateIndex":1', '"ModifyIndex":1', '"Nope":1', '"Kind":"typical"', '"PeerName":"p"', '"LocallyRegisteredAsSidecar":true', '"Proxy":{"destination_service_name":"x"}', '"Proxy":{"Nope":1}', '"Proxy":{"Config":{"Nope":1}}', '"Connect":{"Native":true}', '"Weights":{"Nope":1}', '"Locality":{"Region":"r"}', '"Meta":null', '"Tags":null'):
+        one("Service", k)
+    for k in ("", '"Partition":"default"', '"Locality":{"Region":"r"}', '"Nope":1', '"Datacenter":"unsu-ref"', '"Datacenter":"nope"', '"PeerName":"p"', '"CreateIndex":1', '"ModifyIndex":1', '"TaggedAddresses":{"lan":"192.0.2.1"}', '"Meta":{"a":"b"}', '"NodeMeta":{"a":"b"}', '"ID":"x"', '"Namespace":"default"'):
+        one("Node", k)
+    for k in ("", '"Type":"ttl"', '"Namespace":"default"', '"Partition":"default"', '"Nope":1', '"PeerName":"p"', '"Datacenter":"unsu-ref"', '"CreateIndex":1', '"ModifyIndex":1', '"Interval":"5s"', '"ExposedPort":5', '"ServiceTags":["x"]', '"ServiceName":"zzz"', '"ServiceID":"s"', '"Definition":{"Nope":1}', '"Definition":{"IntervalDuration":5}', '"Definition":{"HTTP":"http://x","Interval":"10s"}', '"Definition":null', '"Output":null'):
+        one("Check", k)
+    for k in ("", '"Nope":1', '"CreateIndex":1', '"ModifyIndex":1', '"LockIndex":1', '"Namespace":"default"', '"Partition":"default"', '"RaftIndex":{}', '"EnterpriseMeta":{}', '"Flags":7', '"Session":""'):
+        one("KV", k)
+    for kind in ("Service", "Node", "Check"):
+        one(kind, "", '"Nope":1')
+    one("Service", "", '"Namespace":"default"')
+    for text in ('[{"Session":{}}]', '[{"Session":null}]', '[{"Session":{"Verb":"delete","Session":{"ID":"x"}}}]', '[{"Session":5}]', '[{"Intention":{}}]', '[{"Intention":null}]', '[{"Nope":{}}]', '[{"kv":{"verb":"set","key":"lower","value":"dg=="}}]', '[{"Node":{}}]', '[{"Service":{}}]', '[{"Check":{}}]', '[{"KV":{}}]', '[{"Node":{"Verb":"set"}}]', '[{"Node":{"Verb":"get"}}]',
+                 '[{"Service":{"Verb":"set","Node":"n"}}]', '[{"Service":{"Verb":"set","Service":{"Service":"s"}}}]', '[{"Service":{"Verb":"set","Node":"n","Service":{"Service":"onlyname"}}}]', '[{"Service":{"Verb":"set","Node":"n","Service":{"ID":"onlyid"}}}]', '[{"Service":{"Verb":"get","Node":"n","Service":{"Service":"s"}}}]', '[{"Service":{"Verb":"get","Node":"n","Service":{"ID":"s"}}}]', '[{"Service":{"Verb":"delete","Node":"n","Service":{"ID":"none"}}}]',
+                 '[{"Check":{"Verb":"set"}}]', '[{"Check":{"Verb":"set","Check":{"Node":"n","CheckID":"onlyid"}}}]', '[{"Check":{"Verb":"set","Check":{"CheckID":"x","Name":"x"}}}]', '[{"Check":{"Verb":"get","Check":{"Node":"n","Name":"c1"}}}]', '[{"KV":{"Verb":"set","Key":"both","Value":"dg=="},"Node":{"Verb":"set","Node":{"Node":"both","Address":"192.0.2.1"}}}]', '[{"Node":{"Verb":"set","Node":{"Node":"both2","Address":"192.0.2.1"}},"Service":{"Verb":"set","Node":"n","Service":{"Service":"both2","ID":"both2"}}}]'):
+        say(text, raw("PUT", "/v1/txn", text), limit=1500)
+    print("== what is stored of what the answers do not show, over 0x04")
+    ns = rpc("Catalog.NodeServices", {"Node": "n"})["NodeServices"]["Services"]
+    for i, keys in ((3, ("PeerName",)), (17, ("Proxy",)), (18, ("Connect",)), (20, ("Locality",))):
+        print(f"  service s{i}:", short(json.dumps({k: ns[f"s{i}"].get(k) for k in keys}), 900))
+    for n_ in ("t25", "t28"):
+        v = rpc("Catalog.NodeServices", {"Node": n_})["NodeServices"]
+        print(f"  node {n_}:", short(json.dumps({k: v["Node"].get(k) for k in ("Datacenter", "Locality")}) if v else "none"))
+    full = {"ID": "full", "Service": "full", "Kind": "connect-proxy", "Port": 1, "SocketPath": "/s", "Address": "192.0.2.3", "Tags": ["t"], "Meta": {"a": "b"}, "TaggedAddresses": {"lan": {"Address": "192.0.2.4", "Port": 2}}, "Weights": {"Passing": 3, "Warning": 2}, "EnableTagOverride": True, "Locality": {"Region": "r", "Zone": "z"},
+            "Proxy": {"DestinationServiceName": "d", "DestinationServiceID": "i", "LocalServiceAddress": "192.0.2.2", "LocalServicePort": 7, "LocalServiceSocketPath": "/l", "Mode": "transparent", "TransparentProxy": {"OutboundListenerPort": 9, "DialedDirectly": True}, "MeshGateway": {"Mode": "local"}, "Expose": {"Checks": True}, "Config": {"a": 5}, "EnvoyExtensions": [{"Name": "x"}], "AccessLogs": {"Enabled": True}, "Upstreams": [{"DestinationName": "u", "LocalBindPort": 1}]}}
+    node = {"ID": "00000000-0000-4000-8000-0000000000f1", "Node": "fulln", "Address": "192.0.2.1", "TaggedAddresses": {"lan": "192.0.2.5"}, "Meta": {"a": "b"}, "Locality": {"Region": "r", "Zone": "z"}}
+    chk = {"Node": "fulln", "CheckID": "fullc", "Name": "fullc", "Status": "passing", "Notes": "n", "Output": "o", "ServiceID": "full", "ServiceName": "other", "ServiceTags": ["x"], "Type": "http", "ExposedPort": 4, "Definition": {"HTTP": "http://x", "Header": {"a": ["b"]}, "Method": "GET", "Body": "b", "TLSServerName": "t", "TLSSkipVerify": True, "TCP": "x:1", "UDP": "x:2", "GRPC": "x:3", "GRPCUseTLS": True, "OSService": "o", "Interval": "10s", "Timeout": "5s", "DeregisterCriticalServiceAfter": "1m"}}
+    say("a node, a service and a check with many fields", raw("PUT", "/v1/txn", [{"Node": {"Verb": "set", "Node": node}}, {"Service": {"Verb": "set", "Node": "fulln", "Service": full}}, {"Check": {"Verb": "set", "Check": chk}}]), limit=2500)
+    v = rpc("Catalog.NodeServices", {"Node": "fulln"})["NodeServices"]
+    print("      node over 0x04:", short(json.dumps(v["Node"]), 900))
+    print("      service over 0x04:", short(json.dumps(v["Services"]["full"]), 2500))
+    print("      check:", short(raw("GET", "/v1/health/node/fulln").body.decode(), 1500))
+    print("  the entry with KV and Node:", kv_state("both"), "/ node", node_state("both"))
+    print("  the entry with Node and Service: node", node_state("both2"), "/ service", "stored" if json.loads(raw("GET", "/v1/catalog/service/both2").body) else "not stored")
+
+
+@item
+def w5():
+    """Verbs of a transaction."""
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"Service": "s"}, "Check": {"Name": "c"}})
+
+    def index(kind):
+        v = json.loads(raw("PUT", "/v1/txn", [get(kind)]).body)
+        return v["Results"][0][kind]["ModifyIndex"]
+
+    def obj(kind, missing, **m):
+        return {"Node": {"Node": {"Node": "none" if missing else "n", **NODE, **m}}, "Service": {"Node": "n", "Service": {"ID": "none" if missing else "s", "Service": "none" if missing else "s", **m}}, "Check": {"Check": {"Node": "n", "CheckID": "none" if missing else "c", "Name": "none" if missing else "c", **m}}}[kind]
+
+    def get(kind):
+        return {kind: {"Verb": "get", **obj(kind, False)}}
+
+    def op(label, *ops):
+        return say(label, raw("PUT", "/v1/txn", list(ops)), limit=1500)
+
+    def fresh():
+        put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"Service": "s"}, "Check": {"Name": "c"}})
+
+    for kind in ("Node", "Service", "Check"):
+        print(f"== {kind}")
+        change = {"Node": {"Meta": {"a": "b"}}, "Service": {"Port": 7}, "Check": {"Status": "passing"}}[kind]
+        op("get", get(kind))
+        op("cas, right ModifyIndex", {kind: {"Verb": "cas", **obj(kind, False, ModifyIndex=index(kind), **change)}})
+        op("cas, wrong ModifyIndex", {kind: {"Verb": "cas", **obj(kind, False, ModifyIndex=1, **change)}})
+        op("cas, ModifyIndex 0 on an object that exists", {kind: {"Verb": "cas", **obj(kind, False, **change)}})
+        op("cas, ModifyIndex 5 on a missing object", {kind: {"Verb": "cas", **obj(kind, True, ModifyIndex=5)}})
+        op("get of it", {kind: {"Verb": "get", **obj(kind, True)}})
+        op("cas, ModifyIndex 0 on a missing object", {kind: {"Verb": "cas", **obj(kind, True)}})
+        op("get of it", {kind: {"Verb": "get", **obj(kind, True)}})
+        op("delete of it", {kind: {"Verb": "delete", **obj(kind, True)}})
+        op("delete of a missing object", {kind: {"Verb": "delete", **obj(kind, True)}})
+        op("delete-cas, wrong ModifyIndex", {kind: {"Verb": "delete-cas", **obj(kind, False, ModifyIndex=1)}})
+        op("delete-cas, ModifyIndex 0", {kind: {"Verb": "delete-cas", **obj(kind, False)}})
+        op("delete-cas, right ModifyIndex", {kind: {"Verb": "delete-cas", **obj(kind, False, ModifyIndex=index(kind))}})
+        op("get of it", get(kind))
+        op("delete-cas, ModifyIndex 5 on a missing object", {kind: {"Verb": "delete-cas", **obj(kind, True, ModifyIndex=5)}})
+        op("delete-cas, ModifyIndex 0 on a missing object", {kind: {"Verb": "delete-cas", **obj(kind, True)}})
+        fresh()
+    print("== one failing cas after a set")
+    op("KV set, then a node cas that fails", {"KV": {"Verb": "set", "Key": "rolled", "Value": "dg=="}}, {"Node": {"Verb": "cas", **obj("Node", False, ModifyIndex=1)}})
+    print("  the key is", kv_state("rolled"))
+    print("== KV")
+    s1, s2 = (json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"] for _ in range(2))
+    names = {s1: "S1", s2: "S2"}
+
+    def kv(label, *ops):
+        r = raw("PUT", "/v1/txn", [{"KV": o} for o in ops])
+        for s, name in names.items():
+            r.body = r.body.replace(s.encode(), name.encode())
+        say(label, r, limit=1500)
+        if label.startswith(("get-or-empty", "check-not", "lock")) and r.code() == "200":
+            print("      indexes as sent:", re.findall(r'"(LockIndex|CreateIndex|ModifyIndex)":(\d+)', r.body.decode()))
+
+    V = {"Value": "dg=="}
+    put("/v1/kv/k", "v", headers=())
+    kv("get-or-empty of a missing key", {"Verb": "get-or-empty", "Key": "none"})
+    kv("get-or-empty of a missing key, Flags, Session and Value sent", {"Verb": "get-or-empty", "Key": "none", "Flags": 3, "Session": s1, **V})
+    kv("get-or-empty of a key", {"Verb": "get-or-empty", "Key": "k"})
+    kv("get of a key with an empty value", {"Verb": "set", "Key": "e"}, {"Verb": "get", "Key": "e"})
+    print("  the same over GET /v1/kv/e:", short(raw("GET", "/v1/kv/e").body.decode()))
+    kv("lock by S1", {"Verb": "lock", "Key": "l", "Session": s1, "Flags": 5, **V})
+    kv("lock again by S1, another value", {"Verb": "lock", "Key": "l", "Session": s1, "Value": "dw=="})
+    kv("lock by S2", {"Verb": "lock", "Key": "l", "Session": s2, **V})
+    kv("lock without a session", {"Verb": "lock", "Key": "l", **V})
+    kv("check-session, right", {"Verb": "check-session", "Key": "l", "Session": s1})
+    kv("check-session, S2", {"Verb": "check-session", "Key": "l", "Session": s2})
+    kv("check-session, none sent, key held", {"Verb": "check-session", "Key": "l"})
+    kv("check-session, none sent, key free", {"Verb": "check-session", "Key": "k"})
+    kv("check-session of a missing key", {"Verb": "check-session", "Key": "none", "Session": s1})
+    kv("check-session of a missing key, none sent", {"Verb": "check-session", "Key": "none"})
+    i = json.loads(raw("GET", "/v1/kv/k").body)[0]["ModifyIndex"]
+    kv("check-index, right", {"Verb": "check-index", "Key": "k", "Index": i})
+    kv("check-index, wrong", {"Verb": "check-index", "Key": "k", "Index": 1})
+    kv("check-index 0 of a key", {"Verb": "check-index", "Key": "k"})
+    kv("check-index of a missing key", {"Verb": "check-index", "Key": "none", "Index": 1})
+    kv("check-index 0 of a missing key", {"Verb": "check-index", "Key": "none"})
+    kv("check-not-exists of a missing key", {"Verb": "check-not-exists", "Key": "none"})
+    kv("check-not-exists of a key", {"Verb": "check-not-exists", "Key": "k"})
+    kv("set on a key that S1 holds", {"Verb": "set", "Key": "l", **V})
+    kv("get of it", {"Verb": "get", "Key": "l"})
+    kv("unlock by S2", {"Verb": "unlock", "Key": "l", "Session": s2, **V})
+    kv("unlock without a session", {"Verb": "unlock", "Key": "l", **V})
+    kv("unlock of a missing key", {"Verb": "unlock", "Key": "none", "Session": s1})
+    kv("unlock by S1, another value and Flags", {"Verb": "unlock", "Key": "l", "Session": s1, "Value": "dw==", "Flags": 9})
+    kv("get of it", {"Verb": "get", "Key": "l"})
+    kv("cas 0 on a missing key", {"Verb": "cas", "Key": "new", **V})
+    kv("cas 0 on a key", {"Verb": "cas", "Key": "new", **V})
+    kv("cas 5 on a missing key", {"Verb": "cas", "Key": "none", "Index": 5, **V})
+    kv("delete-cas 0 on a key", {"Verb": "delete-cas", "Key": "new"})
+    kv("delete-cas 5 on a missing key", {"Verb": "delete-cas", "Key": "none", "Index": 5})
+    kv("delete of a missing key", {"Verb": "delete", "Key": "none"})
+    kv("delete-tree of nothing", {"Verb": "delete-tree", "Key": "none"})
+    kv("get-tree of nothing", {"Verb": "get-tree", "Key": "none"})
+    kv("set with Index and Session", {"Verb": "set", "Key": "si", "Index": 5, "Session": s1, **V})
+
+
+@item
+def w6():
+    """Index in the answer of a transaction that reads, beside the indexes of the server. Shown as they are."""
+    # the writes of a fresh server (autopilot, coordinates, its own registration) land in the first seconds
+    time.sleep(20)
+    put("/v1/kv/a", "v")
+
+    def line(label):
+        raft = lambda: json.loads(raw("GET", "/v1/agent/self").body)["Stats"]["raft"]  # noqa: E731
+        t = lambda ops: json.loads(raw("PUT", "/v1/txn", ops).body)["Index"]  # noqa: E731
+        ix = lambda p: raw("GET", p).get("X-Consul-Index")  # noqa: E731
+        before = raft()["applied_index"]
+        got = {"[]": t([]), "get a": t([{"KV": {"Verb": "get", "Key": "a"}}]), "get none": t([{"KV": {"Verb": "get", "Key": "none"}}]), "get-tree of nothing": t([{"KV": {"Verb": "get-tree", "Key": "zz"}}]), "Node get": t([{"Node": {"Verb": "get", "Node": {"Node": "server-1"}}}])}
+        print(f"  {label}: applied_index {before} to {raft()['applied_index']}; txn {json.dumps(got)}; /v1/kv/a {ix('/v1/kv/a')}, /v1/kv/?recurse {ix('/v1/kv/?recurse')}, /v1/kv/none {ix('/v1/kv/none')}, /v1/catalog/nodes {ix('/v1/catalog/nodes')}")
+
+    line("after a write of a")
+    line("again")
+    put("/v1/kv/b", "v")
+    line("after a write of b")
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    line("after a register")
+    raw("DELETE", "/v1/kv/b")
+    line("after a delete of b")
+    put("/v1/kv/a", "v")
+    line("after the same value for a (no change)")
+    sid = json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"]
+    line("after a session")
+    put(f"/v1/session/destroy/{sid}", None)
+    line("after its destroy")
+    r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "cas", "Key": "a", "Index": 1, "Value": "dg=="}}])
+    line(f"after a transaction that failed ({r.code()})")
+
+
+@item
+def w7():
+    """What a transaction checks first."""
+    good = lambda i: {"KV": {"Verb": "set", "Key": f"o{i}", "Value": "dg=="}}  # noqa: E731
+    k = lambda key, v="dg==": {"KV": {"Verb": "set", "Key": key, "Value": v}}  # noqa: E731
+    many = [good(i) for i in range(129)]
+    cases = [("129 operations", "", many), ("129 operations, the first with the key /a", "", [k("/a"), *many[1:]]), ("129 operations, the last with the key /a", "", [*many[:-1], k("/a")]), ("129 operations, one with an empty key", "", [*many[:-1], k("")]), ("129 operations", "dc=nope", many), ("the key /a", "dc=nope", [k("/a")]), ("the key /a", "ns=x", [k("/a")]), ("a good operation", "dc=nope", [k("ok1")]),
+             ("129 operations", "ns=x", many), ("the key /a in operation 1, bad base64 in operation 2", "", [k("/a"), k("b", "!")]), ("bad base64 in operation 1, the key /a in operation 2", "", [k("b", "!"), k("/a")]), ("129 operations, one with bad base64", "", [*many[:-1], k("b", "!")]), ("129 operations, one with an unknown key", "", [*many[:-1], {"KV": {"Verb": "set", "Key": "x", "Nope": 1}}]),
+             ("the key /a, then an unknown key", "", [k("/a"), {"KV": {"Verb": "set", "Key": "x", "Nope": 1}}]), ("the key /a, then an empty key", "", [k("/a"), k("")]), ("an empty key, then the key /a", "", [k(""), k("/a")]), ("the key /a with an unknown verb", "", [{"KV": {"Verb": "frob", "Key": "/a"}}]), ("the key /a in a get", "", [{"KV": {"Verb": "get", "Key": "/a"}}]), ("the key /a in a delete-tree", "", [{"KV": {"Verb": "delete-tree", "Key": "/a"}}]),
+             ("an empty key in a get-tree", "", [{"KV": {"Verb": "get-tree", "Key": ""}}]), ("an empty key in a delete-tree", "", [{"KV": {"Verb": "delete-tree", "Key": ""}}]), ("an empty key in a get", "", [{"KV": {"Verb": "get", "Key": ""}}]), ("128 empty entries and one more", "", [{}] * 129), ("a wrong type of KV Flags and an unknown key after it", "", [{"KV": {"Verb": "set", "Key": "x", "Flags": "1", "Nope": 1}}]),
+             ("an unknown key and a wrong type after it", "", [{"KV": {"Verb": "set", "Nope": 1, "Key": "x", "Flags": "1"}}]), ("bad base64 and a wrong type after it", "", [{"KV": {"Verb": "set", "Key": "x", "Value": "!", "Flags": "1"}}]), ("a wrong type and bad base64 after it", "", [{"KV": {"Verb": "set", "Key": 5, "Value": "!"}}])]
+    for label, qs, ops in cases:
+        say(f"{label}{', ?' + qs if qs else ''}", raw("PUT", f"/v1/txn{'?' + qs if qs else ''}", ops))
+    print("  keys stored:", raw("GET", "/v1/kv/?keys").body.decode())
+    big = b"[" + b" " * 524287 + b"]"
+    say("524289 bytes, ?ns=x", raw("PUT", "/v1/txn?ns=x", big))
+    say("524289 bytes, ?dc=nope", raw("PUT", "/v1/txn?dc=nope", big))
+
+
+@item
+def w8():
+    """Base64 of a KV value in a transaction."""
+    for i, v in enumerate(("YWJj", "YWJjdg", "YWJj!g==", "dg==\n", "\ndg==", "YW\nJj", "YW\r\nJj", "d\ng=\n=", "dg==dg==", "dg=", "dg===", "dh==", "dgA=", "dgB=", "dg", "d", "YWJjZ", "=", "==", "====", "=dg=", "d===", "d=g=", "YWJj=", "YWJj====", " dg==", "dg== ", "YW Jj", "dg==x", "dg=x", "dg=\nx", "-_8=", "+/8=", "YWJjd!==", "YWJjdg=!", "é", "YWJj\x00", "YWJj" * 2 + "Y")):
+        r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "set", "Key": f"b{i}", "Value": v}}])
+        got = raw("GET", f"/v1/kv/b{i}?raw")
+        print(f"  {v!r}: {r.code()} " + (f"stored {got.body!r}" if r.code() == "200" else repr(r.body.decode())))
+
+
+@item
+def w9():
+    """Numbers in a free-form map, as JSON and as msgpack (types after decoding; the bytes of the value)."""
+    from rpc_probe import enc
+
+    conf = '{"a":5,"b":5.0,"c":9007199254740993,"d":-5,"e":1e2,"f":0.1,"g":18446744073709551615,"h":1e300,"i":-0,"j":[1,2.5,"x"],"k":{"l":1,"m":null},"n":null,"o":true,"p":9223372036854775807,"q":1.0e0,"r":"5","s":123456789,"t":1e21,"u":0.000001,"v":0.0000001,"w":[],"x":{},"y":100000000000000000000}'
+
+    def read(name, svc):
+        for p in (f"/v1/catalog/node/{name}", f"/v1/health/service/{svc}", f"/v1/catalog/service/{svc}"):
+            body = raw("GET", p).body.decode()
+            i = body.find('"Config":')
+            print(f"      {p}: {body[i:body.find('}}', i) + 60][:760]}")
+        ns = rpc("Catalog.NodeServices", {"Node": name})["NodeServices"]["Services"][svc]
+        types = lambda v: {k: types(x) for k, x in v.items()} if isinstance(v, dict) else [types(x) for x in v] if isinstance(v, list) else f"{type(v).__name__} {v!r}"  # noqa: E731
+        print("      0x04:", json.dumps(types(ns["Proxy"]["Config"]), sort_keys=True))
+
+    say("register with Proxy.Config", raw("PUT", "/v1/catalog/register", f'{{"Node":"n1","Address":"192.0.2.1","Service":{{"Service":"s1","Proxy":{{"Config":{conf}}}}}}}'))
+    read("n1", "s1")
+    say("a connect-proxy with Proxy.Config", raw("PUT", "/v1/catalog/register", f'{{"Node":"n2","Address":"192.0.2.1","Service":{{"Kind":"connect-proxy","Port":1,"Service":"s2","Proxy":{{"DestinationServiceName":"s1","Config":{conf},"Upstreams":[{{"DestinationName":"u","LocalBindPort":1,"Config":{{"a":5,"b":5.5}}}}]}}}}}}'))
+    read("n2", "s2")
+    say("in a transaction", raw("PUT", "/v1/txn", f'[{{"Service":{{"Verb":"set","Node":"n1","Service":{{"ID":"s3","Service":"s3","Proxy":{{"Config":{conf}}}}}}}}}]'), limit=1500)
+    read("n1", "s3")
+    say("in a transaction, a connect-proxy", raw("PUT", "/v1/txn", [{"Service": {"Verb": "set", "Node": "n1", "Service": {"ID": "s6", "Service": "s6", "Kind": "connect-proxy", "Port": 1, "Proxy": {"DestinationServiceName": "s1", "DestinationServiceID": "s1", "LocalServiceAddress": "192.0.2.2", "LocalServicePort": 7, "Mode": "direct", "MeshGateway": {"Mode": "local"}, "Expose": {"Checks": True}, "Config": {"a": 5}, "Upstreams": [{"DestinationName": "u", "LocalBindPort": 1, "Config": {"a": 5}}]}}}}]), limit=1500)
+    print("      0x04, Proxy:", json.dumps(rpc("Catalog.NodeServices", {"Node": "n1"})["NodeServices"]["Services"]["s6"]["Proxy"]))
+    say("an integer sent as msgpack", raw("GET", "/v1/status/leader"))
+    print("      Catalog.Register over 0x04:", rpc("Catalog.Register", {"Node": "n4", **NODE, "Service": {"Service": "s4", "Proxy": {"Config": {"a": 5, "b": 5.0, "c": 9007199254740993, "d": -5}}}}), enc(5).hex(), enc(5.0).hex())
+    read("n4", "s4")
+    for bad in ("1e400", "05", "+5", ".5", "5.", "0x5", "NaN", "-"):
+        say(f"Config a = {bad}", raw("PUT", "/v1/catalog/register", f'{{"Node":"n5","Address":"192.0.2.1","Service":{{"Service":"s5","Proxy":{{"Config":{{"a":{bad}}}}}}}}}'))
+
+
+@item
+def w10():
+    """Bodies that end early or are no valid chunked body."""
+    reg = b'{"Node":"%s","Address":"192.0.2.1"}'
+    n = [0]
+
+    def cut(label, path, head, data, how="half-close", state=None):
+        n[0] += 1
+        s = socket.create_connection((S1, 8500), 10)
+        s.sendall(f"PUT {path} HTTP/1.1\r\nHost: x\r\n{head}\r\n\r\n".encode() + data)
+        if how == "half-close":
+            s.shutdown(socket.SHUT_WR)
+        elif how == "reset":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\0\0\0\0\0\0\0")
+            s.close()
+            time.sleep(1)
+            print(f"  {label}, {path}, reset by the client: {state()}")
+            return
+        s.settimeout(3)
+        t, d, end = time.monotonic(), b"", "closed by the server"
+        try:
+            while x := s.recv(65536):
+                d += x
+        except TimeoutError:
+            end = "still open after 3 s"
+        except OSError as e:
+            end = type(e).__name__
+        d = re.sub(rb"Date: [^\r]*\r\n", b"", d)
+        d = re.sub(rb"X-Consul-Default-Acl-Policy: allow\r\n|Vary: Accept-Encoding\r\n", b"", d)
+        print(f"  {label}, {path}, {how}: {d.decode('latin-1')!r}, {end} ({'at once' if time.monotonic() - t < 1 else 'later'}); {state()}")
+        s.close()
+
+    CH = "Transfer-Encoding: chunked"
+    for how in ("half-close", "reset"):
+        cut("Content-Length 10, 5 bytes", f"/v1/kv/cl-{how}", "Content-Length: 10", b"hello", how, lambda: kv_state(f"cl-{how}"))
+        cut("Content-Length 10, no byte", f"/v1/kv/cl0-{how}", "Content-Length: 10", b"", how, lambda: kv_state(f"cl0-{how}"))
+        cut("chunked, no last chunk", f"/v1/kv/ch-{how}", CH, b"5\r\nhello\r\n", how, lambda: kv_state(f"ch-{how}"))
+        body = reg % f"reg-{how}".encode()
+        cut("a whole object, Content-Length one more", "/v1/catalog/register", f"Content-Length: {len(body) + 1}", body, how, lambda: node_state(f"reg-{how}"))
+        body = reg % f"half-{how}".encode()
+        cut("an object without its last byte", "/v1/catalog/register", f"Content-Length: {len(body)}", body[:-1], how, lambda: node_state(f"half-{how}"))
+        tx = b'[{"KV":{"Verb":"set","Key":"tx-%s","Value":"dg=="}}]' % how.encode()
+        cut("a whole transaction, Content-Length one more", "/v1/txn", f"Content-Length: {len(tx) + 1}", tx, how, lambda: kv_state(f"tx-{how}"))
+    for label, data in (("bad chunk size zz", b"zz\r\nhello\r\n0\r\n\r\n"), ("bad size of the second chunk", b"5\r\nhello\r\nzz\r\nx\r\n0\r\n\r\n"), ("no CRLF after a chunk", b"5\r\nhelloXX0\r\n\r\n"), ("chunk size with an extension", b"5;a=b\r\nhello\r\n0\r\n\r\n"), ("chunk size with leading zeros", b"0005\r\nhello\r\n0\r\n\r\n"), ("empty chunk size", b"\r\nhello\r\n0\r\n\r\n"), ("negative chunk size", b"-5\r\nhello\r\n0\r\n\r\n"),
+                        ("chunk size above 64 bits", b"fffffffffffffffff\r\nhello\r\n0\r\n\r\n"), ("a trailer", b"5\r\nhello\r\n0\r\nX-A: b\r\n\r\n"), ("a good chunked body", b"5\r\nhello\r\n0\r\n\r\n"), ("bare line feeds", b"5\nhello\n0\n\n")):
+        key = f"c{n[0]}"
+        cut(label, f"/v1/kv/{key}", CH, data, "kept open", lambda: kv_state(key))
+    body = reg % b"reg-bad"
+    cut("a whole object in a chunk, then the bad size zz", "/v1/catalog/register", CH, b"%x\r\n%s\r\nzz\r\n" % (len(body), body), "kept open", lambda: node_state("reg-bad"))
+    cut("bad chunk size zz", "/v1/catalog/register", CH, b"zz\r\n" + body.replace(b"reg-bad", b"reg-bad2"), "kept open", lambda: node_state("reg-bad2"))
+    cut("bad chunk size zz", "/v1/txn", CH, b"zz\r\n[]", "kept open", lambda: "")
+    for head in ("Transfer-Encoding: gzip", "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: chunked\r\nContent-Length: 3", "Content-Length: 5\r\nContent-Length: 6", "Content-Length: 5\r\nContent-Length: 5", "Content-Length: -5", "Content-Length: x", "Content-Length: +5", "Content-Length: 5, 5"):
+        key = f"h{n[0]}"
+        cut(repr(head), f"/v1/kv/{key}", head, b"5\r\nhello\r\n0\r\n\r\n" if "Transfer" in head else b"hello", "kept open", lambda: kv_state(key))
+
+
+@item
+def w11():
+    """http_config.block_endpoints: ["/v1/kv/a", "/v1/nope", "/v1/kv/b/", "/v1/status/leader/", "v1/status/peers", "/v1/kv/C", "/v1/kv/s%2Fx", "/v1/agent"]"""
+    big = b"x" * 524289
+    for m, p, b in (("GET", "/v1/kv/a", None), ("GET", "/v1/kv/%61", None), ("GET", "/v1/kv/a?raw", None), ("GET", "/v1/kv/a?%zz", None), ("GET", "/v1/kv/a?ns=x", None), ("GET", "/v1/kv/a/", None), ("GET", "/v1/kv//a", None), ("GET", "/v1/kv/./a", None), ("GET", "/v1/kv/x%2F..%2Fa", None), ("GET", "/v1/kv/a%0A", None), ("GET", "/v1/%6Bv/a", None),
+                    ("OPTIONS", "/v1/kv/a", None), ("HEAD", "/v1/kv/a", None), ("POST", "/v1/kv/a", b"x"), ("PATCH", "/v1/kv/a", b"x"), ("PUT", "/v1/kv/a", b"x"), ("PUT", "/v1/kv/a", big), ("DELETE", "/v1/kv/a", None), ("GET", "/v1/nope", None), ("PUT", "/v1/nope", b"x"), ("GET", "/v1/nope2", None), ("GET", "/v1/kv/b", None), ("GET", "/v1/kv/b/", None), ("GET", "/v1/kv/b/c", None),
+                    ("GET", "/v1/status/leader", None), ("GET", "/v1/status/peers", None), ("GET", "/v1/kv/C", None), ("GET", "/v1/kv/c", None), ("GET", "/v1/kv/s%2Fx", None), ("GET", "/v1/kv/s/x", None), ("GET", "/v1/agent/self", None), ("GET", "/v1/agent", None), ("PUT", "/v1/kv/free", b"x"), ("POST", "/v1/kv/free", b"x"), ("PUT", "/v1/kv/free?%zz", b"x"), ("PUT", "/v1/kv/free", big), ("PUT", "/v1/kv/?ns=x", b"x"), ("PUT", "/v1/nope3", b"x"),
+                    ("GET", "/v1/kv/ab", None), ("GET", "/v1/nope?%zz", None), ("POST", "/v1/kv/free?%zz", b"x"), ("POST", "/v1/kv/free?ns=x", b"x")):
+        say(f"{m} {p}{', 524289 bytes' if b is big else ''}", raw(m, p, b), limit=100)
+    r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "set", "Key": "a", "Value": "dg=="}}])
+    say("PUT /v1/txn, a set of the key a", r)
+
+
+@item
+def w12():
+    """Small ones."""
+    print("== DELETE with a body, then a second request on the connection")
+    for label, head, data in (("1 KiB", "Content-Length: 1024", b"x" * 1024), ("300 KiB", "Content-Length: 307200", b"x" * 307200), ("600 KiB", "Content-Length: 614400", b"x" * 614400), ("chunked", "Transfer-Encoding: chunked", b"5\r\nhello\r\n0\r\n\r\n")):
+        put("/v1/kv/k", "v")
+        s = socket.create_connection((S1, 8500), 10)
+        s.settimeout(5)
+        try:
+            s.sendall(f"DELETE /v1/kv/k HTTP/1.1\r\nHost: x\r\n{head}\r\n\r\n".encode() + data)
+        except OSError as e:
+            print("  sending:", type(e).__name__)
+        say(f"DELETE /v1/kv/k, {label}", Resp(s), kv_state("k"))
+        try:
+            say("  the second request, GET /v1/status/leader", raw("GET", "/v1/status/leader", sock=s))
+        except OSError as e:
+            print("  the second request:", type(e).__name__)
+    s = socket.create_connection((S1, 8500), 10)
+    s.settimeout(5)
+    s.sendall(b"DELETE /v1/kv/k HTTP/1.1\r\nHost: x\r\nContent-Length: 1024\r\n\r\n")
+    try:
+        say("DELETE /v1/kv/k, 1024 announced, none sent", Resp(s))
+    except TimeoutError:
+        print("  DELETE /v1/kv/k, 1024 announced, none sent: no answer within 5 s")
+    print("== acquire and release with flags")
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    a, b = (json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"] for _ in range(2))
+    show_k = lambda: re.sub(r'"((?:Create|Modify)Index)":\d+', r'"\1":N', raw("GET", "/v1/kv/l").body.decode().replace(a, "S1").replace(b, "S2"))  # noqa: E731
+    for label, p, v in (("acquire by S1, flags=5", f"acquire={a}&flags=5", "one"), ("again by S1, flags=6", f"acquire={a}&flags=6", "two"), ("again by S1, no flags", f"acquire={a}", "three"), ("by S2", f"acquire={b}&flags=7", "four"), ("plain, flags=8", "flags=8", "five"), ("plain, no flags", "", "six"), ("release by S2, flags=9", f"release={b}&flags=9", "seven"), ("release by S1, flags=9", f"release={a}&flags=9", "eight"), ("release again", f"release={a}", "nine"), ("cas=0 on a key", "cas=0&flags=1", "ten")):
+        say(label, raw("PUT", f"/v1/kv/l?{p}", v))
+        print("     ", show_k())
+    say("release of a missing key", raw("PUT", f"/v1/kv/none?release={a}", "x"), kv_state("none"))
+    say("acquire with an unknown session", raw("PUT", "/v1/kv/none?acquire=00000000-0000-4000-8000-0000000000ff", "x"), kv_state("none"))
+    say("acquire with a session that is no UUID", raw("PUT", "/v1/kv/none?acquire=x", "x"), kv_state("none"))
+    print("== prepared queries")
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"ID": "p1", "Service": "s"}})
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"ID": "p2", "Service": "s"}})
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"ID": "p3", "Service": "s", "Port": 1, "Connect": {"Native": True}}})
+    qid = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s"}}).body)["ID"]
+    cid = json.loads(raw("POST", "/v1/query", {"Name": "qc", "Service": {"Service": "s", "Connect": True}}).body)["ID"]
+    say("GET /v1/query/", raw("GET", "/v1/query/"), limit=200)
+    for m, p in (("PUT", "/v1/query/"), ("DELETE", "/v1/query/"), ("POST", "/v1/query/"), ("OPTIONS", "/v1/query/"), ("OPTIONS", "/v1/query"), ("PUT", "/v1/query"), ("GET", "/v1/query/a/b/execute"), ("GET", "/v1/query/a/b/explain"), ("GET", "/v1/query/a/b"), ("GET", "/v1/query//execute"), ("GET", "/v1/query/execute"), ("GET", "/v1/query/explain"), ("GET", f"/v1/query/{qid}/execute/"), ("GET", f"/v1/query/{qid}/"), ("GET", f"/v1/query/{qid}%2Fexecute"),
+                 ("OPTIONS", f"/v1/query/{qid}/execute"), ("OPTIONS", f"/v1/query/{qid}/explain"), ("OPTIONS", f"/v1/query/{qid}"), ("PUT", f"/v1/query/{qid}/execute"), ("PUT", f"/v1/query/{qid}/explain"), ("DELETE", f"/v1/query/{qid}/explain"), ("POST", f"/v1/query/{qid}")):
+        r = raw(m, p, b"{}" if m in ("PUT", "POST") else None)
+        r.body = r.body.replace(qid.encode(), b"QID")
+        say(f"{m} {p.replace(qid, 'QID')}", r, limit=200)
+    for name, q in (("q", qid), ("qc, stored with Connect true", cid)):
+        for qs in ("", "limit=", "limit=0", "limit=1", "limit=-1", "limit=1.5", "limit=99999999999999999999", "limit=%2B1", "connect", "connect=true", "connect=false", "connect=0", "connect=x", "connect=", "near=none"):
+            r = raw("GET", f"/v1/query/{q}/execute?{qs}")
+            ans = sorted(x["Service"]["ID"] for x in json.loads(r.body)["Nodes"] or []) if r.code() == "200" else r.body.decode()
+            if qs in ("limit=1",):
+                ans = f"{len(ans)} node"
+            print(f"  execute {name}, ?{qs}: {r.code()} {ans}")
+    print("== a check whose Node differs from the request's in case only")
+    for node, cnode, where in (("case1", "CASE1", "Check"), ("CASE2", "case2", "Check"), ("case3", "Case3", "Checks"), ("case4", "case4 ", "Check"), ("cäse5", "CÄSE5", "Check")):
+        c = {"Name": "c", "Node": cnode}
+        r = raw("PUT", "/v1/catalog/register", {"Node": node, **NODE, where: c if where == "Check" else [c]})
+        from urllib.parse import quote
+
+        say(f"Node {node!r}, {where} Node {cnode!r}", r, short(json.dumps([(x["Node"], x["CheckID"]) for x in json.loads(raw("GET", f"/v1/health/node/{quote(node)}").body)])))
+    for text in ({"Node": "case1", **NODE, "NodeMeta": {"a": "b"}}, {"Node": "CASE1", **NODE, "NodeMeta": {"a": "c"}}):
+        r = raw("PUT", "/v1/catalog/register", text)
+        say(f"register {json.dumps(text)}", r, short(json.dumps([(x["Node"], x["Meta"]) for x in json.loads(raw("GET", "/v1/catalog/nodes").body) if x["Node"].lower() == "case1"])))
+    say("GET /v1/health/node/CASE1", raw("GET", "/v1/health/node/CASE1"))
+    r = raw("PUT", "/v1/txn", [{"Check": {"Verb": "set", "Check": {"Node": "CASE1", "CheckID": "t", "Name": "t"}}}])
+    say("a transaction with a check of node CASE1", r)
+
+
+@item
+def w13():
+    """Regular expressions in a filter: which one-character outputs match."""
+    from urllib.parse import quote
+
+    outs = ["a", "_", "5", "\u00e9", "\u0663", " ", "\u00a0", "\v", "\u212a", "k", "\u00e9a"]
+    for i, o in enumerate(outs):
+        r = put("/v1/catalog/register", {"Node": "n", **NODE, "Check": {"CheckID": f"c{i:02}", "Name": "c", "Status": "passing", "Output": o}})
+        assert r.code() == "200", r.body
+    # the outputs as the server holds them; serfHealth of server-1 and any other check is left out below
+    mine = lambda body: [c["Output"] for c in sorted(json.loads(body), key=lambda c: c["CheckID"]) if c["Node"] == "n"]  # noqa: E731
+    print("  stored:", ascii(mine(raw("GET", "/v1/health/state/any").body)))
+    for rx in (r"^\w$", r"^\W$", r"^\d$", r"^\D$", r"^\s$", r"^\S$", r"^[\w]$", r"^[^\w]$", r"^[\d_]$", r"\ba", r"\Ba", "(?i)^k$", "^[[:alpha:]]$", r"^\pL$", "^.$", "^[[]$", "^[a[]$", r"\Qa.b\E", "(?P<x>a)", "(?<x>a)", "a{1001}", "(a{100}){100}", r"\C", r"\z", r"\Z", "a(", "a{1000}", "(a{10}){100}", "(a{11}){100}"):
+        r = raw("GET", "/v1/health/state/any?filter=" + quote(f"Output matches `{rx}`", safe=""))
+        print(f"  {rx}: {r.code()} " + (ascii(mine(r.body)) if r.code() == "200" else repr(r.body.decode())))
+
+
+@item
+def w14():
+    """Lists of ports, checks of a sidecar, keys sent twice, long values in a refusal; all on PUT /v1/catalog/register."""
+    from rpc_probe import DC, Session, enc
+
+    n = [0]
+    one = Session(S1)  # one connection for all reads: a connection each runs into the limit of the server
+    rpc = lambda method, body: one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)[1]  # noqa: E731
+
+    def keep(d):
+        """d without the fields that hold nothing, and without the indexes."""
+        if not isinstance(d, dict):
+            return [keep(x) for x in d] if isinstance(d, list) else d
+        return {k: v for k, v in ((k, keep(v)) for k, v in sorted(d.items())) if v not in (None, "", 0, False, [], {}) and not k.endswith("Index")}
+
+    def reg(rest, base='"Address":"192.0.2.1",', ports=False):
+        """Registers a node of its own with the keys rest; shows what is stored, over HTTP and over 0x04."""
+        n[0] += 1
+        name = f"d{n[0]}"
+        r = raw("PUT", "/v1/catalog/register", '{"Node":"%s",%s%s}' % (name, base, rest))
+        if r.code() != "200":
+            left = raw("GET", f"/v1/catalog/node/{name}").body
+            say(rest, r, "not stored" if json.loads(left) is None else "stored")
+            return
+        say(rest, r)
+        node = json.loads(raw("GET", f"/v1/catalog/node/{name}").body)
+        rn = rpc("Catalog.NodeServices", {"Node": name})["NodeServices"]
+        http, wire = [{"node": keep(v["Node"]), "services": keep(v["Services"])} for v in (node, rn)]
+        for v, checks in ((http, json.loads(raw("GET", f"/v1/health/node/{name}").body)), (wire, rpc("Health.NodeChecks", {"Node": name})["HealthChecks"])):
+            v["checks"] = keep(checks or [])
+        # a check's durations are text on HTTP and numbers on 0x04
+        print("      HTTP:", json.dumps(keep(http)))
+        print("      0x04:", "the same" if http == wire else json.dumps(keep(wire)))
+        if ports:
+            def named(d):
+                """The keys of d that name ports, as sent, below Proxy too."""
+                return {k: named(v) if k.endswith("Proxy") else v for k, v in d.items() if "Port" in k or k.endswith("Proxy")}
+
+            print("      all keys with Port: catalog/node", json.dumps(named(node["Services"]["s"])))
+            print("        catalog/service", json.dumps([named(x) for x in json.loads(raw("GET", "/v1/catalog/service/s").body) if x["Node"] == name]))
+            print("        health/service", json.dumps([named(x["Service"]) for x in json.loads(raw("GET", "/v1/health/service/s").body) if x["Node"]["Node"] == name]))
+            print("        0x04", json.dumps(named(rn["Services"]["s"])))
+
+    lists = ('[{"Name":"a","Port":80,"Default":true}]', '[{"name":"a","port":80,"default":true}]', '[{"Name":"a","Port":80,"Default":true,"Nope":1}]', '[{"Name":"a","Port":"80","Default":true}]', '[{"Name":"a","Port":80.5,"Default":true}]',
+             '[{"Name":5,"Port":80}]', '[{"Name":"a","Port":80,"Default":"x"}]', "[5]", "[null]", "[]", "null", "{}", '[{"Name":"a","Port":80,"Default":true},{"Name":"a","Port":81}]', '[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81,"Default":true}]',
+             '[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]', '[{"Name":"a","Port":80}]', '[{"Name":"a","Port":80},{"Name":"b","Port":81}]', '[{"Port":80,"Default":true}]', '[{"Name":"a","Default":true}]', '[{"Name":"a","Port":70000,"Default":true},{"Name":"A","Port":80}]')
+    print("== 1. Service.Ports")
+    for v in lists:
+        reg('"Service":{"Service":"s","Ports":%s}' % v, ports=True)
+    reg('"Service":{"Service":"s","Port":70,"Ports":%s}' % lists[0], ports=True)
+    reg('"Service":{"Service":"s","Port":80,"Ports":%s}' % lists[0], ports=True)
+    reg('"Service":{"Service":"s","Port":70,"Ports":[]}', ports=True)
+    print("== 1. Service.Proxy.LocalServicePorts")
+    for v in lists:
+        reg('"Service":{"Service":"s","Proxy":{"LocalServicePorts":%s}}' % v, ports=True)
+    reg('"Service":{"Service":"s","Proxy":{"LocalServicePort":70,"LocalServicePorts":%s}}' % lists[0], ports=True)
+    reg('"Service":{"Service":"s","Proxy":{"local_service_ports":%s}}' % lists[0], ports=True)
+    print("== 1. both, in a connect-proxy")
+    reg('"Service":{"Service":"s","Kind":"connect-proxy","Ports":%s,"Proxy":{"DestinationServiceName":"x","LocalServicePorts":%s}}' % (lists[0], lists[0]), ports=True)
+    reg('"Service":{"Service":"s","Kind":"connect-proxy","Port":1,"Proxy":{"DestinationServiceName":"x","LocalServicePorts":%s}}' % lists[0], ports=True)
+
+    print("== 2. checks of Connect.SidecarService")
+    for c in ('{"Nope":1}', '{"Interval":"1s","Nope":1}', '{"SuccessBeforePassing":"1s"}', '{"Interval":5}', '{"Interval":true}', '{"Interval":"x"}', '{"TTL":5}', '{"HTTP":5}', '{"Interval":"1s","HTTP":"http://x"}', '{"http":"http://x","interval":"1s"}', "5", "null"):
+        reg('"Service":{"Service":"s","Connect":{"SidecarService":{"Check":%s}}}' % c)
+        reg('"Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[%s]}}}' % c)
+    reg('"Service":{"Service":"s","Connect":{"SidecarService":{"Checks":{}}}}')
+
+    print("== 3. a fault in a value that a later equal key replaces")
+    reg('"Address":5,"Address":"192.0.2.1"', base="")
+    for rest in ('"Service":{"Nope":1},"Service":{"Service":"s"}', '"Service":{"Port":"x"},"service":{"Service":"s"}', '"Service":5,"Service":{"Service":"s"}', '"Service":{"Service":"s","Port":"x","Port":1}', '"Service":{"Service":"s","Weights":{"Nope":1},"Weights":{"Passing":2}}',
+                 '"Service":{"Service":"s","Proxy":{"Nope":1},"Proxy":{"LocalServicePort":1}}', '"Service":{"Service":"s","Proxy":{"LocalServicePort":"x"},"Proxy":{"LocalServicePort":1}}', '"Check":{"Name":"c","Definition":{"HTTP":5},"Definition":{"HTTP":"http://x"}}', '"Check":{"Name":"c","Definition":{"Interval":"x"},"Definition":{"Interval":"1s"}}',
+                 '"Check":{"Name":"c","Definition":{"Interval":"x","Interval":"1s"}}', '"NodeMeta":{"a":5},"NodeMeta":{"a":"1"}', '"NodeMeta":{"a":5,"a":"1"}', '"Service":{"Port":"x"},"Service":{"Nope":1}'):
+        reg(rest)
+
+    print("== 4. the same key twice with good values")
+    pairs = [("Service", '{"Service":"s","Port":1}', '{"Address":"a"}'), ("Check", '{"Name":"c","Notes":"n"}', '{"Output":"o"}'), ("Checks", '[{"Name":"c","Notes":"n"},{"Name":"d"}]', '[{"Name":"e"}]'), ("NodeMeta", '{"a":"1"}', '{"b":"2"}'), ("TaggedAddresses", '{"lan":"192.0.2.7"}', '{"wan":"192.0.2.8"}'), ("Locality", '{"Region":"r"}', '{"Zone":"z"}')]
+    svc = [("Tags", '["a","b"]', '["c"]'), ("Weights", '{"Passing":3}', '{"Warning":2}'), ("Meta", '{"a":"1"}', '{"b":"2"}'), ("TaggedAddresses", '{"lan":{"Address":"192.0.2.7"}}', '{"lan":{"Port":7}}'), ("Ports", '[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]', '[{"Name":"c","Default":true}]'),
+           ("Proxy", '{"LocalServicePort":1}', '{"LocalServiceAddress":"192.0.2.7"}')]
+    prox = [("Config", '{"a":1,"c":{"x":1}}', '{"b":2,"c":{"y":1}}'), ("MeshGateway", '{"Mode":"local"}', "{}"), ("Expose", '{"Checks":true}', '{"Paths":[{"Path":"/"}]}'), ("Upstreams", '[{"DestinationName":"u","LocalBindPort":1},{"DestinationName":"v","LocalBindPort":2}]', '[{"Datacenter":"d"}]')]
+    defs = [("Header", '{"a":["1","2"]}', '{"b":["3"]}'), ("HTTP", '"http://x"', '""')]
+    for rows, wrap in ((pairs, "%s"), (svc, '"Service":{"Service":"s",%s}'), ([("Connect", '{"Native":true}', "{}")], '"Service":{"Service":"s","Port":1,%s}'), (prox, '"Service":{"Service":"s","Proxy":{%s}}'), ([("Definition", '{"HTTP":"http://x"}', '{"Method":"GET"}')], '"Check":{"Name":"c",%s}'), (defs, '"Check":{"Name":"c","Definition":{%s}}')):
+        for key, a, b in rows:
+            for second in dict.fromkeys((b, "null", "[]" if a[0] == "[" else "{}" if a[0] == "{" else "null")):
+                reg(wrap % f'"{key}":{a},"{key}":{second}')
+    reg('"Service":{"Service":"s","Port":1},"Service":{"Service":"t"}')
+    reg('"Service":{"Service":"s","Port":1},"service":{"Address":"a"}')
+    reg('"Service":{"Service":"s","Port":1},"Service":null,"Service":{"Address":"a"}')
+    reg('"Service":{"Service":"s","Port":1,"Port":null}')
+    say("PUT /v1/txn, Service twice", raw("PUT", "/v1/txn", '[{"Service":{"Verb":"set","Node":"d1","Service":{"Service":"tx","Port":1,"Meta":{"a":"1"}},"Service":{"Address":"a","Meta":{"b":"2"}}}}]'))
+    print("  null once")
+    for rest in ('"Proxy":null', '"Connect":null', '"Connect":{"SidecarService":null}', '"Weights":null'):
+        reg('"Service":{"Service":"s",%s}' % rest)
+
+    print("== 5. long values (<x*N>: N times x)")
+    for size in (2000, 100000):
+        for path, body in (("/v1/catalog/register", '{"%s":1}'), ("/v1/txn", '[{"KV":{"%s":1}}]'), ("/v1/catalog/register", '{"Node":"long","Address":"192.0.2.1","Check":{"Name":"c","ServiceID":"%s"}}')):
+            r = raw("PUT", path, body % ("x" * size))
+            say(f"PUT {path} {short(body % ('x' * size))}", r, f"{len(r.body)} bytes, Content-Length {r.get('Content-Length')}")
+    one.close()
+
+
+@item
+def w15():
+    """The keys of a service definition (Connect.SidecarService) and of its checks, on PUT /v1/catalog/register."""
+    from rpc_probe import DC, Session, enc
+
+    n = [0]
+    one = Session(S1)
+
+    def keys(v):
+        """v without the fields that hold nothing, on every level."""
+        if not isinstance(v, dict):
+            return [keys(x) for x in v] if isinstance(v, list) else v
+        return {k: x for k, x in ((k, keys(x)) for k, x in v.items()) if x not in (None, "", 0, False, [], {})}
+
+    def reg(service):
+        """Registers a node of its own with the text service; gives the answer and, stored, the service over HTTP and over 0x04."""
+        n[0] += 1
+        name = f"k{n[0]}"
+        r = raw("PUT", "/v1/catalog/register", '{"Node":"%s","Address":"192.0.2.1","Service":%s}' % (name, service))
+        if r.code() != "200":
+            return r, None, None
+        wire = one.call(one.open(), "Catalog.NodeServices", enc({"Datacenter": DC, "Node": name}), 1)[1]["NodeServices"]["Services"]
+        return r, json.loads(raw("GET", f"/v1/catalog/node/{name}").body)["Services"]["s"], wire["s"]
+
+    side = '{"Service":"s","Connect":{"SidecarService":%s}}'
+
+    def table(where, wrap, get, rows):
+        """Per key: the answer to a value of a wrong type, and what a good value leaves."""
+        print(f"== keys of {where}: a wrong value, then a good one")
+        for key, bad, good in rows:
+            r, http, wire = reg(wrap % f'{{"{key}":{bad}}}')
+            print(f"  {key} = {bad}: {r.code()} {short(r.body.decode(), 1200)}" + ("" if wire is None else f"; stored {json.dumps(keys(get(wire)))}"))
+            if "unknown field" in r.body.decode():
+                continue
+            r, http, wire = reg(wrap % f'{{"{key}":{good}}}')
+            print(f"      {good}: {r.code()} " + (short(r.body.decode(), 1200) if wire is None else f"HTTP {json.dumps(keys(get(http)))}, 0x04 {json.dumps(keys(get(wire)))}"))
+
+    TEXT, BOOL, INT, DUR, LIST = ('5', '"v"'), ('"x"', "true"), ('"x"', "3"), ('"x"', '"3s"'), ('{}', '["v","w"]')
+    of = lambda kind, names: [(k, *kind) for k in names.split()]  # noqa: E731
+    check = (of(TEXT, "CheckID Name Status Notes HTTP H2PING Method Body TCP UDP AliasNode AliasService DockerContainerID Shell GRPC OSService TLSServerName ProxyHTTP ProxyGRPC ServiceID SessionName docker_container_id tls_server_name service_id")
+             + of(BOOL, "H2PingUseTLS DisableRedirects TCPUseTLS GRPCUseTLS TLSSkipVerify tls_skip_verify tcp_use_tls grpc_use_tls h2ping_use_tls") + of(INT, "SuccessBeforePassing FailuresBeforeWarning FailuresBeforeCritical OutputMaxSize")
+             + of(DUR, "Interval Timeout TTL DeregisterCriticalServiceAfter deregister_critical_service_after") + of(LIST, "ScriptArgs Args script_args args") + [("Header", "5", '{"a":["v"]}')]
+             # names that a check has elsewhere, and other spellings
+             + of(TEXT, "ID Token Type Output Node ServiceName ServiceTags ExposedPort Script Datacenter Namespace Partition EnterpriseMeta PeerName CreateIndex Definition Nope check_id session_name os_service alias_node alias_service")
+             + of(TEXT, "disable_redirects output_max_size success_before_passing failures_before_warning failures_before_critical proxy_http proxy_grpc h2_ping_use_tls tls_skipverify service_name ArgsSnake ScriptArgsSnake"))
+    table("Connect.SidecarService.Check", side % '{"Check":%s}', lambda s: s["Connect"].get("SidecarService", {}).get("Check", {}), check)
+
+    print("== the same keys in Checks: what differs from Check")
+    differs = 0
+    for key, bad, good in check:
+        for v in (bad, good):
+            a, _, wa = reg(side % f'{{"Check":{{"{key}":{v}}}}}')
+            b, _, wb = reg(side % f'{{"Checks":[{{"{key}":{v}}}]}}')
+            same = a.code() == b.code() and a.body.replace(b".Check of", b".Checks of").replace(b".Check.", b".Checks.") == b.body and (wa is None or wa["Connect"]["SidecarService"]["Check"] == wb["Connect"]["SidecarService"]["Checks"][0])
+            if not same:
+                differs += 1
+                print(f"  {key} = {v}: Check {a.code()} {a.body.decode()!r}, Checks {b.code()} {b.body.decode()!r}")
+    print(f"  {differs} of {2 * len(check)} differ")
+
+    print("== both spellings in one check, over 0x04")
+    for a, va, b, vb in (("TLSServerName", '"plain"', "tls_server_name", '"snake"'), ("DockerContainerID", '"plain"', "docker_container_id", '"snake"'), ("ServiceID", '"plain"', "service_id", '"snake"'), ("DeregisterCriticalServiceAfter", '"1s"', "deregister_critical_service_after", '"2s"'), ("TLSSkipVerify", "false", "tls_skip_verify", "true"), ("TCPUseTLS", "false", "tcp_use_tls", "true"),
+                         ("ScriptArgs", '["plain"]', "script_args", '["snake"]'), ("ScriptArgs", '["plain"]', "args", '["args"]'), ("ScriptArgs", '["plain"]', "Args", '["Args"]'), ("script_args", '["snake"]', "args", '["args"]'), ("TLSServerName", '""', "tls_server_name", '"snake"'),
+                         ("H2PING", '"v"', "H2PingUseTLS", "false"), ("H2PING", '"v"', "h2ping_use_tls", "false"), ("H2PING", '""', "H2PingUseTLS", "false")):
+        for text in (f'"{a}":{va},"{b}":{vb}', f'"{b}":{vb},"{a}":{va}'):
+            r, _, wire = reg(side % f'{{"Check":{{{text}}}}}')
+            print(f"  {text}: {r.code()} " + (r.body.decode() if wire is None else json.dumps(keys(wire["Connect"]["SidecarService"]["Check"]))))
+
+    PORTS = ("5", '[{"Name":"a","Port":80,"Default":true}]')
+    table("Connect.SidecarService", side, lambda s: s["Connect"].get("SidecarService", {}),
+          of(TEXT, "Kind ID Name Address SocketPath Token") + of(BOOL, "EnableTagOverride enable_tag_override") + of(INT, "Port") + of(LIST, "Tags") + of(PORTS, "Ports") + of(("5", '{"a":{"Address":"v","Port":3}}'), "TaggedAddresses tagged_addresses") + of(("5", '{"a":"v"}'), "Meta")
+          + of(("5", '{"Passing":3}'), "Weights") + of(("5", '{"Region":"v"}'), "Locality") + of(("5", '{"LocalServicePort":3}'), "Proxy") + of(("5", '{"Native":true}'), "Connect") + of(("5", "{}"), "AI Check") + of(("5", "[{}]"), "Checks")
+          + of(TEXT, "Service Datacenter Namespace Partition EnterpriseMeta PeerName ContentHash LocallyRegisteredAsSidecar CreateIndex ModifyIndex Nope socket_path ports sidecar_service"))
+    table("Service", '%s', lambda s: s, [(k, "5", "{}") for k in ("Check", "Checks", "check")])
+    for v in ("5", '{"Nope":1}', "{}", "null"):
+        r, http, wire = reg('{"Service":"s","AI":%s}' % v)
+        print(f"  Service.AI = {v}: {r.code()} " + (short(r.body.decode(), 1200) if wire is None else f"HTTP {json.dumps(http.get('AI', 'no key'))}, 0x04 {json.dumps(wire['AI'])}"))
+
+    for v in ('{"InferenceModel":{},"MCPServer":{}}', '{"inference_model":{},"mcp_server":{}}', '{"InferenceModel":5}', '{"MCPServer":5}', '{"InferenceModel":{"Nope":1}}', '{"MCPServer":{"Nope":1}}'):
+        r, http, wire = reg(side % '{"AI":%s}' % v)
+        print(f"  SidecarService.AI = {v}: {r.code()} " + (short(r.body.decode(), 1200) if wire is None else f"HTTP {json.dumps(http['Connect']['SidecarService'].get('AI', 'no key'))}, 0x04 {json.dumps(wire['Connect']['SidecarService']['AI'])}"))
+    up = lambda s: s["Proxy"].get("Upstreams", [{}])[0]  # noqa: E731
+    table("Proxy.Upstreams", '{"Service":"s","Proxy":{"Upstreams":[%s]}}', up, of(TEXT, "DestinationPort destination_port DestinationPeer DestinationPartition LocalBindSocketMode Nope"))
+    table("Proxy.Upstreams of a connect-proxy", '{"Service":"s","Kind":"connect-proxy","Port":1,"Proxy":{"DestinationServiceName":"x","Upstreams":[%s]}}', up, [("DestinationPort", "5", '"v","DestinationName":"u","LocalBindPort":1')])
+
+    print("== every key and value on 0x04, and on HTTP, of objects that hold nothing")
+    full = ('{"Service":"s","Port":1,"TaggedAddresses":{"a":{}},"Weights":{"Passing":1},"Locality":{},"Ports":[],"Proxy":{"Upstreams":[{}],"Expose":{"Paths":[{}]},"EnvoyExtensions":[{}],"LocalServicePorts":[{}],"MeshGateway":{},"TransparentProxy":{},"AccessLogs":{}},'
+            '"Connect":{"SidecarService":{"Check":{},"Checks":[{}],"Proxy":{},"Connect":{},"Weights":{},"Locality":{},"TaggedAddresses":{"a":{}}}}}')
+    r, http, wire = reg(full)
+    print(f"  {full}: {r.code()} {r.body.decode()!r}")
+    flat = lambda v: v if isinstance(v, str) else short(json.dumps({k: ("{...}" if isinstance(x, dict) and x else "[...]" if isinstance(x, list) and x else x) for k, x in v.items()}), 1600)  # noqa: E731
+    walk = (("NodeService", lambda s: s), ("ServiceAddress", lambda s: s["TaggedAddresses"]["a"]), ("Weights", lambda s: s["Weights"]), ("Locality", lambda s: s["Locality"]), ("ConnectProxyConfig", lambda s: s["Proxy"]), ("Upstream", lambda s: s["Proxy"]["Upstreams"][0]), ("ExposeConfig", lambda s: s["Proxy"]["Expose"]), ("ExposePath", lambda s: s["Proxy"]["Expose"]["Paths"][0]),
+            ("EnvoyExtension", lambda s: s["Proxy"]["EnvoyExtensions"][0]), ("ServicePort", lambda s: s["Proxy"]["LocalServicePorts"][0]), ("MeshGatewayConfig", lambda s: s["Proxy"]["MeshGateway"]), ("TransparentProxyConfig", lambda s: s["Proxy"]["TransparentProxy"]), ("AccessLogsConfig", lambda s: s["Proxy"]["AccessLogs"]), ("ServiceConnect", lambda s: s["Connect"]),
+            ("ServiceDefinition", lambda s: s["Connect"]["SidecarService"]), ("CheckType", lambda s: s["Connect"]["SidecarService"]["Check"]), ("CheckType in Checks", lambda s: s["Connect"]["SidecarService"]["Checks"][0]))
+    for what, get in walk if wire else ():
+        for how, s in (("0x04", wire), ("HTTP", http)):
+            try:
+                v = get(s)
+            except (KeyError, TypeError):
+                v = "no such key"
+            print(f"  {what} {how}: {flat(v)}")
+    # objects of the other write routes whose type errors are in w2
+    call = lambda method, body: one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)[1]  # noqa: E731
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Check": {"Name": "c", "Definition": {}}, "Service": {"Service": "s"}})
+    put("/v1/coordinate/update", {"Node": "n", "Coord": {"Vec": [0] * 8, "Error": 1, "Adjustment": 0, "Height": 0}})
+    sid = json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"]
+    qid = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s", "Failover": {"Targets": [{"Peer": "p"}]}}}).body)["ID"]
+    c = call("Health.NodeChecks", {"Node": "n"})["HealthChecks"][0]
+    q = call("PreparedQuery.Get", {"QueryID": qid})["Queries"][0]
+    time.sleep(7)  # coordinates are written in batches
+    for what, v in (("Node", call("Catalog.NodeServices", {"Node": "n"})["NodeServices"]["Node"]), ("HealthCheck", c), ("HealthCheckDefinition", c["Definition"]), ("Session", call("Session.Get", {"SessionID": sid})["Sessions"][0]), ("PreparedQuery", q), ("ServiceQuery", q["Service"]), ("QueryFailoverOptions", q["Service"]["Failover"]),
+                    ("QueryFailoverTarget", q["Service"]["Failover"]["Targets"][0]), ("QueryTemplateOptions", q["Template"]), ("QueryDNSOptions", q["DNS"]), ("AutopilotConfig", call("Operator.AutopilotGetConfiguration", {})), ("Coordinate", [x for x in call("Coordinate.ListNodes", {})["Coordinates"] if x["Node"] == "n"][0])):
+        print(f"  {what} 0x04: {flat(v)}")
+    one.close()
+
+
+@item
+def w16():
+    """A service with Ports: from an agent to the leader, and sent to the leader itself; a connect-proxy without a port."""
+    from rpc_probe import DC, Session, enc
+
+    ports = lambda d, *names: json.dumps({k: d.get(k, "no key") for k in names})  # noqa: E731
+    proxy = '"Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}'
+    a, b = '{"Name":"a","Port":80,"Default":true}', '{"Name":"b","Port":81}'
+
+    def catalog(name):
+        for x in json.loads(raw("GET", f"/v1/catalog/service/{name}").body) or [None]:
+            print(f"      /v1/catalog/service/{name}:", ports(x, "Node", "ServicePort", "ServicePorts") if x else "[]")
+
+    print("== 1. PUT /v1/agent/service/register on an agent, which syncs to the leader s1")
+    cases = [("one", f'"Ports":[{a}]'), ("two", f'"Ports":[{b},{a}]'), ("nodefault", f'"Ports":[{b}]'), ("nodefault2", f'"Ports":[{b},{{"Name":"c","Port":82}}]'), ("same", f'"Port":80,"Ports":[{a}]'), ("other", f'"Port":70,"Ports":[{a}]'),
+             ("empty", '"Port":70,"Ports":[]'), ("null", '"Port":70,"Ports":null'), ("plain", '"Port":70'), ("proxyports", f'{proxy},"Ports":[{a}]'), ("proxynone", proxy), ("proxysocket", f'{proxy},"SocketPath":"/s"'),
+             ("sidecar", f'"Ports":[{a},{b}],"Connect":{{"SidecarService":{{}}}}')]
+    for who, host in (("client", f"{P}.31"), ("follower", f"{P}.12"), ("leader", S1)):
+        print(f"-- the agent is the {who}")
+        for case, rest in cases if who == "client" else cases[:2] + [cases[8]]:
+            name = f"{who}-{case}"
+            say(f"{name} {rest}", raw("PUT", "/v1/agent/service/register", '{"Name":"%s",%s}' % (name, rest), host=host))
+            time.sleep(1.5)
+            for i in (name, f"{name}-sidecar-proxy")[: 1 + (case == "sidecar")]:
+                r = raw("GET", f"/v1/agent/service/{i}", host=host)
+                print(f"      /v1/agent/service/{i}:", ports(json.loads(r.body), "Port", "Ports", "Proxy") if r.code() == "200" else r.code())
+                catalog(i)
+
+    one = Session(S1)
+
+    def rpc(method, body):
+        h, v, _ = one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)
+        return h["Error"], v
+
+    def both(rest):
+        """The same service over 0x04 and over HTTP, each on a node of its own."""
+        n[0] += 1
+        print(f"  {rest}")
+        for how in ("0x04", "HTTP"):
+            name = f"{how.lower()}-{n[0]}"
+            body = {"Node": name, "Address": "192.0.2.1", "Service": {"ID": name, "Service": name, **json.loads("{%s}" % rest)}}
+            if how == "0x04":
+                err, _ = rpc("Catalog.Register", body)
+                print("    0x04: Error", json.dumps(err))
+            else:
+                r = raw("PUT", "/v1/catalog/register", json.dumps(body))
+                print(f"    HTTP: {r.code()} {r.body!r}")
+            _, v = rpc("Catalog.NodeServices", {"Node": name})
+            got = ((v["NodeServices"] or {}).get("Services") or {}).get(name)
+            print("      Catalog.NodeServices:", ports(got, "Kind", "Port", "Ports") if got else "not stored")
+            if got:
+                catalog(name)
+
+    n = [0]
+    print("== 2. Catalog.Register at the leader")
+    for rest in (f'"Ports":[{a}]', f'"Port":80,"Ports":[{a}]', f'"Port":70,"Ports":[{a}]', f'"Port":81,"Ports":[{a},{b}]', f'"Port":80,"Ports":[{b},{a}]', f'"Ports":[{b}]', f'"Port":81,"Ports":[{b}]', f'"Port":70,"Ports":[{b}]', '"Port":70,"Ports":[]',
+                 f'"Port":80,"Ports":[{a},{a.replace("80", "81")}]', f'"Port":80,"Ports":[{a},{a.replace("80", "81").replace(chr(34) + "a", chr(34) + "b")}]', f'"Port":80,"Ports":[{a},{{"Port":81}}]', f'"Port":80,"Ports":[{a},{{"Name":"b"}}]'):
+        both(rest)
+    print("== 3. a connect-proxy at the leader")
+    for rest in (proxy, f'{proxy},"SocketPath":"/s"', f'{proxy},"Port":1', f'{proxy},"Ports":[]', f'{proxy},"Ports":[{a}]', f'{proxy},"Port":80,"Ports":[{a}]', '"Kind":"connect-proxy"', '"Kind":"connect-proxy","Port":1'):
+        both(rest)
+    print("== 4. how often ModifyIndex of a service rises within four minutes in which nobody registers anything")
+    rose, last, end = {}, {}, time.monotonic() + 240
+    while time.monotonic() < end:
+        for name in [f"{who}-{case}" for who in ("client", "follower", "leader") for case in ("one", "two", "plain")] + ["client-empty", "client-null", "client-proxysocket"]:
+            i = json.loads(raw("GET", f"/v1/catalog/service/{name}").body)[0]["ModifyIndex"]
+            rose[name] = rose.get(name, -1) + (last.get(name) != i)
+            last[name] = i
+        time.sleep(1)
+    print("  ", json.dumps(rose))
+
+
+@item
+def w17():
+    """Deregister with bad types and a PeerName; two spellings of a key with a fault; AI, a sidecar's ID and Ports on 0x04 and in a transaction; Namespace in other cases."""
+    from rpc_probe import DC, Session, enc
+
+    n, one = [0], [Session(S1)]
+    ai, sid, two = '"AI":{}', '"Connect":{"SidecarService":{"ID":"i"}}', '"Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]'
+    ports = two.split(",", 1)[1]
+
+    def rpc(method, body):
+        """Error and body of the reply; a new connection when the server closed the last one."""
+        for _ in range(2):
+            h, v, _ = one[0].call(one[0].open(), method, enc({"Datacenter": DC, **body}), 1, timeout=8)
+            if h is not None:
+                return h["Error"], v
+            why, one[0] = one[0].closed or "none", Session(S1)
+            if method not in ("Catalog.NodeServices",):
+                return f"NO REPLY ({why})", None
+
+    def left():
+        """What is there of the node n."""
+        v = json.loads(raw("GET", "/v1/catalog/node/n").body)
+        if v is None:
+            return "node gone"
+        return f"node, services {sorted(v['Services'])}, checks {sorted(c['CheckID'] for c in json.loads(raw('GET', '/v1/health/node/n').body))}"
+
+    def dereg(rest, wire=True):
+        """The body rest over HTTP and over 0x04, each against a fresh node n."""
+        for how in ("HTTP", "0x04")[: 1 + wire]:
+            r = put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "s"}, "Checks": [{"CheckID": "sc", "Name": "sc", "ServiceID": "s"}, {"CheckID": "nc", "Name": "nc"}]})
+            assert r.code() == "200", r.body
+            if how == "HTTP":
+                say(rest, raw("PUT", "/v1/catalog/deregister", rest), left())
+            else:
+                e, v = rpc("Catalog.Deregister", json.loads(rest))
+                print("      0x04: Error", json.dumps(e), json.dumps(v) + ";", left())
+
+    print("== 1. PUT /v1/catalog/deregister and Catalog.Deregister of a node n with a service s and the checks sc (of s) and nc (of n)")
+    for rest in ('{"Node":"n"}', '{"Node":"n","Address":"192.0.2.9"}', '{"node":"n","ServiceID":"s"}'):
+        dereg(rest)
+    for key in ("Address", "address", "ADDRESS", "Node", "ServiceID", "CheckID", "checkid", "PeerName", "Datacenter"):
+        for v in ("5", "{}", "[]", "true", "null") if key in ("Address", "Node", "CheckID") else ("5", '"x"', "null"):
+            dereg(('{"%s":%s}' if key == "Node" else '{"Node":"n","%s":%s}') % (key, v), wire=key[0].isupper())
+    dereg('{"Address":5,"Node":"n","Address":"192.0.2.1"}', wire=False)
+    for v in ('"p"', '""', '"local"'):
+        for rest in ("", ',"ServiceID":"s"', ',"CheckID":"nc"', ',"CheckID":"sc"', ',"ServiceID":"s","CheckID":"sc"'):
+            dereg('{"Node":"n","PeerName":%s%s}' % (v, rest))
+    dereg('{"PeerName":"p"}')
+    dereg('{"Node":"n","PeerName":"p","Datacenter":"x"}')
+    dereg('{"Node":"n","peername":"p"}', wire=False)
+
+    def stored(name):
+        v = (rpc("Catalog.NodeServices", {"Node": name})[1] or {}).get("NodeServices")
+        return (v or {}).get("Services", {}).get(name) if v else None
+
+    def reg(rest, pick):
+        """A service of its own node with the keys rest; pick takes what to show from what is stored."""
+        n[0] += 1
+        name = f"d{n[0]}"
+        r = raw("PUT", "/v1/catalog/register", '{"Node":"%s","Address":"192.0.2.1","Service":{"Service":"%s","ID":"%s",%s}}' % (name, name, name, rest))
+        s = stored(name)
+        return r, "not stored" if s is None else "stored " + json.dumps(pick(s))
+
+    # place, the service around the object, the object as stored, pairs: plain key, other key, two good values, an empty one, wrong ones
+    places = [("a check of the sidecar", '"Connect":{"SidecarService":{"Check":%s}}', lambda s: s["Connect"]["SidecarService"]["Check"],
+               [("ScriptArgs", "args", '["a"]', '["b"]', "[]", ("[5]", '"x"')), ("args", "script_args", '["a"]', '["b"]', "[]", ("[5]",)), ("TLSServerName", "tls_server_name", '"x"', '"s"', '""', ("5",)), ("TLSSkipVerify", "tls_skip_verify", "true", "true", "false", ("5",)),
+                ("DeregisterCriticalServiceAfter", "deregister_critical_service_after", '"1s"', '"2s"', '"0s"', ('"x"', "[]"))]),
+              ("Proxy", '"Proxy":%s', lambda s: s["Proxy"],
+               [("LocalServicePort", "local_service_port", "1", "2", "0", ('"x"', "80.5")), ("DestinationServiceName", "destination_service_name", '"x"', '"s"', '""', ("5",)), ("MeshGateway", "mesh_gateway", '{"Mode":"local"}', '{"Mode":"remote"}', "{}", ("5", '{"Mode":5}', '{"Nope":1}')),
+                ("LocalServicePorts", "local_service_ports", '[{"Name":"x"}]', '[{"Name":"s"}]', "[]", ("5", '[{"Nope":1}]'))]),
+              ("an upstream", '"Proxy":{"Upstreams":[%s]}', lambda s: s["Proxy"]["Upstreams"][0],
+               [("LocalBindPort", "local_bind_port", "1", "2", "0", ('"x"', "80.5")), ("DestinationName", "destination_name", '"x"', '"s"', '""', ("5",)), ("Config", "config", '{"a":1}', '{"b":2}', "{}", ("5",))]),
+              ("a path of Expose", '"Proxy":{"Expose":{"Paths":[%s]}}', lambda s: s["Proxy"]["Expose"]["Paths"][0], [("ListenerPort", "listener_port", "1", "2", "0", ('"x"', "80.5"))])]
+    print("== 2. two spellings of one key")
+    for place, around, get, pairs in places:
+        for plain, other, a, b, empty, bad in pairs:
+            print(f"-- {place}: {plain}, {other}")
+            field = {"args": "ScriptArgs"}.get(plain, plain)
+            objs = [f'"{k1}":{v1},"{k2}":{v2}' for w in bad for k1, v1, k2, v2 in ((plain, a, other, w), (other, w, plain, a), (plain, w, other, b), (other, b, plain, w))]
+            objs += [f'"{k}":{v},"{k}":{w}' for w in bad[:1] for k, v in ((other, b),)]
+            objs += [f'"{plain}":{a},"{other}":{b},"{plain}":{e}' for e in (empty, "null")] + [f'"{plain}":{a},"{plain}":{e},"{other}":{b}' for e in (empty, "null")] + [f'"{other}":{b},"{plain}":{a},"{other}":{e}' for e in (empty, "null")]
+            objs += [f'"{plain}":{e},"{other}":{b}' for e in (empty, "null")] + [f'"{plain}":{a},"{other}":{e}' for e in (empty, "null")]
+            if empty == '"0s"':
+                objs += [f'"{plain}":{e},"{other}":"x"' for e in (empty, "null")]
+            for o in objs:
+                r, what = reg(around % ("{" + o + "}"), lambda s: {field: get(s).get(field, "no key")})
+                print(f"  {{{o}}}: {r.code()}", what if r.code() == "200" else f"{r.body.decode()!r}; {what}")
+
+    def show(s):
+        """Of a stored service what this item asks for; of a sidecar definition only what is not empty."""
+        side = s["Connect"]["SidecarService"]
+        return {"Port": s["Port"], "Ports": s["Ports"], "AI": s["AI"], "Native": s["Connect"]["Native"], "SidecarService": side and {k: side[k] for k in ("ID", "Port", "Ports") if side[k]}}
+
+    combos = [ai, '"AI":null', '"AI":{"MCPServer":{"Path":"/m"}}', '"AI":{"Role":"x"}', sid, two, ports, f"{ai},{sid}", f"{ai},{two}", f"{sid},{two}", f"{ai},{sid},{two}", f"{two},{sid},{ai}", f'{ai},{sid},"Port":70,"Ports":[{{"Name":"b","Port":81}}]',
+              f'"Kind":"connect-proxy",{ai},{sid}', f'"Kind":"connect-proxy",{ai},{sid},{ports}', f'{ai},"Connect":{{"Native":true,"SidecarService":{{"ID":"i"}}}}', f'"Kind":"connect-proxy",{ai}', f'"Kind":"connect-proxy",{ai},{ports}', f'"Kind":"connect-proxy",{sid}', f'"Kind":"connect-proxy",{sid},{ports}', '"Connect":{"SidecarService":{}}', f'{ports},"Connect":{{"SidecarService":{{}}}}',
+              f'{ports},"Connect":{{"Native":true}}', '"Ports":[{"Name":"b","Port":81}],"Connect":{"Native":true}', '"Ports":[{"Name":"b","Port":81}]', '"Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}']
+
+    print("== 3. Catalog.Register and /v1/catalog/register, 4. a set in PUT /v1/txn and in Txn.Apply")
+    put("/v1/catalog/register", {"Node": "t", **NODE})
+    for rest in combos:
+        print(f"  {rest}")
+        for how in ("0x04 register", "HTTP register", "0x04 txn", "HTTP txn"):
+            n[0] += 1
+            name = f"e{n[0]}"
+            node = "t" if "txn" in how else name
+            svc = json.loads('{"ID":"%s","Service":"%s",%s}' % (name, name, rest))
+            body = {"Node": name, "Address": "192.0.2.1", "Service": svc}
+            ops = [{"Service": {"Verb": "set", "Node": "t", "Service": svc}}]
+            if how == "0x04 register":
+                e, _ = rpc("Catalog.Register", body)
+                got = "Error " + json.dumps(e)
+            elif how == "0x04 txn":
+                e, v = rpc("Txn.Apply", {"Ops": ops})
+                got = f"Error {json.dumps(e)}, Errors {json.dumps((v or {}).get('Errors'))}"
+            else:
+                r = raw("PUT", *(("/v1/txn", json.dumps(ops)) if "txn" in how else ("/v1/catalog/register", json.dumps(body))))
+                got = f"{r.code()} {short(r.body.decode(), 900)!r}"
+            v = (rpc("Catalog.NodeServices", {"Node": node})[1] or {}).get("NodeServices")
+            s = v["Services"].get(name) if v else None
+            print(f"    {how}: {got}; " + ("not stored" if s is None else "stored " + short(json.dumps(show(s)), 1500)))
+            if s is not None and "Ports" in rest:
+                for x in json.loads(raw("GET", f"/v1/catalog/service/{name}").body):
+                    print("      /v1/catalog/service:", json.dumps({k: x.get(k, "no key") for k in ("ServicePort", "ServicePorts")}))
+
+    print("== 4. are the values of these keys looked at in PUT /v1/txn")
+    for rest in ('"AI":5', '"AI":{"Nope":1}', '"Ports":5', '"Ports":[{"Nope":1}]', '"Connect":5', '"Connect":{"SidecarService":5}', '"Connect":{"SidecarService":{"Nope":1}}', '"Connect":{"Nope":1}'):
+        say(rest, raw("PUT", "/v1/txn", '[{"Service":{"Verb":"set","Node":"t","Service":{"Service":"u",%s}}}]' % rest))
+    print("== 5. Namespace in other cases")
+    for key in ("Namespace", "namespace", "NAMESPACE", "nameSpace"):
+        for v in ('"x"', '""', "null"):
+            print(f"  {key}: {v}")
+            for path, body in (("register", '{"Node":"ns","Address":"192.0.2.1",%s}'), ("register", '{"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",%s}}'), ("register", '{"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",%s}}'), ("deregister", '{"Node":"ns",%s}')):
+                say(f"  {path} {body % '...'}", raw("PUT", f"/v1/catalog/{path}", body % f'"{key}":{v}'))
+
+
+@item
+def w18():
+    """LockIndex, Session, Flags and the indexes of a key through locks, writes, transactions and the end of a session; whether an error text repeats the token."""
+    from rpc_probe import DC, Session, enc
+
+    n, one = [0], Session(S1)
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    new = lambda behavior="release": json.loads(put("/v1/session/create", {"Node": "n", "Checks": [], "LockDelay": "0s", "Behavior": behavior}).body)["ID"]  # noqa: E731
+
+    def scenario(start, steps, behavior="release"):
+        """Brings a new key into the state start, then runs the steps; after each what the key shows."""
+        n[0] += 1
+        key, ids, old = f"k{n[0]}", {"S1": new(behavior), "S2": new()}, {}
+
+        def fill(text):
+            for name, i in ids.items():
+                text = text.replace(name, i)
+            return text.replace("MOD", str(old.get("ModifyIndex", 0))).replace("KEY", key)
+
+        def show(before):
+            r = raw("GET", f"/v1/kv/{key}")
+            if r.code() == "404":
+                old.clear()
+                return "no key"
+            e = json.loads(r.body)[0]
+            moved = [k for k in ("CreateIndex", "ModifyIndex") if before and e[k] != before.get(k)]
+            old.clear()
+            old.update(e)
+            sess = {v: k for k, v in ids.items()}.get(e.get("Session"), e.get("Session", "no key"))
+            return f"LockIndex {e['LockIndex']}, Session {sess}, Flags {e['Flags']}, Value {e['Value']}" + (f"; moved: {', '.join(moved) or 'nothing'}" if before else "")
+
+        for q in {"no key": [], "held 1": ["acquire=S1"], "held 2": ["acquire=S1", "release=S1", "acquire=S1"], "released 1": ["acquire=S1", "release=S1"], "released 2": ["acquire=S1", "release=S1", "acquire=S1", "release=S1"]}[start]:
+            put(f"/v1/kv/{key}?flags=3&{fill(q)}", "v")
+        print(f"  {start}{'' if behavior == 'release' else ', behaviour ' + behavior}: {show(None)}")
+        for step in steps:
+            kind, _, rest = step.partition(" ")
+            before = dict(old)
+            if kind == "PUT":
+                r = raw("PUT", f"/v1/kv/{key}?{fill(rest)}", "w")
+            elif kind == "SAME":  # the value and the flags it has
+                r = raw("PUT", f"/v1/kv/{key}?flags={old['Flags']}&{fill(rest)}", {"dg==": "v", "dw==": "w"}[old["Value"]])
+            elif kind == "DELETE":
+                r = raw("DELETE", f"/v1/kv/{key}")
+            elif kind == "destroy":
+                r = raw("PUT", f"/v1/session/destroy/{ids[rest]}")
+            elif kind == "txn":
+                r = raw("PUT", "/v1/txn", fill(rest))
+            else:  # kvs or rtxn: 0x04
+                op, _, ent = rest.partition(" ")
+                ent = {"Key": key, "Value": "w", **json.loads(fill(ent or "{}"))}
+                m, body = ("KVS.Apply", {"Op": op, "DirEnt": ent}) if kind == "kvs" else ("Txn.Apply", {"Ops": [{"KV": {"Verb": op, "DirEnt": ent}}]})
+                h, v, _ = one.call(one.open(), m, enc({"Datacenter": DC, **body}), 1)
+                r = f"Error {json.dumps(h['Error'])}, " + (json.dumps(v) if kind == "kvs" or not isinstance(v, dict) else f"Errors {json.dumps(v['Errors'])}")
+            text = r if isinstance(r, str) else f"{r.code()} {r.body.decode()}"
+            for name, i in ids.items():
+                text = text.replace(i, name)
+            text = re.sub(r'((?:Create|Modify)Index":)\d+', r"\1N", text)  # not LockIndex, as short() does
+            print(f"    {step}: {text}\n        {show(before)}")
+
+    held, released = ("held 1", "held 2"), ("released 1", "released 2")
+    print("== 1. a held key")
+    for start in held:
+        for steps in (["PUT cas=MOD", "PUT acquire=S1", "PUT release=S1", "PUT acquire=S2"], ["PUT cas=1", "PUT cas=0"], ["PUT acquire=S1&flags=5", "SAME acquire=S1"], ["PUT ", "PUT acquire=S1", "PUT acquire=S1", "PUT release=S1", "PUT acquire=S2"], ["PUT ", "PUT release=S1", "PUT acquire=S2"], ["SAME ", "SAME "], ["PUT acquire=S2", "PUT release=S2"],
+                      ["PUT release=S1", "PUT acquire=S2"], ["DELETE", "PUT ", "PUT acquire=S2"], ["DELETE", "PUT acquire=S2"]):
+            scenario(start, steps)
+    print("== 2. a key released before")
+    for start in released:
+        for steps in (["PUT ", "PUT acquire=S2"], ["PUT cas=MOD", "PUT acquire=S2"], ["PUT cas=1", "PUT acquire=S2"], ["SAME ", "SAME "], ["PUT acquire=S1"], ["PUT acquire=S2"], ["PUT release=S1", "PUT acquire=S1"]):
+            scenario(start, steps)
+    print("== 3. in PUT /v1/txn")
+    op = lambda verb, more="": f'{{"KV":{{"Verb":"{verb}","Key":"KEY","Value":"dw=="{more}}}}}'  # noqa: E731
+    s1, s2 = ',"Session":"S1"', ',"Session":"S2"'
+    for start in held + released:
+        for verb, more in (("set", ""), ("set", ',"Flags":5'), ("set", s1), ("set", s2), ("cas", ',"Index":MOD'), ("cas", ',"Index":MOD' + s1), ("cas", ',"Index":MOD' + s2), ("cas", ',"Index":1'), ("lock", s1 + ',"Flags":5'), ("lock", s2), ("lock", s1 + ',"Index":1'), ("unlock", s1 + ',"Flags":5'), ("unlock", s2), ("set", ',"LockIndex":7'), ("lock", s1 + ',"LockIndex":7')):
+            scenario(start, [f"txn [{op(verb, more)}]", "PUT acquire=S1"])
+        scenario(start, [f"txn [{op('lock', s1)},{op('set')},{op('lock', s1)},{op('unlock', s1)},{op('lock', s2)}]"])
+    print("== 3. on 0x04, with fields that HTTP does not take")
+    for start in ("held 2", "released 2"):
+        for kind in ("kvs", "rtxn"):
+            for o, ent in (("set", '{"LockIndex":7}'), ("set", '{"Session":"S1"}'), ("set", '{"Session":"S2","LockIndex":7,"CreateIndex":7}'), ("cas", '{"ModifyIndex":MOD,"LockIndex":7,"Session":"S2"}'), ("lock", '{"Session":"S1","LockIndex":7}'), ("unlock", '{"Session":"S1","LockIndex":7}')):
+                scenario(start, [f"{kind} {o} {ent}", "PUT acquire=S1"])
+    for step in (f"txn [{op('set', s1)}]", f"txn [{op('cas', ',\"Index\":0' + s1)}]", 'kvs set {"Session":"S1","LockIndex":7,"CreateIndex":7}', 'rtxn set {"Session":"S1","LockIndex":7,"CreateIndex":7}', 'kvs lock {"Session":"S1","LockIndex":7}'):
+        scenario("no key", [step, "PUT acquire=S2", "destroy S1"])
+    print("== 4. the session is destroyed")
+    for behavior in ("release", "delete"):
+        for start in held + ("released 1",):
+            for steps in (["destroy S1", "PUT ", "PUT acquire=S2"], ["destroy S1", "PUT acquire=S2"], ["PUT ", "destroy S1", "PUT acquire=S2"]):
+                scenario(start, steps, behavior)
+
+    print("== 5. token=secret beside a fault")
+    put("/v1/kv/k", "v")
+    for m, path in (("PUT", "/v1/kv/k?cas=1&acquire=x"), ("PUT", "/v1/kv/k?token=secret&release=x&acquire=y"), ("PUT", "/v1/kv/k?cas=1&acquire=x&token=secret"), ("PUT", "/v1/kv/k?cas=1&acquire=x&token=secret&token=second&foo=bar&flags=5&dc=unsu-ref&empty"), ("PUT", "/v1/kv/k?cas=1&acquire=x&token=a%20b%26c%2Fd&foo=%C3%A4+%3Cb%3E"),
+                    ("PUT", "/v1/kv/k?cas=1&acquire=x&Token=secret"), ("DELETE", "/v1/kv/k?recurse&cas=1&token=secret"), ("PUT", "/v1/kv/k?flags=abc&token=secret"), ("PUT", "/v1/kv/k?cas=abc&token=secret"), ("PUT", "/v1/kv/k?acquire=x&token=secret"), ("PUT", "/v1/kv/k?acquire=&token=secret"), ("PUT", "/v1/kv/k?ns=x&token=secret"), ("PUT", "/v1/kv/k?index=abc&token=secret"), ("PUT", "/v1/kv/k?dc=nope&token=secret"),
+                    ("DELETE", "/v1/kv/?token=secret"), ("GET", "/v1/kv/k?index=abc&token=secret"), ("GET", "/v1/kv/k?wait=abc&token=secret"), ("GET", "/v1/kv/k?max_stale=abc&token=secret"), ("GET", "/v1/kv/k?stale&consistent&token=secret"), ("GET", "/v1/health/service/s?passing=x&token=secret"), ("GET", "/v1/catalog/nodes?filter=x&token=secret"), ("GET", "/v1/catalog/nodes?partition=x&token=secret"), ("GET", "/v1/nope?token=secret"), ("GET", "/v1/kv/k?a=%zz&token=secret")):
+        say(f"{m} {path}", raw(m, path, "w" if m == "PUT" else None))
+
+
+@item
+def w19():
+    """Checks, NodeChecks and ServiceChecks of a session: what is stored, and which check ends it."""
+    from rpc_probe import DC, Session, enc
+
+    one, n, s2 = Session(S1), [0], f"{P}.12"
+
+    def rpc(method, body):
+        h, v, _ = one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)
+        return h["Error"], v
+
+    def register(node="base", skip=(), **status):
+        """The node with its checks, passing but for status. Before each case: the leader removes a node with a serfHealth that is no member, once a minute."""
+        checks = [{"CheckID": c, "Name": c, "Status": status.get(c, "passing"), **({"ServiceID": "svc"} if c == "svc1" else {})} for c in ("serfHealth", "chk1", "chk2", "svc1") if c not in skip]
+        put("/v1/catalog/register", {"Node": node, **NODE, "Service": {"Service": "svc"}, "Checks": checks})
+
+    def create(fields, node="base", host=S1, name=""):
+        """(ID or None, text): fields is a JSON text without braces; host None is Session.Apply on 0x04."""
+        text = '{"Node":"%s","Name":"%s","LockDelay":"0s"%s}' % (node, name, "," * bool(fields) + fields)
+        if host is None:
+            e, v = rpc("Session.Apply", {"Op": "create", "Session": {**json.loads(text), "LockDelay": 0}})
+            return (None, f"Error {json.dumps(e)}") if e else (v, "stored")
+        r = raw("PUT", "/v1/session/create", text, host=host)
+        return (json.loads(r.body)["ID"], "200") if r.code() == "200" else (None, f"{r.code()} {r.body.decode()!r}")
+
+    def stored(sid):
+        s = json.loads(raw("GET", f"/v1/session/info/{sid}").body)[0]
+        w = rpc("Session.Get", {"SessionID": sid})[1]["Sessions"][0]
+        pick = lambda d: json.dumps({k: d.get(k, "NO KEY") for k in ("Checks", "NodeChecks", "ServiceChecks")})  # noqa: E731
+        return f"info {pick(s)}" + ("" if pick(s) == pick(w) else f"; Session.Get {pick(w)}")
+
+    def case(fields):
+        """The body on the leader and on the follower."""
+        n[0] += 1
+        got = []
+        for host in (S1, s2):
+            register()
+            sid, text = create(fields, host=host, name=str(n[0]))
+            got.append(f"{text}; {stored(sid)}" if sid else text)
+        print(f"  {n[0]}. {{{fields}}}: {got[0]}" + ("" if got[0] == got[1] else f"\n       on the follower: {got[1]}"))
+
+    lists = ('["chk1"]', '["serfHealth"]', '["serfHealth","chk1"]', '["chk1","serfHealth"]', '["chk1","chk2"]', '["svc1"]', "[]", "null", '["none"]', '["CHK1"]', '["chk1","chk1"]', '[""]')
+    print("== 0. the whole answer of /v1/session/info for the body {} but for Node, Name and LockDelay")
+    register()
+    print(" ", short(raw("GET", f"/v1/session/info/{create('')[0]}").body.decode()))
+    print("== 1. Checks alone")
+    case("")
+    for v in lists:
+        case(f'"Checks":{v}')
+    for v in ('["serfHealth","serfHealth"]', '["SERFHEALTH"]'):
+        case(f'"Checks":{v}')
+    print("== 2. NodeChecks alone")
+    for v in lists:
+        case(f'"NodeChecks":{v}')
+    print("== 3. both")
+    for c, m in (('["chk1"]', '["chk2"]'), ('["chk1"]', '["serfHealth"]'), ('["chk1"]', '["chk1"]'), ('["chk1"]', "[]"), ('["chk1"]', "null"), ("[]", '["chk1"]'), ("null", '["chk1"]'), ('["serfHealth"]', '["chk1"]'), ("[]", "[]"), ("null", "null"), ("[]", "null"), ("null", "[]"), ('["none"]', '["chk1"]'), ('["chk1"]', '["none"]')):
+        case(f'"Checks":{c},"NodeChecks":{m}')
+        case(f'"NodeChecks":{m},"Checks":{c}')
+    print("== 4. ServiceChecks")
+    svc = '"ServiceChecks":[{"ID":"svc1"}]'
+    for f in (svc, f'{svc},"Checks":["chk1"]', f'{svc},"Checks":[]', f'{svc},"NodeChecks":[]', f'{svc},"NodeChecks":["chk1"]', '"ServiceChecks":[{"ID":"svc1","Namespace":"default"}]', '"ServiceChecks":[{"ID":"svc1","Namespace":""}]', '"ServiceChecks":[{"ID":"svc1","Namespace":"x"}]', '"ServiceChecks":[{"ID":"none"}]', '"ServiceChecks":[{"ID":"chk1"}]', '"ServiceChecks":[{"ID":"svc1"},{"ID":"svc1"}]', '"ServiceChecks":[{}]', '"ServiceChecks":[{"id":"svc1","Nope":1}]', '"ServiceChecks":[]', '"ServiceChecks":null', '"ServiceChecks":[null]', '"ServiceChecks":["svc1"]'):
+        case(f)
+
+    print("== 5. which check ends the session: one check of the node is registered as critical; the key that the session held, 1 s later")
+
+    def created(node):
+        """CreateIndex of the node: another one says that the leader removed the node meanwhile, and its sessions with it."""
+        return next((x["CreateIndex"] for x in json.loads(raw("GET", "/v1/catalog/nodes").body) if x["Node"] == node), None)
+
+    def ends(fields, host=S1):
+        out, todo = [], ["serfHealth", "chk1", "chk2", "svc1"]
+        while todo:
+            c = todo.pop(0)
+            n[0] += 1
+            node, key = f"m{n[0]}", f"lock{n[0]}"
+            register(node)
+            before = created(node)
+            sid, text = create(fields, node, host)
+            if not sid:
+                out = [text]
+                break
+            if raw("PUT", f"/v1/kv/{key}?acquire={sid}", "v").body != b"true":
+                out.append("!!! no lock")
+            register(node, **{c: "critical"})
+            time.sleep(1)
+            gone = json.loads(raw("GET", f"/v1/session/info/{sid}").body) == []
+            free = "Session" not in json.loads(raw("GET", f"/v1/kv/{key}").body)[0]
+            if created(node) != before:
+                todo.insert(0, c)
+                continue
+            out.append(f"{c}: {'gone' if gone else 'alive'}, lock {'released' if free else 'held'}")
+        print(f"  {'0x04 ' if host is None else ''}{{{fields}}}: " + "; ".join(out))
+
+    main = ("", '"Checks":["chk1"]', '"Checks":["serfHealth"]', '"Checks":["chk1","chk2"]', '"Checks":["CHK1"]', '"Checks":["svc1"]', '"Checks":[]', '"NodeChecks":["chk1"]', '"NodeChecks":["svc1"]', '"NodeChecks":[]', '"Checks":["chk1"],"NodeChecks":["chk2"]', '"Checks":["chk1"],"NodeChecks":["serfHealth"]', '"Checks":["chk1"],"NodeChecks":[]', '"Checks":[],"NodeChecks":["chk1"]', svc, f'{svc},"NodeChecks":[]')
+    for f in main:
+        ends(f)
+    for f in ("", '"Checks":["chk1"]', '"Checks":["chk1"],"NodeChecks":["chk2"]', '"NodeChecks":["chk1"]', svc):
+        ends(f, None)
+    print("== 6. Session.Apply on 0x04")
+    for f in main + ('"Checks":null,"NodeChecks":null', '"Checks":["chk1"],"NodeChecks":null', '"Checks":["none"]', '"NodeChecks":["none"]', '"ServiceChecks":[{"ID":"none"}]', '"ServiceChecks":[{"ID":"svc1","Namespace":"x"}]', '"Checks":[""]', '"Checks":["chk1","chk1"]', '"Checks":["chk1"],"NodeChecks":["chk1"]'):
+        register()
+        sid, text = create(f, host=None)
+        print(f"  {{{f}}}: {text}" + (f"; {stored(sid)}" if sid else ""))
+    print("== 7. the create when the node has no serfHealth, and when a check is critical")
+    for label, kw in (("no serfHealth", {"skip": ("serfHealth",)}), ("serfHealth critical", {"serfHealth": "critical"}), ("chk1 critical", {"chk1": "critical"}), ("svc1 critical", {"svc1": "critical"})):
+        for f in ("", '"Checks":["chk1"]', '"Checks":["chk1"],"NodeChecks":["chk2"]', '"Checks":["chk2"],"NodeChecks":["chk1"]', '"NodeChecks":[]', svc, f'{svc},"NodeChecks":[]'):
+            for how, host in (("HTTP", S1), ("0x04", None)):
+                n[0] += 1
+                register(f"m{n[0]}", **kw)
+                print(f"  {label}, {how} {{{f}}}: {create(f, f'm{n[0]}', host)[1]}")
+
+
+@item
+def w20():
+    """Namespaces on reads, the ID of a node, two spellings of a duration in a transaction, a delete with cas of nothing, the order of the checks of a transaction that reads, Session.* on a follower."""
+    from rpc_probe import DC, Session, enc
+
+    one = Session(S1)
+
+    def rpc(method, body):
+        h, v, _ = one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)
+        return h["Error"], v
+
+    print("== 1. ns and partition on GET")
+    qid = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "consul"}}).body)["ID"]
+    for path in ("/v1/query", "/v1/query/QID", "/v1/query/QID/execute", "/v1/query/QID/explain", "/v1/query/q/execute", "/v1/operator/autopilot/configuration", "/v1/operator/autopilot/health", "/v1/operator/autopilot/state", "/v1/operator/raft/configuration"):
+        for qs in ("", "ns=x", "ns=default", "ns=", "partition=x", "partition=default", "ns=x&partition=x", "index=abc"):
+            r = raw("GET", f"{path.replace('QID', qid)}?{qs}")
+            print(f"  {path}?{qs}: {r.code()}", "the usual answer" if r.code() == "200" else repr(r.body.decode()))
+
+    print("== 2. the ID of a node")
+    up = "ABCDEF01-2345-4678-9ABC-DEF012345678"
+    ids = ["x", "", up[:35].lower(), "g" * 36, "abcdef01-2345-4678-9abc-def01234567g", "abcdef0123454678-9abc-def012345678--", up.lower() + "0", up.lower().replace("-", ""), "{" + up.lower() + "}", up, "aBCDEF01-2345-4678-9abc-def012345679"]
+    for how in ("HTTP", "0x04", "HTTP txn"):
+        for k, i in enumerate(ids):
+            name = f"{how.replace(' ', '')}-{k}"
+            if len(i) == 36 and i.lower() != i:
+                i = i[:-3] + f"{how[1]}{k}".replace("T", "0").replace("x", "1").rjust(3, "2")  # its own ID for each node
+                i = i if how != "HTTP txn" else i[:-4] + "F" + i[-3:]
+            body = {"Node": name, "Address": "192.0.2.1", "ID": i}
+            if how == "0x04":
+                got = "Error " + json.dumps(rpc("Catalog.Register", body)[0])
+            else:
+                r = raw("PUT", *(("/v1/txn", [{"Node": {"Verb": "set", "Node": body}}]) if "txn" in how else ("/v1/catalog/register", body)))
+                got = f"{r.code()} " + ("" if r.code() == "200" else repr(r.body.decode()))
+            v = json.loads(raw("GET", f"/v1/catalog/node/{name}").body)
+            w = rpc("Catalog.NodeServices", {"Node": name})[1]["NodeServices"]
+            print(f"  {how} ID {i!r}: {got}; " + (f"HTTP shows {v['Node']['ID']!r}, 0x04 {w['Node']['ID']!r}" if v else "not stored"))
+    print("-- the same ID in small and in capital letters")
+    for name, i in (("same", up), ("same", up.lower()), ("same", "BBCDEF01-2345-4678-9ABC-DEF012345678"), ("other", up.lower()), ("other2", up)):
+        r = raw("PUT", "/v1/catalog/register", {"Node": name, "Address": "192.0.2.1", "ID": i})
+        print(f"  {name} with {i}: {r.code()} {r.body.decode()!r}; the nodes with it:", [(x["Node"], x["ID"]) for x in json.loads(raw("GET", "/v1/catalog/nodes").body) if x["ID"].lower()[1:] == up.lower()[1:]])
+
+    print("== 3. two spellings of a duration in the Definition of a check, in a transaction")
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    n = 0
+    for plain in ("Interval", "Timeout", "DeregisterCriticalServiceAfter"):
+        other = plain + "Duration"
+        for o in [f'"{plain}":"10s"', f'"{other}":"20s"', f'"{other}":20000000000', f'"{plain}":10000000000'] + [x for a, b in (('"10s"', '"20s"'), ('"10s"', "20000000000"), ('""', '"20s"'), ('"0s"', '"20s"'), ("0", '"20s"'), ("null", '"20s"'), ('"10s"', '"0s"'), ('"10s"', "0"), ('"10s"', '""'), ('"10s"', "null"), ('"x"', '"20s"'), ('"10s"', '"x"')) for x in (f'"{plain}":{a},"{other}":{b}', f'"{other}":{b},"{plain}":{a}')]:
+            n += 1
+            r = raw("PUT", "/v1/txn", '[{"Check":{"Verb":"set","Check":{"Node":"n","CheckID":"c%d","Name":"c","Definition":{%s}}}}]' % (n, o))
+            if r.code() != "200":
+                print(f"  {{{o}}}: {r.code()} {r.body.decode()!r}")
+                continue
+            c = next(x for x in json.loads(raw("GET", "/v1/health/node/n").body) if x["CheckID"] == f"c{n}")
+            w = next(x for x in rpc("Health.NodeChecks", {"Node": "n"})[1]["HealthChecks"] if x["CheckID"] == f"c{n}")
+            print(f"  {{{o}}}: 200, the answer {json.dumps(json.loads(r.body)['Results'][0]['Check']['Definition'])}; /v1/health/node {json.dumps(c['Definition'])}; 0x04 {plain} {w['Definition'][plain]}")
+
+    print("== 4. a delete with cas of a key that is missing")
+
+    def indexes():
+        return {p: int(raw("GET", p).get("X-Consul-Index")) for p in ("/v1/kv/none", "/v1/kv/keep", "/v1/kv/?recurse", "/v1/kv/?keys")}
+
+    def log():
+        return int(json.loads(raw("GET", "/v1/agent/self").body)["Stats"]["raft"]["last_log_index"])
+
+    put("/v1/kv/keep", "v")
+    put("/v1/kv/gone", "v")
+    raw("DELETE", "/v1/kv/gone")
+    for m, path, body in (("GET", "/v1/kv/keep?raw", None), ("DELETE", "/v1/kv/none?cas=5", None), ("DELETE", "/v1/kv/none?cas=0", None), ("DELETE", "/v1/kv/none", None), ("DELETE", "/v1/kv/none?recurse", None), ("DELETE", "/v1/kv/gone?cas=5", None), ("DELETE", "/v1/kv/gone?cas=0", None), ("DELETE", "/v1/kv/keep?cas=5", None), ("DELETE", "/v1/kv/keep?cas=0", None),
+                          ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"none","Index":5}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"none","Index":0}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"none"}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"gone","Index":5}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete","Key":"none"}}]'),
+                          ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"keep","Index":5}}]'), ("DELETE", "/v1/kv/keep", None)):
+        a, la = indexes(), log()
+        r = raw(m, path, body)
+        lb, b = log(), indexes()
+        print(f"  {m} {path} {body or ''}: {r.code()} {r.body.decode()!r}; X-Consul-Index moved: {[p for p in a if a[p] != b[p]] or 'nowhere'}; Raft log grew: {'yes' if lb > la else 'no'}")
+    print("  X-Consul-Index is the same on none, keep, ?recurse and ?keys:", len(set(indexes().values())) == 1)
+
+    print("== 5. PUT /v1/txn with a bad parameter and another fault")
+    get, write = '{"KV":{"Verb":"get","Key":"KEY"}}', '{"KV":{"Verb":"set","Key":"KEY","Value":"dg=="}}'
+    for label, body in (("a get", f"[{get}]"), ("a get of /a", f"[{get.replace('KEY', '/a')}]"), ("129 gets", "[" + ",".join([get] * 129) + "]"), ("malformed", "[{"), ("malformed after a get", f"[{get},"), ("an unknown key", '[{"KV":{"Verb":"get","Key":"k","Nope":1}}]'), ("a body of 600000 bytes", f"[{get}]" + " " * 600000), ("no operation", "[]"), ("an unknown verb", f"[{get.replace('get', 'nope')}]"),
+                        ("a set", f"[{write}]"), ("a set of /a", f"[{write.replace('KEY', '/a')}]"), ("129 sets", "[" + ",".join([write] * 129) + "]")):
+        for qs in ("", "index=abc", "wait=abc", "stale&consistent", "index=abc&dc=nope", "dc=nope"):
+            say(f"{label}, ?{qs}", raw("PUT", f"/v1/txn?{qs}", body), limit=130)
+
+    print("== 6. sessions on a follower")
+    s2 = f"{P}.12"
+    sid = json.loads(put("/v1/session/create", {"NodeChecks": [], "TTL": "600s"}).body)["ID"]
+    time.sleep(2)  # s2 has it too: the stale read
+    for m, path in (("GET", f"/v1/session/info/{sid}"), ("PUT", f"/v1/session/renew/{sid}"), ("GET", f"/v1/session/info/{sid}?consistent"), ("GET", f"/v1/session/info/{sid}?stale"), ("GET", f"/v1/session/info/{sid}?index=1&wait=1s"), ("PUT", "/v1/session/renew/00000000-0000-4000-8000-0000000000ff"), ("GET", "/v1/session/info/00000000-0000-4000-8000-0000000000ff"), ("GET", "/v1/session/info/x"), ("PUT", "/v1/session/renew/x"), ("GET", "/v1/session/list"), ("GET", "/v1/session/node/server-1")):
+        r = raw(m, path, host=s2)
+        print(f"  {m} {path.replace(sid, 'SID')}: {r.code()} {short(r.body.decode().replace(sid, 'SID'), 250)!r}")
+    print(f"  SID is {sid}")
+
+
+@item
+def w20_members(count, status):
+    """Waits until s1 shows this many members with this status (alive, failed)."""
+    want = {"alive": 1, "failed": 4}[status]
+    for _ in range(90):
+        if sum(m["Status"] == want for m in json.loads(raw("GET", "/v1/agent/members").body)) == int(count):
+            time.sleep(3)
+            return
+        time.sleep(1)
+    print("!!! the members did not get there")
+
+
+@item
+def w20_leave():
+    """The push/pull state of a client agent while it leaves; client-2 left before, client-3 failed. The probe asks with an empty push/pull (Join false) on port 8301."""
+    from gossiplib import boolean, dec, mmap, uncompress_msg
+
+    def state(host):
+        with socket.create_connection((host, 8301), 2) as s:
+            s.settimeout(2)
+            s.sendall(b"\x06" + mmap([("Join", boolean(False)), ("Nodes", b"\x00"), ("UserStateLen", b"\x00")]))
+            data = b""
+            while d := s.recv(65536):
+                data += d
+        p = uncompress_msg(data) if data[0] == 9 else data
+        h, i = dec(p, 1)
+        nodes = {}
+        for _ in range(h["Nodes"]):
+            x, i = dec(p, i)
+            nodes[x["Name"].decode()] = ("alive", "suspect", "dead", "left")[x["State"]]
+        u, _ = dec(p, i + 1)
+        return {"nodes": dict(sorted(nodes.items())), "StatusLTimes": sorted(u["StatusLTimes"]), "LeftMembers": [x.decode() for x in u["LeftMembers"] or []]}, u["StatusLTimes"], u["LTime"]
+
+    def members(host):
+        return {m["Name"]: {1: "alive", 2: "leaving", 3: "left", 4: "failed"}[m["Status"]] for m in json.loads(raw("GET", "/v1/agent/members", host=host, timeout=2).body)}
+
+    def watch(label, host, until):
+        """Asks host every 50 ms and prints each new answer, with the seconds since the start and the status that host's own /v1/agent/members gives it."""
+        t0, last = time.monotonic(), None
+        while time.monotonic() - t0 < until:
+            try:
+                st, times, ltime = state(host)
+                now = f"{json.dumps(st)}; times {json.dumps(dict(sorted(times.items())))}, LTime {ltime}"
+            except (OSError, IndexError) as e:
+                now = f"no answer: {type(e).__name__}"
+            try:
+                now = f"itself {members(host)[label]}; {now}"
+            except (OSError, ValueError, AttributeError):
+                now = f"no HTTP; {now}"
+            if now != last:
+                print(f"  {label} +{time.monotonic() - t0:.1f} s: {now}", flush=True)
+                last = now
+            time.sleep(0.05)
+
+    c1, c2 = f"{P}.31", f"{P}.32"
+    print("== 7. push/pull states; before anybody leaves, client-3 failed")
+    print("  members of client-1:", json.dumps(members(c1)))
+    print("  client-1:", json.dumps(state(c1)[0]))
+    for who, host in (("client-2", c2), ("client-1", c1)):
+        print(f"-- {who} leaves")
+        th = threading.Thread(target=raw, args=("PUT", "/v1/agent/leave"), kwargs={"host": host})
+        th.start()
+        watch(who, host, 15)
+        th.join()
+        for name, h in (("client-1", c1), ("s1", S1))[who == "client-1":]:
+            print(f"  then members of {name}:", json.dumps(members(h)))
+            print(f"  then {name}:", json.dumps(state(h)[0]))
+
+
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------
 @item
 def f18(streaming):

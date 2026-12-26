@@ -21,17 +21,25 @@ use std::time::Duration;
 
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::Serialize;
-use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde_json::{Value, json};
+use support::{
+    Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, raw, rpc, sim, snapshot_call,
+    snapshot_header, w17,
+};
 use tokio::time::Instant;
+use unsu_rpc::Request;
+use unsu_server::raft::MAX_ENTRY;
+use unsu_server::{Permit, REQUEST_TOO_LARGE, Server};
 use unsu_state::{IndexKey, Table, TableIndexFor as _};
+use unsu_structs::go::Opaque;
 use unsu_structs::{
-    ChecksInStateRequest, CoordinateCoordinate, DCSpecificRequest, DeregisterRequest, HealthCheck,
-    IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList, IndexedNodeServices,
-    IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, NodeService,
-    NodeSpecificRequest, PreparedQuery, PreparedQueryRequest, QueryMeta, QuerySource,
-    RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse,
-    TxnServiceOp, Weights,
+    ChecksInStateRequest, ConnectProxyConfig, CoordinateCoordinate, DCSpecificRequest,
+    DeregisterRequest, HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks,
+    IndexedNodeServiceList, IndexedNodeServices, IndexedNodes, IndexedPreparedQueries,
+    IndexedServiceNodes, IndexedServices, Node, NodeService, NodeSpecificRequest, PreparedQuery,
+    PreparedQueryRequest, QueryMeta, QuerySource, RegisterRequest, ServiceQuery,
+    ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse, TxnServiceOp, Weights,
 };
 
 /// "At once", on a pool already used.
@@ -741,6 +749,53 @@ fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004, CAT-003
+#[test]
+fn a_read_of_a_service_hears_what_changes_its_answer_alone() {
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        for method in ["Catalog.ServiceNodes", "Health.ServiceNodes"] {
+            let node = |address: &str, port: i64, checks| {
+                let mut s = service("s1", "solo", &[]);
+                s.port = port;
+                register("n-a", address, N_A, Some(s), checks)
+            };
+            let first = node("192.0.2.1", 1, vec![]);
+            woke(method, wake(method, "solo", first).await);
+            for write in [
+                node("192.0.2.9", 1, vec![]),
+                node("192.0.2.9", 2, vec![]),
+                node("192.0.2.9", 2, vec![check("own", "s1", "passing")]),
+                node("192.0.2.9", 2, vec![check("of-node", "", "passing")]),
+            ] {
+                woke(method, wake(method, "solo", write).await);
+            }
+            // Another service, on another node: no answer before the time is over.
+            let port = i64::try_from(method.len())?;
+            let mut other = service("o1", "other", &[]);
+            other.port = port;
+            let other = register("n-b", "192.0.2.2", N_B, Some(other), vec![]);
+            let (before, after, took) = wake(method, "solo", other).await;
+            assert_eq!(after, before, "{method}");
+            assert!(took >= Duration::from_secs(6), "{method}: {took:?}");
+            // The last instance.
+            let gone = enc(&DeregisterRequest {
+                node: "n-a".into(),
+                datacenter: "dc1".into(),
+                ..DeregisterRequest::default()
+            });
+            let (before, reply, took) = wake_on(method, "solo", "Catalog.Deregister", gone).await;
+            let after = de::<QueryMeta>(&reply).index;
+            woke(method, (before, after, took));
+            assert_eq!(entries(method, &reply).unwrap_or_default().len(), 0);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: WIRE-004, CAT-001
 #[test]
 fn services_in_another_case_answer_as_server_md_5_6() {
@@ -926,7 +981,7 @@ fn catalog_filters_follow_section_9_17() {
             let b = body(method, arg, &Q::filter("Node =="));
             refused_then_leader(&mut raw, method, &b, |e| e.starts_with(EVALUATOR)).await?;
         }
-        // Review m1: a `Filter` that fails while matching answers at once too.
+        // A `Filter` that fails while matching answers at once too.
         let current = de::<QueryMeta>(
             &rpc(
                 &addr(1),
@@ -1309,4 +1364,1085 @@ fn near_sorts_by_coordinate_distance() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// Runs `test` on the leading server of datacenter `unsu-ref`.
+fn on_reference<T: Future<Output = Result> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
+    let mut sim = sim(60);
+    let opts = Opts {
+        hcl: "datacenter = \"unsu-ref\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        test(c.server(1).unwrap()).await
+    });
+    sim.run().unwrap();
+}
+
+async fn called<T: DeserializeOwned>(
+    s: &Server,
+    request: Request,
+) -> std::result::Result<T, String> {
+    let client = "192.0.2.9:40000".parse().unwrap();
+    s.call(request, client).await?.decode(&Permit::default())
+}
+
+/// Registers `more` on `node`, in the form of `PUT /v1/catalog/register`.
+async fn put(s: &Server, node: &str, more: Value) -> std::result::Result<(), String> {
+    let mut r: RegisterRequest = serde_json::from_value(more).unwrap();
+    r.node = node.into();
+    r.address = "192.0.2.1".into();
+    called::<IgnoredAny>(s, Request::CatalogRegister(Box::new(r)))
+        .await
+        .map(drop)
+}
+
+/// `node`, its services and its checks, as `Catalog.NodeServices` and `Health.NodeChecks` answer.
+async fn stored(s: &Server, node: &str) -> (Option<Node>, Vec<NodeService>, Vec<HealthCheck>) {
+    let r = NodeSpecificRequest {
+        node: node.into(),
+        ..NodeSpecificRequest::default()
+    };
+    let got = called::<IndexedNodeServices>(s, Request::CatalogNodeServices(Box::new(r.clone())));
+    let (node, services) = got
+        .await
+        .unwrap()
+        .node_services
+        .map_or((None, None), |n| (n.node.map(|n| *n), n.services));
+    let services = services
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, s)| s)
+        .collect();
+    let checks = called::<IndexedHealthChecks>(s, Request::HealthNodeChecks(Box::new(r)));
+    let checks = checks.await.unwrap().health_checks.unwrap_or_default();
+    (node, services, checks)
+}
+
+/// The one service of `node`.
+async fn stored_service(s: &Server, node: &str) -> NodeService {
+    let (_, mut services, _) = stored(s, node).await;
+    assert_eq!(services.len(), 1, "{node}");
+    services.remove(0)
+}
+
+fn weights(passing: i64, warning: i64) -> Weights {
+    Weights { passing, warning }
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_registration_stores_the_recorded_defaults() {
+    on_reference(async |s| {
+        // http-api.md §9.14, `f12`
+        let service = json!({"Service": "web"});
+        let bare = json!({"Service": service, "Check": {"Name": "c"}});
+        put(&s, "one", bare.clone()).await?;
+        put(
+            &s,
+            "list",
+            json!({"Service": service, "Checks": [{"Name": "c"}]}),
+        )
+        .await?;
+        for name in ["one", "list"] {
+            let (node, services, checks) = stored(&s, name).await;
+            let node = node.unwrap();
+            assert_eq!(node.datacenter, "unsu-ref");
+            assert_eq!((node.meta, node.tagged_addresses), (None, None));
+            let want = NodeService {
+                id: "web".into(),
+                service: "web".into(),
+                weights: Some(Box::new(weights(1, 1))),
+                create_index: services[0].create_index,
+                modify_index: services[0].modify_index,
+                ..NodeService::default()
+            };
+            assert_eq!(services, [want]);
+            let want = HealthCheck {
+                node: name.into(),
+                check_id: "c".into(),
+                name: "c".into(),
+                status: "critical".into(),
+                create_index: checks[0].create_index,
+                modify_index: checks[0].modify_index,
+                ..HealthCheck::default()
+            };
+            assert_eq!(checks, [want]);
+        }
+        let mut empty = bare;
+        empty["NodeMeta"] = json!({});
+        put(&s, "empty", empty).await?;
+        let node = stored(&s, "empty").await.0.unwrap();
+        assert_eq!((node.meta, node.tagged_addresses), (Some([].into()), None));
+        // http-api.md §9.20
+        let service = json!({"Service": "s", "Proxy": {"LocalServicePorts": []}});
+        put(&s, "ports", json!({"Service": service})).await?;
+        let proxy = stored_service(&s, "ports").await.proxy;
+        assert_eq!(proxy, ConnectProxyConfig::default());
+        // What is sent is kept: a `CheckID` alone has no `Name` (§9.14, `reads`).
+        put(
+            &s,
+            "id",
+            json!({"Check": {"CheckID": "id", "Status": "passing"}}),
+        )
+        .await?;
+        let check = stored(&s, "id").await.2.remove(0);
+        let got = (check.check_id, check.name, check.status);
+        assert_eq!(got, ("id".into(), String::new(), "passing".into()));
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_node_names_the_datacenter_of_the_server() {
+    on_reference(async |s| {
+        // http-api.md §9.14
+        put(&s, "called", json!({"Datacenter": "unsu-ref"})).await?;
+        let mut r = RegisterRequest {
+            node: "sent".into(),
+            address: "192.0.2.1".into(),
+            ..RegisterRequest::default()
+        };
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        for node in ["called", "sent"] {
+            let node = stored(&s, node).await.0.unwrap();
+            assert_eq!(node.datacenter, "unsu-ref");
+        }
+        r.datacenter = "nope".into();
+        let e = refused(1, "Catalog.Register", &enc(&r)).await;
+        assert_eq!(e, "No path to datacenter");
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn weights_of_nothing_are_one_and_one() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        for (sent, want) in [
+            (Value::Null, weights(1, 1)),
+            (json!({}), weights(1, 1)),
+            (json!({"Passing": 0, "Warning": 0}), weights(1, 1)),
+            (json!({"Passing": 3}), weights(3, 0)),
+        ] {
+            let service = json!({"Service": "s", "Weights": sent});
+            put(&s, "n", json!({"Service": service})).await?;
+            let got = stored_service(&s, "n").await.weights;
+            assert_eq!(got.as_deref(), Some(&want), "{sent}");
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn indexes_in_a_request_count_for_nothing() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        put(&s, "before", json!({})).await?;
+        let before = stored(&s, "before").await.0.unwrap().modify_index;
+        let body = json!({
+            "CreateIndex": 1, "ModifyIndex": 1,
+            "Service": {"Service": "s", "CreateIndex": 1, "ModifyIndex": 1},
+            "Check": {"Name": "c", "CreateIndex": 1, "ModifyIndex": 1},
+        });
+        put(&s, "n", body).await?;
+        let (node, services, checks) = stored(&s, "n").await;
+        let node = node.unwrap();
+        let write = node.modify_index;
+        assert!(write > before.max(1), "{write}");
+        for got in [
+            (node.create_index, node.modify_index),
+            (services[0].create_index, services[0].modify_index),
+            (checks[0].create_index, checks[0].modify_index),
+        ] {
+            assert_eq!(got, (write, write));
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn service_nodes_answer_empty_not_nil() {
+    on_reference(async |s| {
+        // http-api.md §9.4, §9.14: `Catalog.ServiceNodes` alone.
+        put(&s, "n", json!({"Service": {"Service": "s"}})).await?;
+        let r = ServiceSpecificRequest {
+            service_name: "s".into(),
+            ..ServiceSpecificRequest::default()
+        };
+        let got = rpc(&addr(1), "Catalog.ServiceNodes", &enc(&r)).await?;
+        let node = de::<IndexedServiceNodes>(&got)
+            .service_nodes
+            .unwrap()
+            .remove(0);
+        assert_eq!(node.service_tags, Some(vec![]));
+        assert_eq!(node.service_meta, Some([].into()));
+        let service = stored_service(&s, "n").await;
+        assert_eq!((service.tags, service.meta), (None, None));
+        let got = rpc(&addr(1), "Health.ServiceNodes", &enc(&r)).await?;
+        let node = de::<IndexedCheckServiceNodes>(&got)
+            .nodes
+            .unwrap()
+            .remove(0);
+        let service = node.service.unwrap();
+        assert_eq!((service.tags, service.meta), (None, None));
+        Ok(())
+    });
+}
+
+/// Asserts that `more` on `node` is refused with `text`, and that nothing is stored.
+async fn refuses(s: &Server, node: &str, more: Value, text: &str) {
+    let sent = more.to_string();
+    assert_eq!(put(s, node, more).await, Err(text.to_owned()), "{sent}");
+    assert_eq!(stored(s, node).await, (None, vec![], vec![]), "{sent}");
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_check_without_a_name_is_refused() {
+    on_reference(async |s| {
+        // http-api.md §9.14, `reads`
+        let text = "failed inserting check on node \"h2\": failed health check lookup: \
+                    index error: object is missing a value for this index";
+        for more in [
+            json!({"Check": {"Status": "passing"}}),
+            json!({"Check": {"Name": "", "CheckID": ""}}),
+            json!({"Checks": [{"Name": "a"}, {"Output": "o"}]}),
+            json!({"Service": {"Service": "s"}, "Check": {"ServiceID": "s"}}),
+        ] {
+            refuses(&s, "h2", more, text).await;
+        }
+        // The `CheckID` is there before the text is made.
+        let more = json!({"Check": {"Name": "c", "ServiceID": "none"}});
+        let text = "Unknown service ID 'none' for check ID 'c'";
+        refuses(&s, "h13", more, text).await;
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_check_of_another_node_is_refused() {
+    on_reference(async |s| {
+        // http-api.md §9.14 `reads`, §9.24 `w12`
+        for other in ["other", "h12 "] {
+            let text =
+                format!("Node '{other}' for check 'c' doesn't match register request node 'h12'");
+            let check = json!({"Name": "c", "Node": other});
+            refuses(&s, "h12", json!({"Check": check}), &text).await;
+            refuses(&s, "h12", json!({"Checks": [{"Name": "a"}, check]}), &text).await;
+        }
+        for (node, sent, want) in [
+            ("h12", "", "h12"),
+            ("h12", "H12", "H12"),
+            ("ä1", "Ä1", "Ä1"),
+        ] {
+            let check = json!({"Name": "c", "Node": sent});
+            for more in [json!({"Check": check}), json!({"Checks": [check]})] {
+                put(&s, node, more).await?;
+                let checks = stored(&s, node).await.2;
+                assert_eq!(checks.len(), 1);
+                assert_eq!(checks[0].node, want);
+            }
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn peers_are_refused() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        for more in [
+            json!({"PeerName": "p"}),
+            json!({"Service": {"Service": "s", "PeerName": "p"}}),
+            json!({"Check": {"Name": "c", "PeerName": "p"}}),
+            json!({"Checks": [{"Name": "c"}, {"Name": "d", "PeerName": "p"}]}),
+        ] {
+            let text = "cannot register requests with PeerName in them";
+            refuses(&s, "n", more, text).await;
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_node_id_is_a_uuid() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w20`
+        let length = "Bad node ID: uuid string is wrong length";
+        let format = "Bad node ID: uuid is improperly formatted";
+        for (id, text) in [
+            ("x", length),
+            ("abcdef01-2345-4678-9abc-def01234567", length),
+            ("abcdef01-2345-4678-9abc-def0123456780", length),
+            ("abcdef01234546789abcdef012345678", length),
+            ("{abcdef01-2345-4678-9abc-def012345678}", length),
+            ("gggggggggggggggggggggggggggggggggggg", format),
+            ("abcdef0123454678-9abc-def012345678--", format),
+            (
+                "abcdef01-2345-4678-9abc-def01234567g",
+                "Bad node ID: encoding/hex: invalid byte: U+0067 'g'",
+            ),
+        ] {
+            refuses(&s, "n", json!({ "ID": id }), text).await;
+        }
+        for id in [
+            "",
+            "ABCDEF01-2345-4678-9ABC-DEF012345678",
+            "abcdef01-2345-4678-9abc-def012345678",
+            "aBCDEF01-2345-4678-9abc-def012345010",
+        ] {
+            put(&s, "same", json!({ "ID": id })).await?;
+            assert_eq!(stored(&s, "same").await.0.unwrap().id, id);
+        }
+        // Another node with the same ID in capitals: a rename.
+        let id = "ABCDEF01-2345-4678-9ABC-DEF012345010";
+        put(&s, "other", json!({ "ID": id })).await?;
+        assert_eq!(stored(&s, "same").await.0, None);
+        assert_eq!(stored(&s, "other").await.0.unwrap().id, id);
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_native_service_needs_a_port() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        let native = json!({"Service": "s", "Connect": {"Native": true}});
+        let text = "1 error occurred:\n\t* Port or SocketPath must be set for a Connect native \
+                    service.\n\n";
+        refuses(&s, "none", json!({"Service": native}), text).await;
+        for (key, value) in [("Port", json!(1)), ("SocketPath", json!("/s"))] {
+            let mut service = native.clone();
+            service[key] = value;
+            put(&s, key, json!({"Service": service})).await?;
+            let got = stored_service(&s, key).await;
+            assert!(got.connect.native);
+            // ruling: M5-Q25: no address `consul-virtual`.
+            assert_eq!(got.tagged_addresses, None);
+        }
+        Ok(())
+    });
+}
+
+/// An entry of `Ports`.
+fn port(name: &str, port: i64, default: bool) -> Value {
+    json!({"Default": default, "Name": name, "Port": port})
+}
+
+/// The text of a registration with one fault.
+fn one(text: &str) -> String {
+    format!("1 error occurred:\n\t* {text}\n\n")
+}
+
+/// The text of a registration with two faults.
+fn two(a: &str, b: &str) -> String {
+    format!("2 errors occurred:\n\t* {a}\n\t* {b}\n\n")
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn ports_are_checked() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w14` and `w16`
+        let (a, b) = (port("a", 80, true), port("b", 81, false));
+        for (i, (service, want)) in [
+            (json!({"Ports": [a]}), 80),
+            (json!({"Ports": [b, a]}), 80),
+            (
+                json!({"Ports": [port("a", 70000, true), port("A", 80, false)]}),
+                70000,
+            ),
+            (json!({"Ports": [], "Port": 70}), 70),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let node = format!("n{i}");
+            let mut service = service;
+            service["Service"] = "s".into();
+            put(&s, &node, json!({"Service": service})).await?;
+            let got = stored_service(&s, &node).await;
+            assert_eq!(got.port, want, "{service}");
+            assert_eq!(serde_json::to_value(got.ports)?, service["Ports"]);
+        }
+        for (service, text) in [
+            (json!({"Ports": [null]}), "Ports.Name cannot be empty"),
+            (
+                json!({"Ports": [{"Port": 80, "Default": true}]}),
+                "Ports.Name cannot be empty",
+            ),
+            (
+                json!({"Ports": [{"Name": "a", "Default": true}]}),
+                "Ports.Port must be greater than zero",
+            ),
+            (
+                json!({"Ports": [a, port("a", 81, false)]}),
+                "Ports.Name \"a\" has to be unique",
+            ),
+            (
+                json!({"Ports": [a, port("b", 81, true)]}),
+                "Only one port can be marked as default",
+            ),
+            (
+                json!({"Ports": [b]}),
+                "One of the Ports must be marked as Default",
+            ),
+            (
+                json!({"Ports": [b, port("a", 80, false)]}),
+                "One of the Ports must be marked as Default",
+            ),
+            (
+                json!({"Ports": [a], "Port": 70}),
+                "Cannot set both Port and Ports",
+            ),
+            (
+                json!({"Ports": [b, a], "Port": 80}),
+                "Cannot set both Port and Ports",
+            ),
+            (
+                json!({"Ports": [a, b], "Port": 81}),
+                "Cannot set both Port and Ports",
+            ),
+        ] {
+            let mut service = service;
+            service["Service"] = "s".into();
+            refuses(&s, "n", json!({"Service": service}), &one(text)).await;
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn several_faults_of_ports_are_one_text() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w16`
+        let (a, b) = (port("a", 80, true), port("b", 81, false));
+        for (ports, text) in [
+            (json!([b]), "One of the Ports must be marked as Default"),
+            (
+                json!([a, port("a", 81, true)]),
+                "Ports.Name \"a\" has to be unique",
+            ),
+            (
+                json!([a, port("b", 81, true)]),
+                "Only one port can be marked as default",
+            ),
+            (json!([a, {"Port": 81}]), "Ports.Name cannot be empty"),
+            (
+                json!([a, {"Name": "b"}]),
+                "Ports.Port must be greater than zero",
+            ),
+        ] {
+            let service = json!({"Service": "s", "Port": 80, "Ports": ports});
+            let text = two("Cannot set both Port and Ports", text);
+            refuses(&s, "n", json!({"Service": service}), &text).await;
+        }
+        // On the RPC port, with a nil entry.
+        let r = RegisterRequest {
+            node: "n".into(),
+            address: "192.0.2.1".into(),
+            service: Some(Box::new(NodeService {
+                service: "s".into(),
+                port: 80,
+                ports: Opaque::Array(vec![Opaque::Nil]),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        let got = refused(1, "Catalog.Register", &enc(&r)).await;
+        let text = two(
+            "Cannot set both Port and Ports",
+            "Ports.Name cannot be empty",
+        );
+        assert_eq!(got, text);
+        // unsu text; over `0x04` any value can come.
+        let text = one("Ports is not a list of ports");
+        refuses(
+            &s,
+            "n",
+            json!({"Service": {"Service": "s", "Ports": "80"}}),
+            &text,
+        )
+        .await;
+        // None of the rules for the ports of the proxied service.
+        for sent in [json!([a, a]), json!([b]), json!([port("", 0, false)])] {
+            let proxy = json!({"LocalServicePort": 70, "LocalServicePorts": sent});
+            let service = json!({"Service": "s", "Proxy": proxy});
+            put(&s, "local", json!({"Service": service})).await?;
+            let got = stored_service(&s, "local").await;
+            assert_eq!((got.port, got.proxy.local_service_port), (0, 70));
+            assert_eq!(serde_json::to_value(got.proxy.local_service_ports)?, sent);
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_connect_proxy_needs_a_port_and_a_destination() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w16`
+        let ports = json!([{"Name": "a", "Port": 80, "Default": true}]);
+        let proxy = |to: &str, key: &str, value: &Value| {
+            let proxy = json!({"DestinationServiceName": to});
+            let mut service = json!({"Service": "s", "Kind": "connect-proxy", "Proxy": proxy});
+            service[key] = value.clone();
+            json!({"Service": service})
+        };
+        let (no_ports, no_port, no_destination) = (
+            "Ports cannot be set for a connect-proxy",
+            "Port or SocketPath must be set for a connect-proxy",
+            "Proxy.DestinationServiceName must be non-empty for Connect proxy services",
+        );
+        let mut with_port = proxy("x", "Ports", &ports);
+        with_port["Service"]["Port"] = 80.into();
+        for (sent, text) in [
+            (proxy("x", "Port", &json!(0)), one(no_port)),
+            (proxy("x", "Ports", &json!([])), one(no_port)),
+            (proxy("x", "Ports", &ports), two(no_ports, no_port)),
+            (with_port, one(no_ports)),
+            (proxy("", "Port", &json!(0)), two(no_port, no_destination)),
+            (proxy("", "Port", &json!(1)), one(no_destination)),
+        ] {
+            refuses(&s, "n", sent, &text).await;
+        }
+        for (key, value, port) in [("SocketPath", json!("/s"), 0), ("Port", json!(1), 1)] {
+            put(&s, key, proxy("x", key, &value)).await?;
+            assert_eq!(stored_service(&s, key).await.port, port);
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn an_agent_that_repeats_its_ports_changes_nothing() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w16`: about once a minute, with `Port` 0.
+        let r = RegisterRequest {
+            datacenter: "unsu-ref".into(),
+            id: "00000000-0000-4000-8000-000000000004".into(),
+            node: "client-1".into(),
+            address: "192.0.2.31".into(),
+            skip_node_update: true,
+            service: Some(Box::new(NodeService {
+                id: "client-two".into(),
+                service: "client-two".into(),
+                ports: serde_json::from_value(json!([
+                    {"Default": false, "Name": "b", "Port": 81},
+                    {"Default": true, "Name": "a", "Port": 80}
+                ]))?,
+                weights: Some(Box::new(Weights {
+                    passing: 1,
+                    warning: 1,
+                })),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        let index = || s.reader().snapshot().table_index_for(&[Table::Services]);
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        let (first, at) = (stored_service(&s, "client-1").await, index());
+        assert_eq!(first.port, 80);
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        assert_eq!(stored_service(&s, "client-1").await, first);
+        assert_eq!(index(), at);
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_registration_is_refused_as_recorded() {
+    on_reference(async |s| {
+        // http-api.md §9.20; 4 services are good
+        let log = w17("\n== 3. ", "\n== 4. ");
+        let (mut refusals, mut good, mut more) = (0, 0, "");
+        for line in log.lines().skip(1) {
+            if let Some(line) = line.strip_prefix("  ").filter(|l| l.starts_with('"')) {
+                more = line;
+            }
+            let Some(answer) = line.strip_prefix("    0x04 register: Error ") else {
+                continue;
+            };
+            let (text, result) = answer.rsplit_once("; ").unwrap();
+            let text: String = serde_json::from_str(text).unwrap();
+            let service: Value = serde_json::from_str(&format!(r#"{{"Service":"s",{more}}}"#))?;
+            // The HTTP API's way, then the RPC port's.
+            let more = json!({"Service": service});
+            let r = json!({"Node": "wire", "Address": "192.0.2.1", "Service": service});
+            if text.is_empty() {
+                put(&s, "called", more).await?;
+                rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+                let want: Value = serde_json::from_str(result.strip_prefix("stored ").unwrap())?;
+                for node in ["called", "wire"] {
+                    let got = stored_service(&s, node).await;
+                    assert_eq!(got.port, want["Port"], "{service}");
+                    assert_eq!(serde_json::to_value(&got.ports)?, want["Ports"]);
+                    let sidecar = got.connect.sidecar_service.is_some();
+                    assert_eq!(sidecar, !want["SidecarService"].is_null(), "{service}");
+                }
+                good += 1;
+            } else {
+                assert_eq!(result, "not stored");
+                refuses(&s, "n", more, &text).await;
+                let got = refused(1, "Catalog.Register", &enc(&r)).await;
+                assert_eq!(got, text, "{service}");
+                assert_eq!(stored(&s, "wire").await.0, None, "{service}");
+                refusals += 1;
+            }
+            let gone = json!({"Node": "wire"});
+            rpc(&addr(1), "Catalog.Deregister", &enc(&gone)).await?;
+        }
+        assert_eq!((refusals, good), (22, 4));
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_deregistration_on_the_rpc_port_is_as_recorded() {
+    on_reference(async |s| {
+        // http-api.md §9.14
+        let list = |ids: Vec<String>| {
+            let ids: Vec<_> = ids.iter().map(|id| format!("'{id}'")).collect();
+            format!("[{}]", ids.join(", "))
+        };
+        let (mut sent, mut seen, mut nil) = ("", 0, 0);
+        for line in w17("== 1. ", "\n== 2. ").lines().skip(1) {
+            let Some(answer) = line.strip_prefix("      0x04: Error ") else {
+                sent = &line[..=line.find("}: ").unwrap()];
+                continue;
+            };
+            let (text, left) = answer.split_once(" {}; ").unwrap();
+            let text: String = serde_json::from_str(text)?;
+            let checks = json!([{"Name": "nc"}, {"Name": "sc", "ServiceID": "s"}]);
+            put(
+                &s,
+                "n",
+                json!({"Service": {"Service": "s"}, "Checks": checks}),
+            )
+            .await?;
+            let body = enc(&serde_json::from_str::<Value>(sent)?);
+            let got = match rpc(&addr(1), "Catalog.Deregister", &body).await {
+                Err(CallError::Remote(e)) => e,
+                other => other.map(|_| String::new())?,
+            };
+            seen += 1;
+            let mut left = left;
+            if got.starts_with("codec.decoder: ") {
+                // unsu's codec has other words for a wrong type, and nil is one for a text: that
+                // is refused where Consul has it as absent.
+                if !text.starts_with("codec.decoder: ") {
+                    assert!(sent.contains(":null}"), "{sent}: {got}");
+                    nil += 1;
+                }
+                left = "node, services ['s'], checks ['nc', 'sc']";
+            } else {
+                assert_eq!(got, text, "{sent}");
+            }
+            let (node, services, checks) = stored(&s, "n").await;
+            let got = if node.is_some() {
+                let services = list(services.into_iter().map(|s| s.id).collect());
+                let checks = list(checks.into_iter().map(|c| c.check_id).collect());
+                format!("node, services {services}, checks {checks}")
+            } else {
+                "node gone".to_owned()
+            };
+            assert_eq!(got, left, "{sent}");
+        }
+        assert_eq!((seen, nil), (47, 5));
+        Ok(())
+    });
+}
+
+// req: CAT-001, SNAP-001, WIRE-004
+#[test]
+fn the_fields_of_a_sidecar_and_an_upstream_are_kept() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w15`
+        let ai = json!({
+            "Agent": null,
+            "InferenceModel": {"Defaults": null, "Path": "", "Protocol": ""},
+            "MCPServer": {"Path": "", "ProtocolVersion": "", "Transport": ""},
+            "Role": ""
+        });
+        let sent = [
+            ("/Connect/SidecarService/Check/TCPUseTLS", json!(true)),
+            (
+                "/Connect/SidecarService/Ports",
+                json!([port("a", 80, true)]),
+            ),
+            ("/Connect/SidecarService/AI", ai),
+            ("/Proxy/Upstreams/0/DestinationPort", json!("v")),
+        ];
+        let service = json!({
+            "Service": "s",
+            "Connect": {"SidecarService": {
+                "Check": {"TCPUseTLS": true}, "Ports": sent[1].1, "AI": sent[2].1
+            }},
+            "Proxy": {"Upstreams": [{"DestinationPort": "v"}]}
+        });
+        let r = json!({"Node": "wire", "Address": "192.0.2.1", "Service": service});
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        put(&s, "json", json!({"Service": service})).await?;
+        let check = async || {
+            for node in ["wire", "json"] {
+                let got = serde_json::to_value(stored_service(&s, node).await).unwrap();
+                for (path, want) in &sent {
+                    assert_eq!(got.pointer(path), Some(want), "{node} {path}");
+                }
+            }
+        };
+        check().await;
+        // rpc.md §6: 0 saves, 1 restores.
+        let save = snapshot_header(0, false, "unsu-ref");
+        let (_, archive) = snapshot_call(&addr(1), &save, None, false).await?;
+        for node in ["wire", "json"] {
+            let r = json!({"Node": node});
+            rpc(&addr(1), "Catalog.Deregister", &enc(&r)).await?;
+            assert_eq!(stored(&s, node).await.0, None);
+        }
+        let restore = snapshot_header(1, false, "unsu-ref");
+        let (reply, _) = snapshot_call(&addr(1), &restore, Some(&archive), true).await?;
+        assert_eq!(reply.error, "");
+        check().await;
+        Ok(())
+    });
+}
+
+// req: CAT-001, ARC-6
+#[test]
+fn a_registration_that_would_grow_too_large_is_refused() {
+    on_reference(async |s| {
+        let request = |node: usize, checks: Vec<HealthCheck>| RegisterRequest {
+            node: "n".repeat(node),
+            address: "192.0.2.1".into(),
+            checks: Some(checks),
+            ..RegisterRequest::default()
+        };
+        let named = |i: usize| HealthCheck {
+            name: format!("c{i}"),
+            ..HealthCheck::default()
+        };
+        let long = |i: usize| HealthCheck {
+            name: format!("{i:04096}"),
+            ..HealthCheck::default()
+        };
+        let index = s.reader().snapshot().table_index_for(&[Table::Nodes]);
+        // Each name again as an ID.
+        let r = request(1, (0..600).map(long).collect());
+        let body = enc(&r);
+        // Refused for what it becomes, not for what it is.
+        assert!(body.len() + 1 < MAX_ENTRY, "{}", body.len());
+        let sent = refused(1, "Catalog.Register", &body).await;
+        assert_eq!(sent, REQUEST_TOO_LARGE);
+        let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
+        assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()));
+        // The name of the node in each check, 10 MB: an empty one is one byte on the wire.
+        let checks = vec![json!({}); 20_000];
+        let r = json!({"Node": "n".repeat(512), "Address": "192.0.2.1", "Checks": checks});
+        let sent = refused(1, "Catalog.Register", &enc(&r)).await;
+        assert_eq!(sent, REQUEST_TOO_LARGE);
+        // An entry of the largest size, before its check gets a status.
+        let notes = |len: usize| {
+            enc(&request(
+                1,
+                vec![HealthCheck {
+                    notes: "x".repeat(len),
+                    ..named(0)
+                }],
+            ))
+        };
+        let over = notes(3 << 20).len() - (3 << 20);
+        let body = notes(MAX_ENTRY - 1 - over - "nc0".len());
+        assert_eq!(body.len() + 1 + "nc0".len(), MAX_ENTRY);
+        let sent = refused(1, "Catalog.Register", &body).await;
+        assert_eq!(sent, REQUEST_TOO_LARGE);
+        let now = s.reader().snapshot().table_index_for(&[Table::Nodes]);
+        assert_eq!(now, index);
+        // A long name alone is no reason.
+        let r = request(512, (0..20).map(named).collect());
+        let name = r.node.clone();
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        assert_eq!(stored(&s, &name).await.2.len(), 20);
+        Ok(())
+    });
+}
+
+/// An object with the given name in a registration, and in a transaction.
+type Make<'a> = &'a dyn Fn(&str) -> (Value, Value);
+
+// req: CAT-001, TXN-001, ARC-6
+#[test]
+fn names_in_the_catalog_are_limited() {
+    on_reference(async |s| {
+        // ruling: M5-Q67
+        let request = |r: Value| -> RegisterRequest {
+            let mut full = json!({"Node": "n", "Address": "192.0.2.1"});
+            full.as_object_mut()
+                .unwrap()
+                .extend(r.as_object().unwrap().clone());
+            serde_json::from_value(full).unwrap()
+        };
+        let txn_of = |kind: &str, mut op: Value| {
+            op["Verb"] = json!("set");
+            json!({"Ops": [{"KV": null}, {kind: op}]})
+        };
+        put(&s, "n", json!({"Service": {"Service": "s"}})).await?;
+        // What has the name, and [`Make`].
+        let named: [(&str, usize, Make<'_>); 5] = [
+            ("name of the node", 512, &|name| {
+                let node = json!({"Node": name, "Address": "192.0.2.1"});
+                (node.clone(), txn_of("Node", json!({ "Node": node })))
+            }),
+            ("ID of the service", 512, &|id| {
+                let service = json!({"Service": "s", "ID": id});
+                let op = json!({"Node": "n", "Service": service});
+                (json!({ "Service": service }), txn_of("Service", op))
+            }),
+            ("name of the service", 512, &|name| {
+                let service = json!({"Service": name, "ID": "s1"});
+                let op = json!({"Node": "n", "Service": service});
+                (json!({ "Service": service }), txn_of("Service", op))
+            }),
+            ("ID of the check", 4096, &|id| {
+                let check = json!({"Node": "n", "Name": "c", "CheckID": id});
+                (
+                    json!({"Checks": [{"Name": "c"}, check]}),
+                    txn_of("Check", json!({ "Check": check })),
+                )
+            }),
+            ("name of the check", 4096, &|name| {
+                let check = json!({"Node": "n", "Name": name, "CheckID": "c1"});
+                (
+                    json!({ "Check": check }),
+                    txn_of("Check", json!({ "Check": check })),
+                )
+            }),
+        ];
+        for (what, most, make) in named {
+            let over = most + 1;
+            let text = format!("the {what} has {over} bytes, at most {most} are allowed");
+            let (registration, txn) = make(&"x".repeat(over));
+            let index = s.reader().snapshot().index();
+            let r = request(registration);
+            assert_eq!(refused(1, "Catalog.Register", &enc(&r)).await, text);
+            let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
+            assert_eq!(got.map(drop), Err(text.clone()));
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&txn)).await?);
+            let errors = answer.errors.unwrap();
+            assert_eq!(
+                (errors.len(), errors[0].op_index, &errors[0].what),
+                (1, 1, &text)
+            );
+            assert_eq!(s.reader().snapshot().index(), index);
+
+            let (registration, txn) = make(&"x".repeat(most));
+            rpc(&addr(1), "Catalog.Register", &enc(&request(registration))).await?;
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&txn)).await?);
+            assert_eq!(answer.errors, None, "{what}");
+        }
+        // The state takes what a snapshot or a log has, and the other verbs still reach it.
+        let long = "y".repeat(5000);
+        let entry = raw(0, &enc(&request(json!({ "Node": long }))));
+        s.propose(entry).await?;
+        assert!(s.reader().snapshot().node(&long).is_some());
+        for verb in ["get", "delete"] {
+            let ops = json!({"Ops": [{"Node": {"Verb": verb, "Node": {"Node": long}}}]});
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&ops)).await?);
+            assert_eq!(answer.errors, None, "{verb}");
+        }
+        assert!(s.reader().snapshot().node(&long).is_none());
+        Ok(())
+    });
+}
+
+// req: CAT-001, TXN-001, SNAP-001
+#[test]
+fn a_node_keeps_only_what_a_snapshot_has() {
+    on_reference(async |s| {
+        let set = |fields: &Value| {
+            let mut node = json!({"Node": "n", "Address": "x"});
+            node.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            enc(&json!({"Ops": [{"Node": {"Verb": "set", "Node": node}}]}))
+        };
+        let txn = async |fields: Value| -> Result<TxnResponse> {
+            Ok(de(&rpc(&addr(1), "Txn.Apply", &set(&fields)).await?))
+        };
+        let reply = txn(json!({"Partition": "x".repeat(4097)})).await?;
+        assert_eq!(reply.errors, None);
+        let answer = reply.results.unwrap().pop().unwrap().node.unwrap();
+        let stored = s.reader().snapshot().node("n").cloned().unwrap();
+        for node in [&*answer, &stored] {
+            // snapshot.md §6: a record of a node has no such key.
+            assert_eq!(node.partition.len(), 0);
+        }
+        // No limit of their own is needed.
+        for fields in [json!({"PeerName": "p"}), json!({"ID": "x".repeat(4097)})] {
+            assert!(txn(fields).await?.errors.is_some());
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, TXN-001, ARC-6
+#[test]
+#[allow(clippy::too_many_lines, reason = "one case per field and limit")]
+fn the_fields_of_a_node_are_limited() {
+    on_reference(async |s| {
+        // ruling: M5-Q72
+        let pairs = |n: usize| -> Value {
+            let pairs = (0..n).map(|i| (format!("k{i}"), json!("v")));
+            Value::Object(pairs.collect())
+        };
+        let mut cases = vec![
+            (
+                "Address",
+                json!("x".repeat(4096)),
+                json!("x".repeat(4097)),
+                "address of the node has 4097 bytes, at most 4096 are allowed",
+            ),
+            (
+                "Locality",
+                json!({"Region": "x".repeat(4096)}),
+                json!({"Region": "x".repeat(4097)}),
+                "region of the node has 4097 bytes, at most 4096 are allowed",
+            ),
+            (
+                "Locality",
+                json!({"Zone": "x".repeat(4096)}),
+                json!({"Zone": "x".repeat(4097)}),
+                "zone of the node has 4097 bytes, at most 4096 are allowed",
+            ),
+        ];
+        for (field, text) in [
+            (
+                "Meta",
+                [
+                    "node has 65 pairs of metadata, at most 64 are allowed",
+                    "node has a key of metadata of 129 bytes, at most 128 are allowed",
+                    "node has a value of metadata of 513 bytes, at most 512 are allowed",
+                ],
+            ),
+            (
+                "TaggedAddresses",
+                [
+                    "node has 65 pairs of tagged addresses, at most 64 are allowed",
+                    "node has a key of tagged addresses of 129 bytes, at most 128 are allowed",
+                    "node has a value of tagged addresses of 513 bytes, at most 512 are allowed",
+                ],
+            ),
+        ] {
+            // Agents register keys that a service cannot have.
+            let key = |n: usize| format!("consul-é/{}", "k".repeat(n - 10));
+            cases.push((field, pairs(64), pairs(65), text[0]));
+            cases.push((
+                field,
+                json!({key(128): "v"}),
+                json!({key(129): "v"}),
+                text[1],
+            ));
+            cases.push((
+                field,
+                json!({"k": "v".repeat(512)}),
+                json!({"k": "v".repeat(513)}),
+                text[2],
+            ));
+        }
+        // Of tagged addresses all names count alike.
+        let with = |own: usize, reserved: usize| {
+            let mut all = pairs(own);
+            let more = (0..reserved).map(|i| (format!("consul-{i}"), json!("")));
+            all.as_object_mut().unwrap().extend(more);
+            all
+        };
+        cases.push((
+            "Meta",
+            with(64, 16),
+            with(64, 17),
+            "node has 17 pairs of metadata with the prefix 'consul-', at most 16 are allowed",
+        ));
+        cases.push((
+            "TaggedAddresses",
+            with(60, 4),
+            with(60, 5),
+            "node has 65 pairs of tagged addresses, at most 64 are allowed",
+        ));
+        for (field, most, more, text) in cases {
+            let both = |value: &Value| {
+                let mut node = json!({"Node": "n", "Address": "x"});
+                node[field] = value.clone();
+                let txn = json!({"Ops": [{"Node": {"Verb": "set", "Node": node}}]});
+                if let Some(meta) = node.as_object_mut().unwrap().remove("Meta") {
+                    node["NodeMeta"] = meta;
+                }
+                (
+                    enc(&serde_json::from_value::<RegisterRequest>(node).unwrap()),
+                    enc(&txn),
+                )
+            };
+            let text = format!("the {text}");
+            let index = s.reader().snapshot().index();
+            let (registration, txn) = both(&more);
+            assert_eq!(refused(1, "Catalog.Register", &registration).await, text);
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+            assert_eq!(answer.errors.unwrap()[0].what, text);
+            assert_eq!(s.reader().snapshot().index(), index);
+
+            let (registration, txn) = both(&most);
+            rpc(&addr(1), "Catalog.Register", &registration).await?;
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+            assert_eq!(answer.errors, None, "{text}");
+        }
+        // An agent with 64 pairs of its own (config.md §5.1).
+        let mut meta = pairs(64);
+        meta["consul-network-segment"] = json!("");
+        meta["consul-version"] = json!("2.1.1");
+        let agent = json!({"Node": "agent", "Address": "x", "NodeMeta": meta});
+        let agent = enc(&serde_json::from_value::<RegisterRequest>(agent)?);
+        rpc(&addr(1), "Catalog.Register", &agent).await?;
+        let stored = s
+            .reader()
+            .snapshot()
+            .node("agent")
+            .unwrap()
+            .meta
+            .as_ref()
+            .unwrap()
+            .len();
+        assert_eq!(stored, 66);
+        // Only a transaction can name another datacenter.
+        let far = json!({"Node": "n", "Datacenter": "x".repeat(4097)});
+        let txn = enc(&json!({"Ops": [{"Node": {"Verb": "cas", "Node": far}}]}));
+        let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+        let text = "the datacenter of the node has 4097 bytes, at most 4096 are allowed";
+        assert_eq!(answer.errors.unwrap()[0].what, text);
+        // The state takes what a snapshot or a log has, and the other verbs still reach it.
+        let entry = json!({"Node": "old", "Address": "x", "NodeMeta": pairs(65)});
+        let entry: RegisterRequest = serde_json::from_value(entry)?;
+        s.propose(raw(0, &enc(&entry))).await?;
+        for verb in ["get", "delete"] {
+            let node = json!({"Node": "old", "Meta": pairs(65)});
+            let ops = json!({"Ops": [{"Node": {"Verb": verb, "Node": node}}]});
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&ops)).await?);
+            assert_eq!(answer.errors, None, "{verb}");
+        }
+        assert!(s.reader().snapshot().node("old").is_none());
+        Ok(())
+    });
 }

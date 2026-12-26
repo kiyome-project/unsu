@@ -1,6 +1,6 @@
 # Agent configuration
 
-Status: 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) and section 3.2 (syntax) are new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
+Status: 2026-12-26: `null` inside a list of a `.json` file (3.1, 5.8); the limits of `node_meta`, and `tagged_addresses` (5.1). 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) and section 3.2 (syntax) are new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
 
 ## 1. Sources (CR-1)
 
@@ -135,7 +135,7 @@ In a `.json` file **the last value replaces every earlier one**, whatever its ki
 | mixed kinds, last one bad | refused, decode: `'retry_join' source data must be an array or slice, got string`; `'ports' expected a map or struct, got "float64"` | `json-mixed-list-string`, `json-mixed-object-int` |
 | last value `null` | the default, not the earlier value | `json-mixed-null-last`, `json-ports-null-last` |
 
-A single `null` is the default (`json-null-once`). `{"datacenter": ["dc3"]}` and `{"ports": [{"dns": 8601}]}` are accepted as in HCL, two elements are refused (`json-scalar-key-list-once`, `json-ports-list-of-one`, `json-ports-list-of-objects`).
+A `null` as the whole value of a key is the default (`json-null-once`; also for `retry_join`, the two lists of 5.8 and `http_config`). **Inside a list of strings `null` is not left out: it is the empty string**, and what that means depends on the key: it stops the agent in `allow_write_http_from`, blocks every endpoint tried in `block_endpoints` (table in 5.8), and is dropped in `retry_join`, as `""` is (`[null]` and `[""]` give an empty `RetryJoinLAN`, `["192.0.2.1", null]` gives `["192.0.2.1"]`) (item `w21` of `fixtures/api/server-agent/`). `null` in other lists was not tried. `{"datacenter": ["dc3"]}` and `{"ports": [{"dns": 8601}]}` are accepted as in HCL, two elements are refused (`json-scalar-key-list-once`, `json-ports-list-of-one`, `json-ports-list-of-objects`).
 
 **JSON text in a `.hcl` file or in `-hcl`** is read, but by the HCL rules for repeated names, and with a syntax of its own (section 3.2, "braces"): a repeated list is appended (`form-json-text-list`), a repeated `ports` refused (`form-json-text`). `form-json-text-once` is the control.
 
@@ -454,7 +454,8 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 |---|---|---|---|---|
 | `node_name` | string | hostname | not stated | No whitespace or quotes. |
 | `node_id` | string (36 chars) | generated, persisted | not stated | |
-| `node_meta` | map | none | yes (docs list node metadata as reloadable; paraphrase) | |
+| `node_meta` (flag `-node-meta key:value`, repeatable) | map of strings | none | yes (docs list node metadata as reloadable; paraphrase) | Limited, below. |
+| `tagged_addresses` | map of strings | none | not stated | Not limited, below. |
 | `disable_host_node_id` | bool | `false` | not stated | |
 | `primary_datacenter` | string | not stated | not stated | Required to enable ACLs. |
 | `domain` | string | `consul.` | not stated | |
@@ -477,6 +478,24 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `disable_update_check` | bool | not stated | not stated | |
 | `enable_debug` | bool | `false` | no (docs: restart required) | |
 | `watches` | list of objects | none | yes (docs) | See section 6. |
+
+**`node_meta` out of bounds stops the agent** (observed, item `w22` of `fixtures/api/server-agent/`, `logs/w22-*.txt`). The exit code is 1 and the one line below is the whole output, before any log line. A file and the flag give the same, a server and a client agent too. The texts are the REASONs of a service's `Meta` (`http-api.md` 4.3.1) after `==> node_meta invalid: `:
+
+| `node_meta` | Accepted | Refused with |
+|---|---|---|
+| Pairs, of file and flag together | 64 | 65: `Node metadata cannot contain more than 64 key/value pairs` |
+| Key length | 128 bytes | 129: `Couldn't load metadata pair ('<key>', 'v'): Key is too long (limit: 128 characters)` |
+| Value length, in UTF-8 bytes (256 `é` accepted, 257 refused) | 512, also `""` | 513: `Couldn't load metadata pair ('k', '<value>'): Value is too long (limit: 512 characters)` |
+| Key empty (`-node-meta=:v` too) | | `Couldn't load metadata pair ('', 'v'): Key cannot be blank` |
+| Key characters | `a_b-C` | `a.b`, `a b`, `é`: `Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters` |
+| Key prefix | `Consul-x`, `rfc1035-x` | `consul-x`, `consul-version`, `consul-network-segment`: `Couldn't load metadata pair ('consul-x', 'v'): Key prefix 'consul-' is reserved for internal use` |
+
+- With 65 pairs and a bad key the number is named.
+- So an agent never runs with more than the limits. With 64 pairs the catalog has all 64 as configured, and `consul-network-segment` and `consul-version`, which the agent adds and which do not count.
+- `-node-meta=k` and `k:` give `k` an empty value; `k:a:b` gives `a:b`. A flag replaces the pair of the same key in a file, which then counts once.
+- *Not recorded:* a reload with bad `node_meta`.
+
+**`tagged_addresses`** (same item) has no limit that was found, and nothing in it is checked. Accepted and in the catalog as configured: an unknown name (`x`), a value that is no address, an empty name, an empty value, the names `a.b`, `a b` and `consul-x`, 1000 names, a name and a value of 10,000 bytes. **`lan`, `wan`, `lan_ipv4` and `wan_ipv4` are ignored without an effect on the catalog**: it shows the agent's own four, whatever was configured (`lan` = `nope` starts too). `Address` of the node stays as it was.
 
 ### 5.2 `ports` and `addresses`
 
@@ -622,7 +641,25 @@ Observed on 2.1.1 (`consul validate`, start-up and `DebugConfig`; `fixtures/api/
 | `read_header_timeout` | duration string | observed `10s` | the same |
 | `idle_timeout` | duration string | observed `2m0s` | a number; below `10s` |
 
+**`null` in the two lists**, in a `.json` file (item `w21`, `logs/w21-*.txt`, one server per row). "Outside" is a `PUT /v1/kv/a` from 127.0.0.1, "inside" one from an address in 10.0.0.0/8:
+
+| `allow_write_http_from` | Result |
+|---|---|
+| `null`, `[]`, and `"http_config": null` or `{}` | starts; everybody may write |
+| `[null]`, `["10.0.0.0/8", null]`, `[null, "10.0.0.0/8"]`, `[""]` | **does not start**, exit code 1: `1 error occurred:`, then `* allow_write_http_from: invalid cidr: ` with nothing after it |
+| `["10.0.0.0/8"]` (control) | starts; outside 403 `Access is restricted`, inside 200 |
+
+| `block_endpoints` | Result |
+|---|---|
+| `null`, `[]`, and `"http_config": null` or `{}` | starts; nothing blocked |
+| **`[null]`, `["/v1/kv/", null]`, `[""]`** | starts; **403 `Endpoint is blocked by agent configuration` for all that was asked**: `/v1/kv/a` (`GET`, `PUT`), `/v1/status/leader`, `/v1/agent/self` |
+| `["/v1/kv/"]` (control) | `/v1/kv/a` 403, `/v1/status/leader` 200 |
+
+In a `.hcl` file every `null` is refused at the start, exit code 1, with the messages of 3.1: `At 1:39: Unknown token: 1:39 IDENT null` for the whole value (`http_config = null` too), `At 1:40: unexpected token while parsing list: IDENT` in a list.
+
 Any other key is `invalid config key http_config.<name>`. `allow_write_http_from` at the top level is an invalid key too; the cap on request bodies is under `limits` (5.7).
+
+In unsu the first three keys have an effect (`docs/operating.md`); the others are accepted and named in the log at the start as ignored.
 
 ## 6. `service`/`services`, `check`/`checks`, `watches`
 

@@ -36,3 +36,34 @@ impl Eq for DirEntry {}
 impl Eq for Session {}
 impl Eq for PreparedQuery {}
 impl Eq for SystemMetadataEntry {}
+
+/// Holds a service's `Meta` (`http-api.md` §4.3.1) or an agent's own `node_meta` (`config.md` §5.1)
+/// to its limits; `Err` is the recorded reason.
+///
+/// # Errors
+/// The first fault: the number of pairs, then those of the pairs.
+// ruling: M4d-Q78. Which of several bad pairs is named is not recorded: here the first in key
+// order, so every server names the same one.
+pub fn check_meta<'a>(
+    meta: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> Result<(), String> {
+    let mut pairs: Vec<_> = meta.into_iter().collect();
+    if pairs.len() > 64 {
+        return Err("Node metadata cannot contain more than 64 key/value pairs".to_owned());
+    }
+    pairs.sort_unstable();
+    for (k, v) in pairs {
+        let known = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+        let why = match k.len() {
+            0 => "Key cannot be blank",
+            _ if !k.bytes().all(known) => "Key contains invalid characters",
+            129.. => "Key is too long (limit: 128 characters)",
+            _ if k.starts_with("consul-") => "Key prefix 'consul-' is reserved for internal use",
+            // In bytes.
+            _ if v.len() > 512 => "Value is too long (limit: 512 characters)",
+            _ => continue,
+        };
+        return Err(format!("Couldn't load metadata pair ('{k}', '{v}'): {why}"));
+    }
+    Ok(())
+}

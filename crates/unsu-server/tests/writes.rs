@@ -218,6 +218,8 @@ fn kvs_apply_reply_bool_per_op() {
         let modify = c.server(1).unwrap().reader().snapshot().kv_get("b/k").1;
         assert!(!kv_apply(&kvs("delete-cas", "b/k", "", modify - 1)).await);
         assert!(kv_apply(&kvs("delete-cas", "b/k", "", modify)).await);
+        // http-api.md §4.5, `w20`: true for a missing key.
+        assert!(kv_apply(&kvs("delete-cas", "b/k", "", modify)).await);
         assert!(!kv_apply(&kvs("set", "b/k", "", 0)).await);
         assert!(!kv_apply(&kvs("delete", "b/k", "", 0)).await);
         assert!(!kv_apply(&kvs("set", "b/t/1", "", 0)).await);
@@ -618,8 +620,8 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
 }
 
 /// The `PreparedQuery` rows of [`rpc_error_texts_match_http_api`] (ruling M4c-Q133): refused
-/// bare before the proposal, except an unknown session, which takes a Raft entry and gets the
-/// apply's prefix (rpc.md §9.12); each with the body `{}`.
+/// before the proposal, except an unknown session, which takes a Raft entry; each with the body
+/// `{}`.
 async fn query_rows(c: &Cluster, raw: &mut Raw) -> Result {
     let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
     let q = |name: &str, service: &str| PreparedQuery {
@@ -694,9 +696,10 @@ async fn query_rows(c: &Cluster, raw: &mut Raw) -> Result {
                 .into(),
             0,
         ),
+        // `fixtures/api/recorded-server/query.json`
         (
             body("create", bad_type),
-            "failed compiling template: Bad Template.Type 'x'".into(),
+            "raft apply failed: failed compiling template: Bad Template.Type 'x'".into(),
             0,
         ),
     ];
@@ -1035,7 +1038,7 @@ fn txn_lock_in_delay_fails_the_transaction() {
 // req: TXN-001, FSM-2
 #[test]
 fn txn_apply_round_trips_through_the_fsm() {
-    // Task 16 review: a request that decodes at the RPC layer must decode in the FSM too.
+    // A request that decodes at the RPC layer must decode in the FSM too.
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {

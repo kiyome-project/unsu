@@ -8,12 +8,15 @@
     clippy::indexing_slicing
 )] // each test crate uses a different part
 
+use std::convert::Infallible;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
+use http_body_util::{BodyExt as _, Full};
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -23,7 +26,7 @@ use tower::ServiceExt as _;
 use unsu_http::{Api, ConnInfo, router};
 use unsu_server::Server;
 use unsu_structs::go::Bytes as GoBytes;
-use unsu_structs::{DirEntry, KVSRequest, RegisterRequest};
+use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
 #[path = "../../../unsu-server/tests/support/mod.rs"]
 pub mod support;
@@ -130,7 +133,7 @@ pub fn on_three<T: Future<Output = ()> + 'static>(
     driver.run(&mut sim);
 }
 
-/// Registers `body`, a request of `PUT /v1/catalog/register`, as that route will.
+/// Registers `body`, a request of `PUT /v1/catalog/register`, without that route.
 pub async fn register(server: &Server, body: Value) {
     let mut r: RegisterRequest = serde_json::from_value(body).unwrap();
     r.datacenter = "unsu-ref".into();
@@ -161,6 +164,20 @@ pub async fn put(server: &Server, key: &str, flags: u64, value: &[u8]) {
         ..KVSRequest::default()
     }));
     call::<bool>(server, request).await;
+}
+
+/// Makes a session of `node` without a lock delay; gives its ID.
+pub async fn create_session(server: &Server, node: &str) -> String {
+    let request = SessionRequest {
+        datacenter: "unsu-ref".into(),
+        op: "create".into(),
+        session: Session {
+            node: node.into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    };
+    call(server, unsu_rpc::Request::SessionApply(Box::new(request))).await
 }
 
 /// Registers the bodies of these steps of `scenario`.
@@ -225,6 +242,27 @@ pub async fn get(app: &Router, path: &str) -> Answer {
     send(app, request("GET", path)).await
 }
 
+/// `r` with `body` and its `Content-Length`.
+pub fn with_body(mut r: Request<Body>, body: impl Into<Body>) -> Request<Body> {
+    *r.body_mut() = body.into();
+    if let Some(length) = r.body().size_hint().exact() {
+        r.headers_mut()
+            .insert(header::CONTENT_LENGTH, length.into());
+    }
+    r
+}
+
+/// `sent`, and then an error, as when the connection breaks.
+pub fn cut(sent: impl Into<Bytes>) -> Body {
+    let sent = Full::new(sent.into()).map_err(|e: Infallible| -> io::Error { match e {} });
+    let end = async { Some(Err(io::ErrorKind::UnexpectedEof.into())) };
+    Body::new(sent.with_trailers(end))
+}
+
+pub async fn send_body(app: &Router, method: &str, path: &str, body: impl Into<Body>) -> Answer {
+    send(app, with_body(request(method, path), body)).await
+}
+
 /// Sends a read of `path` that blocks on `server`, and waits until it does.
 pub async fn blocked(app: &Router, path: &str, server: &Server) -> JoinHandle<Answer> {
     let (app, path) = (app.clone(), path.to_owned());
@@ -246,23 +284,30 @@ pub struct Step {
     headers: HeaderMap,
     /// The body of the request, `null` without one; `<uuid:n>` is a fixed UUID.
     pub body: Value,
+    /// The body as the scenario has it, which [`Step::request`] sends.
+    sent: Option<String>,
     /// The headers the scenario records.
     recorded: Vec<String>,
     response: Value,
 }
 
 impl Step {
-    /// With the captured `value` for `${name}` in the path.
+    /// With the captured `value` for `${name}` in the path and the body sent.
     #[must_use]
     pub fn with(mut self, name: &str, value: &str) -> Self {
-        self.path = self.path.replace(&format!("${{{name}}}"), value);
+        let name = format!("${{{name}}}");
+        self.path = self.path.replace(&name, value);
+        self.sent = self.sent.map(|body| body.replace(&name, value));
         self
     }
 
     pub fn request(&self) -> Request<Body> {
         let mut r = request(&self.method, &self.path);
         r.headers_mut().extend(self.headers.clone());
-        r
+        match &self.sent {
+            Some(body) => with_body(r, body.clone()),
+            None => r,
+        }
     }
 }
 
@@ -284,6 +329,7 @@ pub fn recorded(scenario: &str, step: &str) -> Step {
     Step {
         name: format!("{scenario} {step}"),
         body: serde_json::from_str(&body).unwrap(),
+        sent: sent.body,
         method: sent.method,
         path: sent.path,
         headers: sent.headers.into_iter().map(header).collect(),

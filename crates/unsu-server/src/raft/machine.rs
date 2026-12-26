@@ -320,6 +320,25 @@ pub struct Machine {
     pending: Arc<Mutex<Option<Captured>>>,
     /// The pairs newer than the loaded one that did not load, and whether each is corrupt.
     skipped: Arc<[(u64, bool)]>,
+    /// The log indexes of [`await_results`](Self::await_results).
+    awaited: Arc<Mutex<Vec<u64>>>,
+}
+
+/// See [`Machine::await_results`].
+#[must_use]
+#[derive(Debug)]
+pub struct Awaited {
+    after: u64,
+    all: Arc<Mutex<Vec<u64>>>,
+}
+
+impl Drop for Awaited {
+    fn drop(&mut self) {
+        let mut all = lock(&self.all);
+        if let Some(i) = all.iter().position(|after| *after == self.after) {
+            all.swap_remove(i);
+        }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -385,6 +404,7 @@ impl Machine {
             snapshot_limits: APPLY_RESTORE_LIMITS,
             pending: Arc::default(),
             skipped: Arc::default(),
+            awaited: Arc::default(),
         };
         let mut loaded = Ok(());
         let mut skipped = Vec::new();
@@ -404,6 +424,18 @@ impl Machine {
         loaded?;
         machine.skipped = skipped.into();
         Ok(machine)
+    }
+
+    /// Keeps the results of the transactions that apply after log index `after`, for as long as the
+    /// answer lives. Without one they are left out: openraft holds the answers of all entries that
+    /// it applies at once, up to 300 of 32 MiB, on a server that starts or catches up too, where
+    /// nobody reads them.
+    pub fn await_results(&self, after: u64) -> Awaited {
+        lock(&self.awaited).push(after);
+        Awaited {
+            after,
+            all: Arc::clone(&self.awaited),
+        }
     }
 
     /// Removes the corrupt pairs newer than the loaded one. Only for a server whose start was
@@ -536,7 +568,7 @@ impl Machine {
     ///
     /// # Errors
     /// `TooLarge` of the `archive`, whose text names `limits.restore_max_bytes` either way
-    /// (ruling M4c-Q93, review M7): a `restore_max_bytes` above the ceiling is held to it.
+    /// (ruling M4c-Q93): a `restore_max_bytes` above the ceiling is held to it.
     pub fn check_len(&self, len: u64) -> Result<(), MachineError> {
         let limit = self.user_bound();
         if len > limit {
@@ -686,9 +718,12 @@ impl Machine {
                 let Some(index) = log_id.index.checked_add(inner.base) else {
                     return Err(format!("log index {} plus base overflows", log_id.index));
                 };
+                let read = lock(&self.awaited)
+                    .iter()
+                    .any(|after| *after < log_id.index);
                 let applied = inner
                     .fsm
-                    .apply(index, now_unix_nanos, &entry)
+                    .apply_for(index, now_unix_nanos, &entry, read)
                     .map_err(|e| e.to_string())?;
                 if let Applied::Error(error) = &applied
                     && error.starts_with(INSERTING_NODE)
@@ -778,7 +813,7 @@ impl Machine {
         let decoded = tokio::task::spawn_blocking(move || {
             #[cfg(test)]
             tests::record_decode_thread();
-            // Final review M5: one allocation, not a doubling Vec.
+            // One allocation, not a doubling Vec.
             let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
             file.take(len).read_to_end(&mut bytes)?;
             if u64::try_from(bytes.len()).ok() != Some(len) {
@@ -1544,7 +1579,7 @@ pub(crate) mod tests {
     // req: ARC-7, FSM-2
     #[tokio::test]
     async fn restore_decodes_on_a_blocking_thread() {
-        // Task 10 M2 carry: the decode runs off the runtime's thread.
+        // The decode runs off the runtime's thread.
         let tmp = tempfile::tempdir().unwrap();
         let mut m = Machine::open(
             tmp.path(),
@@ -1718,14 +1753,14 @@ pub(crate) mod tests {
             ..node("n2", "")
         };
         let requests = [
-            node("n1\nforged", "i1"),
-            node("n1\nforged", "i2"),
+            node("n1\nforged", "00000000-0000-4000-8000-000000000001"),
+            node("n1\nforged", "00000000-0000-4000-8000-000000000002"),
             bad_meta,
             node("", ""),
-            node(&"x".repeat(100_000), "i1"),
+            node(&"x".repeat(100_000), "00000000-0000-4000-8000-000000000001"),
             // A rename onto the long name: refused, with that name in the text twice.
-            node("n3", "i3"),
-            node(&"x".repeat(100_000), "i3"),
+            node("n3", "00000000-0000-4000-8000-000000000003"),
+            node(&"x".repeat(100_000), "00000000-0000-4000-8000-000000000003"),
         ];
         let entries: Vec<_> = (1..)
             .zip(&requests)
@@ -1769,7 +1804,7 @@ pub(crate) mod tests {
         assert_eq!(
             [first],
             [
-                r#"unsu_server::raft::machine message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
+                r#"unsu_server::raft::machine message=node registration refused error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000002\": Node name n1\nforged is reserved by node 00000000-0000-4000-8000-000000000001 with name n1\nforged (192.0.2.1)""#
             ]
         );
     }
@@ -1881,7 +1916,7 @@ pub(crate) mod tests {
     // req: SNAP-001, ARC-6
     #[tokio::test]
     async fn archive_over_the_ceiling_names_the_config_key() {
-        // review M7: restore_max_bytes (1 GiB by default) above a ceiling of 100 bytes.
+        // restore_max_bytes (1 GiB by default) above a ceiling of 100 bytes.
         RAW_CEILING.with(|c| c.set(Some(100)));
         let tmp = tempfile::tempdir().unwrap();
         let m = Machine::open(

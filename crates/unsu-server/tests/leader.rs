@@ -1,4 +1,4 @@
-//! The leadership-scoped loop of `ServerNode` (Task 9): the leader's subsystems start when it
+//! The leadership-scoped loop of `ServerNode`: the leader's subsystems start when it
 //! establishes leadership and stop when it loses it, halts or shuts down; a restore restarts
 //! them (spec 03 §3, `server.md` §4; rulings M4d-Q16 to Q18, Q28, Q31).
 

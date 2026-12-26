@@ -5,27 +5,28 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use indexmap::IndexSet;
 use kiyome_core::Rng;
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Data, Snapshot, StateError, Table, TableIndexFor as _, fold};
+use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{
     DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService, PreparedQuery,
     PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryExplainResponse,
-    PreparedQueryRequest, PreparedQuerySpecificRequest, ServiceQuery,
+    PreparedQueryRequest, PreparedQuerySpecificRequest, QueryMeta, ServiceQuery,
 };
 
 use super::catalog::{distinct, meta_matches, pairs_match};
-use super::health::{Instance, check_service_node};
+use super::health::{Instance, check_service_node, many_checked, with_checks};
 use super::near::by_distance;
 use super::session::DRAWS;
 use super::{
-    RAFT_APPLY_FAILED, Served, WithMeta as _, copied, encode, encode_list, entry, failed, refused,
-    unexpected,
+    RAFT_APPLY_FAILED, Served, WithMeta as _, encode, encode_instances, encode_list, entry, failed,
+    refused, unexpected,
 };
 use crate::Server;
+use crate::offload::{Kind, offload};
 
 /// The length of a query ID (`http-api.md` §7.2).
 const ID_LEN: usize = 36;
@@ -60,6 +61,22 @@ fn name_checked(name: &str) -> Result<&str, ErrorReply> {
     Ok(name)
 }
 
+/// Refuses a `DNS.TTL` that is no duration of 0 or more (http-api.md §9.14).
+fn check_ttl(q: &PreparedQuery) -> Result<(), ErrorReply> {
+    let ttl = &q.dns.ttl;
+    if ttl.is_empty() {
+        return Ok(());
+    }
+    let problem = match parse_go_signed(ttl) {
+        Ok(nanos) if nanos < 0 => format!("DNS TTL '{nanos}', must be >=0"),
+        Ok(_) => return Ok(()),
+        Err(e) => format!("Bad DNS TTL '{ttl}': {e}"),
+    };
+    Err(ErrorReply::from(format!(
+        "Invalid prepared query: {problem}"
+    )))
+}
+
 /// The queries `found`, nil when there are none (ruling M4c-Q134), and the `PreparedQueries`
 /// index.
 fn listed<'a>(
@@ -78,7 +95,7 @@ async fn queries_reply(
     queries: Option<Vec<Arc<PreparedQuery>>>,
     meta: &unsu_structs::QueryMeta,
 ) -> Reply {
-    encode_list(method, queries, copied, |queries| {
+    encode_list(method, queries, |queries| {
         let reply = IndexedPreparedQueries {
             queries,
             ..IndexedPreparedQueries::default()
@@ -88,18 +105,36 @@ async fn queries_reply(
     .await
 }
 
-/// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
-/// M4c-Q136).
-// Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
-fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
-    if tags.is_empty() {
-        return true;
+/// The `Tags` of a query, each once: those a service must have, and those it must not, which are
+/// stored with a `!` (ruling M4c-Q136).
+#[derive(Default)]
+struct WantedTags<'a> {
+    present: HashSet<&'a str>,
+    absent: HashSet<&'a str>,
+}
+
+impl<'a> WantedTags<'a> {
+    fn new(tags: impl IntoIterator<Item = &'a String>) -> Self {
+        let mut wanted = Self::default();
+        for tag in tags {
+            match tag.strip_prefix('!') {
+                Some(tag) => wanted.absent.insert(tag),
+                None => wanted.present.insert(tag),
+            };
+        }
+        wanted
     }
-    let have = distinct(service.tags.iter().flatten());
-    tags.iter().all(|t| match t.strip_prefix('!') {
-        Some(absent) => !have.contains(absent),
-        None => have.contains(t),
-    })
+
+    /// By the tags of `service`, not by the wanted ones: a query can store 50 000 of these, and
+    /// each instance is matched.
+    fn matches(&self, service: &NodeService) -> bool {
+        if self.present.is_empty() && self.absent.is_empty() {
+            return true;
+        }
+        let have = distinct(service.tags.iter().flatten());
+        let found = have.iter().filter(|tag| self.present.contains(*tag));
+        found.count() == self.present.len() && !have.iter().any(|tag| self.absent.contains(tag))
+    }
 }
 
 /// The checks `q` ignores (`IgnoreCheckIDs`), folded.
@@ -110,13 +145,11 @@ fn ignored(q: &ServiceQuery) -> HashSet<String> {
     ids.map(|id| fold(id)).collect()
 }
 
-/// Whether an instance with `checks` is kept (ruling M4c-Q136): no critical check, nor a
-/// warning one with `OnlyPassing`, among those not [`ignored`].
-fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, checks: &[Arc<HealthCheck>]) -> bool {
-    !checks
-        .iter()
-        .filter(|c| !ignored.contains(&fold(&c.check_id)))
-        .any(|c| c.status == "critical" || (q.only_passing && c.status == "warning"))
+/// Whether an instance with `check` is kept, for all that this check says (ruling M4c-Q136): it is
+/// not critical, nor a warning one with `OnlyPassing`, or it is among the [`ignored`].
+fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, check: &HealthCheck) -> bool {
+    let ill = check.status == "critical" || (q.only_passing && check.status == "warning");
+    !ill || ignored.contains(&fold(&check.check_id))
 }
 
 /// Shuffles `items` with `rng` (Fisher–Yates; ruling M4c-Q128).
@@ -129,7 +162,8 @@ fn shuffle<T>(items: &mut [T], rng: &dyn Rng) {
 }
 
 /// The instances `q` answers on `s` for `r` (`http-api.md` §7.2, rulings M4c-Q128, Q136),
-/// shuffled with `rng`, sorted by distance from the source and cut at `Limit`.
+/// shuffled with `rng`, sorted by distance from the source and cut at `Limit`. Those past the limit
+/// have their checks not looked at.
 fn instances(
     s: &Data,
     q: &ServiceQuery,
@@ -140,19 +174,14 @@ fn instances(
     if q.connect || r.connect || !q.peer.is_empty() || !q.sameness_group.is_empty() {
         return Vec::new();
     }
-    let tags = distinct(q.tags.iter().flatten());
+    let tags = WantedTags::new(q.tags.iter().flatten());
     let ignored = ignored(q);
     let mut nodes: Vec<_> = s
         .service_nodes(&q.service)
         .filter(|(node, svc)| {
             meta_matches(node, q.node_meta.as_ref())
                 && pairs_match(svc.meta.as_ref(), q.service_meta.as_ref())
-                && tags_match(&tags, svc)
-        })
-        .filter_map(|(node, svc)| {
-            let checks: Vec<_> = s.instance_checks(&node.node, &svc.id).cloned().collect();
-            // ruling: M4c-Q136: the ignored checks too.
-            healthy(q, &ignored, &checks).then(|| (Arc::clone(node), Arc::clone(svc), checks))
+                && tags.matches(svc)
         })
         .collect();
     shuffle(&mut nodes, rng);
@@ -167,28 +196,38 @@ fn instances(
     if !source.is_empty() {
         by_distance(s, source, &mut nodes, |n| &n.0.node);
     }
-    if let Ok(limit) = usize::try_from(r.limit)
-        && limit > 0
-    {
-        nodes.truncate(limit);
-    }
-    nodes
+    let limit = usize::try_from(r.limit).ok().filter(|limit| *limit > 0);
+    // ruling: M4c-Q136: the instances have the ignored checks too.
+    with_checks(s, nodes, |c| healthy(q, &ignored, c))
+        .take(limit.unwrap_or(usize::MAX))
+        .collect()
 }
 
 impl Server {
     /// Creates a query under a new ID and answers the ID, or updates or deletes one and answers
-    /// `""` (`rpc.md` §5.1). `Data::check_prepared_query` refuses a request bare before its
-    /// proposal; an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133).
+    /// `""` (`rpc.md` §5.1). `Data::check_prepared_query` refuses a request before its proposal;
+    /// an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133). Which
+    /// texts have the prefix of an apply is as recorded (ruling M5-Q54).
     pub(super) async fn query_apply(&self, r: &PreparedQueryRequest) -> Served {
         let mut r = r.clone();
         if r.op == "create" {
-            // ruling: M4c-Q133: a new ID, drawn again while taken; a given one is ignored.
+            if r.query.as_ref().is_some_and(|q| !q.id.is_empty()) {
+                // http-api.md §9.14; ruling: M5-Q54.
+                let text = "ID must be empty when creating a new prepared query".to_owned();
+                return Err(ErrorReply::from(text).into());
+            }
+            // ruling: M4c-Q133: a new ID, drawn again while taken.
             let snap = self.reader().snapshot();
             let id = std::iter::repeat_with(|| self.0.ids.generate().to_string())
                 .take(DRAWS)
                 .find(|id| snap.prepared_query(id).is_none())
                 .unwrap_or_default();
             r.query.get_or_insert_default().id = id;
+        }
+        if r.op != "delete"
+            && let Some(q) = &r.query
+        {
+            check_ttl(q)?;
         }
         let checked = self.propose_checked(entry(MessageType::PreparedQuery, &r)?, |s, _| match s
             .check_prepared_query(&r)
@@ -198,6 +237,12 @@ impl Server {
         });
         let committed = match checked.await.map_err(|e| refused(RAFT_APPLY_FAILED, e))? {
             Ok(committed) => committed,
+            // As if the apply had refused them (`fixtures/api/recorded-server/query.json`).
+            Err(
+                e @ (StateError::BadTemplate(_)
+                | StateError::QueryNameAliases(_)
+                | StateError::QueryTemplateEmptyName),
+            ) => return Err(failed(RAFT_APPLY_FAILED, e).into()),
             Err(e) => return Err(ErrorReply::from(e.to_string()).into()),
         };
         let reply = match committed.applied {
@@ -230,8 +275,9 @@ impl Server {
                 "failed prepared query lookup: index error: UUID must be 36 characters".to_owned(),
             ));
         }
+        let kind = Kind::Short;
         let (queries, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, false, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
                 set.table(Table::PreparedQueries);
                 let found = s.prepared_query(id).filter(|q| q.id == id);
                 match found {
@@ -246,48 +292,63 @@ impl Server {
         queries_reply(Method::PreparedQueryGet, queries, &meta).await
     }
 
+    /// `run` on the query `QueryIDOrName` names, with `Index` 1. The regexp of a template is
+    /// compiled as long work (rulings M5-Q40, M5-Q69).
+    async fn read_resolved<T>(
+        &self,
+        r: &PreparedQueryExecuteRequest,
+        mut run: impl FnMut(&Data, PreparedQuery) -> T,
+    ) -> Result<(T, QueryMeta), ErrorReply> {
+        let name = name_checked(&r.query_id_or_name)?;
+        // A template written just now may still be compiled as short work: that does no harm.
+        let long = self.reader().snapshot().resolves_by_regexp(name);
+        let (answer, meta) = self
+            .read_until(0, r.max_query_time, long, |s, _| {
+                // http-api.md §7.2; ruling: M4c-Q134.
+                (resolved(s, name).map(|q| run(s, q)), 1, false)
+            })
+            .await;
+        Ok((answer?, meta))
+    }
+
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
     /// with `Index` 1.
     pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
-        let name = name_checked(&r.query_id_or_name)?;
-        let rng = &*self.0.rng;
-        let ((nodes, service, dns), meta) = self
-            .read_or_fail(0, r.max_query_time, false, |s, _| {
-                let q = match resolved(s, name) {
-                    Ok(q) => q,
-                    Err(e) => return (Err(e), 1),
+        let (q, meta) = self.read_resolved(r, |_, q| q).await?;
+        let (query, dns, rng) = (q.service, q.dns, &*self.0.rng);
+        let name = query.service.clone();
+        // Of the state as it is once there is a permit: a snapshot kept until then would keep all
+        // that is overwritten meanwhile.
+        let rows = || {
+            let found = instances(&self.reader().snapshot(), &query, r, rng);
+            (!found.is_empty()).then_some(found)
+        };
+        let encoded = |rows| {
+            let method = Method::PreparedQueryExecute;
+            encode_instances(method, rows, Instance::fits, check_service_node, |nodes| {
+                let reply = PreparedQueryExecuteResponse {
+                    service: name,
+                    nodes,
+                    dns,
+                    // http-api.md §7.2: missing failover datacenters are skipped.
+                    datacenter: self.0.config.datacenter.clone(),
+                    ..PreparedQueryExecuteResponse::default()
                 };
-                let nodes = instances(s, &q.service, r, rng);
-                let nodes = (!nodes.is_empty()).then_some(nodes);
-                // http-api.md §7.2; ruling: M4c-Q134.
-                (Ok((nodes, q.service.service, q.dns)), 1)
+                reply.with_meta(&meta)
             })
-            .await?;
-        let method = Method::PreparedQueryExecute;
-        encode_list(method, nodes, check_service_node, |nodes| {
-            let reply = PreparedQueryExecuteResponse {
-                service,
-                nodes,
-                dns,
-                // http-api.md §7.2: missing failover datacenters are skipped.
-                datacenter: self.0.config.datacenter.clone(),
-                ..PreparedQueryExecuteResponse::default()
-            };
-            reply.with_meta(&meta)
-        })
-        .await
+        };
+        // As in `read_list`: many wait for no permit of their own.
+        if many_checked(&self.reader().snapshot(), &query.service) {
+            return offload(true, || encoded(rows())).await;
+        }
+        let few = rows();
+        offload(Instance::are_large(few.as_deref()), || encoded(few)).await
     }
 
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with
     /// `Index` 1.
     pub(super) async fn query_explain(&self, r: &PreparedQueryExecuteRequest) -> Reply {
-        let name = name_checked(&r.query_id_or_name)?;
-        let (query, meta) = self
-            .read_or_fail(0, r.max_query_time, false, |s, _| {
-                // http-api.md §7.2; ruling: M4c-Q134.
-                (resolved(s, name), 1)
-            })
-            .await?;
+        let (query, meta) = self.read_resolved(r, |_, q| q).await?;
         let reply = PreparedQueryExplainResponse {
             query,
             ..PreparedQueryExplainResponse::default()
@@ -309,13 +370,12 @@ mod tests {
         }
     }
 
-    fn checks(statuses: &[(&str, &str)]) -> Vec<Arc<HealthCheck>> {
-        let checks = statuses.iter().map(|(id, s)| HealthCheck {
-            check_id: (*id).into(),
-            status: (*s).into(),
+    fn check(id: &str, status: &str) -> HealthCheck {
+        HealthCheck {
+            check_id: id.into(),
+            status: status.into(),
             ..HealthCheck::default()
-        });
-        checks.map(Arc::new).collect()
+        }
     }
 
     // req: PQ-001
@@ -323,19 +383,19 @@ mod tests {
     fn tags_and_health_follow_http_api_7_2() {
         let want = |t: &[&str]| t.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
         let tags = want(&["a", "!b"]);
-        let tags = distinct(&tags);
-        assert!(tags_match(&tags, &svc(&["a"])));
-        assert!(!tags_match(&tags, &svc(&["a", "b"])));
-        assert!(!tags_match(&tags, &svc(&["c"])));
-        assert!(tags_match(&IndexSet::new(), &svc(&[])));
+        let tags = WantedTags::new(&tags);
+        assert!(tags.matches(&svc(&["a"])) && tags.matches(&svc(&["a", "c", "a"])));
+        assert!(!tags.matches(&svc(&["a", "b"])));
+        assert!(!tags.matches(&svc(&["c"])) && !tags.matches(&svc(&[])));
+        assert!(WantedTags::default().matches(&svc(&[])));
 
         let mut q = ServiceQuery::default();
         let none = HashSet::new();
-        let (warn, crit) = (checks(&[("W", "warning")]), checks(&[("c", "critical")]));
+        let (warn, crit) = (check("W", "warning"), check("c", "critical"));
         assert!(healthy(&q, &none, &warn) && !healthy(&q, &none, &crit));
         q.only_passing = true;
         assert!(!healthy(&q, &none, &warn));
-        assert!(healthy(&q, &none, &checks(&[("p", "passing")])));
+        assert!(healthy(&q, &none, &check("p", "passing")));
         // server.md §5.6: `w` is the check `W`, and `C` is `c`.
         q.ignore_check_i_ds = Some(want(&["w", "C"]));
         let ignored = ignored(&q);
@@ -345,31 +405,30 @@ mod tests {
     // req: PQ-001, ARC-6
     #[test]
     fn repeated_tags_and_check_ids_count_once() {
-        // Final review A-M1: 65 536 copies of one string answer like one.
+        // 65 536 copies of one string answer like one.
         let many = |t: &str| vec![t.to_owned(); 1 << 16];
         let (a, not_b, w) = (many("a"), many("!b"), many("w"));
-        for (list, one) in [(&a, ["a"]), (&not_b, ["!b"])] {
-            assert_eq!(distinct(list), IndexSet::from(one));
-        }
+        assert_eq!(WantedTags::new(&a).present, HashSet::from(["a"]));
+        assert_eq!(WantedTags::new(&not_b).absent, HashSet::from(["b"]));
         let q = ServiceQuery {
             only_passing: true,
             ignore_check_i_ds: Some(w),
             ..ServiceQuery::default()
         };
         assert_eq!(ignored(&q).len(), 1);
-        assert!(tags_match(&distinct(&a), &svc(&["a"])));
-        assert!(!tags_match(&distinct(&not_b), &svc(&["b"])));
-        assert!(healthy(&q, &ignored(&q), &checks(&[("w", "warning")])));
+        assert!(WantedTags::new(&a).matches(&svc(&["a"])));
+        assert!(!WantedTags::new(&not_b).matches(&svc(&["b"])));
+        assert!(healthy(&q, &ignored(&q), &check("w", "warning")));
 
-        // Security review F13: many distinct wanted and absent tags against many service tags.
+        // Many distinct wanted and absent tags against many service tags.
         let mut want: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();
         let have: Vec<&str> = want.iter().map(String::as_str).collect();
         let service = svc(&have);
         want.extend((0..4096).map(|i| format!("!x{i}")));
-        assert!(tags_match(&distinct(&want), &service));
+        assert!(WantedTags::new(&want).matches(&service));
         want.push("!t4095".into());
-        assert!(!tags_match(&distinct(&want), &service));
-        assert!(!tags_match(&distinct(&["T0".to_owned()]), &service));
+        assert!(!WantedTags::new(&want).matches(&service));
+        assert!(!WantedTags::new(&["T0".to_owned()]).matches(&service));
     }
 
     // req: ARC-7
@@ -387,5 +446,66 @@ mod tests {
         assert!(seen.len() > 1, "{seen:?}");
         let mut empty: [u8; 0] = [];
         shuffle(&mut empty, &SeededRng::new(0));
+    }
+
+    // req: PQ-001, ARC-3
+    #[test]
+    fn a_template_with_a_regexp_is_expanded_under_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::QueryTemplateOptions;
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            for (name, r#type, regexp) in [
+                ("a-static", "", ""),
+                ("b-", "name_prefix_match", ""),
+                ("a-", "name_prefix_match", "^a-(.*)$"),
+            ] {
+                let mut query = PreparedQuery {
+                    name: name.into(),
+                    template: QueryTemplateOptions {
+                        r#type: r#type.into(),
+                        regexp: regexp.into(),
+                        ..QueryTemplateOptions::default()
+                    },
+                    ..PreparedQuery::default()
+                };
+                query.service.service = "web".into();
+                let request = enc(&PreparedQueryRequest {
+                    op: "create".into(),
+                    query: Some(Box::new(query)),
+                    ..PreparedQueryRequest::default()
+                });
+                rpc(&addr(1), Method::PreparedQueryApply.name(), &request).await?;
+            }
+            let held = all_permits().await;
+            let call = async |method: Method, name: &str| {
+                let request = enc(&PreparedQueryExecuteRequest {
+                    query_id_or_name: name.into(),
+                    ..PreparedQueryExecuteRequest::default()
+                });
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                done.map(|r| r.unwrap()).is_err()
+            };
+            // ruling: M5-Q40, M5-Q69
+            for method in [Method::PreparedQueryExecute, Method::PreparedQueryExplain] {
+                for (name, waits) in [("a-static", false), ("b-x", false), ("a-x", true)] {
+                    assert_eq!(call(method, name).await, waits, "{} {name}", method.name());
+                }
+            }
+            drop(held);
+            assert!(!call(Method::PreparedQueryExplain, "a-x").await);
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 }

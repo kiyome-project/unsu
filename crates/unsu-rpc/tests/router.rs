@@ -324,7 +324,7 @@ async fn status_replies_match_section_9_3() {
 }
 
 // req: WIRE-004
-// rpc.md §5.1: the 41 methods unsu serves after Task 31, and `Status.RaftStats` (§9.19, M4d-2),
+// rpc.md §5.1: the 41 methods unsu serves, and `Status.RaftStats` (§9.19, M4d-2),
 // each parsed back from its name.
 #[test]
 fn every_method_name_parses_back() {

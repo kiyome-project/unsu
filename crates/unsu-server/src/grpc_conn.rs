@@ -240,7 +240,7 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
                 // unsu text
                 return refused(UNKNOWN, "too many leadership transfers in flight");
             };
-            // Final review B-M1: the leader's own bound (its hold, then the step-down), plus
+            // The leader's own bound (its hold, then the step-down), plus
             // one `rpc_client_timeout` for the exchange; same config on every server assumed.
             let deadline = hold
                 .saturating_add(server.transfer_bound())

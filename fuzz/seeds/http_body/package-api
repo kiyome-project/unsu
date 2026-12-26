@@ -1,0 +1,1 @@
+1[{"Check":{"Definition":{"IntervalDuration":"10s","Timeout":true,"Header":{"a":["b"]}}},"Checks":[{"CheckID":"c","Definition":{"TTL":1.5}}]}]

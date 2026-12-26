@@ -6,11 +6,13 @@
 //!
 //! What the catalog writes touch:
 //! - a node write or delete: `Node(name)` and table `Nodes`;
-//! - a service write or delete: `ServiceName(name)` (old and new name),
-//!   `NodeServices(node)` and table `Services`; a delete also table
-//!   `Checks`, a rename also `ServiceChecks` of the old and the new name;
-//! - a check write or delete: `NodeChecks(node)`, `ServiceChecks(name)` of
-//!   its service as it is now (none for a node check) and table `Checks`;
+//! - a service write or delete: `NodeServices(node)` and table `Services`; a
+//!   delete also table `Checks`;
+//! - a check write or delete: `NodeChecks(node)` and table `Checks`;
+//! - whatever moves or removes the index entry of a service: its
+//!   `ServiceName(name)`. That is each write of an instance (under the old
+//!   and the new name), of a check of it, of its node and of a node check
+//!   there;
 //! - a KV write or delete: `KvKey(key)` of each key and table `Kvs`; a
 //!   delete also table `Tombstones`, as does a reap (only);
 //! - a session create or invalidation: `Session(id)` and table `Sessions`;
@@ -21,12 +23,10 @@
 //! - `catalog/nodes`: table `Nodes`. Its reported index (`Nodes`, `Services`)
 //!   also moves on service writes without a wake, as recorded (run W3).
 //! - `catalog/services`: table `Services`.
-//! - `catalog/service/:name` and `health/service/:name`:
-//!   `ServiceName(name)`, `ServiceChecks(name)`, and `Node(n)` and
-//!   `NodeChecks(n)` for each node in its result (a node check moves the
-//!   name's entry and touches only `NodeChecks(n)`); with an empty result
-//!   also tables `Nodes` and `Services` (the name reports the service-kind
-//!   and extinction entries then,
+//! - `catalog/service/:name` and `health/service/:name`: `ServiceName(name)`
+//!   alone, however many instances there are; without one also tables `Nodes`
+//!   and `Services` (the name reports the service-kind and extinction entries
+//!   then,
 //!   [`Data::service_index`](crate::Data::service_index)).
 //! - `catalog/node/:n`, `catalog/node-services/:n`: `Node(n)`,
 //!   `NodeServices(n)` and `NodeChecks(n)` (the node's entry moves on all
@@ -46,23 +46,20 @@
 
 use crate::catalog::{fold, node_key};
 
-/// Something a read wants to hear about when it changes. The three keys of a node and the two of a
+/// Something a read wants to hear about when it changes. The three keys of a node and the one of a
 /// service are built only by [`node`](Self::node), [`node_services`](Self::node_services),
-/// [`node_checks`](Self::node_checks), [`service_name`](Self::service_name) and
-/// [`service_checks`](Self::service_checks), so that a read under one spelling of a name hears a
-/// write under another.
+/// [`node_checks`](Self::node_checks) and [`service_name`](Self::service_name), so that a read under
+/// one spelling of a name hears a write under another.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WatchKey {
     /// A node, by [`node_key`].
     Node(String),
-    /// The instances of a service, by folded service name.
+    /// The instances of a service with their nodes and checks, by folded service name.
     ServiceName(String),
     /// The services of a node, by [`node_key`].
     NodeServices(String),
     /// The checks of a node, by [`node_key`].
     NodeChecks(String),
-    /// The checks of a service, by folded service name.
-    ServiceChecks(String),
     /// A KV key.
     KvKey(String),
     /// A session, by ID.
@@ -90,15 +87,9 @@ impl WatchKey {
         Self::NodeChecks(node_key(name))
     }
 
-    /// The key of the instances of the service `name`.
+    /// The key of the instances of the service `name`, with their nodes and checks.
     #[must_use]
     pub fn service_name(name: &str) -> Self {
         Self::ServiceName(fold(name))
-    }
-
-    /// The key of the checks of the service `name`.
-    #[must_use]
-    pub fn service_checks(name: &str) -> Self {
-        Self::ServiceChecks(fold(name))
     }
 }

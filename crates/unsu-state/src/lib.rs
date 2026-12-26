@@ -33,7 +33,7 @@ mod table;
 mod txn;
 mod watch;
 
-pub use catalog::{fold, folds_equal, node_key};
+pub use catalog::{check_node_id, fold, folds_equal, node_key};
 pub use changes::{Changes, NodeChange, Object, changes};
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::{INSERTING_NODE, StateError};
