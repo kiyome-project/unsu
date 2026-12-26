@@ -226,7 +226,7 @@ fn read_error(path: &Path, e: &std::io::Error) -> ConfigError {
 
 /// The largest config file read. It bounds the memory of a file made to be bad: the tree took up
 /// to 325 bytes for a byte of text (block labels of one letter), 1.3 GiB here.
-// ruling: unsu limit, reviews of task 8 (M4) and task 38 (M1); Consul states none.
+// ruling: unsu limit; Consul states none.
 const MAX_FILE_BYTES: u64 = 4 << 20;
 
 /// The files of `dir` in name order, symlinks followed; subdirectories and

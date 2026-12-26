@@ -1,5 +1,5 @@
-//! How much a restored record grows when it is saved again (ruling M4d-Q58, M4c final review
-//! A-M8): the measurement behind `unsu_config::REENCODE_UNIT_GROWTH` and
+//! How much a restored record grows when it is saved again (ruling M4d-Q58):
+//! the measurement behind `unsu_config::REENCODE_UNIT_GROWTH` and
 //! `REENCODE_EXTRA_BYTES_PER_UNIT`, and the user restore bounds derived from them.
 //! `cargo nextest run -p unsu-fsm --test reencode --no-capture` prints the table, so the
 //! constants are re-measured by running it.

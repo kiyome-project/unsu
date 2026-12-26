@@ -1,4 +1,4 @@
-//! The LAN and WAN gossip pools (Task 8): Consul's server tags against the recorded fixtures,
+//! The LAN and WAN gossip pools: Consul's server tags against the recorded fixtures,
 //! the keyring files, the merge checks and two servers joining on turmoil (`gossip.md` §2 to
 //! §9, `config.md` §9.5, §9.6; WIRE-008, SEC-004, ARC-7).
 

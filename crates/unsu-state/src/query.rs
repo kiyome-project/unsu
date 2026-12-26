@@ -284,7 +284,7 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, 
 
 /// `text` with each `${v}` for which `var` gives a value replaced by it, in one pass, each
 /// replacement charged to `budget` before it is written.
-// Final review A-I1: the `}` after a `${` is searched once and kept until the scan passes it,
+// The `}` after a `${` is searched once and kept until the scan passes it,
 // so a text of many `${` without a `}` costs linear time, not a search per `${`.
 fn expand<'a>(
     text: &str,
@@ -657,7 +657,7 @@ mod tests {
     // req: PQ-001, ARC-6
     #[test]
     fn expansion_scans_each_byte_once() {
-        // Final review A-I1: about 3.9 MiB of `${`, then `${x}`: each `${` but the last runs to
+        // About 3.9 MiB of `${`, then `${x}`: each `${` but the last runs to
         // the same `}`, which a search per `${` would read about 2 million times.
         let opens = "${".repeat(2_044_723);
         let var = |v: &str| (v == "x").then_some("y");

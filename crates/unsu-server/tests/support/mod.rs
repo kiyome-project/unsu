@@ -725,7 +725,7 @@ impl Cluster {
                     .map(|j| format!("{}:{SERF_LAN}", turmoil::lookup(host(j))))
                     .collect();
                 if i > 1 && !o.retry_join_to_first {
-                    // Until one is up; `join.rs` is Task 11's.
+                    // Until one is up; `join.rs` tests the join itself.
                     while node.membership().lan().join(&to).await.is_err() {
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }

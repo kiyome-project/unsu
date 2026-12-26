@@ -355,13 +355,13 @@ fn served(
             assert_eq!(kiyome_codec::to_vec(&reply[1]).unwrap(), [0x80]);
         }
     }
-    // The server's own stream reports, complete, without a wait (re-review M3). In kiyome-rpc
+    // The server's own stream reports, complete, without a wait. In kiyome-rpc
     // v0.9.0 (832d71a), `serve_session` joins every stream task and reports it through `ended`
     // before it returns (`server.rs:571-574`, the report at `:603`); `Serving::handle` pushes
     // the session's result after that return (`support/mod.rs`), and the listener reports the
     // connection, which the caller waited for, only after `handle` returns
     // (`listener.rs:302-315`). One report per stream a refused method ended, saying so; a
-    // served stream is cut off by the session's end, which `ended` does not report (review m7).
+    // served stream is cut off by the session's end, which `ended` does not report.
     let reports: Vec<_> = s.streams.lock().unwrap()[before.1..]
         .iter()
         .map(|r| r.closed.as_ref().map(ToString::to_string))
@@ -489,7 +489,7 @@ fn replays_m3_session() {
 
 // req: WIRE-004
 // rpc.md §2, §5.1: every recorded request of a method unsu serves decodes to its typed request
-// (Task 15 M4); grows with `Method::ALL`.
+// (grows with `Method::ALL`).
 #[test]
 fn capture_bodies_decode_typed() {
     let c2s = std::fs::read(

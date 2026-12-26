@@ -31,7 +31,7 @@ use unsu_structs::{
     SnapshotRequest, SnapshotResponse,
 };
 
-/// "At once": within this of the send (Task 18).
+/// "At once": within this of the send.
 const AT_ONCE: Duration = Duration::from_millis(10);
 /// `rpc.md` §6: `Op` 0 saves, 1 restores.
 const SAVE: i64 = 0;
@@ -478,7 +478,7 @@ fn snapshot_header_refusals() {
         assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
         refused(&reply, "No path to datacenter");
         assert!(rest.is_empty() && end.is_err(), "{end:?}");
-        // Review M1, ruling M4c-Q119: an archive that arrives with its header, in one segment,
+        // Ruling M4c-Q119: an archive that arrives with its header, in one segment,
         // is read at most to the end of the header's 1 KiB chunk (§9.17 r used a 4 326-byte
         // archive): the rest stays unread, a reset.
         let small = archive_with(50, &[("a".into(), random(6, 4000))]);
@@ -873,7 +873,7 @@ fn relay_whose_upload_fails_answers_the_forwarded_error() {
         let cut = Instant::now();
         let (bytes, end) = read_all(&mut s).await;
         end?;
-        // Final review M3: the write's timeout, then at most one more for a reply, not the
+        // The write's timeout, then at most one more for a reply, not the
         // relay's wait for the leader's apply (two parts of `rpc_hold_timeout` 7 s, plus 2 s).
         let took = cut.elapsed();
         assert!(took <= Duration::from_secs(5), "{took:?}");

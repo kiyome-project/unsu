@@ -1038,7 +1038,7 @@ fn txn_lock_in_delay_fails_the_transaction() {
 // req: TXN-001, FSM-2
 #[test]
 fn txn_apply_round_trips_through_the_fsm() {
-    // Task 16 review: a request that decodes at the RPC layer must decode in the FSM too.
+    // A request that decodes at the RPC layer must decode in the FSM too.
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {

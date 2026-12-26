@@ -14,7 +14,7 @@ use crate::offload::{Kind, offload};
 /// rpc.md §9.17 s: the prefix of every refusal.
 const EVALUATOR: &str = "Failed to create boolean expression evaluator: ";
 
-/// The longest `Filter` parsed, in bytes (security review S1, ARC-6).
+/// The longest `Filter` parsed, in bytes (ARC-6).
 // ruling: M4c-Q141
 pub(super) const FILTER_MAX_BYTES: usize = 64 << 10;
 

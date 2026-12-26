@@ -94,7 +94,7 @@ pub(super) fn node_meta_matches(
 }
 
 /// The strings of `list`, each once, in the order of first occurrence.
-// Final review A-M1: a request or a stored query can repeat one string 65 536 times; each
+// A request or a stored query can repeat one string 65 536 times; each
 // instance is matched against the distinct strings only.
 pub(super) fn distinct<'a>(list: impl IntoIterator<Item = &'a String>) -> IndexSet<&'a str> {
     list.into_iter().map(String::as_str).collect()
@@ -118,7 +118,7 @@ fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
 }
 
 /// Whether `service` has each of `wanted`, exactly; anything matches without `wanted`.
-// Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
+// The instance's tags are hashed once, so the cost is linear in both lists.
 fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
     wanted.is_none_or(|w| {
         let have = distinct(service.tags.iter().flatten());
@@ -384,7 +384,7 @@ fn nameless(r: &RegisterRequest) -> Option<String> {
 /// rpc.md §9.12: a `Check` or `Checks` entry whose `ServiceID` is neither the request's
 /// service (its ID, or its name when the ID is empty) nor a service of the node, in the same
 /// spelling (`server.md` §5.6).
-// Final review A-M3: a keyed lookup, as it runs under the write lane.
+// A keyed lookup, as it runs under the write lane.
 fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
     let own = r
         .service
@@ -700,7 +700,7 @@ fn union(
         return Ok((!all.is_empty()).then_some(all));
     }
     // One pass, however many spellings a name has, and insertion-ordered sets: linear in the
-    // instances and their tags (security review S2).
+    // instances and their tags.
     let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
     let until = evaluation_ends();
     for (node, service) in s.instances() {
@@ -753,7 +753,7 @@ mod tests {
     // req: CAT-003, ARC-6
     #[test]
     fn repeated_service_tags_count_once() {
-        // Final review A-M1: 65 536 copies of one tag answer like one.
+        // 65 536 copies of one tag answer like one.
         let tagged = |tags: Vec<String>| ServiceSpecificRequest {
             service_tags: Some(tags),
             tag_filter: true,
@@ -768,7 +768,7 @@ mod tests {
         };
         assert!(tags_match(wanted_tags(&many).as_ref(), &svc(&["b", "a"])));
         assert!(!tags_match(wanted_tags(&many).as_ref(), &svc(&["b"])));
-        // Security review F13: many distinct tags on both sides, matched exactly.
+        // Many distinct tags on both sides, matched exactly.
         let names: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();
         let all: Vec<&str> = names.iter().map(String::as_str).collect();
         let request = tagged(names.clone());

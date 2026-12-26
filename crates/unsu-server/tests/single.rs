@@ -47,7 +47,7 @@ fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
     sim.client("test", async move {
         c.started().await?;
         let s = c.server(1).unwrap();
-        // Final review M6: the Raft log's directory is the owner's only.
+        // The Raft log's directory is the owner's only.
         let raft = std::fs::metadata(c.dir(1).join("raft")).unwrap();
         assert_eq!(raft.permissions().mode() & 0o777, 0o700);
         assert_eq!(c.wait_leader(&[1]).await?, 1);
@@ -316,7 +316,7 @@ fn node_id_is_kept_in_the_data_dir() {
         Ok(())
     });
     sim.run().unwrap();
-    // Final review M6: a data directory unsu creates is the owner's only.
+    // A data directory unsu creates is the owner's only.
     let mode = std::fs::metadata(tmp).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
     let file = tmp.join("node-id");

@@ -10,7 +10,7 @@ use crate::error::ConfigError;
 use crate::hcl1;
 
 /// The deepest an HCL source may nest, counting objects, lists and block labels (ARC-6).
-// ruling: unsu limit, review of task 8 (I3), M4d-Q121; `serde_json` stops at 128 on its own.
+// ruling: unsu limit, M4d-Q121; `serde_json` stops at 128 on its own.
 pub(crate) const MAX_DEPTH: usize = 64;
 
 /// A config object.

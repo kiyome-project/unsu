@@ -20,7 +20,7 @@ fn non_empty<T>(list: Vec<T>) -> Option<Vec<T>> {
 }
 
 /// The entries of a reply: a blocked read holds the store's `Arc`s, not copies, until it
-/// answers (final review I3).
+/// answers.
 fn owned(entries: Option<Vec<Arc<DirEntry>>>) -> Option<Vec<DirEntry>> {
     entries.map(|list| list.iter().map(|e| (**e).clone()).collect())
 }

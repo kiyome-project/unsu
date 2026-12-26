@@ -1,4 +1,4 @@
-//! The leader's session TTL timers (Task 13): a session expires 2 × TTL after its create,
+//! The leader's session TTL timers: a session expires 2 × TTL after its create,
 //! renew, leader establishment or restore, and only the leader holds timers (`server.md` §6.2;
 //! rulings M4d-Q49, Q59).
 

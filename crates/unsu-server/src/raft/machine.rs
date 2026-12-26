@@ -536,7 +536,7 @@ impl Machine {
     ///
     /// # Errors
     /// `TooLarge` of the `archive`, whose text names `limits.restore_max_bytes` either way
-    /// (ruling M4c-Q93, review M7): a `restore_max_bytes` above the ceiling is held to it.
+    /// (ruling M4c-Q93): a `restore_max_bytes` above the ceiling is held to it.
     pub fn check_len(&self, len: u64) -> Result<(), MachineError> {
         let limit = self.user_bound();
         if len > limit {
@@ -778,7 +778,7 @@ impl Machine {
         let decoded = tokio::task::spawn_blocking(move || {
             #[cfg(test)]
             tests::record_decode_thread();
-            // Final review M5: one allocation, not a doubling Vec.
+            // One allocation, not a doubling Vec.
             let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
             file.take(len).read_to_end(&mut bytes)?;
             if u64::try_from(bytes.len()).ok() != Some(len) {
@@ -1544,7 +1544,7 @@ pub(crate) mod tests {
     // req: ARC-7, FSM-2
     #[tokio::test]
     async fn restore_decodes_on_a_blocking_thread() {
-        // Task 10 M2 carry: the decode runs off the runtime's thread.
+        // The decode runs off the runtime's thread.
         let tmp = tempfile::tempdir().unwrap();
         let mut m = Machine::open(
             tmp.path(),
@@ -1881,7 +1881,7 @@ pub(crate) mod tests {
     // req: SNAP-001, ARC-6
     #[tokio::test]
     async fn archive_over_the_ceiling_names_the_config_key() {
-        // review M7: restore_max_bytes (1 GiB by default) above a ceiling of 100 bytes.
+        // restore_max_bytes (1 GiB by default) above a ceiling of 100 bytes.
         RAW_CEILING.with(|c| c.set(Some(100)));
         let tmp = tempfile::tempdir().unwrap();
         let m = Machine::open(

@@ -47,8 +47,7 @@ use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 ///   routed again;
 /// - `Changed`: the leadership was lost after the proposal, so it is never sent again (ruling
 ///   M4c-Q83);
-/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader` (review
-///   M3);
+/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader`;
 /// - `Reply`: the endpoint's error reply.
 pub(crate) enum Refusal {
     NotLeader,
@@ -205,7 +204,7 @@ impl Server {
         let stale = class == Class::Read && options.is_some_and(|o| o.allow_stale);
         // rpc.md §9.3: `Status.*` at once; ruling: M4c-Q59: stale reads here.
         let local = class == Class::Status || stale;
-        // ruling: M4c-Q73: a stale read waits for state of the leader's term. Final review I2:
+        // ruling: M4c-Q73: a stale read waits for state of the leader's term. It is
         // read from the metrics, not the machine, whose mutex an apply batch or a snapshot
         // install holds for as long as it runs.
         let unsynced = self.0.raft.metrics().borrow().last_applied.is_none();
@@ -327,7 +326,7 @@ impl Server {
                 });
             }
             if here {
-                // Review M3: a write ends with the hold. A write still queued on a backlogged
+                // A write ends with the hold. A write still queued on a backlogged
                 // but healthy leader at the hold's end answers `No cluster leader` too, not the
                 // Q30 text: one hold per call.
                 let (served, back) = self.detached_write(&request, body, peer, deadline).await;
@@ -367,7 +366,7 @@ impl Server {
         peer: SocketAddr,
         deadline: Instant,
     ) -> (Result<Body, Refusal>, Body) {
-        // Not proposed: the hold's end, as for a write that timed out (review M3).
+        // Not proposed: the hold's end, as for a write that timed out.
         let timed_out = || Err(ErrorReply::from(NO_LEADER).into());
         let slot = match self.client_write_slot(peer.ip(), deadline).await {
             Ok(slot) => slot,
@@ -685,7 +684,7 @@ impl Server {
 
 impl Server {
     /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
-    /// matching: a failure answers at once, without the blocking wait (review m1). `filter` says
+    /// matching: a failure answers at once, without the blocking wait. `filter` says
     /// whether there is one.
     async fn read_or_fail<T>(
         &self,
@@ -797,7 +796,7 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
         ProposeError::NotLeader { .. } => Refusal::NotLeader,
         ProposeError::LeaderChanged { .. } => Refusal::Changed,
         ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
-        // Final review m2: a halt reason or a Raft error can carry paths and I/O errors, so the
+        // A halt reason or a Raft error can carry paths and I/O errors, so the
         // client gets a fixed text and the log the detail.
         ProposeError::Halted(_) | ProposeError::Raft(_) => {
             tracing::warn!("write refused: {:?}", crate::raft::logged(&e.to_string()));
@@ -1128,7 +1127,7 @@ mod tests {
     // req: FSM-2
     #[test]
     fn internal_failures_answer_a_fixed_text() {
-        // Final review m2: the detail (a path, an I/O error) goes to the log only.
+        // The detail (a path, an I/O error) goes to the log only.
         let text = |e| match refused(RAFT_APPLY_FAILED, e) {
             Refusal::Reply(r) => r.text,
             _ => String::new(),

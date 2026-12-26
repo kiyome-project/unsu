@@ -898,7 +898,7 @@ fn expansion_growth_is_bounded() {
     let mut q = with(40);
     q.service.near = "${name.full}".repeat(25);
     assert!(unsu_state::expand_query(&q, &name).is_err());
-    // Task 30 re-review: `near` (expanded first) adds 64 × 1012 = 64 768 bytes and leaves 768,
+    // `near` (expanded first) adds 64 × 1012 = 64 768 bytes and leaves 768,
     // less than one `${name.full}`; `tags` then give 14 000 bytes back before the last tag
     // needs 1012, so only the give-back lets it fit.
     let mut q = template(query(1, "", "web"), "");

@@ -934,7 +934,7 @@ fn catalog_filters_follow_section_9_17() {
             let b = body(method, arg, &Q::filter("Node =="));
             refused_then_leader(&mut raw, method, &b, |e| e.starts_with(EVALUATOR)).await?;
         }
-        // Review m1: a `Filter` that fails while matching answers at once too.
+        // A `Filter` that fails while matching answers at once too.
         let current = de::<QueryMeta>(
             &rpc(
                 &addr(1),

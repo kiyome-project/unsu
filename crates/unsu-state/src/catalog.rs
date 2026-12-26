@@ -332,7 +332,7 @@ impl Data {
 
     /// The checks of one instance (`http-api.md` §4.4): the node checks of `node` and the
     /// checks bound to its service `service_id`, by check ID.
-    // Final review A-M2: from the service index, not a scan of all the node's checks.
+    // From the service index, not a scan of all the node's checks.
     pub fn instance_checks<'a>(
         &'a self,
         node: &'a str,

@@ -257,7 +257,7 @@ impl Server {
     /// M4c-Q97).
     pub(super) fn raft_configuration(&self) -> Reply {
         let servers = {
-            // Final review I1: copied out, the guard dropped before anything else borrows.
+            // Copied out, the guard dropped before anything else borrows.
             let m = self.0.raft.metrics();
             let m = m.borrow();
             let membership = m.membership_config.membership();

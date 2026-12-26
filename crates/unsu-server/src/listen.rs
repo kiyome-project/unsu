@@ -49,7 +49,7 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         handshake_timeout: c.limits.rpc_handshake_timeout,
         tls: tls.map(|t| Arc::clone(&t.server)),
         // rpc.md §8.1: with verify_incoming every plain byte the table does not allow is refused.
-        // Read from the config too, so options built by hand fail closed (review B M1).
+        // Read from the config too, so options built by hand fail closed.
         require_tls: c.tls.internal_rpc.verify_incoming || tls.is_some_and(|t| t.verify_incoming),
         // config.md §5.7: 100 by default; 0 sets no cap.
         max_conns_per_ip: usize::try_from(c.limits.rpc_max_conns_per_client)
@@ -91,7 +91,7 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
 /// Serves the routed connections of one listener.
 #[derive(Clone)]
 pub(crate) struct Serving {
-    /// Weak, so dropping every `Server` stops the listener (review M3).
+    /// Weak, so dropping every `Server` stops the listener.
     server: Weak<Inner>,
     /// The listener's read budget for `0x04` sessions (ruling M4c-Q33).
     budget: Arc<Semaphore>,
@@ -140,13 +140,13 @@ impl Serving {
             name: tls.map_or(ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into()), |t| {
                 t.server_name.clone()
             }),
-            // From the config too: without TLS, `authorize_server_conn` then refuses (review B M1).
+            // From the config too: without TLS, `authorize_server_conn` then refuses.
             verify_server_hostname: c.tls.internal_rpc.verify_server_hostname
                 || tls.is_some_and(|t| t.verify_server_hostname),
             // ruling: M4c-Q48 (amended): the length prefix within limits.rpc_handshake_timeout
             // (rpc.md §8.1, 5 s).
             prefix_deadline: c.limits.rpc_handshake_timeout,
-            // ruling: Task 11 review M5: the frame and the reply within
+            // ruling: the frame and the reply within
             // limits.rpc_client_timeout (config.md §5.7, 60 s).
             raft_deadline: c.limits.rpc_client_timeout,
             // ruling: M4d-Q7: limits.rpc_client_timeout (config.md §5.7, 60 s).

@@ -403,7 +403,7 @@ mod tests {
     // req: PQ-001, ARC-6
     #[test]
     fn repeated_tags_and_check_ids_count_once() {
-        // Final review A-M1: 65 536 copies of one string answer like one.
+        // 65 536 copies of one string answer like one.
         let many = |t: &str| vec![t.to_owned(); 1 << 16];
         let (a, not_b, w) = (many("a"), many("!b"), many("w"));
         assert_eq!(WantedTags::new(&a).present, HashSet::from(["a"]));
@@ -418,7 +418,7 @@ mod tests {
         assert!(!WantedTags::new(&not_b).matches(&svc(&["b"])));
         assert!(healthy(&q, &ignored(&q), &checks(&[("w", "warning")])));
 
-        // Security review F13: many distinct wanted and absent tags against many service tags.
+        // Many distinct wanted and absent tags against many service tags.
         let mut want: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();
         let have: Vec<&str> = want.iter().map(String::as_str).collect();
         let service = svc(&have);

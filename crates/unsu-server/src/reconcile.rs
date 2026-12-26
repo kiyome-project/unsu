@@ -232,7 +232,7 @@ impl Reconciler {
             }
         }
         let names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
-        // Review M2: a term can last for weeks, and members churn names.
+        // A term can last for weeks, and members churn names.
         self.bindings
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -253,7 +253,7 @@ impl Reconciler {
                 .map(|c| c.node.clone())
                 .collect()
         };
-        // ruling (Task 10): a synthesised member is reaped as a plain node, never removed from
+        // ruling: a synthesised member is reaped as a plain node, never removed from
         // Raft; a catalog write is unauthenticated, and Raft members unknown to Serf are
         // autopilot's (server.md §9.6 (2)).
         for node in gone {
@@ -1271,7 +1271,7 @@ mod tests {
                 .await;
             assert!(addr_of(&s, 7).is_some());
             // (c): the leaving member is at another address than the Raft entry; a left member
-            // stays listed, so every reconcile sees it again (review M1).
+            // stays listed, so every reconcile sees it again.
             for _ in 0..2 {
                 r.handle(&unsu("x", MemberStatus::Left, 9), false).await;
             }
@@ -1373,7 +1373,7 @@ mod tests {
             r.handle(&unsu("x", MemberStatus::Alive, 9), false).await;
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.9:8300"));
         });
-        // Two reasons for one member: both logged (review Minor 4).
+        // Two reasons for one member: both logged.
         assert_eq!(count(&logs, "why=no binding"), 1);
         assert_eq!(count(&logs, "why=another Raft member has its address"), 1);
     }
@@ -1422,7 +1422,7 @@ mod tests {
             }
             assert_eq!(r.bindings.lock().unwrap().len(), 2);
             r.reconcile_all().await;
-            // `z` is no member any more; `x`, still listed, keeps both (review M2).
+            // `z` is no member any more; `x`, still listed, keeps both.
             let bound: Vec<String> = r.bindings.lock().unwrap().keys().cloned().collect();
             assert_eq!(bound, ["x"]);
             let warned = r.warned.lock().unwrap().clone();
@@ -1567,7 +1567,7 @@ mod tests {
                 assert_eq!(check.as_deref(), Some(PASSING), "{what}");
             };
             kept("before");
-            // The re-review's R1: the event is from before the pause.
+            // The event is from before the pause.
             let failed = seen(MemberStatus::Failed);
             for (what, m, reaped) in [
                 ("left", &left, false),
@@ -2593,7 +2593,7 @@ mod tests {
     // req: RFT-004
     #[test]
     fn a_live_member_with_the_catalogs_id_can_be_marked_critical() {
-        // As Task 29 does for a server of another Raft group.
+        // As for a server of another Raft group.
         let c1 = client("c1", MemberStatus::Alive, 7);
         with_reconciler(vec![c1.clone()], async move |r, s| {
             node_with_session(&s, "c1", &uuid_text(7)).await;

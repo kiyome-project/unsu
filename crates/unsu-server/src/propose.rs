@@ -186,7 +186,7 @@ impl Server {
     async fn applied_all(&self) -> Result<(), ProposeError> {
         let mut metrics = self.0.raft.metrics();
         loop {
-            // Final review I1: copied out, the guard dropped before `leader_addr` borrows the
+            // Copied out, the guard dropped before `leader_addr` borrows the
             // channel again. tokio's watch is a std `RwLock`, which refuses a second read while
             // openraft's core waits to write: both would block for good. turmoil runs on one
             // thread, so no test can show it.
@@ -235,7 +235,7 @@ impl Server {
     /// [`ProposeError::NotLeader`] before openraft sees the entry; openraft's own refusal after
     /// that is [`ProposeError::LeaderChanged`] (ruling M4c-Q83).
     pub(crate) async fn write_entry(&self, entry: LogEntry) -> Result<Committed, ProposeError> {
-        // Final review I1: the borrow ends with this statement, before `leader_addr`'s.
+        // The borrow ends with this statement, before `leader_addr`'s.
         let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
         if !leads {
             return Err(ProposeError::NotLeader {

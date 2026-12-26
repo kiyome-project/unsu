@@ -1,4 +1,4 @@
-//! How a server goes (Task 22a): killed, stopped, or leaving, and what its cluster and its own
+//! How a server goes: killed, stopped, or leaving, and what its cluster and its own
 //! caller see of it (`server.md` §9.7, `config.md` §9.9; rulings M4d-Q106, Q107).
 
 #![allow(

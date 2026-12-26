@@ -30,7 +30,7 @@ impl<T: Transport> Joiner for Pool<T> {
 /// apart on `clock` (ARC-7). Each attempt is counted in `attempts`.
 ///
 /// A join counts as soon as a node answers. A server whose merge check then refuses this node
-/// still answered (kiyome-gossip replies before its merge check, Task 8), so such a join is a
+/// still answered (kiyome-gossip replies before its merge check), so such a join is a
 /// success here, and the refusal shows only in the members.
 ///
 /// # Errors
