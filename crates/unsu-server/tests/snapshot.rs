@@ -1491,6 +1491,50 @@ fn a_cut_save_over_tls_has_no_clean_end() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004, SNAP-001, SNAP-002
+#[test]
+fn a_relayed_restore_needs_its_announced_length() {
+    // ruling: M5-Q78, the other way round: an upload that dies has the clean end of a whole one.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("old", b"1".to_vec())).await?;
+        let old = c.converged(&c.all()).await?;
+        let archive = archive();
+        let relayed = async |len: usize| {
+            let to = Target {
+                group: [0; 16],
+                node: node_id(l, 3),
+            };
+            let header = snapshot_header(RESTORE, false, DC);
+            let len = (len as u64).to_be_bytes();
+            let mut s = turmoil::net::TcpStream::connect(addr(l)).await?;
+            s.write_all(&[&[0x56][..], &to.to_bytes(), &header, &len, &archive].concat())
+                .await?;
+            s.shutdown().await?;
+            let (bytes, end) = read_all(&mut s).await;
+            end?;
+            support::Result::Ok(snapshot_reply(&bytes).await?.0)
+        };
+        let before = last_log_index(&c.server(l).unwrap());
+        // Junk was to follow the archive; then more came than was announced.
+        for len in [archive.len() + 4, archive.len() - 1] {
+            refused(
+                &relayed(len).await?,
+                "the archive does not have the length it was announced with",
+            );
+        }
+        assert_eq!(last_log_index(&c.server(l).unwrap()), before);
+        assert_eq!(**c.converged(&c.all()).await?, **old);
+        refused(&relayed(archive.len()).await?, "");
+        assert_eq!(**c.converged(&c.all()).await?, restored(&archive));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 /// A stream that fails: the end of an HTTP body that was cut.
 struct Broken;
 

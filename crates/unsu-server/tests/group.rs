@@ -1544,7 +1544,11 @@ fn rebuilt_bootstrap_server_cannot_take_over_the_cluster_without_an_id() {
 /// A save (`op` 0) or a restore of `archive` that names `to`, to host `i`: the `Error`.
 async fn forwarded_snapshot(i: usize, to: Target, op: i64, archive: &[u8]) -> String {
     let mut s = TcpStream::connect(addr(i)).await.unwrap();
-    let header = snapshot_header(op, false, "");
+    let mut header = snapshot_header(op, false, "");
+    if op == 1 {
+        // ruling: M5-Q78
+        header.extend((archive.len() as u64).to_be_bytes());
+    }
     // The server may refuse before it reads the archive.
     let _ = s
         .write_all(&[&[0x56][..], &to.to_bytes(), &header, archive].concat())

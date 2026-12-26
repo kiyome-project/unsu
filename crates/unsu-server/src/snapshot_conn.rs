@@ -38,6 +38,11 @@ const RESTORE: i64 = 1;
 // unsu text
 const SAVE_BUSY: &str = "a snapshot save is already running";
 
+/// An archive on [`FORWARDED_SNAPSHOT_BYTE`] that is cut, or longer than announced (ruling
+/// M5-Q78).
+// unsu text
+const WRONG_LENGTH: &str = "the archive does not have the length it was announced with";
+
 /// The files that `SHA256SUMS` lists (`snapshot.md` §1).
 const META: &str = "meta.json";
 const STATE: &str = "state.bin";
@@ -236,8 +241,17 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8], relayed: bool) -> Resul
             Err(text) => answer(io, &failure(text)?, idle).await,
         };
     }
+    // ruling: M5-Q78, the other way round: an upload that dies has the clean end of a whole one.
+    let announced = if relayed {
+        Some(read_len(io, idle).await?)
+    } else {
+        None
+    };
     // ruling: M4c-Q93: up to the half-close, under the bound of Q15.
     let done = match read_archive(server, io).await? {
+        Ok(archive) if announced.is_some_and(|len| len != archive.len() as u64) => {
+            Err(WRONG_LENGTH.to_owned())
+        }
         Ok(archive) => restore(server, leader, slot, raw, archive).await,
         Err(text) => Err(text),
     };
@@ -370,6 +384,15 @@ async fn read_some(
         .map_err(|e| e.to_string())
 }
 
+/// The length of the archive that follows on [`FORWARDED_SNAPSHOT_BYTE`] (ruling M5-Q78).
+async fn read_len(from: &mut (impl AsyncRead + Unpin), idle: Duration) -> Result<u64, String> {
+    timeout(idle, from.read_u64())
+        .await
+        // unsu text
+        .map_err(|_| "no byte within the timeout".to_owned())?
+        .map_err(|e| e.to_string())
+}
+
 /// Reserves room for `room` more bytes in `v`, growing by doubling but never beyond `limit`
 /// bytes in all: `room` is at most `limit - v.len()`.
 fn reserve_within(v: &mut Vec<u8>, room: usize, limit: usize) {
@@ -439,8 +462,7 @@ impl Saved {
             left = left
                 .checked_sub(u64::try_from(n).unwrap_or(u64::MAX))
                 .filter(|_| n > 0)
-                // unsu text
-                .ok_or("the archive does not have the length it was announced with")?;
+                .ok_or(WRONG_LENGTH)?;
             write(to, buf.get(..n).unwrap_or_default(), idle).await?;
         }
     }
@@ -565,16 +587,12 @@ async fn relay_save(
         leader.shutdown().await.map_err(|e| e.to_string())?;
         let (reply, left) = read_reply(&mut leader, wait).await?;
         let mut from = Pushback::new(leader, left);
-        let mut len = [0; 8];
-        if reply.error.is_empty() {
-            // ruling: M5-Q78
-            timeout(idle, from.read_exact(&mut len))
-                .await
-                // unsu text
-                .map_err(|_| "no byte within the timeout".to_owned())?
-                .map_err(|e| e.to_string())?;
-        }
-        Ok::<_, String>((reply, u64::from_be_bytes(len), from))
+        let len = if reply.error.is_empty() {
+            read_len(&mut from, idle).await?
+        } else {
+            0
+        };
+        Ok::<_, String>((reply, len, from))
     };
     let (reply, len, from) = ask.await.map_err(|e| format!("{FORWARDED}{e}"))?;
     if !reply.error.is_empty() {
@@ -588,9 +606,7 @@ async fn relay_save(
     })
 }
 
-/// A restore on a follower: the archive to the leader, then its reply (`rpc.md` §9.11,
-/// ruling M4c-Q38). The reply is read while the archive is sent, so a leader that refuses
-/// before reading it (busy, no leader, its own bound) is still heard. The errors are as for
+/// A restore on a follower (`rpc.md` §9.11, ruling M4c-Q38). The errors are as for
 /// [`relay_save`].
 async fn relay_restore(
     server: &Server,
@@ -603,14 +619,27 @@ async fn relay_restore(
     let leader = dial_leader(server, leader, header, idle)
         .await
         .map_err(|e| format!("{FORWARDED}{e}"))?;
+    upload(leader, archive, idle, wait).await
+}
+
+/// Sends `leader` the archive behind its length (ruling M5-Q78), then reads its reply within
+/// `wait`. The reply is read while the archive is sent, so a leader that refuses before reading
+/// it (busy, no leader, its own bound) is still heard. A success counts only after all is sent.
+async fn upload(
+    leader: BoxIo,
+    archive: Vec<u8>,
+    idle: Duration,
+    wait: Duration,
+) -> Result<(), String> {
     let (mut from, mut to) = tokio::io::split(leader);
     let upload = async move {
+        write(&mut to, &(archive.len() as u64).to_be_bytes(), idle).await?;
         for chunk in archive.chunks(CHUNK) {
             write(&mut to, chunk, idle).await?;
         }
         // Not held while the leader applies it.
         drop(archive);
-        to.shutdown().await.map_err(|e| e.to_string())
+        close(&mut to, idle).await
     };
     let recv = read_reply(&mut from, wait);
     tokio::pin!(upload, recv);
@@ -627,7 +656,12 @@ async fn relay_restore(
         }
     };
     match reply {
-        Ok((reply, _)) if reply.error.is_empty() => Ok(()),
+        Ok((reply, _)) if reply.error.is_empty() => {
+            if uploading {
+                written = upload.await;
+            }
+            written.map_err(|e| format!("{FORWARDED}{e}"))
+        }
         Ok((reply, _)) => Err(reply.error),
         // A write that failed explains a reply that never came.
         Err(e) => Err(format!("{FORWARDED}{}", written.err().unwrap_or(e))),
@@ -670,9 +704,9 @@ impl AsyncRead for Archive {
 impl Server {
     /// Saves the state as a `0x05` save does (`rpc.md` §6): the leader's, or with `allow_stale`
     /// this server's own. Sets the request's `op` itself, as
-    /// [`restore_snapshot`](Self::restore_snapshot) does. The [`Archive`] holds this server's one
-    /// snapshot slot until it is read or dropped, or its reader takes nothing for
-    /// `limits.rpc_client_timeout`.
+    /// [`restore_snapshot`](Self::restore_snapshot) does. This server's one snapshot slot is held
+    /// until the last bytes are in the 64 KiB that wait for the [`Archive`]'s reader, until it is
+    /// dropped, or until its reader takes nothing for `limits.rpc_client_timeout`.
     ///
     /// # Errors
     /// The `Error` that a client on `0x05` reads.
@@ -786,6 +820,7 @@ mod tests {
     use std::cell::Cell;
 
     use tokio::sync::Semaphore;
+    use unsu_state::KvRead as _;
 
     use super::*;
     use crate::support::{Cluster, Opts, addr, archive_with, sim, snapshot_call, snapshot_header};
@@ -820,7 +855,6 @@ mod tests {
         }
     }
 
-    use unsu_state::KvRead as _;
     /// A stream that never closes, as TLS to a client that reads nothing.
     struct Stuck;
 
@@ -943,6 +977,53 @@ mod tests {
             v.resize(v.len() + room, 0);
         }
         assert_eq!(v.capacity(), limit);
+    }
+
+    // req: WIRE-004, SNAP-001, SNAP-002
+    #[tokio::test]
+    async fn a_save_longer_than_announced_is_an_error() {
+        // rulings: M5-Q77, Q78: also when the first read ends just where it should.
+        for reads in [[&b"abc"[..], b"def"], [b"abcdef", b""]] {
+            let slot = Arc::new(tokio::sync::Mutex::new(()));
+            let mut saved = Saved {
+                reply: SnapshotResponse::default(),
+                len: 3,
+                from: Box::new(tokio::io::AsyncReadExt::chain(reads[0], reads[1])),
+                _slot: slot.lock_owned().await,
+            };
+            let sent = saved.send(&mut Vec::new(), Duration::from_secs(5)).await;
+            assert_eq!(sent, Err(WRONG_LENGTH.to_owned()));
+        }
+    }
+
+    // req: WIRE-004, SNAP-001, SNAP-002
+    #[tokio::test(start_paused = true)]
+    async fn a_success_counts_once_the_upload_has_ended() {
+        let idle = Duration::from_secs(5);
+        let archive = vec![7; 4 * CHUNK];
+        for reads_on in [true, false] {
+            let (io, mut leader) = tokio::io::duplex(CHUNK);
+            let sent = tokio::spawn(upload(Box::new(io), archive.clone(), idle, idle));
+            leader
+                .write_all(&failure(String::new()).unwrap())
+                .await
+                .unwrap();
+            tokio::time::sleep(idle / 2).await;
+            assert!(!sent.is_finished());
+            if reads_on {
+                let mut got = Vec::new();
+                leader.read_to_end(&mut got).await.unwrap();
+                assert_eq!(
+                    got.split_at(8),
+                    (&(archive.len() as u64).to_be_bytes()[..], &archive[..])
+                );
+                assert_eq!(sent.await.unwrap(), Ok(()));
+            } else {
+                drop(leader);
+                let e = sent.await.unwrap().unwrap_err();
+                assert!(e.starts_with(FORWARDED), "{e}");
+            }
+        }
     }
 
     // req: WIRE-004, SNAP-001, ARC-6

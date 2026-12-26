@@ -22,7 +22,7 @@ pub const RAFT_BYTE: u8 = 0x55;
 
 /// The type byte of a snapshot connection from another unsu server (ADR-0015, ruling M4d-Q118):
 /// the [`TARGET_LEN`](crate::TARGET_LEN) bytes of a [`Target`](crate::Target), then as `0x05`, but
-/// with the archive's length between the reply and the archive of a save (ruling M5-Q78).
+/// with the archive's length before the archive, in both directions (ruling M5-Q78).
 pub const FORWARDED_SNAPSHOT_BYTE: u8 = 0x56;
 
 // rpc.md §1: Consul's type bytes.
