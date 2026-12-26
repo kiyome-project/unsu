@@ -104,8 +104,9 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 - A session that is created again exists twice. Give it a `Name`, and look for that in `/v1/session/list` first. A prepared query with a `Name` cannot exist twice: if the first try was done, the second fails with `aliases an existing query name`.
 - **A transaction** can be sent again if each of its operations that write is a `cas` or a `delete-cas` with the index that you read: if the first try was done, the second changes nothing, and is a 409 if there is a `cas` in it. Without them it writes twice. Asked through a follower it can also end in `RPC call timed out` after the leader has applied it, and the text does not say so.
 - **`DELETE /v1/operator/raft/peer` for the leader itself**, asked through a follower, answers 500 `rpc error making call: the leader changed during the call` although the server is removed. Look at `/v1/operator/raft/configuration` before you try again.
-- **`POST /v1/operator/raft/transfer-leader?id=` answers `{"Success":true}` also when another server than the one you named leads afterwards.** `/v1/operator/raft/configuration` shows which one does.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
+
+A 200 can mislead too: `POST /v1/operator/raft/transfer-leader?id=` answers `{"Success":true}` also when another server than the one you named leads afterwards. `/v1/operator/raft/configuration` shows which one does.
 
 Four things are different from Consul for a program that writes:
 
