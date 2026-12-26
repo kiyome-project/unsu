@@ -3,8 +3,11 @@
 //! - `status`, whose lists name the four agents of the recorded cluster; its steps are in
 //!   `crates/unsu-http/tests/conventions.rs`;
 //! - `coordinate-cluster`, for the same reason, in `coordinate.rs` there;
-//! - `conventions`, with steps of the agent's routes, in `conventions.rs`, `kv.rs` and
-//!   `read.rs` there;
+//! - `conventions`, with steps of the agent's routes. 20 of its 44 steps are in `conventions.rs`
+//!   and `kv.rs` there. The rest is not compared with the recording yet: `register`, `put`,
+//!   `stale`, `stale-max-stale`, `consistent`, `cached-…` and `kv-cached`, `index-…` but for
+//!   `index-invalid`, `pretty`, `gzip` and `gzip-error`, `dc-own`, `peer-param`, `filter-…` and
+//!   `json-malformed-body`;
 //! - those of routes that unsu does not serve yet: `agent`, `agent-node`, `agent-self`, the three
 //!   of `operator`, and `snapshot`.
 
