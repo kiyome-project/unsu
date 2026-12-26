@@ -1175,16 +1175,26 @@ fn sigterm_during_the_start_ends_it() {
 // req: RFT-004, SEC-004
 #[test]
 fn a_dev_agent_ended_during_its_start_leaves_no_files() {
-    for _ in 0..5 {
+    let ended = |_: &i32| {
         let tmp = tmp();
         let mut agent = Agent::spawn(ports(), &["-dev"], tmp.path());
-        // It is made before anything else of the start.
-        wait_until("the directory", BOUND, || !entries(tmp.path()).is_empty());
-        agent.signal(Signal::SIGTERM);
+        let mut exited = false;
+        // It is made before anything else of the start, and a start on a taken port removes it.
+        wait_until("the directory", BOUND, || {
+            exited = agent.exited().is_some();
+            exited || !entries(tmp.path()).is_empty()
+        });
+        if !exited {
+            agent.signal(Signal::SIGTERM);
+        }
         let (code, log) = agent.ended();
         assert_eq!(code, Some(1), "{log}");
         assert_eq!(entries(tmp.path()).len(), 0, "{log}");
-    }
+        let taken = log.contains("Address already in use");
+        assert!(taken || !exited, "{log}");
+        !taken
+    };
+    assert_eq!((0..20).filter(ended).take(5).count(), 5);
 }
 
 // req: AGT-001
