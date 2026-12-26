@@ -3,9 +3,9 @@
 //!
 //! hyper answers some requests itself, without a body, without `response_headers` and without a
 //! line in the log above DEBUG, and closes:
-//! - 431 for a header block of more than 417 792 bytes or 100 lines, where Consul takes 1 052 672
-//!   bytes and any number of lines (http-api.md §9.12), and for a `Content-Length` of
-//!   18446744073709551615 or one less;
+//! - 431 for a request line and headers of more than 131 072 bytes together (ruling M5-Q75) or of
+//!   more than 100 lines, where Consul takes 1 052 672 bytes and any number of lines (http-api.md
+//!   §9.12), and for a `Content-Length` of 18446744073709551615 or one less;
 //! - 414 for a target of more than 65 534 bytes;
 //! - 400 for what is no HTTP/1.0 or 1.1, and for a raw `<`, `>`, `` ` ``, control character or
 //!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9);
@@ -70,6 +70,21 @@ const TOO_MANY: &[u8] = b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/p
 /// What a client reads when all clients together are above theirs (ruling M5-Q39; unsu text).
 const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 50\r\nConnection: close\r\n\r\nToo many open connections, please try again later\n";
 
+/// The most bytes of a request line and its headers (unsu value; ruling M5-Q75): they are held for
+/// as long as a read blocks and count in no budget, and 100 lines have room for a long `?filter=`
+/// or token.
+const HEADERS_MAX: usize = 128 << 10;
+
+/// The most connections of all clients together, however many files may be open (unsu value;
+/// ruling M5-Q75): each may hold [`HEADERS_MAX`].
+const CONNS_MAX: u64 = 16_384;
+
+/// The connections of all clients together, where so many files may be open. The RPC port, Raft and
+/// gossip need some as well (ruling M5-Q39).
+fn all_conns(open_files: u64) -> u64 {
+    (open_files / 2).min(CONNS_MAX)
+}
+
 /// How often a line that clients can cause is logged (unsu value; ruling M5-Q39).
 const LOG_EVERY: Duration = Duration::from_mins(1);
 
@@ -97,9 +112,8 @@ impl HttpServer {
     pub fn start(listeners: Vec<Listener>, api: Api) -> Self {
         let limits = ConnLimits {
             per_client: api.config.limits.http_max_conns_per_client,
-            // ruling: M5-Q39: the RPC port, Raft and gossip need files as well. The system does
-            // not refuse this; 1024 is its usual limit.
-            all: unsu_sys::open_files().unwrap_or(1024) / 2,
+            // The system does not refuse this; 1024 is its usual limit.
+            all: all_conns(unsu_sys::open_files().unwrap_or(1024)),
             handshake: api.config.limits.https_handshake_timeout,
         };
         let stopping = api.stopping.clone();
@@ -308,6 +322,11 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
         }
     });
     let served = http1::Builder::new()
+        // The first is the border for headers; the second alone lets nearly twice that pass if it
+        // comes at once. The second limits what hyper reads and keeps behind them, of the next
+        // request, while this one is at work: up to some 400 KB without it.
+        .max_header_size(HEADERS_MAX)
+        .max_buf_size(HEADERS_MAX)
         // [`Timed`] has the timers.
         .header_read_timeout(None)
         // ruling: M5-Q27.
@@ -390,7 +409,7 @@ mod tests {
     use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
     use tokio_util::sync::CancellationToken;
 
-    use super::{ConnLimits, HttpServer, Listener, prepare, serve_conn, start_with};
+    use super::{ConnLimits, HttpServer, Listener, all_conns, prepare, serve_conn, start_with};
     use crate::ConnInfo;
     use crate::body::tests::limits;
     use crate::body::{Cap, bytes};
@@ -1362,10 +1381,6 @@ mod tests {
         for (request, want) in [
             (get(&long(65_535)), "414 URI Too Long"),
             (lines(101).into(), "431 Request Header Fields Too Large"),
-            (
-                format!("GET / HTTP/1.1\r\nX: {}", long(417_792)).into(),
-                "431 Request Header Fields Too Large",
-            ),
             (get("/v1/kv/a<b"), bad),
             (get("/v1/kv/a>b"), bad),
             (get("/v1/kv/a`b"), bad),
@@ -1407,5 +1422,80 @@ mod tests {
         let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
         client.write_all(preface).await.unwrap();
         assert_eq!(rest(&mut client).await, b"");
+    }
+
+    // req: ARC-6, API-003
+    #[tokio::test]
+    async fn headers_have_at_most_128_kib() {
+        // ruling: M5-Q75.
+        async fn status<C: AsyncRead + AsyncWrite + Unpin>(
+            (mut client, _conn): (C, Conn),
+            sent: &str,
+        ) -> String {
+            // The server may close before it has all.
+            let _ = client.write_all(sent.as_bytes()).await;
+            let _ = client.flush().await;
+            read_answer(&mut client).await.0[9..12].to_owned()
+        }
+        let headers = |len: usize| {
+            let line = "GET / HTTP/1.1\r\n";
+            let end = "\r\n\r\n";
+            let value = "a".repeat(len - line.len() - "X: ".len() - end.len());
+            format!("{line}X: {value}{end}")
+        };
+        let not_ended = headers(131_073);
+        for (sent, want) in [
+            (&headers(131_072)[..], "200"),
+            (&headers(131_073), "431"),
+            (&headers(200_000), "431"),
+            (&not_ended[..131_072], "431"),
+        ] {
+            let len = sent.len();
+            // A little at a time, and all at once.
+            assert_eq!(status(connect(), sent).await, want, "{len}");
+            let (client, server) = duplex(1 << 20);
+            let at_once = (client, Conn::new(server, None, 5 * S));
+            assert_eq!(status(at_once, sent).await, want, "{len} at once");
+            assert_eq!(status(connect_tls().await, sent).await, want, "{len}, TLS");
+        }
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn little_is_read_behind_a_request_at_work() {
+        // ruling: M5-Q75.
+        let (mut client, server) = duplex(1 << 20);
+        let _conn = Conn::new(server, None, 5 * S);
+        // hyper reads more at once after a large body.
+        let value = vec![b'v'; 512 << 10];
+        let line = format!("Content-Length: {}", value.len());
+        let put = String::from_utf8(put_body(&line)).unwrap();
+        let put = put.replacen("/body", "/value", 1);
+        client.write_all(put.as_bytes()).await.unwrap();
+        client.write_all(&value).await.unwrap();
+        assert_eq!(read_answer(&mut client).await.1.len(), value.len());
+
+        let mut sent = get("/wait");
+        sent.resize(1 << 20, b'x');
+        client.write_all(&sent).await.unwrap();
+        sleep(S).await;
+        // The room is what the server has read.
+        let read = client.write(&sent).await.unwrap();
+        assert!(read <= 256 << 10, "{read}");
+    }
+
+    // req: ARC-6, API-001
+    #[test]
+    fn many_open_files_do_not_make_more_connections() {
+        // rulings: M5-Q39, M5-Q75.
+        for (files, conns) in [
+            (1024, 512),
+            (32_766, 16_383),
+            (32_768, 16_384),
+            (32_770, 16_384),
+            (u64::MAX, 16_384),
+        ] {
+            assert_eq!(all_conns(files), conns);
+        }
     }
 }

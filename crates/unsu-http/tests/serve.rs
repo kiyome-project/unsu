@@ -378,3 +378,38 @@ async fn half_of_the_open_files_are_for_connections() {
     let refusal = read(&mut TcpStream::connect(s.addr).await.unwrap()).await;
     assert!(refusal.starts_with("HTTP/1.1 503 "), "{refusal}");
 }
+
+// req: API-003, API-005, KV-001
+#[tokio::test]
+async fn long_headers_and_a_large_value_go_together() {
+    let s = start_with(-1, "bootstrap = true\n", "127.0.0.1:0").await;
+    wait_until("a leader", || s.server.leadership().borrow().is_some())
+        .await
+        .unwrap();
+    // Below the 128 KiB of ruling M5-Q75, on one connection.
+    let token = "t".repeat(60_000);
+    let headers = format!("Host: localhost\r\nX-A: {token}\r\nX-B: {token}\r\n");
+    let value = "v".repeat(512 << 10);
+    let put = format!(
+        "PUT /v1/kv/a HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{value}",
+        value.len()
+    );
+    let mut io = send(s.addr, &put).await;
+    assert_eq!(
+        answer(&mut io).await,
+        ("HTTP/1.1 200 OK".into(), "true".into())
+    );
+    let get = format!("GET /v1/kv/a?raw HTTP/1.1\r\n{headers}\r\n");
+    io.write_all(get.as_bytes()).await.unwrap();
+    assert_eq!(answer(&mut io).await.1.len(), value.len());
+    // 16 000 bytes of filter, each of its names written as `%xx`.
+    let filter = format!("Node!=\"{}\"", "%61".repeat(15_990));
+    let filter = filter.replace('"', "%22").replace('=', "%3D");
+    let get = format!(
+        "GET /v1/catalog/nodes?filter={filter} HTTP/1.1\r\nHost: localhost\r\nX-A: {token}\r\n\r\n"
+    );
+    io.write_all(get.as_bytes()).await.unwrap();
+    let (status, body) = answer(&mut io).await;
+    assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
+    assert!(body.starts_with('['), "{body}");
+}
