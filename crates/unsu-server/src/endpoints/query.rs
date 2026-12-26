@@ -182,7 +182,12 @@ impl Server {
     pub(super) async fn query_apply(&self, r: &PreparedQueryRequest) -> Served {
         let mut r = r.clone();
         if r.op == "create" {
-            // ruling: M4c-Q133: a new ID, drawn again while taken; a given one is ignored.
+            if r.query.as_ref().is_some_and(|q| !q.id.is_empty()) {
+                // http-api.md §9.14; ruling: M5-Q54.
+                let text = "ID must be empty when creating a new prepared query".to_owned();
+                return Err(ErrorReply::from(text).into());
+            }
+            // ruling: M4c-Q133: a new ID, drawn again while taken.
             let snap = self.reader().snapshot();
             let id = std::iter::repeat_with(|| self.0.ids.generate().to_string())
                 .take(DRAWS)
