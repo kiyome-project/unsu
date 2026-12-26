@@ -225,6 +225,39 @@ fn checks(r: &RegisterRequest) -> impl Iterator<Item = &HealthCheck> {
     one.chain(r.checks.iter().flatten())
 }
 
+/// `faults` as one text, with a line for each (`http-api.md` §9.20).
+fn combined(faults: &[String]) -> Result<(), String> {
+    let errors = match faults.len() {
+        0 => return Ok(()),
+        1 => "error",
+        _ => "errors",
+    };
+    Err(format!(
+        "{} {errors} occurred:\n\t* {}\n\n",
+        faults.len(),
+        faults.join("\n\t* ")
+    ))
+}
+
+/// Refuses what Consul refuses over HTTP (`http-api.md` §9.20). Whether it does so on `0x04` is not
+/// recorded.
+pub(crate) fn refuse_over_http(r: &RegisterRequest) -> Result<(), String> {
+    let Some(s) = r.service.as_deref() else {
+        return Ok(());
+    };
+    let mut faults = Vec::new();
+    if s.ai != Opaque::Nil {
+        faults.push("ai is ent only feature".to_owned());
+    }
+    let sidecar = s.connect.sidecar_service.as_deref();
+    if sidecar.is_some_and(|s| !s.id.is_empty()) {
+        faults.push(
+            "A SidecarService cannot specify an ID as this is managed by the agent".to_owned(),
+        );
+    }
+    combined(&faults)
+}
+
 /// The port of the default entry of `ports`, or the text for the first fault in them
 /// (`http-api.md` §9.20).
 fn default_port(ports: &[ServicePort]) -> Result<i64, String> {
@@ -286,16 +319,9 @@ fn set_port(s: &mut NodeService) -> Result<(), String> {
     if s.connect.native && no_port && ports.is_empty() {
         faults.push("Port or SocketPath must be set for a Connect native service.".into());
     }
-    if faults.is_empty() {
-        s.port = port;
-        return Ok(());
-    }
-    let errors = if faults.len() == 1 { "error" } else { "errors" };
-    Err(format!(
-        "{} {errors} occurred:\n\t* {}\n\n",
-        faults.len(),
-        faults.join("\n\t* ")
-    ))
+    combined(&faults)?;
+    s.port = port;
+    Ok(())
 }
 
 /// The text for a check of `r` that names another node (`http-api.md` §9.14, §9.24).

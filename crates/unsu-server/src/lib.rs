@@ -338,6 +338,8 @@
 //!     (M5-Q43).
 //!   - The request holds no listener budget. One of 4 MiB less 64 KiB or more is refused at once,
 //!     on the leader too ([`REQUEST_TOO_LARGE`], M5-Q50).
+//!   - A registration of a service with `AI`, or with an `ID` for its sidecar, is refused: that is
+//!     recorded over HTTP alone (`http-api.md` §9.20).
 //!   - The RPC port ends its calls at [`Server::shutdown`] by closing its sessions; nothing ends a
 //!     read served here, and a new read is still served or forwarded. The caller must stop calling
 //!     and drop its calls.

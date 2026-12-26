@@ -38,6 +38,7 @@ use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
+pub(crate) use catalog::refuse_over_http;
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use operator::{Transfers, autopilot_defaults};
 use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};

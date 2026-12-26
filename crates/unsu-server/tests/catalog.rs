@@ -1876,6 +1876,43 @@ fn an_agent_that_repeats_its_ports_changes_nothing() {
     });
 }
 
+// req: CAT-001, WIRE-004
+#[test]
+fn ai_and_the_id_of_a_sidecar_are_refused_over_http() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w15`
+        let ai = "ai is ent only feature";
+        let id = "A SidecarService cannot specify an ID as this is managed by the agent";
+        let sidecar = |sidecar: Value| json!({"SidecarService": sidecar});
+        for (key, value, text) in [
+            ("AI", json!({}), ai),
+            ("AI", json!({"Role": "r"}), ai),
+            ("Connect", sidecar(json!({"ID": "v"})), id),
+        ] {
+            let mut service = json!({"Service": "s"});
+            service[key] = value;
+            refuses(&s, "n", json!({"Service": service}), &one(text)).await;
+            // On `0x04` it is not recorded.
+            let r = json!({"Node": key, "Address": "192.0.2.1", "Service": service});
+            rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+            stored_service(&s, key).await;
+        }
+        for (key, value) in [
+            ("AI", json!(null)),
+            ("Connect", sidecar(json!({"ID": "", "AI": {}}))),
+        ] {
+            let mut service = json!({"Service": "s"});
+            service[key] = value;
+            put(&s, "good", json!({"Service": service})).await?;
+        }
+        // Only an agent is recorded to refuse this (`w16`).
+        let mut service = json!({"Service": "s", "Ports": [port("a", 80, true)]});
+        service["Connect"] = sidecar(json!({}));
+        put(&s, "good", json!({"Service": service})).await?;
+        Ok(())
+    });
+}
+
 // req: CAT-001, SNAP-001, WIRE-004
 #[test]
 fn the_fields_of_a_sidecar_and_an_upstream_are_kept() {

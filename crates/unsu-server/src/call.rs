@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use unsu_rpc::{Method, Request, decode_request};
 
 use crate::Server;
+use crate::endpoints::refuse_over_http;
 use crate::offload::{LARGE, Permit};
 use crate::raft::MAX_ENTRY;
 
@@ -70,11 +71,12 @@ impl Server {
         if 1 + body.len() > MAX_ENTRY {
             return Err(REQUEST_TOO_LARGE.into());
         }
-        // Everything else that it refuses is the leader's to say.
-        if let Request::CatalogRegister(r) = &request
-            && self.filled(r).is_err_and(|e| e.text == REQUEST_TOO_LARGE)
-        {
-            return Err(REQUEST_TOO_LARGE.into());
+        // Everything else that `filled` refuses is the leader's to say.
+        if let Request::CatalogRegister(r) = &request {
+            if self.filled(r).is_err_and(|e| e.text == REQUEST_TOO_LARGE) {
+                return Err(REQUEST_TOO_LARGE.into());
+            }
+            refuse_over_http(r)?;
         }
         // Not kept beside its copy for the whole of a blocking read.
         drop(request);
