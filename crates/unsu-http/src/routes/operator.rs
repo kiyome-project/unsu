@@ -175,6 +175,12 @@ impl From<AutopilotConfig> for AutopilotConfiguration {
     }
 }
 
+/// Reads `body` as autopilot's configuration, for the fuzzer.
+#[cfg(any(fuzzing, test))]
+pub(crate) fn fuzz(body: &[u8]) {
+    drop(decode::<AutopilotConfiguration>(body, &CONFIGURATION));
+}
+
 async fn configuration(args: Args) -> Result<Response, Response> {
     let reply = ask::<AutopilotConfig>(args, Request::OperatorAutopilotGetConfiguration);
     let (config, charge) = reply.await?;
@@ -186,7 +192,7 @@ async fn configure(
     (State(api), Extension(conn), Extension(query), headers, _, body): WriteArgs,
 ) -> Result<Response, Response> {
     // Kept to the end, see [`WriteArgs`].
-    let body = bytes(&api.config.limits, body, Cap::General).await?;
+    let body = bytes(&api.config.limits, body, Cap::Autopilot).await?;
     let sent: AutopilotConfiguration = decode(&body, &CONFIGURATION)?;
     let cas = query.get("cas").map(parse_uint).transpose();
     let cas = cas.map_err(|problem| {

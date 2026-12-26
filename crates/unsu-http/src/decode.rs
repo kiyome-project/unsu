@@ -1250,14 +1250,15 @@ pub mod fuzzing {
             ..Shape::new("struct { *structs.Alias }")
         };
         // The seeds begin with a digit.
-        match which.wrapping_sub(b'0') % 7 {
+        match which.wrapping_sub(b'0') % 8 {
             0 => drop(decode::<RegisterRequest>(body, &strict)),
             1 => drop(decode::<Vec<RegisterRequest>>(body, &api)),
             2 => drop(decode::<DeregisterRequest>(body, &alias)),
             3 => drop(decode::<Session>(body, &alias)),
             4 => drop(decode::<PreparedQuery>(body, &strict)),
             5 => drop(decode::<CoordinateUpdateRequest>(body, &strict)),
-            _ => crate::routes::txn::fuzz(body),
+            6 => crate::routes::txn::fuzz(body),
+            _ => crate::routes::operator::fuzz(body),
         }
     }
 }
@@ -2639,7 +2640,7 @@ mod tests {
         for seed in std::fs::read_dir(seeds).unwrap() {
             let mut seed = std::fs::read(seed.unwrap().path()).unwrap();
             // Each as every struct, whole and cut short.
-            for which in 0..7 {
+            for which in 0..8 {
                 seed[0] = which;
                 for end in 0..=seed.len() {
                     fuzzing::body(&seed[..end]);
@@ -2647,6 +2648,6 @@ mod tests {
             }
             count += 1;
         }
-        assert!(count >= 7);
+        assert!(count >= 8);
     }
 }

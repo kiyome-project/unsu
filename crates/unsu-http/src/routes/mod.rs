@@ -4,7 +4,7 @@ mod catalog;
 mod coordinate;
 mod health;
 mod kv;
-mod operator;
+pub(crate) mod operator;
 mod query;
 mod session;
 mod status;

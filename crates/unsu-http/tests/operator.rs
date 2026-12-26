@@ -9,8 +9,8 @@ use std::time::Duration;
 use axum::Router;
 use common::support::{self, Cluster, NodeOpts, addr, node_id, wait_until};
 use common::{
-    Answer, Host, assert_answer, assert_steps, get, on_server, on_three, recorded, request, same,
-    send, send_body,
+    Answer, Host, assert_answer, assert_steps, cut, get, on_server, on_three, recorded, request,
+    same, send, send_body,
 };
 use regex::Regex;
 use serde_json::{Value, json};
@@ -130,7 +130,7 @@ fn raft_configuration() {
                     "Voter",
                 ];
                 assert_eq!(keys(server), BTreeSet::from(known));
-                // Only the server that answers knows its name (ruling M4c-Q97).
+                // Without gossip only the server that answers has a name.
                 let answers = server["ID"] == id(answering);
                 assert_eq!(server["Node"] == "node-1", answers, "{query}: {server}");
                 assert_eq!(server["Leader"], server["ID"] == id(t.numbers[0]));
@@ -138,6 +138,43 @@ fn raft_configuration() {
         }
         let got = ask(&t.leader.app, "GET", &format!("{RAFT}?index=abc")).await;
         assert_eq!(got, refused(400, "Invalid index"));
+    });
+}
+
+// req: API-001, API-004
+#[test]
+fn raft_configuration_names_every_server() {
+    on_nodes(3, async |c, leader, host| {
+        let other = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let follower = Host::new(&c, other, "datacenter = \"unsu-ref\"\n").app;
+        // http-api.md §7.3: `Node`, by the ID.
+        let names = |a: &Answer| {
+            let servers = a.json()["Servers"].as_array().unwrap().clone();
+            let names = servers.iter().map(|s| (s["ID"].clone(), s["Node"].clone()));
+            names.collect::<Vec<_>>()
+        };
+        let all = |a: &Answer| {
+            let known = |i| {
+                (
+                    json!(support::node_uuid(i).to_string()),
+                    json!(support::host(i)),
+                )
+            };
+            let names = names(a);
+            names.len() == 3 && c.all().into_iter().all(|i| names.contains(&known(i)))
+        };
+        let stale = format!("{RAFT}?stale");
+        for (app, path) in [(&host.app, RAFT), (&follower, RAFT), (&follower, &*stale)] {
+            until(app, path, all).await;
+        }
+        // A dead server, which one looks for here, keeps its name.
+        let off = r#"{"CleanupDeadServers":false}"#;
+        assert_eq!(put(&follower, "", off).await, refused(200, "true"));
+        assert_eq!(config(&host.app).await.0["CleanupDeadServers"], false);
+        let dead = c.all().into_iter().find(|i| ![leader, other].contains(i));
+        c.crash(dead.unwrap());
+        until(&host.app, HEALTH, |a| a.text().contains("failed")).await;
+        assert!(all(&get(&host.app, RAFT).await));
     });
 }
 
@@ -184,7 +221,8 @@ fn raft_peer() {
         }
         let gone = addr(t.numbers[2]);
         let path = format!("{PEER}?address={gone}");
-        let a = send(app, request("DELETE", &path)).await;
+        // Through the server that does not lead, which stays.
+        let a = send(&t.follower.app, request("DELETE", &path)).await;
         assert_eq!((a.status.as_u16(), a.text()), (200, ""));
         let kind = Some("application/json; charset=utf-8");
         assert_eq!(a.header("content-type"), kind);
@@ -287,6 +325,10 @@ fn autopilot_put() {
                 assert_eq!(config[key].to_string(), want, "{body}: {key}");
             }
         }
+        // http-api.md §9.23
+        let a = send_body(&app, "PUT", CONFIG, cut("{")).await;
+        let text = "Error parsing autopilot config: unexpected EOF";
+        assert_eq!((a.status.as_u16(), a.text()), (400, text));
         for (len, status) in [(524_288, 200), (524_289, 413)] {
             let body = "{}".to_owned() + &" ".repeat(len - 2);
             assert_eq!(put(&app, "", &body).await.0, status);

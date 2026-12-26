@@ -17,6 +17,8 @@ const DOCS: &str = "https://developer.hashicorp.com/docs/agent/config/config-fil
 #[derive(Clone, Copy)]
 pub(crate) enum Cap {
     General,
+    /// That of `General`, but autopilot's configuration has its own text for a body that is cut.
+    Autopilot,
     Kv,
     Txn,
 }
@@ -26,7 +28,9 @@ impl Cap {
     fn exceeded(self, max: u64, length: Option<u64>) -> Response {
         // http-api.md §9.14.
         let mut res = too_large(match (self, length) {
-            (Self::General, _) => format!("Request body too large, max size: {max} bytes"),
+            (Self::General | Self::Autopilot, _) => {
+                format!("Request body too large, max size: {max} bytes")
+            }
             (Self::Kv, None) => {
                 format!("Request body too large. Max allowed is {max} bytes.")
             }
@@ -42,7 +46,7 @@ impl Cap {
         });
         let close = HeaderValue::from_static("close");
         res.headers_mut().insert(header::CONNECTION, close);
-        if matches!(self, Self::General) {
+        if matches!(self, Self::General | Self::Autopilot) {
             res.extensions_mut().insert(NoPolicy);
         }
         res
@@ -52,6 +56,7 @@ impl Cap {
     fn cut(self) -> Response {
         let (status, prefix) = match self {
             Self::General => (StatusCode::BAD_REQUEST, "Request decode failed: "),
+            Self::Autopilot => (StatusCode::BAD_REQUEST, "Error parsing autopilot config: "),
             Self::Kv => (StatusCode::INTERNAL_SERVER_ERROR, ""),
             Self::Txn => (StatusCode::BAD_REQUEST, "Failed to parse body: "),
         };
@@ -68,7 +73,7 @@ impl Cap {
 /// the budget, and the connection closes.
 pub(crate) async fn bytes(limits: &Limits, mut body: Body, cap: Cap) -> Result<Bytes, Response> {
     let max = match cap {
-        Cap::General => limits.http_max_request_body_size,
+        Cap::General | Cap::Autopilot => limits.http_max_request_body_size,
         Cap::Kv => limits.kv_max_value_size,
         Cap::Txn => limits.txn_max_req_len,
     };
@@ -285,6 +290,11 @@ pub(crate) mod tests {
         for sent in [&br#"{"Node":"a"}"#[..], b""] {
             for (cap, status, text) in [
                 (Cap::General, 400, "Request decode failed: unexpected EOF"),
+                (
+                    Cap::Autopilot,
+                    400,
+                    "Error parsing autopilot config: unexpected EOF",
+                ),
                 (Cap::Kv, 500, "unexpected EOF"),
                 (Cap::Txn, 400, "Failed to parse body: unexpected EOF"),
             ] {
