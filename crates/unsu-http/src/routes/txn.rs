@@ -123,6 +123,12 @@ impl From<TxnOp> for unsu_structs::TxnOp {
     }
 }
 
+/// Reads `body` as the operations of a transaction, for the fuzzer.
+#[cfg(any(fuzzing, test))]
+pub(crate) fn fuzz(body: &[u8]) {
+    drop(decode::<Vec<TxnOp>>(body, &TXN));
+}
+
 /// What a transaction says about its reply (http-api.md §9.15).
 #[derive(Clone, Copy, PartialEq)]
 enum Meta {

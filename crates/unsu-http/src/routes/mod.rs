@@ -7,7 +7,7 @@ mod kv;
 mod query;
 mod session;
 mod status;
-mod txn;
+pub(crate) mod txn;
 
 use axum::body::Body;
 use axum::extract::State;
