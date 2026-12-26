@@ -1876,39 +1876,57 @@ fn an_agent_that_repeats_its_ports_changes_nothing() {
     });
 }
 
+/// The text between the headings `from` and `to` of the log `w17`.
+fn w17(from: &str, to: &str) -> &'static str {
+    let log = include_str!("../../../fixtures/api/server-agent/logs/w17-1.txt");
+    let log = log.split_once(from).unwrap().1;
+    log.split_once(to).unwrap().0
+}
+
 // req: CAT-001, WIRE-004
 #[test]
-fn ai_and_the_id_of_a_sidecar_are_refused_over_http() {
+fn a_registration_is_refused_as_recorded() {
     on_reference(async |s| {
-        // http-api.md §9.20, `w15`
-        let ai = "ai is ent only feature";
-        let id = "A SidecarService cannot specify an ID as this is managed by the agent";
-        let sidecar = |sidecar: Value| json!({"SidecarService": sidecar});
-        for (key, value, text) in [
-            ("AI", json!({}), ai),
-            ("AI", json!({"Role": "r"}), ai),
-            ("Connect", sidecar(json!({"ID": "v"})), id),
-        ] {
-            let mut service = json!({"Service": "s"});
-            service[key] = value;
-            refuses(&s, "n", json!({"Service": service}), &one(text)).await;
-            // On `0x04` it is not recorded.
-            let r = json!({"Node": key, "Address": "192.0.2.1", "Service": service});
-            rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
-            stored_service(&s, key).await;
+        // http-api.md §9.20; 4 services are good
+        let log = w17("\n== 3. ", "\n== 4. ");
+        let (mut refusals, mut good, mut more) = (0, 0, "");
+        for line in log.lines().skip(1) {
+            if let Some(line) = line.strip_prefix("  ").filter(|l| l.starts_with('"')) {
+                more = line;
+            }
+            let Some(answer) = line.strip_prefix("    0x04 register: Error ") else {
+                continue;
+            };
+            let (text, result) = answer.rsplit_once("; ").unwrap();
+            let text: String = serde_json::from_str(text).unwrap();
+            let service: Value = serde_json::from_str(&format!(r#"{{"Service":"s",{more}}}"#))?;
+            // The HTTP API's way, then the RPC port's.
+            let more = json!({"Service": service});
+            let r = json!({"Node": "wire", "Address": "192.0.2.1", "Service": service});
+            if text.is_empty() {
+                put(&s, "called", more).await?;
+                rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+                let want: Value = serde_json::from_str(result.strip_prefix("stored ").unwrap())?;
+                for node in ["called", "wire"] {
+                    let got = stored_service(&s, node).await;
+                    assert_eq!(got.port, want["Port"], "{service}");
+                    assert_eq!(serde_json::to_value(&got.ports)?, want["Ports"]);
+                    let sidecar = got.connect.sidecar_service.is_some();
+                    assert_eq!(sidecar, !want["SidecarService"].is_null(), "{service}");
+                }
+                good += 1;
+            } else {
+                assert_eq!(result, "not stored");
+                refuses(&s, "n", more, &text).await;
+                let got = refused(1, "Catalog.Register", &enc(&r)).await;
+                assert_eq!(got, text, "{service}");
+                assert_eq!(stored(&s, "wire").await.0, None, "{service}");
+                refusals += 1;
+            }
+            let gone = json!({"Node": "wire"});
+            rpc(&addr(1), "Catalog.Deregister", &enc(&gone)).await?;
         }
-        for (key, value) in [
-            ("AI", json!(null)),
-            ("Connect", sidecar(json!({"ID": "", "AI": {}}))),
-        ] {
-            let mut service = json!({"Service": "s"});
-            service[key] = value;
-            put(&s, "good", json!({"Service": service})).await?;
-        }
-        // Only an agent is recorded to refuse this (`w16`).
-        let mut service = json!({"Service": "s", "Ports": [port("a", 80, true)]});
-        service["Connect"] = sidecar(json!({}));
-        put(&s, "good", json!({"Service": service})).await?;
+        assert_eq!((refusals, good), (22, 4));
         Ok(())
     });
 }

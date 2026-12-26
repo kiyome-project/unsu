@@ -225,39 +225,6 @@ fn checks(r: &RegisterRequest) -> impl Iterator<Item = &HealthCheck> {
     one.chain(r.checks.iter().flatten())
 }
 
-/// `faults` as one text, with a line for each (`http-api.md` §9.20).
-fn combined(faults: &[String]) -> Result<(), String> {
-    let errors = match faults.len() {
-        0 => return Ok(()),
-        1 => "error",
-        _ => "errors",
-    };
-    Err(format!(
-        "{} {errors} occurred:\n\t* {}\n\n",
-        faults.len(),
-        faults.join("\n\t* ")
-    ))
-}
-
-/// Refuses what Consul refuses over HTTP (`http-api.md` §9.20). Whether it does so on `0x04` is not
-/// recorded.
-pub(crate) fn refuse_over_http(r: &RegisterRequest) -> Result<(), String> {
-    let Some(s) = r.service.as_deref() else {
-        return Ok(());
-    };
-    let mut faults = Vec::new();
-    if s.ai != Opaque::Nil {
-        faults.push("ai is ent only feature".to_owned());
-    }
-    let sidecar = s.connect.sidecar_service.as_deref();
-    if sidecar.is_some_and(|s| !s.id.is_empty()) {
-        faults.push(
-            "A SidecarService cannot specify an ID as this is managed by the agent".to_owned(),
-        );
-    }
-    combined(&faults)
-}
-
 /// The port of the default entry of `ports`, or the text for the first fault in them
 /// (`http-api.md` §9.20).
 fn default_port(ports: &[ServicePort]) -> Result<i64, String> {
@@ -280,10 +247,9 @@ fn default_port(ports: &[ServicePort]) -> Result<i64, String> {
     default.ok_or_else(|| "One of the Ports must be marked as Default".into())
 }
 
-/// Checks the ports of `s`, and the destination of a `connect-proxy`, as `http-api.md` §9.20 has
-/// it, and makes the port of the default entry of `Ports` its `Port`. `Err` is the recorded text,
-/// with a line for each fault.
-fn set_port(s: &mut NodeService) -> Result<(), String> {
+/// Refuses what `http-api.md` §9.20 refuses of a service, and makes the port of the default entry of
+/// `Ports` its `Port`. `Err` is the recorded text, with a line for each fault in the recorded order.
+pub(super) fn check_service(s: &mut NodeService) -> Result<(), String> {
     let ports = kiyome_codec::to_vec(&s.ports)
         .and_then(|b| kiyome_codec::from_slice::<Option<Vec<Option<ServicePort>>>>(&b));
     let Ok(ports) = ports else {
@@ -292,13 +258,34 @@ fn set_port(s: &mut NodeService) -> Result<(), String> {
     };
     let ports = ports.unwrap_or_default();
     let ports: Vec<_> = ports.into_iter().map(Option::unwrap_or_default).collect();
+    // The port of the default entry does not count.
     let no_port = s.port == 0 && s.socket_path.is_empty();
     let proxy = s.kind == "connect-proxy";
     let mut port = s.port;
     let mut faults = Vec::new();
-    if !ports.is_empty() && proxy {
-        faults.push("Ports cannot be set for a connect-proxy".to_owned());
-    } else if !ports.is_empty() {
+    if s.ai != Opaque::Nil {
+        faults.push("ai is ent only feature".to_owned());
+    } else if proxy {
+        if !ports.is_empty() {
+            faults.push("Ports cannot be set for a connect-proxy".into());
+        }
+        if no_port {
+            faults.push("Port or SocketPath must be set for a connect-proxy".into());
+        }
+    }
+    if proxy && s.proxy.destination_service_name.is_empty() {
+        faults.push(
+            "Proxy.DestinationServiceName must be non-empty for Connect proxy services".into(),
+        );
+    }
+    let sidecar = s.connect.sidecar_service.as_deref();
+    if sidecar.is_some_and(|s| !s.id.is_empty()) {
+        faults.push("A SidecarService cannot specify an ID as this is managed by the agent".into());
+    }
+    if s.connect.native && no_port {
+        faults.push("Port or SocketPath must be set for a Connect native service.".into());
+    }
+    if !proxy && !ports.is_empty() {
         if s.port != 0 {
             faults.push("Cannot set both Port and Ports".into());
         }
@@ -307,21 +294,19 @@ fn set_port(s: &mut NodeService) -> Result<(), String> {
             Err(text) => faults.push(text),
         }
     }
-    if proxy && no_port {
-        faults.push("Port or SocketPath must be set for a connect-proxy".into());
-    }
-    if proxy && s.proxy.destination_service_name.is_empty() {
-        faults.push(
-            "Proxy.DestinationServiceName must be non-empty for Connect proxy services".into(),
-        );
-    }
-    // Beside `Ports` it is not recorded; the default entry gives it a port.
-    if s.connect.native && no_port && ports.is_empty() {
-        faults.push("Port or SocketPath must be set for a Connect native service.".into());
-    }
-    combined(&faults)?;
-    s.port = port;
-    Ok(())
+    let errors = match faults.len() {
+        0 => {
+            s.port = port;
+            return Ok(());
+        }
+        1 => "error",
+        _ => "errors",
+    };
+    Err(format!(
+        "{} {errors} occurred:\n\t* {}\n\n",
+        faults.len(),
+        faults.join("\n\t* ")
+    ))
 }
 
 /// The text for a check of `r` that names another node (`http-api.md` §9.14, §9.24).
@@ -389,7 +374,7 @@ impl Server {
     /// `r` with its absent fields filled, and its Raft entry.
     ///
     /// # Errors
-    /// [`REQUEST_TOO_LARGE`] for an entry above [`MAX_ENTRY`], or a refusal of its ports.
+    /// [`REQUEST_TOO_LARGE`] for an entry above [`MAX_ENTRY`], or a refusal of its service.
     pub(crate) fn filled(
         &self,
         r: &RegisterRequest,
@@ -404,7 +389,7 @@ impl Server {
         r.datacenter.clone_from(&self.0.config.datacenter);
         if let Some(service) = &mut r.service {
             fill_service(service);
-            set_port(service).map_err(ErrorReply::from)?;
+            check_service(service).map_err(ErrorReply::from)?;
         }
         let one = r.check.as_deref_mut().into_iter();
         for check in one.chain(r.checks.iter_mut().flatten()) {
