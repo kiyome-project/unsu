@@ -20,9 +20,9 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, Opts, TICK, addr, archive_with, enc, kv_set, node_id, random, read_all, register, rpc,
-    session_create, sim, snapshot_call, snapshot_header, snapshot_open, snapshot_raw,
-    snapshot_reply, wait_until, within,
+    Cluster, Opts, TICK, addr, archive_with, enc, kv_set, members, node_id, random, read_all,
+    register, rpc, session_create, sim, snapshot_call, snapshot_header, snapshot_open,
+    snapshot_raw, snapshot_reply, tar_gz, wait_until, within,
 };
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, ReadBuf};
 use tokio::sync::Notify;
@@ -642,6 +642,222 @@ fn restore_refusals_follow_section_9_17_r() {
             tokio::time::sleep(Duration::from_millis(500)).await;
             assert_eq!(last_log_index(&c.server(l).unwrap()), before, "{text}");
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The rows of the table "Archives that are none" (`http-api.md` §9.26), made of the archive
+/// `good`: the body, and Consul's text or why ours differs.
+#[allow(clippy::too_many_lines, reason = "one row per text")]
+fn archives_that_are_none(good: &[u8]) -> Vec<(String, Vec<u8>, Result<String, &'static str>)> {
+    let m = members(good);
+    let [(_, meta), (_, state), (_, sums)] = &m[..] else {
+        panic!("{} members", m.len());
+    };
+    let pack =
+        |meta: Option<&[u8]>, state: Option<&[u8]>, sums: Option<&[u8]>, x: Option<&[u8]>| {
+            let named = [
+                ("meta.json", meta),
+                ("state.bin", state),
+                ("SHA256SUMS", sums),
+                ("x", x),
+            ];
+            let there: Vec<_> = named
+                .into_iter()
+                .filter_map(|(name, data)| Some((name, b'0', data?)))
+                .collect();
+            tar_gz(&there)
+        };
+    let flip = |bytes: &[u8], at: usize| {
+        let mut bytes = bytes.to_vec();
+        bytes[at] ^= 0xff;
+        bytes
+    };
+    // Two lines of a hash each; the digit stays one.
+    let wrong = |line: usize| {
+        let mut sums = sums.clone();
+        let at = line * sums.iter().position(|&b| b == b'\n').unwrap() + line;
+        sums[at] = if sums[at] == b'0' { b'1' } else { b'0' };
+        sums
+    };
+    let line = |line: usize| sums.split_inclusive(|&b| b == b'\n').nth(line).unwrap();
+    let (meta, state) = (Some(&meta[..]), Some(&state[..]));
+    let all = Some(&sums[..]);
+    let end = good.len();
+
+    let gunzip = |text: &str| Ok(format!("failed to decompress snapshot: {text}"));
+    let file = |text: &str| Ok(format!("failed to read snapshot file: {text}"));
+    let read = |text: &str| file(&format!("failed reading snapshot: {text}"));
+    let sum = |text: &str| file(&format!("failed checking integrity of snapshot: {text}"));
+    let bare = |text: &str| Ok(text.to_owned());
+    let hash = "hash check failed for";
+    let missing = "file missing for";
+    let either = "both files are at fault, and Consul names one or the other";
+    let unpacked = "in Consul too it depends on what the byte unpacks to";
+
+    let mut rows = vec![
+        ("empty", Vec::new(), gunzip("EOF")),
+        ("1f 8b", vec![0x1f, 0x8b], gunzip("unexpected EOF")),
+        ("cut after 10", good[..10].to_vec(), read("unexpected EOF")),
+        (
+            "cut after 100",
+            good[..100].to_vec(),
+            read("unexpected EOF"),
+        ),
+        ("gzip of 100 x", gzip(&[b'x'; 100]), read("unexpected EOF")),
+        (
+            "cut in the middle",
+            good[..end / 2].to_vec(),
+            file("failed to read or write snapshot data: unexpected EOF"),
+        ),
+        (
+            "without its last byte",
+            good[..end - 1].to_vec(),
+            bare("unexpected EOF"),
+        ),
+        (
+            "without its last 8",
+            good[..end - 8].to_vec(),
+            bare("unexpected EOF"),
+        ),
+        (
+            "wrong CRC",
+            flip(good, end - 8),
+            bare("gzip: invalid checksum"),
+        ),
+        (
+            "gzip of 1024 x",
+            gzip(&[b'x'; 1024]),
+            read("archive/tar: invalid tar header"),
+        ),
+        (
+            "wrong sum of state.bin",
+            pack(meta, state, Some(&wrong(1)), None),
+            sum(&format!("{hash} \"state.bin\"")),
+        ),
+        (
+            "wrong sum of meta.json",
+            pack(meta, state, Some(&wrong(0)), None),
+            sum(&format!("{hash} \"meta.json\"")),
+        ),
+        (
+            "changed byte in state.bin",
+            pack(meta, Some(&flip(state.unwrap(), 5000)), all, None),
+            sum(&format!("{hash} \"state.bin\"")),
+        ),
+        (
+            "changed byte in meta.json",
+            pack(Some(&flip(meta.unwrap(), 100)), state, all, None),
+            sum(&format!("{hash} \"meta.json\"")),
+        ),
+        (
+            "without state.bin",
+            pack(meta, None, all, None),
+            sum(&format!("{hash} \"state.bin\"")),
+        ),
+        (
+            "without meta.json",
+            pack(None, state, all, None),
+            sum(&format!("{hash} \"meta.json\"")),
+        ),
+        (
+            "without the line of state.bin",
+            pack(meta, state, Some(line(0)), None),
+            sum(&format!("{missing} \"state.bin\"")),
+        ),
+        (
+            "without the line of meta.json",
+            pack(meta, state, Some(line(1)), None),
+            sum(&format!("{missing} \"meta.json\"")),
+        ),
+        (
+            "one more file",
+            pack(meta, state, all, Some(b"x")),
+            file("unexpected file \"x\" in snapshot"),
+        ),
+        (
+            "and one more byte",
+            [good, b"x"].concat(),
+            bare("unexpected EOF"),
+        ),
+        (
+            "and 100 more x",
+            [good, &[b'x'; 100]].concat(),
+            bare("gzip: invalid header"),
+        ),
+        (
+            "twice",
+            [good, good].concat(),
+            Err(
+                "our reader stops at the end of the first gzip stream, so it does not know the \
+                 size of the second tar",
+            ),
+        ),
+        (
+            "without SHA256SUMS",
+            pack(meta, state, None, None),
+            Err(either),
+        ),
+        ("gzip of nothing", gzip(b""), Err(either)),
+        (
+            "changed byte in the middle",
+            flip(good, end / 2),
+            Err(unpacked),
+        ),
+    ]
+    .into_iter()
+    .map(|(row, body, text)| (row.to_owned(), body, text))
+    .collect::<Vec<_>>();
+    for n in [1, 9, 10, 11, 100, 1000] {
+        let text = if n < 10 {
+            "unexpected EOF"
+        } else {
+            "gzip: invalid header"
+        };
+        for byte in [b'x', 0] {
+            rows.push((format!("{n} bytes {byte:#x}"), vec![byte; n], gunzip(text)));
+        }
+    }
+    rows
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn archives_that_are_none_are_refused_with_consuls_texts() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let f = followers(&c, l)[0];
+        let (leader, follower) = (c.server(l).unwrap(), c.server(f).unwrap());
+        let path = "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap";
+        let good = std::fs::read(format!("{}{path}", env!("CARGO_MANIFEST_DIR")))?;
+        // Rebuilt, it is restored, so each refusal is of what the row changes.
+        let m = members(&good);
+        let m: Vec<_> = m.iter().map(|(n, d)| (n.as_str(), b'0', &d[..])).collect();
+        restore(&leader, Cursor::new(tar_gz(&m))).await?;
+        let (index, data) = (last_log_index(&leader), c.data(l));
+        let header = snapshot_header(RESTORE, false, DC);
+        let mut wrong = Vec::new();
+        for (row, body, text) in archives_that_are_none(&good) {
+            let (reply, _) = snapshot_call(&addr(l), &header, Some(&body), true).await?;
+            let relayed = restore(&follower, Cursor::new(body)).await;
+            assert_eq!(relayed, Err(reply.error.clone()), "{row}");
+            match text {
+                Ok(text) if text != reply.error => {
+                    wrong.push(format!("{row}: {}\n  not {text}", reply.error));
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    assert_ne!(reply.error, "", "{row}");
+                    println!("{row}: {} ({why})", reply.error);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!((last_log_index(&leader), c.data(l)), (index, data));
         Ok(())
     });
     sim.run().unwrap();

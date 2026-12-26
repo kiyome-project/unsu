@@ -195,6 +195,14 @@ pub enum MachineError {
     // unsu text
     #[error("snapshot archive has {0} bytes after its gzip stream")]
     AfterGzip(u64),
+    /// The end of the archive's gzip stream, or what follows it, in Consul's words.
+    // http-api.md §9.26
+    #[error("{0}")]
+    GzipEnd(&'static str),
+    /// A user archive that ends early, after the tar header of `state.bin`.
+    // http-api.md §9.26
+    #[error("failed to read or write snapshot data: unexpected EOF")]
+    CutState,
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
@@ -540,8 +548,10 @@ impl Machine {
     ///   included (`TooLarge` of the `archive`; ruling M4c-Q115), or when its state would save
     ///   above the apply ceiling (`SavesTooLarge`; ruling M4d-Q75);
     /// - [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more (Q114);
-    /// - [`MachineError::Unread`] and [`MachineError::AfterGzip`] for bytes
-    ///   after the tar or the gzip stream (Q115);
+    /// - [`MachineError::Unread`], [`MachineError::AfterGzip`] and
+    ///   [`MachineError::GzipEnd`] for bytes after the tar or the gzip stream (Q115), the last
+    ///   also for a gzip trailer that is cut or wrong;
+    /// - [`MachineError::CutState`] for an archive cut inside `state.bin`;
     /// - [`MachineError::Archive`] for a tar that is not exactly the three
     ///   regular files of `snapshot.md` §1 in order (Q116).
     pub fn check_user(
@@ -549,7 +559,8 @@ impl Machine {
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
         self.check_len(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
-        let prepared = prepare_restore(archive, self.limits)?;
+        let prepared =
+            prepare_restore(archive, self.limits).map_err(|e| archive_error(archive, e))?;
         // ruling: M4d-Q75: the state must save again within the apply ceiling.
         prepared.check_saved(APPLY_RESTORE_LIMITS)?;
         let meta = prepared.meta().clone();
@@ -559,7 +570,7 @@ impl Machine {
         if meta.index >= 1 << 63 {
             return Err(MachineError::IndexTooLarge(meta.index));
         }
-        check_archive_end(archive, raw_bound(self.limits)).map_err(end_error)?;
+        check_archive_end(archive, raw_bound(self.limits)).map_err(|e| end_error(archive, e))?;
         Ok(meta)
     }
 
@@ -1217,11 +1228,47 @@ fn raw_ceiling() -> u64 {
     RESTORE_ARCHIVE_CEILING
 }
 
+/// The length of a gzip header (RFC 1952).
+const GZIP_HEADER: usize = 10;
+
 /// The members of an archive, in order (`snapshot.md` §1).
 const MEMBERS: [&str; 3] = ["meta.json", "state.bin", "SHA256SUMS"];
 
-/// [`kiyome_snapshot::check_archive_end`]'s refusal in unsu's `0x05` answers (ruling M4d-Q8).
-fn end_error(e: EndError) -> MachineError {
+/// Consul's word for `bytes` that do not start a gzip stream (`1f 8b 08`, `rpc.md` §6, §9.17 r),
+/// or are shorter than its header (`http-api.md` §7.5, §9.26; ruling M5-Q80).
+pub(crate) fn not_gzip(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [] => Some("EOF"),
+        _ if bytes.len() < GZIP_HEADER => Some("unexpected EOF"),
+        [0x1f, 0x8b, 8, ..] => None,
+        _ => Some("gzip: invalid header"),
+    }
+}
+
+/// `e` of reading the user archive `archive`; [`MachineError::CutState`] when that is what it is.
+fn archive_error(archive: &[u8], e: SnapshotError) -> MachineError {
+    let cut = matches!(&e, SnapshotError::Archive(ArchiveError::Gzip(e))
+        if e.kind() == io::ErrorKind::UnexpectedEof);
+    // Refused for the size in its header, `state.bin` was reached.
+    let limits = kiyome_snapshot::Limits {
+        state_bin: 0,
+        ..kiyome_snapshot::Limits::DEFAULT
+    };
+    let reached = || {
+        matches!(
+            kiyome_snapshot::read_archive_with_limits(archive, limits),
+            Err(ArchiveError::TooLarge { member, .. }) if member == MEMBERS[1]
+        )
+    };
+    if cut && reached() {
+        return MachineError::CutState;
+    }
+    e.into()
+}
+
+/// [`kiyome_snapshot::check_archive_end`]'s refusal of `archive` in unsu's `0x05` answers (ruling
+/// M4d-Q8).
+fn end_error(archive: &[u8], e: EndError) -> MachineError {
     match e {
         EndError::TooLarge { limit } => MachineError::Snapshot(SnapshotError::TooLarge {
             member: "archive",
@@ -1241,7 +1288,19 @@ fn end_error(e: EndError) -> MachineError {
         }
         // rpc.md §9.17 r
         EndError::Unread(n) => MachineError::Unread(n),
-        EndError::AfterGzip(n) => MachineError::AfterGzip(n),
+        // http-api.md §9.26: what follows is read as one more gzip stream.
+        EndError::AfterGzip(n) => usize::try_from(n)
+            .ok()
+            .and_then(|n| archive.get(archive.len().checked_sub(n)?..))
+            .and_then(not_gzip)
+            .map_or(MachineError::AfterGzip(n), MachineError::GzipEnd),
+        // http-api.md §9.26: the gzip trailer.
+        EndError::Io(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            MachineError::GzipEnd("unexpected EOF")
+        }
+        EndError::Io(e) if e.to_string().contains("checksum") => {
+            MachineError::GzipEnd("gzip: invalid checksum")
+        }
         EndError::Io(e) => MachineError::Archive(e.to_string()),
         // A variant after v0.9.0: its text without the prefix `Archive` adds again, with or
         // without its colon.
@@ -2004,7 +2063,7 @@ pub(crate) mod tests {
         let bound = 64 << 10;
         let start = std::time::Instant::now();
         let err = check_archive_end(&bomb, bound)
-            .map_err(end_error)
+            .map_err(|e| end_error(&archive, e))
             .unwrap_err();
         assert!(start.elapsed() < Duration::from_secs(2));
         let cap = bound + (1 << 20);

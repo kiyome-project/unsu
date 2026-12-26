@@ -27,7 +27,7 @@ use unsu_structs::go::quote;
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::forward::{Leader, Peer};
-use crate::raft::{MachineError, RESTORE_PART, logged};
+use crate::raft::{MachineError, RESTORE_PART, logged, not_gzip};
 use crate::{RestoreError, Server};
 
 // rpc.md §6: `Op` 0 saves, 1 restores.
@@ -38,8 +38,9 @@ const RESTORE: i64 = 1;
 // unsu text
 const SAVE_BUSY: &str = "a snapshot save is already running";
 
-/// The length of a gzip header (RFC 1952).
-const GZIP_HEADER: usize = 10;
+/// The files that `SHA256SUMS` lists (`snapshot.md` §1).
+const META: &str = "meta.json";
+const STATE: &str = "state.bin";
 
 /// The most bytes one read takes from the client or the leader.
 const CHUNK: usize = 8 << 10;
@@ -294,7 +295,7 @@ async fn restore(
         Leader::Me if server.defers(true) => Err(NO_LEADER.to_owned()),
         Leader::Me => {
             if let Some(text) = not_gzip(&archive) {
-                return Err(text.to_owned());
+                return Err(format!("failed to decompress snapshot: {text}"));
             }
             let done = server.restore_in(slot, archive).await;
             done.map(drop).map_err(|e| restore_text(&e))
@@ -714,44 +715,66 @@ impl Server {
     }
 }
 
-/// Whether `e` is answered bare: the limits name their config key (ruling M4c-Q105).
+/// Whether `e` is answered bare: the limits name their config key (ruling M4c-Q105), and the
+/// end of the archive has no prefix (`http-api.md` §9.26).
 fn bare(e: &MachineError) -> bool {
     matches!(
         e,
         MachineError::Snapshot(SnapshotError::TooLarge { .. } | SnapshotError::Budget { .. })
             | MachineError::Unread(_)
+            | MachineError::GzipEnd(_)
     )
 }
 
-/// The answer to an input that is not gzip (`1f 8b 08`, `rpc.md` §6, §9.17 r), or is shorter than
-/// its header (`http-api.md` §7.5, §9.26; ruling M5-Q80).
-fn not_gzip(archive: &[u8]) -> Option<&'static str> {
-    match archive {
-        [] => Some("failed to decompress snapshot: EOF"),
-        _ if archive.len() < GZIP_HEADER => Some("failed to decompress snapshot: unexpected EOF"),
-        [0x1f, 0x8b, 8, ..] => None,
-        _ => Some("failed to decompress snapshot: gzip: invalid header"),
-    }
-}
-
-/// The `Error` of a restore that failed (ruling M4c-Q105).
+/// The `Error` of a restore that failed (ruling M4c-Q105), in Consul's words where the reader
+/// tells the case apart (`rpc.md` §9.17 r, `http-api.md` §9.26).
 fn restore_text(e: &RestoreError) -> String {
     let RestoreError::Refused(m) = e else {
         return e.to_string();
     };
-    match m {
-        _ if bare(m) => m.to_string(),
-        // rpc.md §9.17 r
-        MachineError::Snapshot(SnapshotError::Archive(ArchiveError::Tar(t))) => {
-            format!("{SNAPSHOT_READ_FAILED}failed reading snapshot: {t}")
-        }
-        MachineError::Snapshot(SnapshotError::Archive(ArchiveError::Checksum(member))) => format!(
-            "{SNAPSHOT_READ_FAILED}failed checking integrity of snapshot: hash check failed for {}",
-            quote(member)
-        ),
-        // rpc.md §9.7
-        _ => format!("{SNAPSHOT_READ_FAILED}{m}"),
+    if bare(m) {
+        return m.to_string();
     }
+    let integrity = |text: String| format!("failed checking integrity of snapshot: {text}");
+    let text = match m {
+        MachineError::Snapshot(SnapshotError::Archive(e)) => match e {
+            ArchiveError::Gzip(e) | ArchiveError::Tar(e) if is_cut(e) => {
+                "failed reading snapshot: unexpected EOF".to_owned()
+            }
+            ArchiveError::Tar(_) => {
+                "failed reading snapshot: archive/tar: invalid tar header".to_owned()
+            }
+            ArchiveError::Checksum(file) | ArchiveError::Missing(file @ (META | STATE)) => {
+                integrity(format!("hash check failed for {}", quote(file)))
+            }
+            ArchiveError::Sums(text) => unlisted(text).map_or_else(
+                || m.to_string(),
+                |file| integrity(format!("file missing for {}", quote(file))),
+            ),
+            ArchiveError::Unexpected(name) => {
+                format!("unexpected file {} in snapshot", quote(name))
+            }
+            _ => m.to_string(),
+        },
+        // rpc.md §9.7
+        _ => m.to_string(),
+    };
+    format!("{SNAPSHOT_READ_FAILED}{text}")
+}
+
+/// Whether `e` is of an archive that ends early. The tar reader has only a text for it.
+fn is_cut(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::UnexpectedEof
+        || ["failed to read entire block", "unexpected EOF during skip"]
+            .contains(&e.to_string().as_str())
+}
+
+/// The file that `SHA256SUMS` lacks, by the text of its refusal, which quotes those it lists.
+fn unlisted(text: &str) -> Option<&'static str> {
+    let listed = text.strip_prefix("lists ")?;
+    [META, STATE]
+        .into_iter()
+        .find(|file| !listed.contains(&format!("\"{file}\"")))
 }
 
 #[cfg(test)]

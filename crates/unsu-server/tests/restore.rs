@@ -14,8 +14,8 @@ use kiyome_rpc::EMPTY_MAP;
 use kiyome_snapshot::{StateBin, write_archive};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, NodeOpts, Opts, addr, archive_with, capture, enc, host, ip_addr, kv_set, random, rpc,
-    sim, tar_gz, until, wait_until, within,
+    Cluster, NodeOpts, Opts, addr, archive_with, capture, enc, host, ip_addr, kv_set, members,
+    random, rpc, sim, tar_gz, until, wait_until, within,
 };
 use unsu_fsm::{Fsm, RestoreLimits, STATE_FULL, saved_size};
 use unsu_server::raft::RESTORE_PART;
@@ -331,27 +331,18 @@ fn archive_longer_than_its_bound_is_refused_before_propose() {
     );
     // At the bound it is read, and refused for what follows its gzip stream.
     archive.truncate(bound);
-    let after = bound - archive_with(5, &[]).len();
-    refused_before_propose(
-        hcl,
-        archive,
-        format!("snapshot archive has {after} bytes after its gzip stream"),
-    );
+    refused_before_propose(hcl, archive, "gzip: invalid header".into());
 }
 
 // req: RFT-003, ARC-6
 #[test]
 fn archive_with_trailing_bytes_is_refused_before_propose() {
-    // ruling: M4c-Q115; rpc.md §9.17 r: a tar padded with zero blocks after its end.
+    // ruling: M4c-Q115; http-api.md §9.26; rpc.md §9.17 r: a tar padded with zero blocks after its end.
     use std::io::{Read as _, Write as _};
     let good = archive_with(5, &[("k".into(), b"v".to_vec())]);
     let mut junk = good.clone();
     junk.extend_from_slice(b"junk");
-    refused_before_propose(
-        "",
-        junk,
-        "snapshot archive has 4 bytes after its gzip stream".into(),
-    );
+    refused_before_propose("", junk, "unexpected EOF".into());
     let mut tar = Vec::new();
     flate2::read::GzDecoder::new(&good[..])
         .read_to_end(&mut tar)
@@ -364,31 +355,6 @@ fn archive_with_trailing_bytes_is_refused_before_propose() {
         gz.finish().unwrap(),
         "3072 unread uncompressed bytes remain".into(),
     );
-}
-
-/// The members of `archive`'s tar, by name and data.
-fn members(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
-    use std::io::Read as _;
-    let mut tar = Vec::new();
-    flate2::read::GzDecoder::new(archive)
-        .read_to_end(&mut tar)
-        .unwrap();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while tar[at..at + 512].iter().any(|&b| b != 0) {
-        let h = &tar[at..at + 512];
-        let name = String::from_utf8(h[..100].split(|&b| b == 0).next().unwrap().to_vec()).unwrap();
-        let size = usize::from_str_radix(
-            std::str::from_utf8(&h[124..135])
-                .unwrap()
-                .trim_matches(['\0', ' ']),
-            8,
-        )
-        .unwrap();
-        out.push((name, tar[at + 512..at + 512 + size].to_vec()));
-        at += 512 + size.next_multiple_of(512);
-    }
-    out
 }
 
 /// Host 1 restores `archive`, or refuses it before proposing anything.
