@@ -18,7 +18,13 @@ pub enum StateError {
     /// A registration without an address that does not skip the node update.
     #[error("Must provide address if SkipNodeUpdate is not set")]
     MissingAddress,
-    /// A service without a name.
+    /// A service without a name and an ID (`http-api.md` §9.21).
+    #[error(
+        "service name (Service.Service) is required; both Service ID (Service.ID) and Service Name \
+         cannot be empty"
+    )]
+    MissingService,
+    /// A service with an ID and no name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
     /// A node with an `ID` that is no UUID (`http-api.md` §9.20).

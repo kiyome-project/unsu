@@ -14,8 +14,9 @@ use std::cell::Cell;
 use unsu_state::{Data, KvRead, Snapshot, Store, Table, WatchKey, write};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, HealthCheck, KVSRequest, Node, NodeService, RegisterRequest, Session, TxnCheckOp,
-    TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp, TxnSessionOp,
+    DirEntry, HealthCheck, IntentionRequest, KVSRequest, Node, NodeService, RegisterRequest,
+    Session, TxnCheckOp, TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp,
+    TxnSessionOp,
 };
 
 fn kv(verb: &str, key: &str, value: Option<&str>, index: u64) -> TxnOp {
@@ -238,11 +239,8 @@ fn kv_error_texts() {
         vec![
             kv("get", "t/none", None, 0),
             kv("check-index", "t/b", None, 9),
-            kv("check-index", "t/none", None, 0),
             kv("delete-cas", "t/b", None, 9),
             kv("frobnicate", "t/x", None, 0),
-            kv("lock", "t/b", None, 0),
-            kv("unlock", "t/b", None, 0),
             unlock,
         ],
     )
@@ -256,16 +254,11 @@ fn kv_error_texts() {
             "failed index check for key \"t/b\", current modify index 2 != 9"
         )
     );
-    assert_eq!(w[2], (2, "key \"t/none\" doesn't exist"));
-    assert_eq!(w[3], (3, "failed to delete key \"t/b\", index is stale"));
-    assert_eq!(w[4], (4, "unknown KV operation: frobnicate"));
+    assert_eq!(w[2], (2, "failed to delete key \"t/b\", index is stale"));
+    assert_eq!(w[3], (3, "unknown KV operation: frobnicate"));
     // http-api.md §9.21
-    assert_eq!(w[5], (5, "missing session"));
-    assert_eq!(w[6], (6, "missing session"));
-    assert!(
-        w[7].1
-            .starts_with("unlock of key \"t/b\" failed: not held by session")
-    );
+    let text = "failed to unlock key \"t/b\", lock isn't held, or is held by another session";
+    assert_eq!(w[4], (4, text));
 }
 
 // req: TXN-001
@@ -434,54 +427,127 @@ fn service_delete_needs_name() {
     );
 }
 
-// req: TXN-001
-#[test]
-fn other_verbs_and_ops() {
-    let mut store = Store::new();
-    let err = run(
-        &mut store,
-        2,
-        vec![
-            node("get", "ghost"),
-            node("frob", "n"),
-            node("delete", ""),
-            service("get", "ghost", "s", ""),
-            service("frob", "ghost", "s", "s"),
-            check("get", "ghost", "c", ""),
-            check("frob", "ghost", "c", ""),
-            TxnOp::default(),
-            TxnOp {
-                session: Some(Box::new(TxnSessionOp {
-                    session: Session::default(),
-                    verb: "get".into(),
-                })),
-                ..TxnOp::default()
-            },
-        ],
-    )
-    .unwrap_err();
-    let w = what(&err);
-    assert_eq!(w.len(), 9);
-    assert_eq!(w[0].1, "node \"ghost\" doesn't exist");
-    assert_eq!(w[1].1, "unknown Node operation: frob");
-    assert_eq!(w[2].1, "Must provide node");
-    assert_eq!(w[3].1, "service \"s\" on node \"ghost\" doesn't exist");
-    assert_eq!(w[4].1, "unknown Service operation: frob");
-    assert_eq!(w[5].1, "check \"c\" on node \"ghost\" doesn't exist");
-    assert_eq!(w[6].1, "unknown Check operation: frob");
-    assert_eq!(w[7].1, "intention operations are not supported");
-    assert_eq!(w[8].1, "unknown Session operation: get");
-
-    // An empty request is an empty success.
-    let mut w = write(&mut store, 2).unwrap();
-    assert_eq!(w.txn(&TxnRequest::default()).unwrap(), Some(vec![]));
+/// The one refusal of `op` by itself.
+fn refusal(store: &mut Store, op: TxnOp) -> String {
+    let index = store.snapshot().index();
+    let err = run(store, index + 1, vec![op]).err().unwrap();
+    assert_eq!((err.len(), err[0].op_index), (1, 0));
+    assert_eq!(store.snapshot().index(), index);
+    err[0].what.clone()
 }
 
-// req: TXN-001, KV-001
+/// The results of `op` by itself, in the next entry.
+fn done(store: &mut Store, op: TxnOp) -> Vec<TxnResult> {
+    let index = store.snapshot().index() + 1;
+    run(store, index, vec![op]).unwrap().0
+}
+
+/// `op` on a node, service or check with the `ModifyIndex` `index`.
+fn at(mut op: TxnOp, index: u64) -> TxnOp {
+    if let Some(op) = &mut op.node {
+        op.node.modify_index = index;
+    }
+    if let Some(op) = &mut op.service {
+        op.service.modify_index = index;
+    }
+    if let Some(op) = &mut op.check {
+        op.check.modify_index = index;
+    }
+    op
+}
+
+/// The `CreateIndex` and the `ModifyIndex` of the one object of `results`.
+fn indexes(results: &[TxnResult]) -> (u64, u64) {
+    let [r] = results else {
+        panic!("{results:?}");
+    };
+    let node = r.node.iter().map(|o| (o.create_index, o.modify_index));
+    let service = r.service.iter().map(|o| (o.create_index, o.modify_index));
+    let check = r.check.iter().map(|o| (o.create_index, o.modify_index));
+    let all: Vec<_> = node.chain(service).chain(check).collect();
+    assert_eq!(all.len(), 1);
+    all[0]
+}
+
+/// The op with a verb on the object with an ID.
+type MakeOp<'a> = &'a dyn Fn(&str, &str) -> TxnOp;
+
+// req: TXN-001, CAT-001
 #[test]
-fn locks_and_sessions_in_a_txn() {
-    let mut store = Store::new();
-    let session = |id: &str, verb: &str| TxnOp {
+fn verbs_of_objects() {
+    // http-api.md §9.21, "Verbs"; `w5`
+    let service_op = |verb: &str, id: &str| service(verb, "n", id, id);
+    let check_op = |verb: &str, id: &str| check(verb, "n", id, "");
+    let kinds: [(&str, MakeOp<'_>); 3] = [
+        ("node \"{}\"", &node),
+        ("service \"{}\" on node \"n\"", &service_op),
+        ("check \"{}\" on node \"n\"", &check_op),
+    ];
+    for (name, op) in kinds {
+        let mut store = Store::new();
+        run(&mut store, 10, vec![node("set", "n")]).unwrap();
+        let missing = name.replace("{}", "none");
+        assert_eq!(
+            refusal(&mut store, op("get", "none")),
+            format!("{missing} doesn't exist")
+        );
+        let stale = |verb: &str, name: &str| format!("failed to {verb} {name}, index is stale");
+        let sent = at(op("cas", "none"), 5);
+        assert_eq!(refusal(&mut store, sent), stale("set", &missing));
+        for index in [0, 5] {
+            let sent = at(op("delete-cas", "none"), index);
+            assert_eq!(refusal(&mut store, sent), stale("delete", &missing));
+        }
+        assert_eq!(done(&mut store, op("delete", "none")), []);
+
+        // 0 creates what is missing.
+        assert_eq!(indexes(&done(&mut store, op("cas", "x"))), (12, 12));
+        assert_eq!(indexes(&done(&mut store, op("get", "x"))), (12, 12));
+        let there = name.replace("{}", "x");
+        for index in [0, 11] {
+            let sent = at(op("cas", "x"), index);
+            assert_eq!(refusal(&mut store, sent), stale("set", &there));
+            let sent = at(op("delete-cas", "x"), index);
+            assert_eq!(refusal(&mut store, sent), stale("delete", &there));
+        }
+        let mut changed = at(op("cas", "x"), 12);
+        // Another object than the stored one, which the answer shows.
+        if let Some(op) = &mut changed.node {
+            op.node.address = "192.0.2.71".into();
+        }
+        if let Some(op) = &mut changed.service {
+            op.service.port = 7;
+        }
+        if let Some(op) = &mut changed.check {
+            op.check.output = "new".into();
+        }
+        let answer = done(&mut store, changed);
+        assert_eq!(indexes(&answer), (12, 14));
+        let [r] = &*answer else { panic!("{answer:?}") };
+        assert!(
+            r.node.iter().all(|n| n.address == "192.0.2.71")
+                && r.service.iter().all(|s| s.port == 7)
+                && r.check.iter().all(|c| c.output == "new")
+        );
+        assert_eq!(done(&mut store, op("get", "x")), answer);
+        assert_eq!(indexes(&done(&mut store, op("set", "x"))), (12, 16));
+        assert_eq!(done(&mut store, at(op("delete-cas", "x"), 16)), []);
+        refusal(&mut store, op("get", "x"));
+        done(&mut store, op("set", "x"));
+        assert_eq!(done(&mut store, op("delete", "x")), []);
+        refusal(&mut store, op("get", "x"));
+    }
+}
+
+/// `op` on a key, with a session.
+fn by(mut op: TxnOp, session: &str) -> TxnOp {
+    op.kv.as_mut().unwrap().dir_ent.session = session.into();
+    op
+}
+
+/// A create or destroy of the session `id` on the node `n`.
+fn session(verb: &str, id: &str) -> TxnOp {
+    TxnOp {
         session: Some(Box::new(TxnSessionOp {
             session: Session {
                 id: id.into(),
@@ -491,40 +557,370 @@ fn locks_and_sessions_in_a_txn() {
             verb: verb.into(),
         })),
         ..TxnOp::default()
+    }
+}
+
+// req: TXN-001, KV-001
+#[test]
+#[allow(clippy::too_many_lines, reason = "one row per text")]
+fn kv_verbs() {
+    // http-api.md §9.21, "KV verb"; `w5`
+    let mut store = Store::new();
+    let setup = vec![
+        node("set", "n"),
+        session("set", "S1"),
+        session("set", "S2"),
+        kv("set", "k", Some("v"), 0),
+    ];
+    run(&mut store, 63, setup).unwrap();
+    let entry = |key: &str, value: Option<&str>, session: &str, (lock, create, modify)| DirEntry {
+        key: key.into(),
+        value: value.map(|v| Bytes(v.as_bytes().to_vec())),
+        session: session.into(),
+        lock_index: lock,
+        create_index: create,
+        modify_index: modify,
+        ..DirEntry::default()
     };
-    let lock = |verb: &str, s: &str| {
-        let mut op = kv(verb, "t/lock", Some("v"), 0);
-        op.kv.as_mut().unwrap().dir_ent.session = s.into();
+    let one = |store: &mut Store, op: TxnOp| {
+        let [r] = &mut *done(store, op) else {
+            panic!("not one result");
+        };
+        *r.kv.take().unwrap()
+    };
+
+    let mut sent = by(kv("get-or-empty", "none", Some("v"), 9), "S1");
+    let e = &mut sent.kv.as_mut().unwrap().dir_ent;
+    (e.flags, e.lock_index, e.create_index) = (3, 9, 9);
+    let mut want = entry("none", None, "S1", (0, 0, 0));
+    want.flags = 3;
+    assert_eq!(one(&mut store, sent), want);
+    let k = entry("k", Some("v"), "", (0, 63, 63));
+    for verb in ["get-or-empty", "get"] {
+        assert_eq!(one(&mut store, kv(verb, "k", None, 0)), k);
+    }
+    // What holds is shown without its value.
+    let k = entry("k", None, "", (0, 63, 63));
+    assert_eq!(one(&mut store, kv("check-session", "k", None, 0)), k);
+    assert_eq!(one(&mut store, kv("check-index", "k", None, 63)), k);
+
+    let index = store.snapshot().index() + 1;
+    let held = by(kv("lock", "l", Some("v"), 0), "S1");
+    let want = entry("l", None, "S1", (1, index, index));
+    assert_eq!(one(&mut store, held.clone()), want);
+    // Again by the holder.
+    let mut again = by(kv("lock", "l", Some("w"), 0), "S1");
+    again.kv.as_mut().unwrap().dir_ent.flags = 5;
+    let got = one(&mut store, again);
+    assert_eq!((got.flags, got.lock_index), (5, 1));
+    assert_eq!((got.create_index, got.modify_index), (index, index + 1));
+    let checked = by(kv("check-session", "l", None, 0), "S1");
+    assert_eq!(one(&mut store, checked).session, "S1");
+
+    let unlock = "failed to unlock key {}, lock isn't held, or is held by another session";
+    for (op, text) in [
+        (kv("get", "none", None, 0), "key \"none\" doesn't exist"),
+        (
+            by(kv("check-session", "l", None, 0), "S2"),
+            "failed session check for key \"l\", current session \"S1\" != \"S2\"",
+        ),
+        (
+            kv("check-session", "l", None, 0),
+            "failed session check for key \"l\", current session \"S1\" != \"\"",
+        ),
+        (
+            kv("check-session", "none", None, 0),
+            "failed to check session, key \"none\" doesn't exist",
+        ),
+        (
+            by(kv("check-session", "none", None, 0), "S1"),
+            "failed to check session, key \"none\" doesn't exist",
+        ),
+        (
+            kv("check-index", "k", None, 1),
+            "failed index check for key \"k\", current modify index 63 != 1",
+        ),
+        (
+            kv("check-index", "k", None, 0),
+            "failed index check for key \"k\", current modify index 63 != 0",
+        ),
+        (
+            kv("check-index", "none", None, 0),
+            "failed to check index, key \"none\" doesn't exist",
+        ),
+        (
+            kv("check-index", "none", None, 5),
+            "failed to check index, key \"none\" doesn't exist",
+        ),
+        (kv("check-not-exists", "k", None, 0), "key \"k\" exists"),
+        (
+            by(kv("lock", "l", None, 0), "S2"),
+            "failed to lock key \"l\", lock is already held",
+        ),
+        (kv("lock", "l", None, 0), "missing session"),
+        (kv("unlock", "l", None, 0), "missing session"),
+        (kv("unlock", "none", None, 0), "missing session"),
+        (
+            by(kv("lock", "l", None, 0), "nope"),
+            "invalid session \"nope\"",
+        ),
+        (
+            by(kv("unlock", "l", None, 0), "S2"),
+            &unlock.replace("{}", "\"l\""),
+        ),
+        (
+            by(kv("unlock", "none", None, 0), "S1"),
+            &unlock.replace("{}", "\"none\""),
+        ),
+        (
+            kv("cas", "k", None, 0),
+            "failed to set key \"k\", index is stale",
+        ),
+        (
+            kv("cas", "none", None, 5),
+            "failed to set key \"none\", index is stale",
+        ),
+        (
+            kv("delete-cas", "k", None, 0),
+            "failed to delete key \"k\", index is stale",
+        ),
+        (
+            kv("delete-cas", "k", None, 1),
+            "failed to delete key \"k\", index is stale",
+        ),
+    ] {
+        assert_eq!(refusal(&mut store, op), text);
+    }
+
+    for (verb, index) in [
+        ("check-not-exists", 0),
+        ("delete-cas", 0),
+        ("delete-cas", 5),
+        ("delete", 0),
+        ("delete-tree", 0),
+        ("get-tree", 0),
+    ] {
+        assert_eq!(
+            done(&mut store, kv(verb, "none", None, index)),
+            [],
+            "{verb}"
+        );
+    }
+    assert_eq!(one(&mut store, kv("cas", "new", Some("v"), 0)).value, None);
+    // §9.24, `w18`: each entry shows the key after its own operation.
+    let index = store.snapshot().index() + 1;
+    let ops = vec![
+        by(kv("unlock", "l", Some("w"), 0), "S1"),
+        held.clone(),
+        kv("set", "l", Some("v"), 0),
+        held.clone(),
+        by(kv("unlock", "l", Some("v"), 0), "S1"),
+        by(kv("lock", "l", Some("v"), 0), "S2"),
+    ];
+    let (results, snap) = run(&mut store, index, ops).unwrap();
+    let shown: Vec<(u64, &str)> = results
+        .iter()
+        .map(|r| r.kv.as_ref().unwrap())
+        .map(|e| (e.lock_index, e.session.as_str()))
+        .collect();
+    let want = [(1, ""), (2, "S1"), (0, "S1"), (0, "S1"), (0, ""), (1, "S2")];
+    assert_eq!(shown, want);
+    assert_eq!(snap.kv_get("l").0.unwrap().session, "S2");
+}
+
+// req: TXN-001, CAT-001
+#[test]
+fn objects_that_lack_something() {
+    // http-api.md §9.21, "Objects that lack something"; `w4`
+    let mut store = Store::new();
+    run(&mut store, 1, vec![node("set", "n")]).unwrap();
+    let nothing = "service name (Service.Service) is required; both Service ID (Service.ID) and \
+                   Service Name cannot be empty";
+    let unnamed = "Must provide service name (Service.Service) when service ID is provided";
+    let lookup = "failed check lookup: index error: object is missing a value for this index";
+    let failed = format!("check lookup failed: {lookup}");
+    for (op, text) in [
+        (node("", ""), "unknown node operation: "),
+        (service("", "", "", ""), "unknown service operation: "),
+        (check("", "", "", ""), "unknown check operation: "),
+        (node("set", ""), "Must provide node"),
+        (node("cas", ""), "Must provide node"),
+        (node("get", ""), "node \"\" doesn't exist"),
+        (service("set", "n", "", ""), nothing),
+        (service("set", "n", "s", ""), unnamed),
+        (service("delete", "n", "s", ""), unnamed),
+        (service("set", "", "", "s"), "Missing node registration"),
+        (
+            service("set", "nope", "s", "s"),
+            "Missing node registration",
+        ),
+        (
+            service("get", "n", "", "s"),
+            "service \"\" on node \"n\" doesn't exist",
+        ),
+        (check("set", "", "c", ""), &failed),
+        (check("set", "n", "", ""), &failed),
+        (check("cas", "n", "", ""), &failed),
+        (check("get", "", "c", ""), lookup),
+        (check("get", "n", "", ""), lookup),
+    ] {
+        assert_eq!(refusal(&mut store, op), text);
+    }
+    let set = done(&mut store, service("set", "n", "", "s"));
+    assert_eq!(set[0].service.as_ref().unwrap().id, "s");
+    assert_eq!(done(&mut store, service("get", "n", "s", "")), set);
+    assert_eq!(done(&mut store, service("delete", "n", "", "s")), []);
+    assert_eq!(store.snapshot().node_services("n").count(), 0);
+}
+
+// req: TXN-001
+#[test]
+fn unknown_verbs() {
+    // http-api.md §9.15, §9.21; `f14`
+    let mut store = Store::new();
+    for (op, text) in [
+        (node("frob", "n"), "unknown node operation: frob"),
+        (
+            service("frob", "n", "s", "s"),
+            "unknown service operation: frob",
+        ),
+        (check("frob", "n", "c", ""), "unknown check operation: frob"),
+        // The verbs of keys are not those of objects.
+        (
+            node("get-or-empty", "n"),
+            "unknown node operation: get-or-empty",
+        ),
+        (kv("frob", "k", None, 0), "unknown KV operation: frob"),
+        (kv("", "k", None, 0), "unknown KV operation: "),
+        // unsu text: no session gets here over HTTP (§9.21).
+        (session("get", "s"), "unknown Session operation: get"),
+    ] {
+        assert_eq!(refusal(&mut store, op), text);
+    }
+}
+
+// req: TXN-001
+#[test]
+fn an_empty_operation_does_nothing() {
+    // http-api.md §9.15, `f14`
+    let set = |key: &str| kv("set", key, Some("v"), 0);
+    let mut store = Store::new();
+    let ops = vec![set("a"), TxnOp::default(), set("b")];
+    let (results, snap) = run(&mut store, 1, ops).unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(snap.kv_list("").0.len(), 2);
+    let mut w = write(&mut store, 2).unwrap();
+    assert_eq!(w.txn(&TxnRequest::default()).unwrap(), Some(vec![]));
+    drop(w);
+    let intention = TxnOp {
+        intention: Some(IntentionRequest::default()),
+        ..TxnOp::default()
+    };
+    let text = "intention operations are not supported";
+    assert_eq!(refusal(&mut store, intention), text);
+    // §9.21, `w4`: of several in one operation the first counts.
+    let mut both = node("set", "both");
+    both.kv = set("both").kv;
+    assert!(done(&mut store, both)[0].kv.is_some());
+    let mut both = service("set", "both2", "s", "s");
+    both.node = node("set", "both2").node;
+    assert!(done(&mut store, both)[0].node.is_some());
+    let snap = store.snapshot();
+    assert!(snap.node("both").is_none());
+    assert_eq!(snap.node_services("both2").count(), 0);
+}
+
+// req: TXN-001, CAT-001
+#[test]
+fn peers_and_bad_ids() {
+    // http-api.md §9.21; `w4`
+    let mut store = Store::new();
+    run(&mut store, 1, vec![node("set", "n")]).unwrap();
+    let peers = "modifying peer-imported catalog objects is not supported";
+    for verb in ["set", "cas", "delete", "delete-cas", "get"] {
+        let mut node = node(verb, "n");
+        node.node.as_mut().unwrap().node.peer_name = "p".into();
+        let mut service = service(verb, "n", "s", "s");
+        service.service.as_mut().unwrap().service.peer_name = "p".into();
+        let mut check = check(verb, "n", "c", "");
+        check.check.as_mut().unwrap().check.peer_name = "p".into();
+        for op in [node, service, check] {
+            assert_eq!(refusal(&mut store, op), peers, "{verb}");
+        }
+    }
+    let with_id = |verb: &str, id: &str| {
+        let mut op = node(verb, "other");
+        op.node.as_mut().unwrap().node.id = id.into();
         op
     };
+    let id = "00000000-0000-4000-8000-0000000000f1";
+    // §9.20, `w20`
+    for verb in ["set", "cas"] {
+        for (bad, text) in [
+            ("x", "uuid string is wrong length"),
+            (&id[1..], "uuid string is wrong length"),
+            (&"g".repeat(36), "uuid is improperly formatted"),
+            (
+                &id.replace("f1", "fg"),
+                "encoding/hex: invalid byte: U+0067 'g'",
+            ),
+        ] {
+            let got = refusal(&mut store, with_id(verb, bad));
+            assert_eq!(got, format!("Bad node ID: {text}"), "{bad}");
+        }
+    }
+    for id in ["", &id.to_uppercase(), id] {
+        let set = done(&mut store, with_id("set", id));
+        assert_eq!(set[0].node.as_ref().unwrap().id, id);
+    }
+}
+
+// req: TXN-001
+#[test]
+fn errors_of_every_operation() {
+    // http-api.md §9.15, `f14`
+    let mut store = Store::new();
+    run(&mut store, 2, vec![kv("set", "a", Some("v"), 0)]).unwrap();
+    let ops = vec![kv("get", "x", None, 0), kv("get", "y", None, 0)];
+    let err = run(&mut store, 3, ops).err().unwrap();
+    let want = [
+        (0, "key \"x\" doesn't exist"),
+        (1, "key \"y\" doesn't exist"),
+    ];
+    assert_eq!(what(&err), want);
+    assert_eq!(store.snapshot().index(), 2);
+}
+
+// req: TXN-001, KV-001
+#[test]
+fn locks_and_sessions_in_a_txn() {
+    let mut store = Store::new();
+    let lock = |verb: &str, s: &str| by(kv(verb, "t/lock", Some("v"), 0), s);
     let (r, snap) = run(
         &mut store,
         2,
-        vec![node("set", "n"), session("s1", "set"), lock("lock", "s1")],
+        vec![node("set", "n"), session("set", "s1"), lock("lock", "s1")],
     )
     .unwrap();
     assert_eq!(r[1].kv.as_ref().unwrap().lock_index, 1);
     assert_eq!(snap.session("s1").unwrap().id, "s1");
 
-    // The unlock answers the entry as it was before: still held.
+    // http-api.md §9.21, §9.24; `txn` recording, `lock-unlock`: the entry after it.
     let (r, snap) = run(&mut store, 3, vec![lock("unlock", "s1")]).unwrap();
-    assert_eq!(r[0].kv.as_ref().unwrap().session, "s1");
+    assert_eq!(r[0].kv.as_ref().unwrap().session, "");
     assert_eq!(snap.kv_get("t/lock").0.unwrap().session, "");
 
     // Held by another session, then released by the destroy of its holder.
     run(
         &mut store,
         4,
-        vec![session("s2", "set"), lock("lock", "s2")],
+        vec![session("set", "s2"), lock("lock", "s2")],
     )
     .unwrap();
     let err = run(&mut store, 5, vec![lock("lock", "s1")]).unwrap_err();
-    assert!(
-        err[0]
-            .what
-            .starts_with("lock of key \"t/lock\" failed: session \"s1\" cannot")
-    );
-    let (_, snap) = run(&mut store, 6, vec![session("s2", "delete")]).unwrap();
+    let text = "failed to lock key \"t/lock\", lock is already held";
+    assert_eq!(what(&err), [(0, text)]);
+    let (_, snap) = run(&mut store, 6, vec![session("delete", "s2")]).unwrap();
     assert!(snap.session("s2").is_none());
     assert_eq!(snap.kv_get("t/lock").0.unwrap().session, "");
 }

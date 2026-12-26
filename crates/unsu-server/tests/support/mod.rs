@@ -1477,3 +1477,10 @@ pub mod capture {
         fn exit(&self, _: &Id) {}
     }
 }
+
+/// The text between the headings `from` and `to` of the log `w17`.
+pub fn w17(from: &str, to: &str) -> &'static str {
+    let log = include_str!("../../../../fixtures/api/server-agent/logs/w17-1.txt");
+    let log = log.split_once(from).unwrap().1;
+    log.split_once(to).unwrap().0
+}

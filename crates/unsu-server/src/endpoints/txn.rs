@@ -4,32 +4,107 @@ use kiyome_rpc::ErrorReply;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_structs::go::quote;
-use unsu_structs::{TxnError, TxnRequest, TxnResponse};
+use unsu_structs::{TxnError, TxnErrors, TxnOp, TxnRequest, TxnResponse};
 
+use super::catalog::{check_service, fill_check, fill_service};
 use super::{Served, entry, refused, unexpected};
-use crate::Server;
+use crate::raft::MAX_ENTRY;
+use crate::{REQUEST_TOO_LARGE, Server};
 
 /// The most operations one transaction holds.
 // ruling: M4c-Q76, amended by M4d-Q78: 2.1.1's limit over HTTP (http-api.md §4.7). Whether it
 // holds over RPC is not recorded; here it is unsu's own bound, with the HTTP text.
 const MAX_OPS: usize = 128;
 
+/// The error of operation `i`.
+fn error(i: usize, what: String) -> TxnError {
+    TxnError {
+        op_index: i64::try_from(i).unwrap_or(i64::MAX),
+        what,
+    }
+}
+
+/// The reply of a transaction that fails with `errors`.
+fn failed(errors: TxnErrors) -> Served {
+    let response = TxnResponse {
+        errors,
+        results: None,
+    };
+    Ok(encode_reply(Method::TxnApply, &response)?)
+}
+
 impl Server {
-    /// Applies a transaction and answers its `TxnResponse`: state refusals are in `Errors`,
-    /// not the RPC error (`rpc.md` §9.12; ruling M4c-Q65). `lock` verbs on keys in their lock
-    /// delay fail it before the proposal (`server.md` §6.3; ruling M4c-Q68).
-    pub(super) async fn txn_apply(&self, r: &TxnRequest) -> Served {
-        let ops = r.ops.as_deref().unwrap_or_default();
-        if ops.len() > MAX_OPS {
-            return Err(ErrorReply::from(format!(
-                "Transaction contains too many operations ({} > {MAX_OPS})",
-                ops.len()
-            ))
-            .into());
+    /// Fills in what a `set` or `cas` leaves out as a registration does (`http-api.md` §9.14,
+    /// §9.21), or the text that refuses its service. A node keeps the `Datacenter` it is sent with.
+    // ruling: M5-Q53, Q55
+    fn fill_op(&self, op: &mut TxnOp) -> Result<(), String> {
+        let writes = |verb: &str| matches!(verb, "set" | "cas");
+        // Only the first object of an operation counts.
+        if op.kv.is_some() {
+            return Ok(());
         }
-        let entry = entry(MessageType::Txn, r)?;
-        let locks: Vec<(usize, &str)> = ops
+        if let Some(op) = &mut op.node {
+            if writes(&op.verb) && op.node.datacenter.is_empty() {
+                op.node.datacenter.clone_from(&self.0.config.datacenter);
+            }
+        } else if let Some(op) = &mut op.service {
+            if writes(&op.verb) {
+                fill_service(&mut op.service);
+                check_service(&mut op.service)?;
+            }
+        } else if let Some(op) = &mut op.check
+            && writes(&op.verb)
+        {
+            fill_check(&mut op.check);
+        }
+        Ok(())
+    }
+
+    /// The Raft entry of `r` with its absent fields filled in, or the errors of the operations that
+    /// the leader refuses. The others are not looked at then.
+    ///
+    /// # Errors
+    /// Too many operations, or [`REQUEST_TOO_LARGE`].
+    pub(crate) fn filled_txn(
+        &self,
+        r: &TxnRequest,
+    ) -> Result<Result<Vec<u8>, TxnErrors>, ErrorReply> {
+        let ops = r.ops.as_ref().map_or(0, Vec::len);
+        // Before the clone.
+        if ops > MAX_OPS {
+            let text = format!("Transaction contains too many operations ({ops} > {MAX_OPS})");
+            return Err(ErrorReply::from(text));
+        }
+        let mut r = r.clone();
+        let mut errors = Vec::new();
+        for (i, op) in r.ops.iter_mut().flatten().enumerate() {
+            if let Err(what) = self.fill_op(op) {
+                errors.push(error(i, what));
+            }
+        }
+        if !errors.is_empty() {
+            return Ok(Err(Some(errors)));
+        }
+        let entry = entry(MessageType::Txn, &r)?;
+        if entry.len() > MAX_ENTRY {
+            return Err(REQUEST_TOO_LARGE.to_owned().into());
+        }
+        Ok(Ok(entry))
+    }
+
+    /// Applies a transaction and answers its `TxnResponse`: state refusals are in `Errors`,
+    /// not the RPC error (`rpc.md` §9.12; ruling M4c-Q65). So are the operations that
+    /// [`filled_txn`](Self::filled_txn) refuses, before the proposal. `lock` verbs on keys in
+    /// their lock delay fail it before the proposal too (`server.md` §6.3; ruling M4c-Q68).
+    pub(super) async fn txn_apply(&self, r: &TxnRequest) -> Served {
+        let entry = match self.filled_txn(r)? {
+            Ok(entry) => entry,
+            Err(errors) => return failed(errors),
+        };
+        let locks: Vec<(usize, &str)> = r
+            .ops
             .iter()
+            .flatten()
             .enumerate()
             .filter_map(|(i, op)| op.kv.as_ref().map(|kv| (i, kv)))
             .filter(|(_, kv)| kv.verb == "lock")
@@ -42,10 +117,10 @@ impl Server {
                 let delayed: Vec<TxnError> = locks
                     .iter()
                     .filter(|(_, key)| s.kv_lock_delayed(key, now))
-                    .map(|(i, key)| TxnError {
-                        op_index: i64::try_from(*i).unwrap_or(i64::MAX),
+                    .map(|(i, key)| {
                         // server.md §6.3 run TX.
-                        what: format!("failed to lock key {} due to lock delay", quote(key)),
+                        let what = format!("failed to lock key {} due to lock delay", quote(key));
+                        error(*i, what)
                     })
                     .collect();
                 if delayed.is_empty() {
@@ -56,13 +131,7 @@ impl Server {
             });
             match checked.await {
                 Ok(Ok(committed)) => Ok(committed),
-                Ok(Err(errors)) => {
-                    let refused = TxnResponse {
-                        errors: Some(errors),
-                        results: None,
-                    };
-                    return Ok(encode_reply(Method::TxnApply, &refused)?);
-                }
+                Ok(Err(errors)) => return failed(Some(errors)),
                 Err(e) => Err(e),
             }
         };

@@ -25,7 +25,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
 use support::{
     Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim, snapshot_call,
-    snapshot_header,
+    snapshot_header, w17,
 };
 use tokio::time::Instant;
 use unsu_rpc::Request;
@@ -1914,13 +1914,6 @@ fn an_agent_that_repeats_its_ports_changes_nothing() {
         assert_eq!(index(), at);
         Ok(())
     });
-}
-
-/// The text between the headings `from` and `to` of the log `w17`.
-fn w17(from: &str, to: &str) -> &'static str {
-    let log = include_str!("../../../fixtures/api/server-agent/logs/w17-1.txt");
-    let log = log.split_once(from).unwrap().1;
-    log.split_once(to).unwrap().0
 }
 
 // req: CAT-001, WIRE-004

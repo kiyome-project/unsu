@@ -12,8 +12,8 @@ use crate::offload::{LARGE, Permit};
 use crate::raft::MAX_ENTRY;
 
 /// What [`Server::call`] answers to a request that would make a Raft entry above
-/// [`MAX_ENTRY`]: a follower could not pass it on. So does `Catalog.Register`, on the RPC port too,
-/// to one that would with its absent fields filled in.
+/// [`MAX_ENTRY`]: a follower could not pass it on. So do `Catalog.Register` and `Txn.Apply`, on the
+/// RPC port too, to one that would with its absent fields filled in.
 // unsu text, ruling M5-Q50
 pub const REQUEST_TOO_LARGE: &str = "the request takes more than 4128768 bytes between servers";
 
@@ -70,10 +70,13 @@ impl Server {
         if 1 + body.len() > MAX_ENTRY {
             return Err(REQUEST_TOO_LARGE.into());
         }
-        // Everything else that `filled` refuses is the leader's to say.
-        if let Request::CatalogRegister(r) = &request
-            && self.filled(r).is_err_and(|e| e.text == REQUEST_TOO_LARGE)
-        {
+        // Everything else that these refuse is the leader's to say.
+        let refusal = match &request {
+            Request::CatalogRegister(r) => self.filled(r).err(),
+            Request::TxnApply(r) => self.filled_txn(r).err(),
+            _ => None,
+        };
+        if refusal.is_some_and(|e| e.text == REQUEST_TOO_LARGE) {
             return Err(REQUEST_TOO_LARGE.into());
         }
         // Not kept beside its copy for the whole of a blocking read.

@@ -273,7 +273,7 @@ fn kv_frees(op: &str) -> bool {
 
 /// Whether `op` only frees, reads or checks.
 fn op_frees(op: &TxnOp) -> bool {
-    let verb = |v: &str| matches!(v, "get" | "delete");
+    let verb = |v: &str| matches!(v, "get" | "delete" | "delete-cas");
     let kv = |v: &str| {
         kv_frees(v)
             || matches!(v, "get" | "get-tree" | "get-or-empty")

@@ -981,6 +981,22 @@ fn freeing() -> Vec<Op> {
         ]),
         txn(vec![txn_service("delete", "n1", "web", "web")]),
         txn(vec![txn_node("delete", "n1")]),
+        // `filled` writes the node and all that is on it at 300.
+        txn(vec![{
+            let mut op = txn_check("delete-cas", "n1", "c1");
+            op.check.as_mut().unwrap().check.modify_index = 300;
+            op
+        }]),
+        txn(vec![{
+            let mut op = txn_service("delete-cas", "n1", "web", "web");
+            op.service.as_mut().unwrap().service.modify_index = 300;
+            op
+        }]),
+        txn(vec![{
+            let mut op = txn_node("delete-cas", "n1");
+            op.node.as_mut().unwrap().node.modify_index = 300;
+            op
+        }]),
         txn(vec![txn_session("delete", 1)]),
     ]
 }

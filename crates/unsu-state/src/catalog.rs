@@ -136,11 +136,22 @@ pub fn check_node_id(id: &str) -> Result<(), StateError> {
 /// The ID a service is stored under.
 // ruling: an empty service ID takes the service name — the simplest reading that gives every
 // instance a key; `docs/protocol/` records no registration without an ID.
-fn service_id(service: &NodeService) -> &str {
+pub(crate) fn service_id(service: &NodeService) -> &str {
     if service.id.is_empty() {
         &service.service
     } else {
         &service.id
+    }
+}
+
+/// Refuses a service without a name.
+pub(crate) fn service_is_named(service: &NodeService) -> Result<(), StateError> {
+    if !service.service.is_empty() {
+        Ok(())
+    } else if service.id.is_empty() {
+        Err(StateError::MissingService)
+    } else {
+        Err(StateError::MissingServiceName)
     }
 }
 
@@ -342,6 +353,11 @@ impl Data {
         self.services.get(&key(node, id))
     }
 
+    /// The check of `node` with this ID, in any spelling (`server.md` §5.6).
+    pub(crate) fn node_check(&self, node: &str, id: &str) -> Option<&Arc<HealthCheck>> {
+        self.checks.get(&key(node, id))
+    }
+
     /// The service of `node` that a check written with the `ServiceID` `id` is bound to: only its
     /// stored spelling names it, the one exception of `server.md` §5.6.
     // ruling: M4d-Q111: so it is over `Txn` (recorded for `/v1/catalog/register` alone), and for a
@@ -389,7 +405,7 @@ impl Write<'_> {
     ///
     /// # Errors
     /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
-    /// [`StateError::MissingServiceName`],
+    /// [`StateError::MissingService`], [`StateError::MissingServiceName`],
     /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
     /// [`StateError::InsertingService`] for a service `Meta` over its limits,
     /// [`StateError::CheckCopiesTooLarge`] ([`ensure_check`](Self::ensure_check)), or
@@ -405,9 +421,7 @@ impl Write<'_> {
             return Err(StateError::MissingAddress);
         }
         let service = req.service.as_deref();
-        if service.is_some_and(|s| s.service.is_empty()) {
-            return Err(StateError::MissingServiceName);
-        }
+        service.map_or(Ok(()), service_is_named)?;
         let checks: Vec<&HealthCheck> = req
             .check
             .as_deref()
@@ -551,7 +565,7 @@ impl Write<'_> {
     /// service is not written.
     ///
     /// # Errors
-    /// [`StateError::MissingServiceName`],
+    /// [`StateError::MissingService`], [`StateError::MissingServiceName`],
     /// [`StateError::MissingNodeRegistration`] if `node` does not exist, or
     /// [`StateError::InvalidServiceMeta`] for a `Meta` over its limits.
     pub fn ensure_service(
@@ -559,9 +573,7 @@ impl Write<'_> {
         node: &str,
         mut service: NodeService,
     ) -> Result<(), StateError> {
-        if service.service.is_empty() {
-            return Err(StateError::MissingServiceName);
-        }
+        service_is_named(&service)?;
         if self.data().node(node).is_none() {
             return Err(StateError::MissingNodeRegistration);
         }
