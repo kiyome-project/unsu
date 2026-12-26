@@ -858,6 +858,34 @@ fn who_may_write_is_a_list_of_cidrs() {
     );
 }
 
+// req: AGT-001, SEC-005, ARC-6
+#[test]
+fn a_null_in_a_list_refuses_the_start() {
+    // ruling: M5-Q70. Dropped, it would leave no entry: everybody writes, nothing is blocked.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.json");
+    let s = Sources {
+        sources: vec![Source::File(file.clone())],
+        ..Sources::default()
+    };
+    for list in ["[null]", "[\"10.0.0.0/8\", null]", "[null, \"/v1/kv\"]"] {
+        for keys in [
+            format!("\"http_config\": {{\n\"allow_write_http_from\": {list}}}"),
+            format!("\"http_config\": {{\n\"block_endpoints\": {list}}}"),
+            format!("\n\"retry_join\": {list}"),
+            format!("\n\"services\": {list}"),
+        ] {
+            std::fs::write(&file, format!("{{\"data_dir\": \"/x\", {keys}}}")).unwrap();
+            let got = err(&s);
+            let want = format!(
+                "failed to parse {}: null in a list at line 2, ",
+                file.display()
+            );
+            assert!(got.starts_with(&want), "{keys}: {got}");
+        }
+    }
+}
+
 // req: API-008, AGT-001
 #[test]
 fn blocked_endpoints_are_kept_as_written() {

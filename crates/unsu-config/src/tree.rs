@@ -16,7 +16,7 @@ pub(crate) const MAX_DEPTH: usize = 64;
 /// A config object.
 pub(crate) type Map = BTreeMap<String, Node>;
 
-/// A config value. Nulls are dropped when read: a null key is unset.
+/// A config value. It has no null: a null key is unset, and one in a list is refused.
 #[derive(Clone)]
 pub(crate) enum Node {
     Bool(bool),
@@ -48,7 +48,8 @@ impl Node {
 }
 
 /// `text` as JSON. `name` names the source in errors. Of a repeated name the last value alone
-/// counts, and `null` is no value (config.md §3.1, "Repeated name in JSON").
+/// counts, and `null` is no value (config.md §3.1, "Repeated name in JSON"); in a list it is refused
+/// (ruling M5-Q70).
 pub(crate) fn parse_json(text: &str, name: &str) -> Result<Map, ConfigError> {
     // config.md §3.2, "JSON files": 0 bytes set nothing.
     if text.is_empty() {
@@ -83,10 +84,10 @@ fn json(text: &str, name: &str, strict: bool) -> Result<Map, ConfigError> {
         .map_err(|e| {
             // Position only: serde_json's text can quote the input.
             // unsu text
-            let what = if e.is_data() {
-                "null or a repeated name"
-            } else {
-                "syntax error"
+            let what = match (e.is_data(), strict) {
+                (true, true) => "null or a repeated name",
+                (true, false) => "null in a list",
+                (false, _) => "syntax error",
             };
             // `serde_json` counts the bytes up to the wrong one, 0 behind a line end.
             let line = text.split('\n').nth(e.line().saturating_sub(1));
@@ -107,7 +108,8 @@ fn json(text: &str, name: &str, strict: bool) -> Result<Map, ConfigError> {
     }
 }
 
-/// Reads a JSON value, `None` for `null`. `strict` refuses `null` and a repeated name.
+/// Reads a JSON value, `None` for `null`, which no list may hold. `strict` refuses every `null` and
+/// a repeated name.
 #[derive(Clone, Copy)]
 struct Json {
     strict: bool,
@@ -161,7 +163,8 @@ impl<'de> Visitor<'de> for Json {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let mut items = Vec::new();
         while let Some(item) = seq.next_element_seed(self)? {
-            items.extend(item);
+            // ruling: M5-Q70. Without it a list can be empty, which is no restriction for some keys.
+            items.push(item.ok_or_else(|| A::Error::custom("null"))?);
         }
         Ok(Some(Node::List(items)))
     }
