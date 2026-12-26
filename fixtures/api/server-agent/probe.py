@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W20: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W20, W23: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -3363,6 +3363,305 @@ def w20_leave():
         for name, h in (("client-1", c1), ("s1", S1))[who == "client-1":]:
             print(f"  then members of {name}:", json.dumps(members(h)))
             print(f"  then {name}:", json.dumps(state(h)[0]))
+
+
+PARAMS = [("", ()), ("ns=x", ()), ("ns=default", ()), ("ns=", ()), ("partition=x", ()), ("partition=default", ()), ("partition=", ()), ("ns=x&partition=x", ()), ("index=abc", ()), ("wait=abc", ()), ("stale&consistent", ()), ("max_stale=abc", ()), ("stale", ()), ("consistent", ()), ("dc=nope", ()), ("index=abc&dc=nope", ()), ("ns=x&dc=nope", ()), ("", ("Cache-Control: max-age=abc",))]
+SERVER = "00000000-0000-4000-8000-00000000000"  # + the number
+
+
+def leader():
+    """The number of the server that s1 to s3 name as the leader; None while they do not agree on one."""
+    seen = set()
+    for n in (1, 2, 3):
+        try:
+            seen.add(raw("GET", "/v1/status/leader", host=f"{P}.1{n}", timeout=3).body)
+        except OSError:
+            pass
+    one = seen.pop() if len(seen) == 1 else b""
+    m = re.fullmatch(rb'"[0-9.]+\.1(\d):8300"', one)
+    return int(m[1]) if m else None
+
+
+def lead(n):
+    """Moves the leadership to server n and waits until all know it."""
+    for _ in range(60):
+        have = leader()
+        if have == n:
+            time.sleep(1)
+            return
+        if have:
+            raw("POST", f"/v1/operator/raft/transfer-leader?id={SERVER}{n}", host=f"{P}.1{have}")
+        time.sleep(1)
+    print(f"!!! server {n} does not lead")
+
+
+def archive():
+    """A new archive of the leader s1."""
+    r = raw("GET", "/v1/snapshot")
+    if r.code() != "200":
+        print(f"!!! no archive: {r.code()} {r.body!r}")
+    return r.body
+
+
+@item
+def w23():
+    """Parameters of the snapshot, operator, agent and internal routes; autopilot; members; the types in agent/host."""
+    lead(1)
+    follow = f"{P}.12"
+
+    def ask(method, path, body=None, host=S1):
+        print(f"== {method} {path}{' on a follower' if host != S1 else ''}, with")
+        for qs, hs in PARAMS:
+            r = raw(method, path + ("&" if "?" in path else "?") * bool(qs) + qs, body, headers=hs, host=host)
+            t = r.body.decode("utf-8", "replace")
+            usual = "the usual answer" if r.code() == "200" else repr(t)
+            print(f"  {qs or (hs[0] if hs else 'nothing')}: {r.code()} {usual}")
+
+    print("==== 1. parameters")
+    ask("GET", "/v1/snapshot")
+    ask("GET", "/v1/snapshot", host=follow)
+    ask("DELETE", "/v1/operator/raft/peer?id=nope")
+    ask("DELETE", "/v1/operator/raft/peer")
+    ask("POST", "/v1/operator/raft/transfer-leader?id=nope")
+    for p in ("self", "members", "host"):
+        ask("GET", f"/v1/agent/{p}")
+    ask("PUT", "/v1/internal/service-virtual-ip", {"Service": "s"})
+
+    print("==== 5. headers of GET /v1/snapshot")
+    for who, host in (("leader", S1), ("follower", follow)):
+        for qs in ("", "?stale", "?dc=nope", "?stale&consistent", "?ns=x"):
+            r = raw("GET", f"/v1/snapshot{qs}", host=host)
+            if r.code() == "200":
+                r.body = b"(an archive)" if r.body[:2] == b"\x1f\x8b" else r.body
+            show(f"GET /v1/snapshot{qs}, {who}", r)
+
+    print("==== 6. PUT /v1/operator/autopilot/configuration")
+    conf = "/v1/operator/autopilot/configuration"
+    cfg = lambda: raw("GET", conf).body.decode()  # noqa: E731
+    mask = lambda t: re.sub(r'((?:Create|Modify)Index":)[1-9]\d*', r"\1N", t)  # noqa: E731
+    big_ok, big_bad = b'{"MaxTrailingLogs":300}' + b" " * 524289, b"x" * 524289
+    for label, body in (("{}", b"{}"), ("bad JSON x", b"x"), ("good JSON over the limit", big_ok), ("bad JSON over the limit", big_bad), ("a bad duration", b'{"LastContactThreshold":"xx"}'), ("an unknown key", b'{"Nope":1}')):
+        for qs in ("", "?cas=abc", "?cas=0", "?dc=nope", "?cas=abc&dc=nope", "?cas="):
+            put(conf, {"MaxTrailingLogs": 777})
+            r = raw("PUT", conf + qs, body)
+            print(f"  {label}, {qs or 'no parameter'}: {r.code()} {mask(r.body.decode())!r}; {'unchanged' if ':777,' in cfg() else 'written'}")
+    print("-- the answer of the GET sent back, and other bodies; before each: MaxTrailingLogs 777, CleanupDeadServers false")
+    for label, change in (("as it is", lambda c: c), ("with MaxTrailingLogs 778", lambda c: {**c, "MaxTrailingLogs": 778}), ("with ModifyIndex 1", lambda c: {**c, "MaxTrailingLogs": 778, "ModifyIndex": 1}), ("with ModifyIndex and CreateIndex 99999", lambda c: {**c, "MaxTrailingLogs": 778, "CreateIndex": 99999, "ModifyIndex": 99999}), ("with CreateIndex \"x\"", lambda c: {**c, "CreateIndex": "x"})):
+        for cas in (False, True):
+            put(conf, {"MaxTrailingLogs": 777, "CleanupDeadServers": False})
+            old = json.loads(cfg())
+            r = raw("PUT", conf + (f"?cas={old['ModifyIndex']}" if cas else ""), change(old))
+            new = json.loads(cfg())
+            print(f"  {label}{', cas of the GET' if cas else ''}: {r.code()} {r.body.decode()!r}; MaxTrailingLogs {new['MaxTrailingLogs']}, CreateIndex {'kept' if new['CreateIndex'] == old['CreateIndex'] else 'changed'}, ModifyIndex {'kept' if new['ModifyIndex'] == old['ModifyIndex'] else 'moved up' if old['ModifyIndex'] < new['ModifyIndex'] < 90000 else 'the one sent'}")
+    for body in ("null", "{}", "", " ", "[]", '""', "1", "true", "null null", "{} x", '{"CleanupDeadServers":null,"MaxTrailingLogs":null,"LastContactThreshold":null}'):
+        put(conf, {"MaxTrailingLogs": 777, "CleanupDeadServers": False})
+        r = raw("PUT", conf, body)
+        print(f"  body {body!r}: {r.code()} {r.body.decode()!r}; then {mask(cfg())}")
+    put(conf, {})
+
+    print("==== 7. empty id and address")
+    for qs in ("", "?id=", "?id", "?address=", "?id=&address=", "?id=nope&address=", "?id=&address=192.0.2.1:8300", "?id=nope&address=192.0.2.1:8300", "?id=nope&id=", "?id=%20"):
+        say(f"DELETE /v1/operator/raft/peer{qs}", raw("DELETE", f"/v1/operator/raft/peer{qs}"))
+    for qs in ("?id=", "?id", "?id=%20", "?address=192.0.2.1:8300"):
+        lead(1)
+        r = raw("POST", f"/v1/operator/raft/transfer-leader{qs}")
+        time.sleep(3)
+        say(f"POST /v1/operator/raft/transfer-leader{qs}", r, f"s1 leads: {leader() == 1}")
+    lead(1)
+
+    print("==== 8. /v1/agent/members")
+    from urllib.parse import quote
+
+    n1, w1n = quote('Name == "server-1"'), quote('Name == "server-1.unsu-ref"')
+    for qs in ("", "segment=x", "segment=", "segment=_all", "segment=x&wan", "wan", "wan=", "wan=0", "wan=false", "wan=1", "wan=true", "wan=x", "WAN=1", f"filter={n1}", f"filter={n1}&segment=x", f"wan=1&filter={n1}", f"wan=1&filter={w1n}", "wan=1&filter=Port==8302", "wan=1&filter=Nope==1", "wan=1&segment=x", "filter=Nope==1", "filter=Name==", "filter="):
+        r = raw("GET", f"/v1/agent/members?{qs}")
+        t = r.body.decode()
+        if t.startswith("[{"):
+            t = "members " + ", ".join(sorted(f"{m['Name']}:{m['Port']}" for m in json.loads(t)))
+        print(f"  ?{qs}: {r.code()} {t}")
+
+    print("==== 9. /v1/agent/host: names and types")
+    text = raw("GET", "/v1/agent/host").body.decode()
+
+    def types(v):
+        if isinstance(v, dict):
+            return {k: types(x) for k, x in v.items()}
+        if isinstance(v, list):
+            kinds = []
+            for x in v:
+                if types(x) not in kinds:
+                    kinds.append(types(x))
+            return ["list of", *kinds]
+        return {str: "string", int: "integer", float: "number with a point", bool: "bool", type(None): "null"}[type(v)]
+
+    for k, v in json.loads(text).items():
+        print(f"  {k}: {json.dumps(types(v))}")
+    ct = json.loads(text)["CollectionTime"]
+    print(f"  CollectionTime is the time in nanoseconds since 1970: {isinstance(ct, int) and abs(ct / 1e9 - time.time()) < 60}")
+
+
+@item
+def w23_health(alive, seconds="25", cleanup=""):
+    """What autopilot answers from now on, as often as it changes: Healthy, both tolerances, voters; ALIVE for the title."""
+    if cleanup:
+        put("/v1/operator/autopilot/configuration", {"CleanupDeadServers": cleanup == "true"})
+    print(f"-- {alive}")
+    last, t0 = None, time.monotonic()
+    while time.monotonic() - t0 < float(seconds):
+        s, h = json.loads(raw("GET", "/v1/operator/autopilot/state").body), raw("GET", "/v1/operator/autopilot/health")
+        b = json.loads(h.body)
+        now = f"state: Healthy {s['Healthy']}, FailureTolerance {s['FailureTolerance']}, OptimisticFailureTolerance {s['OptimisticFailureTolerance']}, {len(s['Voters'])} voters, NodeStatus {sorted(x['Name'] + ' ' + x['NodeStatus'] for x in s['Servers'].values())}; health: {h.code()}, Healthy {b['Healthy']}, FailureTolerance {b['FailureTolerance']}"
+        if now != last:
+            print(f"  {now}")
+            last = now
+        time.sleep(0.3)
+
+
+@item
+def w23_lead(n):
+    lead(int(n))
+
+
+@item
+def w23_noleader(who):
+    """Both methods on s1, whose two peers are dead."""
+    print(f"-- s1, before that {who}")
+    for _ in range(60):
+        if raw("GET", "/v1/status/leader").body == b'""':
+            break
+        time.sleep(0.5)
+    else:
+        print("!!! s1 still names a leader")
+    stale = raw("GET", "/v1/snapshot?stale")
+    good = stale.body
+    for m, p, b in (("GET", "/v1/snapshot", None), ("GET", "/v1/snapshot?consistent", None), ("GET", "/v1/snapshot?stale", None), ("GET", "/v1/snapshot?dc=nope", None), ("PUT", "/v1/snapshot", good), ("PUT", "/v1/snapshot?stale", good), ("PUT", "/v1/snapshot", b""), ("PUT", "/v1/snapshot", b"x" * 100), ("GET", "/v1/kv/a", None), ("POST", "/v1/operator/raft/transfer-leader", None), ("DELETE", "/v1/operator/raft/peer?id=nope", None), ("GET", "/v1/operator/autopilot/configuration", None), ("GET", "/v1/operator/autopilot/health", None), ("GET", "/v1/operator/autopilot/state", None), ("GET", "/v1/operator/raft/configuration", None), ("PUT", "/v1/operator/autopilot/configuration", b"{}")):
+        t = time.monotonic()
+        r = raw(m, p, b)
+        t = time.monotonic() - t
+        if r.body[:2] == b"\x1f\x8b":
+            r.body = b"(an archive)"
+        show(f"{m} {p}{' with an archive' if b is good else f' with {len(b)} bytes' if b is not None else ''}: after {'less than 1 s' if t < 1 else f'{t:.0f} s'}", r)
+
+
+@item
+def w23_restore():
+    """PUT /v1/snapshot: parameters, broken archives, bodies that end early. s1 leads, s2 follows."""
+    import gzip
+    import hashlib
+    import io
+    import tarfile
+
+    from rpc_probe import dec, enc
+
+    lead(1)
+    follow = f"{P}.12"
+    put("/v1/catalog/register", {"Node": "early", **NODE})
+    good = archive()
+    n = [0]
+
+    def fresh():
+        """A node that is not in the archive."""
+        n[0] += 1
+        for _ in range(20):
+            r = raw("PUT", "/v1/catalog/register", {"Node": f"late{n[0]}", **NODE})
+            if r.code() == "200":
+                return
+            time.sleep(0.5)
+        print(f"!!! no node: {r.code()} {r.body!r}")
+
+    def restored():
+        time.sleep(0.3)
+        names = [x["Node"] for x in json.loads(raw("GET", "/v1/catalog/nodes").body)]
+        return "not restored" if f"late{n[0]}" in names else "RESTORED" if "early" in names else f"!!! nodes {names}"
+
+    print("==== 1, 2. parameters, with a good archive")
+    for who, host in (("leader", S1), ("follower", follow)):
+        for qs, hs in PARAMS + [("stale=false", ()), ("max_stale=1s", ()), ("cached", ())]:
+            fresh()
+            r = raw("PUT", "/v1/snapshot" + "?" * bool(qs) + qs, good, headers=hs, host=host)
+            print(f"  {who}, {qs or (hs[0] if hs else 'nothing')}: {r.code()} {r.body.decode()!r}; {restored()}")
+
+    print("==== 3. archives that are none")
+    members = [(m.name, tarfile.open(fileobj=io.BytesIO(good)).extractfile(m).read()) for m in tarfile.open(fileobj=io.BytesIO(good))]
+
+    def pack(ms, tail=b""):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as t:
+            for name, data in ms:
+                i = tarfile.TarInfo(name)
+                i.size, i.mode = len(data), 0o600
+                t.addfile(i, io.BytesIO(data))
+        end = sum(512 + (len(d) + 511) // 512 * 512 for _, d in ms) + 1024
+        return gzip.compress(out.getvalue()[:end] + tail)  # without the padding of tarfile, which is refused
+
+    d = dict(members)
+    sums = d["SHA256SUMS"]
+    bad = lambda name: re.sub(rb"(?m)^(.)(.*  " + name + rb")$", lambda m: (b"1" if m[1] == b"0" else b"0") + m[2], sums)  # noqa: E731
+    flip = lambda b, i: b[:i] + bytes([b[i] ^ 0xFF]) + b[i + 1 :]  # noqa: E731
+    half = len(good) // 2
+    cases = [("repacked, unchanged (control)", pack(members)), ("wrong sum of state.bin", pack([(k, bad(rb"state\.bin") if k == "SHA256SUMS" else v) for k, v in members])), ("wrong sum of meta.json", pack([(k, bad(rb"meta\.json") if k == "SHA256SUMS" else v) for k, v in members])),
+             ("both sums wrong", pack([(k, bad(rb"(?:state\.bin|meta\.json)") if k == "SHA256SUMS" else v) for k, v in members])), ("a byte of state.bin changed", pack([(k, flip(v, len(v) // 2) if k == "state.bin" else v) for k, v in members])),
+             ("without SHA256SUMS", pack([m for m in members if m[0] != "SHA256SUMS"])), ("without state.bin", pack([m for m in members if m[0] != "state.bin"])), ("without meta.json", pack([m for m in members if m[0] != "meta.json"])), ("SHA256SUMS without the line of state.bin", pack([(k, sums.splitlines(True)[0] if k == "SHA256SUMS" else v) for k, v in members])), ("one more file", pack([*members, ("x", b"x")])),
+             ("gzip cut in the middle", good[:half]), ("gzip cut after 10 bytes", good[:10]), ("gzip cut after 100 bytes", good[:100]), ("gzip without its last byte", good[:-1]), ("gzip without its last 8 bytes", good[:-8]), ("gzip with a wrong CRC", flip(good, len(good) - 8)), ("a byte in the middle of the gzip changed", flip(good, half)),
+             ("the archive and one byte x", good + b"x"), ("the archive and 100 bytes x", good + b"x" * 100), ("the archive twice", good + good), ("gzip of nothing", gzip.compress(b"")), ("gzip of 100 bytes x", gzip.compress(b"x" * 100)), ("gzip of 1024 bytes x", gzip.compress(b"x" * 1024)), ("0 bytes", b""), ("1f 8b", b"\x1f\x8b")]
+    cases += [(f"{k} bytes {name}", c * k) for k in (1, 9, 10, 11, 100, 1000) for name, c in (("x", b"x"), ("00", b"\0"))]
+
+    def port(body):
+        with socket.create_connection((S1, 8300), 10) as s:
+            s.sendall(b"\x05" + enc({"AllowStale": False, "Datacenter": "unsu-ref", "Op": 1, "Token": ""}) + body)
+            s.shutdown(socket.SHUT_WR)
+            got = b""
+            while x := s.recv(65536):
+                got += x
+        return dec(got)[0]["Error"]
+
+    for label, body in cases:
+        for who, host in (("leader", S1), ("follower", follow)):
+            fresh()
+            r = raw("PUT", "/v1/snapshot", body, host=host)
+            print(f"  {label}, {who}: {r.code()} {r.body.decode()!r}; {restored()}")
+        fresh()
+        print(f"  {label}, 0x05 on the leader: Error {port(body)!r}; {restored()}")
+    for who, host in (("leader", S1), ("follower", follow)):
+        show(f"all of a failed PUT, {who}", raw("PUT", "/v1/snapshot", b"", host=host))
+        show(f"all of a good PUT, {who}", raw("PUT", "/v1/snapshot", good, host=host))
+
+    print("==== 4. bodies that end early")
+    CH = "Transfer-Encoding: chunked"
+    size = len(good)
+    chunk = b"%x\r\n%s\r\n" % (size, good)
+    for who, host in (("leader", S1), ("follower", follow)):
+        for label, head, data in (("Content-Length 10 more than the whole archive", f"Content-Length: {size + 10}", good), ("Content-Length 1 more than the whole archive", f"Content-Length: {size + 1}", good), ("Content-Length of the archive, half of it", f"Content-Length: {size}", good[:half]), ("Content-Length of the archive, without its last byte", f"Content-Length: {size}", good[:-1]), ("Content-Length of the archive, no byte", f"Content-Length: {size}", b""),
+                                  ("the whole archive in a chunk, no last chunk", CH, chunk), ("the whole archive in a chunk, then a chunk of 10 with 5 bytes", CH, chunk + b"a\r\nxxxxx"), ("the whole archive in a chunk, then the bad size zz", CH, chunk + b"zz\r\n"), ("half of the archive in a chunk, no last chunk", CH, b"%x\r\n%s\r\n" % (half, good[:half])), ("a chunk of the archive's size with half of it", CH, b"%x\r\n%s" % (size, good[:half])),
+                                  ("a whole chunked archive (control)", CH, chunk + b"0\r\n\r\n")):
+            for how in ("half-close", "reset", "kept open"):
+                fresh()
+                s = socket.create_connection((host, 8500), 10)
+                s.sendall(f"PUT /v1/snapshot HTTP/1.1\r\nHost: x\r\n{head}\r\n\r\n".encode() + data)
+                if how == "reset":
+                    time.sleep(0.5)
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\0\0\0\0\0\0\0")
+                    s.close()
+                    time.sleep(2)
+                    print(f"  {who}, {label}, reset by the client after 0.5 s: {restored()}")
+                    continue
+                if how == "half-close":
+                    s.shutdown(socket.SHUT_WR)
+                s.settimeout(5)
+                got, end = b"", "closed by the server"
+                try:
+                    while x := s.recv(65536):
+                        got += x
+                except TimeoutError:
+                    end = "still open after 5 s"
+                except OSError as e:
+                    end = type(e).__name__
+                got = re.sub(rb"(Date|X-Consul-Default-Acl-Policy|Vary): [^\r]*\r\n", b"", got).decode("latin-1")
+                got = re.sub(r"(\.12:)\d+->", r"\1PORT->", got)
+                while_open = restored() if how == "kept open" else ""
+                s.close()
+                time.sleep(1 if how == "kept open" else 0)
+                print(f"  {who}, {label}, {how}: {got!r}, {end}; {while_open + ', after the close: ' if while_open else ''}{restored()}")
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

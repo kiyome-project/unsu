@@ -1,0 +1,255 @@
+# item w23-restore, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+==== 1, 2. parameters, with a good archive
+  leader, nothing: 200 ''; RESTORED
+  leader, ns=x: 200 ''; RESTORED
+  leader, ns=default: 200 ''; RESTORED
+  leader, ns=: 200 ''; RESTORED
+  leader, partition=x: 200 ''; RESTORED
+  leader, partition=default: 200 ''; RESTORED
+  leader, partition=: 200 ''; RESTORED
+  leader, ns=x&partition=x: 200 ''; RESTORED
+  leader, index=abc: 200 ''; RESTORED
+  leader, wait=abc: 200 ''; RESTORED
+  leader, stale&consistent: 500 'stale not allowed for restore'; not restored
+  leader, max_stale=abc: 200 ''; RESTORED
+  leader, stale: 500 'stale not allowed for restore'; not restored
+  leader, consistent: 200 ''; RESTORED
+  leader, dc=nope: 500 'No path to datacenter'; not restored
+  leader, index=abc&dc=nope: 500 'No path to datacenter'; not restored
+  leader, ns=x&dc=nope: 500 'No path to datacenter'; not restored
+  leader, Cache-Control: max-age=abc: 200 ''; RESTORED
+  leader, stale=false: 500 'stale not allowed for restore'; not restored
+  leader, max_stale=1s: 200 ''; RESTORED
+  leader, cached: 200 ''; RESTORED
+  follower, nothing: 200 ''; RESTORED
+  follower, ns=x: 200 ''; RESTORED
+  follower, ns=default: 200 ''; RESTORED
+  follower, ns=: 200 ''; RESTORED
+  follower, partition=x: 200 ''; RESTORED
+  follower, partition=default: 200 ''; RESTORED
+  follower, partition=: 200 ''; RESTORED
+  follower, ns=x&partition=x: 200 ''; RESTORED
+  follower, index=abc: 200 ''; RESTORED
+  follower, wait=abc: 200 ''; RESTORED
+  follower, stale&consistent: 500 'stale not allowed for restore'; not restored
+  follower, max_stale=abc: 200 ''; RESTORED
+  follower, stale: 500 'stale not allowed for restore'; not restored
+  follower, consistent: 200 ''; RESTORED
+  follower, dc=nope: 500 'No path to datacenter'; not restored
+  follower, index=abc&dc=nope: 500 'No path to datacenter'; not restored
+  follower, ns=x&dc=nope: 500 'No path to datacenter'; not restored
+  follower, Cache-Control: max-age=abc: 200 ''; RESTORED
+  follower, stale=false: 500 'stale not allowed for restore'; not restored
+  follower, max_stale=1s: 200 ''; RESTORED
+  follower, cached: 200 ''; RESTORED
+==== 3. archives that are none
+  repacked, unchanged (control), leader: 200 ''; RESTORED
+  repacked, unchanged (control), follower: 200 ''; RESTORED
+  repacked, unchanged (control), 0x05 on the leader: Error ''; RESTORED
+  wrong sum of state.bin, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  wrong sum of state.bin, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  wrong sum of state.bin, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  wrong sum of meta.json, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  wrong sum of meta.json, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  wrong sum of meta.json, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  both sums wrong, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  both sums wrong, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  both sums wrong, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  a byte of state.bin changed, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  a byte of state.bin changed, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  a byte of state.bin changed, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  without SHA256SUMS, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "meta.json"'; not restored
+  without SHA256SUMS, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "state.bin"'; not restored
+  without SHA256SUMS, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "state.bin"'; not restored
+  without state.bin, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  without state.bin, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  without state.bin, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  without meta.json, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  without meta.json, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  without meta.json, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"'; not restored
+  SHA256SUMS without the line of state.bin, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "state.bin"'; not restored
+  SHA256SUMS without the line of state.bin, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "state.bin"'; not restored
+  SHA256SUMS without the line of state.bin, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "state.bin"'; not restored
+  one more file, leader: 500 'failed to read snapshot file: unexpected file "x" in snapshot'; not restored
+  one more file, follower: 500 'failed to read snapshot file: unexpected file "x" in snapshot'; not restored
+  one more file, 0x05 on the leader: Error 'failed to read snapshot file: unexpected file "x" in snapshot'; not restored
+  gzip cut in the middle, leader: 500 'failed to read snapshot file: failed to read or write snapshot data: unexpected EOF'; not restored
+  gzip cut in the middle, follower: 500 'failed to read snapshot file: failed to read or write snapshot data: unexpected EOF'; not restored
+  gzip cut in the middle, 0x05 on the leader: Error 'failed to read snapshot file: failed to read or write snapshot data: unexpected EOF'; not restored
+  gzip cut after 10 bytes, leader: 500 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip cut after 10 bytes, follower: 500 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip cut after 10 bytes, 0x05 on the leader: Error 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip cut after 100 bytes, leader: 500 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip cut after 100 bytes, follower: 500 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip cut after 100 bytes, 0x05 on the leader: Error 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip without its last byte, leader: 500 'unexpected EOF'; not restored
+  gzip without its last byte, follower: 500 'unexpected EOF'; not restored
+  gzip without its last byte, 0x05 on the leader: Error 'unexpected EOF'; not restored
+  gzip without its last 8 bytes, leader: 500 'unexpected EOF'; not restored
+  gzip without its last 8 bytes, follower: 500 'unexpected EOF'; not restored
+  gzip without its last 8 bytes, 0x05 on the leader: Error 'unexpected EOF'; not restored
+  gzip with a wrong CRC, leader: 500 'gzip: invalid checksum'; not restored
+  gzip with a wrong CRC, follower: 500 'gzip: invalid checksum'; not restored
+  gzip with a wrong CRC, 0x05 on the leader: Error 'gzip: invalid checksum'; not restored
+  a byte in the middle of the gzip changed, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  a byte in the middle of the gzip changed, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  a byte in the middle of the gzip changed, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"'; not restored
+  the archive and one byte x, leader: 500 'unexpected EOF'; not restored
+  the archive and one byte x, follower: 500 'unexpected EOF'; not restored
+  the archive and one byte x, 0x05 on the leader: Error 'unexpected EOF'; not restored
+  the archive and 100 bytes x, leader: 500 'gzip: invalid header'; not restored
+  the archive and 100 bytes x, follower: 500 'gzip: invalid header'; not restored
+  the archive and 100 bytes x, 0x05 on the leader: Error 'gzip: invalid header'; not restored
+  the archive twice, leader: 500 '15360 unread uncompressed bytes remain'; not restored
+  the archive twice, follower: 500 '15360 unread uncompressed bytes remain'; not restored
+  the archive twice, 0x05 on the leader: Error '15360 unread uncompressed bytes remain'; not restored
+  gzip of nothing, leader: 500 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "meta.json"'; not restored
+  gzip of nothing, follower: 500 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "meta.json"'; not restored
+  gzip of nothing, 0x05 on the leader: Error 'failed to read snapshot file: failed checking integrity of snapshot: file missing for "state.bin"'; not restored
+  gzip of 100 bytes x, leader: 500 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip of 100 bytes x, follower: 500 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip of 100 bytes x, 0x05 on the leader: Error 'failed to read snapshot file: failed reading snapshot: unexpected EOF'; not restored
+  gzip of 1024 bytes x, leader: 500 'failed to read snapshot file: failed reading snapshot: archive/tar: invalid tar header'; not restored
+  gzip of 1024 bytes x, follower: 500 'failed to read snapshot file: failed reading snapshot: archive/tar: invalid tar header'; not restored
+  gzip of 1024 bytes x, 0x05 on the leader: Error 'failed to read snapshot file: failed reading snapshot: archive/tar: invalid tar header'; not restored
+  0 bytes, leader: 500 'failed to decompress snapshot: EOF'; not restored
+  0 bytes, follower: 500 'failed to decompress snapshot: EOF'; not restored
+  0 bytes, 0x05 on the leader: Error 'failed to decompress snapshot: EOF'; not restored
+  1f 8b, leader: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  1f 8b, follower: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  1f 8b, 0x05 on the leader: Error 'failed to decompress snapshot: unexpected EOF'; not restored
+  1 bytes x, leader: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  1 bytes x, follower: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  1 bytes x, 0x05 on the leader: Error 'failed to decompress snapshot: unexpected EOF'; not restored
+  1 bytes 00, leader: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  1 bytes 00, follower: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  1 bytes 00, 0x05 on the leader: Error 'failed to decompress snapshot: unexpected EOF'; not restored
+  9 bytes x, leader: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  9 bytes x, follower: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  9 bytes x, 0x05 on the leader: Error 'failed to decompress snapshot: unexpected EOF'; not restored
+  9 bytes 00, leader: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  9 bytes 00, follower: 500 'failed to decompress snapshot: unexpected EOF'; not restored
+  9 bytes 00, 0x05 on the leader: Error 'failed to decompress snapshot: unexpected EOF'; not restored
+  10 bytes x, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  10 bytes x, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  10 bytes x, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  10 bytes 00, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  10 bytes 00, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  10 bytes 00, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  11 bytes x, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  11 bytes x, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  11 bytes x, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  11 bytes 00, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  11 bytes 00, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  11 bytes 00, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  100 bytes x, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  100 bytes x, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  100 bytes x, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  100 bytes 00, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  100 bytes 00, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  100 bytes 00, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  1000 bytes x, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  1000 bytes x, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  1000 bytes x, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+  1000 bytes 00, leader: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  1000 bytes 00, follower: 500 'failed to decompress snapshot: gzip: invalid header'; not restored
+  1000 bytes 00, 0x05 on the leader: Error 'failed to decompress snapshot: gzip: invalid header'; not restored
+--- all of a failed PUT, leader
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 34
+    body 34: 'failed to decompress snapshot: EOF'
+--- all of a good PUT, leader
+    HTTP/1.1 200 OK
+    Content-Type: application/octet-stream
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 0
+    body 0: ''
+--- all of a failed PUT, follower
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 34
+    body 34: 'failed to decompress snapshot: EOF'
+--- all of a good PUT, follower
+    HTTP/1.1 200 OK
+    Content-Type: application/octet-stream
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 0
+    body 0: ''
+==== 4. bodies that end early
+  leader, Content-Length 10 more than the whole archive, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\n\r\nunexpected EOF', closed by the server; not restored
+  leader, Content-Length 10 more than the whole archive, reset by the client after 0.5 s: not restored
+  leader, Content-Length 10 more than the whole archive, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, Content-Length 1 more than the whole archive, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\n\r\nunexpected EOF', closed by the server; not restored
+  leader, Content-Length 1 more than the whole archive, reset by the client after 0.5 s: not restored
+  leader, Content-Length 1 more than the whole archive, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, Content-Length of the archive, half of it, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 83\r\n\r\nfailed to read snapshot file: failed to read or write snapshot data: unexpected EOF', closed by the server; not restored
+  leader, Content-Length of the archive, half of it, reset by the client after 0.5 s: not restored
+  leader, Content-Length of the archive, half of it, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, Content-Length of the archive, without its last byte, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\n\r\nunexpected EOF', closed by the server; not restored
+  leader, Content-Length of the archive, without its last byte, reset by the client after 0.5 s: not restored
+  leader, Content-Length of the archive, without its last byte, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, Content-Length of the archive, no byte, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 45\r\n\r\nfailed to decompress snapshot: unexpected EOF', closed by the server; not restored
+  leader, Content-Length of the archive, no byte, reset by the client after 0.5 s: not restored
+  leader, Content-Length of the archive, no byte, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, the whole archive in a chunk, no last chunk, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\nConnection: close\r\n\r\nunexpected EOF', closed by the server; not restored
+  leader, the whole archive in a chunk, no last chunk, reset by the client after 0.5 s: not restored
+  leader, the whole archive in a chunk, no last chunk, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, the whole archive in a chunk, then a chunk of 10 with 5 bytes, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\nConnection: close\r\n\r\nunexpected EOF', closed by the server; not restored
+  leader, the whole archive in a chunk, then a chunk of 10 with 5 bytes, reset by the client after 0.5 s: not restored
+  leader, the whole archive in a chunk, then a chunk of 10 with 5 bytes, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, the whole archive in a chunk, then the bad size zz, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 28\r\nConnection: close\r\n\r\ninvalid byte in chunk length', closed by the server; not restored
+  leader, the whole archive in a chunk, then the bad size zz, reset by the client after 0.5 s: not restored
+  leader, the whole archive in a chunk, then the bad size zz, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 28\r\nConnection: close\r\n\r\ninvalid byte in chunk length', closed by the server; not restored, after the close: not restored
+  leader, half of the archive in a chunk, no last chunk, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 83\r\nConnection: close\r\n\r\nfailed to read snapshot file: failed to read or write snapshot data: unexpected EOF', closed by the server; not restored
+  leader, half of the archive in a chunk, no last chunk, reset by the client after 0.5 s: not restored
+  leader, half of the archive in a chunk, no last chunk, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, a chunk of the archive's size with half of it, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 83\r\nConnection: close\r\n\r\nfailed to read snapshot file: failed to read or write snapshot data: unexpected EOF', closed by the server; not restored
+  leader, a chunk of the archive's size with half of it, reset by the client after 0.5 s: not restored
+  leader, a chunk of the archive's size with half of it, kept open: '', still open after 5 s; not restored, after the close: not restored
+  leader, a whole chunked archive (control), half-close: 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 0\r\n\r\n', closed by the server; RESTORED
+  leader, a whole chunked archive (control), reset by the client after 0.5 s: RESTORED
+  leader, a whole chunked archive (control), kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 0\r\n\r\n', still open after 5 s; RESTORED, after the close: RESTORED
+  follower, Content-Length 10 more than the whole archive, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; RESTORED
+  follower, Content-Length 10 more than the whole archive, reset by the client after 0.5 s: RESTORED
+  follower, Content-Length 10 more than the whole archive, kept open: '', still open after 5 s; not restored, after the close: RESTORED
+  follower, Content-Length 1 more than the whole archive, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; RESTORED
+  follower, Content-Length 1 more than the whole archive, reset by the client after 0.5 s: RESTORED
+  follower, Content-Length 1 more than the whole archive, kept open: '', still open after 5 s; not restored, after the close: RESTORED
+  follower, Content-Length of the archive, half of it, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; not restored
+  follower, Content-Length of the archive, half of it, reset by the client after 0.5 s: not restored
+  follower, Content-Length of the archive, half of it, kept open: '', still open after 5 s; not restored, after the close: not restored
+  follower, Content-Length of the archive, without its last byte, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; not restored
+  follower, Content-Length of the archive, without its last byte, reset by the client after 0.5 s: not restored
+  follower, Content-Length of the archive, without its last byte, kept open: '', still open after 5 s; not restored, after the close: not restored
+  follower, Content-Length of the archive, no byte, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; not restored
+  follower, Content-Length of the archive, no byte, reset by the client after 0.5 s: not restored
+  follower, Content-Length of the archive, no byte, kept open: '', still open after 5 s; not restored, after the close: not restored
+  follower, the whole archive in a chunk, no last chunk, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\nConnection: close\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; RESTORED
+  follower, the whole archive in a chunk, no last chunk, reset by the client after 0.5 s: RESTORED
+  follower, the whole archive in a chunk, no last chunk, kept open: '', still open after 5 s; not restored, after the close: RESTORED
+  follower, the whole archive in a chunk, then a chunk of 10 with 5 bytes, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\nConnection: close\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; not restored
+  follower, the whole archive in a chunk, then a chunk of 10 with 5 bytes, reset by the client after 0.5 s: not restored
+  follower, the whole archive in a chunk, then a chunk of 10 with 5 bytes, kept open: '', still open after 5 s; not restored, after the close: not restored
+  follower, the whole archive in a chunk, then the bad size zz, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 108\r\nConnection: close\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: invalid byte in chunk length', closed by the server; RESTORED
+  follower, the whole archive in a chunk, then the bad size zz, reset by the client after 0.5 s: RESTORED
+  follower, the whole archive in a chunk, then the bad size zz, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 108\r\nConnection: close\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: invalid byte in chunk length', closed by the server; RESTORED, after the close: RESTORED
+  follower, half of the archive in a chunk, no last chunk, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\nConnection: close\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; not restored
+  follower, half of the archive in a chunk, no last chunk, reset by the client after 0.5 s: not restored
+  follower, half of the archive in a chunk, no last chunk, kept open: '', still open after 5 s; not restored, after the close: not restored
+  follower, a chunk of the archive's size with half of it, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 94\r\nConnection: close\r\n\r\nfailed to copy snapshot in: readfrom tcp 10.89.22x.12:PORT->10.89.22x.11:8300: unexpected EOF', closed by the server; not restored
+  follower, a chunk of the archive's size with half of it, reset by the client after 0.5 s: not restored
+  follower, a chunk of the archive's size with half of it, kept open: '', still open after 5 s; not restored, after the close: not restored
+  follower, a whole chunked archive (control), half-close: 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 0\r\n\r\n', closed by the server; RESTORED
+  follower, a whole chunked archive (control), reset by the client after 0.5 s: RESTORED
+  follower, a whole chunked archive (control), kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 0\r\n\r\n', still open after 5 s; RESTORED, after the close: RESTORED
+== the servers
+m5f3-s1 running
+m5f3-s2 running
+m5f3-s3 running

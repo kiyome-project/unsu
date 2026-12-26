@@ -1,0 +1,382 @@
+# item w23, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+==== 1. parameters
+== GET /v1/snapshot, with
+  nothing: 200 the usual answer
+  ns=x: 200 the usual answer
+  ns=default: 200 the usual answer
+  ns=: 200 the usual answer
+  partition=x: 200 the usual answer
+  partition=default: 200 the usual answer
+  partition=: 200 the usual answer
+  ns=x&partition=x: 200 the usual answer
+  index=abc: 200 the usual answer
+  wait=abc: 200 the usual answer
+  stale&consistent: 200 the usual answer
+  max_stale=abc: 200 the usual answer
+  stale: 200 the usual answer
+  consistent: 200 the usual answer
+  dc=nope: 500 'No path to datacenter'
+  index=abc&dc=nope: 500 'No path to datacenter'
+  ns=x&dc=nope: 500 'No path to datacenter'
+  Cache-Control: max-age=abc: 200 the usual answer
+== GET /v1/snapshot on a follower, with
+  nothing: 200 the usual answer
+  ns=x: 200 the usual answer
+  ns=default: 200 the usual answer
+  ns=: 200 the usual answer
+  partition=x: 200 the usual answer
+  partition=default: 200 the usual answer
+  partition=: 200 the usual answer
+  ns=x&partition=x: 200 the usual answer
+  index=abc: 200 the usual answer
+  wait=abc: 200 the usual answer
+  stale&consistent: 200 the usual answer
+  max_stale=abc: 200 the usual answer
+  stale: 200 the usual answer
+  consistent: 200 the usual answer
+  dc=nope: 500 'No path to datacenter'
+  index=abc&dc=nope: 500 'No path to datacenter'
+  ns=x&dc=nope: 500 'No path to datacenter'
+  Cache-Control: max-age=abc: 200 the usual answer
+== DELETE /v1/operator/raft/peer?id=nope, with
+  nothing: 500 'id "nope" was not found in the Raft configuration'
+  ns=x: 500 'id "nope" was not found in the Raft configuration'
+  ns=default: 500 'id "nope" was not found in the Raft configuration'
+  ns=: 500 'id "nope" was not found in the Raft configuration'
+  partition=x: 500 'id "nope" was not found in the Raft configuration'
+  partition=default: 500 'id "nope" was not found in the Raft configuration'
+  partition=: 500 'id "nope" was not found in the Raft configuration'
+  ns=x&partition=x: 500 'id "nope" was not found in the Raft configuration'
+  index=abc: 500 'id "nope" was not found in the Raft configuration'
+  wait=abc: 500 'id "nope" was not found in the Raft configuration'
+  stale&consistent: 500 'id "nope" was not found in the Raft configuration'
+  max_stale=abc: 500 'id "nope" was not found in the Raft configuration'
+  stale: 500 'id "nope" was not found in the Raft configuration'
+  consistent: 500 'id "nope" was not found in the Raft configuration'
+  dc=nope: 500 'No path to datacenter'
+  index=abc&dc=nope: 500 'No path to datacenter'
+  ns=x&dc=nope: 500 'No path to datacenter'
+  Cache-Control: max-age=abc: 500 'id "nope" was not found in the Raft configuration'
+== DELETE /v1/operator/raft/peer, with
+  nothing: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  ns=x: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  ns=default: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  ns=: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  partition=x: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  partition=default: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  partition=: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  ns=x&partition=x: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  index=abc: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  wait=abc: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  stale&consistent: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  max_stale=abc: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  stale: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  consistent: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  dc=nope: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  index=abc&dc=nope: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  ns=x&dc=nope: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  Cache-Control: max-age=abc: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+== POST /v1/operator/raft/transfer-leader?id=nope, with
+  nothing: 500 'Could not find address for server id nope'
+  ns=x: 500 'Could not find address for server id nope'
+  ns=default: 500 'Could not find address for server id nope'
+  ns=: 500 'Could not find address for server id nope'
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  partition=default: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  partition=: 500 'Could not find address for server id nope'
+  ns=x&partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  index=abc: 500 'Could not find address for server id nope'
+  wait=abc: 500 'Could not find address for server id nope'
+  stale&consistent: 500 'Could not find address for server id nope'
+  max_stale=abc: 500 'Could not find address for server id nope'
+  stale: 500 'Could not find address for server id nope'
+  consistent: 500 'Could not find address for server id nope'
+  dc=nope: 500 'Could not find address for server id nope'
+  index=abc&dc=nope: 500 'Could not find address for server id nope'
+  ns=x&dc=nope: 500 'Could not find address for server id nope'
+  Cache-Control: max-age=abc: 500 'Could not find address for server id nope'
+== GET /v1/agent/self, with
+  nothing: 200 the usual answer
+  ns=x: 200 the usual answer
+  ns=default: 200 the usual answer
+  ns=: 200 the usual answer
+  partition=x: 200 the usual answer
+  partition=default: 200 the usual answer
+  partition=: 200 the usual answer
+  ns=x&partition=x: 200 the usual answer
+  index=abc: 200 the usual answer
+  wait=abc: 200 the usual answer
+  stale&consistent: 200 the usual answer
+  max_stale=abc: 200 the usual answer
+  stale: 200 the usual answer
+  consistent: 200 the usual answer
+  dc=nope: 200 the usual answer
+  index=abc&dc=nope: 200 the usual answer
+  ns=x&dc=nope: 200 the usual answer
+  Cache-Control: max-age=abc: 200 the usual answer
+== GET /v1/agent/members, with
+  nothing: 200 the usual answer
+  ns=x: 200 the usual answer
+  ns=default: 200 the usual answer
+  ns=: 200 the usual answer
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  partition=default: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  partition=: 200 the usual answer
+  ns=x&partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  index=abc: 200 the usual answer
+  wait=abc: 200 the usual answer
+  stale&consistent: 200 the usual answer
+  max_stale=abc: 200 the usual answer
+  stale: 200 the usual answer
+  consistent: 200 the usual answer
+  dc=nope: 200 the usual answer
+  index=abc&dc=nope: 200 the usual answer
+  ns=x&dc=nope: 200 the usual answer
+  Cache-Control: max-age=abc: 200 the usual answer
+== GET /v1/agent/host, with
+  nothing: 200 the usual answer
+  ns=x: 200 the usual answer
+  ns=default: 200 the usual answer
+  ns=: 200 the usual answer
+  partition=x: 200 the usual answer
+  partition=default: 200 the usual answer
+  partition=: 200 the usual answer
+  ns=x&partition=x: 200 the usual answer
+  index=abc: 200 the usual answer
+  wait=abc: 200 the usual answer
+  stale&consistent: 200 the usual answer
+  max_stale=abc: 200 the usual answer
+  stale: 200 the usual answer
+  consistent: 200 the usual answer
+  dc=nope: 200 the usual answer
+  index=abc&dc=nope: 200 the usual answer
+  ns=x&dc=nope: 200 the usual answer
+  Cache-Control: max-age=abc: 200 the usual answer
+== PUT /v1/internal/service-virtual-ip, with
+  nothing: 200 the usual answer
+  ns=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  ns=default: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  ns=: 200 the usual answer
+  partition=x: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  partition=default: 400 'Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature'
+  partition=: 200 the usual answer
+  ns=x&partition=x: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  index=abc: 200 the usual answer
+  wait=abc: 200 the usual answer
+  stale&consistent: 200 the usual answer
+  max_stale=abc: 200 the usual answer
+  stale: 200 the usual answer
+  consistent: 200 the usual answer
+  dc=nope: 200 the usual answer
+  index=abc&dc=nope: 200 the usual answer
+  ns=x&dc=nope: 400 'Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature'
+  Cache-Control: max-age=abc: 200 the usual answer
+==== 5. headers of GET /v1/snapshot
+--- GET /v1/snapshot, leader
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot?stale, leader
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot?dc=nope, leader
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/snapshot?stale&consistent, leader
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot?ns=x, leader
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot, follower
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot?stale, follower
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: N
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot?dc=nope, follower
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/snapshot?stale&consistent, follower
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: N
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+--- GET /v1/snapshot?ns=x, follower
+    HTTP/1.1 200 OK
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Type: application/x-gzip
+    Transfer-Encoding: chunked
+    body 12: '(an archive)'
+==== 6. PUT /v1/operator/autopilot/configuration
+  {}, no parameter: 200 'true'; written
+  {}, ?cas=abc: 400 'Error parsing cas value: strconv.ParseUint: parsing "abc": invalid syntax'; unchanged
+  {}, ?cas=0: 200 'false'; unchanged
+  {}, ?dc=nope: 500 'No path to datacenter'; unchanged
+  {}, ?cas=abc&dc=nope: 400 'Error parsing cas value: strconv.ParseUint: parsing "abc": invalid syntax'; unchanged
+  {}, ?cas=: 400 'Error parsing cas value: strconv.ParseUint: parsing "": invalid syntax'; unchanged
+  bad JSON x, no parameter: 400 "Error parsing autopilot config: invalid character 'x' looking for beginning of value"; unchanged
+  bad JSON x, ?cas=abc: 400 "Error parsing autopilot config: invalid character 'x' looking for beginning of value"; unchanged
+  bad JSON x, ?cas=0: 400 "Error parsing autopilot config: invalid character 'x' looking for beginning of value"; unchanged
+  bad JSON x, ?dc=nope: 400 "Error parsing autopilot config: invalid character 'x' looking for beginning of value"; unchanged
+  bad JSON x, ?cas=abc&dc=nope: 400 "Error parsing autopilot config: invalid character 'x' looking for beginning of value"; unchanged
+  bad JSON x, ?cas=: 400 "Error parsing autopilot config: invalid character 'x' looking for beginning of value"; unchanged
+  good JSON over the limit, no parameter: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  good JSON over the limit, ?cas=abc: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  good JSON over the limit, ?cas=0: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  good JSON over the limit, ?dc=nope: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  good JSON over the limit, ?cas=abc&dc=nope: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  good JSON over the limit, ?cas=: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  bad JSON over the limit, no parameter: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  bad JSON over the limit, ?cas=abc: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  bad JSON over the limit, ?cas=0: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  bad JSON over the limit, ?dc=nope: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  bad JSON over the limit, ?cas=abc&dc=nope: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  bad JSON over the limit, ?cas=: 413 'Request body too large, max size: 524288 bytes'; unchanged
+  a bad duration, no parameter: 400 'Error parsing autopilot config: time: invalid duration "xx"'; unchanged
+  a bad duration, ?cas=abc: 400 'Error parsing autopilot config: time: invalid duration "xx"'; unchanged
+  a bad duration, ?cas=0: 400 'Error parsing autopilot config: time: invalid duration "xx"'; unchanged
+  a bad duration, ?dc=nope: 400 'Error parsing autopilot config: time: invalid duration "xx"'; unchanged
+  a bad duration, ?cas=abc&dc=nope: 400 'Error parsing autopilot config: time: invalid duration "xx"'; unchanged
+  a bad duration, ?cas=: 400 'Error parsing autopilot config: time: invalid duration "xx"'; unchanged
+  an unknown key, no parameter: 400 'Error parsing autopilot config: json: unknown field "Nope"'; unchanged
+  an unknown key, ?cas=abc: 400 'Error parsing autopilot config: json: unknown field "Nope"'; unchanged
+  an unknown key, ?cas=0: 400 'Error parsing autopilot config: json: unknown field "Nope"'; unchanged
+  an unknown key, ?dc=nope: 400 'Error parsing autopilot config: json: unknown field "Nope"'; unchanged
+  an unknown key, ?cas=abc&dc=nope: 400 'Error parsing autopilot config: json: unknown field "Nope"'; unchanged
+  an unknown key, ?cas=: 400 'Error parsing autopilot config: json: unknown field "Nope"'; unchanged
+-- the answer of the GET sent back, and other bodies; before each: MaxTrailingLogs 777, CleanupDeadServers false
+  as it is: 200 'true'; MaxTrailingLogs 777, CreateIndex kept, ModifyIndex moved up
+  as it is, cas of the GET: 200 'true'; MaxTrailingLogs 777, CreateIndex kept, ModifyIndex moved up
+  with MaxTrailingLogs 778: 200 'true'; MaxTrailingLogs 778, CreateIndex kept, ModifyIndex moved up
+  with MaxTrailingLogs 778, cas of the GET: 200 'true'; MaxTrailingLogs 778, CreateIndex kept, ModifyIndex moved up
+  with ModifyIndex 1: 200 'true'; MaxTrailingLogs 778, CreateIndex kept, ModifyIndex moved up
+  with ModifyIndex 1, cas of the GET: 200 'true'; MaxTrailingLogs 778, CreateIndex kept, ModifyIndex moved up
+  with ModifyIndex and CreateIndex 99999: 200 'true'; MaxTrailingLogs 778, CreateIndex kept, ModifyIndex moved up
+  with ModifyIndex and CreateIndex 99999, cas of the GET: 200 'true'; MaxTrailingLogs 778, CreateIndex kept, ModifyIndex moved up
+  with CreateIndex "x": 400 'Error parsing autopilot config: json: cannot unmarshal string into Go struct field AutopilotConfiguration.CreateIndex of type uint64'; MaxTrailingLogs 777, CreateIndex kept, ModifyIndex kept
+  with CreateIndex "x", cas of the GET: 400 'Error parsing autopilot config: json: cannot unmarshal string into Go struct field AutopilotConfiguration.CreateIndex of type uint64'; MaxTrailingLogs 777, CreateIndex kept, ModifyIndex kept
+  body 'null': 200 'true'; then {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '{}': 200 'true'; then {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '': 400 'Error parsing autopilot config: EOF'; then {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":777,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body ' ': 400 'Error parsing autopilot config: EOF'; then {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":777,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '[]': 400 'Error parsing autopilot config: json: cannot unmarshal array into Go value of type api.AutopilotConfiguration'; then {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":777,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '""': 400 'Error parsing autopilot config: json: cannot unmarshal string into Go value of type api.AutopilotConfiguration'; then {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":777,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '1': 400 'Error parsing autopilot config: json: cannot unmarshal number into Go value of type api.AutopilotConfiguration'; then {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":777,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body 'true': 400 'Error parsing autopilot config: json: cannot unmarshal bool into Go value of type api.AutopilotConfiguration'; then {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":777,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body 'null null': 200 'true'; then {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '{} x': 200 'true'; then {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+  body '{"CleanupDeadServers":null,"MaxTrailingLogs":null,"LastContactThreshold":null}': 200 'true'; then {"CleanupDeadServers":true,"LastContactThreshold":"0s","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":N,"ModifyIndex":N}
+==== 7. empty id and address
+  DELETE /v1/operator/raft/peer: 400 "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+  DELETE /v1/operator/raft/peer?id=: 500 'id "" was not found in the Raft configuration'
+  DELETE /v1/operator/raft/peer?id: 500 'id "" was not found in the Raft configuration'
+  DELETE /v1/operator/raft/peer?address=: 500 'address "" was not found in the Raft configuration'
+  DELETE /v1/operator/raft/peer?id=&address=: 400 'Must specify only one of ?id or ?address'
+  DELETE /v1/operator/raft/peer?id=nope&address=: 400 'Must specify only one of ?id or ?address'
+  DELETE /v1/operator/raft/peer?id=&address=192.0.2.1:8300: 400 'Must specify only one of ?id or ?address'
+  DELETE /v1/operator/raft/peer?id=nope&address=192.0.2.1:8300: 400 'Must specify only one of ?id or ?address'
+  DELETE /v1/operator/raft/peer?id=nope&id=: 500 'id "nope" was not found in the Raft configuration'
+  DELETE /v1/operator/raft/peer?id=%20: 500 'id " " was not found in the Raft configuration'
+  POST /v1/operator/raft/transfer-leader?id=: 200 '{"Success":true}'; s1 leads: False
+  POST /v1/operator/raft/transfer-leader?id: 200 '{"Success":true}'; s1 leads: False
+  POST /v1/operator/raft/transfer-leader?id=%20: 500 'Could not find address for server id  '; s1 leads: True
+  POST /v1/operator/raft/transfer-leader?address=192.0.2.1:8300: 200 '{"Success":true}'; s1 leads: False
+==== 8. /v1/agent/members
+  ?: 200 members server-1:8301, server-2:8301, server-3:8301
+  ?segment=x: 500 Network segments are not supported in this version of Consul
+  ?segment=: 200 members server-1:8301, server-2:8301, server-3:8301
+  ?segment=_all: 200 members server-1:8301, server-2:8301, server-3:8301
+  ?segment=x&wan: 500 Network segments are not supported in this version of Consul
+  ?wan: 200 members server-1:8301, server-2:8301, server-3:8301
+  ?wan=: 200 members server-1:8301, server-2:8301, server-3:8301
+  ?wan=0: 200 members server-1.unsu-ref:8302, server-2.unsu-ref:8302, server-3.unsu-ref:8302
+  ?wan=false: 200 members server-1.unsu-ref:8302, server-2.unsu-ref:8302, server-3.unsu-ref:8302
+  ?wan=1: 200 members server-1.unsu-ref:8302, server-2.unsu-ref:8302, server-3.unsu-ref:8302
+  ?wan=true: 200 members server-1.unsu-ref:8302, server-2.unsu-ref:8302, server-3.unsu-ref:8302
+  ?wan=x: 200 members server-1.unsu-ref:8302, server-2.unsu-ref:8302, server-3.unsu-ref:8302
+  ?WAN=1: 200 members server-1:8301, server-2:8301, server-3:8301
+  ?filter=Name%20%3D%3D%20%22server-1%22: 200 members server-1:8301
+  ?filter=Name%20%3D%3D%20%22server-1%22&segment=x: 500 Network segments are not supported in this version of Consul
+  ?wan=1&filter=Name%20%3D%3D%20%22server-1%22: 200 []
+  ?wan=1&filter=Name%20%3D%3D%20%22server-1.unsu-ref%22: 200 members server-1.unsu-ref:8302
+  ?wan=1&filter=Port==8302: 200 members server-1.unsu-ref:8302, server-2.unsu-ref:8302, server-3.unsu-ref:8302
+  ?wan=1&filter=Nope==1: 500 Failed to create boolean expression evaluator: Selector "Nope" is not valid
+  ?wan=1&segment=x: 400 Cannot provide a segment with wan=true
+  ?filter=Nope==1: 500 Failed to create boolean expression evaluator: Selector "Nope" is not valid
+  ?filter=Name==: 500 Failed to create boolean expression evaluator: 1:7 (6): no match found, expected: "-", "0", "\"", "`", [ \t\r\n], [1-9] or [a-zA-Z]
+  ?filter=: 200 members server-1:8301, server-2:8301, server-3:8301
+==== 9. /v1/agent/host: names and types
+  Memory: {"total": "integer", "available": "integer", "used": "integer", "usedPercent": "number with a point", "free": "integer", "active": "integer", "inactive": "integer", "wired": "integer", "laundry": "integer", "buffers": "integer", "cached": "integer", "writeBack": "integer", "dirty": "integer", "writeBackTmp": "integer", "shared": "integer", "slab": "integer", "sreclaimable": "integer", "sunreclaim": "integer", "pageTables": "integer", "swapCached": "integer", "commitLimit": "integer", "committedAS": "integer", "highTotal": "integer", "highFree": "integer", "lowTotal": "integer", "lowFree": "integer", "swapTotal": "integer", "swapFree": "integer", "mapped": "integer", "vmallocTotal": "integer", "vmallocUsed": "integer", "vmallocChunk": "integer", "hugePagesTotal": "integer", "hugePagesFree": "integer", "hugePagesRsvd": "integer", "hugePagesSurp": "integer", "hugePageSize": "integer", "anonHugePages": "integer"}
+  CPU: ["list of", {"cpu": "integer", "vendorId": "string", "family": "string", "model": "string", "stepping": "integer", "physicalId": "string", "coreId": "string", "cores": "integer", "modelName": "string", "mhz": "integer", "cacheSize": "integer", "flags": ["list of", "string"], "microcode": "string"}]
+  Host: {"hostname": "string", "uptime": "integer", "bootTime": "integer", "procs": "integer", "os": "string", "platform": "string", "platformFamily": "string", "platformVersion": "string", "kernelVersion": "string", "kernelArch": "string", "virtualizationSystem": "string", "virtualizationRole": "string", "hostId": "string"}
+  Disk: {"path": "string", "fstype": "string", "total": "integer", "free": "integer", "used": "integer", "usedPercent": "number with a point", "inodesTotal": "integer", "inodesUsed": "integer", "inodesFree": "integer", "inodesUsedPercent": "number with a point"}
+  CollectionTime: "integer"
+  Errors: "null"
+  CollectionTime is the time in nanoseconds since 1970: True

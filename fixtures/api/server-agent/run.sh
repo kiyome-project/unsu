@@ -32,7 +32,7 @@ podman network create --internal --subnet "$P.0/24" "$NET" >/dev/null
 agent() { # N ARGS...: a server s<N> at .1<N>
     local n=$1
     shift
-    podman run -d --name "$C-s$n" --network "$NET" --ip "$P.1$n" -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} "$CONSUL_IMAGE" agent \
+    podman run -d --memory 1g --name "$C-s$n" --network "$NET" --ip "$P.1$n" -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} "$CONSUL_IMAGE" agent \
         -config-file=/m5f/common.hcl -bind="$P.1$n" -node="server-$n" -node-id="00000000-0000-4000-8000-00000000000$n" \
         "$@" >/dev/null
 }
@@ -49,7 +49,7 @@ solo() { # ARGS...: one server that leads itself
     ready 1
 }
 cluster() { # ARGS...: s1 to s3 as one cluster
-    for n in 1 2 3; do agent $n -bootstrap-expect=3 -retry-join="$P.11" -retry-join="$P.12" -retry-join="$P.13" "$@"; done
+    for n in 1 2 3; do agent "$n" -bootstrap-expect=3 -retry-join="$P.11" -retry-join="$P.12" -retry-join="$P.13" "$@"; done
     ready 1
     sleep 5
 }
@@ -82,7 +82,7 @@ certs() { # a throwaway CA, a server certificate for each address and a client c
         mv unsu-ref-client-consul-0.pem client.pem && mv unsu-ref-client-consul-0-key.pem client-key.pem && mkdir other && cd other && consul tls ca create && consul tls cert create -client -dc unsu-ref && mv unsu-ref-client-consul-0.pem ../other.pem && mv unsu-ref-client-consul-0-key.pem ../other-key.pem && cd .. && rm -r other && chmod 644 *" >/dev/null
 }
 probe() { # ITEM ARGS...
-    podman run --rm --name "$C-probe" --network "$NET" --ip "$P.50" -e P="$P" \
+    podman run --rm --memory 512m --name "$C-probe" --network "$NET" --ip "$P.50" -e P="$P" \
         -v "$HERE/probe.py:/probe/probe.py:ro,z" -v "$ROOT/fixtures/wire/rpc-port/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
         -v "$ROOT/fixtures/wire/gossip/consul-2.1.1-wire/gossiplib.py:/probe/gossiplib.py:ro,z" -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} --entrypoint python3 "$PROBE_IMAGE" -W ignore -I /probe/probe.py "$@" || echo "!!! the probe failed"
 }
@@ -185,6 +185,36 @@ t = sys.stdin.read()
 c = json.loads(t)["DebugConfig"] if t[:1] == "{" else {}
 print("    DebugConfig:", json.dumps({k: c[k] for k in ("AllowWriteHTTPFrom", "HTTPBlockEndpoints", "RetryJoinLAN") if k in c}) if c else t)'
     podman logs "$C-s1" 2>&1 | grep -iE 'retry_join|join.*lan|http_config' | sed 's/^20[^ ]* //; s/^/    log: /' | cut -c1-300 | sort -u | head -8 || true
+}
+w23_dead() { # autopilot with dead followers, then a server without a leader
+    local n
+    cluster
+    probe w23-lead 1
+    echo "==== 10. three servers, CleanupDeadServers false"
+    probe w23-health "all alive" 5 false
+    podman kill "$C-s3" >/dev/null
+    probe w23-health "s3 killed" 30
+    podman start "$C-s3" >/dev/null
+    probe w23-health "s3 started again" 30
+    echo "==== 5. two of three servers killed"
+    podman kill "$C-s2" "$C-s3" >/dev/null
+    probe w23-noleader leader
+    podman start "$C-s2" "$C-s3" >/dev/null
+    probe w23-lead 2
+    podman kill "$C-s2" "$C-s3" >/dev/null
+    probe w23-noleader follower
+    podman start "$C-s2" "$C-s3" >/dev/null
+    probe w23-lead 1
+    echo "==== 10. five servers, CleanupDeadServers false"
+    for n in 4 5; do agent "$n" -retry-join="$P.11"; done
+    sleep 25
+    probe w23-health "all alive" 5
+    podman kill "$C-s5" >/dev/null
+    probe w23-health "s5 killed" 30
+    podman kill "$C-s4" >/dev/null
+    probe w23-health "s4 killed too" 30
+    echo "== CleanupDeadServers true, the same servers"
+    probe w23-health "s4 and s5 dead" 60 true
 }
 w22() { # node_meta and tagged_addresses of the agent's own configuration
     TLS=$(mktemp -d)
@@ -378,6 +408,11 @@ main() {
         w16) w16 ;;
         w21) w21 ;;
         w22) w22 ;;
+        w23) cluster; probe w23 ;;
+        w23-restore) cluster; probe w23-restore
+            echo "== the servers"
+            podman ps --filter "name=^$C-s" --format '{{.Names}} {{.State}}' | sort ;;
+        w23-dead) w23_dead ;;
         w19)
             tapped
             probe w19

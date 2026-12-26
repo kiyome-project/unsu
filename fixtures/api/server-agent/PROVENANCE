@@ -84,3 +84,9 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  are printed in the log
   w22            node_meta and tagged_addresses of an agent's own configuration, in a file and by flag, up to and over the limits, and the
                  node in the catalog (cases and output: conf/w22-cases.py); client agents as m5f<n>-client; a node with 65 pairs by HTTP
+  w23            parameters of the snapshot, operator raft, agent and service-virtual-ip routes; PUT of the autopilot configuration; empty
+                 id and address; agent/members; the names and types (no values) of agent/host. Three servers, s1 leads
+  w23-restore    PUT /v1/snapshot: parameters, archives that are none (0x05 too), bodies that end early, on the leader and a follower.
+                 The runs differ in which of two files an error names, and in the text for a changed byte in the gzip
+  w23-dead       autopilot with one of three and two of five servers killed; both snapshot methods on a server without a leader. The
+                 runs differ in the seconds of the waits. Servers m5f<n>-s1 to -s5 (.11 to .15)
