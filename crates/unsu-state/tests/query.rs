@@ -830,10 +830,12 @@ fn resolve_query_tries_id_then_static_name_then_template() {
         ("geo-", true),
         ("geo-web-v1", false),
         ("nope", false),
-        (id(1).as_str(), false),
     ] {
         assert_eq!(snap.resolves_by_regexp(name), compiles, "{name}");
     }
+    let all = template(query(3, "", "${match(1)}"), "^(.*)$");
+    let snap = run(&mut store, 4, "update", all).unwrap();
+    assert!(snap.resolves_by_regexp("nope") && !snap.resolves_by_regexp(&id(1)));
 }
 
 // req: PQ-001
