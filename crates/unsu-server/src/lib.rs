@@ -303,9 +303,11 @@
 //!   are enough for a `state.bin` at the size limit above. Until ACLs exist any host that reaches
 //!   port 8300 can send them, and so can any that may write to the HTTP API, for which TLS with
 //!   `verify_incoming` on port 8300 is no defence. The OOM killer can then stop every server that
-//!   restarts or installs, again and again. Measured with 8 GiB: 4.7 MB of requests gave a
-//!   `state.bin` of 6 GiB, and a start took 6.1 GiB; 6.9 MB gave 8.9 GiB, and no start succeeded,
-//!   while the running server had used 0.3 GiB. The size limit does not help a server with less
+//!   restarts or installs, again and again. Measured with 8 GiB: 1.2 MB in 44
+//!   requests gave a `state.bin` of 5.9 GiB, and a start took 6.1 GiB; 1.7 MB in 66 requests gave
+//!   8.9 GiB, and no start succeeded, while the running server had used 0.3 GiB. A start takes about
+//!   the size of `state.bin` and that of the running server together, so with many small checks
+//!   several times the first: 1.3 GiB for 0.4 GiB. The size limit does not help a server with less
 //!   memory than that. The way out is to delete the node while the servers run and to wait for the
 //!   next snapshot, as a start loads the last one (`docs/operating.md`).
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
