@@ -726,15 +726,14 @@ impl Server {
         let Asked {
             min_index,
             max_query_time,
-            filtered,
+            kind,
         } = asked;
-        let kind = Kind::filter(filtered);
         let (few, meta) = self
             .read_or_fail(min_index, max_query_time, kind, |s, set| {
                 let (index, many) = watch(s, set);
                 let few = if !many {
                     rows(s).map(Some)
-                } else if filtered && index <= min_index {
+                } else if kind == Kind::Filter && index <= min_index {
                     // A filter that fails does so at once.
                     rows(s).map(|_| None)
                 } else {
@@ -746,7 +745,11 @@ impl Server {
         if let Some(few) = few {
             return offload(large(&few), || encoded(few, &meta)).await;
         }
-        let kind = if filtered { Kind::Filter } else { Kind::Long };
+        let kind = if kind == Kind::Short {
+            Kind::Long
+        } else {
+            kind
+        };
         offload(kind, || {
             let snapshot = self.reader().snapshot();
             let (index, _) = watch(&snapshot, &mut WatchSet::new());
@@ -759,11 +762,11 @@ impl Server {
 }
 
 /// What a read of a list is asked: to wait for an index above `min_index` for so many nanoseconds,
-/// and whether it has a filter.
+/// and what kind of work a list of few rows is.
 struct Asked {
     min_index: u64,
     max_query_time: i64,
-    filtered: bool,
+    kind: Kind,
 }
 
 /// From so many rows on, a list is made and encoded in one piece of long work (unsu value).
@@ -834,6 +837,15 @@ async fn encode_list<T: Serialize + Clone, U: Serialize>(
 /// Whether the reply with `rows` is a [`LARGE`] one.
 fn are_large<T: Serialize>(rows: Option<&[Arc<T>]>) -> bool {
     !Room::json(LARGE).takes_all(rows, |row, room| room.takes(&**row))
+}
+
+/// About what an entry of a list takes beside its texts: the names of its fields.
+const ENTRY: usize = 80;
+
+/// Whether these sizes make a [`LARGE`] reply; looks at no more than it needs.
+fn sizes_are_large(mut sizes: impl Iterator<Item = usize>) -> bool {
+    let room = sizes.try_fold(LARGE, usize::checked_sub);
+    room.is_none()
 }
 
 /// `method`'s reply body: `reply` of the `item` of each of `rows`.

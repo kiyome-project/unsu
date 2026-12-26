@@ -11,9 +11,10 @@ use support::{Cluster, Opts, Result, enc, raw, sim};
 use unsu_rpc::Request;
 use unsu_server::{Permit, Server};
 use unsu_structs::{
-    ChecksInStateRequest, HealthCheck, IndexedCheckServiceNodes, IndexedServiceNodes, NodeService,
-    NodeSpecificRequest, PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
-    PreparedQueryRequest, QueryMeta, RegisterRequest, ServiceQuery, ServiceSpecificRequest,
+    ChecksInStateRequest, DCSpecificRequest, DirEntry, HealthCheck, IndexedCheckServiceNodes,
+    IndexedServiceNodes, KVSRequest, KeyListRequest, NodeService, NodeSpecificRequest,
+    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryRequest,
+    QueryMeta, RegisterRequest, ServiceQuery, ServiceSpecificRequest,
 };
 
 #[global_allocator]
@@ -320,6 +321,75 @@ fn a_read_of_many_checks_takes_nothing_while_it_waits() {
             written?;
             assert!(after? > before, "{method:?}");
             assert!(start.elapsed() < Duration::from_secs(3), "{method:?}");
+        }
+        Ok(())
+    });
+}
+
+// req: ARC-6, KV-001, CAT-001
+#[test]
+fn a_blocked_read_keeps_no_long_list_of_names() {
+    on_leader(async |s| {
+        // 2 MB of keys, and as much of tags.
+        for i in 0..4000 {
+            let set = KVSRequest {
+                op: "set".into(),
+                dir_ent: DirEntry {
+                    key: format!("k/{i:0500}"),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            };
+            s.propose(raw(2, &enc(&set))).await?;
+        }
+        let tagged = RegisterRequest {
+            node: "a".into(),
+            address: "192.0.2.1".into(),
+            service: Some(Box::new(NodeService {
+                service: "x".into(),
+                tags: Some((0..4000).map(|i| format!("{i:0500}")).collect()),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        s.propose(raw(0, &enc(&tagged))).await?;
+        let reads = |min_query_index| {
+            [
+                Request::KvsListKeys(Box::new(KeyListRequest {
+                    prefix: "k/".into(),
+                    min_query_index,
+                    max_query_time: 5_000_000_000,
+                    ..KeyListRequest::default()
+                })),
+                Request::CatalogListServices(Box::new(DCSpecificRequest {
+                    min_query_index,
+                    max_query_time: 5_000_000_000,
+                    ..DCSpecificRequest::default()
+                })),
+            ]
+        };
+        let mut failed = Vec::new();
+        for request in reads(1 << 20) {
+            let method = request.method();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let mut blocked = tokio::task::JoinSet::new();
+            for _ in 0..10 {
+                let (s, request) = (s.clone(), request.clone());
+                blocked.spawn(async move { called(&s, request).await.is_ok() });
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let held = dhat::HeapStats::get().curr_bytes;
+            assert_eq!(blocked.len(), 10, "{method:?}");
+            if held > 1 << 20 {
+                failed.push(format!("{method:?}: 10 blocked ones hold {held} bytes"));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        // When their time is over they answer all the same.
+        for (now, later) in reads(0).into_iter().zip(reads(1 << 20)) {
+            let (now, later) = (called(&s, now).await?, called(&s, later).await?);
+            assert!(now.len() > 2_000_000, "{}", now.len());
+            assert_eq!(now.len(), later.len());
         }
         Ok(())
     });

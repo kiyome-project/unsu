@@ -19,7 +19,7 @@ use super::catalog::{instances, listed, node_meta_matches, watch_service};
 use super::filter::compile;
 use super::{Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_rows, many};
 use crate::Server;
-use crate::offload::LARGE;
+use crate::offload::{Kind, LARGE};
 
 /// Whether an instance with `check` passes `HealthFilterType`, for all that this check says (ruling
 /// M4c-Q127): 1 drops one with a critical check, 2 keeps one whose checks all pass, any other value
@@ -130,7 +130,7 @@ impl Server {
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
-                filtered: filter.is_some(),
+                kind: Kind::filter(filter.is_some()),
             },
             |s, set| (checks_index(s, set), many(s.node_checks(&r.node))),
             |s| {
@@ -151,7 +151,7 @@ impl Server {
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
-                filtered: filter.is_some(),
+                kind: Kind::filter(filter.is_some()),
             },
             |s, set| (checks_index(s, set), many_checked(s, name)),
             |s| {
@@ -180,7 +180,7 @@ impl Server {
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
-                filtered: filter.is_some(),
+                kind: Kind::filter(filter.is_some()),
             },
             |s, set| (checks_index(s, set), many(s.checks_in_state(&r.state))),
             |s| {
@@ -206,7 +206,7 @@ impl Server {
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
-                filtered: filter.is_some(),
+                kind: Kind::filter(filter.is_some()),
             },
             |s, set| (watch_service(s, name, set), many_checked(s, name)),
             |s| {

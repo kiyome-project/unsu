@@ -30,8 +30,8 @@ use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
 use super::{
-    Asked, Room, Served, WithMeta as _, are_large, copied, encode, encode_instances, encode_list,
-    encode_rows, entry, many, refused, unexpected,
+    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_list,
+    encode_rows, entry, many, refused, sizes_are_large, unexpected,
 };
 use crate::offload::{Kind, LARGE};
 use crate::raft::MAX_ENTRY;
@@ -594,23 +594,40 @@ impl Server {
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let kind = Kind::filter(filter.is_some());
-        let (services, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, kind, |s, set| {
+        let min_index = r.min_query_index;
+        self.read_list(
+            Asked {
+                min_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::filter(filter.is_some()),
+            },
+            |s, set| {
                 set.table(Table::Services);
-                let index = s.table_index_for(&[Table::Services]);
-                (union(s, r, filter.as_ref()), index)
-            })
-            .await?;
-        let mut services = services;
-        if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
-            services = None;
-        }
-        let reply = IndexedServices {
-            services,
-            ..IndexedServices::default()
-        };
-        encode(Method::CatalogListServices, reply.with_meta(&meta)).await
+                // The answer has copies of the names and tags.
+                let sizes = s.instances().map(|(_, service)| {
+                    let tags = service.tags.iter().flatten().map(String::len);
+                    service.service.len() + tags.sum::<usize>() + ENTRY
+                });
+                (
+                    s.table_index_for(&[Table::Services]),
+                    sizes_are_large(sizes),
+                )
+            },
+            |s| union(s, r, filter.as_ref()),
+            |services| !Room::json(LARGE).takes(services),
+            |mut services, meta| {
+                let mut meta = meta.clone();
+                if not_modified(r.allow_not_modified_response, min_index, &mut meta) {
+                    services = None;
+                }
+                let reply = IndexedServices {
+                    services,
+                    ..IndexedServices::default()
+                };
+                encode_reply(Method::CatalogListServices, &reply.with_meta(&meta))
+            },
+        )
+        .await
     }
 
     /// The instances of `ServiceName` as service-node entries; index `service_index`.
@@ -629,7 +646,7 @@ impl Server {
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
-                filtered: filter.is_some(),
+                kind: Kind::filter(filter.is_some()),
             },
             |s, set| (watch_service(s, name, set), many(s.service_nodes(name))),
             |s| {
@@ -707,7 +724,7 @@ impl Server {
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
-                filtered: filter.is_some(),
+                kind: Kind::filter(filter.is_some()),
             },
             |s, set| (watch_node(s, &r.node, set), many(s.node_services(&r.node))),
             |s| node_services(s, &r.node, filter.as_ref()),

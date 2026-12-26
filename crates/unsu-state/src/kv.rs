@@ -46,6 +46,12 @@ pub trait KvRead {
     /// non-empty `separator` a key is cut after the first separator past the
     /// prefix, and each such directory is listed once (`app/sub/`).
     fn kv_keys(&self, prefix: &str, separator: &str) -> (Vec<String>, u64);
+
+    /// The entries under `prefix`, in key order.
+    fn kv_under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a Arc<DirEntry>>;
+
+    /// The index of `prefix`.
+    fn kv_index(&self, prefix: &str) -> u64;
 }
 
 impl KvRead for kiyome_state::State<Data, Table> {
@@ -57,8 +63,8 @@ impl KvRead for kiyome_state::State<Data, Table> {
     }
 
     fn kv_list(&self, prefix: &str) -> (Vec<Arc<DirEntry>>, u64) {
-        let entries = under(&self.kvs, prefix).map(|(_, e)| Arc::clone(e));
-        (entries.collect(), prefix_index(self, prefix))
+        let entries = self.kv_under(prefix).cloned().collect();
+        (entries, self.kv_index(prefix))
     }
 
     fn kv_keys(&self, prefix: &str, separator: &str) -> (Vec<String>, u64) {
@@ -79,16 +85,20 @@ impl KvRead for kiyome_state::State<Data, Table> {
                 keys.push(name.to_owned());
             }
         }
-        (keys, prefix_index(self, prefix))
+        (keys, self.kv_index(prefix))
     }
-}
 
-fn prefix_index(state: &kiyome_state::State<Data, Table>, prefix: &str) -> u64 {
-    match under(&state.kvs, prefix).map(|(_, e)| e.modify_index).max() {
-        None => state.table_index(Table::Kvs),
-        Some(live) => under(&state.tombstones, prefix)
-            .map(|(_, t)| t.modify_index)
-            .fold(live, u64::max),
+    fn kv_under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a Arc<DirEntry>> {
+        under(&self.kvs, prefix).map(|(_, e)| e)
+    }
+
+    fn kv_index(&self, prefix: &str) -> u64 {
+        match self.kv_under(prefix).map(|e| e.modify_index).max() {
+            None => self.table_index(Table::Kvs),
+            Some(live) => under(&self.tombstones, prefix)
+                .map(|(_, t)| t.modify_index)
+                .fold(live, u64::max),
+        }
     }
 }
 

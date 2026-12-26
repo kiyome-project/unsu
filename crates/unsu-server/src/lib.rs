@@ -231,10 +231,17 @@
 //!   wait for minutes, and one that asks for very long lists the other lists for some 15 s. Through
 //!   a follower such a read fails after 14 s with `RPC call timed out`. A blocked read runs again
 //!   ten times the length of its last run after that at the earliest, at most 1 s, so under steady
-//!   writes it hears of a change that much later. The first run of an unfiltered catalog or health
-//!   read is on the runtime's threads, whatever its size, but for one of a service with 1000
-//!   instances or more; of a long list it copies only the names and tags of `Catalog.ListServices`,
-//!   the rest under a permit (ruling M5-Q43).
+//!   writes it hears of a change that much later.
+//!
+//!   A read of the instances of a service, of checks, or of a node and its services waits for a
+//!   change with the index alone if there are 1000 such rows or more, the checks of each instance
+//!   among them; so do `KVS.ListKeys` and `Catalog.ListServices` for a reply from 64 KiB on. Only
+//!   then is the list made and encoded, in one piece of long work, so neither a blocked read nor one
+//!   that waits for a permit keeps it. A restore thus answers such a read from the state it brought,
+//!   not with the old answer (`http-api.md` §3.4.3 run R). The other lists (nodes, KV entries,
+//!   sessions, coordinates, queries) are made on the runtime's threads, but for KV entries, and each
+//!   read that waits keeps 8 to 16 bytes for each row: 100 000 nodes and 1000 blocked reads of them
+//!   take 0.8 to 1.6 GB. Their copies are made under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with

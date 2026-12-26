@@ -10,9 +10,12 @@ use unsu_structs::{
     DirEntry, IndexedDirEntries, IndexedKeyList, KVSRequest, KeyListRequest, KeyRequest,
 };
 
-use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
+use super::{
+    Asked, ENTRY, RAFT_APPLY_FAILED, Room, Served, WithMeta as _, entry, failed, refused,
+    sizes_are_large, unexpected,
+};
 use crate::Server;
-use crate::offload::{LARGE, offload};
+use crate::offload::{Kind, LARGE, offload};
 
 /// `None` for an empty list (ruling M4c-Q67).
 fn non_empty<T>(list: Vec<T>) -> Option<Vec<T>> {
@@ -23,15 +26,6 @@ fn non_empty<T>(list: Vec<T>) -> Option<Vec<T>> {
 /// answers.
 fn owned(entries: Option<Vec<Arc<DirEntry>>>) -> Option<Vec<DirEntry>> {
     entries.map(|list| list.iter().map(|e| (**e).clone()).collect())
-}
-
-/// About what an entry takes in a reply beside its key and value: the names of its fields.
-const ENTRY: usize = 80;
-
-/// Whether these sizes make a [`LARGE`] reply; looks at no more than it needs.
-fn are_large(mut sizes: impl Iterator<Item = usize>) -> bool {
-    let room = sizes.try_fold(LARGE, usize::checked_sub);
-    room.is_none()
 }
 
 impl Server {
@@ -69,7 +63,7 @@ impl Server {
             e.key.len() + value + ENTRY
         });
         // The copies are as long work as their encoding.
-        offload(are_large(sizes), move || {
+        offload(sizes_are_large(sizes), move || {
             let reply = IndexedDirEntries {
                 entries: owned(entries),
                 ..IndexedDirEntries::default()
@@ -81,21 +75,29 @@ impl Server {
 
     /// The keys under `Prefix`, cut after `Seperator`.
     pub(super) async fn kvs_list_keys(&self, r: &KeyListRequest) -> Reply {
-        let (keys, meta) = self
-            .read(r.min_query_index, r.max_query_time, true, |s, set| {
+        let prefix = &r.prefix;
+        self.read_list(
+            Asked {
+                min_index: r.min_query_index,
+                max_query_time: r.max_query_time,
+                kind: Kind::Long,
+            },
+            |s, set| {
                 set.table(Table::Kvs);
-                let (keys, index) = s.kv_keys(&r.prefix, &r.seperator);
-                (non_empty(keys), index)
-            })
-            .await;
-        let sizes = keys.iter().flatten().map(String::len);
-        offload(are_large(sizes), move || {
-            let reply = IndexedKeyList {
-                keys,
-                ..IndexedKeyList::default()
-            };
-            encode_reply(Method::KvsListKeys, &reply.with_meta(&meta))
-        })
+                // The answer has copies of the keys.
+                let sizes = s.kv_under(prefix).map(|e| e.key.len() + ENTRY);
+                (s.kv_index(prefix), sizes_are_large(sizes))
+            },
+            |s| Ok(non_empty(s.kv_keys(prefix, &r.seperator).0)),
+            |keys| !Room::json(LARGE).takes(keys),
+            |keys, meta| {
+                let reply = IndexedKeyList {
+                    keys,
+                    ..IndexedKeyList::default()
+                };
+                encode_reply(Method::KvsListKeys, &reply.with_meta(meta))
+            },
+        )
         .await
     }
 
