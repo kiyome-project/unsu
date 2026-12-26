@@ -1,6 +1,12 @@
 //! The scenarios recorded from a Consul 2.1.1 server that leads (`fixtures/api/recorded-server/`),
-//! replayed against `unsu agent -dev` (ruling M5-Q59). `status` is not among them: its lists name
-//! the four agents of the recorded cluster.
+//! replayed against `unsu agent -dev` (ruling M5-Q59). Not among them:
+//! - `status`, whose lists name the four agents of the recorded cluster; its steps are in
+//!   `crates/unsu-http/tests/conventions.rs`;
+//! - `coordinate-cluster`, for the same reason, in `coordinate.rs` there;
+//! - `conventions`, with steps of the agent's routes, in `conventions.rs`, `kv.rs` and
+//!   `read.rs` there;
+//! - those of routes that unsu does not serve yet: `agent`, `agent-node`, `agent-self`, the three
+//!   of `operator`, and `snapshot`.
 
 #![allow(
     clippy::unwrap_used,

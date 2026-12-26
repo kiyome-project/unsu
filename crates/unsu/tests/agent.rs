@@ -477,6 +477,7 @@ fn an_exhausted_retry_join_ends_the_agent() {
 
 // req: CLI-002, AGT-001
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row per error")]
 fn config_error_carries_the_cli_wrapper() {
     let tmp = tmp();
     let file = |name: &str, text: &str| {
@@ -522,6 +523,13 @@ fn config_error_carries_the_cli_wrapper() {
         (
             &[server, data, "-raft-protocol=2"],
             "==> raft_protocol version 2 is not supported by this version of Consul\n".into(),
+        ),
+        // config.md §5.1
+        (
+            &[server, data, "-node-meta=a.b:v"],
+            "==> node_meta invalid: Couldn't load metadata pair ('a.b', 'v'): Key contains \
+             invalid characters\n"
+                .into(),
         ),
         // Its second table. The position in a syntax error is Consul's, the text unsu's own.
         (

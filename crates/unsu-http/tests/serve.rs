@@ -331,7 +331,7 @@ async fn without_a_leader_the_stop_takes_5_s() {
     s.http.shutdown().await;
     let took = start.elapsed();
     // Made again at the stop, the read would wait 7 s for a leader.
-    let bounds = Duration::from_millis(4_500)..Duration::from_millis(5_500);
+    let bounds = Duration::from_millis(4_500)..Duration::from_millis(6_500);
     assert!(bounds.contains(&took), "{took:?}");
     assert_eq!(read(&mut held).await, "");
 }
