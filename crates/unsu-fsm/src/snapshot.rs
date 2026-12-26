@@ -62,21 +62,27 @@ pub struct RestoreLimits {
     /// `kiyome_codec::Options::max_elements`. Checked by a pass
     /// that keeps nothing, before any record is decoded.
     pub max_elements: u64,
+    /// Bytes of memory that all records may take together once decoded, as
+    /// `kiyome_codec::Options::max_bytes` counts them (ruling M5-Q91). For user restores
+    /// alone: a state that the cluster took in small writes can count as more than its
+    /// `state.bin`, and [`check_save`] does not look at it.
+    pub decoded_bytes: u64,
 }
 
 /// The limits [`Fsm::restore`] applies unless [`Fsm::with_restore_limits`]
 /// sets others: 1 GiB for `state.bin`, 1 MiB for `meta.json` and
-/// `SHA256SUMS`, and 2^22 decode units. A restore is a trust boundary, so a
+/// `SHA256SUMS`, 2^26 decode units, and 1 GiB decoded. A restore is a trust boundary, so a
 /// larger member is refused unread, and a larger state undecoded.
 // ruling: 1 GiB is unsu's default, not Consul's (no limit is recorded); the Phase 1 snapshot's
 // state.bin is 22 KB. The server config (M4) can override it through `with_restore_limits`.
-// ruling: M4c-Q9, an absolute budget of 2^22 units, not a multiple of the input length.
+// ruling: M5-Q91: the bytes bound the memory, the units the work.
 pub const DEFAULT_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     archive: Limits {
         state_bin: 1 << 30,
         small_member: 1 << 20,
     },
-    max_elements: 1 << 22,
+    max_elements: 1 << 26,
+    decoded_bytes: 1 << 30,
 };
 
 /// The size a state must not exceed, so that a snapshot of it can be built and restored on every
@@ -90,6 +96,7 @@ pub const STATE_CEILING: RestoreLimits = RestoreLimits {
         small_member: 1 << 20,
     },
     max_elements: 1 << 28,
+    decoded_bytes: u64::MAX,
 };
 
 /// `part` of `of` of the size in `limits`.
@@ -100,6 +107,7 @@ fn share(limits: RestoreLimits, part: u64, of: u64) -> RestoreLimits {
             ..limits.archive
         },
         max_elements: limits.max_elements / of * part,
+        ..limits
     }
 }
 
@@ -123,6 +131,7 @@ pub const NO_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
         small_member: u64::MAX,
     },
     max_elements: u64::MAX,
+    decoded_bytes: u64::MAX,
 };
 
 /// The first record type of Consul Enterprise (§5.1).
@@ -199,6 +208,14 @@ pub enum SnapshotError {
         /// The budget, [`Limits::state_bin`].
         limit: u64,
     },
+    /// A restore whose records decode to more than [`RestoreLimits::decoded_bytes`] (ruling
+    /// M5-Q91).
+    // unsu text: names the config key, as `TooLarge` does.
+    #[error("snapshot decodes to more than {limit} bytes (limits.restore_max_bytes)")]
+    DecodedTooLarge {
+        /// The budget.
+        limit: u64,
+    },
     /// A state whose `state.bin` would be over a save's limits (ruling M4d-Q75).
     // unsu text
     #[error(
@@ -247,8 +264,58 @@ pub enum SnapshotError {
     Install(#[from] kiyome_state::Error),
 }
 
-fn decode<T: DeserializeOwned>(kind: u8, raw: &[u8]) -> Result<T, SnapshotError> {
-    kiyome_codec::from_slice(raw).map_err(|source| SnapshotError::Decode { kind, source })
+/// The bytes of memory that the records of a restore may take, and how many are left
+/// (ruling M5-Q91).
+struct Decoded {
+    limit: u64,
+    left: Budget,
+}
+
+impl Decoded {
+    fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            left: byte_budget(limit),
+        }
+    }
+
+    /// The value of the record `raw`.
+    fn value<T: DeserializeOwned>(&mut self, kind: u8, raw: &[u8]) -> Result<T, SnapshotError> {
+        let limit = self.limit;
+        let error = |source| match source {
+            kiyome_codec::Error::ByteBudget { .. } => SnapshotError::DecodedTooLarge { limit },
+            source => SnapshotError::Decode { kind, source },
+        };
+        let (value, used) =
+            kiyome_codec::from_slice_partial_budget(raw, &mut self.left).map_err(error)?;
+        // A list with more elements than its struct has fields.
+        match raw.len() - used {
+            0 => Ok(value),
+            n => Err(error(kiyome_codec::Error::TrailingBytes(n))),
+        }
+    }
+
+    /// Charges a record that is kept as it is.
+    fn opaque(&mut self, raw: &[u8]) -> Result<(), SnapshotError> {
+        let bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
+        let left = bytes
+            .checked_add(OPAQUE_BYTES)
+            .and_then(|n| self.left.remaining_bytes().checked_sub(n))
+            .ok_or(SnapshotError::DecodedTooLarge { limit: self.limit })?;
+        self.left = byte_budget(left);
+        Ok(())
+    }
+}
+
+/// What a record that is kept as it is takes beside its own bytes: its place in the list, and the
+/// two counts of its `Arc`.
+const OPAQUE_BYTES: u64 = 40;
+
+/// A budget of `bytes` alone: the elements are counted by then.
+fn byte_budget(bytes: u64) -> Budget {
+    let mut options = Options::default();
+    options.max_bytes = Some(bytes);
+    Budget::with_options(options)
 }
 
 /// The bytes of strings a restore may copy beyond its records' own, and how many are left
@@ -258,19 +325,21 @@ struct Copies {
     used: u64,
 }
 
-/// Files one record into `r`; a Register record's copies are charged to `copies` first.
+/// Files one record into `r`, within `decoded`; a Register record's copies are charged to
+/// `copies` first.
 fn restore_record(
     r: &mut Restore,
     kind: u8,
     raw: &[u8],
     copies: &mut Copies,
+    decoded: &mut Decoded,
 ) -> Result<(), SnapshotError> {
     if kind >= ENTERPRISE {
         return Err(SnapshotError::Enterprise(kind));
     }
     match MessageType::from_id(kind) {
         Some(M::Register) => {
-            let req = decode(kind, raw)?;
+            let req = decoded.value(kind, raw)?;
             // ruling: M4d-Q76: refused before the copies are made.
             copies.used = copies.used.saturating_add(register_copy_bytes(&req));
             if copies.used > copies.limit {
@@ -280,16 +349,16 @@ fn restore_record(
             }
             r.register(req)?;
         }
-        Some(M::Kvs) => r.kv(decode(kind, raw)?),
-        Some(M::Session) => r.session(decode(kind, raw)?),
-        Some(M::Tombstone) => r.tombstone(decode(kind, raw)?),
+        Some(M::Kvs) => r.kv(decoded.value(kind, raw)?),
+        Some(M::Session) => r.session(decoded.value(kind, raw)?),
+        Some(M::Tombstone) => r.tombstone(decoded.value(kind, raw)?),
         Some(M::CoordinateBatchUpdate) => {
-            r.coordinates(decode::<Coordinates>(kind, raw)?.unwrap_or_default());
+            r.coordinates(decoded.value::<Coordinates>(kind, raw)?.unwrap_or_default());
         }
-        Some(M::PreparedQuery) => r.prepared_query(decode(kind, raw)?),
-        Some(M::Autopilot) => r.autopilot(decode(kind, raw)?),
-        Some(M::SystemMetadata) => r.system_metadata(decode(kind, raw)?),
-        Some(M::Index) => r.index(decode(kind, raw)?),
+        Some(M::PreparedQuery) => r.prepared_query(decoded.value(kind, raw)?),
+        Some(M::Autopilot) => r.autopilot(decoded.value(kind, raw)?),
+        Some(M::SystemMetadata) => r.system_metadata(decoded.value(kind, raw)?),
+        Some(M::Index) => r.index(decoded.value(kind, raw)?),
         // The save writes it when there is none.
         _ if kind == CHUNKING && raw == EMPTY_CHUNKING_STATE => {}
         _ if [
@@ -302,6 +371,7 @@ fn restore_record(
         .iter()
         .any(|group| group.contains(&kind)) =>
         {
+            decoded.opaque(raw)?;
             r.opaque(kind, raw);
         }
         _ => return Err(SnapshotError::UnknownRecord(kind)),
@@ -471,7 +541,8 @@ pub(crate) fn records<'a, S: Sink<'a>>(
 
 /// [`saved_size`] of `snap` with `LastIndex` `last_index`, refused when it is over `limits`:
 /// more units than `max_elements`, or more bytes or name copies than `archive.state_bin`. An
-/// accepted state also passes [`prepare_restore`] under `limits` (rulings M4d-Q75, Q77, Q80).
+/// accepted state also passes [`prepare_restore`] under `limits`, but for their `decoded_bytes`
+/// (rulings M4d-Q75, Q77, Q80).
 ///
 /// # Errors
 /// [`SnapshotError::SaveTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object does
@@ -602,13 +673,15 @@ impl Fsm {
     /// ([`DEFAULT_RESTORE_LIMITS`], or [`Fsm::with_restore_limits`]): its
     /// members within their sizes, and all its records together within the
     /// element budget, which a first pass checks before any record is
-    /// decoded. Records are applied in file order through a [`Restore`]: a
+    /// decoded, and within the byte budget while they are. Records are applied
+    /// in file order through a [`Restore`]: a
     /// duplicate record replaces the earlier one (last wins), two nodes with
     /// one ID are refused, and references between records are not checked.
     ///
     /// # Errors
     /// [`SnapshotError`] for an invalid or too large archive, records over
-    /// the element budget ([`SnapshotError::Budget`]), a record type
+    /// the element budget ([`SnapshotError::Budget`]) or the byte budget
+    /// ([`SnapshotError::DecodedTooLarge`]), a record type
     /// that is not persisted (§5.1), a record that does not decode, two
     /// nodes with one ID ([`SnapshotError::State`]), or index 0. The store
     /// is then unchanged.
@@ -739,7 +812,7 @@ pub fn prepare_restore<R: Read>(
     }
     charged?;
     let (meta, restore) = read_state(&open, limits.archive, |records| {
-        restore_all(records, limits.archive.state_bin)
+        restore_all(records, limits)
     })?;
     let restore = restore?;
     // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
@@ -763,21 +836,22 @@ fn charge_all<R: Read>(mut records: RecordReader<R>, limit: u64) -> Result<(), S
     Ok(())
 }
 
-/// The state in `records`, which begin with the header. It may copy `max_copies` bytes of names.
+/// The state in `records`, which begin with the header.
 fn restore_all<R: Read>(
     mut records: RecordReader<R>,
-    max_copies: u64,
+    limits: RestoreLimits,
 ) -> Result<Restore, SnapshotError> {
     StateBin::read_header(&mut records)?;
     let mut restore = Restore::new();
     // ruling: M4d-Q76: the copies share the byte budget of `state.bin`.
     let mut copies = Copies {
-        limit: max_copies,
+        limit: limits.archive.state_bin,
         used: 0,
     };
+    let mut decoded = Decoded::new(limits.decoded_bytes);
     while let Some(rec) = records.next() {
         let rec = rec?;
-        restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
+        restore_record(&mut restore, rec.kind, rec.raw, &mut copies, &mut decoded)?;
     }
     Ok(restore)
 }

@@ -497,6 +497,7 @@ fn limits(state_bin: u64, max_elements: u64) -> RestoreLimits {
             ..DEFAULT_RESTORE_LIMITS.archive
         },
         max_elements,
+        ..DEFAULT_RESTORE_LIMITS
     }
 }
 
@@ -550,7 +551,8 @@ fn restore_refuses_an_archive_over_its_limits() {
                 state_bin: 1 << 30,
                 small_member: 1 << 20
             },
-            max_elements: 1 << 22,
+            max_elements: 1 << 26,
+            decoded_bytes: 1 << 30,
         }
     );
     let size = u64::try_from(state_bin(&archive(PHASE1)).len()).unwrap();
@@ -627,7 +629,7 @@ fn scalar_records_are_charged() {
         StateBin::write_record(&mut bin, 13, &[0xc0]);
     }
     let bytes = write_archive(Vec::new(), &meta(1), &bin, 0).unwrap();
-    let mut fsm = with_one_key(Fsm::new());
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1 << 30, 1 << 22)));
     let err = refused(&mut fsm, &bytes);
     assert!(
         matches!(err, SnapshotError::Budget { limit: 4_194_304 }),
@@ -1412,6 +1414,40 @@ fn an_archive_is_opened_twice() {
 
 // req: FSM-3, ARC-6
 #[test]
+fn a_record_that_decodes_to_more_than_its_limit_is_refused() {
+    // ruling: M5-Q91: 50 000 empty checks, 50 KB, are some 40 MiB decoded; two such
+    // records share the limit.
+    let record = |checks: u16| {
+        let checks = [
+            &[0xdc][..],
+            &checks.to_be_bytes(),
+            &vec![0x80; checks.into()],
+        ]
+        .concat();
+        [&b"\x82\xa4Node\xa1n\xa6Checks"[..], &checks].concat()
+    };
+    let decoded = |bytes| RestoreLimits {
+        decoded_bytes: bytes,
+        ..DEFAULT_RESTORE_LIMITS
+    };
+    let one = archive_of(6, &[(0, record(50_000))]);
+    let two = archive_of(6, &[(0, record(50_000)), (0, record(50_000))]);
+    let prepare = |archive: &[u8], bytes| prepare_restore(|| Ok(archive), decoded(bytes));
+    prepare(&one, 64 << 20).unwrap();
+    let err = prepare(&two, 64 << 20).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::DecodedTooLarge { limit } if limit == 64 << 20),
+        "{err}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "snapshot decodes to more than 67108864 bytes (limits.restore_max_bytes)"
+    );
+    prepare(&two, u64::MAX).unwrap();
+}
+
+// req: FSM-3, ARC-6
+#[test]
 fn a_list_longer_than_its_struct_is_refused() {
     // Index records (type 16) as `[Key, Value]`, and with a third element.
     let list = |raw: &[u8]| archive_of(6, &[(16, raw.to_vec())]);
@@ -1421,6 +1457,26 @@ fn a_list_longer_than_its_struct_is_refused() {
     let err = refused(&mut fsm, &list(b"\x93\xa3kvs\x05\x07"));
     assert!(
         matches!(err, SnapshotError::Decode { kind: 16, .. }),
+        "{err}"
+    );
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn records_kept_as_they_are_count_as_memory() {
+    // ruling: M5-Q91: type 13 (ConnectCA, `snapshot.md` §5) of one byte each, 40 more in memory.
+    let archive = archive_of(6, &vec![(13, vec![0xc0]); 100]);
+    let prepare = |bytes| {
+        let limits = RestoreLimits {
+            decoded_bytes: bytes,
+            ..DEFAULT_RESTORE_LIMITS
+        };
+        prepare_restore(|| Ok(&archive[..]), limits)
+    };
+    prepare(4100).unwrap();
+    let err = prepare(4099).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::DecodedTooLarge { limit: 4099 }),
         "{err}"
     );
 }

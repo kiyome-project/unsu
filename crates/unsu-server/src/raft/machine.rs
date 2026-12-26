@@ -512,12 +512,15 @@ impl Machine {
 
     /// The limits of an install from the leader (ruling M4c-Q53): the apply ceiling, not this
     /// node's limits, so a follower with smaller limits takes any state the cluster accepted
-    /// (ruling M4c-Q117).
+    /// (ruling M4c-Q117), whatever it takes decoded.
     fn install_limits(&self) -> RestoreLimits {
         if self.verified_peers {
             NO_RESTORE_LIMITS
         } else {
-            APPLY_RESTORE_LIMITS
+            RestoreLimits {
+                decoded_bytes: u64::MAX,
+                ..APPLY_RESTORE_LIMITS
+            }
         }
     }
 

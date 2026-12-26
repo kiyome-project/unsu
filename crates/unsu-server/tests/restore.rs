@@ -464,7 +464,7 @@ fn full_state_keeps_the_cluster_working() {
                 state_bin: LIMIT / 3 * 4,
                 small_member: 1 << 20,
             },
-            max_elements: 1 << 20,
+            ..unsu_fsm::STATE_CEILING
         }),
         ..NodeOpts::default()
     };

@@ -41,7 +41,10 @@ use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
-use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
+use unsu_fsm::{
+    Applied, DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError,
+    prepare_restore,
+};
 use unsu_server::raft::{
     APPLY_RESTORE_LIMITS, Committed, ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine,
     MachineError, RESTORE_ARCHIVE_CEILING, RESTORE_PART, SnapshotBuf, SnapshotWriter, TypeConfig,
@@ -866,6 +869,7 @@ const TINY: RestoreLimits = RestoreLimits {
         small_member: 16,
     },
     max_elements: 1,
+    decoded_bytes: 1,
 };
 
 // req: RFT-003, FSM-3
@@ -1521,6 +1525,7 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
             small_member: 1 << 20,
         },
         max_elements: size.units,
+        decoded_bytes: u64::MAX,
     });
     m.check_build().unwrap();
     let checked = m.reader().snapshot();
@@ -1565,6 +1570,7 @@ async fn oversize_build_without_a_pair_before_answers_nothing_newer() {
             small_member: 1,
         },
         max_elements: 1,
+        decoded_bytes: u64::MAX,
     });
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
     answers_nothing_newer(&mut m).await;
@@ -2007,8 +2013,8 @@ struct Amplifying {
     checks: Vec<BTreeMap<&'static str, String>>,
 }
 
-/// An archive at `Index` 30 of one [`Amplifying`] record. Bounded: at most a few MiB.
-fn amplifying_archive(meta: usize, value_len: usize, checks: usize) -> Vec<u8> {
+/// One [`Amplifying`] record. Bounded: at most a few MiB.
+fn amplifying(meta: usize, value_len: usize, checks: usize) -> (u8, Vec<u8>) {
     let record = Amplifying {
         node: "n".into(),
         meta: (0..meta)
@@ -2018,18 +2024,56 @@ fn amplifying_archive(meta: usize, value_len: usize, checks: usize) -> Vec<u8> {
             .map(|i| BTreeMap::from([("CheckID", format!("c{i}"))]))
             .collect(),
     };
-    let mut bin = Vec::new();
-    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
     // `snapshot.md` §5: type 0 is Register.
-    kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(&record));
-    let meta =
-        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
-    kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap()
+    (0, enc(&record))
 }
 
 /// 20 000 `NodeMeta` entries and 20 000 checks: about 10^5 units in, about 4 × 10^8 saved.
 fn over_the_unit_ceiling() -> Vec<u8> {
-    amplifying_archive(20_000, 0, 20_000)
+    archive_of(&[amplifying(20_000, 0, 20_000)])
+}
+
+// req: FSM-3, ARC-6
+#[tokio::test]
+async fn only_a_user_restore_is_held_to_its_decoded_bytes() {
+    // ruling: M5-Q91: 50 000 empty checks are some 40 MiB decoded, from 50 KB. The replacement of
+    // one by the next leaves one check, which every server can save.
+    let mut record = b"\x82\xa4Node\xa1n\xa6Checks\xdc\xc3\x50".to_vec();
+    record.resize(record.len() + 50_000, 0x80);
+    let archive = archive_of(&[(0, record)]);
+    let limits = RestoreLimits {
+        decoded_bytes: 1 << 20,
+        ..DEFAULT_RESTORE_LIMITS
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let halt = HaltCell::default();
+    let mut m = Machine::open(tmp.path(), limits, halt.clone(), clock()).unwrap();
+    assert_eq!(
+        m.check_user(&archive).unwrap_err().to_string(),
+        "snapshot decodes to more than 1048576 bytes (limits.restore_max_bytes)"
+    );
+    // The apply and an install do not know this server's limit.
+    let p = thirds(&archive);
+    m.apply((0..3).map(|k| part(1 + k as u64, ID, &p, k)))
+        .await
+        .unwrap();
+    let out = m.apply([restore(4, ID, archive.len())]).await.unwrap();
+    assert_eq!(out[0].applied, Applied::None);
+    let state = (**m.reader().snapshot()).clone();
+    assert_eq!(state.node_checks("n").count(), 1);
+    // Nor does its own pair, at a limit that no record is within.
+    let built = m.build_snapshot().await.unwrap();
+    let least = RestoreLimits {
+        decoded_bytes: 1,
+        ..limits
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut follower = Machine::open(dir.path(), least, halt.clone(), clock()).unwrap();
+    transfer(built, &mut follower).await.unwrap();
+    assert_eq!(**follower.reader().snapshot(), state);
+    drop(follower);
+    let again = Machine::open(dir.path(), least, halt, clock()).unwrap();
+    assert_eq!(**again.reader().snapshot(), state);
 }
 
 // req: RFT-003, ARC-6
@@ -2051,7 +2095,7 @@ fn restore_that_saves_over_the_ceiling_is_refused_before_propose() {
     // A 2 MiB `NodeMeta` value in 2^14 checks: 32 GiB saved, over the 16 GiB of `state.bin`,
     // computed and never built.
     let err = m
-        .check_user(&amplifying_archive(1, 2 << 20, 1 << 14))
+        .check_user(&archive_of(&[amplifying(1, 2 << 20, 1 << 14)]))
         .unwrap_err();
     assert!(
         matches!(
@@ -2066,6 +2110,68 @@ fn restore_that_saves_over_the_ceiling_is_refused_before_propose() {
             "over the restore ceiling of {} elements and {} bytes",
             ceiling.max_elements, ceiling.archive.state_bin
         )),
+        "{err}"
+    );
+}
+
+// req: RFT-003, ARC-6
+#[test]
+fn restore_that_saves_as_the_ceiling_is_accepted_and_one_more_is_not() {
+    // rulings: M4d-Q75, M5-Q91: few elements and bytes come in, what they save as decides.
+    let tmp = tempfile::tempdir().unwrap();
+    let m = open(tmp.path(), clock());
+    let ceiling = APPLY_RESTORE_LIMITS;
+    let size = |records: &[(u8, Vec<u8>)]| {
+        let archive = archive_of(records);
+        let prepared = prepare_restore(|| Ok(&archive[..]), DEFAULT_RESTORE_LIMITS).unwrap();
+        prepared.check_saved(NO_RESTORE_LIMITS).unwrap()
+    };
+    let check = |records: &[(u8, Vec<u8>)]| m.check_user(&archive_of(records));
+
+    // A nil of a type that unsu keeps as it is (13, `snapshot.md` §5) costs one unit.
+    let nils = |n: u64| vec![(13, vec![0xc0]); usize::try_from(n).unwrap()];
+    let mut records = vec![amplifying(8000, 0, 33_280)];
+    let missing = ceiling.max_elements - size(&records).units;
+    assert!(missing < 1 << 20, "{missing}");
+    records.extend(nils(missing));
+    assert_eq!(size(&records).units, ceiling.max_elements);
+    check(&records).unwrap();
+    records.extend(nils(1));
+    let err = check(&records).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SavesTooLarge { units, max_elements, .. })
+                if units == max_elements + 1
+        ),
+        "{err}"
+    );
+
+    let key = |len: u64| {
+        let value = vec![0; usize::try_from(len).unwrap()];
+        let entry = DirEntry {
+            key: "k".into(),
+            value: Some(unsu_structs::go::Bytes(value)),
+            ..DirEntry::default()
+        };
+        // Type 2 is KVS.
+        (2, enc(&entry))
+    };
+    let node = amplifying(1, (1 << 20) - 1024, 1 << 14);
+    // The length of a value of 2^16 bytes and more takes four bytes, whatever it is.
+    let least = 1 << 16;
+    let missing = ceiling.archive.state_bin - size(&[node.clone(), key(least)]).bytes;
+    assert!(missing < 32 << 20, "{missing}");
+    let records = [node.clone(), key(least + missing)];
+    assert_eq!(size(&records).bytes, ceiling.archive.state_bin);
+    check(&records).unwrap();
+    let err = check(&[node, key(least + missing + 1)]).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SavesTooLarge { bytes, max_bytes, .. })
+                if bytes == max_bytes + 1
+        ),
         "{err}"
     );
 }

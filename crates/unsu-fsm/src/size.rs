@@ -299,6 +299,7 @@ mod tests {
                 small_member: 0,
             },
             max_elements: 1 << 20,
+            decoded_bytes: u64::MAX,
         };
         let mut fsm = Fsm::new().with_state_limits(limits);
         let lines = Arc::new(Errors::default());

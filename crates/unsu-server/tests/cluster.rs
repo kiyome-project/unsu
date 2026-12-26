@@ -292,6 +292,7 @@ fn state_over_the_snapshot_limits_is_not_built_and_the_cluster_runs_on() {
             small_member: 1,
         },
         max_elements: 1,
+        decoded_bytes: 1,
     };
     let opts = Opts {
         hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),

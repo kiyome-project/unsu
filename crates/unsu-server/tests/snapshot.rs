@@ -19,6 +19,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use kiyome_rpc::{ClientTls, Preamble, TurmoilNet};
+use kiyome_snapshot::{Configuration, SnapshotMeta};
 use serde::de::DeserializeOwned;
 use support::{
     Cluster, Opts, TICK, addr, archive_with, enc, kv_set, members, node_id, random, read_all,
@@ -32,8 +33,8 @@ use unsu_fsm::Fsm;
 use unsu_rpc::Target;
 use unsu_server::{Archive, Server};
 use unsu_structs::{
-    IndexedDirEntries, IndexedSessions, KeyRequest, QueryMeta, SessionSpecificRequest,
-    SnapshotRequest, SnapshotResponse,
+    HealthCheck, IndexedDirEntries, IndexedSessions, KeyRequest, QueryMeta, RegisterRequest,
+    SessionSpecificRequest, SnapshotRequest, SnapshotResponse,
 };
 
 /// "At once": within this of the send.
@@ -134,6 +135,50 @@ fn snapshot_save_restore_round_trips_over_0x05() {
         // B holds A's state at the save.
         assert_eq!(restored(&archive), data);
         assert_eq!(b.data(1).unwrap(), data);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001, ARC-7
+#[test]
+fn a_backup_of_100_000_checks_restores_under_the_default_limits() {
+    // ruling: M5-Q91.
+    let mut fsm = Fsm::new();
+    for i in 0..100 {
+        let check = |j| HealthCheck {
+            check_id: format!("check-{j}"),
+            name: format!("the check {j}"),
+            status: "passing".into(),
+            output: "HTTP GET http://192.0.2.1:8080/health: 200 OK".into(),
+            ..HealthCheck::default()
+        };
+        let node = RegisterRequest {
+            node: format!("node-{i}"),
+            address: "192.0.2.1".into(),
+            checks: Some((0..1000).map(check).collect()),
+            ..RegisterRequest::default()
+        };
+        // `snapshot.md` §5: type 0 is Register.
+        fsm.apply(i + 1, 0, &[&[0][..], &enc(&node)].concat())
+            .unwrap();
+    }
+    let meta = SnapshotMeta::new(1, 100, 0, Configuration::default(), 0);
+    let archive = fsm.save(Vec::new(), &meta, 0).unwrap();
+    // Simulated time runs while the server decodes in real time.
+    let mut sim = sim(7200);
+    let opts = Opts {
+        hcl: "limits {\n  rpc_client_timeout = \"1h\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let header = snapshot_header(RESTORE, false, DC);
+        let (reply, _) = snapshot_call(&addr(1), &header, Some(&archive), true).await?;
+        refused(&reply, "");
+        assert_eq!(c.data(1).unwrap(), **fsm.snapshot());
         Ok(())
     });
     sim.run().unwrap();

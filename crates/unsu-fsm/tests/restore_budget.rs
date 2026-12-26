@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 
 use kiyome_codec::Options;
 use kiyome_snapshot::{Configuration, SnapshotMeta, StateBin, write_archive};
-use unsu_fsm::{Fsm, SnapshotError};
+use unsu_fsm::{DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError, prepare_restore};
 use unsu_state::Data;
 use unsu_structs::{DirEntry, HealthCheck, KVSRequest, RegisterRequest};
 
@@ -23,7 +23,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 /// Held by the test that counts: there is one profiler in a process.
 static COUNTS: Mutex<()> = Mutex::new(());
 
-/// The default budget, 2^22 units (ruling M4c-Q9).
+/// The units of the test's budget.
 const BUDGET: u32 = 1 << 22;
 
 // req: FSM-3, ARC-6
@@ -45,7 +45,10 @@ fn small_archive_of_default_structs_is_refused_before_allocating() {
     drop(bin);
     assert!(archive.len() < 1 << 20, "gzip is {} bytes", archive.len());
 
-    let mut fsm = Fsm::new();
+    let mut fsm = Fsm::new().with_restore_limits(RestoreLimits {
+        max_elements: BUDGET.into(),
+        ..DEFAULT_RESTORE_LIMITS
+    });
     let set_kv = KVSRequest {
         op: "set".into(),
         dir_ent: DirEntry {
@@ -116,4 +119,40 @@ fn a_restore_does_not_hold_its_state_bin() {
     assert!(peak < 4 << 20, "peak heap growth {peak} bytes");
     let (back, now): (&Data, &Data) = (&back.snapshot(), &fsm.snapshot());
     assert_eq!(back, now);
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn millions_of_empty_checks_are_refused_near_the_byte_budget() {
+    // ruling: M5-Q91: 4 MB of `{}` in one record, some 3 GB as checks.
+    const LIMIT: u64 = 64 << 20;
+    let _counts = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let checks = 4_000_000_u32;
+    let mut record = b"\x82\xa4Node\xa1n\xa6Checks\xdd".to_vec();
+    record.extend(checks.to_be_bytes());
+    record.resize(record.len() + 4_000_000, 0x80);
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 1).unwrap();
+    StateBin::write_record(&mut bin, 0, &record);
+    let meta = SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
+    let archive = write_archive(Vec::new(), &meta, &bin, 0).unwrap();
+    assert!(archive.len() < 8 << 10, "gzip is {} bytes", archive.len());
+    let limits = RestoreLimits {
+        decoded_bytes: LIMIT,
+        ..DEFAULT_RESTORE_LIMITS
+    };
+
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let before = dhat::HeapStats::get();
+    let err = prepare_restore(|| Ok(&archive[..]), limits).unwrap_err();
+    let peak = dhat::HeapStats::get().max_bytes - before.max_bytes;
+    eprintln!("peak heap growth during the refused restore: {peak} bytes");
+    assert!(
+        matches!(err, SnapshotError::DecodedTooLarge { limit: LIMIT }),
+        "{err}"
+    );
+    // A list doubles its room when it grows; the record itself is held too, in a buffer of up to
+    // twice its size.
+    let most = usize::try_from(2 * LIMIT).unwrap() + (9 << 20);
+    assert!(peak < most, "peak heap growth {peak} bytes");
 }

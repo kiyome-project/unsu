@@ -254,6 +254,7 @@ impl ServerOptions {
         let mut limits = DEFAULT_RESTORE_LIMITS;
         limits.archive.state_bin = r.max_bytes;
         limits.max_elements = r.max_elements;
+        limits.decoded_bytes = r.max_bytes;
         limits
     }
 }

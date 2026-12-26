@@ -756,8 +756,11 @@ impl Server {
 fn bare(e: &MachineError) -> bool {
     matches!(
         e,
-        MachineError::Snapshot(SnapshotError::TooLarge { .. } | SnapshotError::Budget { .. })
-            | MachineError::Unread(_)
+        MachineError::Snapshot(
+            SnapshotError::TooLarge { .. }
+                | SnapshotError::Budget { .. }
+                | SnapshotError::DecodedTooLarge { .. }
+        ) | MachineError::Unread(_)
             | MachineError::GzipEnd(_)
     )
 }
