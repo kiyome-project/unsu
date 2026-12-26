@@ -47,6 +47,10 @@
 //!   `client_addr`; an address that others reach is a start warning. A web page in a browser that
 //!   reaches such an address can read there too, by DNS rebinding. Three client addresses can use up
 //!   the connections of the API at a limit of 1024 open files, but not those of the other ports.
+//!   The headers of a read that waits, and what its client sends behind it, count in no budget: up
+//!   to some 400 KiB for each connection, a third of it in the kernel's socket buffers. So 41
+//!   addresses with the 8192 connections of ruling M5-Q75 take 3.2 GiB for up to ten minutes, over
+//!   HTTP and HTTPS alike, beside what the state and the answers take.
 //!   `docs/operating.md` says what an operator can do.
 //! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
 //!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
