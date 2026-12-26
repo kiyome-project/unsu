@@ -3,9 +3,12 @@
 
 mod common;
 
-use common::{Host, get, on_host, register, register_recorded};
+use common::support::{archive_of, enc, raw};
+use common::{Host, blocked, get, on_host, register, register_recorded};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use serde_json::json;
+use serde_json::{Value, json};
+use unsu_fsm::Fsm;
+use unsu_structs::RegisterRequest;
 
 async fn with_checks(host: &Host) {
     register_recorded(&host.server, "health", &["register-ext1", "register-ext2"]).await;
@@ -114,5 +117,69 @@ fn regular_expressions_know_ascii_classes() {
             want.sort_unstable();
             assert_eq!(found, want, "{pattern}");
         }
+    });
+}
+
+/// A registration of the node `n` with an instance of `web` and the node checks `ids`, each with
+/// `output`.
+fn with_node_checks(ids: std::ops::Range<usize>, output: &str) -> Value {
+    let check = |i| {
+        let id = format!("c{i:04}");
+        json!({ "Node": "n", "CheckID": id, "Name": id, "Status": "passing", "Output": output })
+    };
+    json!({
+        "Node": "n", "Address": "192.0.2.1", "Service": { "ID": "web", "Service": "web" },
+        "Checks": ids.map(check).collect::<Vec<_>>(),
+    })
+}
+
+// req: API-003, CAT-003, WIRE-004
+#[test]
+fn a_restore_answers_a_blocked_read_of_many_rows_from_the_new_state() {
+    // The instance is a row too. http-api.md §3.4.3 run R: the old body and the old index;
+    // ruling: M5-Q74: not from 1000 rows on.
+    for (checks, new) in [(998, false), (999, true)] {
+        on_host("", async move |host| {
+            register(&host.server, with_node_checks(0..checks, "old")).await;
+            let path = "/v1/health/service/web";
+            let before = get(&host.app, path).await;
+            let mut fsm = Fsm::new();
+            let restored: RegisterRequest =
+                serde_json::from_value(with_node_checks(0..1, "restored")).unwrap();
+            fsm.apply(1, 0, &raw(0, &enc(&restored))).unwrap();
+            assert!(before.index() > 1);
+
+            let path = format!("{path}?index={}&wait=30s", before.index());
+            let read = blocked(&host.app, &path, &host.server).await;
+            host.server.restore(archive_of(1, &fsm)).await.unwrap();
+            let a = read.await.unwrap();
+            if new {
+                let body = a.json();
+                let checks = body[0]["Checks"].as_array().unwrap();
+                let got = (checks.len(), checks[0]["Output"].as_str(), a.index());
+                assert_eq!(got, (1, Some("restored"), 1));
+            } else {
+                assert!(a.body == before.body, "{}", a.text());
+                assert_eq!(a.index(), before.index());
+            }
+        });
+    }
+}
+
+// req: API-002, CAT-003
+#[test]
+fn a_list_of_999_rows_and_one_of_1000_have_the_same_form() {
+    // From 1000 rows on a list is made in another way (ruling M5-Q74).
+    on_host("", async |host| {
+        let list = async || get(&host.app, "/v1/health/node/n").await;
+        register(&host.server, with_node_checks(0..999, "")).await;
+        let few = list().await;
+        register(&host.server, with_node_checks(999..1000, "")).await;
+        let many = list().await;
+        assert_eq!(few.json().as_array().unwrap().len(), 999);
+        assert_eq!(many.json().as_array().unwrap().len(), 1000);
+        let first = few.text().strip_suffix(']').unwrap();
+        let last = many.text().strip_prefix(first).unwrap();
+        assert!(last.starts_with(",{") && last.ends_with("}]"), "{last}");
     });
 }

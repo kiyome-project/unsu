@@ -1038,6 +1038,11 @@ pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
     for (i, (key, value)) in (first..).zip(kv) {
         fsm.apply(i, 0, &kv_set(key, value.clone())).unwrap();
     }
+    archive_of(index, &fsm)
+}
+
+/// A Consul archive of `fsm`, saved at `index` (`snapshot.md` §1).
+pub fn archive_of(index: u64, fsm: &unsu_fsm::Fsm) -> Vec<u8> {
     let meta = kiyome_snapshot::SnapshotMeta::new(
         1,
         index,
