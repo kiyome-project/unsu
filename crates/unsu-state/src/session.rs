@@ -1,13 +1,13 @@
 //! Sessions and their invalidation (KV-001; `http-api.md` §4.5, §4.6).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::hash::{DefaultHasher, Hasher as _};
 use std::sync::Arc;
 
 use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{DirEntry, Session, SessionRequest};
 
-use crate::catalog::{CRITICAL, exact_key, folds_equal, key, lower, node_key};
+use crate::catalog::{CRITICAL, exact_key, fold, folds_equal, key, lower, node_key};
 use crate::data::{Data, Write};
 use crate::error::StateError;
 use crate::table::Table;
@@ -173,9 +173,16 @@ impl Write<'_> {
         if self.data().node(&s.node).is_none() {
             return Err(StateError::MissingNodeRegistration);
         }
+        // The node's name can be long: folded once for all checks, and compared in the lookup of
+        // each different one alone.
+        let (mut k, mut seen) = (key(&s.node, ""), HashSet::new());
         for id in checks_of(&s) {
             // In any spelling (server.md §5.6).
-            match self.data().checks.get(&key(&s.node, id)) {
+            k.1 = fold(id);
+            if !seen.insert(k.1.clone()) {
+                continue;
+            }
+            match self.data().checks.get(&k) {
                 None => return Err(StateError::MissingCheckRegistration(id.to_owned())),
                 Some(c) if c.status == CRITICAL => {
                     return Err(StateError::CriticalCheck(id.to_owned()));
