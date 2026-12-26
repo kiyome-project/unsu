@@ -69,7 +69,7 @@ pub(crate) async fn serve_snapshot(server: Server, conn: Conn<Route>) {
             io.read_exact(&mut to).await.map_err(|e| e.to_string())?;
             taken = server.takes(&Target::from_bytes(to));
         }
-        let (raw, left) = read_header(&mut io, budget).await?;
+        let (raw, left) = read_header(&mut io, Some(budget)).await?;
         Ok((taken, raw, left))
     };
     let outcome = match timeout(idle, read).await {
@@ -117,8 +117,8 @@ impl<R: AsyncRead + Unpin> AsyncRead for Chunks<'_, R> {
     }
 }
 
-/// Reads the request header: one msgpack map within 4 MiB (rulings M4c-Q37, Q93), charged to
-/// `budget`, and returns it with the bytes read past it.
+/// Reads the header: one msgpack map within 4 MiB (rulings M4c-Q37, Q93), charged to
+/// `budget` if there is one, and returns it with the bytes read past it.
 ///
 /// ruling: M4c-Q119: in chunks of at most 1 KiB, so a 4 MiB header costs about 4 Ki reads, not
 /// one per byte; up to 1 KiB of the archive may be read with the header, so a refused archive
@@ -128,14 +128,17 @@ impl<R: AsyncRead + Unpin> AsyncRead for Chunks<'_, R> {
 /// inside the last chunk. A kiyome-rpc upgrade must re-check this.
 async fn read_header<R: AsyncRead + Unpin>(
     io: &mut R,
-    budget: Arc<tokio::sync::Semaphore>,
+    budget: Option<Arc<tokio::sync::Semaphore>>,
 ) -> Result<(Vec<u8>, Vec<u8>), String> {
     let chunks = Chunks {
         io,
         last: Vec::new(),
         total: 0,
     };
-    let mut reader = ValueReader::new(chunks, SNAPSHOT_HEADER_MAX).with_budget(budget);
+    let mut reader = ValueReader::new(chunks, SNAPSHOT_HEADER_MAX);
+    if let Some(budget) = budget {
+        reader = reader.with_budget(budget);
+    }
     let raw = reader
         .next()
         .await
@@ -501,14 +504,13 @@ async fn dial_leader(
     Ok(io)
 }
 
-/// The reply of the leader within `wait`, and the bytes read past it.
+/// The reply of the leader within `wait`, and the bytes read past it. Not charged to the shared
+/// budget: a restore could apply and its reply not be read. The slot allows one relay at a time.
 async fn read_reply(
-    server: &Server,
     from: &mut (impl AsyncRead + Unpin),
     wait: Duration,
 ) -> Result<(SnapshotResponse, Vec<u8>), String> {
-    let budget = Arc::clone(&server.0.listener_budget);
-    let (raw, left) = timeout(wait, read_header(from, budget))
+    let (raw, left) = timeout(wait, read_header(from, None))
         .await
         // unsu text
         .map_err(|_| "no reply within the timeout".to_owned())??;
@@ -561,7 +563,7 @@ async fn relay_save(
     let ask = async {
         let mut leader = dial_leader(server, leader, header, idle).await?;
         leader.shutdown().await.map_err(|e| e.to_string())?;
-        let (reply, left) = read_reply(server, &mut leader, wait).await?;
+        let (reply, left) = read_reply(&mut leader, wait).await?;
         let mut from = Pushback::new(leader, left);
         let mut len = [0; 8];
         if reply.error.is_empty() {
@@ -610,7 +612,7 @@ async fn relay_restore(
         drop(archive);
         to.shutdown().await.map_err(|e| e.to_string())
     };
-    let recv = read_reply(server, &mut from, wait);
+    let recv = read_reply(&mut from, wait);
     tokio::pin!(upload, recv);
     let mut written = Ok(());
     let mut uploading = true;
@@ -786,7 +788,7 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::support::{Cluster, Opts, addr, sim, snapshot_call, snapshot_header};
+    use crate::support::{Cluster, Opts, addr, archive_with, sim, snapshot_call, snapshot_header};
 
     thread_local! {
         /// How long a save on this thread waits after its build, before its first byte.
@@ -818,6 +820,7 @@ mod tests {
         }
     }
 
+    use unsu_state::KvRead as _;
     /// A stream that never closes, as TLS to a client that reads nothing.
     struct Stuck;
 
@@ -879,7 +882,7 @@ mod tests {
             reads: 0,
         };
         let budget = Arc::new(Semaphore::new(64 << 20));
-        let (raw, left) = read_header(&mut io, budget).await.unwrap();
+        let (raw, left) = read_header(&mut io, Some(budget)).await.unwrap();
         let reads = io.reads;
         let mut rest = Vec::new();
         Pushback::new(io, left)
@@ -940,6 +943,40 @@ mod tests {
             v.resize(v.len() + room, 0);
         }
         assert_eq!(v.capacity(), limit);
+    }
+
+    // req: WIRE-004, SNAP-001, ARC-6
+    #[test]
+    fn a_relay_needs_nothing_of_the_shared_budget() {
+        // Else a restore could apply and be answered as failed.
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let f = c.all().into_iter().find(|i| *i != l).unwrap();
+            let f = c.server(f).unwrap();
+            let budget = Arc::clone(&f.0.listener_budget);
+            let all = u32::try_from(budget.available_permits())?;
+            let _taken = budget.acquire_many_owned(all).await?;
+            let archive = archive_with(5, &[("k".into(), b"v".to_vec())]);
+            let request = SnapshotRequest::default();
+            f.restore_snapshot(request.clone(), io::Cursor::new(archive))
+                .await?;
+            assert!(
+                c.server(l)
+                    .unwrap()
+                    .reader()
+                    .snapshot()
+                    .kv_get("k")
+                    .0
+                    .is_some()
+            );
+            let (_, mut archive) = f.save_snapshot(request).await?;
+            archive.read_to_end(&mut Vec::new()).await?;
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: WIRE-004, SNAP-001
