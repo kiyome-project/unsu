@@ -22,6 +22,9 @@ const METHODS: &[Method] = &[Method::GET, Method::PUT, Method::DELETE];
 /// The longest `?separator=`, in bytes: every key is searched for it (unsu value).
 // ruling: M5-Q40
 const SEPARATOR_MAX: usize = 512;
+/// http-api.md §9.3, also for the keys of a transaction.
+pub(super) const ABSOLUTE: &str = "invalid key name, must not begin with '/'";
+pub(super) const TRAVERSAL: &str = "invalid key name, path traversal is not allowed";
 
 pub(super) fn router() -> Router<Api> {
     route_below(KV, METHODS, get(entries).put(put).delete(delete))
@@ -47,7 +50,7 @@ fn cleaned(sent: &str) -> Result<String, &'static str> {
         return Ok(String::new());
     }
     if sent.starts_with('/') {
-        return Err("invalid key name, must not begin with '/'");
+        return Err(ABSOLUTE);
     }
     let mut segments = Vec::new();
     for segment in sent.split('/') {
@@ -56,7 +59,7 @@ fn cleaned(sent: &str) -> Result<String, &'static str> {
             // One that has nothing to take away would stay at the front.
             ".." => {
                 let above = segments.pop();
-                above.ok_or("invalid key name, path traversal is not allowed")?;
+                above.ok_or(TRAVERSAL)?;
             }
             segment => segments.push(segment),
         }

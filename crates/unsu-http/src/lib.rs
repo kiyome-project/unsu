@@ -289,8 +289,15 @@ mod tests {
                 "/v1/session/create",
                 "/v1/session/destroy/x",
                 "/v1/session/renew/x",
+                "/v1/txn",
             ] {
-                let body = format!(r#"{{"Node":"{}"}}"#, "n".repeat(200 << 10));
+                let mut body = format!(r#"{{"Node":"{}"}}"#, "n".repeat(200 << 10));
+                if path == "/v1/txn" {
+                    body = format!(
+                        r#"[{{"KV":{{"Verb":"set","Key":"{}"}}}}]"#,
+                        "n".repeat(200 << 10)
+                    );
+                }
                 let request = Request::put(path)
                     .extension(conn)
                     .header("host", "localhost");

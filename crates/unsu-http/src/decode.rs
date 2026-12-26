@@ -252,6 +252,10 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("Session", "Behavior", "structs.SessionBehavior"),
     ("Session", "Checks", "[]types.CheckID"),
     ("ServiceQuery", "IgnoreCheckIDs", "[]types.CheckID"),
+    ("KVTxnOp", "Verb", "api.KVOp"),
+    ("TxnNodeOp", "Verb", "api.NodeOp"),
+    ("TxnServiceOp", "Verb", "api.ServiceOp"),
+    ("TxnCheckOp", "Verb", "api.CheckOp"),
 ];
 /// A `CheckType`, also as an item of `Checks` (§9.19).
 const CHECK_TYPE: &str = r#"struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; ServiceID string "json:\"ServiceID\""; ServiceIDSnake string "json:\"service_id\""; *structs.Alias }"#;
@@ -337,6 +341,9 @@ impl Shape {
             ("AI", Package::Api) => "AgentServiceAI",
             ("ServiceConnect", Package::Api) => "AgentServiceConnect",
             ("ServiceDefinition", Package::Api) => "AgentServiceRegistration",
+            ("TxnNodeOp", Package::Api) => "NodeTxnOp",
+            ("TxnServiceOp", Package::Api) => "ServiceTxnOp",
+            ("TxnCheckOp", Package::Api) => "CheckTxnOp",
             _ => name,
         }
     }
@@ -1892,6 +1899,8 @@ mod tests {
         // Read and dropped.
         let dropped = [("CheckType", "ServiceID"), ("DeregisterRequest", "Address")];
         rows.extend(dropped);
+        // Package `api` has its own types for these.
+        rows.extend(["KVTxnOp", "TxnNodeOp", "TxnServiceOp", "TxnCheckOp"].map(|op| (op, "Verb")));
         // `AI`, whose structs are not generated.
         reached.extend(["AI", "AIMCPServer"]);
         for (owner, _, field) in SPELLINGS {

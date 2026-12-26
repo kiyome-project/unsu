@@ -18,7 +18,6 @@ const DOCS: &str = "https://developer.hashicorp.com/docs/agent/config/config-fil
 pub(crate) enum Cap {
     General,
     Kv,
-    #[cfg_attr(not(test), expect(dead_code, reason = "for transactions"))]
     Txn,
 }
 

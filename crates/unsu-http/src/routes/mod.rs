@@ -6,6 +6,7 @@ mod health;
 mod kv;
 mod session;
 mod status;
+mod txn;
 
 use axum::body::Body;
 use axum::extract::State;
@@ -50,6 +51,7 @@ pub(crate) fn router() -> Router<Api> {
         .merge(kv::router())
         .merge(session::router())
         .merge(coordinate::router())
+        .merge(txn::router())
 }
 
 /// Puts `given`, from beside the body, in place of what the body says, unless it is empty.
