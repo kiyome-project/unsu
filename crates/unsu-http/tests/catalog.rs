@@ -4,17 +4,13 @@
 
 mod common;
 
-use std::convert::Infallible;
-use std::io;
-
 use axum::Router;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::http::{HeaderValue, header};
 use common::{
-    Answer, Host, assert_steps, call, get, on_host, on_server, on_three, recorded, register,
+    Answer, Host, assert_steps, call, cut, get, on_host, on_server, on_three, recorded, register,
     register_recorded, request, send, send_body, support, with_body,
 };
-use http_body_util::{BodyExt as _, Full};
 use regex::Regex;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -619,10 +615,7 @@ fn a_cut_body_writes_nothing() {
         let before = index();
         for (path, body) in writes() {
             // ruling: M5-Q48: the JSON is complete, and then the connection breaks.
-            let sent = Full::new(Bytes::from(body.to_string()));
-            let cut = async { Some(Err(io::ErrorKind::UnexpectedEof.into())) };
-            let sent = sent.map_err(|e: Infallible| -> io::Error { match e {} });
-            let got = write(&host.app, path, Body::new(sent.with_trailers(cut))).await;
+            let got = write(&host.app, path, cut(body.to_string())).await;
             // http-api.md §9.23
             let text = "Request decode failed: unexpected EOF";
             assert_eq!(got, (400, text.into()), "{path}");

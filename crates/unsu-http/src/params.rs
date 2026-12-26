@@ -5,6 +5,7 @@ use axum::response::Response;
 use indexmap::IndexMap;
 use kiyome_gotypes::duration::parse_go_signed;
 use kiyome_gotypes::quote;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::conventions::text;
 
@@ -62,6 +63,23 @@ impl Query {
     /// Whether `key` is there, whatever its value (http-api.md §9.10).
     pub(crate) fn flag(&self, key: &str) -> bool {
         self.get(key).is_some()
+    }
+
+    /// All parameters sorted by name, each with a `=` (ruling M5-Q58), for an error text. Such a
+    /// text can end up in a log, so `token` is left out (SEC-004); that is unsu's choice.
+    pub(crate) fn sorted(&self) -> String {
+        const ENCODED: &AsciiSet = &NON_ALPHANUMERIC
+            .remove(b'-')
+            .remove(b'.')
+            .remove(b'_')
+            .remove(b'~');
+        let mut pairs: Vec<_> = self.0.iter().filter(|(k, _)| k != "token").collect();
+        pairs.sort_by_key(|(k, _)| k);
+        let encoded = |s| utf8_percent_encode(s, ENCODED);
+        let pairs = pairs
+            .iter()
+            .map(|(k, v)| format!("{}={}", encoded(k), encoded(v)));
+        pairs.collect::<Vec<_>>().join("&")
     }
 
     /// `passing`, the one flag whose value counts (http-api.md §9.10).

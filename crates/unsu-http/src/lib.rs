@@ -285,6 +285,7 @@ mod tests {
                 "/v1/catalog/register",
                 "/v1/catalog/deregister",
                 "/v1/coordinate/update",
+                "/v1/kv/a",
             ] {
                 let body = format!(r#"{{"Node":"{}"}}"#, "n".repeat(200 << 10));
                 let request = Request::put(path)

@@ -8,12 +8,15 @@
     clippy::indexing_slicing
 )] // each test crate uses a different part
 
+use std::convert::Infallible;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
+use http_body_util::{BodyExt as _, Full};
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -23,7 +26,7 @@ use tower::ServiceExt as _;
 use unsu_http::{Api, ConnInfo, router};
 use unsu_server::Server;
 use unsu_structs::go::Bytes as GoBytes;
-use unsu_structs::{DirEntry, KVSRequest, RegisterRequest};
+use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
 #[path = "../../../unsu-server/tests/support/mod.rs"]
 pub mod support;
@@ -163,6 +166,33 @@ pub async fn put(server: &Server, key: &str, flags: u64, value: &[u8]) {
     call::<bool>(server, request).await;
 }
 
+/// Makes a session of `node` without a lock delay; gives its ID.
+pub async fn create_session(server: &Server, node: &str) -> String {
+    let session = Session {
+        node: node.into(),
+        ..Session::default()
+    };
+    session_apply(server, "create", session).await
+}
+
+pub async fn destroy_session(server: &Server, id: &str) {
+    let session = Session {
+        id: id.into(),
+        ..Session::default()
+    };
+    session_apply(server, "destroy", session).await;
+}
+
+async fn session_apply(server: &Server, op: &str, session: Session) -> String {
+    let request = SessionRequest {
+        datacenter: "unsu-ref".into(),
+        op: op.into(),
+        session,
+        ..SessionRequest::default()
+    };
+    call(server, unsu_rpc::Request::SessionApply(Box::new(request))).await
+}
+
 /// Registers the bodies of these steps of `scenario`.
 pub async fn register_recorded(server: &Server, scenario: &str, steps: &[&str]) {
     for step in steps {
@@ -233,6 +263,13 @@ pub fn with_body(mut r: Request<Body>, body: impl Into<Body>) -> Request<Body> {
             .insert(header::CONTENT_LENGTH, length.into());
     }
     r
+}
+
+/// `sent`, and then an error, as when the connection breaks.
+pub fn cut(sent: impl Into<Bytes>) -> Body {
+    let sent = Full::new(sent.into()).map_err(|e: Infallible| -> io::Error { match e {} });
+    let end = async { Some(Err(io::ErrorKind::UnexpectedEof.into())) };
+    Body::new(sent.with_trailers(end))
 }
 
 pub async fn send_body(app: &Router, method: &str, path: &str, body: impl Into<Body>) -> Answer {

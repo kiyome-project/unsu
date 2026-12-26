@@ -485,7 +485,7 @@ fn odd_paths_never_panic() {
         let mut runner = TestRunner::default();
         let input = (
             target(),
-            prop::sample::select(vec!["GET", "PUT", "HEAD", "CONNECT"]),
+            prop::sample::select(vec!["GET", "PUT", "DELETE", "HEAD", "CONNECT"]),
         );
         let mut sent = 0;
         while sent < 2_000 {
@@ -525,6 +525,16 @@ fn no_token_reaches_the_log() {
             let path = "/v1/catalog/register?token=seekrit-7";
             assert_eq!(send_body(&app, "PUT", path, body).await.status, status);
         }
+        for (query, status) in [
+            ("flags=1", 200),
+            ("flags=seekrit-8", 500),
+            ("cas=1&acquire=seekrit-9", 400),
+            ("acquire=seekrit-9", 500),
+        ] {
+            let path = format!("/v1/kv/a?token=seekrit-7&{query}");
+            let a = send_body(&app, "PUT", &path, "seekrit-10").await;
+            assert_eq!(a.status, status, "{query}");
+        }
         tracing::trace!("the last line");
         drop(guard);
         let mut log = String::new();
@@ -532,6 +542,10 @@ fn no_token_reaches_the_log() {
         file.rewind().unwrap();
         file.read_to_string(&mut log).unwrap();
         assert!(log.contains("the last line"));
-        assert!(!log.contains("seekrit"), "{log}");
+        // Nor as a list of bytes.
+        let bytes = format!("{:?}", b"seekrit");
+        for form in ["seekrit", bytes.trim_matches(['[', ']'])] {
+            assert!(!log.contains(form), "{log}");
+        }
     });
 }
