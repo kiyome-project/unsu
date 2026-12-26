@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W16: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W17: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -2857,6 +2857,141 @@ def w16():
             last[name] = i
         time.sleep(1)
     print("  ", json.dumps(rose))
+
+
+@item
+def w17():
+    """Deregister with bad types and a PeerName; two spellings of a key with a fault; AI, a sidecar's ID and Ports on 0x04 and in a transaction; Namespace in other cases."""
+    from rpc_probe import DC, Session, enc
+
+    n, one = [0], [Session(S1)]
+    ai, sid, two = '"AI":{}', '"Connect":{"SidecarService":{"ID":"i"}}', '"Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]'
+    ports = two.split(",", 1)[1]
+
+    def rpc(method, body):
+        """Error and body of the reply; a new connection when the server closed the last one."""
+        for _ in range(2):
+            h, v, _ = one[0].call(one[0].open(), method, enc({"Datacenter": DC, **body}), 1, timeout=8)
+            if h is not None:
+                return h["Error"], v
+            why, one[0] = one[0].closed or "none", Session(S1)
+            if method not in ("Catalog.NodeServices",):
+                return f"NO REPLY ({why})", None
+
+    def left():
+        """What is there of the node n."""
+        v = json.loads(raw("GET", "/v1/catalog/node/n").body)
+        if v is None:
+            return "node gone"
+        return f"node, services {sorted(v['Services'])}, checks {sorted(c['CheckID'] for c in json.loads(raw('GET', '/v1/health/node/n').body))}"
+
+    def dereg(rest, wire=True):
+        """The body rest over HTTP and over 0x04, each against a fresh node n."""
+        for how in ("HTTP", "0x04")[: 1 + wire]:
+            r = put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "s"}, "Checks": [{"CheckID": "sc", "Name": "sc", "ServiceID": "s"}, {"CheckID": "nc", "Name": "nc"}]})
+            assert r.code() == "200", r.body
+            if how == "HTTP":
+                say(rest, raw("PUT", "/v1/catalog/deregister", rest), left())
+            else:
+                e, v = rpc("Catalog.Deregister", json.loads(rest))
+                print("      0x04: Error", json.dumps(e), json.dumps(v) + ";", left())
+
+    print("== 1. PUT /v1/catalog/deregister and Catalog.Deregister of a node n with a service s and the checks sc (of s) and nc (of n)")
+    for rest in ('{"Node":"n"}', '{"Node":"n","Address":"192.0.2.9"}', '{"node":"n","ServiceID":"s"}'):
+        dereg(rest)
+    for key in ("Address", "address", "ADDRESS", "Node", "ServiceID", "CheckID", "checkid", "PeerName", "Datacenter"):
+        for v in ("5", "{}", "[]", "true", "null") if key in ("Address", "Node", "CheckID") else ("5", '"x"', "null"):
+            dereg(('{"%s":%s}' if key == "Node" else '{"Node":"n","%s":%s}') % (key, v), wire=key[0].isupper())
+    dereg('{"Address":5,"Node":"n","Address":"192.0.2.1"}', wire=False)
+    for v in ('"p"', '""', '"local"'):
+        for rest in ("", ',"ServiceID":"s"', ',"CheckID":"nc"', ',"CheckID":"sc"', ',"ServiceID":"s","CheckID":"sc"'):
+            dereg('{"Node":"n","PeerName":%s%s}' % (v, rest))
+    dereg('{"PeerName":"p"}')
+    dereg('{"Node":"n","PeerName":"p","Datacenter":"x"}')
+    dereg('{"Node":"n","peername":"p"}', wire=False)
+
+    def stored(name):
+        v = (rpc("Catalog.NodeServices", {"Node": name})[1] or {}).get("NodeServices")
+        return (v or {}).get("Services", {}).get(name) if v else None
+
+    def reg(rest, pick):
+        """A service of its own node with the keys rest; pick takes what to show from what is stored."""
+        n[0] += 1
+        name = f"d{n[0]}"
+        r = raw("PUT", "/v1/catalog/register", '{"Node":"%s","Address":"192.0.2.1","Service":{"Service":"%s","ID":"%s",%s}}' % (name, name, name, rest))
+        s = stored(name)
+        return r, "not stored" if s is None else "stored " + json.dumps(pick(s))
+
+    # place, the service around the object, the object as stored, pairs: plain key, other key, two good values, an empty one, wrong ones
+    places = [("a check of the sidecar", '"Connect":{"SidecarService":{"Check":%s}}', lambda s: s["Connect"]["SidecarService"]["Check"],
+               [("ScriptArgs", "args", '["a"]', '["b"]', "[]", ("[5]", '"x"')), ("args", "script_args", '["a"]', '["b"]', "[]", ("[5]",)), ("TLSServerName", "tls_server_name", '"x"', '"s"', '""', ("5",)), ("TLSSkipVerify", "tls_skip_verify", "true", "true", "false", ("5",)),
+                ("DeregisterCriticalServiceAfter", "deregister_critical_service_after", '"1s"', '"2s"', '"0s"', ('"x"', "[]"))]),
+              ("Proxy", '"Proxy":%s', lambda s: s["Proxy"],
+               [("LocalServicePort", "local_service_port", "1", "2", "0", ('"x"', "80.5")), ("DestinationServiceName", "destination_service_name", '"x"', '"s"', '""', ("5",)), ("MeshGateway", "mesh_gateway", '{"Mode":"local"}', '{"Mode":"remote"}', "{}", ("5", '{"Mode":5}', '{"Nope":1}')),
+                ("LocalServicePorts", "local_service_ports", '[{"Name":"x"}]', '[{"Name":"s"}]', "[]", ("5", '[{"Nope":1}]'))]),
+              ("an upstream", '"Proxy":{"Upstreams":[%s]}', lambda s: s["Proxy"]["Upstreams"][0],
+               [("LocalBindPort", "local_bind_port", "1", "2", "0", ('"x"', "80.5")), ("DestinationName", "destination_name", '"x"', '"s"', '""', ("5",)), ("Config", "config", '{"a":1}', '{"b":2}', "{}", ("5",))]),
+              ("a path of Expose", '"Proxy":{"Expose":{"Paths":[%s]}}', lambda s: s["Proxy"]["Expose"]["Paths"][0], [("ListenerPort", "listener_port", "1", "2", "0", ('"x"', "80.5"))])]
+    print("== 2. two spellings of one key")
+    for place, around, get, pairs in places:
+        for plain, other, a, b, empty, bad in pairs:
+            print(f"-- {place}: {plain}, {other}")
+            field = {"args": "ScriptArgs"}.get(plain, plain)
+            objs = [f'"{k1}":{v1},"{k2}":{v2}' for w in bad for k1, v1, k2, v2 in ((plain, a, other, w), (other, w, plain, a), (plain, w, other, b), (other, b, plain, w))]
+            objs += [f'"{k}":{v},"{k}":{w}' for w in bad[:1] for k, v in ((other, b),)]
+            objs += [f'"{plain}":{a},"{other}":{b},"{plain}":{e}' for e in (empty, "null")] + [f'"{plain}":{a},"{plain}":{e},"{other}":{b}' for e in (empty, "null")] + [f'"{other}":{b},"{plain}":{a},"{other}":{e}' for e in (empty, "null")]
+            objs += [f'"{plain}":{e},"{other}":{b}' for e in (empty, "null")] + [f'"{plain}":{a},"{other}":{e}' for e in (empty, "null")]
+            if empty == '"0s"':
+                objs += [f'"{plain}":{e},"{other}":"x"' for e in (empty, "null")]
+            for o in objs:
+                r, what = reg(around % ("{" + o + "}"), lambda s: {field: get(s).get(field, "no key")})
+                print(f"  {{{o}}}: {r.code()}", what if r.code() == "200" else f"{r.body.decode()!r}; {what}")
+
+    def show(s):
+        """Of a stored service what this item asks for; of a sidecar definition only what is not empty."""
+        side = s["Connect"]["SidecarService"]
+        return {"Port": s["Port"], "Ports": s["Ports"], "AI": s["AI"], "Native": s["Connect"]["Native"], "SidecarService": side and {k: side[k] for k in ("ID", "Port", "Ports") if side[k]}}
+
+    combos = [ai, '"AI":null', '"AI":{"MCPServer":{"Path":"/m"}}', '"AI":{"Role":"x"}', sid, two, ports, f"{ai},{sid}", f"{ai},{two}", f"{sid},{two}", f"{ai},{sid},{two}", f"{two},{sid},{ai}", f'{ai},{sid},"Port":70,"Ports":[{{"Name":"b","Port":81}}]',
+              f'"Kind":"connect-proxy",{ai},{sid}', f'"Kind":"connect-proxy",{ai},{sid},{ports}', f'{ai},"Connect":{{"Native":true,"SidecarService":{{"ID":"i"}}}}', f'"Kind":"connect-proxy",{ai}', f'"Kind":"connect-proxy",{ai},{ports}', f'"Kind":"connect-proxy",{sid}', f'"Kind":"connect-proxy",{sid},{ports}', '"Connect":{"SidecarService":{}}', f'{ports},"Connect":{{"SidecarService":{{}}}}',
+              f'{ports},"Connect":{{"Native":true}}', '"Ports":[{"Name":"b","Port":81}],"Connect":{"Native":true}', '"Ports":[{"Name":"b","Port":81}]', '"Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}']
+
+    print("== 3. Catalog.Register and /v1/catalog/register, 4. a set in PUT /v1/txn and in Txn.Apply")
+    put("/v1/catalog/register", {"Node": "t", **NODE})
+    for rest in combos:
+        print(f"  {rest}")
+        for how in ("0x04 register", "HTTP register", "0x04 txn", "HTTP txn"):
+            n[0] += 1
+            name = f"e{n[0]}"
+            node = "t" if "txn" in how else name
+            svc = json.loads('{"ID":"%s","Service":"%s",%s}' % (name, name, rest))
+            body = {"Node": name, "Address": "192.0.2.1", "Service": svc}
+            ops = [{"Service": {"Verb": "set", "Node": "t", "Service": svc}}]
+            if how == "0x04 register":
+                e, _ = rpc("Catalog.Register", body)
+                got = "Error " + json.dumps(e)
+            elif how == "0x04 txn":
+                e, v = rpc("Txn.Apply", {"Ops": ops})
+                got = f"Error {json.dumps(e)}, Errors {json.dumps((v or {}).get('Errors'))}"
+            else:
+                r = raw("PUT", *(("/v1/txn", json.dumps(ops)) if "txn" in how else ("/v1/catalog/register", json.dumps(body))))
+                got = f"{r.code()} {short(r.body.decode(), 900)!r}"
+            v = (rpc("Catalog.NodeServices", {"Node": node})[1] or {}).get("NodeServices")
+            s = v["Services"].get(name) if v else None
+            print(f"    {how}: {got}; " + ("not stored" if s is None else "stored " + short(json.dumps(show(s)), 1500)))
+            if s is not None and "Ports" in rest:
+                for x in json.loads(raw("GET", f"/v1/catalog/service/{name}").body):
+                    print("      /v1/catalog/service:", json.dumps({k: x.get(k, "no key") for k in ("ServicePort", "ServicePorts")}))
+
+    print("== 4. are the values of these keys looked at in PUT /v1/txn")
+    for rest in ('"AI":5', '"AI":{"Nope":1}', '"Ports":5', '"Ports":[{"Nope":1}]', '"Connect":5', '"Connect":{"SidecarService":5}', '"Connect":{"SidecarService":{"Nope":1}}', '"Connect":{"Nope":1}'):
+        say(rest, raw("PUT", "/v1/txn", '[{"Service":{"Verb":"set","Node":"t","Service":{"Service":"u",%s}}}]' % rest))
+    print("== 5. Namespace in other cases")
+    for key in ("Namespace", "namespace", "NAMESPACE", "nameSpace"):
+        for v in ('"x"', '""', "null"):
+            print(f"  {key}: {v}")
+            for path, body in (("register", '{"Node":"ns","Address":"192.0.2.1",%s}'), ("register", '{"Node":"ns","Address":"192.0.2.1","Service":{"Service":"s",%s}}'), ("register", '{"Node":"ns","Address":"192.0.2.1","Check":{"Name":"c",%s}}'), ("deregister", '{"Node":"ns",%s}')):
+                say(f"  {path} {body % '...'}", raw("PUT", f"/v1/catalog/{path}", body % f'"{key}":{v}'))
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

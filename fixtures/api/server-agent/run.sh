@@ -299,7 +299,7 @@ main() {
             echo "=== the same with allow_write_http_from = [\"127.0.0.1/32\"]"
             start 1 -hcl 'http_config { allow_write_http_from = ["127.0.0.1/32"] block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/"] }'
             probe w11 ;;
-        w[1-9] | w1[02345]) solo; probe "$ITEM" ;;
+        w[1-9] | w1[023457]) solo; probe "$ITEM" ;;
         w16) w16 ;;
         f18) f18 ;;
         f7) f7 ;;

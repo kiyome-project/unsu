@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w16`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w17`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -879,7 +879,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 
 **`GET /v1/agent/members?wan=true`** on a server is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
 
-### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`]
+### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`, `w17`]
 
 **Size.** Three limits (`config.md` 5.7), each 524 288 bytes by default. A body of exactly the limit passes and is stored whole; one byte more is **413 `Request Entity Too Large`** with `Connection: close`.
 
@@ -936,7 +936,7 @@ In front of these texts stands `Request decode failed: `, on `txn` `Failed to pa
 |---|---|
 | `session/create` | an **unknown key is ignored** (so is `Datacenter`); an empty body (length 0) creates a default session, white space alone is 400 |
 | `query/:id` (update) | an empty body is an empty object: 500 `Invalid prepared query: Must be bound to a session` |
-| `catalog/register`, `catalog/deregister` | `Namespace` is 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature`; `Partition`, `WriteRequest` are plain unknown keys |
+| `catalog/register`, `catalog/deregister` | `Namespace` is 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature`, but in that spelling alone (9.20); `Partition`, `WriteRequest` are plain unknown keys |
 | `coordinate/update` with `null`, `query` (create) with `null`, `catalog/register` with `"Checks": [null]`, `txn` with `[null]` | **no answer: the connection is closed**, the server runs on. As in 9.4, no model for an implementation. |
 | `txn` | `{"KV": null}` and `{}` are operations that do nothing (`{"KV": {}}` has an empty key, 400); an entry with `KV` and `Node` runs the `KV` alone, one with `Node` and `Service` the `Node`. Verbs match exactly (`SET` is 409 `unknown KV operation: SET`). `Value` must be standard base64 with padding (`dg`, `-_8=` are 400 `illegal base64 data at input byte 0`; more in 9.21), `null` or `""` is an empty value. Keys, verbs and order: 9.21. |
 
@@ -965,6 +965,23 @@ An unknown one is 500 `No path to datacenter`.
 - Session `TTL` `"15"` is 500 `Session TTL '15' invalid: time: missing unit in duration "15"`; `"0s"` is accepted; `"24h1s"` is refused with the text of 3.7. `Behavior` must match exactly (`Release` is 500), `""` is `release`. `NodeChecks: null` or `Checks: null` is not the default `serfHealth` but what was sent.
 - A query's `ID` in a create is 500 `ID must be empty when creating a new prepared query`; `DNS.TTL` errors are 500 `Invalid prepared query: Bad DNS TTL 'abc': time: invalid duration "abc"` and `Invalid prepared query: DNS TTL '-1000000000', must be >=0`.
 - **`PUT /v1/operator/autopilot/configuration` replaces the whole configuration**: a field that is left out goes back to its default. `null` for one of the two durations is `0s`, for the other fields the default.
+
+**`PUT /v1/catalog/deregister`** [`w17`], against a node with a service and two checks; and the same as `Catalog.Deregister` on `0x04`:
+
+| Sent | HTTP | `0x04` |
+|---|---|---|
+| `Address` `5`, `{}`, `[]`, `true` | 400 `json: cannot unmarshal number into Go struct field .Address of type string` (`object`, `array`, `bool`); nothing is deleted | the key is ignored: the node is gone |
+| `Address` `null` or a text, one that is not the node's too | 200, **the node is gone**: the address is not compared | the same |
+| `Node`, `ServiceID`, `CheckID`, `PeerName`, `Datacenter` of a wrong type | 400, `.Alias.Node of type string`, `.Alias.CheckID of type types.CheckID`; nothing is deleted | the decoder's text (`rpc.md` 9.2); nothing is deleted |
+| `"Node": null` | 500 `Must provide node` | the same text |
+| **`ServiceID` or `CheckID` `null`** | 200, as absent: **the whole node is gone** | the same |
+| a `ServiceID` or `CheckID` that does not exist | 200, nothing is deleted | no error, nothing is deleted |
+| `ServiceID` and `CheckID` | 200, the service and its checks are gone (the check was one of them) | the same |
+| **`PeerName` with a value**, `local` too, alone and with `ServiceID`, `CheckID` or both | **500 `deregistering peer-imported catalog objects is not supported`; the local objects stay** | the same text, the same |
+| `"PeerName": ""` or `null` | as absent | the same |
+
+- `PeerName` is checked before a missing `Node` and before an unknown `Datacenter`.
+- Over HTTP the keys are read in any case (`address`, `ADDRESS`, `node`, `checkid`, `peername` tried), with the same texts. On `0x04` the spelling counts: `node` is `Must provide node`.
 
 **What a registration stores** [`f12`], read over `0x04` after a registration with only `Node`, `Address`, `Service.Service` and `Check.Name`. HTTP, `PUT /v1/txn` and `Catalog.Register` on `0x04` store the same (with more fields than these a transaction loses some, 9.21):
 
@@ -1076,7 +1093,7 @@ Each route was asked with a good body and one parameter. "Checked" is 400 and no
 
 Of `ns` and `partition` together `ns` is named.
 
-### 9.19 Names in a type error [`w2`, `w14`, `w15`]
+### 9.19 Names in a type error [`w2`, `w14`, `w15`, `w17`]
 
 The text is `json: cannot unmarshal <JSON type> into Go struct field <path> of type <type>`, and `json: cannot unmarshal <JSON type> into Go value of type <type>` for the whole body or a whole list entry. The JSON type is `number`, `string`, `bool`, `object` or `array`; a number that does not fit is printed with its value: `number -1` for an unsigned field, `number 80.5` for an `int`. **Types with a name are printed with the name**, not as the basic type.
 
@@ -1092,8 +1109,8 @@ The text is `json: cannot unmarshal <JSON type> into Go struct field <path> of t
 | `Service.Proxy.LocalServicePorts` | `NodeService.Service.Proxy.Alias.LocalServicePorts.Port`; but `Service.Ports` is `ServicePort.Service.Ports.Port` |
 | `Service.Connect` | `NodeService.Service.Connect.Alias.Native` |
 | `Service.Connect.SidecarService`, its `Check` and `Checks` | `NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.HTTP`, `...SidecarService.Alias.Checks.Alias.HTTP` |
-| a key with `_`, in any of these | the key as the struct has it, **without the last `Alias`**: `...SidecarService.Alias.Check.tls_server_name`, `...Proxy.Alias.Upstreams.destination_port`; `ServiceID` of a `Check` too (`...Check.ServiceID`), and `Args` is `...Check.args` |
-| the body of `session/create` and `catalog/deregister` | `.Alias.Name` (nothing before the first dot); but `ServiceCheck.Alias.ServiceChecks.ID` |
+| a key with `_`, in any of these | the key as the struct has it, **without the last `Alias`**: `...SidecarService.Alias.Check.tls_server_name`, `...Proxy.Alias.Upstreams.destination_port`; `ServiceID` of a `Check` too (`...Check.ServiceID`), and `Args` is `...Check.args`. Below such a key too: `...Proxy.mesh_gateway.Mode` |
+| the body of `session/create` and `catalog/deregister` | `.Alias.Name` (nothing before the first dot); but `ServiceCheck.Alias.ServiceChecks.ID`, and **`Address` of `catalog/deregister` is `.Address`** |
 
 **The first word** for the body itself: `RegisterRequest`, `CoordinateUpdateRequest`, `PreparedQuery`, `AutopilotConfiguration`, in a transaction `TxnOp`; inside: `NodeService`, `HealthCheck`, `Weights`, `ServiceAddress`, `Locality`, `Coordinate`, `ServiceQuery`, `QueryFailoverOptions`, `QueryTemplateOptions`, `QueryDNSOptions`, in a transaction `KVTxnOp`, `NodeTxnOp`, `ServiceTxnOp`, `CheckTxnOp`, `Node`, `AgentService`, `AgentWeights`, `HealthCheck`. In a transaction the path repeats the key: `Node.Node.Node.Address`, `AgentService.Service.Service.Port`, `AgentWeights.Service.Service.Weights.Passing`, `HealthCheck.Check.Check.Name`.
 
@@ -1117,6 +1134,7 @@ The text is `json: cannot unmarshal <JSON type> into Go struct field <path> of t
 | session `Behavior`, `ServiceChecks`, an entry of it | `structs.SessionBehavior`, `[]structs.ServiceCheck`, `structs.ServiceCheck` |
 | query `Service`, its `Failover`, `Template`, `DNS` | `structs.ServiceQuery`, `structs.QueryFailoverOptions`, `structs.QueryTemplateOptions`, `structs.QueryDNSOptions` |
 | transaction: the body, an entry, `KV`, `Node`, `Service`, `Check` | `api.TxnOps`, `api.TxnOp`, `api.KVTxnOp`, `api.NodeTxnOp`, `api.ServiceTxnOp`, `api.CheckTxnOp` |
+| in a transaction's service `AI`, `Ports`, `Connect`, its `SidecarService` | `api.AgentServiceAI`, `api.ServicePorts`, `api.AgentServiceConnect`, `api.AgentServiceRegistration` (this one after `AgentServiceConnect.Service.Service.Connect.`, the others after `AgentService.Service.Service.`) |
 | the objects in them; `Verb` of `KV` and of `Node` | `api.Node`, `api.AgentService`, `api.HealthCheck`; `api.KVOp`, `api.NodeOp` |
 | KV `Value`; `ID` of a node and `CheckID` in a transaction | `[]uint8`; `string` |
 | `Tags`, `ServiceTags`, `ScriptArgs`, `NodeChecks`, `Datacenters`; an entry | `[]string`; `string` |
@@ -1134,7 +1152,7 @@ A wrong type for an object without a name prints the whole struct: `Check.Defini
 | the same | `"x"` | 400 `Request decode failed: time: invalid duration "x"` |
 | `Definition.Interval` in a transaction; autopilot durations | `true`; `[]` (autopilot) | 400 `strconv.ParseFloat: parsing "true": invalid syntax`, `... parsing "[]": ...` |
 
-### 9.20 Keys of a registration [`w3`, `w14`, `w15`, `w16`]
+### 9.20 Keys of a registration [`w3`, `w14`, `w15`, `w16`, `w17`]
 
 `PUT /v1/catalog/register` with a good node and service or check and one more key:
 
@@ -1148,9 +1166,26 @@ A wrong type for an object without a name prints the whole struct: `Check.Defini
 | in the request: `RaftIndex`, `EntMeta`, `EnterpriseMeta`, `AllowStale`, `NodeName` | 400 unknown field |
 | in the service: **`LocallyRegisteredAsSidecar`**, `Datacenter`, `ContentHash`, `Partition`, `Name`, `tagged_addresses` | 400 unknown field |
 | in the check: `Datacenter`, `Partition`, `id` | 400 unknown field |
-| `Namespace` in the service or the check | 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature` |
+| `Namespace` in the request, the service or the check, `""` and `null` too | 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature` |
+| **`namespace`, `NAMESPACE`, `nameSpace`** there [`w17`]; the same in `catalog/deregister` | 400 with the short text and the key as sent: `json: unknown field "namespace"` |
 
-**Second spellings with `_`.** `Proxy` takes them: `destination_service_name`, `local_service_port`, `mesh_gateway` and `transparent_proxy` were stored; in an upstream `destination_name`, `local_bind_port` and `destination_port`; in `Expose.Paths` `listener_port`. With both spellings in one object the one without `_` wins, in either order. They are unknown keys in `TransparentProxy` (`outbound_listener_port`) and in the service itself (`tagged_addresses`). `Connect.sidecar_service` is known. All other names with `_` that the server knows are in the struct text of `Service.Proxy = 5` in `logs/w2-1.txt`.
+**Second spellings with `_`.** `Proxy` takes them: `destination_service_name`, `local_service_port`, `mesh_gateway` and `transparent_proxy` were stored; in an upstream `destination_name`, `local_bind_port` and `destination_port`; in `Expose.Paths` `listener_port`. With both spellings in one object the one without `_` wins, in either order, unless it is empty (below). They are unknown keys in `TransparentProxy` (`outbound_listener_port`) and in the service itself (`tagged_addresses`). `Connect.sidecar_service` is known. All other names with `_` that the server knows are in the struct text of `Service.Proxy = 5` in `logs/w2-1.txt`.
+
+**Both spellings in one object, the rule** [`w17`]. Tried in a check of `SidecarService` (`ScriptArgs`, `args`, `script_args`; `TLSServerName`; `TLSSkipVerify`; `DeregisterCriticalServiceAfter`), in `Proxy` (`LocalServicePort`, `DestinationServiceName`, `MeshGateway`, `LocalServicePorts`), in an upstream (`LocalBindPort`, `DestinationName`) and in a path of `Expose` (`ListenerPort`), each in both orders:
+
+- **A wrong type is 400 in the one that loses as well**, before and after the good one, with the path of 9.19: `{"ScriptArgs":["a"],"args":[5]}` is `cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string`, `{"LocalServicePort":1,"local_service_port":"x"}` is `string into Go struct field NodeService.Service.Proxy.local_service_port of type int`, with `80.5` `number 80.5 into ...`. An unknown key inside the object that loses is 400 too. Nothing is stored.
+- **Each spelling is read by itself, in the order of the body, as one key sent several times (9.14); only then the two are compared.** The one without `_` counts, unless it is empty at the end: `""`, `0`, `false`, an empty list, an object without a value. So the place of the other spelling does not matter:
+
+| Sent | Stored |
+|---|---|
+| `{"ScriptArgs":["b"],"args":["a"],"ScriptArgs":null}`, or `[]` at the end | `["a"]` |
+| `{"TLSServerName":"x","tls_server_name":"s","TLSServerName":""}` | `s` |
+| the same with **`null`** at the end | **`x`**: `null` changes nothing for a text or a number |
+| `{"LocalServicePort":1,"local_service_port":2,"LocalServicePort":0}`; `null` | 2; 1 |
+| `{"MeshGateway":{"Mode":"local"},"mesh_gateway":{"Mode":"remote"},"MeshGateway":{}}`, or `null` | `local`; with `{}` or `null` alone `remote` |
+| `LocalServicePorts` with `[]` or `null` at the end | the list of `local_service_ports` |
+
+- **`DeregisterCriticalServiceAfter` differs.** It counts whenever it is there and not `null`: `"0s"` and `[]` beside `"deregister_critical_service_after":"2s"` are stored as 0. And then the other one is not read: `"x"` in it is 200. With `null` or without it `"x"` is 400 `time: invalid duration "x"`.
 
 **Unknown keys further down** are 400 in `Weights`, `Locality`, a tagged address, `Proxy` (`MutualTLSMode` too), `MeshGateway`, `Expose` and its `Paths`, `Upstreams`, `TransparentProxy`, `AccessLogs` and `Connect.SidecarService`. They are **ignored directly in `Connect` and in `Definition`** (`IntervalDuration`, `tls_skip_verify` too), and `Proxy.Config` keeps any key.
 
@@ -1206,7 +1241,24 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 - **The agent sends a service with `Ports` again about once a minute**: 4 requests for each in a little over four minutes, the same each time, and 1 for each of the other services. `ModifyIndex` of the service does not rise.
 - In the second run the client had the follower as its server for a while; the follower passes the request on with the same `Port` 0 and `Ports`.
 - On the leader's own agent the agent's answers and the catalog are the same. Its request was *not recorded*: it does not cross the network interface.
-- *Not recorded:* `Ports` in a service definition of the agent's configuration, `Ports` in a transaction, a leader that refuses what an agent sends, and `Ports` with `Connect` at the leader.
+- *Not recorded:* `Ports` in a service definition of the agent's configuration, and a leader that refuses what an agent sends. `Ports` in a transaction: 9.21.
+
+**`AI`, the `ID` of a sidecar, `Ports` with `Connect`** [`w17`]. 26 services, each sent as `Catalog.Register` on `0x04` and to `/v1/catalog/register`: `Error` is the text of the 500 for the 22 that are refused, and nothing of them is stored; the other 4 are stored alike.
+
+- `AI` with any object is refused with `ai is ent only feature`, `null` is as absent. An `ID` in `Connect.SidecarService` is refused with the text of the table below.
+- **Several faults are one text in this order**, whatever the order of the keys. `AI`, a sidecar `ID` and `Port` beside `Ports` are `3 errors occurred:`, newline, then the first, the fourth and the sixth line, each as tab, `* `, text, newline, and one more newline at the end:
+
+  1. `ai is ent only feature`
+  2. `Ports cannot be set for a connect-proxy`, then `Port or SocketPath must be set for a connect-proxy`: **both only without `AI`**
+  3. `Proxy.DestinationServiceName must be non-empty for Connect proxy services`
+  4. `A SidecarService cannot specify an ID as this is managed by the agent`
+  5. `Port or SocketPath must be set for a Connect native service.`
+  6. `Cannot set both Port and Ports`, not in a `connect-proxy`
+  7. the other lines about `Ports` (`One of the Ports must be marked as Default`)
+
+  4 before 5 was seen with `AI`, 5 before 7 without a sidecar.
+- `Ports` beside `"Connect":{"SidecarService":{}}` **is stored by the leader**; it is the agent that refuses it. `Ports` with a default beside `"Connect":{"Native":true}` is refused for the missing port: the port of the default entry does not count there.
+
 
 **`Service.Proxy.LocalServicePorts`** (also `local_service_ports`) [`w14`] has the same entries and the same 400s, but **none of these rules**: all the lists above are 200 and stored as sent, `[null]` as `[{"Name":"","Port":0,"Default":false}]`, also beside a `LocalServicePort`, which it does not change. `[]` and `null` are stored as `null` and not shown.
 
@@ -1239,7 +1291,7 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 | **`ServiceID`, `service_id`** | `string` | **accepted and dropped**: neither stored nor shown |
 
 - 400 unknown field: `SessionName` (a `Definition` has it), `ID`, `Token`, `Type`, `Output`, `Node`, `ServiceName`, `ServiceTags`, `ExposedPort`, `Script`, `Datacenter`, `Partition`, `EnterpriseMeta`, `PeerName`, `CreateIndex`, `Definition`, `Namespace` (with the text of the table above), and `check_id`, `session_name`, `service_name`, `os_service`, `alias_node`, `alias_service`, `disable_redirects`, `output_max_size`, `success_before_passing`, `failures_before_warning`, `failures_before_critical`, `proxy_http`, `proxy_grpc`, `h2_ping_use_tls`.
-- Both spellings in one check, in either order: the one without `_` wins, unless it is empty (`"TLSServerName":""` with `"tls_server_name":"snake"` is `snake`). So for a bool `true` wins: `"TLSSkipVerify":false,"tls_skip_verify":true` is `true`. For the arguments `ScriptArgs` comes before `args`, and `args` before `script_args`.
+- Both spellings in one check, in either order: the one without `_` wins, unless it is empty (`"TLSServerName":""` with `"tls_server_name":"snake"` is `snake`); the whole rule, and the exception `DeregisterCriticalServiceAfter`, is above. So for a bool `true` wins: `"TLSSkipVerify":false,"tls_skip_verify":true` is `true`. For the arguments `ScriptArgs` comes before `args`, and `args` before `script_args`.
 - **`H2PING` alone sets `H2PingUseTLS` to `true`**; `"H2PingUseTLS":false` or `"h2ping_use_tls":false` beside it keeps it `false`.
 
 **All keys of `Connect.SidecarService`** [`w15`], in the same way:
@@ -1263,7 +1315,7 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 
 **An upstream has `DestinationPort`** [`w15`], a `string`, also `destination_port`; stored, shown when not empty, accepted in a `connect-proxy` too.
 
-### 9.21 Transactions: keys, verbs, order [`w4`, `w5`, `w7`, `w8`]
+### 9.21 Transactions: keys, verbs, order [`w4`, `w5`, `w7`, `w8`, `w17`]
 
 **Keys** of the object in a `set`. A transaction reads other types than `catalog/register`, so the lists differ. An unknown key is 400 `Failed to parse body: json: unknown field "Nope"`, and then nothing of the transaction is stored; "ignored" is 200.
 
@@ -1281,7 +1333,20 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 - A check's `Type`, `ExposedPort`, `ServiceName` and `ServiceTags` are stored as sent; with a `ServiceID` the name and the tags of the service replace them.
 - `"Definition": null` closes the connection without an answer, as in 9.4. `Definition.IntervalDuration` is read here: 5 is `5ns`.
 
-**A service loses fields in a transaction.** Read over `0x04` after a `set` with all of them (200, no message): **not stored** are `SocketPath`, `Locality`, `Connect.Native`, and in `Proxy` `Config`, `Upstreams`, `Mode`, `Expose`, `EnvoyExtensions`, `AccessLogs`. Stored are `ID`, `Service`, `Kind`, `Port`, `Address`, `Tags`, `Meta`, `TaggedAddresses`, `Weights`, `EnableTagOverride`, and in `Proxy` `DestinationServiceName`, `DestinationServiceID`, `LocalServiceAddress`, `LocalServicePort`, `LocalServiceSocketPath`, `TransparentProxy`, `MeshGateway`. So `Connect.Native` without a port is accepted here. `Locality` of a node is not stored either. Of a check's `Definition` `UDP` was lost; `HTTP`, `TLSServerName`, `TLSSkipVerify`, `Header`, `Method`, `Body`, `TCP`, `OSService`, `GRPC`, `GRPCUseTLS` and the three durations were stored. Other fields were not tried.
+**`Ports`, `AI` and `Connect` in a `set`** [`w17`]. **`PUT /v1/txn` drops all three without a word; `Txn.Apply` on `0x04` keeps them and checks them as a registration.** The 26 services of 9.20:
+
+| Service | `PUT /v1/txn` | `Txn.Apply` |
+|---|---|---|
+| `Ports` alone, with a default | 200; **stored with `Port` 0**, `Ports` `null`: `"ServicePort":0,"ServicePorts":null` | stored with `Port` 80 and `Ports` |
+| `Ports` without a default | 200, the same | refused |
+| `Port` 70 beside `Ports` | 200, `Port` 70, `Ports` `null` | refused |
+| `AI`; a sidecar `ID`; `Connect.Native` without `Port`; several of them | 200, without `AI`, `Connect` empty | refused |
+| `Connect.SidecarService` `{}`, also with `Ports` | 200, without them | stored, with them |
+| a `connect-proxy` without `Port` | 409: this rule holds here too, `Errors` `[{"OpIndex":0,"What":"1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n"}]`; `Ports` and `AI` in it change nothing | refused |
+
+"Refused" is `Error` `""` in the reply header and `Errors` with one entry, whose `What` is the text of the registration, all its lines in the same order. The three keys are still read: a wrong type and an unknown key inside are 400 (directly in `Connect` too, where a registration ignores it).
+
+**A service loses fields in a transaction.** This is `PUT /v1/txn`. Read over `0x04` after a `set` with all of them (200, no message): **not stored** are `SocketPath`, `Locality`, `Ports`, `AI`, `Connect.Native`, `Connect.SidecarService`, and in `Proxy` `Config`, `Upstreams`, `Mode`, `Expose`, `EnvoyExtensions`, `AccessLogs`. Stored are `ID`, `Service`, `Kind`, `Port`, `Address`, `Tags`, `Meta`, `TaggedAddresses`, `Weights`, `EnableTagOverride`, and in `Proxy` `DestinationServiceName`, `DestinationServiceID`, `LocalServiceAddress`, `LocalServicePort`, `LocalServiceSocketPath`, `TransparentProxy`, `MeshGateway`. So `Connect.Native` without a port is accepted here. `Locality` of a node is not stored either. Of a check's `Definition` `UDP` was lost; `HTTP`, `TLSServerName`, `TLSSkipVerify`, `Header`, `Method`, `Body`, `TCP`, `OSService`, `GRPC`, `GRPCUseTLS` and the three durations were stored. Other fields were not tried.
 
 **Verbs.** For a node, a service and a check alike (`X` is `node "n"`, `service "s" on node "n"` or `check "c" on node "n"`); the index is the `ModifyIndex` in the object:
 
