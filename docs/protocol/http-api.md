@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w18`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w19`: 9.18 to 9.25 are new, with corrections to 4.6, 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -148,7 +148,7 @@ Facts behind the table:
 - **A catalog read's index can be higher than the index that wakes it** (run W3, run DR). The non-blocking reads of `/v1/catalog/nodes` rose from 157 to 158 when a service was added to a node (the node's `ModifyIndex` stayed 157); a read of `/v1/catalog/nodes?index=157&wait=6s` that was already blocked did **not** wake at that write (6.1 to 6.3 s, runs W3 on three nodes), and returned the old index at the end of the wait, while a read started afterwards with `index=157` returned at once with 158. So a blocked read wakes on the nodes-table change only, but the index a fresh read reports is the maximum over the tables the route reads. An implementation that wants byte-compatible indexes should keep this, or accept that clients see an index move without a wake.
 - **KV, run I.** The first put of a never-written table moved the index from 1 to 36; a second put of the **same value** changed neither the table nor the key index and woke nothing (6.36 s on `pp/a`; in run I the next put took 38, index 37 was not seen on any KV read and may be that put or another write); a put of another key moved the prefix index and the new key's index but not the other key's. A read of a **missing** key answers the table's index and a prefix with no key answers the table's index too, so a prefix read **with no entries** is woken by any KV write (run W: `/v1/kv/p1/?recurse` with nothing under `p1/` woke on a write to `p2/x`, 1.03 s) while a prefix with entries is not (run W2: `/v1/kv/pp/?recurse`, a put to `qq/b`, 6.28 s). Writing the key a blocked read follows wakes it (1.04 s), the delete wakes it (1.04 s) and a put of a missing key wakes the read of that missing key (1.03 s).
 - **Tombstones.** Delete of the highest key `kc` of a prefix (run I2) moved the recursive prefix index from 52 to 53 (the delete's index), `kc`'s own read to 53 (a missing key answers the table index), and `ka`, `kb` stayed 50 and 51. Only deleting the highest key of a prefix was tried (deleting a lower key and the reported prefix index are *open*: delete `ka` while `kc` exists and read `?recurse`). The index of a prefix did **not** go down after that delete: a tombstone keeps the delete's index, which is why a recursive read still moves. After the key is put again the index is 54. In scenario `index-tables` the delete of `ix/b` moves the prefix and `ix/b` reads to the delete's rank and leaves `ix/a` alone. *Open:* when the tombstone is reaped (not measured; no public-page figure was found, `/kv` does not mention it) and whether the prefix index then goes down. *Closed by `server.md` section 7 (tombstone GC: 15 min TTL rounded to :00/:30, prefix index falls at the reap).*
-- **Sessions, run I2 and I.** Create 55 (list, `info/<id>` and `node/<node>` share that one index), a KV acquire moved only KV (57), a renew moved nothing, a destroy of the holder moved the session index and the KV index to the same value (58): destroy and the release of its locks are one write. A session with `TTL: 10s` was created at 59 and the index read 25 s later was 63: the expiry is a write that moves the session index (the delay to the expiry was not measured; held keys were not tried). A session on a node that has no `serfHealth` check is refused (`n1` in run I, a catalog-only node); sessions in the recordings use `client-1`. *Closed by `server.md` section 6.2 (TTL expiry is 2 x TTL, written within about 65 ms) and 6.3 (lock delay).*
+- **Sessions, run I2 and I.** Create 55 (list, `info/<id>` and `node/<node>` share that one index), a KV acquire moved only KV (57), a renew moved nothing, a destroy of the holder moved the session index and the KV index to the same value (58): destroy and the release of its locks are one write. A session with `TTL: 10s` was created at 59 and the index read 25 s later was 63: the expiry is a write that moves the session index (the delay to the expiry was not measured; held keys were not tried). A session on a node that has no `serfHealth` check is refused, unless the body names other checks (9.14; `n1` in run I, a catalog-only node); sessions in the recordings use `client-1`. *Closed by `server.md` section 6.2 (TTL expiry is 2 x TTL, written within about 65 ms) and 6.3 (lock delay).*
 - **Coordinates, run I and W.** The update is applied in the agent's batch: the index moved from 1 to 41 at the first read made 6 s after the PUT (run I); a read blocked on `/v1/coordinate/nodes` woke after 2.65 s (run W, update sent at 1 s, so 1.65 s after the PUT) and, in run W2, a node-deregister of a node with no coordinate woke it after 4.01 s (probably another node's batch: the table moves on the batch timer, not on a write). Deregistering a node that had a coordinate moved the coordinate index (41 to 46 in run I). The batch delay is *open* (at most 6 s; no distribution measured). *Closed by `server.md` section 8.1 (batch period 5 s; update readable 0 to 5 s after the PUT).*
 - **Prepared queries, run W (second pass).** POST create woke `/v1/query` in 1.03 s (105 to 107), PUT update 1.02 s (to 108), DELETE 1.04 s (to 109). The first W pass sent `PUT /v1/query` by mistake: a 405, so no write and no wake; it is not evidence.
 - **No cross-group wake was seen for the pairs tried** (run W: session create did not wake `/v1/kv/?recurse`, 6.07 s; KV put did not wake `health/service/w`). No wake was seen for the pairs W tried: KV put against `health/service/w`, session create against `/v1/kv/?recurse`, service register of another name against `catalog/service/w` and `health/service/w`, KV put against `catalog/services` (2026-12-20), and, in W2, a KV put to `qq/b` against a prefix with entries. Other pairs were not run.
@@ -349,8 +349,8 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 
 ### 4.6 Session (`session`)
 
-- `PUT /v1/session/create` answers `{"ID": "<uuid>"}`. Defaults (empty body): `Behavior: release`, `LockDelay: 15000000000`, `Name: ""`, `TTL: ""`, `Node` = the agent's node, `NodeChecks: ["serfHealth"]`, `ServiceChecks: null`. A full body sets `Name`, `Node`, `Behavior`, `TTL` (min 10 s), `LockDelay` (a string such as `"5s"` in, nanoseconds out), `Checks`.
-- `info/:id`, `list` and `node/:node` answer lists of session objects (`ID, Name, Node, LockDelay, Behavior, TTL, NodeChecks, ServiceChecks, CreateIndex, ModifyIndex`), all with index headers. Unknown ID or node: 200 `[]`. Several sessions are listed in the order of their random IDs, so a list is recorded with one session alive.
+- `PUT /v1/session/create` answers `{"ID": "<uuid>"}`. Defaults (empty body): `Behavior: release`, `LockDelay: 15000000000`, `Name: ""`, `TTL: ""`, `Node` = the agent's node, `NodeChecks: ["serfHealth"]`, `ServiceChecks: null`. A full body sets `Name`, `Node`, `Behavior`, `TTL` (min 10 s), `LockDelay` (a string such as `"5s"` in, nanoseconds out), `Checks`, `NodeChecks`, `ServiceChecks`; what of these three is stored: 9.14.
+- `info/:id`, `list` and `node/:node` answer lists of session objects (`ID, Name, Node, LockDelay, Behavior, TTL, NodeChecks, ServiceChecks, CreateIndex, ModifyIndex`, and `Checks` when it is stored and not empty, 9.14), all with index headers. Unknown ID or node: 200 `[]`. Several sessions are listed in the order of their random IDs, so a list is recorded with one session alive.
 - `renew/:id` answers the session as a one-element list (also for a session without TTL); unknown is 404.
 - `destroy/:id` answers `true`, also for an unknown or already destroyed ID.
 - *Open:* TTL expiry (session invalidation after 2x TTL) and the effect of a failing health check were not recorded. *Closed by `server.md` sections 6.2 and 6.4 (TTL expiry, invalidation by checks and nodes).*
@@ -883,7 +883,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 
 **`GET /v1/agent/members?wan=true`** on a server is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
 
-### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`, `w17`]
+### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`, `w17`, `w19`]
 
 **Size.** Three limits (`config.md` 5.7), each 524 288 bytes by default. A body of exactly the limit passes and is stored whole; one byte more is **413 `Request Entity Too Large`** with `Connection: close`.
 
@@ -966,7 +966,7 @@ An unknown one is 500 `No path to datacenter`.
 | in a check's `Definition` | 9.4 | 9.4 |
 
 - `LockDelay` `null` or absent is 15 s. A bool or a list is 0. There is **no upper limit** (`"61s"`, 999 s are stored), and a negative one is accepted (`-1` is stored as -1 s; `"-1s"` as -1 000 000 000 s, a fault).
-- Session `TTL` `"15"` is 500 `Session TTL '15' invalid: time: missing unit in duration "15"`; `"0s"` is accepted; `"24h1s"` is refused with the text of 3.7. `Behavior` must match exactly (`Release` is 500), `""` is `release`. `NodeChecks: null` or `Checks: null` is not the default `serfHealth` but what was sent.
+- Session `TTL` `"15"` is 500 `Session TTL '15' invalid: time: missing unit in duration "15"`; `"0s"` is accepted; `"24h1s"` is refused with the text of 3.7. `Behavior` must match exactly (`Release` is 500), `""` is `release`. `Checks`, `NodeChecks` and `ServiceChecks`: below.
 - A query's `ID` in a create is 500 `ID must be empty when creating a new prepared query`; `DNS.TTL` errors are 500 `Invalid prepared query: Bad DNS TTL 'abc': time: invalid duration "abc"` and `Invalid prepared query: DNS TTL '-1000000000', must be >=0`.
 - **`PUT /v1/operator/autopilot/configuration` replaces the whole configuration**: a field that is left out goes back to its default. `null` for one of the two durations is `0s`, for the other fields the default.
 
@@ -986,6 +986,51 @@ An unknown one is 500 `No path to datacenter`.
 
 - `PeerName` is checked before a missing `Node` and before an unknown `Datacenter`.
 - Over HTTP the keys are read in any case (`address`, `ADDRESS`, `node`, `checkid`, `peername` tried), with the same texts. On `0x04` the spelling counts: `node` is `Must provide node`.
+
+**The checks of a session** (`PUT /v1/session/create`) [`w19`], on a catalog-only node with `serfHealth`, `chk1`, `chk2` and a service with the check `svc1`, all passing. 72 bodies, each sent to the leader and to a follower: both store the same.
+
+**The agent that takes the HTTP request makes the lists; `Session.Apply` carries them ready made and the leader stores what it gets** (71 requests read from the packets a follower sent; each equals the stored session). `Checks` and `NodeChecks` that are absent start as `["serfHealth"]` each. Then the first rule that fits, the order of the keys does not matter:
+
+1. `Checks` is empty (`[]` or `null`): it stays as sent and **`NodeChecks` becomes `[]`, whatever was sent**.
+2. `NodeChecks` is empty: it stays as sent and **`Checks` is dropped** (`null`).
+3. `Checks` is exactly `["serfHealth"]`, sent or by default: it is dropped.
+4. Else both stay as sent.
+
+| Body | `Checks` | `NodeChecks` |
+|---|---|---|
+| neither | `null` | `["serfHealth"]` |
+| `Checks` `["chk1"]`; `["chk1","chk2"]`; `["svc1"]` | as sent | **`["serfHealth"]`** |
+| `Checks` `["serfHealth"]` | `null` | `["serfHealth"]` |
+| `Checks` `["serfHealth","chk1"]`, `["chk1","serfHealth"]`, `["serfHealth","serfHealth"]` | as sent, same order | `["serfHealth"]` |
+| `Checks` `[]`; `null` | `[]`; `null` | **`[]`** |
+| `NodeChecks` with any names, `serfHealth` or not | `null` | as sent, nothing is added |
+| `NodeChecks` `[]`; `null` | `null` | `[]`; `null` |
+| `Checks` `["chk1"]`, `NodeChecks` `["chk2"]`, `["serfHealth"]` or `["chk1"]` | as sent | as sent |
+| `Checks` `["chk1"]`, `NodeChecks` `[]`; `null` | **`null`** | `[]`; `null` |
+| `Checks` `["serfHealth"]`, `NodeChecks` `["chk1"]` | `null` | `["chk1"]` |
+| `Checks` `[]` or `null`, `NodeChecks` `["chk1"]`, `[]` or `null` | as sent | **`[]`** |
+
+- `/v1/session/info/:id` has **no key `Checks` when it is `null` or `[]`**; `NodeChecks` and `ServiceChecks` are always there, `[]` and `null` told apart. `Session.Get` on `0x04` has all three keys.
+- **Names are stored as sent**: twice if sent twice, `CHK1` for `chk1` too. The check is found in any case, and `chk1` going critical ends the session of `CHK1`. `SERFHEALTH` is not `serfHealth` for rule 3.
+- `Checks` and `NodeChecks` do not ask what a check belongs to: `svc1` of a service is accepted in both, `chk1` of the node in `ServiceChecks`.
+- **`ServiceChecks`** is a list of `{"ID", "Namespace"}`, stored as sent (`[]` as `[]`, else `null`), and changes neither of the other two: alone it leaves `NodeChecks` `["serfHealth"]`. `Namespace` is accepted with any value (`default`, `""`, `x`), stored and shown, `""` when absent, and the check is found all the same. An unknown key in an entry is ignored. `["svc1"]` is 400 `Request decode failed: json: cannot unmarshal string into Go struct field .Alias.ServiceChecks of type structs.ServiceCheck`.
+- Refused with 500, in any of the three lists: an unknown name `apply failed: Missing check 'none' registration`; `""`, `[{}]` or `[null]` `apply failed: failed check lookup: index error: object is missing a value for this index`; a check in critical state `apply failed: Check 'chk1' is in critical state`. This looks at the lists after the rules above: a node without `serfHealth`, or with it critical, refuses `{}`, `Checks` `["chk1"]` and `ServiceChecks` alone, and accepts `NodeChecks` `[]` and `Checks` `["chk1"]` with `NodeChecks` `["chk2"]`.
+- **On `0x04` the leader adds nothing and drops nothing**: `Session.Apply` with `Checks` `["chk1"]` alone is stored with `NodeChecks` `null`, without any list with none, and neither needs a `serfHealth`. `Checks` `["chk1"]` with `NodeChecks` `[]` stays so. The refusals are the same texts.
+
+**Which check ends the session** [`w19`]: each check that stands in one of the three stored lists, and no other. One check was registered as critical through the catalog; 1 s later the session was gone and its lock released, or both were as before:
+
+| Body | Ended by |
+|---|---|
+| `{}`; `Checks` `["serfHealth"]` | `serfHealth` |
+| `Checks` `["chk1"]`, also with `NodeChecks` `["serfHealth"]` | `serfHealth`, `chk1` |
+| `Checks` `["chk1","chk2"]`; `["svc1"]` | `serfHealth` and those named |
+| `NodeChecks` `["chk1"]`; `["svc1"]` | `chk1`; `svc1`; **not `serfHealth`** |
+| `Checks` `["chk1"]`, `NodeChecks` `["chk2"]` | `chk1`, `chk2`; not `serfHealth` |
+| `Checks` `[]`; `NodeChecks` `[]`; `Checks` `["chk1"]` with `NodeChecks` `[]`; `Checks` `[]` with `NodeChecks` `["chk1"]` | **none of the four** |
+| `ServiceChecks` `[{"ID":"svc1"}]`; with `NodeChecks` `[]` | `serfHealth`, `svc1`; `svc1` |
+| on `0x04`: no list; `Checks` `["chk1"]`; `NodeChecks` `["chk1"]`; both `["chk1"]`, `["chk2"]`; `ServiceChecks` alone | none; `chk1`; `chk1`; `chk1`, `chk2`; `svc1` |
+
+*Not recorded:* a create on a client agent (the follower stands for it), and a check in warning state or deleted for lists other than `Checks` `["chk1"]` (`server.md` 6.1, 6.4).
 
 **What a registration stores** [`f12`], read over `0x04` after a registration with only `Node`, `Address`, `Service.Service` and `Check.Name`. HTTP, `PUT /v1/txn` and `Catalog.Register` on `0x04` store the same (with more fields than these a transaction loses some, 9.21):
 

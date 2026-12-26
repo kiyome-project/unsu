@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W18: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W19: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -3089,6 +3089,118 @@ def w18():
                     ("PUT", "/v1/kv/k?cas=1&acquire=x&Token=secret"), ("DELETE", "/v1/kv/k?recurse&cas=1&token=secret"), ("PUT", "/v1/kv/k?flags=abc&token=secret"), ("PUT", "/v1/kv/k?cas=abc&token=secret"), ("PUT", "/v1/kv/k?acquire=x&token=secret"), ("PUT", "/v1/kv/k?acquire=&token=secret"), ("PUT", "/v1/kv/k?ns=x&token=secret"), ("PUT", "/v1/kv/k?index=abc&token=secret"), ("PUT", "/v1/kv/k?dc=nope&token=secret"),
                     ("DELETE", "/v1/kv/?token=secret"), ("GET", "/v1/kv/k?index=abc&token=secret"), ("GET", "/v1/kv/k?wait=abc&token=secret"), ("GET", "/v1/kv/k?max_stale=abc&token=secret"), ("GET", "/v1/kv/k?stale&consistent&token=secret"), ("GET", "/v1/health/service/s?passing=x&token=secret"), ("GET", "/v1/catalog/nodes?filter=x&token=secret"), ("GET", "/v1/catalog/nodes?partition=x&token=secret"), ("GET", "/v1/nope?token=secret"), ("GET", "/v1/kv/k?a=%zz&token=secret")):
         say(f"{m} {path}", raw(m, path, "w" if m == "PUT" else None))
+
+
+@item
+def w19():
+    """Checks, NodeChecks and ServiceChecks of a session: what is stored, and which check ends it."""
+    from rpc_probe import DC, Session, enc
+
+    one, n, s2 = Session(S1), [0], f"{P}.12"
+
+    def rpc(method, body):
+        h, v, _ = one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)
+        return h["Error"], v
+
+    def register(node="base", skip=(), **status):
+        """The node with its checks, passing but for status. Before each case: the leader removes a node with a serfHealth that is no member, once a minute."""
+        checks = [{"CheckID": c, "Name": c, "Status": status.get(c, "passing"), **({"ServiceID": "svc"} if c == "svc1" else {})} for c in ("serfHealth", "chk1", "chk2", "svc1") if c not in skip]
+        put("/v1/catalog/register", {"Node": node, **NODE, "Service": {"Service": "svc"}, "Checks": checks})
+
+    def create(fields, node="base", host=S1, name=""):
+        """(ID or None, text): fields is a JSON text without braces; host None is Session.Apply on 0x04."""
+        text = '{"Node":"%s","Name":"%s","LockDelay":"0s"%s}' % (node, name, "," * bool(fields) + fields)
+        if host is None:
+            e, v = rpc("Session.Apply", {"Op": "create", "Session": {**json.loads(text), "LockDelay": 0}})
+            return (None, f"Error {json.dumps(e)}") if e else (v, "stored")
+        r = raw("PUT", "/v1/session/create", text, host=host)
+        return (json.loads(r.body)["ID"], "200") if r.code() == "200" else (None, f"{r.code()} {r.body.decode()!r}")
+
+    def stored(sid):
+        s = json.loads(raw("GET", f"/v1/session/info/{sid}").body)[0]
+        w = rpc("Session.Get", {"SessionID": sid})[1]["Sessions"][0]
+        pick = lambda d: json.dumps({k: d.get(k, "NO KEY") for k in ("Checks", "NodeChecks", "ServiceChecks")})  # noqa: E731
+        return f"info {pick(s)}" + ("" if pick(s) == pick(w) else f"; Session.Get {pick(w)}")
+
+    def case(fields):
+        """The body on the leader and on the follower."""
+        n[0] += 1
+        got = []
+        for host in (S1, s2):
+            register()
+            sid, text = create(fields, host=host, name=str(n[0]))
+            got.append(f"{text}; {stored(sid)}" if sid else text)
+        print(f"  {n[0]}. {{{fields}}}: {got[0]}" + ("" if got[0] == got[1] else f"\n       on the follower: {got[1]}"))
+
+    lists = ('["chk1"]', '["serfHealth"]', '["serfHealth","chk1"]', '["chk1","serfHealth"]', '["chk1","chk2"]', '["svc1"]', "[]", "null", '["none"]', '["CHK1"]', '["chk1","chk1"]', '[""]')
+    print("== 0. the whole answer of /v1/session/info for the body {} but for Node, Name and LockDelay")
+    register()
+    print(" ", short(raw("GET", f"/v1/session/info/{create('')[0]}").body.decode()))
+    print("== 1. Checks alone")
+    case("")
+    for v in lists:
+        case(f'"Checks":{v}')
+    for v in ('["serfHealth","serfHealth"]', '["SERFHEALTH"]'):
+        case(f'"Checks":{v}')
+    print("== 2. NodeChecks alone")
+    for v in lists:
+        case(f'"NodeChecks":{v}')
+    print("== 3. both")
+    for c, m in (('["chk1"]', '["chk2"]'), ('["chk1"]', '["serfHealth"]'), ('["chk1"]', '["chk1"]'), ('["chk1"]', "[]"), ('["chk1"]', "null"), ("[]", '["chk1"]'), ("null", '["chk1"]'), ('["serfHealth"]', '["chk1"]'), ("[]", "[]"), ("null", "null"), ("[]", "null"), ("null", "[]"), ('["none"]', '["chk1"]'), ('["chk1"]', '["none"]')):
+        case(f'"Checks":{c},"NodeChecks":{m}')
+        case(f'"NodeChecks":{m},"Checks":{c}')
+    print("== 4. ServiceChecks")
+    svc = '"ServiceChecks":[{"ID":"svc1"}]'
+    for f in (svc, f'{svc},"Checks":["chk1"]', f'{svc},"Checks":[]', f'{svc},"NodeChecks":[]', f'{svc},"NodeChecks":["chk1"]', '"ServiceChecks":[{"ID":"svc1","Namespace":"default"}]', '"ServiceChecks":[{"ID":"svc1","Namespace":""}]', '"ServiceChecks":[{"ID":"svc1","Namespace":"x"}]', '"ServiceChecks":[{"ID":"none"}]', '"ServiceChecks":[{"ID":"chk1"}]', '"ServiceChecks":[{"ID":"svc1"},{"ID":"svc1"}]', '"ServiceChecks":[{}]', '"ServiceChecks":[{"id":"svc1","Nope":1}]', '"ServiceChecks":[]', '"ServiceChecks":null', '"ServiceChecks":[null]', '"ServiceChecks":["svc1"]'):
+        case(f)
+
+    print("== 5. which check ends the session: one check of the node is registered as critical; the key that the session held, 1 s later")
+
+    def created(node):
+        """CreateIndex of the node: another one says that the leader removed the node meanwhile, and its sessions with it."""
+        return next((x["CreateIndex"] for x in json.loads(raw("GET", "/v1/catalog/nodes").body) if x["Node"] == node), None)
+
+    def ends(fields, host=S1):
+        out, todo = [], ["serfHealth", "chk1", "chk2", "svc1"]
+        while todo:
+            c = todo.pop(0)
+            n[0] += 1
+            node, key = f"m{n[0]}", f"lock{n[0]}"
+            register(node)
+            before = created(node)
+            sid, text = create(fields, node, host)
+            if not sid:
+                out = [text]
+                break
+            if raw("PUT", f"/v1/kv/{key}?acquire={sid}", "v").body != b"true":
+                out.append("!!! no lock")
+            register(node, **{c: "critical"})
+            time.sleep(1)
+            gone = json.loads(raw("GET", f"/v1/session/info/{sid}").body) == []
+            free = "Session" not in json.loads(raw("GET", f"/v1/kv/{key}").body)[0]
+            if created(node) != before:
+                todo.insert(0, c)
+                continue
+            out.append(f"{c}: {'gone' if gone else 'alive'}, lock {'released' if free else 'held'}")
+        print(f"  {'0x04 ' if host is None else ''}{{{fields}}}: " + "; ".join(out))
+
+    main = ("", '"Checks":["chk1"]', '"Checks":["serfHealth"]', '"Checks":["chk1","chk2"]', '"Checks":["CHK1"]', '"Checks":["svc1"]', '"Checks":[]', '"NodeChecks":["chk1"]', '"NodeChecks":["svc1"]', '"NodeChecks":[]', '"Checks":["chk1"],"NodeChecks":["chk2"]', '"Checks":["chk1"],"NodeChecks":["serfHealth"]', '"Checks":["chk1"],"NodeChecks":[]', '"Checks":[],"NodeChecks":["chk1"]', svc, f'{svc},"NodeChecks":[]')
+    for f in main:
+        ends(f)
+    for f in ("", '"Checks":["chk1"]', '"Checks":["chk1"],"NodeChecks":["chk2"]', '"NodeChecks":["chk1"]', svc):
+        ends(f, None)
+    print("== 6. Session.Apply on 0x04")
+    for f in main + ('"Checks":null,"NodeChecks":null', '"Checks":["chk1"],"NodeChecks":null', '"Checks":["none"]', '"NodeChecks":["none"]', '"ServiceChecks":[{"ID":"none"}]', '"ServiceChecks":[{"ID":"svc1","Namespace":"x"}]', '"Checks":[""]', '"Checks":["chk1","chk1"]', '"Checks":["chk1"],"NodeChecks":["chk1"]'):
+        register()
+        sid, text = create(f, host=None)
+        print(f"  {{{f}}}: {text}" + (f"; {stored(sid)}" if sid else ""))
+    print("== 7. the create when the node has no serfHealth, and when a check is critical")
+    for label, kw in (("no serfHealth", {"skip": ("serfHealth",)}), ("serfHealth critical", {"serfHealth": "critical"}), ("chk1 critical", {"chk1": "critical"}), ("svc1 critical", {"svc1": "critical"})):
+        for f in ("", '"Checks":["chk1"]', '"Checks":["chk1"],"NodeChecks":["chk2"]', '"Checks":["chk2"],"NodeChecks":["chk1"]', '"NodeChecks":[]', svc, f'{svc},"NodeChecks":[]'):
+            for how, host in (("HTTP", S1), ("0x04", None)):
+                n[0] += 1
+                register(f"m{n[0]}", **kw)
+                print(f"  {label}, {how} {{{f}}}: {create(f, f'm{n[0]}', host)[1]}")
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

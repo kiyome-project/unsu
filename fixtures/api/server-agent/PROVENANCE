@@ -10,7 +10,7 @@ Network: per slot n (0 to 9) one podman --internal network unsu_m5f<n>, 10.89.22
   published, no container on a network with egress: servers s1 to s3 at .11 to .13, the probe at .50. run.sh stops before creating it
   if another podman network holds the range. f17 adds unsu_m5f<n>b, 10.89.21<n>.0/24, also --internal. Logs show the prefixes as
   10.89.22x and 10.89.21x.
-Containers: m5f<n>-s1 to -s3, m5f<n>-probe; f18 and w16 also m5f<n>-client (.31), w16 m5f<n>-tap (in the network of -s1).
+Containers: m5f<n>-s1 to -s3, m5f<n>-probe; f18 and w16 also m5f<n>-client (.31), w16 and w19 m5f<n>-tap (in the network of -s1).
 Configuration: conf/common.hcl; run.sh adds -node, -node-id, -bind, -bootstrap-expect and what the item names.
 Certificates: made for each run with `consul tls` in a --network none container, in a temporary directory, removed after it.
 
@@ -73,3 +73,5 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  and Ports on 0x04, on HTTP and in transactions; Namespace in other cases. Differs: the order of two keys of a map
   w18            LockIndex, Session, Flags and indexes of a key through locks, writes, transactions (0x04 too) and the end of a
                  session; token=secret beside a fault, with the lines of agent.http in the log
+  w19            Checks, NodeChecks and ServiceChecks of a session, over HTTP on the leader and a follower and on 0x04; the Session.Apply
+                 of the follower read by tap.py; which check ends the session
