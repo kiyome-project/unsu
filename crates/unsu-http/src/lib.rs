@@ -421,7 +421,14 @@ mod tests {
             let is_route =
                 |s: &&str| s.starts_with('/') && *s != "/" && !s.contains("__private__axum");
             let paths: Vec<_> = routes.split('"').filter(is_route).collect();
-            for known in ["/v1/kv/{*rest}", "/v1/query", "/v1/status/peers", "/v1/txn"] {
+            for known in [
+                "/v1/kv/{*rest}",
+                "/v1/operator/raft/peer",
+                "/v1/operator/raft/transfer-leader",
+                "/v1/query",
+                "/v1/status/peers",
+                "/v1/txn",
+            ] {
                 assert!(paths.contains(&known), "{known}: {routes}");
             }
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
@@ -495,6 +502,7 @@ mod tests {
                 "/v1/catalog/deregister",
                 "/v1/coordinate/update",
                 "/v1/kv/a",
+                "/v1/operator/autopilot/configuration",
                 "/v1/query",
                 "/v1/query/x",
                 "/v1/session/create",
@@ -512,6 +520,9 @@ mod tests {
                 let method = if path == "/v1/query" { "POST" } else { "PUT" };
                 if path.starts_with("/v1/query") {
                     body = body.replace("Node", "Name");
+                }
+                if path.starts_with("/v1/operator") {
+                    body = body.replace("Node", "UpgradeVersionTag");
                 }
                 let request = Request::builder()
                     .method(method)

@@ -391,6 +391,9 @@ fn writes_from_elsewhere_are_refused() {
             ("PUT", "/v1/query/x"),
             ("DELETE", "/v1/query/x"),
             ("PUT", "/v1/coordinate/update"),
+            ("DELETE", "/v1/operator/raft/peer?id=x"),
+            ("POST", "/v1/operator/raft/transfer-leader"),
+            ("PUT", "/v1/operator/autopilot/configuration"),
             // Before `ns` and the key.
             ("PUT", "/v1/kv/?ns=x"),
         ] {

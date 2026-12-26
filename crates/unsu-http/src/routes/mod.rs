@@ -4,6 +4,7 @@ mod catalog;
 mod coordinate;
 mod health;
 mod kv;
+mod operator;
 mod query;
 mod session;
 mod status;
@@ -54,6 +55,7 @@ pub(crate) fn router() -> Router<Api> {
         .merge(coordinate::router())
         .merge(txn::router())
         .merge(query::router())
+        .merge(operator::router())
 }
 
 /// Puts `given`, from beside the body, in place of what the body says, unless it is empty.

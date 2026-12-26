@@ -31,10 +31,11 @@ const GATES_STATE: &str = "feature-gates-state";
 /// The nanoseconds of one second.
 const SECOND: i64 = 1_000_000_000;
 
-/// The configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
+/// Autopilot's configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
 // ruling: M4c-Q99: `CreateIndex` and `ModifyIndex` 0 until `autopilot-config` writes it
 // (ruling M4d-Q54).
-pub(crate) fn autopilot_defaults() -> AutopilotConfig {
+#[must_use]
+pub fn autopilot_defaults() -> AutopilotConfig {
     AutopilotConfig {
         cleanup_dead_servers: true,
         last_contact_threshold: SECOND / 5,

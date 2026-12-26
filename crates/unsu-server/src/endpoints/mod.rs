@@ -39,7 +39,8 @@ use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
-pub(crate) use operator::{Transfers, autopilot_defaults};
+pub(crate) use operator::Transfers;
+pub use operator::autopilot_defaults;
 use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
