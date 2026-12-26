@@ -509,13 +509,15 @@ impl At<'_> {
     }
 
     /// Gives `read` each later value of the key, and whether it is the one that counts. A fault
-    /// waits for its place in the body, as the first one is named (§9.14).
+    /// waits for its place in the body, as the first one is named (§9.14). Nothing gets to what is
+    /// behind it, so that goes: a struct keeps one text, however many faults it has.
     fn read_later(&self, mut read: impl FnMut(De<'_>, bool) -> Result<(), Error>) {
         let Some(later) = self.later else {
             return;
         };
         let mut members = later.members.take();
-        for member in &mut members {
+        let mut end = members.len();
+        for (i, member) in members.iter_mut().enumerate() {
             let Some(key) = member.key.as_ref().ok().filter(|k| k.field == later.field) else {
                 continue;
             };
@@ -528,8 +530,11 @@ impl At<'_> {
             };
             if let Err(problem) = read(De { node, at }, member.counts) {
                 member.key = Err(problem);
+                end = i + 1;
+                break;
             }
         }
+        members.truncate(end);
         later.members.set(members);
     }
 
@@ -1544,6 +1549,65 @@ mod tests {
         // As many as a body may have.
         let many = vec![r#""Node":"a""#; 65_000].join(",");
         assert_eq!(r(&format!("{{{many},\"Node\":\"b\"}}")).unwrap().node, "b");
+    }
+
+    // req: SEC-009, ARC-6
+    #[test]
+    fn a_repeated_fault_is_kept_once() {
+        // The largest body (http-api.md §9.14), and an error text of 1 KiB for each `Check`.
+        let start = r#"{"Service":{"Connect":{"SidecarService":{"Check":{}"#;
+        let again = r#","Check":5"#;
+        let count = (524_288 - start.len() - "}}}}".len()) / again.len();
+        let got = refused(&format!("{start}{}}}}}}}}}", again.repeat(count)));
+        let field = "NodeService.Service.Connect.Alias.SidecarService.Alias.Check";
+        let text = "json: cannot unmarshal number into Go struct field";
+        assert_eq!(got, format!("{text} {field} of type {CHECK_TYPE}"));
+
+        let five = || Node::Number("5".into());
+        let mut sent = vec![("Check".to_owned(), Node::Object(vec![]))];
+        sent.extend((0..count).map(|_| ("Check".to_owned(), five())));
+        let mut sent = known(&R, "ServiceDefinition", &["Check"], false, sent);
+        // `next_key_seed` has taken the first one.
+        sent.remove(0);
+        assert_eq!(sent.len(), count);
+        let members = Cell::new(sent.into());
+        let at = At {
+            shape: &R,
+            left: &Cell::new(0),
+            path: None,
+            first: "",
+            is_frozen: false,
+            go: None,
+            in_list: false,
+            is_reset: false,
+            later: Some(Later {
+                field: "Check",
+                path: None,
+                members: &members,
+            }),
+            depth: 0,
+            structs: 0,
+        };
+        at.refuse_later(|| Some(CHECK_TYPE.to_owned()));
+        let members = members.take();
+        assert_eq!(members.len(), 1);
+        assert!(members[0].key.is_err());
+
+        // The first fault in the body, whichever key is read first.
+        for (sent, field) in [
+            (
+                r#"{"Node":"a","Address":"x","Address":5,"Node":5,"Node":5}"#,
+                "Address",
+            ),
+            (
+                r#"{"Node":"a","Address":"x","Node":5,"Address":5,"Nope":1}"#,
+                "Node",
+            ),
+            (r#"{"Node":"a","Node":5,"Address":5}"#, "Node"),
+        ] {
+            let want = format!("{text} RegisterRequest.{field} of type string");
+            assert_eq!(refused(sent), want, "{sent}");
+        }
     }
 
     // req: API-003
