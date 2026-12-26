@@ -40,7 +40,6 @@ const UDP_BUFFER: usize = 2 << 20;
 
 /// The agent flags of `fixtures/cli/golden/help-agent.stdout` that unsu does not have.
 const UNSUPPORTED: &[&str] = &[
-    "allow-write-http-from",
     "alt-domain",
     "auto-reload-config",
     "check_output_max_size",
@@ -165,6 +164,10 @@ pub(crate) struct Args {
     /// The address the HTTP and HTTPS API listens on, or several, separated by spaces
     #[arg(long, value_name = "ADDRESS")]
     client: Option<String>,
+    /// Who may write through the HTTP and HTTPS API, as 192.0.2.0/24; everybody by default;
+    /// repeatable
+    #[arg(long, value_name = "CIDR")]
+    allow_write_http_from: Vec<String>,
     /// The port of the HTTP API; -1 turns it off
     #[arg(long, value_name = "PORT")]
     http_port: Option<i64>,
@@ -223,6 +226,7 @@ impl Args {
                 server: self.server,
                 bootstrap: self.bootstrap,
                 bootstrap_expect: self.bootstrap_expect,
+                allow_write_http_from: self.allow_write_http_from,
                 retry_join: self.retry_join,
                 retry_interval: self.retry_interval,
                 retry_max: self.retry_max,
@@ -868,6 +872,17 @@ mod tests {
                 "[127.0.0.3]",
             ),
             (
+                "allow-write-http-from",
+                "192.0.2.1/24",
+                &[],
+                |c| {
+                    let cidrs = &c.http_config.allow_write_http_from;
+                    let same = *cidrs == [unsu_config::Cidr::parse("192.0.2.0/24").unwrap()];
+                    same.to_string()
+                },
+                "true",
+            ),
+            (
                 "server-port",
                 "1001",
                 &[],
@@ -993,8 +1008,11 @@ mod tests {
             "n2",
             "-config-dir=e",
             "-retry-join=x",
+            "-allow-write-http-from=10.0.0.0/8",
             "-ui",
             "-retry-join=y",
+            "-allow-write-http-from",
+            "::1/128",
             "-ui=false",
         ]);
         assert_eq!(
@@ -1005,6 +1023,8 @@ mod tests {
         assert_eq!(given.flags.node.as_deref(), Some("n2"));
         assert_eq!(given.flags.ui, Some(false));
         assert_eq!(given.flags.retry_join, ["x", "y"]);
+        let writers = ["10.0.0.0/8", "::1/128"];
+        assert_eq!(given.flags.allow_write_http_from, writers);
     }
 
     // req: AGT-001, SEC-004
@@ -1221,13 +1241,17 @@ mod tests {
             let (tx, rx) = mpsc::channel(1);
             let ended = tokio::spawn(agent.run_until(rx));
             if leaving {
-                tx.send(Signal::Terminate).await.unwrap();
                 let begun = async {
                     while steps.lock().unwrap().is_empty() {
                         tokio::time::sleep(Duration::from_millis(1)).await;
                     }
                 };
-                tokio::time::timeout(BOUND, begun).await.unwrap();
+                // `begun` is polled first, so it waits at least once: the coverage is the same in
+                // every run.
+                let begun = tokio::time::timeout(BOUND, begun);
+                let (begun, sent) = tokio::join!(begun, tx.send(Signal::Terminate));
+                begun.unwrap();
+                sent.unwrap();
                 assert!(closed());
             }
             // Without its senders the agent waits for what else can end it.

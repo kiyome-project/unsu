@@ -3,8 +3,10 @@
 //! [`router`] serves the routes of an [`Api`]. The listener puts a [`ConnInfo`] into the
 //! extensions of each request.
 
+mod body;
 mod budget;
 mod conventions;
+mod decode;
 mod guard;
 mod params;
 mod read;
@@ -14,6 +16,8 @@ mod serve;
 #[path = "../../unsu-server/tests/support/mod.rs"]
 mod support;
 
+#[cfg(fuzzing)]
+pub use decode::fuzzing;
 pub use serve::{HttpServer, Listener};
 
 use std::net::SocketAddr;
@@ -23,11 +27,12 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use kiyome_http::gojson::ERR_VALUES;
 use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use unsu_config::Config;
-use unsu_server::Server;
+use unsu_server::{REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
 
 use crate::budget::Charge;
 
@@ -68,14 +73,13 @@ impl Api {
     }
 
     /// [`Api::ask`] for what sends no index headers: a text of the server's is a 500 (ruling
-    /// M5-Q17). Other reads go through `read::read`.
+    /// M5-Q17), but for those of [`refused`]. Other reads go through `read::read`.
     async fn call<T: DeserializeOwned>(
         &self,
         request: unsu_rpc::Request,
         conn: ConnInfo,
     ) -> Result<(T, Charge), Response> {
-        let failed = |e| conventions::text(StatusCode::INTERNAL_SERVER_ERROR, e);
-        self.ask(request, conn, failed).await
+        self.ask(request, conn, refused).await
     }
 
     /// Cancelled when the API stops: blocked reads then answer at once, with what they have
@@ -84,6 +88,19 @@ impl Api {
     pub fn stopping(&self) -> &CancellationToken {
         &self.stopping
     }
+}
+
+/// The answer to a text of the server's.
+fn refused(problem: String) -> Response {
+    // ruling: M5-Q50
+    if problem == REQUEST_TOO_LARGE {
+        return conventions::too_large(problem);
+    }
+    // ruling: M5-Q51: what the server adds to a body can be more than the decoder let pass.
+    if problem == TOO_MANY_VALUES {
+        return conventions::text(StatusCode::BAD_REQUEST, ERR_VALUES.to_owned());
+    }
+    conventions::text(StatusCode::INTERNAL_SERVER_ERROR, problem)
 }
 
 /// The two ends of a request's connection; a request extension set by the listener. Canonical: an
@@ -122,7 +139,8 @@ struct Front {
     routes: Router,
 }
 
-/// The routes over `api`.
+/// The routes over `api`. What is not in `routes::router()`, as the answer to an unknown path, is
+/// outside `allow_write_http_from` and `block_endpoints`.
 pub fn router(api: Api) -> Router {
     let front = Front {
         config: Arc::clone(&api.config),
@@ -135,7 +153,7 @@ pub fn router(api: Api) -> Router {
     Router::new().fallback(answer).with_state(front)
 }
 
-async fn answer(State(front): State<Front>, request: Request) -> Response {
+async fn answer(State(front): State<Front>, mut request: Request) -> Response {
     // Outside `response_headers` (ruling M5-Q19).
     let checked = conventions::check_host(&request)
         .and_then(|()| conventions::check_path(&front.config, &request));
@@ -146,6 +164,8 @@ async fn answer(State(front): State<Front>, request: Request) -> Response {
     {
         refusal
     } else {
+        // For `conventions::admit`.
+        request.extensions_mut().insert(Arc::clone(&front.config));
         let Ok(answer) = front.routes.oneshot(request).await;
         answer
     };
@@ -156,12 +176,30 @@ async fn answer(State(front): State<Front>, request: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
+    use serde_json::{Value, json};
+    use unsu_state::KvRead as _;
     use unsu_structs::go::Bytes;
     use unsu_structs::{DirEntry, KVSRequest};
 
     use super::*;
-    use crate::budget::{ALL, room};
+    use crate::budget::{ALL, body_room, room};
     use crate::support::{Cluster, Opts, config, sim};
+
+    // req: API-003, WIRE-004
+    #[tokio::test]
+    async fn a_request_too_large_for_servers_is_a_413() {
+        // ruling: M5-Q50; every other text is a 500 (M5-Q17).
+        for (problem, status) in [
+            (REQUEST_TOO_LARGE, 413),
+            ("No cluster leader", 500),
+            (&format!("rpc error making call: {REQUEST_TOO_LARGE}"), 500),
+        ] {
+            let res = refused(problem.to_owned());
+            assert_eq!(res.status().as_u16(), status);
+            let body = axum::body::to_bytes(res.into_body(), 1_024).await.unwrap();
+            assert_eq!(body, problem);
+        }
+    }
 
     // req: ARC-6, SEC-003
     #[test]
@@ -233,6 +271,265 @@ mod tests {
                 let answer = api.call::<unsu_structs::IndexedDirEntries>(get, conn).await;
                 let (_reply, charge) = answer.unwrap_or_else(|_| panic!());
                 assert_eq!(charge.permit.is_long(), long, "{key}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-6, TXN-001
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "each case needs the same server")]
+    fn an_applied_txn_without_room_says_so() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let server = c.server(1).unwrap();
+            let app = router(Api::new(server.clone(), config(&c.dir(1), "", "")));
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            // With `free` KiB of room; gives the status and the text.
+            let txn = async |query: &str, ops: &Value, free: usize| {
+                let _held = budget::Charge::new((ALL - free) << 10).unwrap_or_else(|_| panic!());
+                let request = Request::put(format!("/v1/txn{query}")).extension(conn);
+                let request = request.header("host", "localhost");
+                let body = Body::from(ops.to_string());
+                let res = app.clone().oneshot(request.body(body).unwrap()).await;
+                let (parts, body) = res.unwrap().into_parts();
+                let kind = parts.headers["content-type"].to_str().unwrap().to_owned();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                (
+                    parts.status.as_u16(),
+                    kind,
+                    String::from_utf8(body.into()).unwrap(),
+                )
+            };
+            let is_stored = |key: &str| server.reader().snapshot().kv_get(key).0.is_some();
+            let get = json!({ "KV": { "Verb": "get", "Key": "big" } });
+            let value = "dmFs".repeat((100 << 10) / 3);
+            let set = json!([{ "KV": { "Verb": "set", "Key": "big", "Value": value } }]);
+            assert_eq!(txn("", &set, 0).await.0, 200);
+
+            // ruling: M5-Q68: the reply has 100 KiB, its JSON 134.
+            for (key, free, status) in [("a", 50, 500), ("b", 120, 500), ("c", 150, 200)] {
+                let cas = json!({ "KV": { "Verb": "cas", "Key": key, "Value": "dg==" } });
+                let (got, kind, text) = txn("", &json!([cas, get]), free).await;
+                assert_eq!(got, status, "{key}: {text}");
+                assert!(is_stored(key), "{key}");
+                if status == 500 {
+                    assert_eq!(kind, "text/plain; charset=utf-8");
+                    assert!(
+                        text.starts_with("unsu: the transaction was applied"),
+                        "{text}"
+                    );
+                    assert!(!text.contains("try again"), "{text}");
+                    // One that only reads may be sent again.
+                    assert_eq!(txn("", &json!([get]), free).await.0, 503);
+                }
+            }
+
+            // Nor does it hold the reply until a permit is free: all four are taken again as soon
+            // as the server has made it, by those that waited longer.
+            let acquire = || unsu_server::Permit::acquire(true);
+            let held = [
+                acquire().await,
+                acquire().await,
+                acquire().await,
+                acquire().await,
+            ];
+            let cas = json!({ "KV": { "Verb": "cas", "Key": "d", "Value": "dg==" } });
+            let ops = json!([cas, get]);
+            let answer = txn("", &ops, 50);
+            tokio::pin!(answer);
+            let second = std::time::Duration::from_secs(1);
+            assert!(tokio::time::timeout(second, &mut answer).await.is_err());
+            assert!(is_stored("d"));
+            let others = [(); 4].map(|()| tokio::spawn(acquire()));
+            assert!(tokio::time::timeout(second, &mut answer).await.is_err());
+            drop(held);
+            let (status, _, text) = tokio::time::timeout(second, answer).await?;
+            assert_eq!(status, 500);
+            assert!(
+                text.starts_with("unsu: the transaction was applied"),
+                "{text}"
+            );
+            for other in others {
+                assert!(other.await?.is_long());
+            }
+
+            // Without a `get`, and where `?pretty` alone needs more.
+            let services = |name: &str| {
+                let service = |i| {
+                    // Short ones: between servers they take less than in JSON.
+                    let tags = vec!["t"; 300];
+                    let service = json!({ "Service": format!("{name}{i}"), "Tags": tags });
+                    json!({ "Service": { "Verb": "set", "Node": "n", "Service": service } })
+                };
+                json!((0..127).map(service).collect::<Vec<_>>())
+            };
+            let node = json!({ "Node": "n", "Address": "192.0.2.1" });
+            let node = json!([{ "Node": { "Verb": "set", "Node": node } }]);
+            assert_eq!(txn("", &node, 0).await.0, 200);
+            let (status, _, plain) = txn("", &services("x"), ALL).await;
+            assert_eq!(status, 200);
+            let free = plain.len().div_ceil(1_024) + 2;
+            assert_eq!(txn("", &services("y"), free).await.0, 200);
+            for (name, query, free) in [("z", "?pretty", free), ("w", "", 60)] {
+                let (status, _, text) = txn(query, &services(name), free).await;
+                assert_eq!(status, 500, "{name}: {text}");
+                assert!(
+                    text.starts_with("unsu: the transaction was applied"),
+                    "{text}"
+                );
+                let last = format!("{name}126");
+                assert!(
+                    server
+                        .reader()
+                        .snapshot()
+                        .node_service("n", &last)
+                        .is_some()
+                );
+            }
+
+            // Refused: the reply names the key, and its JSON is twice as long.
+            let key = "\"".repeat(100 << 10);
+            let ops = json!([
+                { "KV": { "Verb": "set", "Key": "never" } },
+                { "KV": { "Verb": "cas", "Key": key, "Index": 5 } },
+            ]);
+            assert_eq!(txn("", &ops, ALL).await.0, 409);
+            for free in [70, 250] {
+                assert_eq!(txn("", &ops, free).await.0, 503, "{free}");
+            }
+            assert!(!is_stored("never"));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: API-008, SEC-005
+    #[test]
+    fn every_route_is_behind_the_rules() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // axum prints the paths of the router, however they came into it.
+            let routes = format!("{:?}", routes::router());
+            let is_route =
+                |s: &&str| s.starts_with('/') && *s != "/" && !s.contains("__private__axum");
+            let paths: Vec<_> = routes.split('"').filter(is_route).collect();
+            for known in ["/v1/kv/{*rest}", "/v1/query", "/v1/status/peers", "/v1/txn"] {
+                assert!(paths.contains(&known), "{known}: {routes}");
+            }
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            let ask = async |hcl: &str, method: &str, path: &str| {
+                let config = config(&c.dir(1), "", &format!("http_config {{ {hcl} }}"));
+                let request = Request::builder().method(method).uri(path).extension(conn);
+                let request = request.header("host", "localhost").body(Body::empty());
+                let app = router(Api::new(c.server(1).unwrap(), config));
+                let (parts, body) = app.oneshot(request.unwrap()).await.unwrap().into_parts();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+                let text = String::from_utf8(body.into()).unwrap();
+                let allow = parts
+                    .headers
+                    .get("allow")
+                    .map(|a| a.to_str().unwrap().to_owned());
+                (parts.status.as_u16(), text, allow)
+            };
+            let block = r#"block_endpoints = ["/v1/"]"#;
+            let restrict = r#"allow_write_http_from = ["10.0.0.0/8"]"#;
+            let methods = ["GET", "HEAD", "PUT", "POST", "DELETE", "PATCH"];
+            for path in paths {
+                let path = path.replace("{*rest}", "x");
+                assert!(!path.contains('{'), "{path}");
+                let (status, _, allow) = ask(restrict, "OPTIONS", &path).await;
+                assert_eq!(status, 200, "{path}");
+                let allow = allow.unwrap();
+                for method in methods {
+                    let (status, text, _) = ask(restrict, method, &path).await;
+                    let what = format!("{method} {path}: {status} {text}");
+                    if !allow.split(',').any(|m| m == method) {
+                        assert_eq!(status, 405, "{what}");
+                    } else if method == "GET" {
+                        assert_ne!(status, 403, "{what}");
+                    } else {
+                        assert_eq!((status, &*text), (403, "Access is restricted"), "{what}");
+                    }
+                }
+                for method in methods.into_iter().chain(["OPTIONS"]) {
+                    let (status, text, _) = ask(block, method, &path).await;
+                    assert_eq!(status, 403, "{method} {path}: {text}");
+                    let is_blocked = text == "Endpoint is blocked by agent configuration";
+                    assert!(is_blocked || method == "HEAD", "{method} {path}: {text}");
+                }
+            }
+            for method in methods {
+                for hcl in [block, restrict] {
+                    assert_eq!(ask(hcl, method, "/v1/nope").await.0, 404, "{method}");
+                }
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-6, SEC-003
+    #[test]
+    fn a_write_holds_its_charge_until_the_call_returns() {
+        let mut sim = sim(90);
+        let opts = Opts {
+            no_bootstrap: true,
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            let free = body_room();
+            for path in [
+                "/v1/catalog/register",
+                "/v1/catalog/deregister",
+                "/v1/coordinate/update",
+                "/v1/kv/a",
+                "/v1/query",
+                "/v1/query/x",
+                "/v1/session/create",
+                "/v1/session/destroy/x",
+                "/v1/session/renew/x",
+                "/v1/txn",
+            ] {
+                let mut body = format!(r#"{{"Node":"{}"}}"#, "n".repeat(200 << 10));
+                if path == "/v1/txn" {
+                    body = format!(
+                        r#"[{{"KV":{{"Verb":"set","Key":"{}"}}}}]"#,
+                        "n".repeat(200 << 10)
+                    );
+                }
+                let method = if path == "/v1/query" { "POST" } else { "PUT" };
+                if path.starts_with("/v1/query") {
+                    body = body.replace("Node", "Name");
+                }
+                let request = Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .extension(conn)
+                    .header("host", "localhost");
+                let answer = app.clone().oneshot(request.body(Body::from(body)).unwrap());
+                tokio::pin!(answer);
+                // It waits for a leader. ruling: M5-Q60
+                let second = std::time::Duration::from_secs(1);
+                let waited = tokio::time::timeout(second, &mut answer).await;
+                assert!(waited.is_err(), "{path}");
+                assert_eq!(free - body_room(), 201, "{path}");
+                let res = answer.await.unwrap();
+                assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+                let text = axum::body::to_bytes(res.into_body(), 1_024).await?;
+                assert_eq!(text, "No cluster leader", "{path}");
+                assert_eq!(body_room(), free, "{path}");
             }
             Ok(())
         });

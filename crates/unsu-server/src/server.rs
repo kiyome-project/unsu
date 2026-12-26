@@ -384,11 +384,29 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         } else {
             "any host that reaches it"
         };
+        let can = if cfg.http_config.allow_write_http_from.is_empty() {
+            "read and write all data"
+        } else {
+            "read all data, and write it from an address in http_config.allow_write_http_from"
+        };
+        let but = if cfg.http_config.block_endpoints.is_empty() {
+            ""
+        } else {
+            "; http_config.block_endpoints closes paths, not the data behind them"
+        };
         // unsu text
         all.push(format!(
-            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can read and write all \
-             data",
+            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can {can}{but}",
             ips.join(", ")
+        ));
+    }
+    let odd = |e: &&String| !e.is_empty() && (!e.starts_with('/') || e.contains('%'));
+    for entry in cfg.http_config.block_endpoints.iter().filter(odd) {
+        // unsu text
+        all.push(format!(
+            "http_config.block_endpoints: {} may block nothing: an entry must begin with /, and \
+             it is compared with the decoded path",
+            quote(entry)
         ));
     }
     let mut own = cfg.http_config.response_headers.keys();
@@ -408,7 +426,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
 /// Refuses options the server must not run with, whoever built them.
 fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
     refuse_acls(&opts.config)?;
-    // ruling: M4c-Q47: also for options not built by `from_config` (review B M1).
+    // ruling: M4c-Q47: also for options not built by `from_config`.
     if opts.tls.is_none() {
         refuse_verify_without_material(&opts.config.tls.internal_rpc)?;
     }
@@ -544,7 +562,7 @@ pub(crate) fn write_aside(file: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
-/// key included, as the snapshot files do (SEC-004, final review M6). An existing `dir` is
+/// key included, as the snapshot files do (SEC-004). An existing `dir` is
 /// tightened to that mode; a symlink is refused, so no mode change reaches its target. One of
 /// another user gets a WARN.
 pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
@@ -660,7 +678,7 @@ pub(crate) struct Inner {
     pub(crate) forward: Arc<dyn Forward>,
     /// The bytes replies to forwarded blocking reads may hold together (ruling M4c-Q90).
     blocking_reply_budget: Arc<Semaphore>,
-    /// The address other servers reach this one at; never forwarded to (review M1).
+    /// The address other servers reach this one at; never forwarded to.
     pub(crate) rpc_addr: String,
     /// Forwarded blocking reads by client IP (ruling M4c-Q81).
     pub(crate) blocking_ips: IpSlots,
@@ -721,7 +739,7 @@ pub(crate) struct Inner {
     /// The Raft requests of peers that run, also past the deadline of their connection.
     pub(crate) raft_requests: TaskTracker,
     listener: Mutex<Option<JoinHandle<()>>>,
-    /// The runtime `start` ran on; `Drop` stops Raft on it (review M3).
+    /// The runtime `start` ran on; `Drop` stops Raft on it.
     runtime: tokio::runtime::Handle,
     /// See [`RAFT_BUDGET`].
     raft_budget: Arc<Semaphore>,
@@ -1031,7 +1049,7 @@ impl Server {
     /// everything before the leader's own first entry, has met no `Group` entry. Once false it
     /// stays so. No server is added while it holds.
     pub(crate) fn group_open(&self) -> bool {
-        // Before the metrics are borrowed (final review I1).
+        // Before the metrics are borrowed.
         if self.0.machine.group_entry_seen() {
             return false;
         }
@@ -1165,10 +1183,10 @@ impl Server {
 
 impl Drop for Inner {
     /// Dropping the last [`Server`] without [`Server::shutdown`] stops it the same way: the
-    /// listener task holds only a weak reference (review M3). Each RPC call in progress holds
+    /// listener task holds only a weak reference. Each RPC call in progress holds
     /// a strong one, though, and new calls take one while any is held: with blocking reads kept
     /// open (an agent always has some, `rpc.md` §9.6) the drop may wait for as long as calls
-    /// keep arriving. [`Server::shutdown`] is the reliable stop (Task 16 review M2).
+    /// keep arriving. [`Server::shutdown`] is the reliable stop.
     fn drop(&mut self) {
         self.stop.cancel();
         let listening = self
@@ -1694,7 +1712,7 @@ impl Server {
         let stop = self.0.stop.clone();
         let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
         let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
-        // Review Minor 2: a leader without a quorum stays leader (M4c-Q30), so the caller waits
+        // A leader without a quorum stays leader (M4c-Q30), so the caller waits
         // at most the propose timeout; the task goes on and may still commit.
         let Ok(done) = tokio::time::timeout_at(deadline, task).await else {
             return Err(ProposeError::Timeout.into());

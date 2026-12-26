@@ -325,7 +325,7 @@ impl Server {
             return leading(m).filter(|_| self.leads(m)).map(|_| Leader::Me);
         }
         let addr = &m.membership_config.membership().get_node(&id)?.addr;
-        // Review M1: a node entry naming this server would forward to itself.
+        // A node entry naming this server would forward to itself.
         (*addr != self.0.rpc_addr).then(|| {
             let addr = addr.clone();
             Leader::Other(Peer { id, addr })
@@ -406,7 +406,7 @@ impl Server {
     ///
     /// `f` runs under the channel's read guard, so it must not borrow the metrics again (no
     /// `leader_addr`, `peers` or `contact_meta`): a second read behind openraft's waiting write
-    /// blocks both for good (final review I1).
+    /// blocks both for good.
     pub(crate) async fn wait_for<T>(
         &self,
         deadline: Instant,

@@ -74,7 +74,7 @@ impl NodeOptions {
             return Err(StartError::CloudAutoJoin);
         }
         // No `[name/]host[:port]` holds whitespace or `=`; such an entry may hold credentials,
-        // which the join errors would repeat on every attempt (Task 11 review Minor 3).
+        // which the join errors would repeat on every attempt.
         let odd = |e: &String| e.contains(|c: char| c.is_whitespace() || c == '=');
         if cfg.retry_join.iter().any(odd) {
             return Err(StartError::RetryJoinEntry);

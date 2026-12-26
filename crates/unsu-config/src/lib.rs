@@ -31,7 +31,7 @@ use crate::tree::Map;
 
 pub use advertise::resolve_advertise;
 pub use config::{
-    Addresses, Autopilot, Config, HttpConfig, Limits, Performance, Ports,
+    Addresses, Autopilot, Cidr, Config, HttpConfig, Limits, Performance, Ports,
     REENCODE_EXTRA_BYTES_PER_UNIT, REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING,
     RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS, Tls, TlsKeys,
 };
@@ -226,7 +226,7 @@ fn read_error(path: &Path, e: &std::io::Error) -> ConfigError {
 
 /// The largest config file read. It bounds the memory of a file made to be bad: the tree took up
 /// to 325 bytes for a byte of text (block labels of one letter), 1.3 GiB here.
-// ruling: unsu limit, reviews of task 8 (M4) and task 38 (M1); Consul states none.
+// ruling: unsu limit; Consul states none.
 const MAX_FILE_BYTES: u64 = 4 << 20;
 
 /// The files of `dir` in name order, symlinks followed; subdirectories and

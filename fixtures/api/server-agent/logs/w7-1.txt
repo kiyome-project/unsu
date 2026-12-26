@@ -1,0 +1,31 @@
+# item w7, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  129 operations: 413 'Transaction contains too many operations (129 > 128)'
+  129 operations, the first with the key /a: 413 'Transaction contains too many operations (129 > 128)'
+  129 operations, the last with the key /a: 413 'Transaction contains too many operations (129 > 128)'
+  129 operations, one with an empty key: 413 'Transaction contains too many operations (129 > 128)'
+  129 operations, ?dc=nope: 413 'Transaction contains too many operations (129 > 128)'
+  the key /a, ?dc=nope: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  the key /a, ?ns=x: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a good operation, ?dc=nope: 500 'No path to datacenter'
+  129 operations, ?ns=x: 413 'Transaction contains too many operations (129 > 128)'
+  the key /a in operation 1, bad base64 in operation 2: 400 'Failed to parse body: illegal base64 data at input byte 0'
+  bad base64 in operation 1, the key /a in operation 2: 400 'Failed to parse body: illegal base64 data at input byte 0'
+  129 operations, one with bad base64: 400 'Failed to parse body: illegal base64 data at input byte 0'
+  129 operations, one with an unknown key: 400 'Failed to parse body: json: unknown field "Nope"'
+  the key /a, then an unknown key: 400 'Failed to parse body: json: unknown field "Nope"'
+  the key /a, then an empty key: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  an empty key, then the key /a: 400 'Invalid key in transaction: empty key name is not allowed'
+  the key /a with an unknown verb: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  the key /a in a get: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  the key /a in a delete-tree: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  an empty key in a get-tree: 400 'Invalid key in transaction: empty key name is not allowed'
+  an empty key in a delete-tree: 400 'Invalid key in transaction: empty key name is not allowed'
+  an empty key in a get: 400 'Invalid key in transaction: empty key name is not allowed'
+  128 empty entries and one more: 413 'Transaction contains too many operations (129 > 128)'
+  a wrong type of KV Flags and an unknown key after it: 400 'Failed to parse body: json: cannot unmarshal string into Go struct field KVTxnOp.KV.Flags of type uint64'
+  an unknown key and a wrong type after it: 400 'Failed to parse body: json: unknown field "Nope"'
+  bad base64 and a wrong type after it: 400 'Failed to parse body: illegal base64 data at input byte 0'
+  a wrong type and bad base64 after it: 400 'Failed to parse body: json: cannot unmarshal number into Go struct field KVTxnOp.KV.Key of type string'
+  keys stored: []
+  524289 bytes, ?ns=x: 413 [Connection: close] 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+  524289 bytes, ?dc=nope: 413 [Connection: close] 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'

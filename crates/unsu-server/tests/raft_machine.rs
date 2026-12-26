@@ -1546,7 +1546,7 @@ impl SnapshotWriter for SometimesFull {
 // req: RFT-003, FSM-2
 #[tokio::test]
 async fn raft_goes_on_after_a_failed_build() {
-    // Final review M6, through a live Raft: openraft takes the older pair as nothing new.
+    // Through a live Raft: openraft takes the older pair as nothing new.
     let tmp = tempfile::tempdir().unwrap();
     let writer = Arc::new(SometimesFull::default());
     let m = open(&tmp.path().join("snapshots"), clock()).with_writer(writer.clone());
@@ -1622,7 +1622,7 @@ impl SnapshotWriter for FullDisk {
 // req: RFT-003, FSM-2
 #[tokio::test]
 async fn a_build_that_cannot_write_answers_the_pair_before() {
-    // An error would stop Raft (final review M6); openraft ignores a pair it has.
+    // An error would stop Raft; openraft ignores a pair it has.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();

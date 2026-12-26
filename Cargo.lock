@@ -1119,8 +1119,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-bexpr"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "regex",
  "serde",
@@ -1129,8 +1129,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-codec"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1138,8 +1138,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-core"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
@@ -1151,8 +1151,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-gossip"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -1175,8 +1175,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-gotypes"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "base64 0.22.1",
  "indexmap",
@@ -1187,8 +1187,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-http"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "flate2",
  "kiyome-gotypes",
@@ -1196,8 +1196,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-raft"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "openraft",
  "postcard",
@@ -1209,8 +1209,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-rpc"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "kiyome-codec",
  "rustls",
@@ -1226,8 +1226,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-snapshot"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1241,8 +1241,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-state"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "arc-swap",
  "imbl",
@@ -1251,8 +1251,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-testkit"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "flate2",
  "jiff",
@@ -1265,8 +1265,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-xtask"
-version = "0.13.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.13.0#1c211f11395ecb8420edc6a503900a118a2cd286"
+version = "0.15.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.15.0#da8bfd4f8ad9333d007c8aa5b505c4ac63d36f2f"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2613,6 +2613,7 @@ dependencies = [
  "kiyome-core",
  "kiyome-gossip",
  "kiyome-rpc",
+ "kiyome-xtask",
  "nix",
  "predicates",
  "rcgen",
@@ -2851,6 +2852,7 @@ dependencies = [
  "regex",
  "regex-automata",
  "regex-syntax",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "unsu-structs",

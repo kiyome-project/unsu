@@ -9,6 +9,17 @@ use unsu_rpc::{Method, Request, decode_request};
 
 use crate::Server;
 use crate::offload::{LARGE, Permit};
+use crate::raft::MAX_ENTRY;
+
+/// What [`Server::call`] answers to a request that would make a Raft entry above
+/// [`MAX_ENTRY`]: a follower could not pass it on. So do `Catalog.Register` and `Txn.Apply`, on the
+/// RPC port too, to one that would with its absent fields filled in.
+// unsu text, ruling M5-Q50
+pub const REQUEST_TOO_LARGE: &str = "the request takes more than 4128768 bytes between servers";
+
+/// What [`Server::call`] answers to a request with more values than a request body may have (ruling
+/// M4c-Q21), as the RPC port does.
+pub const TOO_MANY_VALUES: &str = "codec.decoder: input exceeds the decode budget of 65536 units";
 
 /// An answer of [`Server::call`] as the RPC port would send it.
 pub struct RawReply {
@@ -22,6 +33,17 @@ impl RawReply {
     #[must_use]
     pub fn len(&self) -> usize {
         self.body.len()
+    }
+
+    /// Whether this reply of `Txn.Apply` says that nothing was applied. Read from its first bytes,
+    /// so without a permit: the keys are sorted, and `Errors`, the first of the two, is a list with
+    /// entries only after a transaction that was refused (rpc.md §4, §5).
+    #[must_use]
+    pub fn is_failed_txn(&self) -> bool {
+        let errors = self.body.strip_prefix(b"\x82\xa6Errors");
+        let first = errors.and_then(<[u8]>::first);
+        // msgpack: a list of 1 to 15 entries, or with its length in 16 or 32 bits.
+        matches!(first, Some(0x91..=0x9f | 0xdc | 0xdd))
     }
 
     /// Waits until it may be decoded: a large one takes one of the permits for long work (ruling
@@ -54,10 +76,25 @@ impl Server {
     /// See "In-process calls" in the crate docs for what differs from an RPC call.
     ///
     /// # Errors
-    /// The error text an RPC client reads.
+    /// The error text an RPC client reads, [`TOO_MANY_VALUES`] among them, or
+    /// [`REQUEST_TOO_LARGE`].
     pub async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
         let method = request.method();
         let body = request.encode().map_err(|e| e.text)?;
+        // The type byte of the Raft entry and the body. Here and not on the leader alone, so that
+        // the answer does not depend on the server asked.
+        if 1 + body.len() > MAX_ENTRY {
+            return Err(REQUEST_TOO_LARGE.into());
+        }
+        // Everything else that these refuse is the leader's to say.
+        let refusal = match &request {
+            Request::CatalogRegister(r) => self.filled(r).err(),
+            Request::TxnApply(r) => self.filled_txn(r).err(),
+            _ => None,
+        };
+        if refusal.is_some_and(|e| e.text == REQUEST_TOO_LARGE) {
+            return Err(REQUEST_TOO_LARGE.into());
+        }
         // Not kept beside its copy for the whole of a blocking read.
         drop(request);
         // The element budget of a request body (ruling M4c-Q21), as the RPC port applies it.
@@ -72,8 +109,47 @@ impl Server {
 mod tests {
     use std::time::Duration;
 
+    use unsu_rpc::encode_reply;
+    use unsu_structs::{TxnError, TxnResponse};
+
     use super::*;
     use crate::offload::all_permits;
+
+    // req: WIRE-004
+    #[test]
+    fn the_refusal_names_the_limit() {
+        assert!(REQUEST_TOO_LARGE.contains(&format!(" {MAX_ENTRY} bytes ")));
+    }
+
+    // req: TXN-001, WIRE-004
+    #[test]
+    fn the_first_bytes_tell_a_failed_txn() {
+        let is_failed = |body| {
+            let method = Method::TxnApply;
+            RawReply { method, body }.is_failed_txn()
+        };
+        // rpc.md §5: what Consul's leader sent after one that was applied.
+        let sent = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/wire/rpc/consul-2.1.1-phase1/conns/000.s2c"
+        ));
+        let begin = b"\x82\xa6Errors";
+        let at = sent.windows(begin.len()).position(|w| w == begin);
+        assert!(!is_failed(Body::new(sent[at.unwrap()..].to_vec())));
+        let error = TxnError::default();
+        let many = |n| Some(vec![error.clone(); n]);
+        for (errors, failed) in [
+            (None, false),
+            (many(0), false),
+            (many(1), true),
+            (many(16), true),
+            (many(65_536), true),
+        ] {
+            let results = None;
+            let reply = encode_reply(Method::TxnApply, &TxnResponse { errors, results });
+            assert_eq!(is_failed(Body::new(reply.unwrap())), failed);
+        }
+    }
 
     // req: ARC-3
     #[tokio::test(start_paused = true)]

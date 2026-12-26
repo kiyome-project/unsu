@@ -139,7 +139,7 @@ impl SessionTimers {
             None => {
                 if t.warned.insert(id.to_owned()) {
                     // unsu text
-                    warn!(session = id, ttl, "session TTL not armed");
+                    warn!(ttl, "session TTL not armed");
                 }
             }
         }
@@ -363,7 +363,8 @@ pub(crate) async fn run(
                 }
                 continue;
             }
-            debug!(session = %id, "session expired"); // unsu text
+            // No line has the ID of a session: whoever reads it can release its locks.
+            debug!("session expired"); // unsu text
             let expire = Arc::clone(&expire);
             in_flight.spawn(async move {
                 let done = expire.destroy(&id, generation).await;
@@ -383,7 +384,7 @@ pub(crate) async fn run(
                     let now = clock.monotonic();
                     if !timers.retry(id.clone(), attempt, generation, now) && timers.give_up(&id) {
                         // unsu text
-                        error!(session = %id, error = ?crate::raft::logged(&e), "session invalidation failed, giving up");
+                        error!(error = ?crate::raft::logged(&e), "session invalidation failed, giving up");
                     }
                 }
                 Err(_) => {}
@@ -584,6 +585,7 @@ mod tests {
         assert_eq!(warned.len(), 2, "{warned:?}");
         assert!(warned.iter().any(|l| l.contains("ttl=abc")), "{warned:?}");
         assert!(warned.iter().any(|l| l.contains("ttl=-5s")), "{warned:?}");
+        assert!(!warned.concat().contains("session="), "{warned:?}");
         assert_eq!(t.len(), 0);
         // The warned IDs are pruned to the state at a resync.
         t.resync(&Store::new().snapshot(), Duration::ZERO);
@@ -808,12 +810,14 @@ mod tests {
             until(|| true).await;
         }
         assert_eq!(*failing.0.lock().unwrap(), ["a"; 12]);
-        let gave_up = logs
-            .lines()
-            .into_iter()
+        let lines = logs.lines();
+        let gave_up = lines
+            .iter()
             .filter(|l| l.contains("session invalidation failed, giving up"))
             .count();
         assert_eq!(gave_up, 1);
+        // Who reads the ID of a session can release its locks.
+        assert!(!lines.concat().contains("session="), "{lines:?}");
         stop.cancel();
         task.await.unwrap();
     }

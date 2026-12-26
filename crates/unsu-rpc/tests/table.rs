@@ -360,7 +360,7 @@ async fn gossip_alpn_fails_with_alert_120() {
 }
 
 // req: WIRE-006
-// The snapshot stream is served (Task 26), and so is internal gRPC (ruling M4c-Q138).
+// The snapshot stream is served, and so is internal gRPC (ruling M4c-Q138).
 #[test]
 fn snapshot_and_grpc_are_served() {
     let pki = Arc::new(Pki::new());

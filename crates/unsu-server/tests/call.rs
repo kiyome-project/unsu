@@ -14,16 +14,19 @@ mod support;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde_json::json;
 use support::{Cluster, Opts, Result, addr, kv_set, sim, wait_until, within};
 use tokio::time::Instant;
 use tracing::Level;
 use unsu_rpc::{BODY_MAX_ELEMENTS, Request};
-use unsu_server::Server;
+use unsu_server::raft::MAX_ENTRY;
+use unsu_server::{REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, NodeService, RegisterRequest,
+    DirEntry, HealthCheck, IndexedDirEntries, KVSRequest, KeyRequest, NodeService, RegisterRequest,
+    TxnRequest,
 };
 
 /// `performance.rpc_hold_timeout` by default (config.md §5.7).
@@ -259,9 +262,71 @@ fn call_has_the_element_budget_of_an_rpc_body() {
             }));
             let got = call::<()>(&c.server(i).unwrap(), many).await;
             // ruling: M4c-Q21: refused by the server asked, so without a prefix.
-            assert_eq!(
-                got.unwrap_err(),
-                "codec.decoder: input exceeds the decode budget of 65536 units"
+            assert_eq!(got.unwrap_err(), TOO_MANY_VALUES);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn call_refuses_what_servers_would_not_pass_on() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let set = |len: usize| {
+            Request::KvsApply(Box::new(KVSRequest {
+                op: "set".into(),
+                dir_ent: DirEntry {
+                    key: "big".into(),
+                    value: Some(Bytes(vec![b'x'; len])),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            }))
+        };
+        let txn = |notes: usize| {
+            let check = json!({ "Node": "n", "Name": "c", "Notes": "x".repeat(notes) });
+            let op = json!({ "Check": { "Verb": "set", "Check": check } });
+            let r: TxnRequest = serde_json::from_value(json!({ "Ops": [op] })).unwrap();
+            Request::TxnApply(Box::new(r))
+        };
+        let fits = {
+            let notes = 3 << 20;
+            MAX_ENTRY - 1 - (txn(notes).encode().map_err(|e| e.text)?.len() - notes)
+        };
+        for i in [leader, f] {
+            let s = c.server(i).unwrap();
+            // ruling: M5-Q50
+            let got = call::<bool>(&s, set((4 << 20) - (64 << 10))).await;
+            assert_eq!(got.unwrap_err(), REQUEST_TOO_LARGE, "s{i}");
+            // 0.4 MB that becomes 4.9 MB: each check gets the name of the node.
+            let named = HealthCheck {
+                name: "c".into(),
+                ..HealthCheck::default()
+            };
+            let grows = RegisterRequest {
+                node: "n".repeat(4096),
+                address: "192.0.2.1".into(),
+                checks: Some(vec![named; 1100]),
+                ..RegisterRequest::default()
+            };
+            let got = call::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(grows))).await;
+            assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()), "s{i}");
+            // Fits as it is, but not with its `CheckID` and `Status` filled in.
+            let got = call::<IgnoredAny>(&s, txn(fits)).await;
+            assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()), "s{i}");
+        }
+        for i in c.all() {
+            assert_eq!(c.server(i).unwrap().client_writes(), 0, "s{i}");
+        }
+        for i in [leader, f] {
+            // rpc.md §5.1: `false` for a `set` that is written.
+            assert!(
+                !call::<bool>(&c.server(i).unwrap(), set(3 << 20)).await?,
+                "s{i}"
             );
         }
         Ok(())

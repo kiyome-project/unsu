@@ -1,4 +1,4 @@
-//! `bootstrap_expect` (Task 11): servers wait for the expected number of unsu servers, ask each
+//! `bootstrap_expect`: servers wait for the expected number of unsu servers, ask each
 //! other for their Raft peers, and initialise Raft with one identical voter map (`server.md` §3;
 //! rulings M4d-Q24, Q34).
 

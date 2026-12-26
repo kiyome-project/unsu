@@ -1,6 +1,6 @@
 # Agent configuration
 
-Status: 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) and section 3.2 (syntax) are new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
+Status: 2026-12-26: `null` inside a list of a `.json` file (3.1, 5.8). 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) and section 3.2 (syntax) are new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
 
 ## 1. Sources (CR-1)
 
@@ -135,7 +135,7 @@ In a `.json` file **the last value replaces every earlier one**, whatever its ki
 | mixed kinds, last one bad | refused, decode: `'retry_join' source data must be an array or slice, got string`; `'ports' expected a map or struct, got "float64"` | `json-mixed-list-string`, `json-mixed-object-int` |
 | last value `null` | the default, not the earlier value | `json-mixed-null-last`, `json-ports-null-last` |
 
-A single `null` is the default (`json-null-once`). `{"datacenter": ["dc3"]}` and `{"ports": [{"dns": 8601}]}` are accepted as in HCL, two elements are refused (`json-scalar-key-list-once`, `json-ports-list-of-one`, `json-ports-list-of-objects`).
+A `null` as the whole value of a key is the default (`json-null-once`; also for `retry_join`, the two lists of 5.8 and `http_config`). **Inside a list of strings `null` is not left out: it is the empty string**, and what that means depends on the key: it stops the agent in `allow_write_http_from`, blocks every endpoint tried in `block_endpoints` (table in 5.8), and is dropped in `retry_join`, as `""` is (`[null]` and `[""]` give an empty `RetryJoinLAN`, `["192.0.2.1", null]` gives `["192.0.2.1"]`) (item `w21` of `fixtures/api/server-agent/`). `null` in other lists was not tried. `{"datacenter": ["dc3"]}` and `{"ports": [{"dns": 8601}]}` are accepted as in HCL, two elements are refused (`json-scalar-key-list-once`, `json-ports-list-of-one`, `json-ports-list-of-objects`).
 
 **JSON text in a `.hcl` file or in `-hcl`** is read, but by the HCL rules for repeated names, and with a syntax of its own (section 3.2, "braces"): a repeated list is appended (`form-json-text-list`), a repeated `ports` refused (`form-json-text`). `form-json-text-once` is the control.
 
@@ -622,7 +622,25 @@ Observed on 2.1.1 (`consul validate`, start-up and `DebugConfig`; `fixtures/api/
 | `read_header_timeout` | duration string | observed `10s` | the same |
 | `idle_timeout` | duration string | observed `2m0s` | a number; below `10s` |
 
+**`null` in the two lists**, in a `.json` file (item `w21`, `logs/w21-*.txt`, one server per row). "Outside" is a `PUT /v1/kv/a` from 127.0.0.1, "inside" one from an address in 10.0.0.0/8:
+
+| `allow_write_http_from` | Result |
+|---|---|
+| `null`, `[]`, and `"http_config": null` or `{}` | starts; everybody may write |
+| `[null]`, `["10.0.0.0/8", null]`, `[null, "10.0.0.0/8"]`, `[""]` | **does not start**, exit code 1: `1 error occurred:`, then `* allow_write_http_from: invalid cidr: ` with nothing after it |
+| `["10.0.0.0/8"]` (control) | starts; outside 403 `Access is restricted`, inside 200 |
+
+| `block_endpoints` | Result |
+|---|---|
+| `null`, `[]`, and `"http_config": null` or `{}` | starts; nothing blocked |
+| **`[null]`, `["/v1/kv/", null]`, `[""]`** | starts; **403 `Endpoint is blocked by agent configuration` for all that was asked**: `/v1/kv/a` (`GET`, `PUT`), `/v1/status/leader`, `/v1/agent/self` |
+| `["/v1/kv/"]` (control) | `/v1/kv/a` 403, `/v1/status/leader` 200 |
+
+In a `.hcl` file every `null` is refused at the start, exit code 1, with the messages of 3.1: `At 1:39: Unknown token: 1:39 IDENT null` for the whole value (`http_config = null` too), `At 1:40: unexpected token while parsing list: IDENT` in a list.
+
 Any other key is `invalid config key http_config.<name>`. `allow_write_http_from` at the top level is an invalid key too; the cap on request bodies is under `limits` (5.7).
+
+In unsu the first three keys have an effect (`docs/operating.md`); the others are accepted and named in the log at the start as ignored.
 
 ## 6. `service`/`services`, `check`/`checks`, `watches`
 

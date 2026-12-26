@@ -10,7 +10,7 @@ Network: per slot n (0 to 9) one podman --internal network unsu_m5f<n>, 10.89.22
   published, no container on a network with egress: servers s1 to s3 at .11 to .13, the probe at .50. run.sh stops before creating it
   if another podman network holds the range. f17 adds unsu_m5f<n>b, 10.89.21<n>.0/24, also --internal. Logs show the prefixes as
   10.89.22x and 10.89.21x.
-Containers: m5f<n>-s1 to -s3, m5f<n>-probe; f18 also m5f<n>-client (.31).
+Containers: m5f<n>-s1 to -s3, m5f<n>-probe; f18 and w16 also m5f<n>-client (.31), w16, w19 and w20 m5f<n>-tap (in the network of -s1), w20 m5f<n>-client1 to -client3 (.31 to .33).
 Configuration: conf/common.hcl; run.sh adds -node, -node-id, -bind, -bootstrap-expect and what the item names.
 Certificates: made for each run with `consul tls` in a --network none container, in a temporary directory, removed after it.
 
@@ -50,3 +50,35 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
   f20-more       address lists, [::1], response_headers that name framing headers
   reads          filters on checks, ?dc= on catalog/datacenters, X-Cache on errors, checks without a CheckID. Differs: the seconds
                  until a streaming read of an unknown datacenter fails
+  w1             parameters of the write routes, order of the checks
+  w2             type errors per field
+  w3             keys of a registration, and what is stored (over 0x04)
+  w4             keys of the objects in a transaction, and what is stored. Differs: the order of two TaggedAddresses
+  w5             verbs of a transaction
+  w6             Index of a transaction that reads, beside other indexes. Differs: the index of /v1/catalog/nodes on a fresh server
+  w7             what a transaction checks first
+  w8             base64 of a KV value in a transaction
+  w9             numbers in Proxy.Config, as JSON and as msgpack
+  w10            bodies that end early, bad chunks, framing headers
+  w11            block_endpoints, then with allow_write_http_from too
+  w12            DELETE with a body, acquire and release with flags, prepared queries, checks with the node in another case.
+                 Differs: which instance a query with limit=%2B1 returns, and the order of the instances
+  w13            regular expressions in a filter
+  w14            lists of ports, checks of a sidecar, keys sent twice, long values in a refusal
+  w15            every key of a sidecar's service definition and of its checks; the 0x04 keys of 28 types. Differs: Raft indexes
+  w16            a service with Ports from a client agent, a follower and the leader's agent, the requests read by tap.py from
+                 the packets of s1's port 8300; the same rules on 0x04 and HTTP; a connect-proxy without a port. Differs:
+                 which server the client agent asks (a request through s2 is shown as from .12), a WARN line of s1
+  w17            types, null and PeerName in a deregistration; two spellings of a key with a fault or an empty value; AI, a sidecar's ID
+                 and Ports on 0x04, on HTTP and in transactions; Namespace in other cases. Differs: the order of two keys of a map
+  w18            LockIndex, Session, Flags and indexes of a key through locks, writes, transactions (0x04 too) and the end of a
+                 session; token=secret beside a fault, with the lines of agent.http in the log
+  w19            Checks, NodeChecks and ServiceChecks of a session, over HTTP on the leader and a follower and on 0x04; the Session.Apply
+                 of the follower read by tap.py; which check ends the session
+  w20            ns and partition on the reads of queries, autopilot and Raft; the ID of a node; a duration with both of its names in
+                 the Definition of a check in a transaction; a delete with cas of a missing key; a bad parameter beside another fault
+                 of a transaction; Session.Get and Session.Renew of a follower (tap.py); the push/pull replies of a client agent that
+                 leaves (gossiplib.py of fixtures/wire/gossip/). The runs differ in IDs, clock times and the seconds of the leave,
+                 and in how long s1's node list keeps client-2
+  w21            null, [null] and [""] in allow_write_http_from, block_endpoints and retry_join, in a .json and a .hcl file; the files
+                 are printed in the log

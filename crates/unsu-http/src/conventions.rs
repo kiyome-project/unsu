@@ -2,6 +2,7 @@
 //! `?pretty`, compression and `response_headers`.
 
 use std::io;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
@@ -10,8 +11,8 @@ use axum::http::response::Parts;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header};
 use axum::middleware::{Next, from_fn};
-use axum::response::{Html, IntoResponse as _, Response};
-use axum::routing::MethodRouter;
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{MethodRouter, any};
 use hyper::ext::ReasonPhrase;
 use kiyome_http::{Coding, indent};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -21,9 +22,9 @@ use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
 use unsu_server::{LARGE, Permit};
 
-use crate::Api;
 use crate::budget::Charge;
 use crate::params::{Query, decode};
+use crate::{Api, ConnInfo};
 
 /// 200 with `body` as JSON (http-api.md §3.1), made under the permit of `charge`, which goes on
 /// with the answer.
@@ -74,10 +75,41 @@ impl Formatter for Numbers {
     }
 }
 
+/// 200 with an empty body (http-api.md §3.1).
+pub(crate) fn no_content() -> Response {
+    let empty = "application/json; charset=utf-8";
+    [(header::CONTENT_TYPE, empty)].into_response()
+}
+
 /// `text` as `text/plain; charset=utf-8`, which axum sets for a string (http-api.md §3.1).
 pub(crate) fn text(status: StatusCode, text: impl Into<String>) -> Response {
     (status, text.into()).into_response()
 }
+
+/// A 413 whose status line is Consul's (http-api.md §9.14).
+pub(crate) fn too_large(problem: impl Into<String>) -> Response {
+    const REASON: ReasonPhrase = ReasonPhrase::from_static(b"Request Entity Too Large");
+    let mut res = text(StatusCode::PAYLOAD_TOO_LARGE, problem);
+    res.extensions_mut().insert(REASON);
+    res
+}
+
+/// The answer in place of that of a write which was applied, when there is no room for it (ruling
+/// M5-Q68). Not the 503: that asks for a second try, which would write again.
+pub(crate) fn applied() -> Response {
+    // unsu text
+    let problem = "unsu: the transaction was applied, only its answer is missing: other large \
+                   answers take all the memory there is for them; do not send it again";
+    text(StatusCode::INTERNAL_SERVER_ERROR, problem)
+}
+
+/// In the extensions of an answer: without room for it, it becomes [`applied`].
+#[derive(Clone)]
+pub(crate) struct Applied;
+
+/// In the extensions of an answer: it goes out without the ACL header (http-api.md §9.14).
+#[derive(Clone)]
+pub(crate) struct NoPolicy;
 
 /// What follows `prefix` in the path as sent, decoded once and not cleaned (http-api.md §9.3);
 /// may be empty.
@@ -122,6 +154,20 @@ fn bad_request_close(problem: &'static str) -> Response {
 pub(crate) fn number_sign() -> Response {
     // unsu text
     bad_request_close("400 Bad Request: a # in the URL must be sent as %23")
+}
+
+/// The 501 for a `Transfer-Encoding` that is not `chunked` alone (http-api.md §9.23). hyper looks
+/// at its last word only and would hand out the rest as the body.
+pub(crate) fn check_transfer_encoding(headers: &HeaderMap) -> Result<(), Response> {
+    let mut values = headers.get_all(header::TRANSFER_ENCODING).iter();
+    let chunked = |v: &HeaderValue| v.as_bytes().trim_ascii().eq_ignore_ascii_case(b"chunked");
+    if values.next().is_none_or(chunked) && values.next().is_none() {
+        return Ok(());
+    }
+    let mut res = text(StatusCode::NOT_IMPLEMENTED, "Unsupported transfer encoding");
+    let close = HeaderValue::from_static("close");
+    res.headers_mut().insert(header::CONNECTION, close);
+    Err(res)
 }
 
 /// The 400 for a missing or malformed `Host`, with `compat_mode` too (http-api.md §9.9, §9.12;
@@ -257,7 +303,27 @@ pub(crate) fn route(
     methods: &'static [Method],
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
-    let handler = handler.layer(from_fn(move |req, next| known(methods, req, next)));
+    route_by(path, move |_| methods, handler)
+}
+
+/// [`route`] where the path decides on the methods: `methods` gives them for a request's.
+pub(crate) fn route_by(
+    path: &str,
+    methods: impl Fn(&Uri) -> &'static [Method] + Copy + Send + Sync + 'static,
+    handler: MethodRouter<Api>,
+) -> Router<Api> {
+    // Never asked, since `known` refuses what is not listed. But with it axum adds no `Allow` of
+    // its own to that refusal.
+    let no_handler = any(async move |method: Method, uri: Uri| {
+        debug_assert!(!methods(&uri).contains(&method), "{method} has no handler");
+        // unsu text
+        let problem = "unsu: this method has no handler";
+        text(StatusCode::INTERNAL_SERVER_ERROR, problem)
+    });
+    let handler = no_handler.merge(handler);
+    let handler = handler.layer(from_fn(move |req: Request, next| {
+        known(methods(req.uri()), req, next)
+    }));
     #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
     Router::new().route(path, handler)
 }
@@ -284,45 +350,89 @@ async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
         Err(answer) => (answer, false),
     };
     let mut res = finish(res, pretty, gzip).await;
+    let no_policy = res.extensions_mut().remove::<NoPolicy>().is_some();
     let headers = res.headers_mut();
     // http-api.md §3.1.
     let accept_encoding = HeaderValue::from_static("Accept-Encoding");
     headers.insert(header::VARY, accept_encoding);
-    let policy = HeaderName::from_static("x-consul-default-acl-policy");
-    headers.insert(policy, HeaderValue::from_static("allow"));
+    if !no_policy {
+        let policy = HeaderName::from_static("x-consul-default-acl-policy");
+        headers.insert(policy, HeaderValue::from_static("allow"));
+    }
     res
 }
 
-/// The request's query, or the answer that needs no handler.
+/// The request's query, or the answer that needs no handler. The order of the checks is that of
+/// http-api.md §9.12.
 fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
+    // http-api.md §9.10, §9.12: before the method.
+    let query = Query::parse(req.uri().query())
+        .ok_or_else(|| text(StatusCode::INTERNAL_SERVER_ERROR, ""))?;
+    let Some(config) = req.extensions().get::<Arc<Config>>() else {
+        // unsu text
+        let problem = "unsu: nothing says who may send this request";
+        return Err(text(StatusCode::INTERNAL_SERVER_ERROR, problem));
+    };
+    let rules = &config.http_config;
+    if is_blocked(rules, req.uri().path()) {
+        let problem = "Endpoint is blocked by agent configuration";
+        return Err(text(StatusCode::FORBIDDEN, problem));
+    }
     let method = req.method();
     if !methods.contains(method) {
-        // http-api.md §3.5.
-        let mut res = if method == Method::OPTIONS {
-            let empty = "application/json; charset=utf-8";
-            [(header::CONTENT_TYPE, empty)].into_response()
-        } else {
+        // http-api.md §3.5; below `/v1/query/` §9.24.
+        let is_below_query = req.uri().path().starts_with("/v1/query/");
+        let mut names: Vec<_> = methods.iter().map(Method::as_str).collect();
+        if method == Method::OPTIONS || !is_below_query {
+            names.insert(0, "OPTIONS");
+        }
+        let mut res = if method != Method::OPTIONS {
             let problem = format!("method {method} not allowed");
             text(StatusCode::METHOD_NOT_ALLOWED, problem)
+        } else if is_below_query {
+            // Its type is not recorded.
+            ([(header::CONTENT_TYPE, "application/json")], "{}").into_response()
+        } else {
+            no_content()
         };
-        let names = std::iter::once("OPTIONS").chain(methods.iter().map(Method::as_str));
-        let allow = names.collect::<Vec<_>>().join(",");
+        let allow = names.join(",");
         if let Ok(allow) = HeaderValue::from_str(&allow) {
             res.headers_mut().insert(header::ALLOW, allow);
         }
         return Err(res);
     }
-    // http-api.md §9.10.
-    let query = Query::parse(req.uri().query())
-        .ok_or_else(|| text(StatusCode::INTERNAL_SERVER_ERROR, ""))?;
-    refuse_enterprise(req.uri().path(), &query)?;
+    if method != Method::GET && !may_write(rules, req.extensions().get()) {
+        return Err(text(StatusCode::FORBIDDEN, "Access is restricted"));
+    }
+    refuse_enterprise(method, req.uri().path(), &query)?;
     Ok(query)
 }
 
-/// `ns` and `partition` may be empty only, but the status routes ignore them (http-api.md §3.3,
-/// §9.10).
-fn refuse_enterprise(path: &str, query: &Query) -> Result<(), Response> {
-    if path.starts_with("/v1/status/") {
+/// Whether an entry of `block_endpoints` is the beginning of the decoded path, not of the key that
+/// the path is cleaned to (http-api.md §9.12; ruling M5-Q57).
+fn is_blocked(rules: &HttpConfig, path: &str) -> bool {
+    let mut entries = rules.block_endpoints.iter();
+    decode(path).is_none_or(|path| entries.any(|entry| path.starts_with(entry.as_bytes())))
+}
+
+/// Whether `allow_write_http_from` lets in the other end of the connection; no header counts
+/// (http-api.md §9.12).
+fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
+    let allowed = &rules.allow_write_http_from;
+    allowed.is_empty()
+        || conn.is_some_and(|c| allowed.iter().any(|cidr| cidr.contains(c.client().ip())))
+}
+
+/// `ns` and `partition` may be empty only, but the status routes, a transaction, the routes of
+/// queries and the writes of autopilot ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52;
+/// `fixtures/api/server-agent/logs/w20-1.txt`).
+fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
+    let ignored = match path {
+        "/v1/txn" | "/v1/operator/autopilot/configuration" => method != Method::GET,
+        "/v1/query" => true,
+        _ => path.starts_with("/v1/status/") || path.starts_with("/v1/query/"),
+    };
+    if ignored {
         return Ok(());
     }
     for (key, feature) in [("ns", "Namespaces are"), ("partition", "Partitions are")] {
@@ -348,9 +458,10 @@ static ENCODERS: Semaphore = Semaphore::const_new(4);
 
 /// `?pretty` for JSON, then gzip (http-api.md §3.1, §9.2), for a body that is held in memory;
 /// another goes out as it is. A large one is charged with the size it has, until it is sent, and
-/// is a 503 where there is no room for it (ruling M5-Q43).
+/// is a 503 where there is no room for it (ruling M5-Q43), or [`applied`].
 async fn finish(mut res: Response, pretty: bool, gzip: bool) -> Response {
     let charge = Charge::of(&mut res);
+    let is_applied = res.extensions_mut().remove::<Applied>().is_some();
     let (parts, body) = res.into_parts();
     let kind = parts.headers.get(header::CONTENT_TYPE);
     let pretty = pretty && kind.is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
@@ -360,7 +471,7 @@ async fn finish(mut res: Response, pretty: bool, gzip: bool) -> Response {
     }
     finish_charged(parts, body, charge, pretty, gzip)
         .await
-        .unwrap_or_else(|refusal| refusal)
+        .unwrap_or_else(|refusal| if is_applied { applied() } else { refusal })
 }
 
 async fn finish_charged(
@@ -386,6 +497,7 @@ async fn finish_charged(
     }
     // Made; from here on it waits for an encoder or for its client.
     charge.permit = Permit::default();
+    charge.place = None;
     let mut zipped = None;
     if gzip && body.len() > LARGE {
         // ruling: M5-Q43: no queue.
@@ -431,9 +543,12 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
+
+    use axum::extract::State;
+    use axum::routing::put;
+    use tower::ServiceExt as _;
 
     use super::*;
 
@@ -465,7 +580,10 @@ mod tests {
     // req: API-001, API-004
     #[tokio::test]
     async fn enterprise_parameters_are_refused() {
-        let check = |path: &str, q: &str| refuse_enterprise(path, &Query::parse(Some(q)).unwrap());
+        let check = |method: &str, path: &str, q: &str| {
+            let method = method.parse().unwrap();
+            refuse_enterprise(&method, path, &Query::parse(Some(q)).unwrap())
+        };
         for (q, want) in [
             (
                 "ns=default",
@@ -476,12 +594,120 @@ mod tests {
                 "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature",
             ),
         ] {
-            let res = check("/v1/kv/a", q).unwrap_err();
-            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-            assert_eq!(body(res).await, want.as_bytes());
-            assert!(check("/v1/status/leader", q).is_ok());
+            // http-api.md §9.18. Those that read autopilot are recorded as ignoring both
+            // (`fixtures/api/server-agent/logs/w20-1.txt`), and have no route yet.
+            for (method, path) in [
+                ("GET", "/v1/kv/a"),
+                ("PUT", "/v1/kv/a"),
+                ("DELETE", "/v1/kv/a"),
+                ("PUT", "/v1/kv/v1/txn"),
+                ("PUT", "/v1/session/renew/x"),
+                ("PUT", "/v1/session/create"),
+                ("PUT", "/v1/session/destroy/x"),
+                ("PUT", "/v1/catalog/register"),
+                ("PUT", "/v1/catalog/deregister"),
+                ("PUT", "/v1/coordinate/update"),
+            ] {
+                let res = check(method, path, q).expect_err(path);
+                assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+                assert_eq!(body(res).await, want.as_bytes());
+            }
+            for (method, path) in [
+                ("GET", "/v1/status/leader"),
+                ("PUT", "/v1/txn"),
+                // `fixtures/api/server-agent/logs/w20-1.txt`
+                ("GET", "/v1/query"),
+                ("GET", "/v1/query/x/execute"),
+                ("POST", "/v1/query"),
+                ("PUT", "/v1/query/x"),
+                ("DELETE", "/v1/query/x"),
+                ("PUT", "/v1/operator/autopilot/configuration"),
+            ] {
+                assert!(check(method, path, q).is_ok(), "{method} {path}");
+            }
         }
-        assert!(check("/v1/kv/a", "ns=&partition=").is_ok());
+        assert!(check("PUT", "/v1/kv/a", "ns=&partition=").is_ok());
+        let both = check("PUT", "/v1/kv/a", "partition=x&ns=x").unwrap_err();
+        assert!(
+            body(both)
+                .await
+                .starts_with(b"Invalid query parameter: \"ns\"")
+        );
+    }
+
+    // req: API-003, API-008
+    #[test]
+    fn the_general_413_has_no_acl_header() {
+        use crate::body::{Cap, bytes};
+        use crate::routes::WriteArgs;
+        use crate::support::{Cluster, Opts, config, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            for (cap, policy) in [(Cap::General, None), (Cap::Kv, Some("allow"))] {
+                let handler = async move |(State(api), .., sent): WriteArgs| {
+                    let read = bytes(&api.config.limits, sent, cap).await;
+                    read.map_or_else(|refusal| refusal, IntoResponse::into_response)
+                };
+                let app = route("/", &[Method::PUT], put(handler)).with_state(api.clone());
+                for (len, status) in [(524_288, 200), (524_289, 413)] {
+                    let addr = "127.0.0.1:1".parse()?;
+                    let request = Request::put("/")
+                        .extension(ConnInfo::new(addr, addr))
+                        .extension(Arc::clone(&api.config));
+                    let request = request.body(Body::from(vec![b'x'; len])).unwrap();
+                    let res = app.clone().oneshot(request).await.unwrap();
+                    assert_eq!(res.status().as_u16(), status);
+                    let header = |name| Some(res.headers().get(name)?.to_str().unwrap());
+                    assert_eq!(header("vary"), Some("Accept-Encoding"));
+                    let policy = if status == 200 { Some("allow") } else { policy };
+                    // http-api.md §9.14.
+                    assert_eq!(header("x-consul-default-acl-policy"), policy);
+                }
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: API-004, ARC-6
+    #[test]
+    fn a_listed_method_without_a_handler_is_no_success() {
+        use crate::support::{Cluster, Opts, config, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let config = Arc::clone(&api.config);
+            let app = route("/", &[Method::GET, Method::PUT], put(async || "put")).with_state(api);
+            let ask = |method| {
+                let request = Request::builder().method(method).uri("/");
+                let request = request.extension(Arc::clone(&config));
+                tokio::spawn(app.clone().oneshot(request.body(Body::empty()).unwrap()))
+            };
+            // Without the config nobody gets in.
+            let Ok(res) = app.clone().oneshot(Request::new(Body::empty())).await;
+            assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let text = body(res).await;
+            assert_eq!(text, b"unsu: nothing says who may send this request");
+            let Ok(res) = ask(Method::PUT).await.unwrap();
+            assert_eq!(body(res).await, b"put");
+            let got = ask(Method::GET).await;
+            if cfg!(debug_assertions) {
+                assert!(got.unwrap_err().is_panic());
+            } else {
+                let Ok(res) = got.unwrap();
+                assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+                assert_eq!(body(res).await, b"unsu: this method has no handler");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: ARC-6, API-004

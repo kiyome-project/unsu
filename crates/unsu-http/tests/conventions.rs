@@ -9,7 +9,9 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, Request, Uri, Version, header};
-use common::{Answer, assert_steps, get, on_server, recorded, request, same, same_body, send};
+use common::{
+    Answer, assert_steps, get, on_server, recorded, request, same, same_body, send, send_body,
+};
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
@@ -153,6 +155,24 @@ fn a_query_that_does_not_parse_is_an_empty_500() {
             (a.status.as_u16(), a.text()),
             (500, "No path to datacenter")
         );
+    });
+}
+
+// req: API-003
+#[test]
+fn the_query_string_comes_before_the_method() {
+    on_server("", async |app| {
+        // http-api.md §9.12.
+        for method in ["PUT", "PATCH", "OPTIONS"] {
+            let a = send(&app, request(method, &format!("{LEADER}?a=%zz"))).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, ""), "{method}");
+            assert_eq!(a.header("allow"), None);
+        }
+        let a = send(&app, request("PUT", "/v1/kv/a?a=%zz&ns=x")).await;
+        assert_eq!((a.status.as_u16(), a.text()), (500, ""));
+        // The method before `ns`.
+        let a = send(&app, request("PATCH", "/v1/kv/a?ns=x")).await;
+        assert_eq!(a.status, 405);
     });
 }
 
@@ -465,7 +485,7 @@ fn odd_paths_never_panic() {
         let mut runner = TestRunner::default();
         let input = (
             target(),
-            prop::sample::select(vec!["GET", "PUT", "HEAD", "CONNECT"]),
+            prop::sample::select(vec!["GET", "PUT", "DELETE", "HEAD", "CONNECT"]),
         );
         let mut sent = 0;
         while sent < 2_000 {
@@ -498,6 +518,23 @@ fn no_token_reaches_the_log() {
             let token = header::HeaderName::from_static("x-consul-token");
             send(&app, with(r, token, "seekrit-4")).await;
         }
+        for (body, status) in [
+            (r#"{"Node":"n","Address":"x","Token":"seekrit-5"}"#, 200),
+            (r#"{"Node":"n","seekrit-6":1}"#, 400),
+        ] {
+            let path = "/v1/catalog/register?token=seekrit-7";
+            assert_eq!(send_body(&app, "PUT", path, body).await.status, status);
+        }
+        for (query, status) in [
+            ("flags=1", 200),
+            ("flags=seekrit-8", 500),
+            ("cas=1&acquire=seekrit-9", 400),
+            ("acquire=seekrit-9", 500),
+        ] {
+            let path = format!("/v1/kv/a?token=seekrit-7&{query}");
+            let a = send_body(&app, "PUT", &path, "seekrit-10").await;
+            assert_eq!(a.status, status, "{query}");
+        }
         tracing::trace!("the last line");
         drop(guard);
         let mut log = String::new();
@@ -505,6 +542,10 @@ fn no_token_reaches_the_log() {
         file.rewind().unwrap();
         file.read_to_string(&mut log).unwrap();
         assert!(log.contains("the last line"));
-        assert!(!log.contains("seekrit"), "{log}");
+        // Nor as a list of bytes.
+        let bytes = format!("{:?}", b"seekrit");
+        for form in ["seekrit", bytes.trim_matches(['[', ']'])] {
+            assert!(!log.contains(form), "{log}");
+        }
     });
 }

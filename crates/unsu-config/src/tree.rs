@@ -10,13 +10,13 @@ use crate::error::ConfigError;
 use crate::hcl1;
 
 /// The deepest an HCL source may nest, counting objects, lists and block labels (ARC-6).
-// ruling: unsu limit, review of task 8 (I3), M4d-Q121; `serde_json` stops at 128 on its own.
+// ruling: unsu limit, M4d-Q121; `serde_json` stops at 128 on its own.
 pub(crate) const MAX_DEPTH: usize = 64;
 
 /// A config object.
 pub(crate) type Map = BTreeMap<String, Node>;
 
-/// A config value. Nulls are dropped when read: a null key is unset.
+/// A config value. It has no null: a null key is unset, and one in a list is the empty string.
 #[derive(Clone)]
 pub(crate) enum Node {
     Bool(bool),
@@ -48,7 +48,8 @@ impl Node {
 }
 
 /// `text` as JSON. `name` names the source in errors. Of a repeated name the last value alone
-/// counts, and `null` is no value (config.md §3.1, "Repeated name in JSON").
+/// counts, and `null` is no value; in a list it is the empty string (config.md §3.1, "Repeated name
+/// in JSON").
 pub(crate) fn parse_json(text: &str, name: &str) -> Result<Map, ConfigError> {
     // config.md §3.2, "JSON files": 0 bytes set nothing.
     if text.is_empty() {
@@ -161,7 +162,9 @@ impl<'de> Visitor<'de> for Json {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let mut items = Vec::new();
         while let Some(item) = seq.next_element_seed(self)? {
-            items.extend(item);
+            // config.md §3.1. Dropped, it could leave a list empty, which is no restriction for some
+            // keys.
+            items.push(item.unwrap_or_else(|| Node::str("")));
         }
         Ok(Some(Node::List(items)))
     }

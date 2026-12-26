@@ -1,0 +1,267 @@
+# item w19, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== 0. the whole answer of /v1/session/info for the body {} but for Node, Name and LockDelay
+  [{"ID":"<uuid>","Name":"","Node":"base","LockDelay":0,"Behavior":"release","TTL":"","NodeChecks":["serfHealth"],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]
+== 1. Checks alone
+  1. {}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  2. {"Checks":["chk1"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  3. {"Checks":["serfHealth"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  4. {"Checks":["serfHealth","chk1"]}: 200; info {"Checks": ["serfHealth", "chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  5. {"Checks":["chk1","serfHealth"]}: 200; info {"Checks": ["chk1", "serfHealth"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  6. {"Checks":["chk1","chk2"]}: 200; info {"Checks": ["chk1", "chk2"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  7. {"Checks":["svc1"]}: 200; info {"Checks": ["svc1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  8. {"Checks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  9. {"Checks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  10. {"Checks":["none"]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+  11. {"Checks":["CHK1"]}: 200; info {"Checks": ["CHK1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  12. {"Checks":["chk1","chk1"]}: 200; info {"Checks": ["chk1", "chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  13. {"Checks":[""]}: 500 'apply failed: failed check lookup: index error: object is missing a value for this index'
+       on the follower: 500 'rpc error making call: apply failed: failed check lookup: index error: object is missing a value for this index'
+  14. {"Checks":["serfHealth","serfHealth"]}: 200; info {"Checks": ["serfHealth", "serfHealth"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  15. {"Checks":["SERFHEALTH"]}: 200; info {"Checks": ["SERFHEALTH"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+== 2. NodeChecks alone
+  16. {"NodeChecks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1"], "ServiceChecks": null}
+  17. {"NodeChecks":["serfHealth"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  18. {"NodeChecks":["serfHealth","chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth", "chk1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth", "chk1"], "ServiceChecks": null}
+  19. {"NodeChecks":["chk1","serfHealth"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1", "serfHealth"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1", "serfHealth"], "ServiceChecks": null}
+  20. {"NodeChecks":["chk1","chk2"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1", "chk2"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1", "chk2"], "ServiceChecks": null}
+  21. {"NodeChecks":["svc1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["svc1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["svc1"], "ServiceChecks": null}
+  22. {"NodeChecks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  23. {"NodeChecks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": null}
+  24. {"NodeChecks":["none"]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+  25. {"NodeChecks":["CHK1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["CHK1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["CHK1"], "ServiceChecks": null}
+  26. {"NodeChecks":["chk1","chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1", "chk1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1", "chk1"], "ServiceChecks": null}
+  27. {"NodeChecks":[""]}: 500 'apply failed: failed check lookup: index error: object is missing a value for this index'
+       on the follower: 500 'rpc error making call: apply failed: failed check lookup: index error: object is missing a value for this index'
+== 3. both
+  28. {"Checks":["chk1"],"NodeChecks":["chk2"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["chk2"], "ServiceChecks": null}
+  29. {"NodeChecks":["chk2"],"Checks":["chk1"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["chk2"], "ServiceChecks": null}
+  30. {"Checks":["chk1"],"NodeChecks":["serfHealth"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  31. {"NodeChecks":["serfHealth"],"Checks":["chk1"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  32. {"Checks":["chk1"],"NodeChecks":["chk1"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["chk1"], "ServiceChecks": null}
+  33. {"NodeChecks":["chk1"],"Checks":["chk1"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["chk1"], "ServiceChecks": null}
+  34. {"Checks":["chk1"],"NodeChecks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  35. {"NodeChecks":[],"Checks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  36. {"Checks":["chk1"],"NodeChecks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": null}
+  37. {"NodeChecks":null,"Checks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": null}
+  38. {"Checks":[],"NodeChecks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  39. {"NodeChecks":["chk1"],"Checks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  40. {"Checks":null,"NodeChecks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  41. {"NodeChecks":["chk1"],"Checks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  42. {"Checks":["serfHealth"],"NodeChecks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1"], "ServiceChecks": null}
+  43. {"NodeChecks":["chk1"],"Checks":["serfHealth"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1"], "ServiceChecks": null}
+  44. {"Checks":[],"NodeChecks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  45. {"NodeChecks":[],"Checks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  46. {"Checks":null,"NodeChecks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  47. {"NodeChecks":null,"Checks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  48. {"Checks":[],"NodeChecks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  49. {"NodeChecks":null,"Checks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": null}
+  50. {"Checks":null,"NodeChecks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  51. {"NodeChecks":[],"Checks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  52. {"Checks":["none"],"NodeChecks":["chk1"]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+  53. {"NodeChecks":["chk1"],"Checks":["none"]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+  54. {"Checks":["chk1"],"NodeChecks":["none"]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+  55. {"NodeChecks":["none"],"Checks":["chk1"]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+== 4. ServiceChecks
+  56. {"ServiceChecks":[{"ID":"svc1"}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  57. {"ServiceChecks":[{"ID":"svc1"}],"Checks":["chk1"]}: 200; info {"Checks": ["chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  58. {"ServiceChecks":[{"ID":"svc1"}],"Checks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": [], "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  59. {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  60. {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":["chk1"]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["chk1"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": ["chk1"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  61. {"ServiceChecks":[{"ID":"svc1","Namespace":"default"}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": "default"}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": "default"}]}
+  62. {"ServiceChecks":[{"ID":"svc1","Namespace":""}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  63. {"ServiceChecks":[{"ID":"svc1","Namespace":"x"}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": "x"}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": "x"}]}
+  64. {"ServiceChecks":[{"ID":"none"}]}: 500 "apply failed: Missing check 'none' registration"
+       on the follower: 500 "rpc error making call: apply failed: Missing check 'none' registration"
+  65. {"ServiceChecks":[{"ID":"chk1"}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "chk1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "chk1", "Namespace": ""}]}
+  66. {"ServiceChecks":[{"ID":"svc1"},{"ID":"svc1"}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}, {"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}, {"ID": "svc1", "Namespace": ""}]}
+  67. {"ServiceChecks":[{}]}: 500 'apply failed: failed check lookup: index error: object is missing a value for this index'
+       on the follower: 500 'rpc error making call: apply failed: failed check lookup: index error: object is missing a value for this index'
+  68. {"ServiceChecks":[{"id":"svc1","Nope":1}]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  69. {"ServiceChecks":[]}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": []}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": []}
+  70. {"ServiceChecks":null}: 200; info {"Checks": "NO KEY", "NodeChecks": ["serfHealth"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  71. {"ServiceChecks":[null]}: 500 'apply failed: failed check lookup: index error: object is missing a value for this index'
+       on the follower: 500 'rpc error making call: apply failed: failed check lookup: index error: object is missing a value for this index'
+  72. {"ServiceChecks":["svc1"]}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field .Alias.ServiceChecks of type structs.ServiceCheck'
+== 5. which check ends the session: one check of the node is registered as critical; the key that the session held, 1 s later
+  {}: serfHealth: gone, lock released; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":["chk1"]}: serfHealth: gone, lock released; chk1: gone, lock released; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":["serfHealth"]}: serfHealth: gone, lock released; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":["chk1","chk2"]}: serfHealth: gone, lock released; chk1: gone, lock released; chk2: gone, lock released; svc1: alive, lock held
+  {"Checks":["CHK1"]}: serfHealth: gone, lock released; chk1: gone, lock released; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":["svc1"]}: serfHealth: gone, lock released; chk1: alive, lock held; chk2: alive, lock held; svc1: gone, lock released
+  {"Checks":[]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  {"NodeChecks":["chk1"]}: serfHealth: alive, lock held; chk1: gone, lock released; chk2: alive, lock held; svc1: alive, lock held
+  {"NodeChecks":["svc1"]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: gone, lock released
+  {"NodeChecks":[]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":["chk1"],"NodeChecks":["chk2"]}: serfHealth: alive, lock held; chk1: gone, lock released; chk2: gone, lock released; svc1: alive, lock held
+  {"Checks":["chk1"],"NodeChecks":["serfHealth"]}: serfHealth: gone, lock released; chk1: gone, lock released; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":["chk1"],"NodeChecks":[]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  {"Checks":[],"NodeChecks":["chk1"]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  {"ServiceChecks":[{"ID":"svc1"}]}: serfHealth: gone, lock released; chk1: alive, lock held; chk2: alive, lock held; svc1: gone, lock released
+  {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: gone, lock released
+  0x04 {}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: alive, lock held
+  0x04 {"Checks":["chk1"]}: serfHealth: alive, lock held; chk1: gone, lock released; chk2: alive, lock held; svc1: alive, lock held
+  0x04 {"Checks":["chk1"],"NodeChecks":["chk2"]}: serfHealth: alive, lock held; chk1: gone, lock released; chk2: gone, lock released; svc1: alive, lock held
+  0x04 {"NodeChecks":["chk1"]}: serfHealth: alive, lock held; chk1: gone, lock released; chk2: alive, lock held; svc1: alive, lock held
+  0x04 {"ServiceChecks":[{"ID":"svc1"}]}: serfHealth: alive, lock held; chk1: alive, lock held; chk2: alive, lock held; svc1: gone, lock released
+== 6. Session.Apply on 0x04
+  {}: stored; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["chk1"]}: stored; info {"Checks": ["chk1"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["serfHealth"]}: stored; info {"Checks": ["serfHealth"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["chk1","chk2"]}: stored; info {"Checks": ["chk1", "chk2"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["CHK1"]}: stored; info {"Checks": ["CHK1"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["svc1"]}: stored; info {"Checks": ["svc1"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":[]}: stored; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": null, "ServiceChecks": null}
+  {"NodeChecks":["chk1"]}: stored; info {"Checks": "NO KEY", "NodeChecks": ["chk1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["chk1"], "ServiceChecks": null}
+  {"NodeChecks":["svc1"]}: stored; info {"Checks": "NO KEY", "NodeChecks": ["svc1"], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": ["svc1"], "ServiceChecks": null}
+  {"NodeChecks":[]}: stored; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": null}
+  {"Checks":["chk1"],"NodeChecks":["chk2"]}: stored; info {"Checks": ["chk1"], "NodeChecks": ["chk2"], "ServiceChecks": null}
+  {"Checks":["chk1"],"NodeChecks":["serfHealth"]}: stored; info {"Checks": ["chk1"], "NodeChecks": ["serfHealth"], "ServiceChecks": null}
+  {"Checks":["chk1"],"NodeChecks":[]}: stored; info {"Checks": ["chk1"], "NodeChecks": [], "ServiceChecks": null}
+  {"Checks":[],"NodeChecks":["chk1"]}: stored; info {"Checks": "NO KEY", "NodeChecks": ["chk1"], "ServiceChecks": null}; Session.Get {"Checks": [], "NodeChecks": ["chk1"], "ServiceChecks": null}
+  {"ServiceChecks":[{"ID":"svc1"}]}: stored; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: stored; info {"Checks": "NO KEY", "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}; Session.Get {"Checks": null, "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}]}
+  {"Checks":null,"NodeChecks":null}: stored; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": null}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["chk1"],"NodeChecks":null}: stored; info {"Checks": ["chk1"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["none"]}: Error "apply failed: Missing check 'none' registration"
+  {"NodeChecks":["none"]}: Error "apply failed: Missing check 'none' registration"
+  {"ServiceChecks":[{"ID":"none"}]}: Error "apply failed: Missing check 'none' registration"
+  {"ServiceChecks":[{"ID":"svc1","Namespace":"x"}]}: stored; info {"Checks": "NO KEY", "NodeChecks": null, "ServiceChecks": [{"ID": "svc1", "Namespace": "x"}]}; Session.Get {"Checks": null, "NodeChecks": null, "ServiceChecks": [{"ID": "svc1", "Namespace": "x"}]}
+  {"Checks":[""]}: Error "apply failed: failed check lookup: index error: object is missing a value for this index"
+  {"Checks":["chk1","chk1"]}: stored; info {"Checks": ["chk1", "chk1"], "NodeChecks": null, "ServiceChecks": null}
+  {"Checks":["chk1"],"NodeChecks":["chk1"]}: stored; info {"Checks": ["chk1"], "NodeChecks": ["chk1"], "ServiceChecks": null}
+== 7. the create when the node has no serfHealth, and when a check is critical
+  no serfHealth, HTTP {}: 500 "apply failed: Missing check 'serfHealth' registration"
+  no serfHealth, 0x04 {}: stored
+  no serfHealth, HTTP {"Checks":["chk1"]}: 500 "apply failed: Missing check 'serfHealth' registration"
+  no serfHealth, 0x04 {"Checks":["chk1"]}: stored
+  no serfHealth, HTTP {"Checks":["chk1"],"NodeChecks":["chk2"]}: 200
+  no serfHealth, 0x04 {"Checks":["chk1"],"NodeChecks":["chk2"]}: stored
+  no serfHealth, HTTP {"Checks":["chk2"],"NodeChecks":["chk1"]}: 200
+  no serfHealth, 0x04 {"Checks":["chk2"],"NodeChecks":["chk1"]}: stored
+  no serfHealth, HTTP {"NodeChecks":[]}: 200
+  no serfHealth, 0x04 {"NodeChecks":[]}: stored
+  no serfHealth, HTTP {"ServiceChecks":[{"ID":"svc1"}]}: 500 "apply failed: Missing check 'serfHealth' registration"
+  no serfHealth, 0x04 {"ServiceChecks":[{"ID":"svc1"}]}: stored
+  no serfHealth, HTTP {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: 200
+  no serfHealth, 0x04 {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: stored
+  serfHealth critical, HTTP {}: 500 "apply failed: Check 'serfHealth' is in critical state"
+  serfHealth critical, 0x04 {}: stored
+  serfHealth critical, HTTP {"Checks":["chk1"]}: 500 "apply failed: Check 'serfHealth' is in critical state"
+  serfHealth critical, 0x04 {"Checks":["chk1"]}: stored
+  serfHealth critical, HTTP {"Checks":["chk1"],"NodeChecks":["chk2"]}: 200
+  serfHealth critical, 0x04 {"Checks":["chk1"],"NodeChecks":["chk2"]}: stored
+  serfHealth critical, HTTP {"Checks":["chk2"],"NodeChecks":["chk1"]}: 200
+  serfHealth critical, 0x04 {"Checks":["chk2"],"NodeChecks":["chk1"]}: stored
+  serfHealth critical, HTTP {"NodeChecks":[]}: 200
+  serfHealth critical, 0x04 {"NodeChecks":[]}: stored
+  serfHealth critical, HTTP {"ServiceChecks":[{"ID":"svc1"}]}: 500 "apply failed: Check 'serfHealth' is in critical state"
+  serfHealth critical, 0x04 {"ServiceChecks":[{"ID":"svc1"}]}: stored
+  serfHealth critical, HTTP {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: 200
+  serfHealth critical, 0x04 {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: stored
+  chk1 critical, HTTP {}: 200
+  chk1 critical, 0x04 {}: stored
+  chk1 critical, HTTP {"Checks":["chk1"]}: 500 "apply failed: Check 'chk1' is in critical state"
+  chk1 critical, 0x04 {"Checks":["chk1"]}: Error "apply failed: Check 'chk1' is in critical state"
+  chk1 critical, HTTP {"Checks":["chk1"],"NodeChecks":["chk2"]}: 500 "apply failed: Check 'chk1' is in critical state"
+  chk1 critical, 0x04 {"Checks":["chk1"],"NodeChecks":["chk2"]}: Error "apply failed: Check 'chk1' is in critical state"
+  chk1 critical, HTTP {"Checks":["chk2"],"NodeChecks":["chk1"]}: 500 "apply failed: Check 'chk1' is in critical state"
+  chk1 critical, 0x04 {"Checks":["chk2"],"NodeChecks":["chk1"]}: Error "apply failed: Check 'chk1' is in critical state"
+  chk1 critical, HTTP {"NodeChecks":[]}: 200
+  chk1 critical, 0x04 {"NodeChecks":[]}: stored
+  chk1 critical, HTTP {"ServiceChecks":[{"ID":"svc1"}]}: 200
+  chk1 critical, 0x04 {"ServiceChecks":[{"ID":"svc1"}]}: stored
+  chk1 critical, HTTP {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: 200
+  chk1 critical, 0x04 {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: stored
+  svc1 critical, HTTP {}: 200
+  svc1 critical, 0x04 {}: stored
+  svc1 critical, HTTP {"Checks":["chk1"]}: 200
+  svc1 critical, 0x04 {"Checks":["chk1"]}: stored
+  svc1 critical, HTTP {"Checks":["chk1"],"NodeChecks":["chk2"]}: 200
+  svc1 critical, 0x04 {"Checks":["chk1"],"NodeChecks":["chk2"]}: stored
+  svc1 critical, HTTP {"Checks":["chk2"],"NodeChecks":["chk1"]}: 200
+  svc1 critical, 0x04 {"Checks":["chk2"],"NodeChecks":["chk1"]}: stored
+  svc1 critical, HTTP {"NodeChecks":[]}: 200
+  svc1 critical, 0x04 {"NodeChecks":[]}: stored
+  svc1 critical, HTTP {"ServiceChecks":[{"ID":"svc1"}]}: 500 "apply failed: Check 'svc1' is in critical state"
+  svc1 critical, 0x04 {"ServiceChecks":[{"ID":"svc1"}]}: Error "apply failed: Check 'svc1' is in critical state"
+  svc1 critical, HTTP {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: 500 "apply failed: Check 'svc1' is in critical state"
+  svc1 critical, 0x04 {"ServiceChecks":[{"ID":"svc1"}],"NodeChecks":[]}: Error "apply failed: Check 'svc1' is in critical state"
+== 8. the Session of each Session.Apply that s1 received from s2; Name is the number of the body in 1 to 4
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "1", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "2", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "3", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["serfHealth", "chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "4", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1", "serfHealth"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "5", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1", "chk2"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "6", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["svc1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "7", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "8", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "9", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["none"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "10", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["CHK1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "11", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1", "chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "12", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [""], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "13", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: failed check lookup: index error: object is missing a value for this index"
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["serfHealth", "serfHealth"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "14", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["SERFHEALTH"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "15", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "16", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "17", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "18", "Node": "base", "NodeChecks": ["serfHealth", "chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "19", "Node": "base", "NodeChecks": ["chk1", "serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "20", "Node": "base", "NodeChecks": ["chk1", "chk2"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "21", "Node": "base", "NodeChecks": ["svc1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "22", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "23", "Node": "base", "NodeChecks": null, "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "24", "Node": "base", "NodeChecks": ["none"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "25", "Node": "base", "NodeChecks": ["CHK1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "26", "Node": "base", "NodeChecks": ["chk1", "chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "27", "Node": "base", "NodeChecks": [""], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: failed check lookup: index error: object is missing a value for this index"
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "28", "Node": "base", "NodeChecks": ["chk2"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "29", "Node": "base", "NodeChecks": ["chk2"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "30", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "31", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "32", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "33", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "34", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "35", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "36", "Node": "base", "NodeChecks": null, "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "37", "Node": "base", "NodeChecks": null, "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "38", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "39", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "40", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "41", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "42", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "43", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "44", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "45", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "46", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "47", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "48", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "49", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "50", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "51", "Node": "base", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["none"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "52", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["none"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "53", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "54", "Node": "base", "NodeChecks": ["none"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "55", "Node": "base", "NodeChecks": ["none"], "ServiceChecks": null, "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "56", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": ["chk1"], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "57", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": [], "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "58", "Node": "base", "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "59", "Node": "base", "NodeChecks": [], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "60", "Node": "base", "NodeChecks": ["chk1"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "61", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": "default"}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "62", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "63", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": "x"}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "64", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "none", "Namespace": ""}], "TTL": ""}; reply Error "apply failed: Missing check 'none' registration"
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "65", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "chk1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "66", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}, {"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "67", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "", "Namespace": ""}], "TTL": ""}; reply Error "apply failed: failed check lookup: index error: object is missing a value for this index"
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "68", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "svc1", "Namespace": ""}], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "69", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [], "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "70", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "TTL": ""}; reply Error ""
+from 10.89.22x.12: {"Behavior": "release", "Checks": null, "CreateIndex": 0, "ID": "", "LockDelay": 0, "ModifyIndex": 0, "Name": "71", "Node": "base", "NodeChecks": ["serfHealth"], "ServiceChecks": [{"ID": "", "Namespace": ""}], "TTL": ""}; reply Error "apply failed: failed check lookup: index error: object is missing a value for this index"

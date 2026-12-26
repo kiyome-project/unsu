@@ -12,6 +12,8 @@
     clippy::indexing_slicing
 )] // test-only crate
 
+#[path = "support/agent.rs"]
+mod agent;
 #[path = "support/http.rs"]
 mod http;
 mod support;
@@ -20,81 +22,25 @@ use std::fs;
 use std::net::TcpStream;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use agent::{Agent, BOUND, collect, command, ports, unsu, wait_until};
 use kiyome_rpc::{Pool, PoolConfig, Preamble, TokioNet};
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
-use support::port;
 use tempfile::TempDir;
 use unsu_structs::{DirEntry, IndexedDirEntries, KVSRequest, KeyRequest};
 
-/// The most anything here is waited for.
-const BOUND: Duration = Duration::from_secs(60);
 /// What "at once" is on a busy machine; a leave takes 3 s at the least (gossip.md §13.3).
 const AT_ONCE: Duration = Duration::from_millis(2500);
 /// base64 of `unsu-test-key-not-a-secret-00001`.
 const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
 const PLAIN: &str = "unsu-test-key-not-a-secret-00001";
-
-/// An `unsu agent`, killed when it goes out of scope.
-struct Agent {
-    child: Child,
-    stdout: Arc<Mutex<Vec<u8>>>,
-    stderr: Arc<Mutex<Vec<u8>>>,
-    /// Of the RPC, the LAN, the WAN and the HTTP API.
-    ports: [u16; 4],
-}
-
-impl Drop for Agent {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn unsu() -> Command {
-    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
-    // One worker: a start that blocks its thread must not hold up a signal.
-    cmd.arg("agent").env("TOKIO_WORKER_THREADS", "1");
-    cmd
-}
-
-fn ports() -> [u16; 4] {
-    std::array::from_fn(|_| port())
-}
-
-/// `unsu agent` with `args`, in which `HTTP_PORT` is the last of `ports`, on loopback `ports`.
-fn command(ports: [u16; 4], args: &[&str], tmp: &Path) -> Command {
-    let (mut cmd, http) = (unsu(), ports[3].to_string());
-    cmd.args(["-bind=127.0.0.1", "-advertise=127.0.0.1", "-node=n1"])
-        .arg(format!("-server-port={}", ports[0]))
-        .arg(format!("-serf-lan-port={}", ports[1]))
-        .arg(format!("-serf-wan-port={}", ports[2]))
-        .arg(format!("-http-port={http}"))
-        .args(args.iter().map(|a| a.replace("HTTP_PORT", &http)))
-        .env("TMPDIR", tmp)
-        .stdin(Stdio::null());
-    cmd
-}
-
-/// Collects what `from` gives, until it ends.
-fn collect(mut from: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>> {
-    let all = Arc::<Mutex<Vec<u8>>>::default();
-    let to = Arc::clone(&all);
-    std::thread::spawn(move || {
-        let mut buf = [0; 4096];
-        while let Ok(n @ 1..) = from.read(&mut buf) {
-            to.lock().unwrap().extend(&buf[..n]);
-        }
-    });
-    all
-}
 
 /// The fields of each TCP socket of this host (`proc_net_tcp(5)`, Linux).
 fn tcp_sockets() -> Vec<Vec<String>> {
@@ -123,55 +69,7 @@ fn wait_read(io: &TcpStream) {
     });
 }
 
-fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
-    let end = Instant::now() + bound;
-    while !cond() {
-        assert!(Instant::now() < end, "not within {bound:?}: {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 impl Agent {
-    /// `unsu agent` with `args` on loopback `ports`.
-    fn spawn(ports: [u16; 4], args: &[&str], tmp: &Path) -> Self {
-        let mut child = command(ports, args, tmp)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        Self {
-            stdout: collect(child.stdout.take().unwrap()),
-            stderr: collect(child.stderr.take().unwrap()),
-            child,
-            ports,
-        }
-    }
-
-    /// Starts an agent with `args`, on other ports when one was taken meanwhile, and waits until it
-    /// says that it has started.
-    fn start(args: &[&str], tmp: &Path) -> Self {
-        for _ in 0..20 {
-            let mut agent = Self::spawn(ports(), args, tmp);
-            wait_until("the start", BOUND, || {
-                agent.has("unsu server started") || agent.exited().is_some()
-            });
-            if agent.has("unsu server started") {
-                return agent;
-            }
-            let log = agent.ended().1;
-            assert!(log.contains("Address already in use"), "{log}");
-        }
-        panic!("no free port");
-    }
-
-    fn log(&self) -> String {
-        String::from_utf8(self.stderr.lock().unwrap().clone()).unwrap()
-    }
-
-    fn has(&self, text: &str) -> bool {
-        self.log().contains(text)
-    }
-
     /// The value of `field` in the line of the start.
     fn started(&self, field: &str) -> String {
         let log = self.log();
@@ -192,28 +90,8 @@ impl Agent {
         kill(Pid::from_raw(self.child.id().cast_signed()), s).unwrap();
     }
 
-    fn exited(&mut self) -> Option<std::process::ExitStatus> {
-        self.child.try_wait().unwrap()
-    }
-
-    /// Waits for the end; the exit code, and the whole log. Nothing is ever on stdout.
-    fn ended(&mut self) -> (Option<i32>, String) {
-        wait_until("the end", BOUND, || self.exited().is_some());
-        let code = self.exited().unwrap().code();
-        // The threads that collect hold the other handle until the pipe is empty.
-        wait_until("the log", BOUND, || {
-            Arc::strong_count(&self.stderr) == 1 && Arc::strong_count(&self.stdout) == 1
-        });
-        assert_eq!(*self.stdout.lock().unwrap(), b"");
-        (code, self.log())
-    }
-
     fn rpc_addr(&self) -> String {
         format!("127.0.0.1:{}", self.ports[0])
-    }
-
-    fn http_addr(&self) -> String {
-        format!("127.0.0.1:{}", self.ports[3])
     }
 
     /// How many TCP ports the process listens on (proc(5), Linux).
@@ -785,7 +663,7 @@ fn every_known_agent_flag_is_taken_or_refused_by_name() {
             assert_eq!(first, "flag provided but not defined: -bogus", "-{flag}");
         }
     }
-    assert_eq!(refusals, 36);
+    assert_eq!(refusals, 35);
 }
 
 // req: AGT-001
@@ -857,6 +735,23 @@ fn dev_agent_serves_http_on_loopback() {
     assert_eq!(agent.started("http"), agent.http_addr());
     assert_eq!(agent.started("https"), "off");
     assert_eq!(agent.listening(), 4);
+}
+
+// req: SEC-005, API-008, AGT-001
+#[test]
+fn the_agent_restricts_who_may_write() {
+    let tmp = tmp();
+    // http-api.md §9.12: loopback is not exempt.
+    let agent = Agent::start(&["-dev", "-allow-write-http-from=10.0.0.0/8"], tmp.path());
+    let mut io = TcpStream::connect(agent.http_addr()).unwrap();
+    io.set_read_timeout(Some(BOUND)).unwrap();
+    let put = b"PUT /v1/kv/a HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 1\r\n\r\nx";
+    std::io::Write::write_all(&mut io, put).unwrap();
+    let got = http::answer(&mut io);
+    assert!(got.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{got}");
+    assert!(got.ends_with("\r\n\r\nAccess is restricted"), "{got}");
+    let got = http::get(&agent.http_addr(), "/v1/status/leader");
+    assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
 }
 
 // req: AGT-001
@@ -1175,16 +1070,26 @@ fn sigterm_during_the_start_ends_it() {
 // req: RFT-004, SEC-004
 #[test]
 fn a_dev_agent_ended_during_its_start_leaves_no_files() {
-    for _ in 0..5 {
+    let ended = |_: &i32| {
         let tmp = tmp();
         let mut agent = Agent::spawn(ports(), &["-dev"], tmp.path());
-        // It is made before anything else of the start.
-        wait_until("the directory", BOUND, || !entries(tmp.path()).is_empty());
-        agent.signal(Signal::SIGTERM);
+        let mut exited = false;
+        // It is made before anything else of the start, and a start on a taken port removes it.
+        wait_until("the directory", BOUND, || {
+            exited = agent.exited().is_some();
+            exited || !entries(tmp.path()).is_empty()
+        });
+        if !exited {
+            agent.signal(Signal::SIGTERM);
+        }
         let (code, log) = agent.ended();
         assert_eq!(code, Some(1), "{log}");
         assert_eq!(entries(tmp.path()).len(), 0, "{log}");
-    }
+        let taken = log.contains("Address already in use");
+        assert!(taken || !exited, "{log}");
+        !taken
+    };
+    assert_eq!((0..20).filter(ended).take(5).count(), 5);
 }
 
 // req: AGT-001

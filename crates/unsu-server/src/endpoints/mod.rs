@@ -47,8 +47,7 @@ use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 ///   routed again;
 /// - `Changed`: the leadership was lost after the proposal, so it is never sent again (ruling
 ///   M4c-Q83);
-/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader` (review
-///   M3);
+/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader`;
 /// - `Reply`: the endpoint's error reply.
 pub(crate) enum Refusal {
     NotLeader,
@@ -185,6 +184,11 @@ impl Server {
         peer: SocketAddr,
         forwarded: bool,
     ) -> ChargedReply {
+        // http-api.md §9.14: before the datacenter is looked at.
+        if matches!(&request, Request::CatalogDeregister(r) if !r.peer_name.is_empty()) {
+            let text = "deregistering peer-imported catalog objects is not supported";
+            return Err(ErrorReply::from(text.to_owned()));
+        }
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
         if !dc.is_empty() && dc != self.0.config.datacenter {
@@ -200,7 +204,7 @@ impl Server {
         let stale = class == Class::Read && options.is_some_and(|o| o.allow_stale);
         // rpc.md §9.3: `Status.*` at once; ruling: M4c-Q59: stale reads here.
         let local = class == Class::Status || stale;
-        // ruling: M4c-Q73: a stale read waits for state of the leader's term. Final review I2:
+        // ruling: M4c-Q73: a stale read waits for state of the leader's term. It is
         // read from the metrics, not the machine, whose mutex an apply batch or a snapshot
         // install holds for as long as it runs.
         let unsynced = self.0.raft.metrics().borrow().last_applied.is_none();
@@ -322,7 +326,7 @@ impl Server {
                 });
             }
             if here {
-                // Review M3: a write ends with the hold. A write still queued on a backlogged
+                // A write ends with the hold. A write still queued on a backlogged
                 // but healthy leader at the hold's end answers `No cluster leader` too, not the
                 // Q30 text: one hold per call.
                 let (served, back) = self.detached_write(&request, body, peer, deadline).await;
@@ -362,7 +366,7 @@ impl Server {
         peer: SocketAddr,
         deadline: Instant,
     ) -> (Result<Body, Refusal>, Body) {
-        // Not proposed: the hold's end, as for a write that timed out (review M3).
+        // Not proposed: the hold's end, as for a write that timed out.
         let timed_out = || Err(ErrorReply::from(NO_LEADER).into());
         let slot = match self.client_write_slot(peer.ip(), deadline).await {
             Ok(slot) => slot,
@@ -388,13 +392,10 @@ impl Server {
         let write = tokio::spawn(async move {
             // ruling: M4d-Q40 (a): the server-wide permit bounds running writes only.
             let _permit = permit;
-            let serve = tokio::time::timeout_at(deadline, this.serve(&request));
-            let served = match this.0.stop.run_until_cancelled(serve).await {
-                Some(Ok(served)) => served,
-                Some(Err(_)) => Err(ErrorReply::from(NO_LEADER).into()),
-                // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
-                None => Err(Refusal::Changed),
-            };
+            let serve = this.serve_write(&request, deadline);
+            let served = this.0.stop.run_until_cancelled(serve).await;
+            // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
+            let served = served.unwrap_or(Err(Refusal::Changed));
             // ruling: M4d-Q7, Q40 (a): the reply keeps the client slot until written.
             (
                 served.map(|reply| holding(Body::new(reply), Some(slot))),
@@ -406,6 +407,19 @@ impl Server {
         write
             .await
             .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
+    }
+
+    /// Runs the write `request`, which ends at `deadline`. A transaction that has applied by then
+    /// is answered, however long its large reply waits for a permit (ruling M5-Q40).
+    async fn serve_write(&self, request: &Request, deadline: Instant) -> Served {
+        let timed_out = |_| Refusal::from(ErrorReply::from(NO_LEADER));
+        if let Request::TxnApply(r) = request {
+            let txn = tokio::time::timeout_at(deadline, self.txn_apply(r));
+            let txn = txn.await.map_err(timed_out)??;
+            return Ok(encode(Method::TxnApply, txn).await?);
+        }
+        let serve = tokio::time::timeout_at(deadline, self.serve(request));
+        serve.await.map_err(timed_out)?
     }
 
     /// A slot of client IP `ip` to forward a blocking read with a body of `len` bytes.
@@ -598,7 +612,9 @@ impl Server {
             Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
             Request::SessionRenew(r) => Ok(self.session_renew(r).await?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
-            Request::TxnApply(r) => self.txn_apply(r).await,
+            // Not reached: a write goes through `serve_write`. Called for one under a deadline, this
+            // would drop the answer to a transaction that has applied and waits for its permit.
+            Request::TxnApply(r) => Ok(encode(Method::TxnApply, self.txn_apply(r).await?).await?),
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
@@ -668,7 +684,7 @@ impl Server {
 
 impl Server {
     /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
-    /// matching: a failure answers at once, without the blocking wait (review m1). `filter` says
+    /// matching: a failure answers at once, without the blocking wait. `filter` says
     /// whether there is one.
     async fn read_or_fail<T>(
         &self,
@@ -780,7 +796,7 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
         ProposeError::NotLeader { .. } => Refusal::NotLeader,
         ProposeError::LeaderChanged { .. } => Refusal::Changed,
         ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
-        // Final review m2: a halt reason or a Raft error can carry paths and I/O errors, so the
+        // A halt reason or a Raft error can carry paths and I/O errors, so the
         // client gets a fixed text and the log the detail.
         ProposeError::Halted(_) | ProposeError::Raft(_) => {
             tracing::warn!("write refused: {:?}", crate::raft::logged(&e.to_string()));
@@ -1111,7 +1127,7 @@ mod tests {
     // req: FSM-2
     #[test]
     fn internal_failures_answer_a_fixed_text() {
-        // Final review m2: the detail (a path, an I/O error) goes to the log only.
+        // The detail (a path, an I/O error) goes to the log only.
         let text = |e| match refused(RAFT_APPLY_FAILED, e) {
             Refusal::Reply(r) => r.text,
             _ => String::new(),

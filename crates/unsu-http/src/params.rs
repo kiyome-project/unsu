@@ -5,6 +5,7 @@ use axum::response::Response;
 use indexmap::IndexMap;
 use kiyome_gotypes::duration::parse_go_signed;
 use kiyome_gotypes::quote;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 use crate::conventions::text;
 
@@ -64,13 +65,39 @@ impl Query {
         self.get(key).is_some()
     }
 
+    /// All parameters sorted by name, each with a `=` (ruling M5-Q58), for an error text. Such a
+    /// text can end up in a log, so `token` is left out (SEC-004); that is unsu's choice.
+    pub(crate) fn sorted(&self) -> String {
+        const ENCODED: &AsciiSet = &NON_ALPHANUMERIC
+            .remove(b'-')
+            .remove(b'.')
+            .remove(b'_')
+            .remove(b'~');
+        let mut pairs: Vec<_> = self.0.iter().filter(|(k, _)| k != "token").collect();
+        pairs.sort_by_key(|(k, _)| k);
+        let encoded = |s| utf8_percent_encode(s, ENCODED);
+        let pairs = pairs
+            .iter()
+            .map(|(k, v)| format!("{}={}", encoded(k), encoded(v)));
+        pairs.collect::<Vec<_>>().join("&")
+    }
+
     /// `passing`, the one flag whose value counts (http-api.md §9.10).
     pub(crate) fn passing(&self) -> Result<bool, Response> {
         match self.get("passing") {
-            Some("" | "1" | "t" | "T" | "TRUE" | "true" | "True") => Ok(true),
-            None | Some("0" | "f" | "F" | "FALSE" | "false" | "False") => Ok(false),
-            Some(_) => Err(bad_request("Invalid value for ?passing")),
+            None => Ok(false),
+            Some("") => Ok(true),
+            Some(v) => parse_bool(v).ok_or_else(|| bad_request("Invalid value for ?passing")),
         }
+    }
+}
+
+/// `v` as Go reads a bool.
+pub(crate) fn parse_bool(v: &str) -> Option<bool> {
+    match v {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
+        _ => None,
     }
 }
 
@@ -141,7 +168,7 @@ impl ReadParams {
         });
         let node_meta: IndexMap<_, _> = pairs.collect();
         Ok(Self {
-            dc: own("dc"),
+            dc: dc(q),
             token: token(q, headers),
             filter: own("filter"),
             stale,
@@ -156,9 +183,14 @@ impl ReadParams {
     }
 }
 
+/// `?dc=`; empty for the server's own.
+pub(crate) fn dc(q: &Query) -> String {
+    q.get("dc").unwrap_or_default().to_owned()
+}
+
 /// The token of a request, from the first of its three places that has one (http-api.md §3.3).
 /// The order is unsu's choice, and that an empty one is none.
-fn token(q: &Query, headers: &HeaderMap) -> String {
+pub(crate) fn token(q: &Query, headers: &HeaderMap) -> String {
     let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
     let bearer = || header("authorization")?.strip_prefix("Bearer ");
     let places = [q.get("token"), header("x-consul-token"), bearer()];

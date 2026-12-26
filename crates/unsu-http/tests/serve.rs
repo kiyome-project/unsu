@@ -143,9 +143,9 @@ async fn a_body_that_no_route_reads_says_nothing_about_the_next_request() {
         io.write_all(request.as_bytes()).await.unwrap();
         answer(&mut io).await.0
     };
-    // More than hyper's first read.
+    // Within hyper's first read, else the answer closes the connection (ruling M5-Q49).
     let put = |target: &str, end: &str| {
-        let body = format!("{}{end}", "x".repeat(12 << 10));
+        let body = format!("{}{end}", "x".repeat(4 << 10));
         let length = body.len();
         format!(
             "PUT {target} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n{body}"
@@ -164,6 +164,108 @@ async fn a_body_that_no_route_reads_says_nothing_about_the_next_request() {
     // ruling: M5-Q16.
     let why = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
     assert_eq!(ask(&get("/v1/kv/config#1")).await, why);
+}
+
+// req: API-003, KV-001
+#[tokio::test]
+async fn an_answer_before_the_value_is_read_closes() {
+    let s = start("127.0.0.1:0").await;
+    let too_large = "Request body(524289 bytes) too large, max size: 524288 bytes. See \
+        https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.";
+    let number = "strconv.ParseUint: parsing \"abc\": invalid syntax";
+    // http-api.md §9.18; `fixtures/api/server-agent/logs/w1-1.txt`
+    for (target, status, text) in [
+        ("", 400, "Missing key name"),
+        ("%2Fa", 500, "invalid key name, must not begin with '/'"),
+        (
+            "big?ns=x&flags=abc",
+            400,
+            "Invalid query parameter: \"ns\" - Namespaces are a Consul Enterprise feature",
+        ),
+        ("big?index=abc", 400, "Invalid index"),
+        (
+            "big?cas=1&acquire=x&flags=abc",
+            400,
+            "Conflicting flags: acquire=x&cas=1&flags=abc\n",
+        ),
+        ("big?flags=abc", 500, number),
+        ("big?cas=abc", 500, number),
+        ("big?acquire=", 413, too_large),
+        ("big?dc=nope", 413, too_large),
+    ] {
+        let request = format!(
+            "PUT /v1/kv/{target} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 524289\r\n\r\n"
+        );
+        let got = read(&mut send(s.addr, &request).await).await;
+        assert!(got.starts_with(&format!("HTTP/1.1 {status} ")), "{got}");
+        assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+        assert!(got.ends_with(&format!("\r\n\r\n{text}")), "{got}");
+    }
+}
+
+// req: SEC-005, API-008
+#[tokio::test]
+async fn a_refused_write_does_not_wait_for_its_body() {
+    let hcl = r#"http_config {
+        allow_write_http_from = ["10.0.0.0/8"]
+        block_endpoints = ["/v1/kv/b"]
+    }"#;
+    let s = start_with(-1, hcl, "127.0.0.1:0").await;
+    // http-api.md §9.12; `fixtures/api/server-agent/logs/w11-1.txt`
+    for (path, text) in [
+        ("/v1/kv/a", "Access is restricted"),
+        ("/v1/txn", "Access is restricted"),
+        ("/v1/kv/b", "Endpoint is blocked by agent configuration"),
+    ] {
+        for body in [
+            "Content-Length: 524289\r\n\r\n",
+            "Content-Length: 524289\r\n\r\n[",
+            "Content-Length: 10\r\nExpect: 100-continue\r\n\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n5\r\nab",
+        ] {
+            let request = format!(
+                "PUT {path} HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 10.0.0.1\r\n{body}"
+            );
+            // Until the server closes, though the rest never comes.
+            let got = read(&mut send(s.addr, &request).await).await;
+            assert!(got.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{got}");
+            assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+            assert!(got.ends_with(&format!("\r\n\r\n{text}")), "{got}");
+        }
+    }
+    assert_eq!(s.server.client_writes(), 0);
+}
+
+// req: API-003, KV-001
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_reads_no_body() {
+    let s = start_with(-1, "bootstrap = true\n", "127.0.0.1:0").await;
+    wait_until("a leader", || s.server.leadership().borrow().is_some())
+        .await
+        .unwrap();
+    // http-api.md §9.24
+    let delete = |sent: usize, announced: usize| {
+        let body = "x".repeat(sent);
+        format!(
+            "DELETE /v1/kv/a HTTP/1.1\r\nHost: localhost\r\nContent-Length: {announced}\r\n\r\n{body}"
+        )
+    };
+    put(&s.server, "a", 0, b"a").await;
+    let mut io = send(s.addr, &delete(1 << 10, 1 << 10)).await;
+    let (status, body) = answer(&mut io).await;
+    assert_eq!(
+        (status.as_str(), body.as_str()),
+        ("HTTP/1.1 200 OK", "true")
+    );
+    let next = "GET /v1/kv/a HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    io.write_all(next.as_bytes()).await.unwrap();
+    assert_eq!(answer(&mut io).await.0, "HTTP/1.1 404 Not Found");
+
+    put(&s.server, "a", 0, b"a").await;
+    let got = read(&mut send(s.addr, &delete(1 << 10, 300 << 10)).await).await;
+    assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+    assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+    assert!(got.ends_with("\r\n\r\ntrue"), "{got}");
 }
 
 /// The first line of a blocking read's answer and its index.

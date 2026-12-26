@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w20`: 9.18 to 9.25 are new, with corrections to 4.6, 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -82,7 +82,7 @@ Header summary for a server-routed read (catalog, health): `X-Consul-Index`, `X-
 - `?dc=unsu-ref` is accepted; an unknown datacenter is 500 `rpc error making call: No path to datacenter` (also on `/v1/status/leader`). On `/v1/catalog/nodes` the failure still carries `X-Consul-Index: 1`, `X-Consul-KnownLeader: false`.
 - `?peer=` is accepted and ignored (200). `?ns=` and `?partition=` are 400 with `Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature` and `Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature`.
 - Tokens: `X-Consul-Token`, `Authorization: Bearer` and `?token=` are all accepted with ACLs off (any value).
-- `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix). Which fields and operators a check knows: 9.17.
+- `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix). Which fields and operators a check knows: 9.17; regular expressions: 9.25.
 
 ### 3.4 Blocking queries (BQ-1, BQ-2, BQ-3, BQ-4)
 
@@ -148,7 +148,7 @@ Facts behind the table:
 - **A catalog read's index can be higher than the index that wakes it** (run W3, run DR). The non-blocking reads of `/v1/catalog/nodes` rose from 157 to 158 when a service was added to a node (the node's `ModifyIndex` stayed 157); a read of `/v1/catalog/nodes?index=157&wait=6s` that was already blocked did **not** wake at that write (6.1 to 6.3 s, runs W3 on three nodes), and returned the old index at the end of the wait, while a read started afterwards with `index=157` returned at once with 158. So a blocked read wakes on the nodes-table change only, but the index a fresh read reports is the maximum over the tables the route reads. An implementation that wants byte-compatible indexes should keep this, or accept that clients see an index move without a wake.
 - **KV, run I.** The first put of a never-written table moved the index from 1 to 36; a second put of the **same value** changed neither the table nor the key index and woke nothing (6.36 s on `pp/a`; in run I the next put took 38, index 37 was not seen on any KV read and may be that put or another write); a put of another key moved the prefix index and the new key's index but not the other key's. A read of a **missing** key answers the table's index and a prefix with no key answers the table's index too, so a prefix read **with no entries** is woken by any KV write (run W: `/v1/kv/p1/?recurse` with nothing under `p1/` woke on a write to `p2/x`, 1.03 s) while a prefix with entries is not (run W2: `/v1/kv/pp/?recurse`, a put to `qq/b`, 6.28 s). Writing the key a blocked read follows wakes it (1.04 s), the delete wakes it (1.04 s) and a put of a missing key wakes the read of that missing key (1.03 s).
 - **Tombstones.** Delete of the highest key `kc` of a prefix (run I2) moved the recursive prefix index from 52 to 53 (the delete's index), `kc`'s own read to 53 (a missing key answers the table index), and `ka`, `kb` stayed 50 and 51. Only deleting the highest key of a prefix was tried (deleting a lower key and the reported prefix index are *open*: delete `ka` while `kc` exists and read `?recurse`). The index of a prefix did **not** go down after that delete: a tombstone keeps the delete's index, which is why a recursive read still moves. After the key is put again the index is 54. In scenario `index-tables` the delete of `ix/b` moves the prefix and `ix/b` reads to the delete's rank and leaves `ix/a` alone. *Open:* when the tombstone is reaped (not measured; no public-page figure was found, `/kv` does not mention it) and whether the prefix index then goes down. *Closed by `server.md` section 7 (tombstone GC: 15 min TTL rounded to :00/:30, prefix index falls at the reap).*
-- **Sessions, run I2 and I.** Create 55 (list, `info/<id>` and `node/<node>` share that one index), a KV acquire moved only KV (57), a renew moved nothing, a destroy of the holder moved the session index and the KV index to the same value (58): destroy and the release of its locks are one write. A session with `TTL: 10s` was created at 59 and the index read 25 s later was 63: the expiry is a write that moves the session index (the delay to the expiry was not measured; held keys were not tried). A session on a node that has no `serfHealth` check is refused (`n1` in run I, a catalog-only node); sessions in the recordings use `client-1`. *Closed by `server.md` section 6.2 (TTL expiry is 2 x TTL, written within about 65 ms) and 6.3 (lock delay).*
+- **Sessions, run I2 and I.** Create 55 (list, `info/<id>` and `node/<node>` share that one index), a KV acquire moved only KV (57), a renew moved nothing, a destroy of the holder moved the session index and the KV index to the same value (58): destroy and the release of its locks are one write. A session with `TTL: 10s` was created at 59 and the index read 25 s later was 63: the expiry is a write that moves the session index (the delay to the expiry was not measured; held keys were not tried). A session on a node that has no `serfHealth` check is refused, unless the body names other checks (9.14; `n1` in run I, a catalog-only node); sessions in the recordings use `client-1`. *Closed by `server.md` section 6.2 (TTL expiry is 2 x TTL, written within about 65 ms) and 6.3 (lock delay).*
 - **Coordinates, run I and W.** The update is applied in the agent's batch: the index moved from 1 to 41 at the first read made 6 s after the PUT (run I); a read blocked on `/v1/coordinate/nodes` woke after 2.65 s (run W, update sent at 1 s, so 1.65 s after the PUT) and, in run W2, a node-deregister of a node with no coordinate woke it after 4.01 s (probably another node's batch: the table moves on the batch timer, not on a write). Deregistering a node that had a coordinate moved the coordinate index (41 to 46 in run I). The batch delay is *open* (at most 6 s; no distribution measured). *Closed by `server.md` section 8.1 (batch period 5 s; update readable 0 to 5 s after the PUT).*
 - **Prepared queries, run W (second pass).** POST create woke `/v1/query` in 1.03 s (105 to 107), PUT update 1.02 s (to 108), DELETE 1.04 s (to 109). The first W pass sent `PUT /v1/query` by mistake: a 405, so no write and no wake; it is not evidence.
 - **No cross-group wake was seen for the pairs tried** (run W: session create did not wake `/v1/kv/?recurse`, 6.07 s; KV put did not wake `health/service/w`). No wake was seen for the pairs W tried: KV put against `health/service/w`, session create against `/v1/kv/?recurse`, service register of another name against `catalog/service/w` and `health/service/w`, KV put against `catalog/services` (2026-12-20), and, in W2, a KV put to `qq/b` against a prefix with entries. Other pairs were not run.
@@ -214,7 +214,7 @@ See section 5: the distribution of the long waits (one sample each), the tombsto
 ### 3.5 Methods
 
 - A wrong method is 405, `text/plain`, body `method PUT not allowed`, with an `Allow` header listing the route's methods (`OPTIONS,GET` for `/v1/status/leader`, `OPTIONS,GET,PUT,DELETE` for KV). The same holds for `HEAD` (405, no body).
-- `OPTIONS` is 200 with an empty body, `Content-Type: application/json; charset=utf-8` and the `Allow` header.
+- `OPTIONS` is 200 with an empty body, `Content-Type: application/json; charset=utf-8` and the `Allow` header. The routes below `/v1/query/` differ in both points: 9.24.
 
 ### 3.6 Unknown paths
 
@@ -343,21 +343,21 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 ### 4.5 KV (`kv`)
 
 - `GET /v1/kv/:key` is a one-element list `{LockIndex, Key, Flags, Value (base64), CreateIndex, ModifyIndex}` (plus `Session` while locked). `?raw` is the value bytes as `text/plain`. A missing key is 404, empty body. `?recurse` lists the prefix (404 when empty), `?keys` lists key names (with `?separator=/` the child "directories" are folded: `app/sub/`).
-- `PUT` answers `true` or `false` (JSON); the RPC `KVS.Apply` reply for set and delete is `false` (`rpc.md` section 5), so the HTTP layer does not pass the RPC bool through. `?flags=` sets `Flags`. `?cas=N` writes only if `ModifyIndex == N`, `?cas=0` only if the key is absent; a failed CAS is 200 `false`. `DELETE` answers `true` also for a missing key; `DELETE ?cas=` with a wrong index answers `false`; `?recurse` deletes the prefix.
+- `PUT` answers `true` or `false` (JSON); the RPC `KVS.Apply` reply for set and delete is `false` (`rpc.md` section 5), so the HTTP layer does not pass the RPC bool through. `?flags=` sets `Flags`. `?cas=N` writes only if `ModifyIndex == N`, `?cas=0` only if the key is absent; a failed CAS is 200 `false`. `DELETE` answers `true` also for a missing key; `DELETE ?cas=` with a wrong index answers `false`, **but `true` for a missing key**, with `cas=5` and `cas=0`, never written or deleted before [`w20`]. A delete of nothing (plain, `?cas=`, `?recurse`, in a transaction) and a refused one add an entry to the Raft log but move no `X-Consul-Index` of the KV reads; `?recurse` deletes the prefix.
 - Sessions: `?acquire=<sid>` answers `true` and sets `Session`, increments `LockIndex`; `LockIndex` becomes 1 on the first acquire; the same session acquiring again is `true` and leaves it at 1; another session gets `false`; `?release=<sid>` by a different session is `false`, by the holder `true` (the value is updated, `Session` removed, `LockIndex` kept); acquiring again after a release makes `LockIndex` 2. Destroying a session with behaviour `release` keeps the key and removes `Session`. An unknown session ID is the 500 above. (`LockIndex` is an index key in these recordings, so its rank equals its value only because 1 and 2 are the lowest numbers present.)
-- *Open:* `?acquire` on a key that is already locked by another session with a non-zero `LockDelay` was not recorded (all sessions here use `LockDelay: 0s`); `Behavior: delete` on destroy is covered only by `session`, not by a held key. *Lock delay: see `server.md` section 6.3.*
+- *Open:* `?acquire` on a key that is already locked by another session with a non-zero `LockDelay` was not recorded (all sessions here use `LockDelay: 0s`); *Closed by 9.24:* `Behavior: delete` on destroy, with a held key. *Lock delay: see `server.md` section 6.3.*
 
 ### 4.6 Session (`session`)
 
-- `PUT /v1/session/create` answers `{"ID": "<uuid>"}`. Defaults (empty body): `Behavior: release`, `LockDelay: 15000000000`, `Name: ""`, `TTL: ""`, `Node` = the agent's node, `NodeChecks: ["serfHealth"]`, `ServiceChecks: null`. A full body sets `Name`, `Node`, `Behavior`, `TTL` (min 10 s), `LockDelay` (a string such as `"5s"` in, nanoseconds out), `Checks`.
-- `info/:id`, `list` and `node/:node` answer lists of session objects (`ID, Name, Node, LockDelay, Behavior, TTL, NodeChecks, ServiceChecks, CreateIndex, ModifyIndex`), all with index headers. Unknown ID or node: 200 `[]`. Several sessions are listed in the order of their random IDs, so a list is recorded with one session alive.
+- `PUT /v1/session/create` answers `{"ID": "<uuid>"}`. Defaults (empty body): `Behavior: release`, `LockDelay: 15000000000`, `Name: ""`, `TTL: ""`, `Node` = the agent's node, `NodeChecks: ["serfHealth"]`, `ServiceChecks: null`. A full body sets `Name`, `Node`, `Behavior`, `TTL` (min 10 s), `LockDelay` (a string such as `"5s"` in, nanoseconds out), `Checks`, `NodeChecks`, `ServiceChecks`; what of these three is stored: 9.14.
+- `info/:id`, `list` and `node/:node` answer lists of session objects (`ID, Name, Node, LockDelay, Behavior, TTL, NodeChecks, ServiceChecks, CreateIndex, ModifyIndex`, and `Checks` when it is stored and not empty, 9.14), all with index headers. Unknown ID or node: 200 `[]`. Several sessions are listed in the order of their random IDs, so a list is recorded with one session alive.
 - `renew/:id` answers the session as a one-element list (also for a session without TTL); unknown is 404.
 - `destroy/:id` answers `true`, also for an unknown or already destroyed ID.
 - *Open:* TTL expiry (session invalidation after 2x TTL) and the effect of a failing health check were not recorded. *Closed by `server.md` sections 6.2 and 6.4 (TTL expiry, invalidation by checks and nodes).*
 
 ### 4.7 Transaction (`txn`)
 
-- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request, but 2.1.1 accepted 64, 65 and 128 operations and refused 129 with **413** `Transaction contains too many operations (129 > 128)`, storing none of them; the same for every kind of operation, reads too, and kinds mixed count together; `fixtures/server/m4d2-meta/logs/pernode-*.txt`, 9.14). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
+- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request, but 2.1.1 accepted 64, 65 and 128 operations and refused 129 with **413** `Transaction contains too many operations (129 > 128)`, storing none of them; the same for every kind of operation, reads too, and kinds mixed count together; `fixtures/server/m4d2-meta/logs/pernode-*.txt`, 9.14). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`; all verbs, `cas` and `delete-cas` of the three included, are in 9.21.
 - Success: 200 `{"Results": [...], "Errors": null}`. A `set` result returns the entry with `Value: null`; `get` returns it with the value. `Results` of a delete-only transaction is `[]`.
 - Failure: 409 `{"Results": null, "Errors": [{"OpIndex": n, "What": "..."}]}`; **nothing is applied** (a `set` earlier in the failing list left no key). Messages include `failed to set key "t/a", index is stale`, `failed to delete key "t/a", index is stale`, `failed index check for key "t/b", current modify index N != M`.
 - Service delete needs the service name as well (`Must provide service name (Service.Service) when service ID is provided`, 409 `OpIndex 1`).
@@ -436,7 +436,7 @@ This table defines the **covered routes** for P1-Q3: a route is covered when a s
 - Object (create body and read answer): `ID`, `Name`, `Session`, `Token`, `Template {Type, Regexp, RemoveEmptyTags}`, `Service {Service, SamenessGroup, Failover {NearestN, Datacenters, Targets}, OnlyPassing, IgnoreCheckIDs, Near, Tags, NodeMeta, ServiceMeta, Connect, Peer}`, `DNS {TTL}`, `CreateIndex`, `ModifyIndex`. Reads send every key (zero values included: `"Datacenters": null`, `"Tags": null`). `Token` is read back as stored (this cluster has no ACLs).
 - `POST /v1/query` answers `{"ID": "<uuid>"}`; `PUT /v1/query/:uuid` and `DELETE /v1/query/:uuid` answer 200 with an empty body (`application/json; charset=utf-8`). An `ID` in an update body is ignored: the path decides. `GET /v1/query` and `GET /v1/query/:uuid` answer lists (the latter with one element) with index headers and `X-Consul-Effective-Consistency`; the list is in the order of the random IDs. `GET /v1/query` on an empty store is `[]` with `X-Consul-Index: 1`.
 - **Read, update and delete take an ID, not a name** (RPC prefix once or twice, 3.7)**:** `GET /v1/query/q1` is 500 `failed prepared query lookup: index error: UUID must be 36 characters` (it carries `X-Consul-KnownLeader: false`); an unknown full-length ID is 404 `Query not found`. Update of an unknown ID is 500 `Cannot modify non-existent prepared query: '<id>'` (also delete a second time); of a name 500 `Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters`.
-- Validation (all 500 unless noted; the `rpc error` prefix of 3.7 appears once or twice in these texts): no `Name`, `Template` or `Session` `Invalid prepared query: Must be bound to a session`; empty `Service.Service` `Invalid prepared query: Must provide a Service name to query`; `NearestN` below 0 `Invalid prepared query: Bad NearestN '-1', must be >= 0`; unknown `Session` `invalid session "<id>"` (as `raft apply failed: ...`); a name already used `name 'all' aliases an existing query name`; `Template.Type` other than `name_prefix_match` `failed compiling template: Bad Template.Type 'x'`; a bad `Regexp` `failed compiling template: Bad Regexp: error parsing regexp: ...`; a second template with an empty name `a query template with an empty name already exists`; malformed JSON 400 `Request decode failed: ...`; `PUT` or `DELETE` on `/v1/query` 405. A query bound to a session is deleted when the session is destroyed (the read is 404 `Query not found`).
+- Validation (all 500 unless noted; the `rpc error` prefix of 3.7 appears once or twice in these texts): no `Name`, `Template` or `Session` `Invalid prepared query: Must be bound to a session`; empty `Service.Service` `Invalid prepared query: Must provide a Service name to query`; `NearestN` below 0 `Invalid prepared query: Bad NearestN '-1', must be >= 0`; unknown `Session` `invalid session "<id>"` (as `raft apply failed: ...`); with the same `raft apply failed: ` in front of these four (steps `create-duplicate-name`, `create-bad-template-type`, `create-bad-regexp`, `create-template-catch-all-again`): a name already used `name 'all' aliases an existing query name`; `Template.Type` other than `name_prefix_match` `failed compiling template: Bad Template.Type 'x'`; a bad `Regexp` `failed compiling template: Bad Regexp: error parsing regexp: ...`; a second template with an empty name `a query template with an empty name already exists`; malformed JSON 400 `Request decode failed: ...`; `PUT` or `DELETE` on `/v1/query` 405. A query bound to a session is deleted when the session is destroyed (the read is 404 `Query not found`).
 - `GET /v1/query/:id-or-name/execute` answers `{Service, Nodes, DNS {TTL}, Datacenter, PeerName, Failovers, Index, LastContact, KnownLeader, ConsistencyLevel, NotModified, Backend, ResultsFilteredByACLs}`. `Index` is 1 in every answer seen and the header `X-Consul-Index` is 1 (not the catalog's index). `LastContact` is a duration in nanoseconds (masked). Each node is `{Node {ID, Node, Address, Datacenter, TaggedAddresses, Meta, CreateIndex, ModifyIndex}, Service {ID, Service, Tags, Address, Meta, Port, Weights, EnableTagOverride, Proxy, Connect, PeerName, CreateIndex, ModifyIndex}, Checks}`; `Checks` is `null` for a service without checks and holds the node's checks and the service's checks otherwise (all of them, also the ones named in `IgnoreCheckIDs`).
 - Filtering (recorded): a critical check always removes an instance; `OnlyPassing` also removes warning ones; `IgnoreCheckIDs` takes the named checks out of that decision (the instance stays, with the check in `Checks`); `Tags` entries must all be present, a `!`-prefixed tag must be absent; `NodeMeta` and `ServiceMeta` must all match; `Connect` on the query or `?connect=true` keeps only Connect-capable instances (none here). `Failover.Datacenters` and `NearestN` naming datacenters that do not exist are skipped: the answer stays local, `Failovers` 0, no error (a second datacenter was not available, *open*). `DNS.TTL` is echoed in the answer.
 - Order: without `near` the order of the nodes is not specified (see the open item below); every multi-node execution in the scenario therefore uses a `near`. With `near=<node>` (the `?near=` parameter of execute, or `Service.Near` in the stored query; both recorded, never both together) nodes are sorted by estimated distance from that node's coordinate: with the coordinates of `query` the order from `ext-3` is `ext-3, ext-1, ext-2` and from `ext-2` `ext-1, ext-3` (the third instance is critical and excluded). `?limit=n` cuts after sorting. `near=_agent` and `near=_ip` were not recorded: they depend on the client agent's own coordinate or the caller's address.
@@ -744,7 +744,7 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 | two `Host` lines, a request line without a version, anything that is not HTTP | 400 `400 Bad Request`, closed |
 | `HTTP/3.0` in the request line | 505 `505 HTTP Version Not Supported: unsupported protocol version`, closed |
 
-### 9.10 Parameters [`f11`, `f11-stale`, `f11-discovery`]
+### 9.10 Parameters [`f11`, `f11-stale`, `f11-discovery`, `w18`, `w20`]
 
 **`index` and `wait`**
 
@@ -764,7 +764,7 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 - `+` in a query is a space, `%2B` a plus.
 - A query string that does not parse (`%zz`, or a `;`) is **500 with an empty body** (`text/plain`), and nothing is written.
 - `keys` wins over `recurse` and `raw`.
-- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`/v1/status/leader` and `/v1/status/peers` ignore both** (200), but check `dc`, `index`, `wait` and `stale` with `consistent` like the other routes.
+- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`PUT /v1/txn`, all of `/v1/query` (also `/:id`, `/:id/execute` and `/:id/explain`), `/v1/operator/autopilot/` `configuration`, `health` and `state`, `/v1/operator/raft/configuration`**, reads and writes alike (9.18), **`/v1/status/leader` and `/v1/status/peers` ignore both** (200). The two status routes still check `dc`, `index`, `wait` and `stale` with `consistent` like the other routes.
 
 **`max_stale`**
 
@@ -791,8 +791,14 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 | `flags=` or `cas=` empty, `abc`, `-1` | 500 `strconv.ParseUint: parsing "": invalid syntax` |
 | above 2^64 | the same with `value out of range` |
 | `acquire=` or `release=` empty | 500 `raft apply failed: missing session` |
-| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: acquire=&release=` (the query string as sent) and a newline |
+| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: ` and **the whole query, `token` included**, and a newline: `Conflicting flags: acquire=x&cas=1&token=secret` (below) |
 | `DELETE /v1/kv/` without `recurse` | 400 `Missing key name` |
+
+**The text of `Conflicting flags`** [`w18`] is every parameter of the request with its value, unknown ones (`foo=bar`), `dc` and `flags` too, encoded again: sorted by name with capitals first (`Token=secret&acquire=x&cas=1`), several values of one name in the order sent, a name without a value with `=` (`?recurse&cas=1` is `cas=1&recurse=`), a space as `+` (`token=a%20b%26c%2Fd` comes back as `token=a+b%26c%2Fd`). So **a `token` in the query is sent back in the answer**, both values if there are two; the same on `DELETE`.
+
+No other text repeats it. Tried with `token=secret`: on `PUT /v1/kv/:key` `flags=abc`, `cas=abc`, `acquire=x`, `acquire=`, `ns=x`, `index=abc`, `dc=nope`; on reads `index`, `wait`, `max_stale`, `stale` with `consistent`, `passing=x`, `filter=x`, `partition=x`; `DELETE /v1/kv/`, `/v1/nope`, a query with `%zz`. The server's log writes `token=<hidden>` in the URL, but the value `a%20b%26c%2Fd` stood there in full. A token in a header was not tried.
+
+What the write routes check of the parameters of a read, and in which order: 9.18.
 
 The order of the tags in `/v1/catalog/services` varies from call to call.
 
@@ -821,11 +827,24 @@ So the reference stops the server first and the API last, and gives open request
 | Key | Effect |
 |---|---|
 | `allow_write_http_from` | `PUT`, `POST` and `DELETE` on every existing route from an address outside the list are **403 `Access is restricted`** (`text/plain; charset=utf-8`, with `Vary` and the ACL header), read-only transactions and agent routes included. 127.0.0.1 is not exempt, `X-Forwarded-For` is not read. `GET` and `OPTIONS` pass. An unknown path (404) and a wrong method (405) are decided before. |
-| `block_endpoints` | 403 `Endpoint is blocked by agent configuration`, for every method. Matches the whole path, not a prefix. |
+| `block_endpoints` | 403 `Endpoint is blocked by agent configuration`, for every method. **Each entry is a prefix of the decoded path** (table below). |
 | `response_headers` | added to 200, 400, 403, 404 (`/v1/nope` and `/v2` too), 405, 500, `OPTIONS` and `/`; **not** to the 307 and the empty 400 of 9.3 and the 400 of a malformed request. Names are sent in the form of 9.5. A header the route sets itself wins (`Content-Type`, `X-Consul-Index` of a read), except `Vary`, which is replaced. A name that is no header name is dropped without a message; a newline in a value becomes a space. |
 | `max_header_bytes` | request line and headers together may have this many bytes plus 4096 (1000: 5096 pass; default: 1 052 672 pass). One more is 431 `431 Request Header Fields Too Large`, closed. The number of lines has no limit of its own (20 000 passed). |
 | `use_cache = false` | `?cached` is ignored: no `X-Cache`, no streaming because of it. A blocking `health/service/:s` still streams. |
 | `read_timeout`, `read_header_timeout`, `write_timeout`, `idle_timeout` | the four timeouts of 9.7. A write timeout shorter than a blocked read does not end the wait: the answer comes whole when the wait ends (`wait=5s` with 3 s). |
+
+**`block_endpoints`** [`w11`] (an earlier form of this section said that the whole path must match; the path it rested on, `/v1/agent/selfx`, is an unknown one). With `["/v1/kv/a", "/v1/nope", "/v1/kv/b/", "/v1/status/leader/", "v1/status/peers", "/v1/kv/C", "/v1/kv/s%2Fx", "/v1/agent"]`:
+
+| Request | Answer |
+|---|---|
+| `/v1/kv/a`, `/v1/kv/%61`, `/v1/%6Bv/a`, `/v1/kv/a/`, `/v1/kv/ab`, `/v1/agent/self`; `GET`, `HEAD` (no body), `OPTIONS`, `PUT`, `DELETE`, and the wrong methods `POST` and `PATCH` | 403 |
+| `/v1/kv/b/`, `/v1/kv/b/c` | 403; `/v1/kv/b` is served: a `/` at the end of an entry counts |
+| `/v1/kv/c`; `/v1/status/leader`; `/v1/status/peers`; `/v1/kv/s%2Fx` and `/v1/kv/s/x` | served: the case counts, an entry without the first `/` and an entry in percent encoding match nothing |
+| `/v1/nope` (also as `PUT`), `/v1/agent` | 404, unknown path (3.6) |
+| with an empty entry, or `null` in the list of a `.json` file [`w21`]: `/v1/kv/a`, `/v1/status/leader`, `/v1/agent/self` | 403: it is a prefix of every path (`config.md` 5.8) |
+| `/v1/kv/x%2F..%2Fa`, whose key is cleaned to `a` (9.3); a `set` of the key `a` in `PUT /v1/txn` | **served**: the path is compared, not the key |
+
+Order of the checks: an unclean or unprintable path (307 and 400 of 9.3) and an unknown path (404, also with `?%zz`), then a query string that does not parse (500, empty), then `block_endpoints` (403), the method (405), `allow_write_http_from` (403), and only then `ns` and the other parameters and the size of the body.
 
 **Framing headers in `response_headers`** are not refused at the start:
 
@@ -865,7 +884,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 
 **`GET /v1/agent/members?wan=true`** on a server is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
 
-### 9.14 Request bodies [`f8`, `f9`, `f12`]
+### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`, `w17`, `w19`]
 
 **Size.** Three limits (`config.md` 5.7), each 524 288 bytes by default. A body of exactly the limit passes and is stored whole; one byte more is **413 `Request Entity Too Large`** with `Connection: close`.
 
@@ -878,7 +897,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 
 - The three do not add up: with 1000, 2000 and 3000 the KV route takes 2000 and `txn` 3000.
 - **The answer comes from the `Content-Length` alone**, before the body arrives. A chunked body is counted while it is read, with other texts: KV `Request body too large. Max allowed is 524288 bytes.`, txn `Request body too large, max size: 524288 bytes. See ...#txn_max_req_len.`
-- Checked before the size: the path (404); on KV also the method (405), the empty key (400) and `cas=` (500). Checked after it: the datacenter and the JSON.
+- Checked before the size: the path (404); on KV also the method (405), the key and the parameters. Checked after it: the datacenter and the JSON. The order in full: 9.18.
 - `Expect: 100-continue` gets `100 Continue`.
 - `limits.http_max_request_body_size = 0` refuses the start: `limits.http_max_request_body_size must be strictly positive, was: 0`.
 
@@ -889,25 +908,42 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 | Sent | Result |
 |---|---|
 | a key in another case (`node`, `NODE`) | accepted, on every level |
-| the same key twice, or in two cases | the **last** one counts, whatever its case |
-| an unknown key | 400 `json: unknown field "Nope"` |
+| the same key twice, or in two cases | each is read in turn, whatever its case: a text or a number is that of the **last** one, **objects are merged**, and a fault in an earlier one is refused (table below) |
+| an unknown key | 400 `json: unknown field "Nope"`; ignored directly below a check's `Definition` and a service's `Connect` (9.20) |
 | bytes after the value (`{...} x`, `{...}{}`) | ignored |
-| `null` for a field | the zero value, as if absent; in a map of strings `""`; in a list of strings `""` |
+| `null` for a field | as if absent; in a map of strings `""`; in a list of strings `""`. After an earlier value of the same key: below. `Definition` (9.4) and `Service.Proxy`: no answer, the connection is closed. |
 | `null` as the whole body | an empty object |
-| a wrong type | 400 `json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int`; no conversion: `"80"`, `80.0`, `8e1` and a number above 64 bits are no integers, `"true"` and `1` are no bools |
+| a wrong type | 400 `json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int`; no conversion: `"80"`, `80.0`, `80.5`, `8e1` and a number above 64 bits are no integers, `"true"` and `1` are no bools. The names in the text: 9.19 |
 | an integer out of any sensible range (`Port` -1, 70000) | stored |
 | an empty body, or only white space | 400 `EOF` |
 | `{`; a trailing comma; a byte order mark | 400 with the decoder's text (`unexpected EOF`; `invalid character '}' looking for beginning of object key string`; `invalid character 'ï' looking for beginning of value`) |
 
 In front of these texts stands `Request decode failed: `, on `txn` `Failed to parse body: `, on autopilot `Error parsing autopilot config: `.
 
+**The text is not shortened** [`w14`]: an unknown key of 2 000 and of 100 000 characters comes back whole, on `catalog/register` and on `txn` (100 045 and 100 044 bytes, without `Content-Length`; 2 045 and 2 044, with it), and so does an unknown `ServiceID` of a check of either length in its 500.
+
+**The same key twice** [`w14`], on `catalog/register`:
+
+| Key | First value, then a second one | Then `null` |
+|---|---|---|
+| `Service`, `Check`, `Locality` of the request, `Weights` | merged: the fields of both, the second wins. `{"Service":"s","Port":1}` and `{"Address":"a"}` are `s`, 1, `a`; `Weights` `{"Passing":3}` and `{"Warning":2}` are 3 and 2 | as if never sent (`Weights` 1 and 1) |
+| `NodeMeta`, `TaggedAddresses`, service `Meta` and `TaggedAddresses`, `Definition.Header`, `Proxy.Config` | the names of both; **the value of a name is replaced whole**: `{"lan":{"Address":"192.0.2.7"}}` and `{"lan":{"Port":7}}` leave `lan` with the port alone, and an object inside `Config` is not merged either | empty |
+| `Definition`, `Proxy` | merged | **no answer, the connection is closed** |
+| `Connect`, `Proxy.MeshGateway`, `Proxy.Expose` | merged | **nothing changes** |
+| `Tags` | the second list alone | empty |
+| `Checks`, `Ports`, `Proxy.Upstreams` | as many entries as the second list has, but **each is merged with the entry in the same place of the first**: `[{"Name":"c","Notes":"n"},{"Name":"d"}]` and `[{"Name":"e"}]` are one check `e` with the notes `n` | empty |
+| `Port`, `Definition.HTTP` | the second | **nothing changes** |
+
+- A second `{}` changes nothing; a second `[]` empties the list. `"Service": {...}, "Service": null, "Service": {"Address":"a"}` starts again at the `null` and has no name (500). `Service` twice in an entry of `txn` is merged as well (`Port`, `Address`, `Meta` tried).
+- **A fault in a value that is replaced later is still refused**, with its usual text, and nothing is stored: `{"Address":5,"Address":"192.0.2.1"}`, `"Service":{"Nope":1}` or `"Service":{"Port":"x"}` before a good `Service` or `service`; the same tried in `Weights`, `Proxy`, `Definition`, `NodeMeta`. Of two faults the first is named. The exception is a duration inside one `Definition`: `{"Interval":"x","Interval":"1s"}` is 200 with `1s`; in two `Definition` objects it is 400.
+
 | Route | What differs |
 |---|---|
 | `session/create` | an **unknown key is ignored** (so is `Datacenter`); an empty body (length 0) creates a default session, white space alone is 400 |
 | `query/:id` (update) | an empty body is an empty object: 500 `Invalid prepared query: Must be bound to a session` |
-| `catalog/register`, `catalog/deregister` | `Namespace` is 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature`; `Partition`, `WriteRequest` are plain unknown keys |
+| `catalog/register`, `catalog/deregister` | `Namespace` is 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature`, but in that spelling alone (9.20); `Partition`, `WriteRequest` are plain unknown keys |
 | `coordinate/update` with `null`, `query` (create) with `null`, `catalog/register` with `"Checks": [null]`, `txn` with `[null]` | **no answer: the connection is closed**, the server runs on. As in 9.4, no model for an implementation. |
-| `txn` | `{"KV": null}` and `{}` are operations that do nothing; an entry with `KV` and `Node` runs the `KV` alone. Verbs match exactly (`SET` is 409 `unknown KV operation: SET`). `Value` must be standard base64 with padding (`dg`, `-_8=` are 400 `illegal base64 data at input byte 0`), `null` or `""` is an empty value. |
+| `txn` | `{"KV": null}` and `{}` are operations that do nothing (`{"KV": {}}` has an empty key, 400); an entry with `KV` and `Node` runs the `KV` alone, one with `Node` and `Service` the `Node`. Verbs match exactly (`SET` is 409 `unknown KV operation: SET`). `Value` must be standard base64 with padding (`dg`, `-_8=` are 400 `illegal base64 data at input byte 0`; more in 9.21), `null` or `""` is an empty value. Keys, verbs and order: 9.21. |
 
 **`Datacenter` in the body against `?dc=`**
 
@@ -931,11 +967,73 @@ An unknown one is 500 `No path to datacenter`.
 | in a check's `Definition` | 9.4 | 9.4 |
 
 - `LockDelay` `null` or absent is 15 s. A bool or a list is 0. There is **no upper limit** (`"61s"`, 999 s are stored), and a negative one is accepted (`-1` is stored as -1 s; `"-1s"` as -1 000 000 000 s, a fault).
-- Session `TTL` `"15"` is 500 `Session TTL '15' invalid: time: missing unit in duration "15"`; `"0s"` is accepted; `"24h1s"` is refused with the text of 3.7. `Behavior` must match exactly (`Release` is 500), `""` is `release`. `NodeChecks: null` or `Checks: null` is not the default `serfHealth` but what was sent.
+- Session `TTL` `"15"` is 500 `Session TTL '15' invalid: time: missing unit in duration "15"`; `"0s"` is accepted; `"24h1s"` is refused with the text of 3.7. `Behavior` must match exactly (`Release` is 500), `""` is `release`. `Checks`, `NodeChecks` and `ServiceChecks`: below.
 - A query's `ID` in a create is 500 `ID must be empty when creating a new prepared query`; `DNS.TTL` errors are 500 `Invalid prepared query: Bad DNS TTL 'abc': time: invalid duration "abc"` and `Invalid prepared query: DNS TTL '-1000000000', must be >=0`.
 - **`PUT /v1/operator/autopilot/configuration` replaces the whole configuration**: a field that is left out goes back to its default. `null` for one of the two durations is `0s`, for the other fields the default.
 
-**What a registration stores** [`f12`], read over `0x04` after a registration with only `Node`, `Address`, `Service.Service` and `Check.Name`. HTTP, `PUT /v1/txn` and `Catalog.Register` on `0x04` store the same:
+**`PUT /v1/catalog/deregister`** [`w17`], against a node with a service and two checks; and the same as `Catalog.Deregister` on `0x04`:
+
+| Sent | HTTP | `0x04` |
+|---|---|---|
+| `Address` `5`, `{}`, `[]`, `true` | 400 `json: cannot unmarshal number into Go struct field .Address of type string` (`object`, `array`, `bool`); nothing is deleted | the key is ignored: the node is gone |
+| `Address` `null` or a text, one that is not the node's too | 200, **the node is gone**: the address is not compared | the same |
+| `Node`, `ServiceID`, `CheckID`, `PeerName`, `Datacenter` of a wrong type | 400, `.Alias.Node of type string`, `.Alias.CheckID of type types.CheckID`; nothing is deleted | the decoder's text (`rpc.md` 9.2); nothing is deleted |
+| `"Node": null` | 500 `Must provide node` | the same text |
+| **`ServiceID` or `CheckID` `null`** | 200, as absent: **the whole node is gone** | the same |
+| a `ServiceID` or `CheckID` that does not exist | 200, nothing is deleted | no error, nothing is deleted |
+| `ServiceID` and `CheckID` | 200, the service and its checks are gone (the check was one of them) | the same |
+| **`PeerName` with a value**, `local` too, alone and with `ServiceID`, `CheckID` or both | **500 `deregistering peer-imported catalog objects is not supported`; the local objects stay** | the same text, the same |
+| `"PeerName": ""` or `null` | as absent | the same |
+
+- `PeerName` is checked before a missing `Node` and before an unknown `Datacenter`.
+- Over HTTP the keys are read in any case (`address`, `ADDRESS`, `node`, `checkid`, `peername` tried), with the same texts. On `0x04` the spelling counts: `node` is `Must provide node`.
+
+**The checks of a session** (`PUT /v1/session/create`) [`w19`], on a catalog-only node with `serfHealth`, `chk1`, `chk2` and a service with the check `svc1`, all passing. 72 bodies, each sent to the leader and to a follower: both store the same.
+
+**The agent that takes the HTTP request makes the lists; `Session.Apply` carries them ready made and the leader stores what it gets** (71 requests read from the packets a follower sent; each equals the stored session). `Checks` and `NodeChecks` that are absent start as `["serfHealth"]` each. Then the first rule that fits, the order of the keys does not matter:
+
+1. `Checks` is empty (`[]` or `null`): it stays as sent and **`NodeChecks` becomes `[]`, whatever was sent**.
+2. `NodeChecks` is empty: it stays as sent and **`Checks` is dropped** (`null`).
+3. `Checks` is exactly `["serfHealth"]`, sent or by default: it is dropped.
+4. Else both stay as sent.
+
+| Body | `Checks` | `NodeChecks` |
+|---|---|---|
+| neither | `null` | `["serfHealth"]` |
+| `Checks` `["chk1"]`; `["chk1","chk2"]`; `["svc1"]` | as sent | **`["serfHealth"]`** |
+| `Checks` `["serfHealth"]` | `null` | `["serfHealth"]` |
+| `Checks` `["serfHealth","chk1"]`, `["chk1","serfHealth"]`, `["serfHealth","serfHealth"]` | as sent, same order | `["serfHealth"]` |
+| `Checks` `[]`; `null` | `[]`; `null` | **`[]`** |
+| `NodeChecks` with any names, `serfHealth` or not | `null` | as sent, nothing is added |
+| `NodeChecks` `[]`; `null` | `null` | `[]`; `null` |
+| `Checks` `["chk1"]`, `NodeChecks` `["chk2"]`, `["serfHealth"]` or `["chk1"]` | as sent | as sent |
+| `Checks` `["chk1"]`, `NodeChecks` `[]`; `null` | **`null`** | `[]`; `null` |
+| `Checks` `["serfHealth"]`, `NodeChecks` `["chk1"]` | `null` | `["chk1"]` |
+| `Checks` `[]` or `null`, `NodeChecks` `["chk1"]`, `[]` or `null` | as sent | **`[]`** |
+
+- `/v1/session/info/:id` has **no key `Checks` when it is `null` or `[]`**; `NodeChecks` and `ServiceChecks` are always there, `[]` and `null` told apart. `Session.Get` on `0x04` has all three keys.
+- **Names are stored as sent**: twice if sent twice, `CHK1` for `chk1` too. The check is found in any case, and `chk1` going critical ends the session of `CHK1`. `SERFHEALTH` is not `serfHealth` for rule 3.
+- `Checks` and `NodeChecks` do not ask what a check belongs to: `svc1` of a service is accepted in both, `chk1` of the node in `ServiceChecks`.
+- **`ServiceChecks`** is a list of `{"ID", "Namespace"}`, stored as sent (`[]` as `[]`, else `null`), and changes neither of the other two: alone it leaves `NodeChecks` `["serfHealth"]`. `Namespace` is accepted with any value (`default`, `""`, `x`), stored and shown, `""` when absent, and the check is found all the same. An unknown key in an entry is ignored. `["svc1"]` is 400 `Request decode failed: json: cannot unmarshal string into Go struct field .Alias.ServiceChecks of type structs.ServiceCheck`.
+- Refused with 500, in any of the three lists: an unknown name `apply failed: Missing check 'none' registration`; `""`, `[{}]` or `[null]` `apply failed: failed check lookup: index error: object is missing a value for this index`; a check in critical state `apply failed: Check 'chk1' is in critical state`. This looks at the lists after the rules above: a node without `serfHealth`, or with it critical, refuses `{}`, `Checks` `["chk1"]` and `ServiceChecks` alone, and accepts `NodeChecks` `[]` and `Checks` `["chk1"]` with `NodeChecks` `["chk2"]`.
+- **On `0x04` the leader adds nothing and drops nothing**: `Session.Apply` with `Checks` `["chk1"]` alone is stored with `NodeChecks` `null`, without any list with none, and neither needs a `serfHealth`. `Checks` `["chk1"]` with `NodeChecks` `[]` stays so. The refusals are the same texts.
+
+**Which check ends the session** [`w19`]: each check that stands in one of the three stored lists, and no other. One check was registered as critical through the catalog; 1 s later the session was gone and its lock released, or both were as before:
+
+| Body | Ended by |
+|---|---|
+| `{}`; `Checks` `["serfHealth"]` | `serfHealth` |
+| `Checks` `["chk1"]`, also with `NodeChecks` `["serfHealth"]` | `serfHealth`, `chk1` |
+| `Checks` `["chk1","chk2"]`; `["svc1"]` | `serfHealth` and those named |
+| `NodeChecks` `["chk1"]`; `["svc1"]` | `chk1`; `svc1`; **not `serfHealth`** |
+| `Checks` `["chk1"]`, `NodeChecks` `["chk2"]` | `chk1`, `chk2`; not `serfHealth` |
+| `Checks` `[]`; `NodeChecks` `[]`; `Checks` `["chk1"]` with `NodeChecks` `[]`; `Checks` `[]` with `NodeChecks` `["chk1"]` | **none of the four** |
+| `ServiceChecks` `[{"ID":"svc1"}]`; with `NodeChecks` `[]` | `serfHealth`, `svc1`; `svc1` |
+| on `0x04`: no list; `Checks` `["chk1"]`; `NodeChecks` `["chk1"]`; both `["chk1"]`, `["chk2"]`; `ServiceChecks` alone | none; `chk1`; `chk1`; `chk1`, `chk2`; `svc1` |
+
+*Not recorded:* a create on a client agent (the follower stands for it), and a check in warning state or deleted for lists other than `Checks` `["chk1"]` (`server.md` 6.1, 6.4).
+
+**What a registration stores** [`f12`], read over `0x04` after a registration with only `Node`, `Address`, `Service.Service` and `Check.Name`. HTTP, `PUT /v1/txn` and `Catalog.Register` on `0x04` store the same (with more fields than these a transaction loses some, 9.21):
 
 | Field | Stored | Shown on HTTP |
 |---|---|---|
@@ -974,7 +1072,8 @@ The metadata are the body keys `Index`, `LastContact`, `KnownLeader`, `Consisten
 | one operation or more writes, or a node, service or check operation has an unknown verb | **no**, with 200 and with 409 alike, whichever operation failed |
 
 - An unknown KV verb does not make a transaction a write; an unknown verb of the other kinds does.
-- `?stale`, `?consistent`, `?cached`, `index` and `wait` change nothing on a server that leads.
+- **`Index` is always 1** [`w6`], for `[]`, `get`, `get-tree` and a node `get`, found or not, while the applied Raft index went from 21 to 28 by writes of KV, catalog and session. It is neither the last applied index nor the `X-Consul-Index` of the read of the same key.
+- `?stale`, `?consistent`, `?cached`, `index` and `wait` with good values change nothing on a server that leads. A transaction that only reads refuses unreadable ones and `stale` with `consistent`; one that writes does not look at them (9.18).
 - A 409 names every failing operation, not only the first (`OpIndex` 0 and 1 for two missing keys). An empty `Verb` is `unknown KV operation: `.
 
 ### 9.16 `PUT /v1/internal/service-virtual-ip` [`f15`]
@@ -1016,3 +1115,495 @@ A node with one check whose `Definition` has `Interval` `10s`, `Timeout` `500ms`
 | `any Checks as c { ... }`, `all Checks as c { ... }` | 500 `...evaluator: 1:5 (4): no match found, expected: "!=", ...`: 2.1.1 does not know the form |
 
 With `?cached` the texts lose the part up to `evaluator: ` (9.5).
+
+### 9.18 Parameters of a write, and the order of the checks [`w1`, `w20`]
+
+Each route was asked with a good body and one parameter. "Checked" is 400 and nothing written; "ignored" is the usual answer and the write carried out. Texts as for reads (3.3, 9.10): `Invalid index`, `Invalid wait time`, `Cannot specify ?stale with ?consistent, conflicting semantics.` (also for `max_stale=1s&consistent`), `Invalid max_stale value "abc"`, `Invalid Cache-Control header.`
+
+| Route | `index=abc`, `wait=abc`, `stale&consistent`, `max_stale=abc`, `Cache-Control: max-age=abc` | `ns=x`, `ns=default`, `partition=x` |
+|---|---|---|
+| `PUT` and `DELETE /v1/kv/:key`, `PUT /v1/session/renew/:id` | checked | checked |
+| `PUT /v1/txn`, all operations read | checked | **ignored** |
+| `PUT /v1/txn` with a write | ignored | **ignored** |
+| `PUT /v1/catalog/register`, `catalog/deregister`, `session/create`, `session/destroy/:id`, `coordinate/update` | ignored | checked |
+| `POST /v1/query`, `PUT` and `DELETE /v1/query/:id`, `PUT /v1/operator/autopilot/configuration` | ignored | **ignored** |
+
+`ns=` (empty) and `near=x&cached` pass everywhere. **`GET` of the query, autopilot and Raft configuration routes** (list in 9.10) ignores `ns` and `partition` too, `x` and `default`, alone and both, and answers as usual; `index=abc` is checked there (400) [`w20`].
+
+**Order.** The path (404) and the method (405) come first (tried on KV and `catalog/nodes`).
+
+| Route | Then, in this order |
+|---|---|
+| `PUT /v1/kv/:key` | a key that is refused (500, `%2Fa`); `ns` (400); `Conflicting flags` (400); `flags=` and `cas=` that are no number (500); the size (413); `dc=nope` (500) or an empty `acquire=` (500 `missing session`). `index=abc` is refused before the size; against the others it was not tried. |
+| `PUT` and `DELETE /v1/kv/` | `ns` before `Missing key name` |
+| `catalog/register` | the size, `ns`, the JSON |
+| `session/create` | `ns`, the JSON, the datacenter |
+| `session/renew/` | `ns` before the missing ID |
+| `txn` | 9.21 |
+
+Of `ns` and `partition` together `ns` is named.
+
+### 9.19 Names in a type error [`w2`, `w14`, `w15`, `w17`]
+
+The text is `json: cannot unmarshal <JSON type> into Go struct field <path> of type <type>`, and `json: cannot unmarshal <JSON type> into Go value of type <type>` for the whole body or a whole list entry. The JSON type is `number`, `string`, `bool`, `object` or `array`; a number that does not fit is printed with its value: `number -1` for an unsigned field, `number 80.5` for an `int`. **Types with a name are printed with the name**, not as the basic type.
+
+**The path** is the name of the innermost named struct, then the keys from the body down to the field, without list positions and without the keys of maps: `Checks[0].Name` is `HealthCheck.Checks.Name`, `Service.TaggedAddresses.lan.Port` is `ServiceAddress.Service.TaggedAddresses.Port`. The keys are in the spelling of the field, not of the request (`H2PingUseTLS`). Some objects have no name of their own and put the word `Alias` before their keys instead, and the first word stays that of the object around them:
+
+| Object | Path of a key in it |
+|---|---|
+| `Check.Definition` | `HealthCheck.Check.Definition.Alias.HTTP` |
+| `Service.Proxy` | `NodeService.Service.Proxy.Alias.Mode` |
+| `Service.Proxy.Upstreams` | `NodeService.Service.Proxy.Alias.Upstreams.Alias.LocalBindPort` |
+| `Service.Proxy.Expose.Paths` | `NodeService.Service.Proxy.Alias.Expose.Paths.Alias.ListenerPort` |
+| other objects in `Proxy` | `NodeService.Service.Proxy.Alias.MeshGateway.Mode`, the same for `Expose`, `TransparentProxy`, `AccessLogs` |
+| `Service.Proxy.LocalServicePorts` | `NodeService.Service.Proxy.Alias.LocalServicePorts.Port`; but `Service.Ports` is `ServicePort.Service.Ports.Port` |
+| `Service.Connect` | `NodeService.Service.Connect.Alias.Native` |
+| `Service.Connect.SidecarService`, its `Check` and `Checks` | `NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.HTTP`, `...SidecarService.Alias.Checks.Alias.HTTP` |
+| a key with `_`, in any of these | the key as the struct has it, **without the last `Alias`**: `...SidecarService.Alias.Check.tls_server_name`, `...Proxy.Alias.Upstreams.destination_port`; `ServiceID` of a `Check` too (`...Check.ServiceID`), and `Args` is `...Check.args`. Below such a key too: `...Proxy.mesh_gateway.Mode` |
+| the body of `session/create` and `catalog/deregister` | `.Alias.Name` (nothing before the first dot); but `ServiceCheck.Alias.ServiceChecks.ID`, and **`Address` of `catalog/deregister` is `.Address`** |
+
+**The first word** for the body itself: `RegisterRequest`, `CoordinateUpdateRequest`, `PreparedQuery`, `AutopilotConfiguration`, in a transaction `TxnOp`; inside: `NodeService`, `HealthCheck`, `Weights`, `ServiceAddress`, `Locality`, `Coordinate`, `ServiceQuery`, `QueryFailoverOptions`, `QueryTemplateOptions`, `QueryDNSOptions`, in a transaction `KVTxnOp`, `NodeTxnOp`, `ServiceTxnOp`, `CheckTxnOp`, `Node`, `AgentService`, `AgentWeights`, `HealthCheck`. In a transaction the path repeats the key: `Node.Node.Node.Address`, `AgentService.Service.Service.Port`, `AgentWeights.Service.Service.Weights.Passing`, `HealthCheck.Check.Check.Name`.
+
+| Field | Type in the text |
+|---|---|
+| register `ID` | `types.NodeID` |
+| `CheckID`, an entry of `IgnoreCheckIDs`; `IgnoreCheckIDs`, session `Checks` | `types.CheckID`; `[]types.CheckID` |
+| register `Service`, `Check`, `Checks` | `structs.NodeService`, `structs.HealthCheck`, `structs.HealthChecks` |
+| `TaggedAddresses`, `NodeMeta` of register, `Meta` | `map[string]string`; one value of them `string` |
+| service `Kind`, `Weights`, `Locality` | `structs.ServiceKind`, `structs.Weights`, `structs.Locality` |
+| `Ports`, `Proxy.LocalServicePorts`; an entry | `structs.ServicePorts`; `structs.ServicePort` |
+| `Checks` of `SidecarService`; `SuccessBeforePassing` | `structs.CheckTypes`; `int` |
+| service `TaggedAddresses`; one of them | `map[string]structs.ServiceAddress`; `structs.ServiceAddress` |
+| `Proxy.Mode`, `MeshGateway`, its `Mode`, `Expose`, its `Paths` | `structs.ProxyMode`, `structs.MeshGatewayConfig`, `structs.MeshGatewayMode`, `structs.ExposeConfig`, `[]structs.ExposePath` |
+| `Proxy.TransparentProxy`, `AccessLogs`, `EnvoyExtensions`, `Upstreams`, `Config` | `structs.TransparentProxyConfig`, `structs.AccessLogsConfig`, `[]structs.EnvoyExtension`, `structs.Upstreams`, `map[string]interface {}` |
+| `Definition.Header`; one value; an entry of it | `map[string][]string`; `[]string`; `string` |
+| `Definition.OutputMaxSize`, autopilot `MinQuorum` | `uint` |
+| autopilot `MaxTrailingLogs`; KV `Flags`, `Index` | `uint64` |
+| `Port`, `ExposedPort`, `Weights.Passing`, `LocalBindPort`, `ListenerPort`, `NearestN` | `int` |
+| `Coord`; `Vec`; `Error`, `Height`, an entry of `Vec` | `coordinate.Coordinate`; `[]float64`; `float64` |
+| session `Behavior`, `ServiceChecks`, an entry of it | `structs.SessionBehavior`, `[]structs.ServiceCheck`, `structs.ServiceCheck` |
+| query `Service`, its `Failover`, `Template`, `DNS` | `structs.ServiceQuery`, `structs.QueryFailoverOptions`, `structs.QueryTemplateOptions`, `structs.QueryDNSOptions` |
+| transaction: the body, an entry, `KV`, `Node`, `Service`, `Check` | `api.TxnOps`, `api.TxnOp`, `api.KVTxnOp`, `api.NodeTxnOp`, `api.ServiceTxnOp`, `api.CheckTxnOp` |
+| in a transaction's service `AI`, `Ports`, `Connect`, its `SidecarService` | `api.AgentServiceAI`, `api.ServicePorts`, `api.AgentServiceConnect`, `api.AgentServiceRegistration` (this one after `AgentServiceConnect.Service.Service.Connect.`, the others after `AgentService.Service.Service.`) |
+| the objects in them; `Verb` of `KV` and of `Node` | `api.Node`, `api.AgentService`, `api.HealthCheck`; `api.KVOp`, `api.NodeOp` |
+| KV `Value`; `ID` of a node and `CheckID` in a transaction | `[]uint8`; `string` |
+| `Tags`, `ServiceTags`, `ScriptArgs`, `NodeChecks`, `Datacenters`; an entry | `[]string`; `string` |
+| switches (`EnableTagOverride`, `TLSSkipVerify`, `Native`, `Checks` of `Expose`, `OnlyPassing`) | `bool` |
+| the other fields tried, which hold a text | `string` |
+
+A wrong type for an object without a name prints the whole struct: `Check.Definition` is `struct { Interval interface {}; Timeout interface {}; DeregisterCriticalServiceAfter interface {}; TTL interface {}; *structs.Alias }`; in a transaction `struct { IntervalDuration interface {}; TimeoutDuration interface {}; DeregisterCriticalServiceAfterDuration interface {}; *api.Alias }`. `Service.Connect`, its `SidecarService`, a `Check` in that, and `Service.Proxy` likewise (long, in `logs/w2-1.txt` and `logs/w14-1.txt`). As the whole body: `session/create` `struct { LockDelay interface {}; *structs.Alias }`, `catalog/deregister` `struct { Address string; *structs.Alias }`, query `structs.PreparedQuery`, autopilot `api.AutopilotConfiguration`.
+
+**Durations are no type errors.**
+
+| Field | Sent | Result |
+|---|---|---|
+| `Definition.Interval`, `Timeout`, `DeregisterCriticalServiceAfter`, `TTL` on `catalog/register` | `true`, `[]`, `{}` | 200; for `Interval` `true`, `[]`, `{}` and `TTL` `true` the stored value was read back: 0 |
+| the same | `1.5` | 200; stored as 1 ns for `Interval` and `Timeout` (a fraction is cut) |
+| the same | `"x"` | 400 `Request decode failed: time: invalid duration "x"` |
+| `Definition.Interval` in a transaction; autopilot durations | `true`; `[]` (autopilot) | 400 `strconv.ParseFloat: parsing "true": invalid syntax`, `... parsing "[]": ...` |
+
+### 9.20 Keys of a registration [`w3`, `w14`, `w15`, `w16`, `w17`, `w20`]
+
+`PUT /v1/catalog/register` with a good node and service or check and one more key:
+
+| Key | Result |
+|---|---|
+| `Token` | 200, no effect seen |
+| `CreateIndex`, `ModifyIndex` in the request, the service or the check | 200, ignored: the indexes are those of the write |
+| `SkipNodeUpdate` | 200; the node was new, and it was stored |
+| `Locality` of the request and of the service | 200, stored with the node and with the service |
+| **`PeerName`** with a value, in the request, the service or the check | **500 `cannot register requests with PeerName in them`**, nothing stored |
+| in the request: `RaftIndex`, `EntMeta`, `EnterpriseMeta`, `AllowStale`, `NodeName` | 400 unknown field |
+| in the service: **`LocallyRegisteredAsSidecar`**, `Datacenter`, `ContentHash`, `Partition`, `Name`, `tagged_addresses` | 400 unknown field |
+| in the check: `Datacenter`, `Partition`, `id` | 400 unknown field |
+| `Namespace` in the request, the service or the check, `""` and `null` too | 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature` |
+| **`namespace`, `NAMESPACE`, `nameSpace`** there [`w17`]; the same in `catalog/deregister` | 400 with the short text and the key as sent: `json: unknown field "namespace"` |
+
+**The `ID` of the node** [`w20`] is checked as a UUID; a refused one stores nothing. The text is the same on all three ways: `PUT /v1/catalog/register` 500 with the text alone, `Catalog.Register` on `0x04` `Error`, `PUT /v1/txn` 409 with it as `What`.
+
+| `ID` | Result |
+|---|---|
+| `x`, 35 or 37 characters, a UUID without dashes or in `{}` | `Bad node ID: uuid string is wrong length` |
+| 36 characters, but the dashes are not at 8, 13, 18 and 23 (36 times `g` too) | `Bad node ID: uuid is improperly formatted` |
+| 36 characters, dashes right, the last character `g` | `Bad node ID: encoding/hex: invalid byte: U+0067 'g'` |
+| `""` | stored, shown as `""` |
+| **a UUID in capitals or mixed** | **stored and shown as sent**, over HTTP and on `0x04` |
+
+IDs are compared without regard to case: node `other2` with the ID of node `other` in capitals was a rename (`other` was gone, the ID now in capitals). The same node sent again with its ID in small letters shows the small ones.
+
+**Second spellings with `_`.** `Proxy` takes them: `destination_service_name`, `local_service_port`, `mesh_gateway` and `transparent_proxy` were stored; in an upstream `destination_name`, `local_bind_port` and `destination_port`; in `Expose.Paths` `listener_port`. With both spellings in one object the one without `_` wins, in either order, unless it is empty (below). They are unknown keys in `TransparentProxy` (`outbound_listener_port`) and in the service itself (`tagged_addresses`). `Connect.sidecar_service` is known. All other names with `_` that the server knows are in the struct text of `Service.Proxy = 5` in `logs/w2-1.txt`.
+
+**Both spellings in one object, the rule** [`w17`]. Tried in a check of `SidecarService` (`ScriptArgs`, `args`, `script_args`; `TLSServerName`; `TLSSkipVerify`; `DeregisterCriticalServiceAfter`), in `Proxy` (`LocalServicePort`, `DestinationServiceName`, `MeshGateway`, `LocalServicePorts`), in an upstream (`LocalBindPort`, `DestinationName`) and in a path of `Expose` (`ListenerPort`), each in both orders:
+
+- **A wrong type is 400 in the one that loses as well**, before and after the good one, with the path of 9.19: `{"ScriptArgs":["a"],"args":[5]}` is `cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type string`, `{"LocalServicePort":1,"local_service_port":"x"}` is `string into Go struct field NodeService.Service.Proxy.local_service_port of type int`, with `80.5` `number 80.5 into ...`. An unknown key inside the object that loses is 400 too. Nothing is stored.
+- **Each spelling is read by itself, in the order of the body, as one key sent several times (9.14); only then the two are compared.** The one without `_` counts, unless it is empty at the end: `""`, `0`, `false`, an empty list, an object without a value. So the place of the other spelling does not matter:
+
+| Sent | Stored |
+|---|---|
+| `{"ScriptArgs":["b"],"args":["a"],"ScriptArgs":null}`, or `[]` at the end | `["a"]` |
+| `{"TLSServerName":"x","tls_server_name":"s","TLSServerName":""}` | `s` |
+| the same with **`null`** at the end | **`x`**: `null` changes nothing for a text or a number |
+| `{"LocalServicePort":1,"local_service_port":2,"LocalServicePort":0}`; `null` | 2; 1 |
+| `{"MeshGateway":{"Mode":"local"},"mesh_gateway":{"Mode":"remote"},"MeshGateway":{}}`, or `null` | `local`; with `{}` or `null` alone `remote` |
+| `LocalServicePorts` with `[]` or `null` at the end | the list of `local_service_ports` |
+
+- **`DeregisterCriticalServiceAfter` differs.** It counts whenever it is there and not `null`: `"0s"` and `[]` beside `"deregister_critical_service_after":"2s"` are stored as 0. And then the other one is not read: `"x"` in it is 200. With `null` or without it `"x"` is 400 `time: invalid duration "x"`.
+
+**Unknown keys further down** are 400 in `Weights`, `Locality`, a tagged address, `Proxy` (`MutualTLSMode` too), `MeshGateway`, `Expose` and its `Paths`, `Upstreams`, `TransparentProxy`, `AccessLogs` and `Connect.SidecarService`. They are **ignored directly in `Connect` and in `Definition`** (`IntervalDuration`, `tls_skip_verify` too), and `Proxy.Config` keeps any key.
+
+| Sent | Result |
+|---|---|
+| `"Weights": {}` or `null` | 1 and 1 |
+| `"Weights": {"Passing": 3}` | `Passing` 3, `Warning` **0** |
+| `"Connect": {"Native": true}` without `Port` | 500 `1 error occurred:`, newline, tab, `* Port or SocketPath must be set for a Connect native service.`, two newlines; nothing stored |
+| the same with `Port` | stored; the service gets the tagged address `consul-virtual` `240.0.0.1` |
+| `"Connect": {"SidecarService": {}}`, `"Ports": []` | 200 |
+
+**`Service.Ports`** [`w14`], a list of `{"Name", "Port", "Default"}`; the keys in any case, an unknown key is 400. **The port of the default entry is also stored as the service's `Port`.** `[{"Name":"a","Port":80,"Default":true}]` is stored on `0x04` with `Port` 80 and reads back as sent, `Default` `false` written out, on `/v1/catalog/node/:n` and `/v1/health/service/:s` as `"Port":80,"Ports":[...]` and on `/v1/catalog/service/:s` as `"ServicePort":80,"ServicePorts":[...]`.
+
+| Sent | Result |
+|---|---|
+| `[]` | stored as an empty list; no key `Ports`, but `"ServicePorts":[]`; a `Port` beside it is kept |
+| `null` | as absent: `"ServicePorts":null` |
+| two entries, one of them the default; names that differ in case only; port 70000 | 200 |
+
+Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newlines; nothing is stored:
+
+| Sent | Text |
+|---|---|
+| `[null]`, an entry without `Name` | `Ports.Name cannot be empty` |
+| an entry without `Port` | `Ports.Port must be greater than zero` |
+| the same name twice | `Ports.Name "a" has to be unique` |
+| two defaults | `Only one port can be marked as default` |
+| no default, with one entry too | `One of the Ports must be marked as Default` |
+| `Port` beside it, the same number too | `Cannot set both Port and Ports` |
+| in a `connect-proxy` | `2 errors occurred:` with `Ports cannot be set for a connect-proxy` and `Port or SocketPath must be set for a connect-proxy`, a line each |
+
+**The leader applies the same rules on `0x04`** [`w16`]. 21 services, each sent as `Catalog.Register` and to `/v1/catalog/register`: the same ones are refused, `Error` of the reply header is the text of the 500, newlines included, and what is stored is the same. `Port` beside `Ports` is refused whether it is the default entry's number, another entry's or neither. Several faults are one text, a line each, `Cannot set both Port and Ports` first: `2 errors occurred:` with it and `One of the Ports must be marked as Default`, `Only one port can be marked as default`, `Ports.Name "a" has to be unique` (this one also for two defaults of one name), `Ports.Name cannot be empty` or `Ports.Port must be greater than zero`.
+
+**A `connect-proxy` needs `Port` or `SocketPath`** [`w16`], on `0x04` and over HTTP:
+
+| `Service` with `"Kind":"connect-proxy"` and | Result |
+|---|---|
+| neither `Port` nor `Ports`; `"Ports":[]` | refused: `1 error occurred:` with `Port or SocketPath must be set for a connect-proxy` |
+| `SocketPath` only; `Port` only | stored |
+| `Ports` and `Port` | refused: `1 error occurred:` with `Ports cannot be set for a connect-proxy`; no line about both |
+| no `Port`, no `Proxy.DestinationServiceName` | refused: `2 errors occurred:` with the line about `Port or SocketPath`, then `Proxy.DestinationServiceName must be non-empty for Connect proxy services` |
+
+**An agent sends `Ports` with `Port` 0** [`w16`; the requests read from the packets that reach the leader's port 8300]. `PUT /v1/agent/service/register` on a client agent, and for the first row and for `Port` alone also on a server that follows; the leader answers with an empty `Error`:
+
+| Sent to the agent | `Port`, `Ports` in its `Catalog.Register` | `ServicePort`, `ServicePorts` on `/v1/catalog/service/:s` |
+|---|---|---|
+| `Ports` with a default of port 80, alone or as the second of two | **0**, the list as sent, `Default` `false` written out | **80**, the list |
+| `Port` 70 and `Ports` `[]`; `null`; absent | 70, `[]`; `null`; `null` | 70, `[]`; `null`; `null` |
+| a `connect-proxy` with `SocketPath` only | 0, `null` | 0, `null` |
+
+- `/v1/agent/service/:id` shows `"Port":80` beside `Ports` all the same, so what the agent shows is not what it sends. For `[]` and `null` it has no key `Ports`.
+- No default, `Port` beside `Ports`, and a `connect-proxy` with `Ports` or with neither are refused by the agent (tried on the client): 400, `Validation failed: ` and the text of the leader. Nothing is kept or sent. `Ports` beside `"Connect":{"SidecarService":{}}` is 400 `Validation failed: named service ports in the service mesh require Consul Enterprise`.
+- **The agent sends a service with `Ports` again about once a minute**: 4 requests for each in a little over four minutes, the same each time, and 1 for each of the other services. `ModifyIndex` of the service does not rise.
+- In the second run the client had the follower as its server for a while; the follower passes the request on with the same `Port` 0 and `Ports`.
+- On the leader's own agent the agent's answers and the catalog are the same. Its request was *not recorded*: it does not cross the network interface.
+- *Not recorded:* `Ports` in a service definition of the agent's configuration, and a leader that refuses what an agent sends. `Ports` in a transaction: 9.21.
+
+**`AI`, the `ID` of a sidecar, `Ports` with `Connect`** [`w17`]. 26 services, each sent as `Catalog.Register` on `0x04` and to `/v1/catalog/register`: `Error` is the text of the 500 for the 22 that are refused, and nothing of them is stored; the other 4 are stored alike.
+
+- `AI` with any object is refused with `ai is ent only feature`, `null` is as absent. An `ID` in `Connect.SidecarService` is refused with the text of the table below.
+- **Several faults are one text in this order**, whatever the order of the keys. `AI`, a sidecar `ID` and `Port` beside `Ports` are `3 errors occurred:`, newline, then the first, the fourth and the sixth line, each as tab, `* `, text, newline, and one more newline at the end:
+
+  1. `ai is ent only feature`
+  2. `Ports cannot be set for a connect-proxy`, then `Port or SocketPath must be set for a connect-proxy`: **both only without `AI`**
+  3. `Proxy.DestinationServiceName must be non-empty for Connect proxy services`
+  4. `A SidecarService cannot specify an ID as this is managed by the agent`
+  5. `Port or SocketPath must be set for a Connect native service.`
+  6. `Cannot set both Port and Ports`, not in a `connect-proxy`
+  7. the other lines about `Ports` (`One of the Ports must be marked as Default`)
+
+  4 before 5 was seen with `AI`, 5 before 7 without a sidecar.
+- `Ports` beside `"Connect":{"SidecarService":{}}` **is stored by the leader**; it is the agent that refuses it. `Ports` with a default beside `"Connect":{"Native":true}` is refused for the missing port: the port of the default entry does not count there.
+
+
+**`Service.Proxy.LocalServicePorts`** (also `local_service_ports`) [`w14`] has the same entries and the same 400s, but **none of these rules**: all the lists above are 200 and stored as sent, `[null]` as `[{"Name":"","Port":0,"Default":false}]`, also beside a `LocalServicePort`, which it does not change. `[]` and `null` are stored as `null` and not shown.
+
+**The checks of `Connect.SidecarService`** [`w14`], `Check` and `Checks` alike. The sidecar definition is stored with the service and shown on `/v1/catalog/node/:n` under `Connect.SidecarService`.
+
+| Check | Result |
+|---|---|
+| an unknown key, alone or beside `"Interval":"1s"` | 400 `json: unknown field "Nope"` (unlike in `Definition`) |
+| `"Interval": "1s"`; `5`; `"TTL": 5` | 200; stored as nanoseconds, and **shown as a number**: `1000000000`, `5` |
+| `"Interval": true` | 200, stored as 0 |
+| `"Interval": "x"` | 400 `time: invalid duration "x"` |
+| `"SuccessBeforePassing": "1s"`, `"HTTP": 5` | 400, type error (9.19) |
+| `null`; `"Checks": [null]` | 200; `"Checks":[null]` is stored and shown |
+
+**All keys of such a check** [`w15`]. Each was sent once with a wrong and once with a good value, in `Check` and in `Checks`, with the same result. "Stored as" is the msgpack key on `0x04`; HTTP shows the same key, and every key of the check, empty ones too (`"ScriptArgs":null`, `"Interval":0`).
+
+| Key in the request | Type in the error text | Stored as |
+|---|---|---|
+| `CheckID` | `types.CheckID` | `CheckID` |
+| `Name`, `Status`, `Notes`, `HTTP`, `H2PING`, `Method`, `Body`, `TCP`, `UDP`, `AliasNode`, `AliasService`, `DockerContainerID`, `Shell`, `GRPC`, `OSService`, `TLSServerName`, `ProxyHTTP`, `ProxyGRPC` | `string` | the same |
+| `H2PingUseTLS`, `DisableRedirects`, `TCPUseTLS`, `GRPCUseTLS`, `TLSSkipVerify` | `bool` | the same |
+| `SuccessBeforePassing`, `FailuresBeforeWarning`, `FailuresBeforeCritical`, `OutputMaxSize` | `int` (`OutputMaxSize` in a `Definition` is `uint`) | the same |
+| `Interval`, `Timeout`, `TTL`, `DeregisterCriticalServiceAfter` | none: `time: invalid duration "x"` | the same, nanoseconds |
+| `ScriptArgs` | `[]string` | `ScriptArgs` |
+| `Header` | `map[string][]string` | `Header` |
+| `args`, `Args`, `script_args` | `[]string` | `ScriptArgs` |
+| `deregister_critical_service_after` | none, as above | `DeregisterCriticalServiceAfter` |
+| `docker_container_id`, `tls_server_name` | `string` | `DockerContainerID`, `TLSServerName` |
+| `tls_skip_verify`, `tcp_use_tls`, `grpc_use_tls`, `h2ping_use_tls` | `bool` | `TLSSkipVerify`, `TCPUseTLS`, `GRPCUseTLS`, `H2PingUseTLS` |
+| **`ServiceID`, `service_id`** | `string` | **accepted and dropped**: neither stored nor shown |
+
+- 400 unknown field: `SessionName` (a `Definition` has it), `ID`, `Token`, `Type`, `Output`, `Node`, `ServiceName`, `ServiceTags`, `ExposedPort`, `Script`, `Datacenter`, `Partition`, `EnterpriseMeta`, `PeerName`, `CreateIndex`, `Definition`, `Namespace` (with the text of the table above), and `check_id`, `session_name`, `service_name`, `os_service`, `alias_node`, `alias_service`, `disable_redirects`, `output_max_size`, `success_before_passing`, `failures_before_warning`, `failures_before_critical`, `proxy_http`, `proxy_grpc`, `h2_ping_use_tls`.
+- Both spellings in one check, in either order: the one without `_` wins, unless it is empty (`"TLSServerName":""` with `"tls_server_name":"snake"` is `snake`); the whole rule, and the exception `DeregisterCriticalServiceAfter`, is above. So for a bool `true` wins: `"TLSSkipVerify":false,"tls_skip_verify":true` is `true`. For the arguments `ScriptArgs` comes before `args`, and `args` before `script_args`.
+- **`H2PING` alone sets `H2PingUseTLS` to `true`**; `"H2PingUseTLS":false` or `"h2ping_use_tls":false` beside it keeps it `false`.
+
+**All keys of `Connect.SidecarService`** [`w15`], in the same way:
+
+| Key | Type in the error text |
+|---|---|
+| `Name`, `Address`, `SocketPath`, `Token` | `string`; `Token` is stored and shown |
+| `Kind` | `structs.ServiceKind`; any text is stored |
+| `ID` | `string`; a value is 500 `1 error occurred:`, newline, tab, `* A SidecarService cannot specify an ID as this is managed by the agent`, two newlines |
+| `EnableTagOverride`, `enable_tag_override` | `bool` |
+| `Port`; `Ports`; `Tags`; `Meta` | `int`; `structs.ServicePorts`; `[]string`; `map[string]string` |
+| `TaggedAddresses`, `tagged_addresses` | `map[string]structs.ServiceAddress` |
+| `Weights`; `Locality` | `structs.Weights`; `structs.Locality` |
+| `Check`; `Checks` | the struct text; `structs.CheckTypes` |
+| `Proxy`, `Connect`, `AI` | the struct text |
+
+- 400 unknown field: `Service`, `Datacenter`, `Namespace`, `Partition`, `EnterpriseMeta`, `PeerName`, `ContentHash`, `LocallyRegisteredAsSidecar`, `CreateIndex`, `ModifyIndex`, `socket_path`, `sidecar_service`.
+- HTTP shows every key, `"Ports":null` too, but `Kind` and `AI` only when set.
+- **`Service` itself has neither `Check` nor `Checks`** (400 unknown field).
+- `Service.AI`: `{}` is 500 with `* ai is ent only feature` in the same form; an unknown key in it is 400; `null` is as absent. In a sidecar definition `AI` is not refused: `{"InferenceModel":{},"MCPServer":{}}` (also `inference_model`, `mcp_server`) is stored on `0x04` with the keys `Agent`, `InferenceModel` {`Defaults`, `Path`, `Protocol`}, `MCPServer` {`Path`, `ProtocolVersion`, `Transport`} and `Role`. The types of these inner keys were not recorded.
+
+**An upstream has `DestinationPort`** [`w15`], a `string`, also `destination_port`; stored, shown when not empty, accepted in a `connect-proxy` too.
+
+### 9.21 Transactions: keys, verbs, order [`w4`, `w5`, `w7`, `w8`, `w17`, `w20`]
+
+**Keys** of the object in a `set`. A transaction reads other types than `catalog/register`, so the lists differ. An unknown key is 400 `Failed to parse body: json: unknown field "Nope"`, and then nothing of the transaction is stored; "ignored" is 200.
+
+| Object | Accepted and ignored | 400 unknown field |
+|---|---|---|
+| `Service` | `Datacenter` (any), `ContentHash`, **`Namespace`, `Partition`** (any value), `CreateIndex`, `ModifyIndex`, `Locality` | `LocallyRegisteredAsSidecar`; in `Proxy` `destination_service_name` and unknown keys; unknown keys in `Weights` |
+| `Node` | `Partition`, `Locality`, `CreateIndex`, `ModifyIndex` | `Namespace`, `NodeMeta` |
+| `Check` | `Namespace`, `Partition`, `CreateIndex`, `ModifyIndex`; an unknown key in `Definition` | `Datacenter`, **`Interval`** (beside `Definition`) |
+| `KV` | `Namespace`, `Partition` | `CreateIndex`, `ModifyIndex`, `LockIndex`, `RaftIndex`, `EnterpriseMeta` |
+| an entry | | **`Session`, `Intention`**, whatever their value (`null` too) |
+| beside `Verb` and the object | | `Namespace` and an unknown key |
+
+- `PeerName` with a value, in a node, service or check: 409 `modifying peer-imported catalog objects is not supported`.
+- **A node's `Datacenter` is stored as sent**, `nope` too. A bad `ID` is 409 with the texts of 9.20.
+- A check's `Type`, `ExposedPort`, `ServiceName` and `ServiceTags` are stored as sent; with a `ServiceID` the name and the tags of the service replace them.
+- `"Definition": null` closes the connection without an answer, as in 9.4. `Definition.IntervalDuration` is read here: 5 is `5ns`.
+- **`Interval` and `IntervalDuration` together** [`w20`]: **the one with `Duration` wins**, in both orders of the keys, against `"10s"`, `"0s"` and `0`; and **also when it is itself `"0s"` or `0`**: then nothing is stored (`Definition` `{}`, 0 on `0x04`). Only `null` in it leaves the plain one. The plain one alone works as well. Both are read, so a fault in either is 400, even if the other wins: `""` in either is `Failed to parse body: time: invalid duration ""`, `"x"` likewise, and **`"Interval":null` is `Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax`**. The answer of the transaction and `/v1/health/node/:node` show the result under the plain name (`"Interval":"20s"`). `Timeout` and `DeregisterCriticalServiceAfter` with their `Duration` names do the same in all these cases.
+
+**`Ports`, `AI` and `Connect` in a `set`** [`w17`]. **`PUT /v1/txn` drops all three without a word; `Txn.Apply` on `0x04` keeps them and checks them as a registration.** The 26 services of 9.20:
+
+| Service | `PUT /v1/txn` | `Txn.Apply` |
+|---|---|---|
+| `Ports` alone, with a default | 200; **stored with `Port` 0**, `Ports` `null`: `"ServicePort":0,"ServicePorts":null` | stored with `Port` 80 and `Ports` |
+| `Ports` without a default | 200, the same | refused |
+| `Port` 70 beside `Ports` | 200, `Port` 70, `Ports` `null` | refused |
+| `AI`; a sidecar `ID`; `Connect.Native` without `Port`; several of them | 200, without `AI`, `Connect` empty | refused |
+| `Connect.SidecarService` `{}`, also with `Ports` | 200, without them | stored, with them |
+| a `connect-proxy` without `Port` | 409: this rule holds here too, `Errors` `[{"OpIndex":0,"What":"1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n"}]`; `Ports` and `AI` in it change nothing | refused |
+
+"Refused" is `Error` `""` in the reply header and `Errors` with one entry, whose `What` is the text of the registration, all its lines in the same order. The three keys are still read: a wrong type and an unknown key inside are 400 (directly in `Connect` too, where a registration ignores it).
+
+**A service loses fields in a transaction.** This is `PUT /v1/txn`. Read over `0x04` after a `set` with all of them (200, no message): **not stored** are `SocketPath`, `Locality`, `Ports`, `AI`, `Connect.Native`, `Connect.SidecarService`, and in `Proxy` `Config`, `Upstreams`, `Mode`, `Expose`, `EnvoyExtensions`, `AccessLogs`. Stored are `ID`, `Service`, `Kind`, `Port`, `Address`, `Tags`, `Meta`, `TaggedAddresses`, `Weights`, `EnableTagOverride`, and in `Proxy` `DestinationServiceName`, `DestinationServiceID`, `LocalServiceAddress`, `LocalServicePort`, `LocalServiceSocketPath`, `TransparentProxy`, `MeshGateway`. So `Connect.Native` without a port is accepted here. `Locality` of a node is not stored either. Of a check's `Definition` `UDP` was lost; `HTTP`, `TLSServerName`, `TLSSkipVerify`, `Header`, `Method`, `Body`, `TCP`, `OSService`, `GRPC`, `GRPCUseTLS` and the three durations were stored. Other fields were not tried.
+
+**Verbs.** For a node, a service and a check alike (`X` is `node "n"`, `service "s" on node "n"` or `check "c" on node "n"`); the index is the `ModifyIndex` in the object:
+
+| Verb | Object exists | Object is missing |
+|---|---|---|
+| `get` | the object | 409 `X doesn't exist` |
+| `cas` | right index: set, the entry is the new object; wrong or 0: 409 `failed to set X, index is stale` | 0: **created**; other: 409 `failed to set X, index is stale` |
+| `delete` | 200, `Results` `[]` | the same |
+| `delete-cas` | right index: 200, `[]`; wrong or 0: 409 `failed to delete X, index is stale` | **409 `failed to delete X, index is stale`**, with 0 too |
+
+| KV verb | Result |
+|---|---|
+| `get-or-empty` | a missing key: an entry with the key, `Flags` and `Session` **as sent**, `Value` `null`, all three indexes 0. An existing key: as `get`. |
+| `cas` | index 0 creates a missing key; 0 on an existing key and 5 on a missing one: 409 `failed to set key "k", index is stale` |
+| `delete-cas` | a missing key: **200**, `Results` `[]`, with any index, 0 or none (4.5); an existing one with 0 or a wrong one: 409 `failed to delete key "k", index is stale` |
+| `check-session`, `check-index` that hold | the entry with `Value` `null` |
+| `check-session` that fails | `failed session check for key "l", current session "S1" != "S2"`; without `Session` it asks for a free key |
+| `check-index` that fails | `failed index check for key "k", current modify index 63 != 1` |
+| both, missing key | `failed to check session, key "none" doesn't exist`, `failed to check index, key "none" doesn't exist` |
+| `check-not-exists` | 200, `Results` `[]`; else 409 `key "k" exists` |
+| `lock` | sets value and flags, also again for the holder (`LockIndex` stays; 9.24); held by another: 409 `failed to lock key "l", lock is already held` |
+| `unlock` | by the holder: sets value and flags, removes the session; else, and for a missing key, 409 `failed to unlock key "l", lock isn't held, or is held by another session` |
+| `lock`, `unlock` without `Session` | 409 `missing session` |
+| `set` of a key that is held | written, the lock stays |
+| `delete`, `delete-tree`, `get-tree` of nothing | 200, `[]` |
+
+Objects that lack something (all 409; `Verb` `set` unless named):
+
+| Sent | Text |
+|---|---|
+| `{"Node":{}}`, `{"Service":{}}`, `{"Check":{}}` | `unknown node operation: ` (`service`, `check`) |
+| a node without a name | `Must provide node` |
+| a service without `Service` and `ID` | `service name (Service.Service) is required; both Service ID (Service.ID) and Service Name cannot be empty` |
+| a service with `ID` alone; also for `delete` | `Must provide service name (Service.Service) when service ID is provided` |
+| a service without a node | `Missing node registration` |
+| a check without `Node`, or without `CheckID` and `Name` | `check lookup failed: failed check lookup: index error: object is missing a value for this index`; for `get` without the first `check lookup failed: ` |
+
+A service with `Service` alone gets it as `ID` in a `set`; `get` needs the `ID` (`service "" on node "n" doesn't exist`).
+
+**A bad parameter comes late** [`w20`]: in a transaction that only reads, `index=abc`, `wait=abc` and `stale&consistent` are checked **after** the size, the JSON, the number of operations and the keys, and before the datacenter and the operations. With `index=abc`, a `get` of `/a` is 400 `Invalid key in transaction: ...`, 129 reads are 413, a broken body or an unknown key is 400 `Failed to parse body: ...`; `dc=nope` or an unknown verb beside it is `Invalid index`. The body `[]` and an entry with an unknown verb count as reads.
+
+**Order**: the size (413), the JSON of the whole body with types, unknown keys and base64 (400, the first fault in the order of the body), the number of operations (413), the keys (400, the first bad one; for reads and unknown verbs too), for reads the parameters (400), the datacenter (500), then the operations (409). An empty key is refused for `get-tree` and `delete-tree` as well. Entries `{}` count as operations.
+
+**Base64 of `Value`**: standard alphabet with padding. Line feeds and carriage returns are skipped anywhere, a space is not. Bits left over are ignored (`dh==` is `v`, like `dg==`). N in `illegal base64 data at input byte N` counts bytes from 0:
+
+| `Value` | N | Which byte |
+|---|---|---|
+| `YWJj!g==`, `YWJjd!==`, `YW Jj`, ` dg==`, `-_8=` | 4, 5, 2, 0, 0 | the first character out of the alphabet |
+| `YWJjdg`, `dg`, `d`, `YWJjZ`, `YWJjYWJjY` | 4, 0, 0, 4, 8 | the text ends inside a group without padding: the begin of the group |
+| `=`, `==`, `====`, `=dg=`, `YWJj=`, `YWJj====`; `d===`, `d=g=` | 0, 0, 0, 0, 4, 4; 1, 1 | `=` in the first or second place of a group: that `=` |
+| `dg=` | 3 | the second `=` is missing: the length of the text |
+| `dg=x`, `YWJjdg=!`, `dg=\nx` | 2, 6, 3 | another character where the second `=` belongs: **one before** that character |
+| `dg===`, `dg==dg==`, `dg== `, `dg==x` | 4 | anything after the padding: its first character |
+
+### 9.22 Numbers in a free-form map [`w9`]
+
+`Proxy.Config` and the `Config` of an upstream. **Every number in `Proxy.Config` that came as JSON is stored as a 64-bit float**, whole ones too: `5` and `5.0` are both the msgpack float 5.0 on `0x04`. A number that came as a msgpack integer (`Catalog.Register` on `0x04`) **stays an integer** and is read back as one. The `Config` of an upstream was read over HTTP only, where it looks the same. In a transaction `Config` is not stored at all (9.21).
+
+| Sent as JSON | Shown on HTTP |
+|---|---|
+| `5`, `5.0`; `1e2`; `-5`; `-0` | `5`; `100`; `-5`; `-0` |
+| `9007199254740993` | `9007199254740992` (as msgpack integer: `9007199254740993`) |
+| `18446744073709551615`; `9223372036854775807` | `18446744073709552000`; `9223372036854776000` |
+| `100000000000000000000`; `1e21`; `1e300` | the same; `1e+21`; `1e+300` |
+| `0.000001`; `0.0000001` | the same; `1e-7` |
+| `1e400` | 400 `Request decode failed: json: cannot unmarshal number 1e400 into Go struct field NodeService.Service.Proxy.Alias.Config of type float64` |
+
+`null`, bools, strings, `[]`, `{}` and nested values come back as sent. `/v1/catalog/node/:n`, `/v1/health/service/:s` and `/v1/catalog/service/:s` agree. No numbers in JSON: `05`, `+5`, `.5`, `5.`, `0x5`, `NaN`, `-` (400 with the decoder's text).
+
+### 9.23 Bodies that end early or are badly chunked [`w10`]
+
+The client sends less than it announced and closes its sending side (half-close), or resets the connection.
+
+| Body | `PUT /v1/kv/:key` | `PUT /v1/catalog/register`, `PUT /v1/txn` |
+|---|---|---|
+| too short, or chunked without the last chunk | **500 `unexpected EOF`**, nothing stored | if the JSON value is not complete: 400 `Request decode failed: unexpected EOF` (register), nothing stored. **If it is complete, it is carried out: 200**, `Connection: close` |
+| after a reset | nothing stored | the same rule: a complete value is carried out |
+| a chunk size that is no hex number (`zz`, `-5`) | 500 `invalid byte in chunk length`, also when a good chunk came before; nothing stored | 400 with the same text after the prefix; after a chunk with a complete value 200, carried out (register) |
+| no line break after a chunk | 500 `malformed chunked encoding` | |
+| an empty chunk size | 500 `empty hex number for chunk length` | |
+| a chunk size above 64 bits | 500 `http chunk length too large` | |
+| `\n` instead of `\r\n` | 500 `chunked line ends with bare LF` | |
+
+The error answers have `Content-Type: text/plain; charset=utf-8`. The server closes the connection after every answer in this table. `Connection: close` is in the answer to every bad chunked body and to a complete value with bytes missing, but **not** in the `unexpected EOF` answers to a short `Content-Length` body. Accepted: a chunk extension (`5;a=b`), zeros before the size (`0005`), a trailer.
+
+Framing headers, on `PUT /v1/kv/:key`:
+
+| Sent | Answer |
+|---|---|
+| `Transfer-Encoding: gzip`; `chunked, chunked` | 501, body `Unsupported transfer encoding`, closed |
+| `Transfer-Encoding: chunked` with `Content-Length: 3` | 200: the chunks count |
+| two equal `Content-Length` | 200 |
+| two different ones; `-5`; `+5`; `x`; `5, 5` | 400, body `400 Bad Request`, closed |
+
+### 9.24 Small ones [`w12`, `w18`]
+
+**`DELETE` with a body.** A body of 1 KiB, or a chunked one, is read and dropped, and the connection serves the next request. With 300 KiB and 600 KiB the key is deleted, the answer has `Connection: close`, and the connection is closed. With 1024 bytes announced and none sent there is no answer within 5 s.
+
+**`acquire` and `release` with `flags`** (`PUT /v1/kv/:key`)
+
+| Request | Result |
+|---|---|
+| `acquire=S1&flags=5`; again with `flags=6`; again without `flags` | `true`; value and flags are written each time (`5`, `6`, `0`), `LockIndex` stays 1 |
+| `acquire=S2` | `false`, nothing changes |
+| a plain `PUT` of the held key | `true`; value and flags are written, `Session` stays, **`LockIndex` becomes 0** (all writes: below) |
+| `release=S2`; `release=S1&flags=9`; `release=S1` again | `false`; `true` (value and flags written, session gone); `false`, nothing changes |
+| `release` of a missing key | `false`, no key is made |
+| `acquire` with an unknown ID, or one that is no UUID (`x`) | 500 `raft apply failed: invalid session "x"` |
+
+**What a write does to `LockIndex`, `Session` and the indexes** [`w18`]. Each case began with a new key that was held or released, once with `LockIndex` 1 (locked once) and once with 2 (locked, released, locked again); N is that number. The two never differed. Sessions with `LockDelay` 0.
+
+| Write | Held by S1 | Released |
+|---|---|---|
+| a plain `PUT`; `?cas=` with the right index; `set` and `cas` in `PUT /v1/txn` | **`LockIndex` 0**, `Session` stays S1 | **`LockIndex` 0** |
+| `?cas=` with a wrong index or 0; `cas` in a transaction | `false`; 409: nothing changes | the same (0 was not tried) |
+| `?acquire=S1`; `lock` | `LockIndex` stays N | N + 1 |
+| `?acquire=S2`; `lock` | `false`; 409 | N + 1 |
+| `?release=S1`; `unlock` | `Session` gone, `LockIndex` stays N | `false`; 409 |
+| `DELETE`, then `PUT` or `?acquire=` | a new key: 0; 1 | not tried |
+
+- **Every `set` writes 0, and an acquire counts on from what is there.** After a plain `PUT` or `cas` of a held key an `acquire` by the holder leaves 0, the release leaves 0, and the next acquire, by any session, makes 1. After a plain `PUT` or `cas` of a released key the next acquire makes 1 as well, whether it was 1 or 2 before. A `cas` that fails does not reset: the next acquire makes N + 1.
+- **`Flags` and `Value` are those of the write** each time it is carried out, `Flags` 0 without the parameter; also for acquire, release, `lock` and `unlock`.
+- `CreateIndex` stays with every write to a key that exists (after a `DELETE` it was not compared). `ModifyIndex` moves with each write that is carried out, **unless nothing changes**: the same `PUT`, or the same `acquire` by the holder, with the same value and flags leaves it. The first plain `PUT` with the same value and flags after a lock still moves it, as `LockIndex` goes to 0.
+- **In a transaction** `Session` beside `set` and `cas` is accepted and ignored, S1 or S2, on a held, a released and a missing key: it neither locks nor unlocks, nor does it have to be the holder. `Index` beside `lock` is ignored. `LockIndex` is 400 `Failed to parse body: json: unknown field "LockIndex"`. Each entry of the answer shows the key after its own operation: `lock` S1, `set`, `lock` S1, `unlock` S1, `lock` S2 in one body answer `LockIndex` N (N + 1 on a released key), 0, 0, 0, 1.
+- **On `0x04` a `set` or `cas` stores the `LockIndex` of its `DirEnt`** (`KVS.Apply` and `Txn.Apply`; 7 is stored as 7, and the next acquire makes 8), 0 if it is absent. `lock` and `unlock` ignore it. `Session` in a `set` or `cas` is ignored here too, and `CreateIndex` in a `set`.
+
+**The session is destroyed** (`PUT /v1/session/destroy/:id`) [`w18`]:
+
+| Key | `Behavior` `release` | `delete` |
+|---|---|---|
+| held, `LockIndex` N | `Session` gone, **`LockIndex` stays N**, value and flags stay, `ModifyIndex` moves | the key is gone |
+| held, with `LockIndex` 0 after a plain `PUT` | `Session` gone, 0 stays | the key is gone |
+| released before by this session | nothing changes | **nothing changes** |
+| then `?acquire=S2` | N + 1 (1 after 0) | a new key: 1 |
+| then a plain `PUT`, then `?acquire=S2` | 0, then 1 | a new key: 0, then 1 |
+
+*Not recorded:* a session that ends by its TTL or by a check, and `delete-cas`, `delete-tree` on a held key.
+
+**Prepared queries**
+
+| Request | Answer |
+|---|---|
+| `GET /v1/query/`, `/v1/query/a/b`, `/v1/query/<id>/`, `/v1/query/<id>/execute/` | 500 `failed prepared query lookup: index error: UUID must be 36 characters`: the ID is the rest of the path |
+| `PUT` and `DELETE /v1/query/` | 500 `Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters` |
+| `GET /v1/query/a/b/execute`, `/v1/query/a/b/explain`, `/v1/query/execute`, `/v1/query/explain` | 404 `Query not found` |
+| `GET /v1/query/<id>%2Fexecute` | executes the query |
+| `OPTIONS /v1/query`; on `/v1/query/`, `/v1/query/<id>`; on `execute`, `explain` | 200, `Allow` `OPTIONS,GET,POST`, empty body; `OPTIONS,GET,PUT,DELETE`, body `{}`; `OPTIONS,GET`, body `{}` |
+| a wrong method on `/v1/query/`, `/v1/query/<id>`; on `execute`, `explain` | 405, **`Allow` without `OPTIONS`**: `GET,PUT,DELETE`; `GET` |
+| a wrong method on `/v1/query` | 405, `Allow: OPTIONS,GET,POST` |
+
+| Parameter of `execute` | Result |
+|---|---|
+| `limit=` (empty), `0`, `-1` | no limit |
+| `limit=%2B1` | 1 |
+| `limit=1.5`; above 64 bits | 500 `Bad limit: strconv.Atoi: parsing "1.5": invalid syntax`; `... value out of range` |
+| `connect=true` | only Connect-capable instances |
+| `connect`, `connect=`, `connect=false`, `connect=0` | nothing: a query stored with `Connect` true stays so, `connect=false` does not switch it off |
+| `connect=x` | 500 `Error parsing 'connect' value: strconv.ParseBool: parsing "x": invalid syntax` |
+| `near=none` (unknown node) | all instances |
+
+**A check whose `Node` differs from the request's in case only** is accepted by `catalog/register` (`case1` and `CASE1`; also with `Checks`, and with `ä` and `Ä`), and **the check is stored with its own spelling**. A space at the end is a difference: 500 `Node 'case4 ' for check 'c' doesn't match register request node 'case4'`. A registration of `CASE1` after `case1` changes the same node, name included. A transaction finds the node in another case, and its check keeps the spelling sent.
+
+### 9.25 Regular expressions in `?filter=` [`w13`]
+
+``Output matches `...` `` on `/v1/health/state/any`, against eleven checks whose `Output` is `a`, `_`, `5`, `é`, `٣` (U+0663), a space, a no-break space (U+00A0), a vertical tab (U+000B), `K` (Kelvin sign, U+212A), `k` and `éa`. All eleven are stored as sent.
+
+**`\w`, `\d`, `\s`, `\b` and `[[:alpha:]]` know ASCII only; `\pL`, `.` and `(?i)` know Unicode.** The vertical tab is not in `\s`.
+
+| Expression | Matches |
+|---|---|
+| `^\w$`, `^[\w]$` | `a`, `_`, `5`, `k` |
+| `^\W$`, `^[^\w]$` | `é`, U+0663, space, U+00A0, U+000B, U+212A |
+| `^\d$` | `5` |
+| `^\D$` | all one-character outputs but `5` |
+| `^\s$` | the space only |
+| `^\S$` | all one-character outputs but the space |
+| `^[\d_]$` | `_`, `5` |
+| `\ba` | `a`, `éa` (`é` is no word character, so there is a boundary after it) |
+| `\Ba` | none |
+| `(?i)^k$` | `k`, U+212A |
+| `^[[:alpha:]]$` | `a`, `k` |
+| `^\pL$` | `a`, `é`, U+212A, `k` |
+| `^.$` | all but `éa` |
+| `^[[]$`; `^[a[]$` | none; `a` (both compile: a `[` in a class is a plain character) |
+| `\Qa.b\E` | none (compiles) |
+| `(?P<x>a)`, `(?<x>a)` | `a`, `éa` |
+| `\z` | all eleven |
+| `a{1000}`, `(a{10}){100}` | none (compile) |
+
+An expression that does not compile is **500** `Failed to create boolean expression evaluator: Failed to compile regular expression "<expression>": error parsing regexp: <reason>`. The expression between the double quotes has its backslashes doubled (`"\\C"`), the part in the reason has not:
+
+| Expression | Reason |
+|---|---|
+| `a{1001}` | ``invalid repeat count: `{1001}` `` |
+| `(a{100}){100}`, `(a{11}){100}` | ``invalid repeat count: `{100}` ``: nested counts are multiplied, and 1000 is the most |
+| `\C`, `\Z` | ``invalid escape sequence: `\C` ``, ``... `\Z` `` |
+| `a(` | ``missing closing ): `a(` `` |

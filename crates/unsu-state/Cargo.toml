@@ -11,22 +11,23 @@ publish.workspace = true
 [dependencies]
 imbl.workspace = true
 indexmap.workspace = true
+kiyome-codec.workspace = true
 kiyome-state.workspace = true
 regex.workspace = true
-# Direct only so the exact pins hold the lockfile (FSM-1); unused in code.
+# Direct only so the exact pin holds the lockfile (FSM-1); unused in code.
 regex-automata.workspace = true
 regex-syntax.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
-kiyome-codec.workspace = true
 kiyome-testkit.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 
 [package.metadata.cargo-machete]
-ignored = ["regex-automata", "regex-syntax"]
+ignored = ["regex-automata"]
 
 [lints]
 workspace = true

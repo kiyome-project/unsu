@@ -7,10 +7,10 @@
 //!
 //! # Accepted risks
 //!
-//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API of the agent only reads:
-//! the commands that these rows and some errors and warnings name, `operator raft remove-peer` and
-//! `list-peers`, come with M7 and their HTTP routes later in M5; until then only the RPC methods
-//! behind them serve.
+//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API has no route below
+//! `/v1/operator` or `/v1/agent`: the commands that these rows and some errors and warnings name,
+//! `operator raft remove-peer` and `list-peers`, come with M7 and their HTTP routes later in M5;
+//! until then only the RPC methods behind them serve.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
@@ -214,8 +214,9 @@
 //! - **Filter cost** (rulings M4c-Q126, Q141, M5-Q40). A read's `Filter` is at most 64 KiB, 256
 //!   terms and 64 levels deep, with at most 16 `matches` or `not matches` among them. It is
 //!   evaluated on every instance or entry the read lists, again on every rerun of a blocking read.
-//!   One evaluation takes at most 5 s, looked at before each item: the item then in work is still
-//!   finished, so an item with a very long field can add minutes to that.
+//!   One evaluation takes at most 5 s, looked at before each term of each item: the term then in
+//!   work is still finished, and one search over a very long text can run past the 5 s, up to 51 s
+//!   measured for 4 MiB.
 //! - **Long reads** (ruling M5-Q40). Filters, all KV lists, reruns whose last run took 1 ms and the
 //!   encoding and decoding of replies from 64 KiB on run off the runtime's threads, four at a time
 //!   in the process, first come, first served. At most two of the four are filters, those of all
@@ -335,9 +336,8 @@
 //!   - What a reply holds until written (the row above) goes when the call returns. What the caller
 //!     then holds counts against no IP, and against no budget here. The HTTP API has one of its own
 //!     (M5-Q43).
-//!   - The request holds no listener budget, and the 4 MiB limit of a request body does not apply:
-//!     the leader refuses a larger write by the size of its entry, but a call that a follower
-//!     forwards fails with `rpc error making call: stream closed before the reply`.
+//!   - The request holds no listener budget. One of 4 MiB less 64 KiB or more is refused at once,
+//!     on the leader too ([`REQUEST_TOO_LARGE`], M5-Q50).
 //!   - The RPC port ends its calls at [`Server::shutdown`] by closing its sessions; nothing ends a
 //!     read served here, and a new read is still served or forwarded. The caller must stop calling
 //!     and drop its calls.
@@ -349,6 +349,17 @@
 //!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
 //!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
 //!   cluster.
+//! - **Large answers of transactions** (rulings M5-Q40, M5-Q64, M5-Q68, M5-Q71).
+//!   - The results of a transaction, up to 32 MiB, are held while they wait for a permit for long
+//!     work, in no budget. The HTTP API of each server runs at most 8 at once whose results can be
+//!     large. The RPC port has no such limit before it gets a budget for its replies (M8): there
+//!     only the write slots above bound them, 64 for a client IP and 1024 in all. Before the limit
+//!     200 connections, each with an answer of 32 MiB, got a server with 8 GiB killed.
+//!   - One that waits for its place in the HTTP API waits without an end of its own. Without a
+//!     leader each of the 8 takes the whole hold to fail.
+//!   - A follower stops waiting 14 s after a call came (the hold and `propose_timeout`), also when
+//!     the leader has applied the transaction and only the answer waits for its permit. The client
+//!     then reads `RPC call timed out`, which does not say that it was applied.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
@@ -735,7 +746,7 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
-pub use call::RawReply;
+pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 pub use gossip::{
     EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,

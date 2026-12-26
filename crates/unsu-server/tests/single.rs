@@ -47,7 +47,7 @@ fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
     sim.client("test", async move {
         c.started().await?;
         let s = c.server(1).unwrap();
-        // Final review M6: the Raft log's directory is the owner's only.
+        // The Raft log's directory is the owner's only.
         let raft = std::fs::metadata(c.dir(1).join("raft")).unwrap();
         assert_eq!(raft.permissions().mode() & 0o777, 0o700);
         assert_eq!(c.wait_leader(&[1]).await?, 1);
@@ -316,7 +316,7 @@ fn node_id_is_kept_in_the_data_dir() {
         Ok(())
     });
     sim.run().unwrap();
-    // Final review M6: a data directory unsu creates is the owner's only.
+    // A data directory unsu creates is the owner's only.
     let mode = std::fs::metadata(tmp).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
     let file = tmp.join("node-id");
@@ -1457,6 +1457,57 @@ fn public_client_addr_warns() {
             assert!(parts.iter().all(|p| line.contains(p)), "{parts:?}: {line}");
             assert!(line.contains("can read and write all data"), "{line}");
         }
+    }
+}
+
+// req: AGT-001, SEC-005
+#[test]
+fn an_api_open_to_others_warns_that_they_read_what_they_may_not_write() {
+    let any = "client_addr = \"0.0.0.0\"\nports { http = 8500, https = 8501 }";
+    let tmp = tempfile::tempdir().unwrap();
+    for (list, writes) in [("\"127.0.0.0/8\"", false), ("", true)] {
+        let own = format!("http_config {{ allow_write_http_from = [{list}] }}");
+        let hcl = format!("{any}\n{own}\ntls {{ https {{ verify_incoming = true }} }}");
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl));
+        got.retain(|w| w.contains(" API "));
+        assert_eq!(got.len(), 2, "{got:?}");
+        for (line, who) in got.iter().zip([
+            "any host that reaches it",
+            "any client with a certificate of the CA",
+        ]) {
+            let can = if writes {
+                "can read and write all data"
+            } else {
+                "can read all data, and write it from an address in http_config.allow_write_http_from"
+            };
+            assert!(line.ends_with(&format!("{who} {can}")), "{line}");
+        }
+        let blocked = format!(
+            "{any}\nhttp_config {{ block_endpoints = [\"/v1/\"], allow_write_http_from = [{list}] }}"
+        );
+        let plain = got.swap_remove(0);
+        let mut got = start_warnings(&config(tmp.path(), "", &blocked));
+        got.retain(|w| w.contains(" API "));
+        let but = "; http_config.block_endpoints closes paths, not the data behind them";
+        assert_eq!(got[0], format!("{plain}{but}"));
+    }
+}
+
+// req: AGT-001, API-008
+#[test]
+fn a_block_that_can_match_nothing_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hcl = r#"http_config {
+        block_endpoints = ["/v1/kv/a", "v1/kv", "", "/v1/%74xn", "/v1/txn/", "/", " /v1/txn"]
+    }"#;
+    let mut got = start_warnings(&config(tmp.path(), "", hcl));
+    got.retain(|w| w.contains("block_endpoints"));
+    assert_eq!(got.len(), 3, "{got:?}");
+    for (line, entry) in got
+        .iter()
+        .zip(["\"v1/kv\"", "\"/v1/%74xn\"", "\" /v1/txn\""])
+    {
+        assert!(line.contains(entry), "{entry}: {line}");
     }
 }
 

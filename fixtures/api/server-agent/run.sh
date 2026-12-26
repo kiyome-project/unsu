@@ -84,7 +84,7 @@ certs() { # a throwaway CA, a server certificate for each address and a client c
 probe() { # ITEM ARGS...
     podman run --rm --name "$C-probe" --network "$NET" --ip "$P.50" -e P="$P" \
         -v "$HERE/probe.py:/probe/probe.py:ro,z" -v "$ROOT/fixtures/wire/rpc-port/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
-        -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} --entrypoint python3 "$PROBE_IMAGE" -W ignore -I /probe/probe.py "$@" || echo "!!! the probe failed"
+        -v "$ROOT/fixtures/wire/gossip/consul-2.1.1-wire/gossiplib.py:/probe/gossiplib.py:ro,z" -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} --entrypoint python3 "$PROBE_IMAGE" -W ignore -I /probe/probe.py "$@" || echo "!!! the probe failed"
 }
 
 f7() {
@@ -154,6 +154,37 @@ for line in sys.stdin:
         print(f"    +{(t - t0).total_seconds():5.1f} s {m[2][:200]}")
 '
     cleanup_agents
+}
+w21() { # null in the lists of http_config; the slot's network is inside 10.0.0.0/8, 127.0.0.1 is outside
+    TLS=$(mktemp -d) # start mounts it
+    chmod 755 "$TLS"
+    w21_case json '{"http_config": {}}'
+    for v in null '[null]' '["10.0.0.0/8", null]' '[null, "10.0.0.0/8"]' '["10.0.0.0/8"]' '[]' '[""]'; do w21_case json "{\"http_config\": {\"allow_write_http_from\": $v}}"; done
+    for v in null '[null]' '["/v1/kv/", null]' '["/v1/kv/"]' '[]' '[""]'; do w21_case json "{\"http_config\": {\"block_endpoints\": $v}}"; done
+    for v in null '[null]' '["192.0.2.1", null]' '[""]'; do w21_case json "{\"retry_join\": $v}"; done
+    w21_case json '{"http_config": null}'
+    for v in null '[null]' '["10.0.0.0/8", null]'; do w21_case hcl "http_config { allow_write_http_from = $v }"; done
+    for v in null '[null]' '["/v1/kv/", null]'; do w21_case hcl "http_config { block_endpoints = $v }"; done
+    for v in 'retry_join = null' 'retry_join = [null]' 'http_config = null'; do w21_case hcl "$v"; done
+}
+w21_case() { # EXT TEXT: a server with this file; then what a client can do
+    echo "=== c.$1: $2"
+    printf '%s\n' "$2" >"$TLS/c.$1"
+    chmod 644 "$TLS/c.$1"
+    start 1 -config-file="/tls/c.$1"
+    [ "$UP" = 1 ] || return 0
+    for r in "PUT 127.0.0.1 /v1/kv/a" "PUT $P.11 /v1/kv/a" "GET 127.0.0.1 /v1/kv/a?raw" "GET 127.0.0.1 /v1/status/leader"; do
+        read -r m h p <<<"$r"
+        d=()
+        [ "$m" = GET ] || d=(-d v)
+        echo "    $m $p from $h: $(podman exec "$C-s1" curl -s -X "$m" -w ' %{http_code}' "${d[@]}" "http://$h:8500$p")"
+    done
+    podman exec "$C-s1" curl -s http://127.0.0.1:8500/v1/agent/self | python3 -Ic '
+import json, sys
+t = sys.stdin.read()
+c = json.loads(t)["DebugConfig"] if t[:1] == "{" else {}
+print("    DebugConfig:", json.dumps({k: c[k] for k in ("AllowWriteHTTPFrom", "HTTPBlockEndpoints", "RetryJoinLAN") if k in c}) if c else t)'
+    podman logs "$C-s1" 2>&1 | grep -iE 'retry_join|join.*lan|http_config' | sed 's/^20[^ ]* //; s/^/    log: /' | cut -c1-300 | sort -u | head -8 || true
 }
 f20() {
     echo "== consul validate: http_config { KEY = VALUE }"
@@ -247,6 +278,32 @@ f18() { # UNSU_BIN: a built unsu binary; nothing is built here
         podman logs "$C-client" 2>&1 | grep -E 'WARN|ERROR' | sed 's/^20[^ ]* //; s/from=[0-9.:]*/from=PROBE/' | sort | uniq -c | sort -rn | cut -c1-260 | head -15
     done
 }
+tapped() { # s1 leads, s2 follows; a tap at s1 reads what others send to its port 8300
+    solo
+    podman run -d --name "$C-tap" --network "container:$C-s1" --cap-add NET_RAW -v "$HERE/tap.py:/probe/tap.py:ro,z" -v "$ROOT/fixtures/wire/rpc-port/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
+        --entrypoint python3 "$PROBE_IMAGE" -I /probe/tap.py >/dev/null
+    until podman logs "$C-tap" 2>&1 | grep 'tap ready' >/dev/null; do sleep 1; done
+    agent 2 -retry-join="$P.11"
+    ready 2
+}
+w16() { # with a client agent
+    tapped
+    podman run -d --name "$C-client" --network "$NET" --ip "$P.31" "$CONSUL_IMAGE" agent -datacenter=unsu-ref -data-dir=/consul/data -bind="$P.31" -client=0.0.0.0 -node=client-1 \
+        -node-id=00000000-0000-4000-8000-000000000004 -retry-join="$P.11" -hcl 'disable_update_check = true' >/dev/null
+    for _ in $(seq 1 40); do
+        podman exec "$C-client" curl -s http://127.0.0.1:8500/v1/status/leader | grep 8300 >/dev/null && break
+        sleep 1
+    done
+    sleep 5
+    probe w16
+    echo "== 5. every Catalog.Register with a service that s1 received from the two agents: how often; only fields that hold something, but Port and Ports as sent"
+    podman logs "$C-tap" 2>&1 | grep -vE "tap ready|^from $P.50:" | sort | uniq -c
+    [ "$(podman inspect "$C-tap" --format '{{.State.Running}}')" = true ] || echo "!!! the tap failed"
+    for n in client s2 s1; do
+        echo "== 6. WARN and ERROR lines of $n"
+        podman logs "$C-$n" 2>&1 | grep -E 'WARN|ERROR' | grep -iE 'sync|register|port|service' | grep -v 'agent.http: Request error: method=GET' | sed 's/^20[^ ]* //; s/from=[0-9.:]*/from=PROBE/' | sort | uniq -c | cut -c1-300 || true
+    done
+}
 
 main() {
     echo "# item $ITEM, $CONSUL_IMAGE"
@@ -270,6 +327,38 @@ main() {
         f17) f17 ;;
         f17-split) solo; probe f17-split ;;
         reads) solo; for i in filter dc cache checkid; do echo "=== $i"; probe "reads-$i"; done ;;
+        w11)
+            solo -hcl 'http_config { block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/", "/v1/status/leader/", "v1/status/peers", "/v1/kv/C", "/v1/kv/s%2Fx", "/v1/agent"] }'
+            probe w11
+            echo "=== the same with allow_write_http_from = [\"127.0.0.1/32\"]"
+            start 1 -hcl 'http_config { allow_write_http_from = ["127.0.0.1/32"] block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/"] }'
+            probe w11 ;;
+        w[1-9] | w1[023457]) solo; probe "$ITEM" ;;
+        w16) w16 ;;
+        w21) w21 ;;
+        w19)
+            tapped
+            probe w19
+            echo "== 8. the Session of each Session.Apply that s1 received from s2; Name is the number of the body in 1 to 4"
+            podman logs "$C-tap" 2>&1 | grep "^from $P.12:"
+            [ "$(podman inspect "$C-tap" --format '{{.State.Running}}')" = true ] || echo "!!! the tap failed" ;;
+        w20)
+            tapped
+            probe w20
+            echo "== 6. the Session.Get and Session.Renew that s1 received from s2"
+            podman logs "$C-tap" 2>&1 | grep "^from $P.12: Session\."
+            [ "$(podman inspect "$C-tap" --format '{{.State.Running}}')" = true ] || echo "!!! the tap failed"
+            for n in 1 2 3; do
+                podman run -d --name "$C-client$n" --network "$NET" --ip "$P.3$n" "$CONSUL_IMAGE" agent -datacenter=unsu-ref -data-dir=/consul/data -bind="$P.3$n" -client=0.0.0.0 -node="client-$n" \
+                    -retry-join="$P.11" -hcl 'disable_update_check = true' >/dev/null
+            done
+            probe w20-members 5 alive
+            podman kill "$C-client3" >/dev/null
+            probe w20-members 1 failed
+            probe w20-leave ;;
+        w18) solo; probe w18
+            echo "== the lines of agent.http in the server's log for the requests with token="
+            podman logs "$C-s1" 2>&1 | grep 'agent.http.*[Tt]oken' | sed "s/^[^ ]* //; s/from=$P.50:[0-9]*/from=PROBE/" ;;
         f18) f18 ;;
         f7) f7 ;;
         f7-verify)

@@ -71,7 +71,7 @@ fn clamped(max_query_time: i64) -> u64 {
 /// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
 ///
 /// The wait keeps only the snapshot's index and restore mark, never the snapshot: a snapshot
-/// pins its whole store version, every value later writes replaced (final review I3).
+/// pins its whole store version, every value later writes replaced.
 ///
 /// Each run of a read of a long `kind`, and each rerun of one whose last run took [`LONG_RUN`], goes
 /// [off the runtime's threads](offload). A rerun may have to [pause](PAUSE) first, so the first
@@ -584,7 +584,7 @@ mod tests {
         });
         tokio::time::sleep(Duration::from_secs(1)).await;
         set_r_a(&mut store, 297);
-        // Final review I3: the wait keeps no version of the store, so the replaced entry is gone.
+        // The wait keeps no version of the store, so the replaced entry is gone.
         assert!(old.upgrade().is_none());
         assert!(!blocked.is_finished());
         blocked.abort();

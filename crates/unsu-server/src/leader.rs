@@ -209,7 +209,7 @@ async fn follow(
                 revoke(&*clock, t).await;
             }
             // The revoke may take seconds, and `stop` may come with no revoke at all:
-            // establish only what holds now (review I1).
+            // establish only what holds now.
             if stop.is_cancelled() {
                 break;
             }

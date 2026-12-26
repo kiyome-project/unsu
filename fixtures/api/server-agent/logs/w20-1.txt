@@ -1,0 +1,335 @@
+# item w20, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== 1. ns and partition on GET
+  /v1/query?: 200 the usual answer
+  /v1/query?ns=x: 200 the usual answer
+  /v1/query?ns=default: 200 the usual answer
+  /v1/query?ns=: 200 the usual answer
+  /v1/query?partition=x: 200 the usual answer
+  /v1/query?partition=default: 200 the usual answer
+  /v1/query?ns=x&partition=x: 200 the usual answer
+  /v1/query?index=abc: 400 'Invalid index'
+  /v1/query/QID?: 200 the usual answer
+  /v1/query/QID?ns=x: 200 the usual answer
+  /v1/query/QID?ns=default: 200 the usual answer
+  /v1/query/QID?ns=: 200 the usual answer
+  /v1/query/QID?partition=x: 200 the usual answer
+  /v1/query/QID?partition=default: 200 the usual answer
+  /v1/query/QID?ns=x&partition=x: 200 the usual answer
+  /v1/query/QID?index=abc: 400 'Invalid index'
+  /v1/query/QID/execute?: 200 the usual answer
+  /v1/query/QID/execute?ns=x: 200 the usual answer
+  /v1/query/QID/execute?ns=default: 200 the usual answer
+  /v1/query/QID/execute?ns=: 200 the usual answer
+  /v1/query/QID/execute?partition=x: 200 the usual answer
+  /v1/query/QID/execute?partition=default: 200 the usual answer
+  /v1/query/QID/execute?ns=x&partition=x: 200 the usual answer
+  /v1/query/QID/execute?index=abc: 400 'Invalid index'
+  /v1/query/QID/explain?: 200 the usual answer
+  /v1/query/QID/explain?ns=x: 200 the usual answer
+  /v1/query/QID/explain?ns=default: 200 the usual answer
+  /v1/query/QID/explain?ns=: 200 the usual answer
+  /v1/query/QID/explain?partition=x: 200 the usual answer
+  /v1/query/QID/explain?partition=default: 200 the usual answer
+  /v1/query/QID/explain?ns=x&partition=x: 200 the usual answer
+  /v1/query/QID/explain?index=abc: 400 'Invalid index'
+  /v1/query/q/execute?: 200 the usual answer
+  /v1/query/q/execute?ns=x: 200 the usual answer
+  /v1/query/q/execute?ns=default: 200 the usual answer
+  /v1/query/q/execute?ns=: 200 the usual answer
+  /v1/query/q/execute?partition=x: 200 the usual answer
+  /v1/query/q/execute?partition=default: 200 the usual answer
+  /v1/query/q/execute?ns=x&partition=x: 200 the usual answer
+  /v1/query/q/execute?index=abc: 400 'Invalid index'
+  /v1/operator/autopilot/configuration?: 200 the usual answer
+  /v1/operator/autopilot/configuration?ns=x: 200 the usual answer
+  /v1/operator/autopilot/configuration?ns=default: 200 the usual answer
+  /v1/operator/autopilot/configuration?ns=: 200 the usual answer
+  /v1/operator/autopilot/configuration?partition=x: 200 the usual answer
+  /v1/operator/autopilot/configuration?partition=default: 200 the usual answer
+  /v1/operator/autopilot/configuration?ns=x&partition=x: 200 the usual answer
+  /v1/operator/autopilot/configuration?index=abc: 400 'Invalid index'
+  /v1/operator/autopilot/health?: 200 the usual answer
+  /v1/operator/autopilot/health?ns=x: 200 the usual answer
+  /v1/operator/autopilot/health?ns=default: 200 the usual answer
+  /v1/operator/autopilot/health?ns=: 200 the usual answer
+  /v1/operator/autopilot/health?partition=x: 200 the usual answer
+  /v1/operator/autopilot/health?partition=default: 200 the usual answer
+  /v1/operator/autopilot/health?ns=x&partition=x: 200 the usual answer
+  /v1/operator/autopilot/health?index=abc: 400 'Invalid index'
+  /v1/operator/autopilot/state?: 200 the usual answer
+  /v1/operator/autopilot/state?ns=x: 200 the usual answer
+  /v1/operator/autopilot/state?ns=default: 200 the usual answer
+  /v1/operator/autopilot/state?ns=: 200 the usual answer
+  /v1/operator/autopilot/state?partition=x: 200 the usual answer
+  /v1/operator/autopilot/state?partition=default: 200 the usual answer
+  /v1/operator/autopilot/state?ns=x&partition=x: 200 the usual answer
+  /v1/operator/autopilot/state?index=abc: 400 'Invalid index'
+  /v1/operator/raft/configuration?: 200 the usual answer
+  /v1/operator/raft/configuration?ns=x: 200 the usual answer
+  /v1/operator/raft/configuration?ns=default: 200 the usual answer
+  /v1/operator/raft/configuration?ns=: 200 the usual answer
+  /v1/operator/raft/configuration?partition=x: 200 the usual answer
+  /v1/operator/raft/configuration?partition=default: 200 the usual answer
+  /v1/operator/raft/configuration?ns=x&partition=x: 200 the usual answer
+  /v1/operator/raft/configuration?index=abc: 400 'Invalid index'
+== 2. the ID of a node
+  HTTP ID 'x': 500 'Bad node ID: uuid string is wrong length'; not stored
+  HTTP ID '': 200 ; HTTP shows '', 0x04 ''
+  HTTP ID 'abcdef01-2345-4678-9abc-def01234567': 500 'Bad node ID: uuid string is wrong length'; not stored
+  HTTP ID 'gggggggggggggggggggggggggggggggggggg': 500 'Bad node ID: uuid is improperly formatted'; not stored
+  HTTP ID 'abcdef01-2345-4678-9abc-def01234567g': 500 "Bad node ID: encoding/hex: invalid byte: U+0067 'g'"; not stored
+  HTTP ID 'abcdef0123454678-9abc-def012345678--': 500 'Bad node ID: uuid is improperly formatted'; not stored
+  HTTP ID 'abcdef01-2345-4678-9abc-def0123456780': 500 'Bad node ID: uuid string is wrong length'; not stored
+  HTTP ID 'abcdef01234546789abcdef012345678': 500 'Bad node ID: uuid string is wrong length'; not stored
+  HTTP ID '{abcdef01-2345-4678-9abc-def012345678}': 500 'Bad node ID: uuid string is wrong length'; not stored
+  HTTP ID 'ABCDEF01-2345-4678-9ABC-DEF012345209': 200 ; HTTP shows 'ABCDEF01-2345-4678-9ABC-DEF012345209', 0x04 'ABCDEF01-2345-4678-9ABC-DEF012345209'
+  HTTP ID 'aBCDEF01-2345-4678-9abc-def012345010': 200 ; HTTP shows 'aBCDEF01-2345-4678-9abc-def012345010', 0x04 'aBCDEF01-2345-4678-9abc-def012345010'
+  0x04 ID 'x': Error "Bad node ID: uuid string is wrong length"; not stored
+  0x04 ID '': Error ""; HTTP shows '', 0x04 ''
+  0x04 ID 'abcdef01-2345-4678-9abc-def01234567': Error "Bad node ID: uuid string is wrong length"; not stored
+  0x04 ID 'gggggggggggggggggggggggggggggggggggg': Error "Bad node ID: uuid is improperly formatted"; not stored
+  0x04 ID 'abcdef01-2345-4678-9abc-def01234567g': Error "Bad node ID: encoding/hex: invalid byte: U+0067 'g'"; not stored
+  0x04 ID 'abcdef0123454678-9abc-def012345678--': Error "Bad node ID: uuid is improperly formatted"; not stored
+  0x04 ID 'abcdef01-2345-4678-9abc-def0123456780': Error "Bad node ID: uuid string is wrong length"; not stored
+  0x04 ID 'abcdef01234546789abcdef012345678': Error "Bad node ID: uuid string is wrong length"; not stored
+  0x04 ID '{abcdef01-2345-4678-9abc-def012345678}': Error "Bad node ID: uuid string is wrong length"; not stored
+  0x04 ID 'ABCDEF01-2345-4678-9ABC-DEF012345219': Error ""; HTTP shows 'ABCDEF01-2345-4678-9ABC-DEF012345219', 0x04 'ABCDEF01-2345-4678-9ABC-DEF012345219'
+  0x04 ID 'aBCDEF01-2345-4678-9abc-def012345110': Error ""; HTTP shows 'aBCDEF01-2345-4678-9abc-def012345110', 0x04 'aBCDEF01-2345-4678-9abc-def012345110'
+  HTTP txn ID 'x': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid string is wrong length"}]}'; not stored
+  HTTP txn ID '': 200 ; HTTP shows '', 0x04 ''
+  HTTP txn ID 'abcdef01-2345-4678-9abc-def01234567': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid string is wrong length"}]}'; not stored
+  HTTP txn ID 'gggggggggggggggggggggggggggggggggggg': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid is improperly formatted"}]}'; not stored
+  HTTP txn ID 'abcdef01-2345-4678-9abc-def01234567g': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: encoding/hex: invalid byte: U+0067 \'g\'"}]}'; not stored
+  HTTP txn ID 'abcdef0123454678-9abc-def012345678--': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid is improperly formatted"}]}'; not stored
+  HTTP txn ID 'abcdef01-2345-4678-9abc-def0123456780': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid string is wrong length"}]}'; not stored
+  HTTP txn ID 'abcdef01234546789abcdef012345678': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid string is wrong length"}]}'; not stored
+  HTTP txn ID '{abcdef01-2345-4678-9abc-def012345678}': 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"Bad node ID: uuid string is wrong length"}]}'; not stored
+  HTTP txn ID 'ABCDEF01-2345-4678-9ABC-DEF01234F209': 200 ; HTTP shows 'ABCDEF01-2345-4678-9ABC-DEF01234F209', 0x04 'ABCDEF01-2345-4678-9ABC-DEF01234F209'
+  HTTP txn ID 'aBCDEF01-2345-4678-9abc-def01234F010': 200 ; HTTP shows 'aBCDEF01-2345-4678-9abc-def01234F010', 0x04 'aBCDEF01-2345-4678-9abc-def01234F010'
+-- the same ID in small and in capital letters
+  same with ABCDEF01-2345-4678-9ABC-DEF012345678: 200 'true'; the nodes with it: [('same', 'ABCDEF01-2345-4678-9ABC-DEF012345678')]
+  same with abcdef01-2345-4678-9abc-def012345678: 200 'true'; the nodes with it: [('same', 'abcdef01-2345-4678-9abc-def012345678')]
+  same with BBCDEF01-2345-4678-9ABC-DEF012345678: 200 'true'; the nodes with it: [('same', 'BBCDEF01-2345-4678-9ABC-DEF012345678')]
+  other with abcdef01-2345-4678-9abc-def012345678: 200 'true'; the nodes with it: [('other', 'abcdef01-2345-4678-9abc-def012345678'), ('same', 'BBCDEF01-2345-4678-9ABC-DEF012345678')]
+  other2 with ABCDEF01-2345-4678-9ABC-DEF012345678: 200 'true'; the nodes with it: [('other2', 'ABCDEF01-2345-4678-9ABC-DEF012345678'), ('same', 'BBCDEF01-2345-4678-9ABC-DEF012345678')]
+== 3. two spellings of a duration in the Definition of a check, in a transaction
+  {"Interval":"10s"}: 200, the answer {"Interval": "10s"}; /v1/health/node {"Interval": "10s"}; 0x04 Interval 10000000000
+  {"IntervalDuration":"20s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"IntervalDuration":20000000000}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"Interval":10000000000}: 200, the answer {"Interval": "10s"}; /v1/health/node {"Interval": "10s"}; 0x04 Interval 10000000000
+  {"Interval":"10s","IntervalDuration":"20s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"IntervalDuration":"20s","Interval":"10s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"Interval":"10s","IntervalDuration":20000000000}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"IntervalDuration":20000000000,"Interval":"10s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"Interval":"","IntervalDuration":"20s"}: 400 'Failed to parse body: time: invalid duration ""'
+  {"IntervalDuration":"20s","Interval":""}: 400 'Failed to parse body: time: invalid duration ""'
+  {"Interval":"0s","IntervalDuration":"20s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"IntervalDuration":"20s","Interval":"0s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"Interval":0,"IntervalDuration":"20s"}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"IntervalDuration":"20s","Interval":0}: 200, the answer {"Interval": "20s"}; /v1/health/node {"Interval": "20s"}; 0x04 Interval 20000000000
+  {"Interval":null,"IntervalDuration":"20s"}: 400 'Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax'
+  {"IntervalDuration":"20s","Interval":null}: 400 'Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax'
+  {"Interval":"10s","IntervalDuration":"0s"}: 200, the answer {}; /v1/health/node {}; 0x04 Interval 0
+  {"IntervalDuration":"0s","Interval":"10s"}: 200, the answer {}; /v1/health/node {}; 0x04 Interval 0
+  {"Interval":"10s","IntervalDuration":0}: 200, the answer {}; /v1/health/node {}; 0x04 Interval 0
+  {"IntervalDuration":0,"Interval":"10s"}: 200, the answer {}; /v1/health/node {}; 0x04 Interval 0
+  {"Interval":"10s","IntervalDuration":""}: 400 'Failed to parse body: time: invalid duration ""'
+  {"IntervalDuration":"","Interval":"10s"}: 400 'Failed to parse body: time: invalid duration ""'
+  {"Interval":"10s","IntervalDuration":null}: 200, the answer {"Interval": "10s"}; /v1/health/node {"Interval": "10s"}; 0x04 Interval 10000000000
+  {"IntervalDuration":null,"Interval":"10s"}: 200, the answer {"Interval": "10s"}; /v1/health/node {"Interval": "10s"}; 0x04 Interval 10000000000
+  {"Interval":"x","IntervalDuration":"20s"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"IntervalDuration":"20s","Interval":"x"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"Interval":"10s","IntervalDuration":"x"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"IntervalDuration":"x","Interval":"10s"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"Timeout":"10s"}: 200, the answer {"Timeout": "10s"}; /v1/health/node {"Timeout": "10s"}; 0x04 Timeout 10000000000
+  {"TimeoutDuration":"20s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"TimeoutDuration":20000000000}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"Timeout":10000000000}: 200, the answer {"Timeout": "10s"}; /v1/health/node {"Timeout": "10s"}; 0x04 Timeout 10000000000
+  {"Timeout":"10s","TimeoutDuration":"20s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"TimeoutDuration":"20s","Timeout":"10s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"Timeout":"10s","TimeoutDuration":20000000000}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"TimeoutDuration":20000000000,"Timeout":"10s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"Timeout":"","TimeoutDuration":"20s"}: 400 'Failed to parse body: time: invalid duration ""'
+  {"TimeoutDuration":"20s","Timeout":""}: 400 'Failed to parse body: time: invalid duration ""'
+  {"Timeout":"0s","TimeoutDuration":"20s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"TimeoutDuration":"20s","Timeout":"0s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"Timeout":0,"TimeoutDuration":"20s"}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"TimeoutDuration":"20s","Timeout":0}: 200, the answer {"Timeout": "20s"}; /v1/health/node {"Timeout": "20s"}; 0x04 Timeout 20000000000
+  {"Timeout":null,"TimeoutDuration":"20s"}: 400 'Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax'
+  {"TimeoutDuration":"20s","Timeout":null}: 400 'Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax'
+  {"Timeout":"10s","TimeoutDuration":"0s"}: 200, the answer {}; /v1/health/node {}; 0x04 Timeout 0
+  {"TimeoutDuration":"0s","Timeout":"10s"}: 200, the answer {}; /v1/health/node {}; 0x04 Timeout 0
+  {"Timeout":"10s","TimeoutDuration":0}: 200, the answer {}; /v1/health/node {}; 0x04 Timeout 0
+  {"TimeoutDuration":0,"Timeout":"10s"}: 200, the answer {}; /v1/health/node {}; 0x04 Timeout 0
+  {"Timeout":"10s","TimeoutDuration":""}: 400 'Failed to parse body: time: invalid duration ""'
+  {"TimeoutDuration":"","Timeout":"10s"}: 400 'Failed to parse body: time: invalid duration ""'
+  {"Timeout":"10s","TimeoutDuration":null}: 200, the answer {"Timeout": "10s"}; /v1/health/node {"Timeout": "10s"}; 0x04 Timeout 10000000000
+  {"TimeoutDuration":null,"Timeout":"10s"}: 200, the answer {"Timeout": "10s"}; /v1/health/node {"Timeout": "10s"}; 0x04 Timeout 10000000000
+  {"Timeout":"x","TimeoutDuration":"20s"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"TimeoutDuration":"20s","Timeout":"x"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"Timeout":"10s","TimeoutDuration":"x"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"TimeoutDuration":"x","Timeout":"10s"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"DeregisterCriticalServiceAfter":"10s"}: 200, the answer {"DeregisterCriticalServiceAfter": "10s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "10s"}; 0x04 DeregisterCriticalServiceAfter 10000000000
+  {"DeregisterCriticalServiceAfterDuration":"20s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfterDuration":20000000000}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfter":10000000000}: 200, the answer {"DeregisterCriticalServiceAfter": "10s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "10s"}; 0x04 DeregisterCriticalServiceAfter 10000000000
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":"20s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfterDuration":"20s","DeregisterCriticalServiceAfter":"10s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":20000000000}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfterDuration":20000000000,"DeregisterCriticalServiceAfter":"10s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfter":"","DeregisterCriticalServiceAfterDuration":"20s"}: 400 'Failed to parse body: time: invalid duration ""'
+  {"DeregisterCriticalServiceAfterDuration":"20s","DeregisterCriticalServiceAfter":""}: 400 'Failed to parse body: time: invalid duration ""'
+  {"DeregisterCriticalServiceAfter":"0s","DeregisterCriticalServiceAfterDuration":"20s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfterDuration":"20s","DeregisterCriticalServiceAfter":"0s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfter":0,"DeregisterCriticalServiceAfterDuration":"20s"}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfterDuration":"20s","DeregisterCriticalServiceAfter":0}: 200, the answer {"DeregisterCriticalServiceAfter": "20s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "20s"}; 0x04 DeregisterCriticalServiceAfter 20000000000
+  {"DeregisterCriticalServiceAfter":null,"DeregisterCriticalServiceAfterDuration":"20s"}: 400 'Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax'
+  {"DeregisterCriticalServiceAfterDuration":"20s","DeregisterCriticalServiceAfter":null}: 400 'Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax'
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":"0s"}: 200, the answer {}; /v1/health/node {}; 0x04 DeregisterCriticalServiceAfter 0
+  {"DeregisterCriticalServiceAfterDuration":"0s","DeregisterCriticalServiceAfter":"10s"}: 200, the answer {}; /v1/health/node {}; 0x04 DeregisterCriticalServiceAfter 0
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":0}: 200, the answer {}; /v1/health/node {}; 0x04 DeregisterCriticalServiceAfter 0
+  {"DeregisterCriticalServiceAfterDuration":0,"DeregisterCriticalServiceAfter":"10s"}: 200, the answer {}; /v1/health/node {}; 0x04 DeregisterCriticalServiceAfter 0
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":""}: 400 'Failed to parse body: time: invalid duration ""'
+  {"DeregisterCriticalServiceAfterDuration":"","DeregisterCriticalServiceAfter":"10s"}: 400 'Failed to parse body: time: invalid duration ""'
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":null}: 200, the answer {"DeregisterCriticalServiceAfter": "10s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "10s"}; 0x04 DeregisterCriticalServiceAfter 10000000000
+  {"DeregisterCriticalServiceAfterDuration":null,"DeregisterCriticalServiceAfter":"10s"}: 200, the answer {"DeregisterCriticalServiceAfter": "10s"}; /v1/health/node {"DeregisterCriticalServiceAfter": "10s"}; 0x04 DeregisterCriticalServiceAfter 10000000000
+  {"DeregisterCriticalServiceAfter":"x","DeregisterCriticalServiceAfterDuration":"20s"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"DeregisterCriticalServiceAfterDuration":"20s","DeregisterCriticalServiceAfter":"x"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"DeregisterCriticalServiceAfter":"10s","DeregisterCriticalServiceAfterDuration":"x"}: 400 'Failed to parse body: time: invalid duration "x"'
+  {"DeregisterCriticalServiceAfterDuration":"x","DeregisterCriticalServiceAfter":"10s"}: 400 'Failed to parse body: time: invalid duration "x"'
+== 4. a delete with cas of a key that is missing
+  GET /v1/kv/keep?raw : 200 'v'; X-Consul-Index moved: nowhere; Raft log grew: no
+  DELETE /v1/kv/none?cas=5 : 200 'true'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/none?cas=0 : 200 'true'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/none : 200 'true'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/none?recurse : 200 'true'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/gone?cas=5 : 200 'true'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/gone?cas=0 : 200 'true'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/keep?cas=5 : 200 'false'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/keep?cas=0 : 200 'false'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  PUT /v1/txn [{"KV":{"Verb":"delete-cas","Key":"none","Index":5}}]: 200 '{"Results":[],"Errors":null}'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  PUT /v1/txn [{"KV":{"Verb":"delete-cas","Key":"none","Index":0}}]: 200 '{"Results":[],"Errors":null}'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  PUT /v1/txn [{"KV":{"Verb":"delete-cas","Key":"none"}}]: 200 '{"Results":[],"Errors":null}'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  PUT /v1/txn [{"KV":{"Verb":"delete-cas","Key":"gone","Index":5}}]: 200 '{"Results":[],"Errors":null}'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  PUT /v1/txn [{"KV":{"Verb":"delete","Key":"none"}}]: 200 '{"Results":[],"Errors":null}'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  PUT /v1/txn [{"KV":{"Verb":"delete-cas","Key":"keep","Index":5}}]: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"failed to delete key \\"keep\\", index is stale"}]}'; X-Consul-Index moved: nowhere; Raft log grew: yes
+  DELETE /v1/kv/keep : 200 'true'; X-Consul-Index moved: ['/v1/kv/none', '/v1/kv/keep', '/v1/kv/?recurse', '/v1/kv/?keys']; Raft log grew: yes
+  X-Consul-Index is the same on none, keep, ?recurse and ?keys: True
+== 5. PUT /v1/txn with a bad parameter and another fault
+  a get, ?: 409 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":null,"Errors":[{"OpIndex":0,"What":"key \\"KEY\\" doesn\'t exist"}],"Index":N,"LastContact":0,"KnownLeader":true,"Consiste... (205 chars)'
+  a get, ?index=abc: 400 'Invalid index'
+  a get, ?wait=abc: 400 'Invalid wait time'
+  a get, ?stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  a get, ?index=abc&dc=nope: 400 'Invalid index'
+  a get, ?dc=nope: 500 'No path to datacenter'
+  a get of /a, ?: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a get of /a, ?index=abc: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a get of /a, ?wait=abc: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a get of /a, ?stale&consistent: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a get of /a, ?index=abc&dc=nope: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a get of /a, ?dc=nope: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  129 gets, ?: 413 'Transaction contains too many operations (129 > 128)'
+  129 gets, ?index=abc: 413 'Transaction contains too many operations (129 > 128)'
+  129 gets, ?wait=abc: 413 'Transaction contains too many operations (129 > 128)'
+  129 gets, ?stale&consistent: 413 'Transaction contains too many operations (129 > 128)'
+  129 gets, ?index=abc&dc=nope: 413 'Transaction contains too many operations (129 > 128)'
+  129 gets, ?dc=nope: 413 'Transaction contains too many operations (129 > 128)'
+  malformed, ?: 400 'Failed to parse body: unexpected EOF'
+  malformed, ?index=abc: 400 'Failed to parse body: unexpected EOF'
+  malformed, ?wait=abc: 400 'Failed to parse body: unexpected EOF'
+  malformed, ?stale&consistent: 400 'Failed to parse body: unexpected EOF'
+  malformed, ?index=abc&dc=nope: 400 'Failed to parse body: unexpected EOF'
+  malformed, ?dc=nope: 400 'Failed to parse body: unexpected EOF'
+  malformed after a get, ?: 400 'Failed to parse body: unexpected EOF'
+  malformed after a get, ?index=abc: 400 'Failed to parse body: unexpected EOF'
+  malformed after a get, ?wait=abc: 400 'Failed to parse body: unexpected EOF'
+  malformed after a get, ?stale&consistent: 400 'Failed to parse body: unexpected EOF'
+  malformed after a get, ?index=abc&dc=nope: 400 'Failed to parse body: unexpected EOF'
+  malformed after a get, ?dc=nope: 400 'Failed to parse body: unexpected EOF'
+  an unknown key, ?: 400 'Failed to parse body: json: unknown field "Nope"'
+  an unknown key, ?index=abc: 400 'Failed to parse body: json: unknown field "Nope"'
+  an unknown key, ?wait=abc: 400 'Failed to parse body: json: unknown field "Nope"'
+  an unknown key, ?stale&consistent: 400 'Failed to parse body: json: unknown field "Nope"'
+  an unknown key, ?index=abc&dc=nope: 400 'Failed to parse body: json: unknown field "Nope"'
+  an unknown key, ?dc=nope: 400 'Failed to parse body: json: unknown field "Nope"'
+  a body of 600000 bytes, ?: 413 [Connection: close] 'Request body(600035 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#t... (145 chars)'
+  a body of 600000 bytes, ?index=abc: 413 [Connection: close] 'Request body(600035 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#t... (145 chars)'
+  a body of 600000 bytes, ?wait=abc: 413 [Connection: close] 'Request body(600035 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#t... (145 chars)'
+  a body of 600000 bytes, ?stale&consistent: 413 [Connection: close] 'Request body(600035 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#t... (145 chars)'
+  a body of 600000 bytes, ?index=abc&dc=nope: 413 [Connection: close] 'Request body(600035 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#t... (145 chars)'
+  a body of 600000 bytes, ?dc=nope: 413 [Connection: close] 'Request body(600035 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#t... (145 chars)'
+  no operation, ?: 200 [X-Consul-Knownleader: true; X-Consul-Lastcontact: 0] '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"Re... (157 chars)'
+  no operation, ?index=abc: 400 'Invalid index'
+  no operation, ?wait=abc: 400 'Invalid wait time'
+  no operation, ?stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  no operation, ?index=abc&dc=nope: 400 'Invalid index'
+  no operation, ?dc=nope: 500 'No path to datacenter'
+  an unknown verb, ?: 409 [X-Consul-Knownleader: false; X-Consul-Lastcontact: 0] '{"Results":null,"Errors":[{"OpIndex":0,"What":"unknown KV operation: nope"}],"Index":N,"LastContact":0,"KnownLeader":false,"Consis... (207 chars)'
+  an unknown verb, ?index=abc: 400 'Invalid index'
+  an unknown verb, ?wait=abc: 400 'Invalid wait time'
+  an unknown verb, ?stale&consistent: 400 'Cannot specify ?stale with ?consistent, conflicting semantics.'
+  an unknown verb, ?index=abc&dc=nope: 400 'Invalid index'
+  an unknown verb, ?dc=nope: 500 'No path to datacenter'
+  a set, ?: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"KEY","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  a set, ?index=abc: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"KEY","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  a set, ?wait=abc: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"KEY","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  a set, ?stale&consistent: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"KEY","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  a set, ?index=abc&dc=nope: 500 'No path to datacenter'
+  a set, ?dc=nope: 500 'No path to datacenter'
+  a set of /a, ?: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a set of /a, ?index=abc: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a set of /a, ?wait=abc: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a set of /a, ?stale&consistent: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a set of /a, ?index=abc&dc=nope: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  a set of /a, ?dc=nope: 400 "Invalid key in transaction: invalid key name, must not begin with '/'"
+  129 sets, ?: 413 'Transaction contains too many operations (129 > 128)'
+  129 sets, ?index=abc: 413 'Transaction contains too many operations (129 > 128)'
+  129 sets, ?wait=abc: 413 'Transaction contains too many operations (129 > 128)'
+  129 sets, ?stale&consistent: 413 'Transaction contains too many operations (129 > 128)'
+  129 sets, ?index=abc&dc=nope: 413 'Transaction contains too many operations (129 > 128)'
+  129 sets, ?dc=nope: 413 'Transaction contains too many operations (129 > 128)'
+== 6. sessions on a follower
+  GET /v1/session/info/SID: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  PUT /v1/session/renew/SID: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  GET /v1/session/info/SID?consistent: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  GET /v1/session/info/SID?stale: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  GET /v1/session/info/SID?index=1&wait=1s: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff: 404 "Session id '00000000-0000-4000-8000-0000000000ff' not found"
+  GET /v1/session/info/00000000-0000-4000-8000-0000000000ff: 200 '[]'
+  GET /v1/session/info/x: 200 '[]'
+  PUT /v1/session/renew/x: 404 "Session id 'x' not found"
+  GET /v1/session/list: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  GET /v1/session/node/server-1: 200 '[{"ID":"SID","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"600s","NodeChecks":[],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+  SID is b0f09fc8-1a82-b535-6c3b-b5be58fb077d
+== 6. the Session.Get and Session.Renew that s1 received from s2
+from 10.89.22x.12: Session.Get {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "SessionID": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Renew {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "SessionID": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Get {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": true, "Session": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "SessionID": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Get {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 1000000000, "MaxStaleDuration": 0, "MinQueryIndex": 1, "MustRevalidate": false, "RequireConsistent": false, "Session": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "SessionID": "b0f09fc8-1a82-b535-6c3b-b5be58fb077d", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Renew {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "00000000-0000-4000-8000-0000000000ff", "SessionID": "00000000-0000-4000-8000-0000000000ff", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Get {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "00000000-0000-4000-8000-0000000000ff", "SessionID": "00000000-0000-4000-8000-0000000000ff", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Get {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "x", "SessionID": "x", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.Renew {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "x", "SessionID": "x", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.List {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "RequireConsistent": false, "Session": "", "SessionID": "", "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+from 10.89.22x.12: Session.NodeSessions {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "unsu-ref", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MergeCentralConfig": false, "MinQueryIndex": 0, "MustRevalidate": false, "Node": "server-1", "PeerName": "", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}; reply Error ""
+== 7. push/pull states; before anybody leaves, client-3 failed
+  members of client-1: {"client-3": "failed", "client-1": "alive", "server-1": "alive", "server-2": "alive", "client-2": "alive"}
+  client-1: {"nodes": {"client-1": "alive", "client-2": "alive", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": []}
+-- client-2 leaves
+  client-2 +0.0 s: itself leaving; {"nodes": {"client-1": "alive", "client-2": "alive", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": []}; times {"client-1": 2, "client-2": 3, "client-3": 4, "server-1": 0, "server-2": 1}, LTime 5
+  client-2 +0.1 s: itself leaving; {"nodes": {"client-1": "alive", "client-2": "alive", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": []}; times {"client-1": 2, "client-2": 5, "client-3": 4, "server-1": 0, "server-2": 1}, LTime 6
+  client-2 +0.2 s: itself left; {"nodes": {"client-1": "alive", "client-2": "left", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2"]}; times {"client-1": 2, "client-2": 5, "client-3": 4, "server-1": 0, "server-2": 1}, LTime 6
+  client-2 +3.4 s: no HTTP; no answer: ConnectionRefusedError
+  client-2 +7.5 s: no HTTP; no answer: TimeoutError
+  then members of client-1: {"client-1": "alive", "server-1": "alive", "server-2": "alive", "client-2": "left", "client-3": "failed"}
+  then client-1: {"nodes": {"client-1": "alive", "client-2": "left", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2"]}
+  then members of s1: {"server-1": "alive", "server-2": "alive", "client-1": "alive", "client-2": "left", "client-3": "failed"}
+  then s1: {"nodes": {"client-1": "alive", "client-2": "left", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2"]}
+-- client-1 leaves
+  client-1 +0.0 s: itself leaving; {"nodes": {"client-1": "alive", "client-2": "left", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2"]}; times {"client-1": 2, "client-2": 5, "client-3": 4, "server-1": 0, "server-2": 1}, LTime 6
+  client-1 +0.1 s: itself leaving; {"nodes": {"client-1": "alive", "client-2": "left", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2"]}; times {"client-1": 6, "client-2": 5, "client-3": 4, "server-1": 0, "server-2": 1}, LTime 7
+  client-1 +0.3 s: itself left; {"nodes": {"client-1": "left", "client-2": "left", "client-3": "dead", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2", "client-1"]}; times {"client-1": 6, "client-2": 5, "client-3": 4, "server-1": 0, "server-2": 1}, LTime 7
+  client-1 +3.5 s: no HTTP; no answer: ConnectionRefusedError
+  client-1 +7.5 s: no HTTP; no answer: TimeoutError
+  then members of s1: {"server-2": "alive", "client-1": "left", "client-2": "left", "client-3": "failed", "server-1": "alive"}
+  then s1: {"nodes": {"client-1": "left", "server-1": "alive", "server-2": "alive"}, "StatusLTimes": ["client-1", "client-2", "client-3", "server-1", "server-2"], "LeftMembers": ["client-2", "client-1"]}

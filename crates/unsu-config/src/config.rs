@@ -1,7 +1,7 @@
 //! The typed agent config (config.md §4, §5, §9).
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -154,6 +154,67 @@ pub struct HttpConfig {
     /// `response_headers`, names as written. [`load`](crate::load) has checked each with
     /// `HeaderName::from_bytes` and `HeaderValue::from_bytes`; two names may differ in case only.
     pub response_headers: BTreeMap<String, String>,
+    /// `allow_write_http_from` (config.md §5.8): whose `PUT`, `POST` and `DELETE` are taken, by
+    /// the address of the TCP connection; empty is everybody. Loopback is not exempt.
+    pub allow_write_http_from: Vec<Cidr>,
+    /// `block_endpoints` (config.md §5.8): refused is each path that begins with one of these once
+    /// it is decoded; an empty one refuses every route. This does not protect a key: a
+    /// transaction, or a path that is cleaned to the same key (`/v1/kv/x%2F..%2Fa`), still reaches
+    /// it (http-api.md §9.12; ruling M5-Q57).
+    pub block_endpoints: Vec<String>,
+}
+
+/// The addresses that begin with the same bits. IPv4 and IPv6 hold nothing of each other, but an
+/// IPv4-mapped address counts as IPv4.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cidr {
+    /// Canonical, and 0 behind the first `bits`.
+    addr: IpAddr,
+    bits: u8,
+}
+
+impl Cidr {
+    /// `address/length`; `None` for anything else, an address without a length too. What is behind
+    /// the length does not count: `10.1.2.3/8` is `10.0.0.0/8`. unsu's choice: an IPv4-mapped one
+    /// is IPv4, `::ffff:10.0.0.0/104` is the same again, and one shorter than `/96` is `None`.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        let (addr, length) = s.split_once('/')?;
+        let addr: IpAddr = addr.parse().ok()?;
+        let mut bits: u8 = length.parse().ok()?;
+        // Neither `+8` nor `010`.
+        if bits.to_string() != length {
+            return None;
+        }
+        let canonical = addr.to_canonical();
+        if canonical != addr {
+            // Behind `::ffff:`.
+            bits = bits.checked_sub(96)?;
+        }
+        let addr = network(canonical, bits)?;
+        Some(Self { addr, bits })
+    }
+
+    /// Whether `ip` is one of them.
+    #[must_use]
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        network(ip.to_canonical(), self.bits) == Some(self.addr)
+    }
+}
+
+/// The first `bits` of `ip`, the others 0; `None` when it has fewer.
+fn network(ip: IpAddr, bits: u8) -> Option<IpAddr> {
+    let bits = u32::from(bits);
+    Some(match ip {
+        IpAddr::V4(ip) => {
+            let mask = u32::MAX.checked_shl(32_u32.checked_sub(bits)?);
+            Ipv4Addr::from_bits(ip.to_bits() & mask.unwrap_or(0)).into()
+        }
+        IpAddr::V6(ip) => {
+            let mask = u128::MAX.checked_shl(128_u32.checked_sub(bits)?);
+            Ipv6Addr::from_bits(ip.to_bits() & mask.unwrap_or(0)).into()
+        }
+    })
 }
 
 /// `performance` (config.md §5.7, §9.2).
@@ -217,15 +278,19 @@ pub struct Limits {
     /// `https_handshake_timeout`, 5 s. Consul ignores the key and waits 10 s (http-api.md §9.7,
     /// ruling M5-Q12).
     pub https_handshake_timeout: Duration,
+    /// `http_max_request_body_size`, 524288, above 0: the bytes of a body on the routes that the
+    /// next two do not name (http-api.md §9.14).
+    pub http_max_request_body_size: u64,
     /// `rpc_handshake_timeout`, 5 s.
     pub rpc_handshake_timeout: Duration,
     /// `rpc_client_timeout`, 60 s.
     pub rpc_client_timeout: Duration,
     /// `rpc_max_conns_per_client`, 100.
     pub rpc_max_conns_per_client: u32,
-    /// `kv_max_value_size`, 524288 (`server.json` `KVMaxValueSize`).
+    /// `kv_max_value_size`, 524288 (`server.json` `KVMaxValueSize`): the bytes of a KV value.
     pub kv_max_value_size: u64,
-    /// `txn_max_req_len`, 524288 (`server.json` `TxnMaxReqLen`).
+    /// `txn_max_req_len`: the bytes of a transaction's body; `kv_max_value_size` when unset
+    /// (http-api.md §9.14).
     pub txn_max_req_len: u64,
     /// `restore_max_bytes`, `1 << 30` (unsu only).
     pub restore_max_bytes: u64,
@@ -460,6 +525,11 @@ fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
     T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
 }
 
+fn cidr(key: &str, s: &str) -> Result<Cidr, ConfigError> {
+    // config.md §5.8
+    Cidr::parse(s).ok_or_else(|| ConfigError::Invalid(format!("{key}: invalid cidr: {s}")))
+}
+
 /// One address. A go-sockaddr template fails (ruling: M4c-Q24).
 fn addr(key: &str, s: &str) -> Result<IpAddr, ConfigError> {
     if s.contains("{{") {
@@ -679,6 +749,17 @@ pub(crate) fn build(
     };
     let max_conns = "limits.http_max_conns_per_client";
     let http_max_conns_per_client = narrow(max_conns, t.int(max_conns).unwrap_or(200).max(0))?;
+    let max_body = "limits.http_max_request_body_size";
+    let http_max_request_body_size = match t.int(max_body) {
+        Some(n @ ..=0) => {
+            // http-api.md §9.14
+            return Err(ConfigError::Invalid(format!(
+                "{max_body} must be strictly positive, was: {n}"
+            )));
+        }
+        _ => t.num(max_body, 524_288)?,
+    };
+    let kv_max_value_size = t.num("limits.kv_max_value_size", 524_288)?;
     let raft_multiplier = match t.int("performance.raft_multiplier") {
         None => 5,
         Some(n @ 1..=10) => narrow("performance.raft_multiplier", n)?,
@@ -885,13 +966,22 @@ pub(crate) fn build(
         addresses,
         http_config: HttpConfig {
             response_headers: t.str_map("http_config.response_headers"),
+            allow_write_http_from: t
+                .strings("http_config.allow_write_http_from")
+                .iter()
+                .map(|s| cidr("allow_write_http_from", s))
+                .collect::<Result<_, _>>()?,
+            block_endpoints: t.strings("http_config.block_endpoints"),
         },
         disable_http_unprintable_char_filter: t
             .bool("disable_http_unprintable_char_filter")
             .unwrap_or(false),
         discovery_max_stale: t.dur_or("discovery_max_stale", Duration::ZERO)?,
         compat_mode: t.bool("compat_mode").unwrap_or(false),
-        retry_join: t.strings("retry_join"),
+        // config.md §3.1: an empty entry is dropped.
+        retry_join: (t.strings("retry_join").into_iter())
+            .filter(|entry| !entry.is_empty())
+            .collect(),
         retry_interval: t.positive_dur_or("retry_interval", Duration::from_secs(30))?,
         retry_max: t.num("retry_max", 0)?,
         rejoin_after_leave: t.bool("rejoin_after_leave").unwrap_or(false),
@@ -910,13 +1000,14 @@ pub(crate) fn build(
             http_max_conns_per_client,
             https_handshake_timeout: t
                 .positive_dur_or("limits.https_handshake_timeout", Duration::from_secs(5))?,
+            http_max_request_body_size,
             rpc_handshake_timeout: t
                 .positive_dur_or("limits.rpc_handshake_timeout", Duration::from_secs(5))?,
             rpc_client_timeout: t
                 .positive_dur_or("limits.rpc_client_timeout", Duration::from_secs(60))?,
             rpc_max_conns_per_client: t.num("limits.rpc_max_conns_per_client", 100)?,
-            kv_max_value_size: t.num("limits.kv_max_value_size", 524_288)?,
-            txn_max_req_len: t.num("limits.txn_max_req_len", 524_288)?,
+            kv_max_value_size,
+            txn_max_req_len: t.num("limits.txn_max_req_len", kv_max_value_size)?,
             restore_max_bytes: t.num_at_most(
                 "limits.restore_max_bytes",
                 1 << 30,

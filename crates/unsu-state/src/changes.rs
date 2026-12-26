@@ -120,6 +120,7 @@ pub fn changes<'a>(before: &'a Data, after: &'a Data) -> Changes<'a> {
         lock_delays: _,
         sessions,
         sessions_by_node: _,
+        sessions_by_check: _,
         coordinates,
         queries,
         queries_by_name: _,

@@ -4,9 +4,12 @@ mod catalog;
 mod coordinate;
 mod health;
 mod kv;
+mod query;
 mod session;
 mod status;
+mod txn;
 
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
 use axum::{Extension, Router};
@@ -18,6 +21,7 @@ use crate::read::query_options;
 use crate::{Api, ConnInfo};
 
 const GET: &[Method] = &[Method::GET];
+const PUT: &[Method] = &[Method::PUT];
 
 /// What the handler of a read takes, as its one argument.
 type Args = (
@@ -28,6 +32,18 @@ type Args = (
     Uri,
 );
 
+/// What the handler of a write takes, as its one argument. It keeps the bytes of its body until the
+/// call has returned: what it decoded from them is as large, and only they are charged (ruling
+/// M5-Q60).
+pub(super) type WriteArgs = (
+    State<Api>,
+    Extension<ConnInfo>,
+    Extension<Query>,
+    HeaderMap,
+    Uri,
+    Body,
+);
+
 pub(crate) fn router() -> Router<Api> {
     Router::new()
         .merge(status::router())
@@ -36,6 +52,15 @@ pub(crate) fn router() -> Router<Api> {
         .merge(kv::router())
         .merge(session::router())
         .merge(coordinate::router())
+        .merge(txn::router())
+        .merge(query::router())
+}
+
+/// Puts `given`, from beside the body, in place of what the body says, unless it is empty.
+fn overrule(field: &mut String, given: String) {
+    if !given.is_empty() {
+        *field = given;
+    }
 }
 
 /// `X-Cache` for `?cached`, on the routes that send it; an error has none (http-api.md §9.5).
@@ -107,5 +132,15 @@ mod tests {
             service_request(&config, conn, &query, &p, "web").source,
             want
         );
+    }
+
+    // req: API-003
+    #[test]
+    fn a_token_of_the_request_overrules_that_of_the_body() {
+        for (given, want) in [("given", "given"), ("", "sent")] {
+            let mut token = "sent".to_owned();
+            overrule(&mut token, given.to_owned());
+            assert_eq!(token, want);
+        }
     }
 }

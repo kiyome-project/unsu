@@ -997,7 +997,7 @@ fn isolated_leader_answers_no_cluster_leader_for_a_write() {
     sim.client("test", async move {
         let (leader, _) = up(&c).await?;
         isolate(leader, &but(&c, leader));
-        // Review M3: the proposal ends with the hold (rpc.md §9.3).
+        // The proposal ends with the hold (rpc.md §9.3).
         let (reply, took) = timed(leader, "KVS.Apply", &kvs("set", "x", "")).await;
         assert!(
             matches!(&reply, Err(CallError::Remote(e)) if e == NO_LEADER),

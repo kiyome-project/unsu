@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use kiyome_bexpr::{Expr, Filter, FilterError, Op};
+use kiyome_bexpr::{Expr, Filter, FilterError, Op, SMALL_REGEX, parse_limited};
 use kiyome_rpc::ErrorReply;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -14,7 +14,7 @@ use crate::offload::{Kind, offload};
 /// rpc.md §9.17 s: the prefix of every refusal.
 const EVALUATOR: &str = "Failed to create boolean expression evaluator: ";
 
-/// The longest `Filter` parsed, in bytes (security review S1, ARC-6).
+/// The longest `Filter` parsed, in bytes (ARC-6).
 // ruling: M4c-Q141
 pub(super) const FILTER_MAX_BYTES: usize = 64 << 10;
 
@@ -23,7 +23,9 @@ pub(super) const FILTER_MAX_BYTES: usize = 64 << 10;
 // ruling: M5-Q40
 const MATCHES_MAX: usize = 16;
 
-/// How long one evaluation of a filter, over all items of a read, may take (unsu value).
+/// How long one evaluation of a filter, over all items of a read, may take (unsu value). The term
+/// that runs then still ends: one search over a very long text can run past this, up to 51 s
+/// measured for 4 MiB.
 // ruling: M5-Q40
 const EVALUATION_MAX: Duration = Duration::from_secs(5);
 
@@ -82,7 +84,8 @@ fn parse<T: DeserializeOwned>(filter: &str) -> Result<Option<Filter>, ErrorReply
             "{EVALUATOR}filter is longer than {FILTER_MAX_BYTES} bytes"
         )));
     }
-    let parsed = kiyome_bexpr::parse(filter).map_err(|e| refusal(&e))?;
+    // http-api.md §9.25: ASCII classes.
+    let parsed = parse_limited(filter, SMALL_REGEX).map_err(|e| refusal(&e))?;
     let fields = kiyome_bexpr::fields_of::<T>();
     let terms = terms(parsed.expr());
     let regexes = terms
@@ -120,7 +123,7 @@ pub(super) fn evaluation_ends() -> Instant {
 /// Whether `item`, in its `serde_json` form, passes `filter` (all pass without one).
 ///
 /// # Errors
-/// A failure to match, as a refusal (ruling M4c-Q126); so is `until`.
+/// A failure to match, as a refusal (ruling M4c-Q126); so is `until`, which one term can outlast.
 pub(super) fn keep<T: Serialize>(
     filter: Option<&Filter>,
     until: Instant,
@@ -129,16 +132,17 @@ pub(super) fn keep<T: Serialize>(
     let Some(filter) = filter else {
         return Ok(true);
     };
-    if Instant::now() >= until {
-        // unsu text, ruling M5-Q40
-        return Err(ErrorReply::from(format!(
-            "{EVALUATOR}the filter took longer than {EVALUATION_MAX:?} for this list"
-        )));
-    }
     // unsu text: the wire types always have a JSON form.
     let value =
         serde_json::to_value(item).map_err(|e| ErrorReply::from(format!("{EVALUATOR}{e}")))?;
-    filter.matches(&value).map_err(|e| refusal(&e))
+    // Asked before each term: one item can have a very long text.
+    let matched = filter.matches_while(&value, || Instant::now() < until);
+    // unsu text, ruling M5-Q40
+    matched.map_err(|e| refusal(&e))?.ok_or_else(|| {
+        ErrorReply::from(format!(
+            "{EVALUATOR}the filter took longer than {EVALUATION_MAX:?} for this list"
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -243,6 +247,29 @@ mod tests {
         // ruling: M5-Q40: the next run has its own time, and no filter needs any.
         assert!(keep(f.as_ref(), evaluation_ends(), &node("a")).unwrap());
         assert!(keep(None, until, &node("a")).unwrap());
+    }
+
+    // req: CAT-003, ARC-6
+    #[test]
+    fn an_evaluation_ends_inside_one_item() {
+        // ruling: M5-Q40
+        let check = HealthCheck {
+            output: "ab".repeat(2 << 20),
+            ..HealthCheck::default()
+        };
+        let slow = |i: usize| format!("Output matches `a[ab]{{9}}[c{i}]`");
+        let one = parse::<HealthCheck>(&slow(0)).unwrap();
+        let begin = Instant::now();
+        assert!(!keep(one.as_ref(), evaluation_ends(), &check).unwrap());
+        let one = begin.elapsed();
+
+        let terms: Vec<_> = (0..16).map(slow).collect();
+        let all = parse::<HealthCheck>(&terms.join(" or ")).unwrap();
+        let begin = Instant::now();
+        let e = keep(all.as_ref(), begin + one / 2, &check).unwrap_err();
+        assert!(e.text.contains("the filter took longer than"), "{}", e.text);
+        // The time, one term, and as much again for a busy machine; all terms take 16.
+        assert!(begin.elapsed() < 8 * one, "{:?}, {one:?}", begin.elapsed());
     }
 
     // req: CAT-003, ARC-3

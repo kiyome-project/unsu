@@ -93,7 +93,7 @@ impl Server {
                 .map_err(RestoreError::Propose)?;
             offset = offset.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         }
-        // Final review M1: not held through the apply, which reads its own staged copy.
+        // Not held through the apply, which reads its own staged copy.
         drop(archive);
         // ruling: M4c-Q101: the apply decodes the whole archive on every server.
         let deadline = self
@@ -110,7 +110,7 @@ impl Server {
         };
         let left = deadline.saturating_sub(start.elapsed());
         let restore = LogEntry::Restore { id, len: offset };
-        // Final review M2: the apply keeps the slot (Q102) past the answer's deadline, as a local
+        // The apply keeps the slot (Q102) past the answer's deadline, as a local
         // write keeps its slots (Q109), so no other snapshot operation decodes beside it.
         let this = self.clone();
         let write = tokio::spawn(async move {
@@ -236,7 +236,7 @@ mod tests {
                 err.to_string(),
                 "the restore was proposed but did not apply within 1m7s; it may still apply"
             );
-            // Final review M2: the apply still holds the slot (ruling M4c-Q102).
+            // The apply still holds the slot (ruling M4c-Q102).
             let busy = s.restore(archive.clone()).await.unwrap_err();
             assert!(matches!(busy, RestoreError::Busy), "{busy}");
             set_restore_delay(Duration::ZERO);

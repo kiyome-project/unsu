@@ -1,0 +1,31 @@
+# item w13, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  stored: ['a', '_', '5', '\xe9', '\u0663', ' ', '\xa0', '\x0b', '\u212a', 'k', '\xe9a']
+  ^\w$: 200 ['a', '_', '5', 'k']
+  ^\W$: 200 ['\xe9', '\u0663', ' ', '\xa0', '\x0b', '\u212a']
+  ^\d$: 200 ['5']
+  ^\D$: 200 ['a', '_', '\xe9', '\u0663', ' ', '\xa0', '\x0b', '\u212a', 'k']
+  ^\s$: 200 [' ']
+  ^\S$: 200 ['a', '_', '5', '\xe9', '\u0663', '\xa0', '\x0b', '\u212a', 'k']
+  ^[\w]$: 200 ['a', '_', '5', 'k']
+  ^[^\w]$: 200 ['\xe9', '\u0663', ' ', '\xa0', '\x0b', '\u212a']
+  ^[\d_]$: 200 ['_', '5']
+  \ba: 200 ['a', '\xe9a']
+  \Ba: 200 []
+  (?i)^k$: 200 ['\u212a', 'k']
+  ^[[:alpha:]]$: 200 ['a', 'k']
+  ^\pL$: 200 ['a', '\xe9', '\u212a', 'k']
+  ^.$: 200 ['a', '_', '5', '\xe9', '\u0663', ' ', '\xa0', '\x0b', '\u212a', 'k']
+  ^[[]$: 200 []
+  ^[a[]$: 200 ['a']
+  \Qa.b\E: 200 []
+  (?P<x>a): 200 ['a', '\xe9a']
+  (?<x>a): 200 ['a', '\xe9a']
+  a{1001}: 500 'Failed to create boolean expression evaluator: Failed to compile regular expression "a{1001}": error parsing regexp: invalid repeat count: `{1001}`'
+  (a{100}){100}: 500 'Failed to create boolean expression evaluator: Failed to compile regular expression "(a{100}){100}": error parsing regexp: invalid repeat count: `{100}`'
+  \C: 500 'Failed to create boolean expression evaluator: Failed to compile regular expression "\\\\C": error parsing regexp: invalid escape sequence: `\\C`'
+  \z: 200 ['a', '_', '5', '\xe9', '\u0663', ' ', '\xa0', '\x0b', '\u212a', 'k', '\xe9a']
+  \Z: 500 'Failed to create boolean expression evaluator: Failed to compile regular expression "\\\\Z": error parsing regexp: invalid escape sequence: `\\Z`'
+  a(: 500 'Failed to create boolean expression evaluator: Failed to compile regular expression "a(": error parsing regexp: missing closing ): `a(`'
+  a{1000}: 200 []
+  (a{10}){100}: 200 []
+  (a{11}){100}: 500 'Failed to create boolean expression evaluator: Failed to compile regular expression "(a{11}){100}": error parsing regexp: invalid repeat count: `{100}`'

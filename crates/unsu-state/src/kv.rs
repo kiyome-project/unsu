@@ -142,11 +142,12 @@ fn entry(req: &DirEntry, session: String, lock_index: u64) -> DirEntry {
 impl Write<'_> {
     /// Applies a `KVS.Apply` (`http-api.md` §4.5, `rpc.md` §5.1) by `Op`:
     ///
-    /// - `set` writes the value and flags, keeping the key's lock;
+    /// - `set` writes the value, the flags and the `LockIndex` it carries, 0
+    ///   over HTTP, and keeps the key's lock (`http-api.md` §9.24);
     /// - `cas` does so only if `ModifyIndex` is the key's (0: the key is
     ///   absent);
     /// - `delete` removes the key and leaves a tombstone; `delete-cas` only
-    ///   under the `cas` rule; `delete-tree` removes every key under the
+    ///   if `ModifyIndex` is the key's, and it is true for a missing key; `delete-tree` removes every key under the
     ///   prefix and leaves one tombstone, keyed by the prefix (`snapshot.md`
     ///   §8);
     /// - `lock` acquires the key for `Session` (`LockIndex` counts each new
@@ -162,11 +163,11 @@ impl Write<'_> {
     /// this bool through only for `cas`, `delete-cas`, `lock` and `unlock`.
     ///
     /// # Errors
-    /// [`StateError::MissingSession`] for a lock without a session,
+    /// [`StateError::MissingSession`] for a lock or unlock without a session,
     /// [`StateError::InvalidSession`] for a lock by a session that does not
     /// exist, [`StateError::UnknownOperation`] for another `Op`.
-    // ruling: deleting a missing key writes nothing, not even a tombstone — DELETE answers true
-    // (`kv` recording, delete-missing) and no index was observed; a tombstone needs a key to bury.
+    // http-api.md §4.5, `w20`: deleting a missing key answers true and moves no index, so it writes
+    // nothing, not even a tombstone.
     // ruling: a delete removes a locked key as well, and its lock with it — no recording deletes a
     // held key; the lock lives on the entry.
     pub fn kvs_apply(&mut self, req: &KVSRequest) -> Result<bool, StateError> {
@@ -177,8 +178,9 @@ impl Write<'_> {
             .as_ref()
             .map_or((String::new(), 0), |o| (o.session.clone(), o.lock_index));
         match req.op.as_str() {
-            "cas" | "delete-cas" if e.modify_index != current => return Ok(false),
-            "set" | "cas" => self.put_kv(entry(e, session, lock_index), old.as_deref()),
+            "cas" if e.modify_index != current => return Ok(false),
+            "delete-cas" if old.is_some() && e.modify_index != current => return Ok(false),
+            "set" | "cas" => self.put_kv(entry(e, session, e.lock_index), old.as_deref()),
             "delete" | "delete-cas" => {
                 if self.remove_kv(&e.key) {
                     self.tombstone(&e.key);
@@ -195,11 +197,9 @@ impl Write<'_> {
                     self.tombstone(&e.key);
                 }
             }
+            // rpc.md §9.16 l; http-api.md §9.10, §9.21: before the lookup.
+            "lock" | "unlock" if e.session.is_empty() => return Err(StateError::MissingSession),
             "lock" => {
-                // rpc.md §9.16 l: before the lookup.
-                if e.session.is_empty() {
-                    return Err(StateError::MissingSession);
-                }
                 if !self.data().sessions.contains_key(&e.session) {
                     return Err(StateError::InvalidSession(e.session.clone()));
                 }
@@ -215,7 +215,7 @@ impl Write<'_> {
                 }
             }
             "unlock" => {
-                if session.is_empty() || session != e.session {
+                if session != e.session {
                     return Ok(false);
                 }
                 self.put_kv(entry(e, String::new(), lock_index), old.as_deref());
@@ -253,17 +253,21 @@ impl Write<'_> {
         self.touch(Table::Tombstones, &[]);
     }
 
-    /// Drops the lock delays that are over at this write's time; run once per invalidation.
+    /// Drops the lock delays that are over at this write's time, once in this `Write`: those that
+    /// it starts end later.
     // ruling: pruning by `now` is replica-local: `lock_delays` is outside `Data` equality and
     // snapshots, and reads compare `now < until` regardless.
     pub(crate) fn prune_lock_delays(&mut self) {
+        if std::mem::replace(&mut self.pruned, true) {
+            return;
+        }
         let now = self.now();
         let delays = &mut self.data_mut().lock_delays;
-        *delays = delays
-            .iter()
-            .filter(|(_, u)| **u > now)
-            .map(|(k, u)| (k.clone(), *u))
-            .collect();
+        let over = delays.iter().filter(|(_, until)| **until <= now);
+        let over: Vec<String> = over.map(|(k, _)| k.clone()).collect();
+        for k in over {
+            delays.remove(&k);
+        }
     }
 
     /// Frees `held` from its invalidated session: deletes it (with a
@@ -327,9 +331,11 @@ impl Write<'_> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use unsu_structs::DirEntry;
+    use std::sync::Arc;
 
-    use crate::data::{Store, write};
+    use unsu_structs::{DirEntry, Session};
+
+    use crate::data::{Store, Write, write};
 
     // req: KV-001
     #[test]
@@ -350,5 +356,51 @@ mod tests {
         w.prune_lock_delays();
         let keys: Vec<_> = w.data().lock_delays.keys().cloned().collect();
         assert_eq!(keys, ["c"]);
+        // Nothing more is over: the map stays as it is, however many it holds.
+        let before = w.data().lock_delays.clone();
+        w.pruned = false;
+        w.prune_lock_delays();
+        assert!(w.data().lock_delays.ptr_eq(&before));
+    }
+
+    // req: ARC-6, KV-001
+    #[test]
+    fn an_entry_prunes_lock_delays_once() {
+        let mut store = Store::new();
+        let mut w = write(&mut store, 1).unwrap();
+        for id in ["s1", "s2", "s3"] {
+            w.data_mut().put_session(Arc::new(Session {
+                id: id.into(),
+                lock_delay: 50,
+                ..Session::default()
+            }));
+            w.data_mut().put_kv(Arc::new(DirEntry {
+                key: format!("of-{id}"),
+                session: id.into(),
+                ..DirEntry::default()
+            }));
+        }
+        w.data_mut().lock_delays.insert("over".into(), 100);
+        w.set_now(100);
+        w.invalidate_session("s1");
+        let delays = |w: &Write<'_>| -> Vec<(String, u64)> {
+            let delays = w.data().lock_delays.iter();
+            delays.map(|(k, until)| (k.clone(), *until)).collect()
+        };
+        let is = |all: &[(&str, u64)]| -> Vec<(String, u64)> {
+            all.iter().map(|(k, until)| ((*k).into(), *until)).collect()
+        };
+        assert_eq!(delays(&w), is(&[("of-s1", 150)]));
+        // Looked at again, it would go.
+        w.data_mut().lock_delays.insert("later".into(), 100);
+        w.invalidate_session("s2");
+        let all = is(&[("later", 100), ("of-s1", 150), ("of-s2", 150)]);
+        assert_eq!(delays(&w), all);
+        w.commit();
+
+        let mut w = write(&mut store, 2).unwrap();
+        w.set_now(150);
+        w.invalidate_session("s3");
+        assert_eq!(delays(&w), is(&[("of-s3", 200)]));
     }
 }

@@ -1,0 +1,301 @@
+# item w15, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== keys of Connect.SidecarService.Check: a wrong value, then a good one
+  CheckID = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.CheckID of type types.CheckID
+      "v": 200 HTTP {"CheckID": "v"}, 0x04 {"CheckID": "v"}
+  Name = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Name of type string
+      "v": 200 HTTP {"Name": "v"}, 0x04 {"Name": "v"}
+  Status = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Status of type string
+      "v": 200 HTTP {"Status": "v"}, 0x04 {"Status": "v"}
+  Notes = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Notes of type string
+      "v": 200 HTTP {"Notes": "v"}, 0x04 {"Notes": "v"}
+  HTTP = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.HTTP of type string
+      "v": 200 HTTP {"HTTP": "v"}, 0x04 {"HTTP": "v"}
+  H2PING = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.H2PING of type string
+      "v": 200 HTTP {"H2PING": "v", "H2PingUseTLS": true}, 0x04 {"H2PING": "v", "H2PingUseTLS": true}
+  Method = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Method of type string
+      "v": 200 HTTP {"Method": "v"}, 0x04 {"Method": "v"}
+  Body = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Body of type string
+      "v": 200 HTTP {"Body": "v"}, 0x04 {"Body": "v"}
+  TCP = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TCP of type string
+      "v": 200 HTTP {"TCP": "v"}, 0x04 {"TCP": "v"}
+  UDP = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.UDP of type string
+      "v": 200 HTTP {"UDP": "v"}, 0x04 {"UDP": "v"}
+  AliasNode = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.AliasNode of type string
+      "v": 200 HTTP {"AliasNode": "v"}, 0x04 {"AliasNode": "v"}
+  AliasService = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.AliasService of type string
+      "v": 200 HTTP {"AliasService": "v"}, 0x04 {"AliasService": "v"}
+  DockerContainerID = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.DockerContainerID of type string
+      "v": 200 HTTP {"DockerContainerID": "v"}, 0x04 {"DockerContainerID": "v"}
+  Shell = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Shell of type string
+      "v": 200 HTTP {"Shell": "v"}, 0x04 {"Shell": "v"}
+  GRPC = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.GRPC of type string
+      "v": 200 HTTP {"GRPC": "v"}, 0x04 {"GRPC": "v"}
+  OSService = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.OSService of type string
+      "v": 200 HTTP {"OSService": "v"}, 0x04 {"OSService": "v"}
+  TLSServerName = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TLSServerName of type string
+      "v": 200 HTTP {"TLSServerName": "v"}, 0x04 {"TLSServerName": "v"}
+  ProxyHTTP = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ProxyHTTP of type string
+      "v": 200 HTTP {"ProxyHTTP": "v"}, 0x04 {"ProxyHTTP": "v"}
+  ProxyGRPC = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ProxyGRPC of type string
+      "v": 200 HTTP {"ProxyGRPC": "v"}, 0x04 {"ProxyGRPC": "v"}
+  ServiceID = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.ServiceID of type string
+      "v": 200 HTTP {}, 0x04 {}
+  SessionName = 5: 400 Request decode failed: json: unknown field "SessionName"
+  docker_container_id = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.docker_container_id of type string
+      "v": 200 HTTP {"DockerContainerID": "v"}, 0x04 {"DockerContainerID": "v"}
+  tls_server_name = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_server_name of type string
+      "v": 200 HTTP {"TLSServerName": "v"}, 0x04 {"TLSServerName": "v"}
+  service_id = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.service_id of type string
+      "v": 200 HTTP {}, 0x04 {}
+  H2PingUseTLS = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.H2PingUseTLS of type bool
+      true: 200 HTTP {"H2PingUseTLS": true}, 0x04 {"H2PingUseTLS": true}
+  DisableRedirects = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.DisableRedirects of type bool
+      true: 200 HTTP {"DisableRedirects": true}, 0x04 {"DisableRedirects": true}
+  TCPUseTLS = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TCPUseTLS of type bool
+      true: 200 HTTP {"TCPUseTLS": true}, 0x04 {"TCPUseTLS": true}
+  GRPCUseTLS = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.GRPCUseTLS of type bool
+      true: 200 HTTP {"GRPCUseTLS": true}, 0x04 {"GRPCUseTLS": true}
+  TLSSkipVerify = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.TLSSkipVerify of type bool
+      true: 200 HTTP {"TLSSkipVerify": true}, 0x04 {"TLSSkipVerify": true}
+  tls_skip_verify = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tls_skip_verify of type bool
+      true: 200 HTTP {"TLSSkipVerify": true}, 0x04 {"TLSSkipVerify": true}
+  tcp_use_tls = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.tcp_use_tls of type bool
+      true: 200 HTTP {"TCPUseTLS": true}, 0x04 {"TCPUseTLS": true}
+  grpc_use_tls = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.grpc_use_tls of type bool
+      true: 200 HTTP {"GRPCUseTLS": true}, 0x04 {"GRPCUseTLS": true}
+  h2ping_use_tls = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.h2ping_use_tls of type bool
+      true: 200 HTTP {"H2PingUseTLS": true}, 0x04 {"H2PingUseTLS": true}
+  SuccessBeforePassing = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.SuccessBeforePassing of type int
+      3: 200 HTTP {"SuccessBeforePassing": 3}, 0x04 {"SuccessBeforePassing": 3}
+  FailuresBeforeWarning = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.FailuresBeforeWarning of type int
+      3: 200 HTTP {"FailuresBeforeWarning": 3}, 0x04 {"FailuresBeforeWarning": 3}
+  FailuresBeforeCritical = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.FailuresBeforeCritical of type int
+      3: 200 HTTP {"FailuresBeforeCritical": 3}, 0x04 {"FailuresBeforeCritical": 3}
+  OutputMaxSize = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.OutputMaxSize of type int
+      3: 200 HTTP {"OutputMaxSize": 3}, 0x04 {"OutputMaxSize": 3}
+  Interval = "x": 400 Request decode failed: time: invalid duration "x"
+      "3s": 200 HTTP {"Interval": 3000000000}, 0x04 {"Interval": 3000000000}
+  Timeout = "x": 400 Request decode failed: time: invalid duration "x"
+      "3s": 200 HTTP {"Timeout": 3000000000}, 0x04 {"Timeout": 3000000000}
+  TTL = "x": 400 Request decode failed: time: invalid duration "x"
+      "3s": 200 HTTP {"TTL": 3000000000}, 0x04 {"TTL": 3000000000}
+  DeregisterCriticalServiceAfter = "x": 400 Request decode failed: time: invalid duration "x"
+      "3s": 200 HTTP {"DeregisterCriticalServiceAfter": 3000000000}, 0x04 {"DeregisterCriticalServiceAfter": 3000000000}
+  deregister_critical_service_after = "x": 400 Request decode failed: time: invalid duration "x"
+      "3s": 200 HTTP {"DeregisterCriticalServiceAfter": 3000000000}, 0x04 {"DeregisterCriticalServiceAfter": 3000000000}
+  ScriptArgs = {}: 400 Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.ScriptArgs of type []string
+      ["v","w"]: 200 HTTP {"ScriptArgs": ["v", "w"]}, 0x04 {"ScriptArgs": ["v", "w"]}
+  Args = {}: 400 Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type []string
+      ["v","w"]: 200 HTTP {"ScriptArgs": ["v", "w"]}, 0x04 {"ScriptArgs": ["v", "w"]}
+  script_args = {}: 400 Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.script_args of type []string
+      ["v","w"]: 200 HTTP {"ScriptArgs": ["v", "w"]}, 0x04 {"ScriptArgs": ["v", "w"]}
+  args = {}: 400 Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.args of type []string
+      ["v","w"]: 200 HTTP {"ScriptArgs": ["v", "w"]}, 0x04 {"ScriptArgs": ["v", "w"]}
+  Header = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check.Alias.Header of type map[string][]string
+      {"a":["v"]}: 200 HTTP {"Header": {"a": ["v"]}}, 0x04 {"Header": {"a": ["v"]}}
+  ID = 5: 400 Request decode failed: json: unknown field "ID"
+  Token = 5: 400 Request decode failed: json: unknown field "Token"
+  Type = 5: 400 Request decode failed: json: unknown field "Type"
+  Output = 5: 400 Request decode failed: json: unknown field "Output"
+  Node = 5: 400 Request decode failed: json: unknown field "Node"
+  ServiceName = 5: 400 Request decode failed: json: unknown field "ServiceName"
+  ServiceTags = 5: 400 Request decode failed: json: unknown field "ServiceTags"
+  ExposedPort = 5: 400 Request decode failed: json: unknown field "ExposedPort"
+  Script = 5: 400 Request decode failed: json: unknown field "Script"
+  Datacenter = 5: 400 Request decode failed: json: unknown field "Datacenter"
+  Namespace = 5: 400 Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature
+  Partition = 5: 400 Request decode failed: json: unknown field "Partition"
+  EnterpriseMeta = 5: 400 Request decode failed: json: unknown field "EnterpriseMeta"
+  PeerName = 5: 400 Request decode failed: json: unknown field "PeerName"
+  CreateIndex = 5: 400 Request decode failed: json: unknown field "CreateIndex"
+  Definition = 5: 400 Request decode failed: json: unknown field "Definition"
+  Nope = 5: 400 Request decode failed: json: unknown field "Nope"
+  check_id = 5: 400 Request decode failed: json: unknown field "check_id"
+  session_name = 5: 400 Request decode failed: json: unknown field "session_name"
+  os_service = 5: 400 Request decode failed: json: unknown field "os_service"
+  alias_node = 5: 400 Request decode failed: json: unknown field "alias_node"
+  alias_service = 5: 400 Request decode failed: json: unknown field "alias_service"
+  disable_redirects = 5: 400 Request decode failed: json: unknown field "disable_redirects"
+  output_max_size = 5: 400 Request decode failed: json: unknown field "output_max_size"
+  success_before_passing = 5: 400 Request decode failed: json: unknown field "success_before_passing"
+  failures_before_warning = 5: 400 Request decode failed: json: unknown field "failures_before_warning"
+  failures_before_critical = 5: 400 Request decode failed: json: unknown field "failures_before_critical"
+  proxy_http = 5: 400 Request decode failed: json: unknown field "proxy_http"
+  proxy_grpc = 5: 400 Request decode failed: json: unknown field "proxy_grpc"
+  h2_ping_use_tls = 5: 400 Request decode failed: json: unknown field "h2_ping_use_tls"
+  tls_skipverify = 5: 400 Request decode failed: json: unknown field "tls_skipverify"
+  service_name = 5: 400 Request decode failed: json: unknown field "service_name"
+  ArgsSnake = 5: 400 Request decode failed: json: unknown field "ArgsSnake"
+  ScriptArgsSnake = 5: 400 Request decode failed: json: unknown field "ScriptArgsSnake"
+== the same keys in Checks: what differs from Check
+  0 of 162 differ
+== both spellings in one check, over 0x04
+  "TLSServerName":"plain","tls_server_name":"snake": 200 {"TLSServerName": "plain"}
+  "tls_server_name":"snake","TLSServerName":"plain": 200 {"TLSServerName": "plain"}
+  "DockerContainerID":"plain","docker_container_id":"snake": 200 {"DockerContainerID": "plain"}
+  "docker_container_id":"snake","DockerContainerID":"plain": 200 {"DockerContainerID": "plain"}
+  "ServiceID":"plain","service_id":"snake": 200 {}
+  "service_id":"snake","ServiceID":"plain": 200 {}
+  "DeregisterCriticalServiceAfter":"1s","deregister_critical_service_after":"2s": 200 {"DeregisterCriticalServiceAfter": 1000000000}
+  "deregister_critical_service_after":"2s","DeregisterCriticalServiceAfter":"1s": 200 {"DeregisterCriticalServiceAfter": 1000000000}
+  "TLSSkipVerify":false,"tls_skip_verify":true: 200 {"TLSSkipVerify": true}
+  "tls_skip_verify":true,"TLSSkipVerify":false: 200 {"TLSSkipVerify": true}
+  "TCPUseTLS":false,"tcp_use_tls":true: 200 {"TCPUseTLS": true}
+  "tcp_use_tls":true,"TCPUseTLS":false: 200 {"TCPUseTLS": true}
+  "ScriptArgs":["plain"],"script_args":["snake"]: 200 {"ScriptArgs": ["plain"]}
+  "script_args":["snake"],"ScriptArgs":["plain"]: 200 {"ScriptArgs": ["plain"]}
+  "ScriptArgs":["plain"],"args":["args"]: 200 {"ScriptArgs": ["plain"]}
+  "args":["args"],"ScriptArgs":["plain"]: 200 {"ScriptArgs": ["plain"]}
+  "ScriptArgs":["plain"],"Args":["Args"]: 200 {"ScriptArgs": ["plain"]}
+  "Args":["Args"],"ScriptArgs":["plain"]: 200 {"ScriptArgs": ["plain"]}
+  "script_args":["snake"],"args":["args"]: 200 {"ScriptArgs": ["args"]}
+  "args":["args"],"script_args":["snake"]: 200 {"ScriptArgs": ["args"]}
+  "TLSServerName":"","tls_server_name":"snake": 200 {"TLSServerName": "snake"}
+  "tls_server_name":"snake","TLSServerName":"": 200 {"TLSServerName": "snake"}
+  "H2PING":"v","H2PingUseTLS":false: 200 {"H2PING": "v"}
+  "H2PingUseTLS":false,"H2PING":"v": 200 {"H2PING": "v"}
+  "H2PING":"v","h2ping_use_tls":false: 200 {"H2PING": "v"}
+  "h2ping_use_tls":false,"H2PING":"v": 200 {"H2PING": "v"}
+  "H2PING":"","H2PingUseTLS":false: 200 {}
+  "H2PingUseTLS":false,"H2PING":"": 200 {}
+== keys of Connect.SidecarService: a wrong value, then a good one
+  Kind = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Kind of type structs.ServiceKind
+      "v": 200 HTTP {"Kind": "v"}, 0x04 {"Kind": "v"}
+  ID = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.ID of type string
+      "v": 500 1 error occurred:
+	* A SidecarService cannot specify an ID as this is managed by the agent
+
+
+  Name = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Name of type string
+      "v": 200 HTTP {"Name": "v"}, 0x04 {"Name": "v"}
+  Address = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Address of type string
+      "v": 200 HTTP {"Address": "v"}, 0x04 {"Address": "v"}
+  SocketPath = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.SocketPath of type string
+      "v": 200 HTTP {"SocketPath": "v"}, 0x04 {"SocketPath": "v"}
+  Token = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Token of type string
+      "v": 200 HTTP {"Token": "v"}, 0x04 {"Token": "v"}
+  EnableTagOverride = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.EnableTagOverride of type bool
+      true: 200 HTTP {"EnableTagOverride": true}, 0x04 {"EnableTagOverride": true}
+  enable_tag_override = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.enable_tag_override of type bool
+      true: 200 HTTP {"EnableTagOverride": true}, 0x04 {"EnableTagOverride": true}
+  Port = "x": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Port of type int
+      3: 200 HTTP {"Port": 3}, 0x04 {"Port": 3}
+  Tags = {}: 400 Request decode failed: json: cannot unmarshal object into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Tags of type []string
+      ["v","w"]: 200 HTTP {"Tags": ["v", "w"]}, 0x04 {"Tags": ["v", "w"]}
+  Ports = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Ports of type structs.ServicePorts
+      [{"Name":"a","Port":80,"Default":true}]: 200 HTTP {"Ports": [{"Name": "a", "Port": 80, "Default": true}]}, 0x04 {"Ports": [{"Default": true, "Name": "a", "Port": 80}]}
+  TaggedAddresses = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.TaggedAddresses of type map[string]structs.ServiceAddress
+      {"a":{"Address":"v","Port":3}}: 200 HTTP {"TaggedAddresses": {"a": {"Address": "v", "Port": 3}}}, 0x04 {"TaggedAddresses": {"a": {"Address": "v", "Port": 3}}}
+  tagged_addresses = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.tagged_addresses of type map[string]structs.ServiceAddress
+      {"a":{"Address":"v","Port":3}}: 200 HTTP {"TaggedAddresses": {"a": {"Address": "v", "Port": 3}}}, 0x04 {"TaggedAddresses": {"a": {"Address": "v", "Port": 3}}}
+  Meta = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Meta of type map[string]string
+      {"a":"v"}: 200 HTTP {"Meta": {"a": "v"}}, 0x04 {"Meta": {"a": "v"}}
+  Weights = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Weights of type structs.Weights
+      {"Passing":3}: 200 HTTP {"Weights": {"Passing": 3}}, 0x04 {"Weights": {"Passing": 3}}
+  Locality = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Locality of type structs.Locality
+      {"Region":"v"}: 200 HTTP {"Locality": {"Region": "v"}}, 0x04 {"Locality": {"Region": "v"}}
+  Proxy = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Proxy of type struct { DestinationServiceNameSnake string "json:\"destination_service_name\""; DestinationServiceIDSnake string "json:\"destination_service_id\""; LocalServiceAddressSnake string "json:\"local_service_address\""; LocalServicePortsSnake structs.ServicePorts "json:\"local_service_ports\""; LocalServicePortSnake int "json:\"local_service_port\""; LocalServiceSocketPathSnake string "json:\"local_service_socket_path\""; MeshGatewaySnake structs.MeshGatewayConfig "json:\"mesh_gateway\""; TransparentProxySnake structs.TransparentProxyConfig "json:\"transparent_proxy\""; AccessLogsSnake structs.AccessLogsConfig "json:\"access_logs\""; *structs.Alias }
+      {"LocalServicePort":3}: 200 HTTP {"Proxy": {"LocalServicePort": 3}}, 0x04 {"Proxy": {"LocalServicePort": 3}}
+  Connect = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Connect of type struct { SidecarServiceSnake *structs.ServiceDefinition "json:\"sidecar_service\""; *structs.Alias }
+      {"Native":true}: 200 HTTP {"Connect": {"Native": true}}, 0x04 {"Connect": {"Native": true}}
+  AI = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.AI of type struct { InferenceModelSnake *structs.AIInferenceModel "json:\"inference_model\""; MCPServerSnake *structs.AIMCPServer "json:\"mcp_server\""; *structs.Alias }
+      {}: 200 HTTP {}, 0x04 {}
+  Check = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Check of type struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; ServiceID string "json:\"ServiceID\""; ServiceIDSnake string "json:\"service_id\""; *structs.Alias }
+      {}: 200 HTTP {}, 0x04 {}
+  Checks = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Checks of type structs.CheckTypes
+      [{}]: 200 HTTP {"Checks": [{}]}, 0x04 {"Checks": [{}]}
+  Service = 5: 400 Request decode failed: json: unknown field "Service"
+  Datacenter = 5: 400 Request decode failed: json: unknown field "Datacenter"
+  Namespace = 5: 400 Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature
+  Partition = 5: 400 Request decode failed: json: unknown field "Partition"
+  EnterpriseMeta = 5: 400 Request decode failed: json: unknown field "EnterpriseMeta"
+  PeerName = 5: 400 Request decode failed: json: unknown field "PeerName"
+  ContentHash = 5: 400 Request decode failed: json: unknown field "ContentHash"
+  LocallyRegisteredAsSidecar = 5: 400 Request decode failed: json: unknown field "LocallyRegisteredAsSidecar"
+  CreateIndex = 5: 400 Request decode failed: json: unknown field "CreateIndex"
+  ModifyIndex = 5: 400 Request decode failed: json: unknown field "ModifyIndex"
+  Nope = 5: 400 Request decode failed: json: unknown field "Nope"
+  socket_path = 5: 400 Request decode failed: json: unknown field "socket_path"
+  ports = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Ports of type structs.ServicePorts
+      "v": 400 Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.Ports of type structs.ServicePorts
+  sidecar_service = 5: 400 Request decode failed: json: unknown field "sidecar_service"
+== keys of Service: a wrong value, then a good one
+  Check = 5: 400 Request decode failed: json: unknown field "Check"
+  Checks = 5: 400 Request decode failed: json: unknown field "Checks"
+  check = 5: 400 Request decode failed: json: unknown field "check"
+  Service.AI = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.AI of type struct { InferenceModelSnake *structs.AIInferenceModel "json:\"inference_model\""; MCPServerSnake *structs.AIMCPServer "json:\"mcp_server\""; *structs.Alias }
+  Service.AI = {"Nope":1}: 400 Request decode failed: json: unknown field "Nope"
+  Service.AI = {}: 500 1 error occurred:
+	* ai is ent only feature
+
+
+  Service.AI = null: 200 HTTP "no key", 0x04 null
+  SidecarService.AI = {"InferenceModel":{},"MCPServer":{}}: 200 HTTP {"InferenceModel": {}, "MCPServer": {}}, 0x04 {"Agent": null, "InferenceModel": {"Defaults": null, "Path": "", "Protocol": ""}, "MCPServer": {"Path": "", "ProtocolVersion": "", "Transport": ""}, "Role": ""}
+  SidecarService.AI = {"inference_model":{},"mcp_server":{}}: 200 HTTP {"InferenceModel": {}, "MCPServer": {}}, 0x04 {"Agent": null, "InferenceModel": {"Defaults": null, "Path": "", "Protocol": ""}, "MCPServer": {"Path": "", "ProtocolVersion": "", "Transport": ""}, "Role": ""}
+  SidecarService.AI = {"InferenceModel":5}: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.AI.Alias.InferenceModel of type structs.AIInferenceModel
+  SidecarService.AI = {"MCPServer":5}: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Connect.Alias.SidecarService.Alias.AI.Alias.MCPServer of type struct { ProtocolVersionSnake string "json:\"protocol_version\""; *structs.Alias }
+  SidecarService.AI = {"InferenceModel":{"Nope":1}}: 400 Request decode failed: json: unknown field "Nope"
+  SidecarService.AI = {"MCPServer":{"Nope":1}}: 400 Request decode failed: json: unknown field "Nope"
+== keys of Proxy.Upstreams: a wrong value, then a good one
+  DestinationPort = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.DestinationPort of type string
+      "v": 200 HTTP {"DestinationPort": "v"}, 0x04 {"DestinationPort": "v"}
+  destination_port = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.destination_port of type string
+      "v": 200 HTTP {"DestinationPort": "v"}, 0x04 {"DestinationPort": "v"}
+  DestinationPeer = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.DestinationPeer of type string
+      "v": 200 HTTP {"DestinationPeer": "v"}, 0x04 {"DestinationPeer": "v"}
+  DestinationPartition = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.DestinationPartition of type string
+      "v": 200 HTTP {"DestinationPartition": "v"}, 0x04 {"DestinationPartition": "v"}
+  LocalBindSocketMode = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.LocalBindSocketMode of type string
+      "v": 200 HTTP {"LocalBindSocketMode": "v"}, 0x04 {"LocalBindSocketMode": "v"}
+  Nope = 5: 400 Request decode failed: json: unknown field "Nope"
+== keys of Proxy.Upstreams of a connect-proxy: a wrong value, then a good one
+  DestinationPort = 5: 400 Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.Proxy.Alias.Upstreams.Alias.DestinationPort of type string
+      "v","DestinationName":"u","LocalBindPort":1: 200 HTTP {"DestinationName": "u", "DestinationPort": "v", "LocalBindPort": 1}, 0x04 {"DestinationName": "u", "DestinationPort": "v", "LocalBindPort": 1}
+== every key and value on 0x04, and on HTTP, of objects that hold nothing
+  {"Service":"s","Port":1,"TaggedAddresses":{"a":{}},"Weights":{"Passing":1},"Locality":{},"Ports":[],"Proxy":{"Upstreams":[{}],"Expose":{"Paths":[{}]},"EnvoyExtensions":[{}],"LocalServicePorts":[{}],"MeshGateway":{},"TransparentProxy":{},"AccessLogs":{}},"Connect":{"SidecarService":{"Check":{},"Checks":[{}],"Proxy":{},"Connect":{},"Weights":{},"Locality":{},"TaggedAddresses":{"a":{}}}}}: 200 'true'
+  NodeService 0x04: {"AI": null, "Address": "", "Connect": "{...}", "CreateIndex": 215, "EnableTagOverride": false, "ID": "s", "Kind": "", "Locality": "{...}", "LocallyRegisteredAsSidecar": false, "Meta": null, "ModifyIndex": 215, "PeerName": "", "Port": 1, "Ports": [], "Proxy": "{...}", "Service": "s", "SocketPath": "", "TaggedAddresses": "{...}", "Tags": null, "Weights": "{...}"}
+  NodeService HTTP: {"ID": "s", "Service": "s", "Tags": [], "Address": "", "TaggedAddresses": "{...}", "Meta": null, "Port": 1, "Weights": "{...}", "EnableTagOverride": false, "Locality": {}, "Proxy": "{...}", "Connect": "{...}", "PeerName": "", "CreateIndex": 215, "ModifyIndex": 215}
+  ServiceAddress 0x04: {"Address": "", "Port": 0}
+  ServiceAddress HTTP: {"Address": "", "Port": 0}
+  Weights 0x04: {"Passing": 1, "Warning": 0}
+  Weights HTTP: {"Passing": 1, "Warning": 0}
+  Locality 0x04: {"Region": "", "Zone": ""}
+  Locality HTTP: {}
+  ConnectProxyConfig 0x04: {"AccessLogs": "{...}", "Config": null, "DestinationServiceID": "", "DestinationServiceName": "", "EnvoyExtensions": "[...]", "Expose": "{...}", "LocalServiceAddress": "", "LocalServicePort": 0, "LocalServicePorts": "[...]", "LocalServiceSocketPath": "", "MeshGateway": "{...}", "Mode": "", "MutualTLSMode": "", "TransparentProxy": "{...}", "Upstreams": "[...]"}
+  ConnectProxyConfig HTTP: {"EnvoyExtensions": "[...]", "LocalServicePorts": "[...]", "Mode": "", "Upstreams": "[...]", "MeshGateway": {}, "Expose": "{...}"}
+  Upstream 0x04: {"CentrallyConfigured": false, "Config": null, "Datacenter": "", "DestinationName": "", "DestinationNamespace": "", "DestinationPartition": "", "DestinationPeer": "", "DestinationPort": "", "DestinationType": "", "IngressHosts": null, "LocalBindAddress": "", "LocalBindPort": 0, "LocalBindSocketMode": "", "LocalBindSocketPath": "", "MeshGateway": "{...}"}
+  Upstream HTTP: {"DestinationType": "", "DestinationName": "", "Datacenter": "", "MeshGateway": {}}
+  ExposeConfig 0x04: {"Checks": false, "Paths": "[...]"}
+  ExposeConfig HTTP: {"Paths": "[...]"}
+  ExposePath 0x04: {"ListenerPort": 0, "LocalPathPort": 0, "ParsedFromCheck": false, "Path": "", "Protocol": ""}
+  ExposePath HTTP: {}
+  EnvoyExtension 0x04: {"Arguments": null, "ConsulVersion": "", "EnvoyVersion": "", "Name": "", "Required": false}
+  EnvoyExtension HTTP: {"Name": "", "Required": false, "Arguments": null, "ConsulVersion": "", "EnvoyVersion": ""}
+  ServicePort 0x04: {"Default": false, "Name": "", "Port": 0}
+  ServicePort HTTP: {"Name": "", "Port": 0, "Default": false}
+  MeshGatewayConfig 0x04: {"Mode": ""}
+  MeshGatewayConfig HTTP: {}
+  TransparentProxyConfig 0x04: {"DialedDirectly": false, "OutboundListenerPort": 0}
+  TransparentProxyConfig HTTP: no such key
+  AccessLogsConfig 0x04: {"DisableListenerLogs": false, "Enabled": false, "JSONFormat": "", "Path": "", "TextFormat": "", "Type": ""}
+  AccessLogsConfig HTTP: no such key
+  ServiceConnect 0x04: {"Native": false, "PeerMeta": null, "SidecarService": "{...}"}
+  ServiceConnect HTTP: {"SidecarService": "{...}"}
+  ServiceDefinition 0x04: {"AI": null, "Address": "", "Check": "{...}", "Checks": "[...]", "Connect": "{...}", "EnableTagOverride": false, "ID": "", "Kind": "", "Locality": "{...}", "Meta": null, "Name": "", "Port": 0, "Ports": null, "Proxy": "{...}", "SocketPath": "", "TaggedAddresses": "{...}", "Tags": null, "Token": "", "Weights": "{...}"}
+  ServiceDefinition HTTP: {"ID": "", "Name": "", "Tags": null, "Address": "", "TaggedAddresses": "{...}", "Meta": null, "Port": 0, "Ports": null, "SocketPath": "", "Check": "{...}", "Checks": "[...]", "Weights": "{...}", "Token": "", "EnableTagOverride": false, "Locality": {}, "Proxy": "{...}", "Connect": {}}
+  CheckType 0x04: {"AliasNode": "", "AliasService": "", "Body": "", "CheckID": "", "DeregisterCriticalServiceAfter": 0, "DisableRedirects": false, "DockerContainerID": "", "FailuresBeforeCritical": 0, "FailuresBeforeWarning": 0, "GRPC": "", "GRPCUseTLS": false, "H2PING": "", "H2PingUseTLS": false, "HTTP": "", "Header": null, "Interval": 0, "Method": "", "Name": "", "Notes": "", "OSService": "", "OutputMaxSize": 0, "ProxyGRPC": "", "ProxyHTTP": "", "ScriptArgs": null, "Shell": "", "Status": "", "SuccessBeforePassing": 0, "TCP": "", "TCPUseTLS": false, "TLSServerName": "", "TLSSkipVerify": false, "TTL": 0, "Timeout": 0, "UDP": ""}
+  CheckType HTTP: {"CheckID": "", "Name": "", "Status": "", "Notes": "", "ScriptArgs": null, "HTTP": "", "H2PING": "", "H2PingUseTLS": false, "Header": null, "Method": "", "Body": "", "DisableRedirects": false, "TCP": "", "TCPUseTLS": false, "UDP": "", "Interval": 0, "AliasNode": "", "AliasService": "", "DockerContainerID": "", "Shell": "", "GRPC": "", "GRPCUseTLS": false, "OSService": "", "TLSServerName": "", "TLSSkipVerify": false, "Timeout": 0, "TTL": 0, "SuccessBeforePassing": 0, "FailuresBeforeWarning": 0, "FailuresBeforeCritical": 0, "ProxyHTTP": "", "ProxyGRPC": "", "DeregisterCriticalServiceAfter": 0, "OutputMaxSize": 0}
+  CheckType in Checks 0x04: {"AliasNode": "", "AliasService": "", "Body": "", "CheckID": "", "DeregisterCriticalServiceAfter": 0, "DisableRedirects": false, "DockerContainerID": "", "FailuresBeforeCritical": 0, "FailuresBeforeWarning": 0, "GRPC": "", "GRPCUseTLS": false, "H2PING": "", "H2PingUseTLS": false, "HTTP": "", "Header": null, "Interval": 0, "Method": "", "Name": "", "Notes": "", "OSService": "", "OutputMaxSize": 0, "ProxyGRPC": "", "ProxyHTTP": "", "ScriptArgs": null, "Shell": "", "Status": "", "SuccessBeforePassing": 0, "TCP": "", "TCPUseTLS": false, "TLSServerName": "", "TLSSkipVerify": false, "TTL": 0, "Timeout": 0, "UDP": ""}
+  CheckType in Checks HTTP: {"CheckID": "", "Name": "", "Status": "", "Notes": "", "ScriptArgs": null, "HTTP": "", "H2PING": "", "H2PingUseTLS": false, "Header": null, "Method": "", "Body": "", "DisableRedirects": false, "TCP": "", "TCPUseTLS": false, "UDP": "", "Interval": 0, "AliasNode": "", "AliasService": "", "DockerContainerID": "", "Shell": "", "GRPC": "", "GRPCUseTLS": false, "OSService": "", "TLSServerName": "", "TLSSkipVerify": false, "Timeout": 0, "TTL": 0, "SuccessBeforePassing": 0, "FailuresBeforeWarning": 0, "FailuresBeforeCritical": 0, "ProxyHTTP": "", "ProxyGRPC": "", "DeregisterCriticalServiceAfter": 0, "OutputMaxSize": 0}
+  Node 0x04: {"Address": "192.0.2.1", "CreateIndex": 216, "Datacenter": "unsu-ref", "ID": "", "Locality": null, "Meta": null, "ModifyIndex": 216, "Node": "n", "Partition": "", "PeerName": "", "TaggedAddresses": null}
+  HealthCheck 0x04: {"CheckID": "c", "CreateIndex": 216, "Definition": "{...}", "ExposedPort": 0, "Interval": "", "ModifyIndex": 216, "Name": "c", "Node": "n", "Notes": "", "Output": "", "PeerName": "", "ServiceID": "", "ServiceName": "", "ServiceTags": null, "Status": "critical", "Timeout": "", "Type": ""}
+  HealthCheckDefinition 0x04: {"AliasNode": "", "AliasService": "", "Body": "", "DeregisterCriticalServiceAfter": 0, "DisableRedirects": false, "DockerContainerID": "", "GRPC": "", "GRPCUseTLS": false, "H2PING": "", "H2PingUseTLS": false, "HTTP": "", "Header": null, "Interval": 0, "Method": "", "OSService": "", "OutputMaxSize": 0, "ScriptArgs": null, "SessionName": "", "Shell": "", "TCP": "", "TCPUseTLS": false, "TLSServerName": "", "TLSSkipVerify": false, "TTL": 0, "Timeout": 0, "UDP": ""}
+  Session 0x04: {"Behavior": "release", "Checks": [], "CreateIndex": 217, "ID": "<uuid>", "LockDelay": 15000000000, "ModifyIndex": 217, "Name": "", "Node": "n", "NodeChecks": [], "ServiceChecks": null, "TTL": ""}
+  PreparedQuery 0x04: {"CreateIndex": 218, "DNS": "{...}", "ID": "<uuid>", "ModifyIndex": 218, "Name": "q", "Service": "{...}", "Session": "", "Template": "{...}", "Token": ""}
+  ServiceQuery 0x04: {"Connect": false, "Failover": "{...}", "IgnoreCheckIDs": null, "Near": "", "NodeMeta": null, "OnlyPassing": false, "Peer": "", "SamenessGroup": "", "Service": "s", "ServiceMeta": null, "Tags": null}
+  QueryFailoverOptions 0x04: {"Datacenters": null, "NearestN": 0, "Targets": "[...]"}
+  QueryFailoverTarget 0x04: {"Datacenter": "", "Peer": "p"}
+  QueryTemplateOptions 0x04: {"Regexp": "", "RemoveEmptyTags": false, "Type": ""}
+  QueryDNSOptions 0x04: {"TTL": ""}
+  AutopilotConfig 0x04: {"CleanupDeadServers": true, "CreateIndex": 4, "DisableUpgradeMigration": false, "LastContactThreshold": 200000000, "MaxTrailingLogs": 250, "MinQuorum": 0, "ModifyIndex": 4, "RedundancyZoneTag": "", "ServerStabilizationTime": 10000000000, "UpgradeVersionTag": ""}
+  Coordinate 0x04: {"Coord": "{...}", "Node": "n", "Partition": "", "Segment": ""}

@@ -1,83 +1,157 @@
-//! Transactions (TXN-001; `http-api.md` §4.7, `rpc.md` §5.1): a list of KV,
+//! Transactions (TXN-001; `http-api.md` §4.7, §9.21, `rpc.md` §5.1): a list of KV,
 //! node, service, check and session ops applied in order through the writes
 //! of the other modules.
 
-use std::sync::Arc;
-
+use kiyome_codec::Budget;
+use serde::Serialize;
+use serde::de::IgnoredAny;
+use unsu_structs::go::quote;
 use unsu_structs::{
-    DirEntry, HealthCheck, KVSRequest, Node, NodeService, SessionRequest, TxnError, TxnErrors,
-    TxnKVOp, TxnOp, TxnRequest, TxnResult, TxnResults,
+    DirEntry, KVSRequest, SessionRequest, TxnCheckOp, TxnError, TxnErrors, TxnKVOp, TxnNodeOp,
+    TxnOp, TxnRequest, TxnResult, TxnResults, TxnServiceOp,
 };
 
-use crate::catalog::key;
+use crate::catalog::{Indexed, check_node_id, service_id, service_is_named};
 use crate::data::{Data, Write};
 use crate::error::StateError;
 use crate::kv::under;
 
-type OpResult = Result<Vec<TxnResult>, String>;
+/// The most bytes that the results of one transaction take, and the most that its errors take, as
+/// [`Answer`] counts them. Replicated semantics: servers that count differently answer
+/// the same entry differently. A new field in a struct that is counted, or a change of its encoding,
+/// moves the limit and needs a migration plan, as a log-format change does (M4c-Q11).
+// ruling: M5-Q64
+pub(crate) const TXN_ANSWER_MAX: usize = 32 << 20;
 
-fn kv_result(e: &DirEntry, with_value: bool) -> TxnResult {
-    let mut e = e.clone();
-    if !with_value {
-        e.value = None;
-    }
-    TxnResult {
-        kv: Some(Box::new(e)),
-        ..TxnResult::default()
+/// What an entry of an answer counts besides what it holds.
+const ENTRY: usize = 256;
+
+/// `Err` is the text of a refusal.
+type Done = Result<(), String>;
+
+/// The bytes that are left of [`TXN_ANSWER_MAX`].
+struct Room(usize);
+
+impl Room {
+    /// Takes `size`, which is not 0. Once something did not fit, nothing does.
+    fn take(&mut self, size: usize) -> Done {
+        let left = self.0.checked_sub(size);
+        self.0 = left.unwrap_or(0);
+        left.map(drop)
+            .ok_or_else(|| StateError::TxnAnswerTooLarge.to_string())
     }
 }
 
-fn kv_read(data: &Data, op: &TxnKVOp) -> Option<OpResult> {
-    let e = &op.dir_ent;
-    let k = &e.key;
-    let found = data.kvs.get(k);
-    let missing = || Err(format!("key {} doesn't exist", unsu_structs::go::quote(k)));
-    Some(match op.verb.as_str() {
-        "get" => found.map_or_else(missing, |f| Ok(vec![kv_result(f, true)])),
-        // ruling: a tree without entries is an empty answer, not an error — only `get` of a missing
-        // key is recorded to fail (`key "t/none" doesn't exist`).
-        "get-tree" => Ok(under(&data.kvs, k)
-            .map(|(_, f)| kv_result(f, true))
-            .collect()),
-        // ruling: check-index on a missing key fails with the missing-key text — no text is recorded.
-        "check-index" => found.map_or_else(missing, |f| {
-            if f.modify_index == e.modify_index {
-                Ok(vec![kv_result(f, false)])
-            } else {
-                Err(format!(
-                    "failed index check for key {}, current modify index {} != {}",
-                    unsu_structs::go::quote(k),
-                    f.modify_index,
-                    e.modify_index
-                ))
-            }
-        }),
-        "check-not-exists" => match found {
-            Some(_) => Err(format!("key {} exists", unsu_structs::go::quote(k))),
-            None => Ok(vec![]),
-        },
-        _ => return None,
-    })
+/// The results of a transaction so far. An entry of a key counts its texts and its value, every
+/// other object its [`size`].
+struct Answer {
+    room: Room,
+    results: Vec<TxnResult>,
+}
+
+impl Answer {
+    /// Adds a copy of `object`, which `result` makes a result of, if it fits.
+    fn push<T: Clone + Serialize>(
+        &mut self,
+        object: &T,
+        result: impl FnOnce(Box<T>) -> TxnResult,
+    ) -> Done {
+        // One that comes after the refusal is not counted, which would encode it for nothing.
+        let size = if self.room.0 == 0 { 1 } else { size(object) };
+        self.room.take(size)?;
+        self.results.push(result(Box::new(object.clone())));
+        Ok(())
+    }
+
+    /// Adds a copy of the entry `e`, if it fits.
+    fn push_kv(&mut self, e: &DirEntry, with_value: bool) -> Done {
+        let value = e.value.as_ref().filter(|_| with_value);
+        let size = [e.key.len(), e.session.len(), value.map_or(0, |v| v.0.len())]
+            .into_iter()
+            .fold(ENTRY, usize::saturating_add);
+        self.room.take(size)?;
+        let entry = DirEntry {
+            key: e.key.clone(),
+            session: e.session.clone(),
+            value: value.cloned(),
+            ..*e
+        };
+        self.results.push(TxnResult {
+            kv: Some(Box::new(entry)),
+            ..TxnResult::default()
+        });
+        Ok(())
+    }
+}
+
+/// What a copy of `object` counts: the bytes it has between servers, and 64 for each of its fields
+/// and elements, which can have one byte there and a whole `String` in memory.
+fn size(object: &impl Serialize) -> usize {
+    let counted = || {
+        let bytes = kiyome_codec::to_vec(object).ok()?;
+        let mut units = Budget::new(u64::MAX);
+        kiyome_codec::from_slice_partial_budget::<IgnoredAny>(&bytes, &mut units).ok()?;
+        let units = usize::try_from(u64::MAX - units.remaining()).ok()?;
+        units.checked_mul(64)?.checked_add(bytes.len())
+    };
+    // What does not encode could not be answered.
+    counted().unwrap_or(usize::MAX).saturating_add(ENTRY)
+}
+
+/// Whether `verb` can run on the node, service or check `name` (`http-api.md` §9.21, "Verbs"), of
+/// which `sent` was sent and `stored` is there.
+// ruling: a `PeerName` is refused for every verb; only `set` is recorded. unsu has no objects of
+// peers, so a `get` would show another one.
+fn admit<T: Indexed>(
+    kind: &str,
+    verb: &str,
+    name: &str,
+    peer: &str,
+    sent: &T,
+    stored: Option<&T>,
+) -> Done {
+    let index = sent.indexes().1;
+    let stored = stored.map(|o| o.indexes().1);
+    if !peer.is_empty() {
+        return Err("modifying peer-imported catalog objects is not supported".to_owned());
+    }
+    match verb {
+        "get" if stored.is_none() => Err(format!("{name} doesn't exist")),
+        "cas" if stored.unwrap_or(0) != index => {
+            Err(format!("failed to set {name}, index is stale"))
+        }
+        "delete-cas" if stored != Some(index) => {
+            Err(format!("failed to delete {name}, index is stale"))
+        }
+        "get" | "set" | "cas" | "delete" | "delete-cas" => Ok(()),
+        _ => Err(format!("unknown {kind} operation: {verb}")),
+    }
 }
 
 impl Write<'_> {
-    /// Applies a `Txn.Apply` (`rpc.md` §5.1, `http-api.md` §4.7): each op in
+    /// Applies a `Txn.Apply` (`rpc.md` §5.1, `http-api.md` §4.7, §9.21): each op in
     /// order, all at this write's index. The results are in op order:
     ///
-    /// - KV `set`, `cas`, `lock` and `unlock` answer the entry with `Value`
-    ///   nil, `get` and `get-tree` with their values, `check-index` the entry
-    ///   without its value; deletes and `check-not-exists` answer nothing.
-    /// - Node, service and check `set` answer the stored object, `get` the
-    ///   object; `delete` nothing. Session `set` creates and `delete`
+    /// - KV `set`, `cas`, `lock` and `unlock` answer the entry as it is after them with `Value`
+    ///   nil, `get`, `get-or-empty` and `get-tree` with their values, `check-index` and
+    ///   `check-session` the entry without its value; deletes and `check-not-exists` answer
+    ///   nothing.
+    /// - Node, service and check `set` and `cas` answer the stored object, `get` the
+    ///   object; `delete` and `delete-cas` nothing. Session `set` creates and `delete`
     ///   destroys, with no result.
     ///
     /// Every op runs and every failure is collected with its `OpIndex`
     /// (the `rollback` recording lists two). On any error the caller must
     /// drop the `Write`: nothing is applied and no index or watch moves.
     ///
-    /// The limit of 128 ops (`http-api.md` §4.7), the request size limit and a
+    /// The results take at most 32 MiB, and so do the errors. An operation whose result does not
+    /// fit any more fails, before the result is copied; an error that does not fit has the text of
+    /// that failure (ruling M5-Q64).
+    ///
+    /// The limit of 128 ops (`http-api.md` §4.7), the request size limit, the defaults of
+    /// absent fields (ruling M5-Q53) and a
     /// `lock` verb's lock-delay check ([`Data::kv_lock_delayed`], before the
-    /// proposal) belong to the HTTP layer and the leader (M4).
+    /// proposal) belong to the HTTP layer and the leader.
     ///
     /// # Errors
     /// The `TxnError`s, in op order.
@@ -86,51 +160,50 @@ impl Write<'_> {
     // is written, and the check takes its name and tags then). Every other validation (a service's
     // node, a lock's session) and every read sees the transaction's earlier writes — the recording
     // shows a node set followed by its service and a `get` after a `set`.
-    // ruling: no text is recorded for a `get` of a missing node, service or check; unsu's is
-    // `node "x" doesn't exist` and likewise.
-    // ruling: a lock verb that finds the key held by another session, or an unlock by a session
-    // that does not hold it, fails with unsu's own text (`lock of key ... failed`); none is recorded. An unlock answers the entry
-    // as it was before it, still holding the session, as the `lock-unlock` recording shows.
-    // ruling: the "unknown Session/Node/Service/Check operation" texts are unsu's own, modelled on
-    // the recorded "unknown KV operation: <verb>" (`txn.json`); none of the others is recorded.
     // ruling: intention ops are not Phase 1 and fail; session ops are not reachable over HTTP
-    // (`rpc.md` lists them for `Txn.Apply`): `set` is a create and `delete` a destroy, `get` fails.
+    // (`rpc.md` lists them for `Txn.Apply`): `set` is a create and `delete` a destroy, `get` fails
+    // with unsu's own text.
     // ruling: M4d-Q111: the service and check verbs fold IDs as `register` and `deregister` do.
     pub fn txn(&mut self, req: &TxnRequest) -> Result<TxnResults, TxnErrors> {
         let before = self.data().clone();
-        let mut results = Vec::new();
+        let mut answer = Answer {
+            room: Room(TXN_ANSWER_MAX),
+            results: Vec::new(),
+        };
         let mut errors = Vec::new();
+        let mut room = Room(TXN_ANSWER_MAX);
         for (i, op) in req.ops.iter().flatten().enumerate() {
-            match self.txn_op(&before, op) {
-                Ok(mut r) => results.append(&mut r),
-                Err(what) => errors.push(TxnError {
+            if let Err(mut what) = self.txn_op(&before, op, &mut answer) {
+                // `format!` can leave as much again.
+                what.shrink_to_fit();
+                let fits = room.take(what.len().saturating_add(ENTRY));
+                errors.push(TxnError {
                     op_index: i64::try_from(i).unwrap_or(i64::MAX),
-                    what,
-                }),
+                    what: fits.err().unwrap_or(what),
+                });
             }
         }
         if errors.is_empty() {
-            Ok(Some(results))
+            Ok(Some(answer.results))
         } else {
             Err(Some(errors))
         }
     }
 
-    fn txn_op(&mut self, before: &Data, op: &TxnOp) -> OpResult {
+    /// Runs the first operation that `op` has; without one it does nothing (`http-api.md` §9.15,
+    /// §9.21).
+    fn txn_op(&mut self, before: &Data, op: &TxnOp, answer: &mut Answer) -> Done {
         if let Some(op) = &op.kv {
-            if let Some(r) = kv_read(self.data(), op) {
-                return r;
-            }
-            return self.txn_kv(op);
+            return self.txn_kv(op, answer);
         }
         if let Some(op) = &op.node {
-            return self.txn_node(&op.node, &op.verb);
+            return self.txn_node(op, answer);
         }
         if let Some(op) = &op.service {
-            return self.txn_service(&op.node, &op.service, &op.verb);
+            return self.txn_service(op, answer);
         }
         if let Some(op) = &op.check {
-            return self.txn_check(before, &op.check, &op.verb);
+            return self.txn_check(before, op, answer);
         }
         if let Some(op) = &op.session {
             let name = match op.verb.as_str() {
@@ -145,146 +218,196 @@ impl Write<'_> {
             };
             return self
                 .session_apply(&req)
-                .map(|_| vec![])
+                .map(drop)
                 .map_err(|e| e.to_string());
         }
-        Err("intention operations are not supported".to_owned())
+        if op.intention.is_some() {
+            return Err("intention operations are not supported".to_owned());
+        }
+        Ok(())
     }
 
-    fn txn_kv(&mut self, op: &TxnKVOp) -> OpResult {
-        let k = &op.dir_ent.key;
-        let pre = self.data().kvs.get(k).cloned();
-        let req = KVSRequest {
-            op: op.verb.clone(),
-            dir_ent: op.dir_ent.clone(),
-            ..KVSRequest::default()
-        };
-        let quoted = unsu_structs::go::quote(k);
-        let applied = self.kvs_apply(&req).map_err(|e| e.to_string())?;
-        if !applied {
-            return Err(match op.verb.as_str() {
-                "cas" => format!("failed to set key {quoted}, index is stale"),
-                "delete-cas" => format!("failed to delete key {quoted}, index is stale"),
-                "lock" => format!(
-                    "lock of key {quoted} failed: session {} cannot acquire it",
-                    unsu_structs::go::quote(&op.dir_ent.session)
-                ),
-                _ => format!(
-                    "unlock of key {quoted} failed: not held by session {}",
-                    unsu_structs::go::quote(&op.dir_ent.session)
-                ),
-            });
+    fn txn_kv(&mut self, op: &TxnKVOp, answer: &mut Answer) -> Done {
+        let e = &op.dir_ent;
+        let key = || quote(&e.key);
+        let found = self.data().kvs.get(&e.key).cloned();
+        match (op.verb.as_str(), found) {
+            ("get" | "get-or-empty", Some(f)) => {
+                answer.push_kv(&f, true)?;
+            }
+            ("get", None) => return Err(format!("key {} doesn't exist", key())),
+            ("get-or-empty", None) => {
+                let empty = DirEntry {
+                    key: e.key.clone(),
+                    flags: e.flags,
+                    session: e.session.clone(),
+                    ..DirEntry::default()
+                };
+                answer.push_kv(&empty, false)?;
+            }
+            ("get-tree", _) => {
+                let tree = under(&self.data().kvs, &e.key);
+                for (_, f) in tree {
+                    answer.push_kv(f, true)?;
+                }
+            }
+            ("check-session", Some(f)) if f.session == e.session => {
+                answer.push_kv(&f, false)?;
+            }
+            ("check-session", Some(f)) => {
+                return Err(format!(
+                    "failed session check for key {}, current session {} != {}",
+                    key(),
+                    quote(&f.session),
+                    quote(&e.session)
+                ));
+            }
+            ("check-index", Some(f)) if f.modify_index == e.modify_index => {
+                answer.push_kv(&f, false)?;
+            }
+            ("check-index", Some(f)) => {
+                return Err(format!(
+                    "failed index check for key {}, current modify index {} != {}",
+                    key(),
+                    f.modify_index,
+                    e.modify_index
+                ));
+            }
+            (verb @ ("check-session" | "check-index"), None) => {
+                let what = verb.trim_start_matches("check-");
+                return Err(format!(
+                    "failed to check {what}, key {} doesn't exist",
+                    key()
+                ));
+            }
+            ("check-not-exists", Some(_)) => return Err(format!("key {} exists", key())),
+            ("check-not-exists", None) => {}
+            (verb, _) => {
+                let req = KVSRequest {
+                    op: op.verb.clone(),
+                    dir_ent: e.clone(),
+                    ..KVSRequest::default()
+                };
+                if !self.kvs_apply(&req).map_err(|e| e.to_string())? {
+                    let (what, why) = match verb {
+                        "cas" => ("set", "index is stale"),
+                        "delete-cas" => ("delete", "index is stale"),
+                        "lock" => ("lock", "lock is already held"),
+                        _ => ("unlock", "lock isn't held, or is held by another session"),
+                    };
+                    return Err(format!("failed to {what} key {}, {why}", key()));
+                }
+                // Gone after a delete.
+                if let Some(after) = self.data().kvs.get(&e.key) {
+                    answer.push_kv(after, false)?;
+                }
+            }
         }
-        let after = self.data().kvs.get(k).cloned();
-        let shown = if op.verb == "unlock" { pre } else { after };
-        Ok(match (op.verb.as_str(), shown) {
-            ("set" | "cas" | "lock" | "unlock", Some(e)) => vec![kv_result(&e, false)],
-            _ => vec![],
+        Ok(())
+    }
+
+    fn txn_node(&mut self, op: &TxnNodeOp, answer: &mut Answer) -> Done {
+        let (node, verb) = (&op.node, op.verb.as_str());
+        let name = format!("node {}", quote(&node.node));
+        let stored = self.data().node(&node.node).cloned();
+        admit(
+            "node",
+            verb,
+            &name,
+            &node.peer_name,
+            node,
+            stored.as_deref(),
+        )?;
+        match verb {
+            "set" | "cas" => check_node_id(&node.id)
+                .and_then(|()| self.ensure_node(node.clone()))
+                .map_err(|e| e.to_string())?,
+            "delete" if node.node.is_empty() => return Err(StateError::MissingNode.to_string()),
+            "delete" | "delete-cas" => self.delete_node(&node.node),
+            _ => {}
+        }
+        let Some(node) = self.data().node(&node.node) else {
+            return Ok(());
+        };
+        answer.push(&**node, |node| TxnResult {
+            node: Some(node),
+            ..TxnResult::default()
         })
     }
 
-    fn txn_node(&mut self, node: &Node, verb: &str) -> OpResult {
-        let found = |w: &Self| w.data().node(&node.node).cloned();
-        let result = |n: Option<Arc<Node>>| {
-            n.map(|n| TxnResult {
-                node: Some(Box::new((*n).clone())),
-                ..TxnResult::default()
-            })
-        };
-        match verb {
-            "set" => {
-                self.ensure_node(node.clone()).map_err(|e| e.to_string())?;
-                Ok(result(found(self)).into_iter().collect())
-            }
-            "get" => result(found(self)).map(|r| vec![r]).ok_or_else(|| {
-                format!("node {} doesn't exist", unsu_structs::go::quote(&node.node))
-            }),
-            "delete" => {
-                if node.node.is_empty() {
-                    return Err(StateError::MissingNode.to_string());
-                }
-                self.delete_node(&node.node);
-                Ok(vec![])
-            }
-            v => Err(format!("unknown Node operation: {v}")),
-        }
-    }
-
-    fn txn_service(&mut self, node: &str, service: &NodeService, verb: &str) -> OpResult {
-        let id = if service.id.is_empty() {
-            &service.service
+    fn txn_service(&mut self, op: &TxnServiceOp, answer: &mut Answer) -> Done {
+        let (node, service, verb) = (&op.node, &op.service, op.verb.as_str());
+        // http-api.md §9.21: only a `get` needs the `ID`.
+        let id = if verb == "get" {
+            service.id.as_str()
         } else {
-            &service.id
+            service_id(service)
         };
-        let found = |w: &Self| w.data().services.get(&key(node, id)).cloned();
-        let result = |s: Option<Arc<NodeService>>| {
-            s.map(|s| TxnResult {
-                service: Some(Box::new((*s).clone())),
-                ..TxnResult::default()
-            })
-        };
+        let name = format!("service {} on node {}", quote(id), quote(node));
+        let stored = self.data().node_service(node, id).cloned();
+        let peer = &service.peer_name;
+        admit("service", verb, &name, peer, service, stored.as_deref())?;
         match verb {
-            "set" => {
-                self.ensure_service(node, service.clone())
-                    .map_err(|e| e.to_string())?;
-                Ok(result(found(self)).into_iter().collect())
-            }
-            "get" => result(found(self)).map(|r| vec![r]).ok_or_else(|| {
-                format!(
-                    "service {} on node {} doesn't exist",
-                    unsu_structs::go::quote(id),
-                    unsu_structs::go::quote(node)
-                )
-            }),
-            "delete" => {
-                if service.service.is_empty() {
-                    return Err(StateError::MissingServiceName.to_string());
-                }
+            "set" | "cas" => self
+                .ensure_service(node, service.clone())
+                .map_err(|e| e.to_string())?,
+            "delete" | "delete-cas" => {
+                service_is_named(service).map_err(|e| e.to_string())?;
                 self.delete_service(node, id);
-                Ok(vec![])
             }
-            v => Err(format!("unknown Service operation: {v}")),
+            _ => {}
         }
+        let Some(service) = self.data().node_service(node, id) else {
+            return Ok(());
+        };
+        answer.push(&**service, |service| TxnResult {
+            service: Some(service),
+            ..TxnResult::default()
+        })
     }
 
-    fn txn_check(&mut self, before: &Data, check: &HealthCheck, verb: &str) -> OpResult {
-        let k = key(&check.node, &check.check_id);
-        let found = |w: &Self| w.data().checks.get(&k).cloned();
-        let result = |c: Option<Arc<HealthCheck>>| {
-            c.map(|c| TxnResult {
-                check: Some(Box::new((*c).clone())),
-                ..TxnResult::default()
-            })
-        };
+    fn txn_check(&mut self, before: &Data, op: &TxnCheckOp, answer: &mut Answer) -> Done {
+        let (check, verb) = (&op.check, op.verb.as_str());
+        let (node, id) = (&check.node, &check.check_id);
+        let lacks = node.is_empty() || id.is_empty();
+        if lacks && verb == "get" {
+            return Err(StateError::UnnamedCheck.to_string());
+        }
+        let name = format!("check {} on node {}", quote(id), quote(node));
+        let stored = self.data().node_check(node, id).cloned();
+        admit(
+            "check",
+            verb,
+            &name,
+            &check.peer_name,
+            check,
+            stored.as_deref(),
+        )?;
         match verb {
-            "set" => {
-                if !check.service_id.is_empty()
-                    && before
-                        .service_of_check(&check.node, &check.service_id)
-                        .is_none()
-                {
+            "set" | "cas" if lacks => {
+                return Err(format!("check lookup failed: {}", StateError::UnnamedCheck));
+            }
+            "set" | "cas" => {
+                let sid = &check.service_id;
+                if !sid.is_empty() && before.service_of_check(node, sid).is_none() {
                     return Err(StateError::UnknownServiceForCheck {
-                        service: check.service_id.clone(),
-                        check: check.check_id.clone(),
+                        service: sid.clone(),
+                        check: id.clone(),
                     }
                     .to_string());
                 }
                 self.ensure_check(check.clone())
                     .map_err(|e| e.to_string())?;
-                Ok(result(found(self)).into_iter().collect())
             }
-            "get" => result(found(self)).map(|r| vec![r]).ok_or_else(|| {
-                format!(
-                    "check {} on node {} doesn't exist",
-                    unsu_structs::go::quote(&check.check_id),
-                    unsu_structs::go::quote(&check.node)
-                )
-            }),
-            "delete" => {
-                self.delete_check(&check.node, &check.check_id);
-                Ok(vec![])
-            }
-            v => Err(format!("unknown Check operation: {v}")),
+            "delete" | "delete-cas" => self.delete_check(node, id),
+            _ => {}
         }
+        let Some(check) = self.data().node_check(node, id) else {
+            return Ok(());
+        };
+        answer.push(&**check, |check| TxnResult {
+            check: Some(check),
+            ..TxnResult::default()
+        })
     }
 }

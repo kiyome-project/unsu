@@ -232,7 +232,7 @@ impl Reconciler {
             }
         }
         let names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
-        // Review M2: a term can last for weeks, and members churn names.
+        // A term can last for weeks, and members churn names.
         self.bindings
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -253,7 +253,7 @@ impl Reconciler {
                 .map(|c| c.node.clone())
                 .collect()
         };
-        // ruling (Task 10): a synthesised member is reaped as a plain node, never removed from
+        // ruling: a synthesised member is reaped as a plain node, never removed from
         // Raft; a catalog write is unauthenticated, and Raft members unknown to Serf are
         // autopilot's (server.md §9.6 (2)).
         for node in gone {
@@ -952,9 +952,9 @@ fn id_tag(m: &MemberView) -> &str {
 }
 
 /// Whether two node IDs are one: as UUIDs, else as text without case (`server.md` §5.6).
-// shortcut: the state compares text alone, so a member whose UUID a client registered in another
-// form (without hyphens) is not repaired, and a new address is refused while `serfHealth` passes;
-// upgrade if clients are seen to register such IDs.
+// shortcut: the state compares text alone, so a member whose UUID a snapshot brought in another form
+// (without hyphens) is not repaired, and a new address is refused while `serfHealth` passes; upgrade
+// if such snapshots are seen. A client's registration refuses these IDs.
 fn same_id(a: &str, b: &str) -> bool {
     match (uuid::Uuid::parse_str(a), uuid::Uuid::parse_str(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1271,7 +1271,7 @@ mod tests {
                 .await;
             assert!(addr_of(&s, 7).is_some());
             // (c): the leaving member is at another address than the Raft entry; a left member
-            // stays listed, so every reconcile sees it again (review M1).
+            // stays listed, so every reconcile sees it again.
             for _ in 0..2 {
                 r.handle(&unsu("x", MemberStatus::Left, 9), false).await;
             }
@@ -1373,7 +1373,7 @@ mod tests {
             r.handle(&unsu("x", MemberStatus::Alive, 9), false).await;
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.9:8300"));
         });
-        // Two reasons for one member: both logged (review Minor 4).
+        // Two reasons for one member: both logged.
         assert_eq!(count(&logs, "why=no binding"), 1);
         assert_eq!(count(&logs, "why=another Raft member has its address"), 1);
     }
@@ -1422,7 +1422,7 @@ mod tests {
             }
             assert_eq!(r.bindings.lock().unwrap().len(), 2);
             r.reconcile_all().await;
-            // `z` is no member any more; `x`, still listed, keeps both (review M2).
+            // `z` is no member any more; `x`, still listed, keeps both.
             let bound: Vec<String> = r.bindings.lock().unwrap().keys().cloned().collect();
             assert_eq!(bound, ["x"]);
             let warned = r.warned.lock().unwrap().clone();
@@ -1567,7 +1567,7 @@ mod tests {
                 assert_eq!(check.as_deref(), Some(PASSING), "{what}");
             };
             kept("before");
-            // The re-review's R1: the event is from before the pause.
+            // The event is from before the pause.
             let failed = seen(MemberStatus::Failed);
             for (what, m, reaped) in [
                 ("left", &left, false),
@@ -2263,9 +2263,38 @@ mod tests {
     fn an_unchanged_member_still_writes_nothing() {
         let id = "00000000-0000-4000-8000-00000000abcd";
         let c1 = member("c1", MemberStatus::Alive, &[("id", id)]);
-        // The same UUID in the three spellings a client may register.
+        // The same UUID in the spellings a client may register, and in one of a snapshot.
         for stored in [id.to_owned(), id.to_uppercase(), id.replace('-', "")] {
             writes_nothing(c1.clone(), stored);
+        }
+    }
+
+    // req: RFT-004, CAT-001, KV-001
+    #[test]
+    fn a_member_whose_id_is_no_uuid_fails_as_any_other() {
+        // http-api.md §9.20 refuses such an ID from a client; a tag or a snapshot can have it.
+        for id in ["nope", "00000000000040008000000000000007"] {
+            let seen = |status| member("c1", status, &[("id", id)]);
+            let failed = seen(MemberStatus::Failed);
+            let c2 = client("c2", MemberStatus::Alive, 8);
+            let members = vec![seen(MemberStatus::Alive), c2.clone()];
+            with_reconciler(members, async move |first, s| {
+                let status = |name| entry_of(&s, name).map(|(_, _, status)| status);
+                // A new member, which does not keep the others out.
+                first.reconcile_all().await;
+                assert_eq!(status("c1").as_deref(), Some(PASSING));
+                assert_eq!(status("c2").as_deref(), Some(PASSING));
+                let failed = vec![failed, c2];
+                let r = Reconciler::new(s.clone(), Arc::new(Fake::from(failed)));
+                r.reconcile_all().await;
+                assert_eq!(status("c1").as_deref(), Some(CRITICAL));
+
+                node_with_session(&s, "c1", id).await;
+                r.reconcile_all().await;
+                assert_eq!(status("c1").as_deref(), Some(CRITICAL));
+                assert_eq!(s.reader().snapshot().node_sessions("c1").count(), 0);
+                assert_eq!(holder(&s, "c1"), "");
+            });
         }
     }
 
@@ -2564,7 +2593,7 @@ mod tests {
     // req: RFT-004
     #[test]
     fn a_live_member_with_the_catalogs_id_can_be_marked_critical() {
-        // As Task 29 does for a server of another Raft group.
+        // As for a server of another Raft group.
         let c1 = client("c1", MemberStatus::Alive, 7);
         with_reconciler(vec![c1.clone()], async move |r, s| {
             node_with_session(&s, "c1", &uuid_text(7)).await;

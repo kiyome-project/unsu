@@ -1,0 +1,36 @@
+# item w10, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  Content-Length 10, 5 bytes, /v1/kv/cl-half-close, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\n\r\nunexpected EOF', closed by the server (at once); not stored
+  Content-Length 10, no byte, /v1/kv/cl0-half-close, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\n\r\nunexpected EOF', closed by the server (at once); not stored
+  chunked, no last chunk, /v1/kv/ch-half-close, half-close: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\nConnection: close\r\n\r\nunexpected EOF', closed by the server (at once); not stored
+  a whole object, Content-Length one more, /v1/catalog/register, half-close: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntrue', closed by the server (at once); stored
+  an object without its last byte, /v1/catalog/register, half-close: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 37\r\n\r\nRequest decode failed: unexpected EOF', closed by the server (at once); not stored
+  a whole transaction, Content-Length one more, /v1/txn, half-close: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 129\r\nConnection: close\r\n\r\n{"Results":[{"KV":{"LockIndex":0,"Key":"tx-half-close","Flags":0,"Value":null,"CreateIndex":20,"ModifyIndex":20}}],"Errors":null}', closed by the server (at once); stored 'v'
+  Content-Length 10, 5 bytes, /v1/kv/cl-reset, reset by the client: not stored
+  Content-Length 10, no byte, /v1/kv/cl0-reset, reset by the client: not stored
+  chunked, no last chunk, /v1/kv/ch-reset, reset by the client: not stored
+  a whole object, Content-Length one more, /v1/catalog/register, reset by the client: stored
+  an object without its last byte, /v1/catalog/register, reset by the client: not stored
+  a whole transaction, Content-Length one more, /v1/txn, reset by the client: stored 'v'
+  bad chunk size zz, /v1/kv/c12, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 28\r\nConnection: close\r\n\r\ninvalid byte in chunk length', closed by the server (at once); not stored
+  bad size of the second chunk, /v1/kv/c13, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 28\r\nConnection: close\r\n\r\ninvalid byte in chunk length', closed by the server (at once); not stored
+  no CRLF after a chunk, /v1/kv/c14, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 26\r\nConnection: close\r\n\r\nmalformed chunked encoding', closed by the server (at once); not stored
+  chunk size with an extension, /v1/kv/c15, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\ntrue', still open after 3 s (later); stored 'hello'
+  chunk size with leading zeros, /v1/kv/c16, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\ntrue', still open after 3 s (later); stored 'hello'
+  empty chunk size, /v1/kv/c17, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 33\r\nConnection: close\r\n\r\nempty hex number for chunk length', closed by the server (at once); not stored
+  negative chunk size, /v1/kv/c18, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 28\r\nConnection: close\r\n\r\ninvalid byte in chunk length', closed by the server (at once); not stored
+  chunk size above 64 bits, /v1/kv/c19, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 27\r\nConnection: close\r\n\r\nhttp chunk length too large', closed by the server (at once); not stored
+  a trailer, /v1/kv/c20, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\ntrue', still open after 3 s (later); stored 'hello'
+  a good chunked body, /v1/kv/c21, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\ntrue', still open after 3 s (later); stored 'hello'
+  bare line feeds, /v1/kv/c22, kept open: 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 30\r\nConnection: close\r\n\r\nchunked line ends with bare LF', closed by the server (at once); not stored
+  a whole object in a chunk, then the bad size zz, /v1/catalog/register, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntrue', closed by the server (at once); stored
+  bad chunk size zz, /v1/catalog/register, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 51\r\nConnection: close\r\n\r\nRequest decode failed: invalid byte in chunk length', closed by the server (at once); not stored
+  bad chunk size zz, /v1/txn, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 50\r\nConnection: close\r\n\r\nFailed to parse body: invalid byte in chunk length', closed by the server (at once); 
+  'Transfer-Encoding: gzip', /v1/kv/h26, kept open: 'HTTP/1.1 501 Not Implemented\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nUnsupported transfer encoding', closed by the server (at once); not stored
+  'Transfer-Encoding: chunked, chunked', /v1/kv/h27, kept open: 'HTTP/1.1 501 Not Implemented\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nUnsupported transfer encoding', closed by the server (at once); not stored
+  'Transfer-Encoding: chunked\r\nContent-Length: 3', /v1/kv/h28, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\ntrue', still open after 3 s (later); stored 'hello'
+  'Content-Length: 5\r\nContent-Length: 6', /v1/kv/h29, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request', closed by the server (at once); not stored
+  'Content-Length: 5\r\nContent-Length: 5', /v1/kv/h30, kept open: 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\ntrue', still open after 3 s (later); stored 'hello'
+  'Content-Length: -5', /v1/kv/h31, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request', closed by the server (at once); not stored
+  'Content-Length: x', /v1/kv/h32, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request', closed by the server (at once); not stored
+  'Content-Length: +5', /v1/kv/h33, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request', closed by the server (at once); not stored
+  'Content-Length: 5, 5', /v1/kv/h34, kept open: 'HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request', closed by the server (at once); not stored
