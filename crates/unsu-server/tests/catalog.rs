@@ -24,7 +24,7 @@ use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
 use support::{
-    Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim, snapshot_call,
+    Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, raw, rpc, sim, snapshot_call,
     snapshot_header, w17,
 };
 use tokio::time::Instant;
@@ -2090,15 +2090,15 @@ fn a_registration_that_would_grow_too_large_is_refused() {
             name: format!("c{i}"),
             ..HealthCheck::default()
         };
-        let long = HealthCheck {
-            name: "c".repeat(3 << 20),
+        let long = |i: usize| HealthCheck {
+            name: format!("{i:04096}"),
             ..HealthCheck::default()
         };
         let index = s.reader().snapshot().table_index_for(&[Table::Nodes]);
         for r in [
-            // 3 MiB in each of 1000 checks.
-            request(3 << 20, (0..1000).map(named).collect()),
-            request(1, vec![long]),
+            // The name of the node in each check, and each name again as an ID.
+            request(4096, (0..1100).map(named).collect()),
+            request(1, (0..600).map(long).collect()),
         ] {
             let body = enc(&r);
             // Refused for what it becomes, not for what it is.
@@ -2108,9 +2108,9 @@ fn a_registration_that_would_grow_too_large_is_refused() {
             let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
             assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()));
         }
-        // 60 GB: an empty check is one byte on the wire.
+        // 80 MB: an empty check is one byte on the wire.
         let checks = vec![json!({}); 20_000];
-        let r = json!({"Node": "n".repeat(3 << 20), "Address": "192.0.2.1", "Checks": checks});
+        let r = json!({"Node": "n".repeat(4096), "Address": "192.0.2.1", "Checks": checks});
         let sent = refused(1, "Catalog.Register", &enc(&r)).await;
         assert_eq!(sent, REQUEST_TOO_LARGE);
         // An entry of the largest size, before its check gets a status.
@@ -2131,10 +2131,97 @@ fn a_registration_that_would_grow_too_large_is_refused() {
         let now = s.reader().snapshot().table_index_for(&[Table::Nodes]);
         assert_eq!(now, index);
         // A long name alone is no reason.
-        let r = request(64 << 10, (0..20).map(named).collect());
+        let r = request(4096, (0..20).map(named).collect());
         let name = r.node.clone();
         rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
         assert_eq!(stored(&s, &name).await.2.len(), 20);
+        Ok(())
+    });
+}
+
+/// An object with the given name in a registration, and in a transaction.
+type Make<'a> = &'a dyn Fn(&str) -> (Value, Value);
+
+// req: CAT-001, TXN-001, ARC-6
+#[test]
+fn names_in_the_catalog_are_limited() {
+    on_reference(async |s| {
+        // ruling: M5-Q67
+        let request = |r: Value| -> RegisterRequest {
+            let mut full = json!({"Node": "n", "Address": "192.0.2.1"});
+            full.as_object_mut()
+                .unwrap()
+                .extend(r.as_object().unwrap().clone());
+            serde_json::from_value(full).unwrap()
+        };
+        let txn_of = |kind: &str, mut op: Value| {
+            op["Verb"] = json!("set");
+            json!({"Ops": [{"KV": null}, {kind: op}]})
+        };
+        put(&s, "n", json!({"Service": {"Service": "s"}})).await?;
+        // What has the name, and [`Make`].
+        let named: [(&str, Make<'_>); 5] = [
+            ("name of the node", &|name| {
+                let node = json!({"Node": name, "Address": "192.0.2.1"});
+                (node.clone(), txn_of("Node", json!({ "Node": node })))
+            }),
+            ("ID of the service", &|id| {
+                let service = json!({"Service": "s", "ID": id});
+                let op = json!({"Node": "n", "Service": service});
+                (json!({ "Service": service }), txn_of("Service", op))
+            }),
+            ("name of the service", &|name| {
+                let service = json!({"Service": name, "ID": "s1"});
+                let op = json!({"Node": "n", "Service": service});
+                (json!({ "Service": service }), txn_of("Service", op))
+            }),
+            ("ID of the check", &|id| {
+                let check = json!({"Node": "n", "Name": "c", "CheckID": id});
+                (
+                    json!({"Checks": [{"Name": "c"}, check]}),
+                    txn_of("Check", json!({ "Check": check })),
+                )
+            }),
+            ("name of the check", &|name| {
+                let check = json!({"Node": "n", "Name": name, "CheckID": "c1"});
+                (
+                    json!({ "Check": check }),
+                    txn_of("Check", json!({ "Check": check })),
+                )
+            }),
+        ];
+        for (what, make) in named {
+            let text = format!("the {what} has 4097 bytes, at most 4096 are allowed");
+            let (registration, txn) = make(&"x".repeat(4097));
+            let index = s.reader().snapshot().index();
+            let r = request(registration);
+            assert_eq!(refused(1, "Catalog.Register", &enc(&r)).await, text);
+            let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
+            assert_eq!(got.map(drop), Err(text.clone()));
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&txn)).await?);
+            let errors = answer.errors.unwrap();
+            assert_eq!(
+                (errors.len(), errors[0].op_index, &errors[0].what),
+                (1, 1, &text)
+            );
+            assert_eq!(s.reader().snapshot().index(), index);
+
+            let (registration, txn) = make(&"x".repeat(4096));
+            rpc(&addr(1), "Catalog.Register", &enc(&request(registration))).await?;
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&txn)).await?);
+            assert_eq!(answer.errors, None, "{what}");
+        }
+        // The state takes what a snapshot or a log has, and the other verbs still reach it.
+        let long = "y".repeat(5000);
+        let entry = raw(0, &enc(&request(json!({ "Node": long }))));
+        s.propose(entry).await?;
+        assert!(s.reader().snapshot().node(&long).is_some());
+        for verb in ["get", "delete"] {
+            let ops = json!({"Ops": [{"Node": {"Verb": verb, "Node": {"Node": long}}}]});
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&ops)).await?);
+            assert_eq!(answer.errors, None, "{verb}");
+        }
+        assert!(s.reader().snapshot().node(&long).is_none());
         Ok(())
     });
 }

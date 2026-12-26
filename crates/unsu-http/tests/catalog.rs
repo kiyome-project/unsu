@@ -753,12 +753,17 @@ fn write_routes_have_the_general_limit() {
 #[test]
 fn a_follower_answers_as_the_leader() {
     on_three("", async |t| {
-        let named = vec![json!({ "Name": "c" }); 11];
-        let grows = json!({ "Node": "n".repeat(400_000), "Address": "x", "Checks": named });
+        let named = vec![json!({ "Name": "c" }); 1100];
+        let grows = json!({ "Node": "n".repeat(4096), "Address": "x", "Checks": named });
         for (host, prefix) in [(&t.leader, ""), (&t.follower, "rpc error making call: ")] {
-            // ruling: M5-Q50: 0.4 MB that would be 4.8 MB, a node name for each check.
+            // ruling: M5-Q50: 0.4 MB that would be 4.9 MB, a node name for each check.
             let got = write(&host.app, REGISTER, grows.to_string()).await;
             assert_eq!(got, (413, REQUEST_TOO_LARGE.into()), "{prefix}");
+            // ruling: M5-Q67
+            let long = json!({ "Node": "n".repeat(4097), "Address": "x" });
+            let text = "the name of the node has 4097 bytes, at most 4096 are allowed";
+            let got = write(&host.app, REGISTER, long.to_string()).await;
+            assert_eq!(got, (500, format!("{prefix}{text}")));
             // http-api.md §9.6; `fixtures/api/server-agent/logs/f3-1.txt`
             for path in [REGISTER, DEREGISTER] {
                 let text = format!("{prefix}Must provide node");

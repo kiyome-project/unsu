@@ -1,12 +1,14 @@
 //! `Txn.Apply` (`rpc.md` §5.1, §9.12).
 
+use std::iter;
+
 use kiyome_rpc::ErrorReply;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_structs::go::quote;
 use unsu_structs::{TxnError, TxnErrors, TxnOp, TxnRequest, TxnResponse};
 
-use super::catalog::{check_service, fill_check, fill_service};
+use super::catalog::{check_names, check_service, fill_check, fill_service};
 use super::{Served, entry, refused, unexpected};
 use crate::raft::MAX_ENTRY;
 use crate::{REQUEST_TOO_LARGE, Server};
@@ -35,7 +37,7 @@ fn failed(errors: TxnErrors) -> Served {
 
 impl Server {
     /// Fills in what a `set` or `cas` leaves out as a registration does (`http-api.md` §9.14,
-    /// §9.21), or the text that refuses its service. A node keeps the `Datacenter` it is sent with.
+    /// §9.21), or the text that refuses its names or its service. A node keeps the `Datacenter` it is sent with.
     // ruling: M5-Q53, Q55
     fn fill_op(&self, op: &mut TxnOp) -> Result<(), String> {
         let writes = |verb: &str| matches!(verb, "set" | "cas");
@@ -44,17 +46,22 @@ impl Server {
             return Ok(());
         }
         if let Some(op) = &mut op.node {
-            if writes(&op.verb) && op.node.datacenter.is_empty() {
-                op.node.datacenter.clone_from(&self.0.config.datacenter);
+            if writes(&op.verb) {
+                check_names(&op.node.node, None, iter::empty())?;
+                if op.node.datacenter.is_empty() {
+                    op.node.datacenter.clone_from(&self.0.config.datacenter);
+                }
             }
         } else if let Some(op) = &mut op.service {
             if writes(&op.verb) {
+                check_names(&op.node, Some(&op.service), iter::empty())?;
                 fill_service(&mut op.service);
                 check_service(&mut op.service)?;
             }
         } else if let Some(op) = &mut op.check
             && writes(&op.verb)
         {
+            check_names(&op.check.node, None, iter::once(&op.check))?;
             fill_check(&mut op.check);
         }
         Ok(())

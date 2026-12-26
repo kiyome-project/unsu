@@ -194,6 +194,38 @@ fn refusal(text: &str) -> Served {
     Err(ErrorReply::from(text.to_owned()).into())
 }
 
+/// The most bytes of the name of a node, and of the ID and the name of a service or a check. They
+/// are part of every key of the catalog.
+// ruling: M5-Q67
+const NAME_MAX: usize = 4096;
+
+/// Refuses names over [`NAME_MAX`] in a registration, or in a `set` or `cas` of a transaction.
+pub(super) fn check_names<'a>(
+    node: &str,
+    service: Option<&NodeService>,
+    checks: impl Iterator<Item = &'a HealthCheck>,
+) -> Result<(), String> {
+    let short = |what: &str, name: &str| match name.len() {
+        ..=NAME_MAX => Ok(()),
+        // unsu text
+        n => Err(format!(
+            "the {what} has {n} bytes, at most {NAME_MAX} are allowed"
+        )),
+    };
+    short("name of the node", node)?;
+    if let Some(s) = service {
+        short("ID of the service", &s.id)?;
+        short("name of the service", &s.service)?;
+    }
+    for c in checks {
+        // The node in the spelling of the check.
+        short("name of the node", &c.node)?;
+        short("ID of the check", &c.check_id)?;
+        short("name of the check", &c.name)?;
+    }
+    Ok(())
+}
+
 /// What `http-api.md` §9.14 stores for an absent field: `CheckID` from `Name`, `Status` `critical`.
 pub(super) fn fill_check(check: &mut HealthCheck) {
     if check.check_id.is_empty() {
@@ -380,6 +412,7 @@ impl Server {
         &self,
         r: &RegisterRequest,
     ) -> Result<(RegisterRequest, Vec<u8>), ErrorReply> {
+        check_names(&r.node, r.service.as_deref(), checks(r)).map_err(ErrorReply::from)?;
         let too_large = || ErrorReply::from(REQUEST_TOO_LARGE.to_owned());
         // Before the clone.
         if filled_size(r)? > MAX_ENTRY {
