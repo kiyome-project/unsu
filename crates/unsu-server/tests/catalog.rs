@@ -749,6 +749,53 @@ fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004, CAT-003
+#[test]
+fn a_read_of_a_service_hears_what_changes_its_answer_alone() {
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        for method in ["Catalog.ServiceNodes", "Health.ServiceNodes"] {
+            let node = |address: &str, port: i64, checks| {
+                let mut s = service("s1", "solo", &[]);
+                s.port = port;
+                register("n-a", address, N_A, Some(s), checks)
+            };
+            let first = node("192.0.2.1", 1, vec![]);
+            woke(method, wake(method, "solo", first).await);
+            for write in [
+                node("192.0.2.9", 1, vec![]),
+                node("192.0.2.9", 2, vec![]),
+                node("192.0.2.9", 2, vec![check("own", "s1", "passing")]),
+                node("192.0.2.9", 2, vec![check("of-node", "", "passing")]),
+            ] {
+                woke(method, wake(method, "solo", write).await);
+            }
+            // Another service, on another node: no answer before the time is over.
+            let port = i64::try_from(method.len())?;
+            let mut other = service("o1", "other", &[]);
+            other.port = port;
+            let other = register("n-b", "192.0.2.2", N_B, Some(other), vec![]);
+            let (before, after, took) = wake(method, "solo", other).await;
+            assert_eq!(after, before, "{method}");
+            assert!(took >= Duration::from_secs(6), "{method}: {took:?}");
+            // The last instance.
+            let gone = enc(&DeregisterRequest {
+                node: "n-a".into(),
+                datacenter: "dc1".into(),
+                ..DeregisterRequest::default()
+            });
+            let (before, reply, took) = wake_on(method, "solo", "Catalog.Deregister", gone).await;
+            let after = de::<QueryMeta>(&reply).index;
+            woke(method, (before, after, took));
+            assert_eq!(entries(method, &reply).unwrap_or_default().len(), 0);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: WIRE-004, CAT-001
 #[test]
 fn services_in_another_case_answer_as_server_md_5_6() {

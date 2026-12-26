@@ -1482,6 +1482,55 @@ mod tests {
         sim.run().unwrap();
     }
 
+    // req: ARC-6, CAT-003
+    #[test]
+    fn a_read_of_a_service_watches_one_key() {
+        use std::time::Duration;
+
+        use unsu_structs::{NodeService, RegisterRequest, ServiceSpecificRequest};
+
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            for i in 0..50 {
+                let register = RegisterRequest {
+                    node: format!("n{i}"),
+                    address: "192.0.2.1".into(),
+                    service: Some(Box::new(NodeService {
+                        service: "web".into(),
+                        ..NodeService::default()
+                    })),
+                    ..RegisterRequest::default()
+                };
+                s.propose(entry(MessageType::Register, &register).unwrap())
+                    .await?;
+            }
+            for method in [Method::CatalogServiceNodes, Method::HealthServiceNodes] {
+                let request = enc(&ServiceSpecificRequest {
+                    service_name: "web".into(),
+                    min_query_index: 1 << 20,
+                    ..ServiceSpecificRequest::default()
+                });
+                let watched = || s.reader().watch_registrations();
+                let before = watched();
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                let mut call = std::pin::pin!(call);
+                let waits = tokio::time::timeout(Duration::from_secs(1), &mut call).await;
+                assert!(waits.is_err(), "{}", method.name());
+                // The other one hears of a restore.
+                assert!(watched() <= before + 2, "{}: {}", method.name(), watched());
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
     // req: ARC-3
     #[test]
     fn the_first_read_of_many_instances_waits_for_a_permit() {

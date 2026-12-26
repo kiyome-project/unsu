@@ -921,7 +921,7 @@ fn service_watchers_wake_under_either_spelling() {
         register(&mut store, index, &req);
         assert!(fired(&mut watch), "{index}");
     };
-    watched(2, WatchKey::service_checks("WEB"), with("web", "warning"));
+    watched(2, WatchKey::service_name("WEB"), with("web", "warning"));
     watched(3, WatchKey::service_name("web"), with("Web", "warning"));
     watched(4, WatchKey::service_name("web"), with("db", "warning"));
 }
@@ -1587,7 +1587,7 @@ fn blocked_reads_wake_per_the_wake_table() {
     assert!(by_name.changed_after(&snap, before.index()));
     assert!(node_services.changed_after(&snap, before.index()));
 
-    // A check wakes the node's and the service's check keys.
+    // A check wakes the key of the node's checks and that of the service.
     let snap = register(
         &mut store,
         3,
@@ -1599,7 +1599,7 @@ fn blocked_reads_wake_per_the_wake_table() {
     let mut checks = WatchSet::new();
     checks
         .key(&WatchKey::node_checks("n1"))
-        .key(&WatchKey::service_checks("web"));
+        .key(&WatchKey::service_name("web"));
     assert!(checks.changed_after(&snap, 2));
     let mut node = WatchSet::new();
     node.key(&WatchKey::node("n1"));
@@ -1626,7 +1626,7 @@ fn fired(watch: &mut kiyome_state::Watch) -> bool {
 
 // req: STS-3, CAT-001
 #[test]
-fn rename_wakes_service_checks_readers() {
+fn a_rename_wakes_the_readers_of_the_new_name() {
     let mut store = Store::new();
     let req = RegisterRequest {
         service: service("s1", "a", &[]),
@@ -1636,9 +1636,9 @@ fn rename_wakes_service_checks_readers() {
     register(&mut store, 1, &req);
     let reader = store.reader();
     let mut set = WatchSet::new();
-    set.key(&WatchKey::service_checks("b"));
+    set.key(&WatchKey::service_name("b"));
 
-    // The service is renamed under its ID: readers of its new name's checks wake.
+    // The service is renamed under its ID: readers of its new name wake.
     let mut watch = reader.watch(&set, 1);
     assert!(!fired(&mut watch));
     let snap = register(
@@ -2170,6 +2170,34 @@ fn check_sessions(snap: &Snapshot) {
     }
 }
 
+/// What a read of the service `name` answers: its index, and its instances with their checks.
+fn answer(snap: &Snapshot, name: &str) -> (u64, impl PartialEq + std::fmt::Debug) {
+    let rows: Vec<_> = snap
+        .service_nodes(name)
+        .map(|(n, s)| {
+            let checks = ["", &s.id].map(|id| snap.bound_checks(&n.node, id).cloned());
+            let [of_node, own] = checks.map(Iterator::collect::<Vec<_>>);
+            (n.clone(), s.clone(), of_node, own)
+        })
+        .collect();
+    (snap.service_index(name), rows)
+}
+
+/// Whatever else a read of a service with instances answers after a write than before it, its one
+/// key hears of the write, and the index the read reports is this write's: else a blocked read would
+/// miss it.
+fn check_service_key(before: &Snapshot, after: &Snapshot) {
+    for name in (0..3).map(service_name) {
+        let had = before.service_nodes(&name).next().is_some();
+        let has = after.service_nodes(&name).next().is_some();
+        if (had || has) && answer(before, &name) != answer(after, &name) {
+            let key = WatchKey::service_name(&name);
+            assert_eq!(after.key_index(&key), after.index(), "{name}");
+            assert_eq!(after.service_index(&name), after.index(), "{name}");
+        }
+    }
+}
+
 /// Every index read agrees with a scan of the primary tables.
 fn check_indexes(snap: &Snapshot) {
     // A check can spell its node's name otherwise.
@@ -2321,12 +2349,14 @@ proptest! {
         let mut store = Store::new();
         let mut model = Nodes::new();
         for (i, ops) in groups.iter().enumerate() {
+            let before = store.snapshot();
             let mut w = write(&mut store, i as u64 + 1).unwrap();
             let mut next = model.clone();
             // A write with a rejected operation is dropped whole, as the FSM does.
             if ops.iter().try_for_each(|op| run(&mut w, op, &mut next)).is_ok() {
                 let snap = w.commit();
                 check_indexes(&snap);
+                check_service_key(&before, &snap);
                 check_sessions(&snap);
                 check_queries(&snap);
                 let got: BTreeSet<_> = snap

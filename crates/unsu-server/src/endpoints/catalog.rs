@@ -131,23 +131,16 @@ fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
 }
 
 /// The instances of `r`'s service that pass `NodeMetaFilters` and the tags, by node then ID;
-/// none for `Connect`, `Ingress` or a `PeerName` (ruling M4c-Q127). It watches the service's
-/// instances and checks and each instance's node and node checks, before any filter, or tables
-/// `Nodes` and `Services` when there is none (`watch.rs`, ruling M4c-Q129).
+/// none for `Connect`, `Ingress` or a `PeerName` (ruling M4c-Q127). It watches the service, and
+/// tables `Nodes` and `Services` when it has no instance (`watch.rs`, ruling M4c-Q129).
 pub(super) fn instances<'a>(
     s: &'a Snapshot,
     r: &'a ServiceSpecificRequest,
     set: &mut WatchSet<Table>,
 ) -> Vec<(&'a Arc<Node>, &'a Arc<NodeService>)> {
     let name = &r.service_name;
-    set.key(&WatchKey::service_name(name))
-        .key(&WatchKey::service_checks(name));
-    let all: Vec<_> = s.service_nodes(name).collect();
-    for (node, _) in &all {
-        set.key(&WatchKey::node(&node.node))
-            .key(&WatchKey::node_checks(&node.node));
-    }
-    if all.is_empty() {
+    set.key(&WatchKey::service_name(name));
+    if s.service_nodes(name).next().is_none() {
         set.table(Table::Nodes).table(Table::Services);
     }
     if r.connect || r.ingress || !r.peer_name.is_empty() {
@@ -155,7 +148,7 @@ pub(super) fn instances<'a>(
     }
     let filters = r.node_meta_filters.as_ref();
     let wanted = wanted_tags(r);
-    all.into_iter()
+    s.service_nodes(name)
         .filter(|(node, service)| {
             meta_matches(node, filters) && tags_match(wanted.as_ref(), service)
         })

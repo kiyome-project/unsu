@@ -572,17 +572,8 @@ impl Write<'_> {
         }
         let name = service.service.clone();
         let new_name = self.data().service_nodes(&name).next().is_none();
-        let mut keys = vec![WatchKey::service_name(&name), WatchKey::node_services(node)];
-        if let Some(old) = &old {
-            keys.push(WatchKey::service_name(&old.service));
-            if old.service != name {
-                // Its checks now belong to the new name's readers.
-                keys.push(WatchKey::service_checks(&old.service));
-                keys.push(WatchKey::service_checks(&name));
-            }
-        }
         self.data_mut().put_service(k, Arc::new(service));
-        self.touch(Table::Services, &keys);
+        self.touch(Table::Services, &[WatchKey::node_services(node)]);
         if let Some(old) = old {
             self.move_service_entry(&old.service);
         }
@@ -643,17 +634,14 @@ impl Write<'_> {
         if !stamp(&mut check, old.as_deref(), self.index()) {
             return Ok(());
         }
-        let mut keys = vec![WatchKey::node_checks(&check.node)];
-        keys.extend(self.service_checks_key(&check));
         if let Some(old) = old {
-            keys.extend(self.service_checks_key(&old));
             self.move_check_entries(&old);
         }
         self.move_check_entries(&check);
         let critical = check.status == CRITICAL;
         let (node, id) = (check.node.clone(), check.check_id.clone());
         self.data_mut().put_check(k, Arc::new(check));
-        self.touch(Table::Checks, &keys);
+        self.touch(Table::Checks, &[WatchKey::node_checks(&node)]);
         if critical {
             self.invalidate_check_sessions(&node, &id);
         }
@@ -715,13 +703,7 @@ impl Write<'_> {
         let data = self.data_mut();
         data.services.remove(&k);
         data.services_by_name.remove(&(fold(&old.service), k));
-        self.touch(
-            Table::Services,
-            &[
-                WatchKey::service_name(&old.service),
-                WatchKey::node_services(node),
-            ],
-        );
+        self.touch(Table::Services, &[WatchKey::node_services(node)]);
         self.touch(Table::Checks, &[]);
         self.move_service_entry(&old.service);
         self.set_entry(IndexKey::Node(node_key(node)));
@@ -736,24 +718,8 @@ impl Write<'_> {
         };
         self.data_mut().unindex_check(&old);
         self.move_check_entries(&old);
-        let mut keys = vec![WatchKey::node_checks(node)];
-        keys.extend(self.service_checks_key(&old));
-        self.touch(Table::Checks, &keys);
+        self.touch(Table::Checks, &[WatchKey::node_checks(node)]);
         self.invalidate_check_sessions(node, id);
-    }
-
-    /// The `ServiceChecks` key a bound check's change touches: its service's
-    /// name as it is now, or, if the service is gone, the name the check was
-    /// written with. None for a node check.
-    fn service_checks_key(&self, check: &HealthCheck) -> Option<WatchKey> {
-        if check.service_id.is_empty() {
-            return None;
-        }
-        let name = self
-            .data()
-            .node_service(&check.node, &check.service_id)
-            .map_or(&check.service_name, |s| &s.service);
-        Some(WatchKey::service_checks(name))
     }
 
     /// Moves the entry of the service `name`, or, if it has no instance
@@ -766,6 +732,7 @@ impl Write<'_> {
             self.set_entry(entry);
         } else {
             self.data_mut().index_entries.remove(&entry);
+            self.touch(Table::Services, &[WatchKey::service_name(name)]);
             self.set_entry(IndexKey::ServiceLastExtinction);
             self.set_entry(IndexKey::KindServiceNames);
         }
@@ -970,9 +937,6 @@ mod tests {
             // What a read of the service watches (`watch.rs`).
             let mut set = WatchSet::new();
             set.key(&WatchKey::service_name(name));
-            set.key(&WatchKey::service_checks(name));
-            set.key(&WatchKey::node("n1"));
-            set.key(&WatchKey::node_checks("n1"));
             assert!(set.changed_after(&snap, 1), "{name}");
         }
     }

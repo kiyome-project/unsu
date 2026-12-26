@@ -283,9 +283,13 @@ impl Write<'_> {
         self.txn.data_mut()
     }
 
-    /// Moves the named entry `key` to this write's index.
+    /// Moves the named entry `key` to this write's index, and wakes the reads of a service with its
+    /// entry: each change to what they answer comes by here.
     pub(crate) fn set_entry(&mut self, key: IndexKey) {
         let index = self.index();
+        if let IndexKey::Service(name) = &key {
+            self.txn.touch_key(&WatchKey::ServiceName(name.clone()));
+        }
         self.data_mut().index_entries.insert(key, index);
     }
 
