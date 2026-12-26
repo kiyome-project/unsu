@@ -1,5 +1,6 @@
 //! The tables, the store types and the write transaction.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet, Vector};
@@ -199,6 +200,10 @@ pub struct Write<'a> {
     now: u64,
     /// The bytes counted against [`CHECK_COPIES_MAX`] so far, those of a refused check too.
     pub(crate) check_copies: usize,
+    /// The nodes, by [`node_key`](crate::node_key), whose services' entries are at this write's
+    /// index.
+    // ruling: M5-Q65
+    pub(crate) moved_nodes: BTreeSet<String>,
 }
 
 /// Opens a write for the Raft entry at `index`.
@@ -210,6 +215,7 @@ pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::E
         txn: store.txn(index)?,
         now: 0,
         check_copies: 0,
+        moved_nodes: BTreeSet::new(),
     })
 }
 

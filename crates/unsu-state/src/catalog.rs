@@ -505,14 +505,7 @@ impl Write<'_> {
         // ruling: a node update moves the entries of the services on it — the Phase 1 snapshot has
         // `peer.~:service.web` at 22 and `.consul` at 54, the ModifyIndex of a node hosting them
         // and of no instance.
-        let names: Vec<String> = self
-            .data()
-            .node_services(&node.node)
-            .map(|s| s.service.clone())
-            .collect();
-        for name in names {
-            self.set_entry(IndexKey::service(&name));
-        }
+        self.move_node_services(&node.node);
         self.set_entry(IndexKey::Node(k.clone()));
         self.set_entry(IndexKey::ServiceKind);
         self.data_mut().put_node(k, id, Arc::new(node));
@@ -767,24 +760,31 @@ impl Write<'_> {
     /// service's or, for a node check, those of every service on its node
     /// (`health/service/:name` carries node checks, `http-api.md` §3.4.2).
     fn move_check_entries(&mut self, check: &HealthCheck) {
-        let names: Vec<String> = if check.service_id.is_empty() {
-            self.data()
-                .node_services(&check.node)
-                .map(|s| s.service.clone())
-                .collect()
+        if check.service_id.is_empty() {
+            self.move_node_services(&check.node);
         } else {
             // The service as it is now: a check's ServiceName can be stale, and a service being
             // deleted moves its own entry.
-            self.data()
-                .node_service(&check.node, &check.service_id)
-                .map(|s| s.service.clone())
-                .into_iter()
-                .collect()
-        };
-        for name in names {
-            self.set_entry(IndexKey::service(&name));
+            let service = self.data().node_service(&check.node, &check.service_id);
+            if let Some(entry) = service.map(|s| IndexKey::service(&s.service)) {
+                self.set_entry(entry);
+            }
         }
         self.set_entry(IndexKey::Node(node_key(&check.node)));
+    }
+
+    /// Moves the entries of the services on `node`, once in this `Write`: a service that comes to
+    /// the node later moves its own ([`ensure_service`](Self::ensure_service)), and no entry goes
+    /// back.
+    fn move_node_services(&mut self, node: &str) {
+        if !self.moved_nodes.insert(node_key(node)) {
+            return;
+        }
+        let services = self.data().node_services(node);
+        let entries: Vec<IndexKey> = services.map(|s| IndexKey::service(&s.service)).collect();
+        for entry in entries {
+            self.set_entry(entry);
+        }
     }
 }
 
@@ -851,10 +851,13 @@ impl Data {
 
 #[cfg(test)]
 mod tests {
+    use kiyome_state::WatchSet;
     use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
 
     use crate::data::{Store, write};
     use crate::error::StateError;
+    use crate::table::IndexKey;
+    use crate::watch::WatchKey;
 
     fn register(store: &mut Store, index: u64, req: &RegisterRequest) -> Result<(), StateError> {
         let mut w = write(store, index).unwrap();
@@ -913,5 +916,51 @@ mod tests {
             snap.services().into_keys().collect::<Vec<_>>(),
             ["db", "web"]
         );
+    }
+
+    // M5-Q65.
+    // req: ARC-6, CAT-001
+    #[test]
+    fn node_checks_of_a_large_node_apply_fast() {
+        let names: Vec<String> = (0..10_000).map(|i| format!("svc-{i}")).collect();
+        let request = |checks: std::ops::Range<usize>| RegisterRequest {
+            node: "n1".into(),
+            address: "192.0.2.1".into(),
+            checks: Some(checks.map(|i| check(&format!("c{i}"), "")).collect()),
+            ..RegisterRequest::default()
+        };
+        let mut store = Store::new();
+        let mut w = write(&mut store, 1).unwrap();
+        w.ensure_registration(&request(0..0)).unwrap();
+        for name in &names {
+            w.ensure_service("n1", *service(name)).unwrap();
+        }
+        w.commit();
+
+        let mut w = write(&mut store, 2).unwrap();
+        w.ensure_registration(&request(0..1)).unwrap();
+        for name in &names {
+            let entry = IndexKey::service(name);
+            assert_eq!(w.data_mut().index_entries.insert(entry, 0), Some(2));
+        }
+        // An entry that is set again is no longer 0.
+        w.ensure_registration(&request(1..2_000)).unwrap();
+        w.delete_check("n1", "c0");
+        assert!(names.iter().all(|name| w.data().service_index(name) == 0));
+        drop(w);
+
+        register(&mut store, 2, &request(0..2_000)).unwrap();
+        let snap = store.snapshot();
+        assert_eq!(snap.node_checks("n1").count(), 2_000);
+        for name in &names {
+            assert_eq!(snap.service_index(name), 2, "{name}");
+            // What a read of the service watches (`watch.rs`).
+            let mut set = WatchSet::new();
+            set.key(&WatchKey::service_name(name));
+            set.key(&WatchKey::service_checks(name));
+            set.key(&WatchKey::node("n1"));
+            set.key(&WatchKey::node_checks("n1"));
+            assert!(set.changed_after(&snap, 1), "{name}");
+        }
     }
 }

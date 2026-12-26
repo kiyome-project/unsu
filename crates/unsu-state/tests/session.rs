@@ -12,7 +12,8 @@
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use unsu_state::{
-    KvRead, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
+    KvRead, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, index_records,
+    write,
 };
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -438,8 +439,8 @@ fn destroying_a_session_with_many_locks_delays_exactly_those_keys() {
     assert!(!snap.kv_lock_delayed("many/3000", 1_000));
 }
 
-/// One write of the property below, over nodes `n1`..`n3`, their checks `c1` and `c2`,
-/// sessions `s1`..`s4` and keys `k1`..`k4`.
+/// One write of the properties below, over nodes `n1`..`n3`, their checks `c1` and `c2`, also
+/// spelled `C1` and `C2`, their services `a` and `b`, sessions `s1`..`s4` and keys `k1`..`k4`.
 #[derive(Debug, Clone)]
 enum Op {
     /// A session on a node, using a subset of its checks, `delete` or `release`.
@@ -459,17 +460,28 @@ enum Op {
     /// A check registered with a status (the node with it, when missing).
     Status {
         node: u8,
-        check: u8,
+        check: &'static str,
         status: u8,
+    },
+    /// A service registered with a name.
+    Service {
+        node: u8,
+        id: u8,
+        name: &'static str,
+    },
+    ServiceDelete {
+        node: u8,
+        id: u8,
     },
     CheckDelete {
         node: u8,
-        check: u8,
+        check: &'static str,
     },
     Deregister(u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
+    let check = || prop::sample::select(&["c1", "C1", "c2", "C2"][..]);
     prop_oneof![
         (1..=4u8, 1..=3u8, any::<(bool, bool)>(), any::<bool>()).prop_map(
             |(id, node, checks, delete)| Op::Create {
@@ -486,12 +498,15 @@ fn op() -> impl Strategy<Value = Op> {
             1..=4u8
         )
             .prop_map(|(op, key, id)| Op::Kv { op, key, id }),
-        (1..=3u8, 1..=2u8, 0..3u8).prop_map(|(node, check, status)| Op::Status {
+        (1..=3u8, check(), 0..3u8).prop_map(|(node, check, status)| Op::Status {
             node,
             check,
             status
         }),
-        (1..=3u8, 1..=2u8).prop_map(|(node, check)| Op::CheckDelete { node, check }),
+        (1..=3u8, 1..=2u8, prop::sample::select(&["a", "b"][..]))
+            .prop_map(|(node, id, name)| Op::Service { node, id, name }),
+        (1..=3u8, 1..=2u8).prop_map(|(node, id)| Op::ServiceDelete { node, id }),
+        (1..=3u8, check()).prop_map(|(node, check)| Op::CheckDelete { node, check }),
         (1..=3u8).prop_map(Op::Deregister),
     ]
 }
@@ -544,15 +559,30 @@ fn run(w: &mut Write<'_>, op: &Op) -> Result<(), StateError> {
             node: format!("n{node}"),
             address: "192.0.2.51".into(),
             check: Some(Box::new(check(
-                &format!("c{c}"),
+                c,
                 "",
                 ["passing", "warning", "critical"][usize::from(*status)],
             ))),
             ..RegisterRequest::default()
         }),
+        Op::Service { node, id, name } => w.ensure_registration(&RegisterRequest {
+            node: format!("n{node}"),
+            address: "192.0.2.51".into(),
+            service: Some(Box::new(NodeService {
+                id: id.to_string(),
+                service: (*name).into(),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        }),
+        Op::ServiceDelete { node, id } => w.deregister(&DeregisterRequest {
+            node: format!("n{node}"),
+            service_id: id.to_string(),
+            ..DeregisterRequest::default()
+        }),
         Op::CheckDelete { node, check } => w.deregister(&DeregisterRequest {
             node: format!("n{node}"),
-            check_id: format!("c{check}"),
+            check_id: (*check).into(),
             ..DeregisterRequest::default()
         }),
         Op::Deregister(node) => w.deregister(&DeregisterRequest {
@@ -562,8 +592,16 @@ fn run(w: &mut Write<'_>, op: &Op) -> Result<(), StateError> {
     }
 }
 
-/// Every lock names a session in the state, and every session's node exists with each check
-/// it lists registered and not `critical`.
+/// Whether the node of `s` exists with each check that `s` lists registered and not `critical`.
+fn is_valid(snap: &Snapshot, s: &Session) -> bool {
+    let holds = |c: &String| {
+        let mut on_node = snap.node_checks(&s.node);
+        on_node.any(|k| k.check_id.eq_ignore_ascii_case(c) && k.status != "critical")
+    };
+    snap.node(&s.node).is_some() && s.node_checks.iter().flatten().all(holds)
+}
+
+/// Every lock names a session in the state, and every session is valid.
 fn no_invalid_holder(snap: &Snapshot) -> Result<(), TestCaseError> {
     for e in snap.kv_list("").0 {
         prop_assert!(
@@ -574,17 +612,45 @@ fn no_invalid_holder(snap: &Snapshot) -> Result<(), TestCaseError> {
         );
     }
     for s in snap.sessions() {
-        prop_assert!(snap.node(&s.node).is_some(), "{} on a gone node", s.id);
-        for c in s.node_checks.iter().flatten() {
-            let check = snap.node_checks(&s.node).find(|k| k.check_id == *c);
-            prop_assert!(
-                check.is_some_and(|k| k.status != "critical"),
-                "{} uses {c}: {check:?}",
-                s.id
-            );
-        }
+        prop_assert!(is_valid(snap, s), "{s:?}");
     }
     Ok(())
+}
+
+/// What a client can see of the state, with every index from `start` on as `start`.
+fn seen(snap: &Snapshot, start: u64) -> String {
+    let indexes: Vec<_> = index_records(snap)
+        .into_iter()
+        .map(|e| (e.key, e.value.min(start)))
+        .collect();
+    let names = ["a", "b"].map(|name| snap.service_index(name).min(start));
+    let at = |create: &mut u64, modify: &mut u64| {
+        (*create, *modify) = ((*create).min(start), (*modify).min(start));
+    };
+    let mut records: Vec<_> = snap.register_records().collect();
+    for r in &mut records {
+        at(&mut r.create_index, &mut r.modify_index);
+        if let Some(s) = &mut r.service {
+            at(&mut s.create_index, &mut s.modify_index);
+        }
+        if let Some(c) = &mut r.check {
+            at(&mut c.create_index, &mut c.modify_index);
+        }
+    }
+    let mut sessions: Vec<_> = snap.sessions().map(|s| (**s).clone()).collect();
+    for s in &mut sessions {
+        at(&mut s.create_index, &mut s.modify_index);
+    }
+    let kvs = snap
+        .kv_list("")
+        .0
+        .into_iter()
+        .chain(snap.tombstones().cloned());
+    let mut kvs: Vec<_> = kvs.map(|e| (*e).clone()).collect();
+    for e in &mut kvs {
+        at(&mut e.create_index, &mut e.modify_index);
+    }
+    format!("{indexes:?}\n{names:?}\n{records:?}\n{sessions:?}\n{kvs:?}")
 }
 
 proptest! {
@@ -605,5 +671,56 @@ proptest! {
                 no_invalid_holder(&w.commit())?;
             }
         }
+    }
+
+    // req: KV-001, CAT-001
+    // A session ends only with its node, a check it uses, or by its own destroy.
+    #[test]
+    fn property_a_valid_session_stays(ops in proptest::collection::vec(op(), 1..=40)) {
+        let mut store = Store::new();
+        for (index, op) in (1..).zip(&ops) {
+            let before = store.snapshot();
+            let mut w = write(&mut store, index).unwrap();
+            if run(&mut w, op).is_err() {
+                continue;
+            }
+            let after = w.commit();
+            for s in before.sessions().filter(|s| is_valid(&after, s)) {
+                let destroyed = matches!(op, Op::Destroy(id) if s.id == format!("s{id}"));
+                prop_assert_eq!(after.session(&s.id).is_none(), destroyed, "{:?}", s);
+            }
+        }
+    }
+
+    // req: FSM-1, CAT-001
+    // Writes in one entry do what they do in an entry each, and move the same indexes.
+    #[test]
+    fn property_one_entry_does_what_its_writes_do(
+        first in proptest::collection::vec(op(), 0..=20),
+        ops in proptest::collection::vec(op(), 1..=20)
+    ) {
+        const START: u64 = 100;
+        let [mut one, mut each] = [Store::new(), Store::new()];
+        for store in [&mut one, &mut each] {
+            for (index, op) in (1..).zip(&first) {
+                let mut w = write(store, index).unwrap();
+                if run(&mut w, op).is_ok() {
+                    w.commit();
+                }
+            }
+        }
+        let mut taken = vec![];
+        for (index, op) in (START..).zip(&ops) {
+            let mut w = write(&mut each, index).unwrap();
+            if run(&mut w, op).is_ok() {
+                w.commit();
+                taken.push(op);
+            }
+        }
+        let mut w = write(&mut one, START).unwrap();
+        for op in taken {
+            prop_assert!(run(&mut w, op).is_ok(), "{:?}", op);
+        }
+        prop_assert_eq!(seen(&w.commit(), START), seen(&each.snapshot(), START));
     }
 }
