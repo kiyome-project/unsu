@@ -114,7 +114,7 @@ fn raft_configuration_follows_section_9_16_n() {
                     assert!(s.voter);
                     assert_eq!(s.leader, host == leader, "{s:?}");
                     assert_eq!(s.address, addr(host));
-                    // ruling M4c-Q97: the answering server's own name only.
+                    // Without gossip a server knows no name but its own.
                     let name = if host == answering {
                         format!("s{host}")
                     } else {

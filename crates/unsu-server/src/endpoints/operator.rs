@@ -254,9 +254,11 @@ impl Server {
         self.another_leads(deadline).await
     }
 
-    /// The membership in its order, with this server's `last_log_index` and name (ruling
-    /// M4c-Q97).
+    /// The membership in its order, with this server's `last_log_index`. The names of the others
+    /// are those of the health loop: empty for a server that has no LAN member.
     pub(super) fn raft_configuration(&self) -> Reply {
+        let health = self.health_state().servers;
+        let name = |id| health.iter().find(|s| s.id == id).map(|s| s.name.clone());
         let servers = {
             // Copied out, the guard dropped before anything else borrows.
             let m = self.0.raft.metrics();
@@ -270,11 +272,10 @@ impl Server {
                     id: uuid::Uuid::from_u128(*id).to_string(),
                     last_index: m.last_log_index.unwrap_or(0),
                     leader: m.current_leader == Some(*id),
-                    // ruling: M4c-Q97: other names come with M4d's gossip.
                     node: if *id == m.id {
                         self.0.config.node_name.clone()
                     } else {
-                        String::new()
+                        name(*id).unwrap_or_default()
                     },
                     // http-api.md §7.3
                     protocol_version: "3".to_owned(),

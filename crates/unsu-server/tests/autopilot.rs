@@ -28,7 +28,7 @@ use unsu_structs::go::duration::parse_go;
 use unsu_structs::{
     AutopilotConfig, AutopilotHealthReply, AutopilotServerHealth, AutopilotSetConfigRequest,
     AutopilotStateReply, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
-    RaftStats, Session, SessionRequest,
+    RaftConfigurationResponse, RaftStats, Session, SessionRequest,
 };
 
 /// `server.md` §10: the health interval.
@@ -415,6 +415,13 @@ fn stale_server_health_on_a_follower_is_its_own() {
         let (leader, followers) = up(&c).await?;
         let (f, g) = (followers[0], followers[1]);
         health_until(f, true, 4 * INTERVAL, all_healthy(3)).await?;
+        // http-api.md §7.3: `Node`, from the same loop.
+        let body = rpc(&addr(f), "Operator.RaftGetConfiguration", &dc(true)).await?;
+        let raft: RaftConfigurationResponse = de(&body);
+        for s in raft.servers.unwrap() {
+            let h = c.all().into_iter().find(|h| id(*h) == s.id).unwrap();
+            assert_eq!(s.node, host(h));
+        }
         // rpc.md §9.17 w: a default call on a follower is the leader's reply.
         let (on_leader, _) = health(leader, false).await?;
         let (forwarded, _) = health(f, false).await?;
