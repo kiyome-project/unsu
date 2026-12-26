@@ -14,6 +14,9 @@
 //!   a second one (§9.23). A `Transfer-Encoding` that ends in `chunked` and says more is refused
 //!   here, as Consul does.
 //!
+//! A chunked body closes the connection behind the answer, also one that was read whole, where
+//! Consul goes on serving it (§9.24): nothing here sees where such a body ends.
+//!
 //! It closes without an answer when it reads the preface of HTTP/2, where Consul has a 400 (§9.9),
 //! and when the client closes its sending side behind a whole request before the answer is there.
 //! With hyper's `half_close` it would answer then, but a blocked read would outlive its client.

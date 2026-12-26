@@ -2,6 +2,8 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
 
+The HTTP API has no routes below `/v1/agent`, `/v1/operator`, `/v1/snapshot` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
+
 ## Who can reach the API, and what they can do
 
 unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md)), so tokens protect nothing. **Whoever can connect to a port can use all of it:**
@@ -19,7 +21,7 @@ Two keys of `http_config` make this less for HTTP and HTTPS:
 | Key | What it does | What it does not do |
 |---|---|---|
 | `allow_write_http_from = ["192.0.2.0/24", "127.0.0.1/32"]`, or the flag `-allow-write-http-from`, once for each entry | Only these addresses may write (`PUT`, `POST`, `DELETE`), everybody else gets a 403 `Access is restricted`. An entry needs its length: one address is `/32`, or `/128` for IPv6, and `10.1.2.3/8` means all of `10.0.0.0/8`. `0.0.0.0/0` is every IPv4 address and `::/0` every IPv6 address, neither is both; `::ffff:10.0.0.0/104` is read as `10.0.0.0/8`, and one of that form below `/96` is refused. The entries of all files and flags count together | **Everybody who reaches the API still reads all data.** 127.0.0.1 is no exception: list it if programs on the machine write. A transaction that only reads is refused too. Behind a proxy the address of the proxy counts, not that of its client, and `X-Forwarded-For` is not read; behind a published container port it is often an address of the container network |
-| `block_endpoints = ["/v1/query", "/v1/txn"]` | Every path that begins with an entry gets a 403 `Endpoint is blocked by agent configuration`, from every address and with every method. `/v1/kv/a` blocks `/v1/kv/ab` too, and `""` blocks every route | **It does not protect a key.** A transaction, or `/v1/kv/x%2F..%2Fa`, still reaches the key `a`. An entry with no `/` at its start, in percent encoding (`/v1/kv/%61`) or in another case than the path blocks nothing. The agent warns about the first two at the start. **A `/` at the end counts:** `/v1/txn/` blocks nothing, and `/v1/query/` leaves `/v1/query` open |
+| `block_endpoints = ["/v1/query", "/v1/txn"]` | Every known path that begins with an entry gets a 403 `Endpoint is blocked by agent configuration`, from every address and with every method; an unknown one keeps its 404. `/v1/kv/a` blocks `/v1/kv/ab` too, and `""` blocks every route | **It does not protect a key.** A transaction, or `/v1/kv/x%2F..%2Fa`, still reaches the key `a`. An entry with no `/` at its start, in percent encoding (`/v1/kv/%61`) or in another case than the path blocks nothing. The agent warns about the first two at the start. **A `/` at the end counts:** `/v1/txn/` blocks nothing, and `/v1/query/` leaves `/v1/query` open |
 
 Both keys hold only for the server that has them in its config. Set them on every server, since each one passes writes on to the leader. Neither closes port 8300.
 
@@ -100,12 +102,15 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 - To put or delete a key, or to register or remove a node, service or check, again does no harm if nobody else writes the same: the end is the same as after one write.
 - Where others write too, use `?cas=` with the `ModifyIndex` that you read. If the first `PUT` was done, the second answers `false` and changes nothing. Then read the key to see whose value it has.
 - A session that is created again exists twice. Give it a `Name`, and look for that in `/v1/session/list` first. A prepared query with a `Name` cannot exist twice: if the first try was done, the second fails with `aliases an existing query name`.
+- **A transaction** can be sent again if each of its operations that write is a `cas` or a `delete-cas` with the index that you read: if the first try was done, the second changes nothing, and is a 409 if there is a `cas` in it. Without them it writes twice. Asked through a follower it can also end in `RPC call timed out` after the leader has applied it, and the text does not say so.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
 
-Two things are different from Consul for a program that writes:
+Four things are different from Consul for a program that writes:
 
 - **A request that is cut off never writes.** Consul carries out a registration or a transaction if the JSON that arrived happens to be complete; unsu answers `unexpected EOF`. A `DELETE` has no body to wait for, so it is done as soon as its headers are there.
 - **A transaction keeps every field of a service.** Consul drops `Ports`, `AI` and `Connect` there without a word. unsu stores them and checks them as `/v1/catalog/register` does, so it can refuse one that Consul takes.
+- **A body that is sent in chunks closes its connection.** The answer has `Connection: close`, and the next request needs a new connection, on HTTPS with a new handshake. Let a program that writes often send a `Content-Length`.
+- **A key that is there twice, with an object or a list as the second value, is a 400.** Consul merges the two.
 
 ## Limits
 
@@ -122,10 +127,14 @@ Two things are different from Consul for a program that writes:
 - **Templates of prepared queries:** a `Regexp` has at most 32 groups, 4096 bytes and a compiled size of 68 KiB, and at most four classes of many characters. Such are `\p{L}`, and a negated class inside brackets: `[[:^alpha:]]`, `[^\W_]`. A `\p` in brackets counts twice. Name what you mean instead: `[[:alnum:]]` does not count. One beyond a limit is refused when the query is written. One that comes in a restored snapshot is kept and matches nothing, so its `${match(N)}` are empty. A query with a `Regexp` takes names of up to 253 bytes, any other of up to 1024.
 - **Checks of a service with very many or very long tags: 64 MiB in one request.** Each check of a service keeps a copy of the service's name and tags. A registration or a transaction whose checks would copy more than that is refused as a whole and changes nothing. With 1 MiB of tags that is after some 64 checks: register the rest in further requests.
 - **Names in the catalog: 4096 bytes** for the name of a node, and for the ID and the name of a service or a check. A registration or a transaction with a longer one is refused and changes nothing. What a restored snapshot has stays, but can only be read and deleted.
+- **The metadata of a node: 64 pairs**, and 64 tagged addresses, with at most 128 bytes in a key and 512 in a value. Up to 16 more pairs may begin with `consul-`, as a Consul agent adds some. The address, the datacenter, the region and the zone of a node have at most 4096 bytes. A registration or a transaction with more is refused and changes nothing, so a Consul agent with more `tagged_addresses` cannot register. An unsu agent does not start with more.
 - **The instances of one service: 64 MiB** in the answer of `/v1/catalog/service`, `/v1/health/service` and the execution of a prepared query. Each instance repeats the metadata of its node, and in the last two its node checks. A longer answer is a 500 that says so. Ask with a `?filter=`, a query with a `?limit=`.
 - **The answer to one transaction: 32 MiB.** One that reads or writes more (`get-tree` of many keys, `get` of large checks) is refused as a whole and changes nothing. Read a large tree with `GET /v1/kv/<prefix>?recurse`, or in several transactions.
-- **Only eight transactions that read run at a time on a server**, those of all clients together, and the others wait their turn. A transaction reads if it has a `get`, `get-tree` or `get-or-empty`, or if it writes a check of a service, as its answer then has the tags of the service. All others wait for none. One client that sends slow ones on many connections makes those of everybody else wait. Without a leader each takes 7 seconds to fail, so a long queue takes minutes. With answers of 32 MB and 200 connections of one client the process reached 1.9 GiB, with 1024 connections of 16 clients 2.4 GiB.
+- **Only eight transactions that read run at a time on a server**, those of all clients together, and the others wait their turn. A transaction reads if it has a `get`, `get-tree` or `get-or-empty`, or if it writes a check of a service, as its answer then has the tags of the service. All others wait for none. One client that sends slow ones on many connections makes those of everybody else wait. One that has waited 7 seconds (`performance.rpc_hold_timeout`) gets a 503 and was not done, so send it again. With answers of 32 MB and 200 connections of one client the process reached 1.9 GiB, with 1024 connections of 16 clients 2.4 GiB.
 - **`?separator=` takes at most 512 bytes**, more is a 400.
+- **The state of the cluster: 12 GiB**, counted as its snapshot unpacked. Beyond that every write that adds something fails with `the cluster state has reached its size limit: delete data before writing more`, the registrations of agents too. Deletes and checks that change go on. In a snapshot each service and each check repeats the fields of its node, so one node with 100 KiB of metadata and 120 000 checks reaches the limit, with some 9 MB of requests. Delete such a node with `/v1/catalog/deregister`.
+- **A start needs as much memory as the last snapshot has unpacked**, and so does a server that gets one from the leader, although a running server needs far less: 0.2 GiB where the start took 6.1 GiB. With less the kernel kills the server at every try. See below.
+- **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
 - **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
 - **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
 
@@ -149,6 +158,22 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 - The API closes first: blocked reads are answered at once, other open requests get 5 s, new connections are refused. A filter that still works on a very long text after that is left without an answer, so that it cannot hold up the stop.
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
+
+### A snapshot that is too large for a start
+
+Look at the size before you restart or upgrade a server if programs that you do not trust can write. In the data directory, for the file with the highest number:
+
+```sh
+zcat raft/snapshots/<number>.snap | wc -c
+```
+
+Give a server that much memory and some more. If it has less, do not restart it yet:
+
+1. Find the node with much metadata and many services or checks, and delete it with `/v1/catalog/deregister`.
+2. Wait until each server has a newer snapshot, a small one. **Deleting alone does not help:** a start loads the last snapshot, and the next one comes only after 16 384 more writes (`raft_snapshot_threshold`). Any write counts, such as a `PUT` of one key again and again.
+3. Then restart.
+
+A server that no longer starts needs that memory until it has a small snapshot of its own.
 
 ## Changes to the config need a restart
 

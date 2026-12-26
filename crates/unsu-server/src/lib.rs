@@ -171,6 +171,12 @@
 //!   that time, as its `.json` has no checksum: the server does not start and keeps every pair.
 //!   Such nodes or services that are only in the log are merged without a line. All servers
 //!   upgrade together, as the Raft frames and the forwarded calls changed (M4d-Q70, Q94, Q118).
+//!   A log from before the HTTP API could write is replayed by other rules too: KV `set` and `cas`
+//!   store the `LockIndex` they carry, `unlock` without a session is an error, `delete-cas` of a
+//!   missing key is true, a transaction checks node IDs, a node has no `Partition`, and the limits
+//!   of M5-Q63, Q64 and Q69 apply. Of two servers, one that starts from a snapshot and one that
+//!   replays the log before it can so end with different states: reset the cluster, or upgrade all
+//!   servers together from a fresh snapshot.
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
@@ -290,9 +296,11 @@
 //!   are enough for a `state.bin` at the size limit above. Until ACLs exist any host that reaches
 //!   port 8300 can send them, and so can any that may write to the HTTP API, for which TLS with
 //!   `verify_incoming` on port 8300 is no defence. The OOM killer can then stop every server that
-//!   restarts or installs, again and again. The size limit does not help a server with less memory
-//!   than such a state takes. The way out is to delete the node before a server restarts
-//!   (`docs/operating.md`).
+//!   restarts or installs, again and again. Measured with 8 GiB: 4.7 MB of requests gave a
+//!   `state.bin` of 6 GiB, and a start took 6.1 GiB; 6.9 MB gave 8.9 GiB, and no start succeeded,
+//!   while the running server had used 0.3 GiB. The size limit does not help a server with less
+//!   memory than that. The way out is to delete the node while the servers run and to wait for the
+//!   next snapshot, as a start loads the last one (`docs/operating.md`).
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -364,11 +372,15 @@
 //!     catches up makes none, and neither does a new leader for what its log had before. A leader
 //!     that falls behind can hold up to 32 MiB for each transaction that came meanwhile, also for
 //!     those whose callers have given up.
-//!   - One that waits for its place in the HTTP API waits without an end of its own. Without a
-//!     leader each of the 8 takes the whole hold to fail.
+//!   - One that finds no place in the HTTP API within the hold is a 503, and was not proposed.
 //!   - A follower stops waiting 14 s after a call came (the hold and `propose_timeout`), also when
 //!     the leader has applied the transaction and only the answer waits for its permit. The client
 //!     then reads `RPC call timed out`, which does not say that it was applied.
+//! - **Transactions that change nothing** (M5). Each server does all operations of a transaction,
+//!   one after the other with everything else it applies, and drops them all if one fails. One with
+//!   `delete-tree` of all keys and `get` of a missing one has some 600 bytes, is a 409 and changes
+//!   nothing. With 1 000 000 keys it takes 0.5 s on each server; 20 at once took 10.6 s, in which
+//!   the write of another client waited 4.2 s. Reads go on. Only the number of keys bounds it.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
@@ -576,7 +588,9 @@
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
 //!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
-//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds, sends and saves
+//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. The index of the sessions of a check
+//!   (M5-Q66) is in no byte budget: it has one small entry for each check that a session names, at
+//!   most the 2^28 elements. Snapshot builds, sends and saves
 //!   hold neither archive nor `state.bin` in memory (M4d-Q101).
 //!   Up to four versions of the state exist at once (M4d-Q80): the current one, one a
 //!   build writes, one captured for the next build, and one being checked. They share what has
