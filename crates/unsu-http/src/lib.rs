@@ -270,7 +270,7 @@ mod tests {
     // req: ARC-6, SEC-003
     #[test]
     fn a_write_holds_its_charge_until_the_call_returns() {
-        let mut sim = sim(60);
+        let mut sim = sim(90);
         let opts = Opts {
             no_bootstrap: true,
             ..Opts::default()
@@ -286,6 +286,8 @@ mod tests {
                 "/v1/catalog/deregister",
                 "/v1/coordinate/update",
                 "/v1/kv/a",
+                "/v1/query",
+                "/v1/query/x",
                 "/v1/session/create",
                 "/v1/session/destroy/x",
                 "/v1/session/renew/x",
@@ -298,7 +300,13 @@ mod tests {
                         "n".repeat(200 << 10)
                     );
                 }
-                let request = Request::put(path)
+                let method = if path == "/v1/query" { "POST" } else { "PUT" };
+                if path.starts_with("/v1/query") {
+                    body = body.replace("Node", "Name");
+                }
+                let request = Request::builder()
+                    .method(method)
+                    .uri(path)
                     .extension(conn)
                     .header("host", "localhost");
                 let answer = app.clone().oneshot(request.body(Body::from(body)).unwrap());

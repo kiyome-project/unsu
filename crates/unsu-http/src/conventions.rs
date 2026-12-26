@@ -289,16 +289,27 @@ pub(crate) fn route(
     methods: &'static [Method],
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
+    route_by(path, move |_| methods, handler)
+}
+
+/// [`route`] where the path decides on the methods: `methods` gives them for a request's.
+pub(crate) fn route_by(
+    path: &str,
+    methods: impl Fn(&Uri) -> &'static [Method] + Copy + Send + Sync + 'static,
+    handler: MethodRouter<Api>,
+) -> Router<Api> {
     // Never asked, since `known` refuses what is not listed. But with it axum adds no `Allow` of
     // its own to that refusal.
-    let no_handler = any(async move |method: Method| {
-        debug_assert!(!methods.contains(&method), "{method} has no handler");
+    let no_handler = any(async move |method: Method, uri: Uri| {
+        debug_assert!(!methods(&uri).contains(&method), "{method} has no handler");
         // unsu text
         let problem = "unsu: this method has no handler";
         text(StatusCode::INTERNAL_SERVER_ERROR, problem)
     });
     let handler = no_handler.merge(handler);
-    let handler = handler.layer(from_fn(move |req, next| known(methods, req, next)));
+    let handler = handler.layer(from_fn(move |req: Request, next| {
+        known(methods(req.uri()), req, next)
+    }));
     #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
     Router::new().route(path, handler)
 }
@@ -344,15 +355,22 @@ fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
         .ok_or_else(|| text(StatusCode::INTERNAL_SERVER_ERROR, ""))?;
     let method = req.method();
     if !methods.contains(method) {
-        // http-api.md §3.5.
-        let mut res = if method == Method::OPTIONS {
-            no_content()
-        } else {
+        // http-api.md §3.5; below `/v1/query/` §9.24.
+        let is_below_query = req.uri().path().starts_with("/v1/query/");
+        let mut names: Vec<_> = methods.iter().map(Method::as_str).collect();
+        if method == Method::OPTIONS || !is_below_query {
+            names.insert(0, "OPTIONS");
+        }
+        let mut res = if method != Method::OPTIONS {
             let problem = format!("method {method} not allowed");
             text(StatusCode::METHOD_NOT_ALLOWED, problem)
+        } else if is_below_query {
+            // Its type is not recorded.
+            ([(header::CONTENT_TYPE, "application/json")], "{}").into_response()
+        } else {
+            no_content()
         };
-        let names = std::iter::once("OPTIONS").chain(methods.iter().map(Method::as_str));
-        let allow = names.collect::<Vec<_>>().join(",");
+        let allow = names.join(",");
         if let Ok(allow) = HeaderValue::from_str(&allow) {
             res.headers_mut().insert(header::ALLOW, allow);
         }
@@ -362,13 +380,14 @@ fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
     Ok(query)
 }
 
-/// `ns` and `partition` may be empty only, but the status routes, a transaction and the writes of
-/// queries and of autopilot ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52).
+/// `ns` and `partition` may be empty only, but the status routes, a transaction, the routes of
+/// queries and the writes of autopilot ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52;
+/// `fixtures/api/server-agent/logs/w20-1.txt`).
 fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
     let ignored = match path {
-        "/v1/txn" | "/v1/query" | "/v1/operator/autopilot/configuration" => method != Method::GET,
-        _ if path.starts_with("/v1/query/") => method != Method::GET,
-        _ => path.starts_with("/v1/status/"),
+        "/v1/txn" | "/v1/operator/autopilot/configuration" => method != Method::GET,
+        "/v1/query" => true,
+        _ => path.starts_with("/v1/status/") || path.starts_with("/v1/query/"),
     };
     if ignored {
         return Ok(());
@@ -532,7 +551,7 @@ mod tests {
                 "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature",
             ),
         ] {
-            // http-api.md §9.18; reads of a query and of autopilot as all others (not recorded).
+            // http-api.md §9.18; a read of autopilot as all others (not recorded).
             for (method, path) in [
                 ("GET", "/v1/kv/a"),
                 ("PUT", "/v1/kv/a"),
@@ -544,8 +563,6 @@ mod tests {
                 ("PUT", "/v1/catalog/register"),
                 ("PUT", "/v1/catalog/deregister"),
                 ("PUT", "/v1/coordinate/update"),
-                ("GET", "/v1/query"),
-                ("GET", "/v1/query/x/execute"),
                 ("GET", "/v1/operator/autopilot/configuration"),
             ] {
                 let res = check(method, path, q).expect_err(path);
@@ -555,6 +572,9 @@ mod tests {
             for (method, path) in [
                 ("GET", "/v1/status/leader"),
                 ("PUT", "/v1/txn"),
+                // `fixtures/api/server-agent/logs/w20-1.txt`
+                ("GET", "/v1/query"),
+                ("GET", "/v1/query/x/execute"),
                 ("POST", "/v1/query"),
                 ("PUT", "/v1/query/x"),
                 ("DELETE", "/v1/query/x"),

@@ -85,10 +85,19 @@ impl Query {
     /// `passing`, the one flag whose value counts (http-api.md §9.10).
     pub(crate) fn passing(&self) -> Result<bool, Response> {
         match self.get("passing") {
-            Some("" | "1" | "t" | "T" | "TRUE" | "true" | "True") => Ok(true),
-            None | Some("0" | "f" | "F" | "FALSE" | "false" | "False") => Ok(false),
-            Some(_) => Err(bad_request("Invalid value for ?passing")),
+            None => Ok(false),
+            Some("") => Ok(true),
+            Some(v) => parse_bool(v).ok_or_else(|| bad_request("Invalid value for ?passing")),
         }
+    }
+}
+
+/// `v` as Go reads a bool.
+pub(crate) fn parse_bool(v: &str) -> Option<bool> {
+    match v {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
+        _ => None,
     }
 }
 
