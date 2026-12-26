@@ -27,11 +27,12 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use kiyome_http::gojson::ERR_VALUES;
 use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use unsu_config::Config;
-use unsu_server::{REQUEST_TOO_LARGE, Server};
+use unsu_server::{REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
 
 use crate::budget::Charge;
 
@@ -72,7 +73,7 @@ impl Api {
     }
 
     /// [`Api::ask`] for what sends no index headers: a text of the server's is a 500 (ruling
-    /// M5-Q17), but for [`REQUEST_TOO_LARGE`]. Other reads go through `read::read`.
+    /// M5-Q17), but for those of [`refused`]. Other reads go through `read::read`.
     async fn call<T: DeserializeOwned>(
         &self,
         request: unsu_rpc::Request,
@@ -94,6 +95,10 @@ fn refused(problem: String) -> Response {
     // ruling: M5-Q50
     if problem == REQUEST_TOO_LARGE {
         return conventions::too_large(problem);
+    }
+    // ruling: M5-Q51: what the server adds to a body can be more than the decoder let pass.
+    if problem == TOO_MANY_VALUES {
+        return conventions::text(StatusCode::BAD_REQUEST, ERR_VALUES.to_owned());
     }
     conventions::text(StatusCode::INTERNAL_SERVER_ERROR, problem)
 }

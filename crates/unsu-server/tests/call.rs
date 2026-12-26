@@ -21,7 +21,7 @@ use tokio::time::Instant;
 use tracing::Level;
 use unsu_rpc::{BODY_MAX_ELEMENTS, Request};
 use unsu_server::raft::MAX_ENTRY;
-use unsu_server::{REQUEST_TOO_LARGE, Server};
+use unsu_server::{REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -262,10 +262,7 @@ fn call_has_the_element_budget_of_an_rpc_body() {
             }));
             let got = call::<()>(&c.server(i).unwrap(), many).await;
             // ruling: M4c-Q21: refused by the server asked, so without a prefix.
-            assert_eq!(
-                got.unwrap_err(),
-                "codec.decoder: input exceeds the decode budget of 65536 units"
-            );
+            assert_eq!(got.unwrap_err(), TOO_MANY_VALUES);
         }
         Ok(())
     });

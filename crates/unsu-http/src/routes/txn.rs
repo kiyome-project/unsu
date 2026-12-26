@@ -215,7 +215,7 @@ async fn txn(
     };
     charge.permit = reply.permit().await;
     let reply: TxnResponse = reply.decode(&charge.permit).map_err(refused)?;
-    let is_failed = reply.errors.is_some();
+    let is_failed = reply.errors.as_ref().is_some_and(|e| !e.is_empty());
     let mut res = if meta == Meta::None {
         json(reply, charge)
     } else {

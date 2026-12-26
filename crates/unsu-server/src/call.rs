@@ -17,6 +17,10 @@ use crate::raft::MAX_ENTRY;
 // unsu text, ruling M5-Q50
 pub const REQUEST_TOO_LARGE: &str = "the request takes more than 4128768 bytes between servers";
 
+/// What [`Server::call`] answers to a request with more values than a request body may have (ruling
+/// M4c-Q21), as the RPC port does.
+pub const TOO_MANY_VALUES: &str = "codec.decoder: input exceeds the decode budget of 65536 units";
+
 /// An answer of [`Server::call`] as the RPC port would send it.
 pub struct RawReply {
     method: Method,
@@ -32,12 +36,14 @@ impl RawReply {
     }
 
     /// Whether this reply of `Txn.Apply` says that nothing was applied. Read from its first bytes,
-    /// so without a permit: the keys are sorted, and `Errors`, the first of the two, is nil after a
-    /// transaction that was applied (rpc.md §4, §5).
+    /// so without a permit: the keys are sorted, and `Errors`, the first of the two, is a list with
+    /// entries only after a transaction that was refused (rpc.md §4, §5).
     #[must_use]
     pub fn is_failed_txn(&self) -> bool {
         let errors = self.body.strip_prefix(b"\x82\xa6Errors");
-        errors.is_some_and(|errors| errors.first() != Some(&0xc0))
+        let first = errors.and_then(<[u8]>::first);
+        // msgpack: a list of 1 to 15 entries, or with its length in 16 or 32 bits.
+        matches!(first, Some(0x91..=0x9f | 0xdc | 0xdd))
     }
 
     /// Waits until it may be decoded: a large one takes one of the permits for long work (ruling
@@ -70,7 +76,8 @@ impl Server {
     /// See "In-process calls" in the crate docs for what differs from an RPC call.
     ///
     /// # Errors
-    /// The error text an RPC client reads, or [`REQUEST_TOO_LARGE`].
+    /// The error text an RPC client reads, [`TOO_MANY_VALUES`] among them, or
+    /// [`REQUEST_TOO_LARGE`].
     pub async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
         let method = request.method();
         let body = request.encode().map_err(|e| e.text)?;
@@ -130,7 +137,14 @@ mod tests {
         let at = sent.windows(begin.len()).position(|w| w == begin);
         assert!(!is_failed(Body::new(sent[at.unwrap()..].to_vec())));
         let error = TxnError::default();
-        for (errors, failed) in [(None, false), (Some(vec![error]), true)] {
+        let many = |n| Some(vec![error.clone(); n]);
+        for (errors, failed) in [
+            (None, false),
+            (many(0), false),
+            (many(1), true),
+            (many(16), true),
+            (many(65_536), true),
+        ] {
             let results = None;
             let reply = encode_reply(Method::TxnApply, &TxnResponse { errors, results });
             assert_eq!(is_failed(Body::new(reply.unwrap())), failed);

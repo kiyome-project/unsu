@@ -640,3 +640,25 @@ fn a_session_locks_a_key() {
         assert_eq!(key().await["Session"], second);
     });
 }
+
+// req: API-003, SEC-009
+#[test]
+fn a_session_of_too_many_names_is_refused() {
+    on_host("", async |host| {
+        with_node(&host, "node-1", &["c"]).await;
+        let create = async |names: usize| {
+            let names = vec!["\"c\""; names].join(",");
+            write(&host.app, CREATE, format!(r#"{{"Checks":[{names}]}}"#)).await
+        };
+        // ruling: M5-Q51: the decoder counts the names, the server also what it adds to them.
+        let decoder = "Request decode failed: too many values";
+        for (names, problem) in [
+            (65_520, "too many values"),
+            (65_534, "too many values"),
+            (65_535, decoder),
+        ] {
+            assert_eq!(create(names).await, refused(400, problem), "{names}");
+        }
+        assert_eq!(sessions(&host.app).await, 0);
+    });
+}

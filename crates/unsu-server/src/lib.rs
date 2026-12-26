@@ -743,7 +743,7 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
-pub use call::{REQUEST_TOO_LARGE, RawReply};
+pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 pub use gossip::{
     EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
