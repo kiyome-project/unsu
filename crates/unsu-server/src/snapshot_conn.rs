@@ -260,8 +260,16 @@ async fn admit(
     if restore && req.allow_stale {
         return Err(STALE_RESTORE.to_owned());
     }
-    // rpc.md §9.11: no hold.
-    let leader = server.await_leader(Duration::ZERO).await.ok_or(NO_LEADER)?;
+    let leader = if req.allow_stale {
+        // rpc.md §9.11, http-api.md §9.26: a stale save answers from this server's state, also
+        // without a leader; not without Raft state, as a stale read (rpc.md §9.3).
+        let applied = server.0.raft.metrics().borrow().last_applied;
+        applied.map(|_| Leader::Me)
+    } else {
+        // rpc.md §9.11: no hold.
+        server.await_leader(Duration::ZERO).await
+    };
+    let leader = leader.ok_or(NO_LEADER)?;
     let slot = server.snapshot_slot().ok_or_else(|| {
         if restore {
             RestoreError::Busy.to_string()
@@ -269,11 +277,6 @@ async fn admit(
             SAVE_BUSY.to_owned()
         }
     })?;
-    let leader = match leader {
-        // rpc.md §9.11: a stale save answers from this server's state.
-        Leader::Other(_) if req.allow_stale => Leader::Me,
-        l => l,
-    };
     Ok((leader, slot))
 }
 

@@ -1104,15 +1104,17 @@ fn a_leader_without_its_quorum_refuses_a_forwarded_read_and_a_save() {
         };
         assert_eq!(e, format!("{PREFIX}{NO_LEADER}"));
         at(took, HOLD, Duration::ZERO);
-        // rpc.md §9.11: no hold, and without a leader a stale one is refused too.
+        // rpc.md §9.11: no hold.
         for i in [leader, f] {
             let save = snapshot_header(0, false, "");
             let (reply, archive) = snapshot_call(&addr(i), &save, None, true).await?;
             assert_eq!((reply.error.as_str(), archive.len()), (NO_LEADER, 0), "{i}");
         }
+        // http-api.md §9.26: a stale one is of its own state, and names no leader.
         let save = snapshot_header(0, true, "");
         let (reply, archive) = snapshot_call(&addr(leader), &save, None, true).await?;
-        assert_eq!((reply.error.as_str(), archive.len()), (NO_LEADER, 0));
+        assert_eq!((reply.error.as_str(), reply.known_leader), ("", false));
+        kiyome_snapshot::read_archive(&archive[..])?;
         Ok(())
     });
     sim.run().unwrap();

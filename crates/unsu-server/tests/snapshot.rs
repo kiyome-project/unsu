@@ -1366,6 +1366,97 @@ fn a_restore_outlives_its_caller() {
     sim.run().unwrap();
 }
 
+/// A stale save of the last of three servers, which had led or had followed.
+fn stale_save_without_a_leader(led: bool) {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("a", b"1".to_vec())).await?;
+        c.converged(&c.all()).await?;
+        let f = followers(&c, l);
+        let (s, killed) = if led { (l, f[0]) } else { (f[0], l) };
+        c.crash(killed);
+        c.crash(f[1]);
+        let server = c.server(s).unwrap();
+        wait_until("the survivor to lose its leader", || {
+            server.leader_addr().is_none()
+        })
+        .await?;
+        let read = async || {
+            let list = enc(&KeyRequest {
+                allow_stale: true,
+                ..KeyRequest::default()
+            });
+            let body = rpc(&addr(s), "KVS.List", &list).await?;
+            support::Result::Ok(de::<QueryMeta>(&body))
+        };
+        // http-api.md §9.26: an archive, X-Consul-Knownleader false, the age as of other reads.
+        let before = read().await?;
+        let header = snapshot_header(SAVE, true, DC);
+        let asked = snapshot_call(&addr(s), &header, None, false).await?;
+        let after = read().await?;
+        let ages = before.last_contact..=after.last_contact;
+        assert!(before.last_contact > 0);
+        assert!(ages.contains(&asked.0.last_contact), "{ages:?}");
+        // In the process its age is on the test's clock, which is not the server's.
+        let saves = [asked, save(&server, true).await?];
+        for (reply, archive) in saves {
+            assert_eq!(reply.error, "");
+            assert_eq!((before.known_leader, reply.known_leader), (false, false));
+            assert!(reply.last_contact > 0);
+            assert_eq!(reply.index, server.reader().snapshot().index());
+            assert_eq!(restored(&archive), c.data(s).unwrap());
+        }
+        // Without it nothing changes.
+        let header = snapshot_header(SAVE, false, DC);
+        let (reply, rest) = snapshot_call(&addr(s), &header, None, false).await?;
+        refused(&reply, "No cluster leader");
+        assert_eq!(rest, [] as [u8; 0]);
+        let done = server.save_snapshot(request(false, DC, SAVE)).await;
+        assert_eq!(done.err().as_deref(), Some("No cluster leader"));
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn stale_save_without_a_leader_on_a_former_leader() {
+    stale_save_without_a_leader(true);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn stale_save_without_a_leader_on_a_former_follower() {
+    stale_save_without_a_leader(false);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn stale_save_without_raft_state_is_refused() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        // rpc.md §9.3, §9.11: no archive of nothing, and no hold.
+        let start = Instant::now();
+        let header = snapshot_header(SAVE, true, DC);
+        let (reply, rest) = snapshot_call(&addr(1), &header, None, false).await?;
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        refused(&reply, "No cluster leader");
+        assert_eq!(rest, [] as [u8; 0]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: WIRE-004, SNAP-001
 #[test]
 fn refusals_in_the_process() {
