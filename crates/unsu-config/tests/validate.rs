@@ -860,30 +860,48 @@ fn who_may_write_is_a_list_of_cidrs() {
 
 // req: AGT-001, SEC-005, ARC-6
 #[test]
-fn a_null_in_a_list_refuses_the_start() {
-    // ruling: M5-Q70. Dropped, it would leave no entry: everybody writes, nothing is blocked.
+fn a_null_in_a_list_is_the_empty_string() {
+    // config.md §3.1, §5.8
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.json");
-    let s = Sources {
-        sources: vec![Source::File(file.clone())],
-        ..Sources::default()
+    let json = |keys: &str| {
+        let more = r#""data_dir": "/x", "bind_addr": "192.0.2.1""#;
+        std::fs::write(&file, format!("{{{more}, {keys}}}")).unwrap();
+        load(&Sources {
+            sources: vec![Source::File(file.clone())],
+            ..Sources::default()
+        })
     };
-    for list in ["[null]", "[\"10.0.0.0/8\", null]", "[null, \"/v1/kv\"]"] {
-        for keys in [
-            format!("\"http_config\": {{\n\"allow_write_http_from\": {list}}}"),
-            format!("\"http_config\": {{\n\"block_endpoints\": {list}}}"),
-            format!("\n\"retry_join\": {list}"),
-            format!("\n\"services\": {list}"),
-        ] {
-            std::fs::write(&file, format!("{{\"data_dir\": \"/x\", {keys}}}")).unwrap();
-            let got = err(&s);
-            let want = format!(
-                "failed to parse {}: null in a list at line 2, ",
-                file.display()
-            );
-            assert!(got.starts_with(&want), "{keys}: {got}");
-        }
+    let http = |key: &str, list: &str| json(&format!(r#""http_config": {{"{key}": {list}}}"#));
+    for list in [
+        "[null]",
+        r#"["10.0.0.0/8", null]"#,
+        r#"[null, "10.0.0.0/8"]"#,
+    ] {
+        let got = http("allow_write_http_from", list).unwrap_err().to_string();
+        assert_eq!(got, "allow_write_http_from: invalid cidr: ", "{list}");
     }
+    for (list, want) in [
+        ("null", vec![]),
+        ("[null]", vec![""]),
+        (r#"["/v1/kv/", null]"#, vec!["/v1/kv/", ""]),
+    ] {
+        let c = http("block_endpoints", list).unwrap().config;
+        assert_eq!(c.http_config.block_endpoints, want, "{list}");
+    }
+    for (list, want) in [
+        ("null", vec![]),
+        ("[null]", vec![]),
+        (r#"[""]"#, vec![]),
+        (r#"["192.0.2.1", null]"#, vec!["192.0.2.1"]),
+    ] {
+        let c = json(&format!(r#""retry_join": {list}"#)).unwrap().config;
+        assert_eq!(c.retry_join, want, "{list}");
+    }
+    // Not recorded: no object is the empty string.
+    let got = json(r#""services": [null]"#).unwrap_err().to_string();
+    let want = "'services[0]' expected type 'map', got unconvertible type 'string'";
+    assert!(got.contains(want), "{got}");
 }
 
 // req: API-008, AGT-001

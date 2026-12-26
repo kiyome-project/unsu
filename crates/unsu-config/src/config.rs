@@ -978,7 +978,10 @@ pub(crate) fn build(
             .unwrap_or(false),
         discovery_max_stale: t.dur_or("discovery_max_stale", Duration::ZERO)?,
         compat_mode: t.bool("compat_mode").unwrap_or(false),
-        retry_join: t.strings("retry_join"),
+        // config.md §3.1: an empty entry is dropped.
+        retry_join: (t.strings("retry_join").into_iter())
+            .filter(|entry| !entry.is_empty())
+            .collect(),
         retry_interval: t.positive_dur_or("retry_interval", Duration::from_secs(30))?,
         retry_max: t.num("retry_max", 0)?,
         rejoin_after_leave: t.bool("rejoin_after_leave").unwrap_or(false),
