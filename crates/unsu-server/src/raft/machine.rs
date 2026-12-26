@@ -320,6 +320,25 @@ pub struct Machine {
     pending: Arc<Mutex<Option<Captured>>>,
     /// The pairs newer than the loaded one that did not load, and whether each is corrupt.
     skipped: Arc<[(u64, bool)]>,
+    /// The log indexes of [`await_results`](Self::await_results).
+    awaited: Arc<Mutex<Vec<u64>>>,
+}
+
+/// See [`Machine::await_results`].
+#[must_use]
+#[derive(Debug)]
+pub struct Awaited {
+    after: u64,
+    all: Arc<Mutex<Vec<u64>>>,
+}
+
+impl Drop for Awaited {
+    fn drop(&mut self) {
+        let mut all = lock(&self.all);
+        if let Some(i) = all.iter().position(|after| *after == self.after) {
+            all.swap_remove(i);
+        }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -385,6 +404,7 @@ impl Machine {
             snapshot_limits: APPLY_RESTORE_LIMITS,
             pending: Arc::default(),
             skipped: Arc::default(),
+            awaited: Arc::default(),
         };
         let mut loaded = Ok(());
         let mut skipped = Vec::new();
@@ -404,6 +424,18 @@ impl Machine {
         loaded?;
         machine.skipped = skipped.into();
         Ok(machine)
+    }
+
+    /// Keeps the results of the transactions that apply after log index `after`, for as long as the
+    /// answer lives. Without one they are left out: openraft holds the answers of all entries that
+    /// it applies at once, up to 300 of 32 MiB, on a server that starts or catches up too, where
+    /// nobody reads them.
+    pub fn await_results(&self, after: u64) -> Awaited {
+        lock(&self.awaited).push(after);
+        Awaited {
+            after,
+            all: Arc::clone(&self.awaited),
+        }
     }
 
     /// Removes the corrupt pairs newer than the loaded one. Only for a server whose start was
@@ -686,9 +718,12 @@ impl Machine {
                 let Some(index) = log_id.index.checked_add(inner.base) else {
                     return Err(format!("log index {} plus base overflows", log_id.index));
                 };
+                let read = lock(&self.awaited)
+                    .iter()
+                    .any(|after| *after < log_id.index);
                 let applied = inner
                     .fsm
-                    .apply(index, now_unix_nanos, &entry)
+                    .apply_for(index, now_unix_nanos, &entry, read)
                     .map_err(|e| e.to_string())?;
                 if let Applied::Error(error) = &applied
                     && error.starts_with(INSERTING_NODE)

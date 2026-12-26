@@ -372,6 +372,21 @@ impl Fsm {
         now_unix_nanos: u64,
         entry: &[u8],
     ) -> Result<Applied, ApplyError> {
+        self.apply_for(index, now_unix_nanos, entry, true)
+    }
+
+    /// [`apply`](Self::apply), for somebody who reads the answer or for nobody. The state is the
+    /// same in both cases; a transaction without a reader has neither results nor texts of errors.
+    ///
+    /// # Errors
+    /// As for [`apply`](Self::apply).
+    pub fn apply_for(
+        &mut self,
+        index: u64,
+        now_unix_nanos: u64,
+        entry: &[u8],
+        read: bool,
+    ) -> Result<Applied, ApplyError> {
         let (&first, body) = entry.split_first().ok_or(ApplyError::Empty)?;
         let Some(kind) = MessageType::from_id(first & !IGNORE_UNKNOWN_FLAG) else {
             return if first & IGNORE_UNKNOWN_FLAG != 0 {
@@ -397,6 +412,9 @@ impl Fsm {
         let before = self.store.snapshot();
         let mut w = write(&mut self.store, index)?;
         w.set_now(now_unix_nanos);
+        if !read {
+            w.set_unanswered();
+        }
         let (applied, class) = run(kind, &mut w, body)?;
         match applied {
             // Dropping `w` discards the entry and consumes no store index.

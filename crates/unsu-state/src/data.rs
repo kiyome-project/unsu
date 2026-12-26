@@ -213,6 +213,8 @@ pub struct Write<'a> {
     pub(crate) moved_nodes: BTreeSet<String>,
     /// Whether the lock delays that are over are gone.
     pub(crate) pruned: bool,
+    /// See [`set_unanswered`](Self::set_unanswered).
+    pub(crate) unanswered: bool,
 }
 
 /// Opens a write for the Raft entry at `index`.
@@ -226,6 +228,7 @@ pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::E
         check_copies: 0,
         moved_nodes: BTreeSet::new(),
         pruned: false,
+        unanswered: false,
     })
 }
 
@@ -242,6 +245,12 @@ impl Write<'_> {
     /// `LockDelay` after the epoch, so they never block.
     pub fn set_now(&mut self, unix_nanos: u64) {
         self.now = unix_nanos;
+    }
+
+    /// Says that nobody reads the answer of a [transaction](Self::txn): it counts its results and
+    /// its errors and does the same to the state, but has no results and no texts of errors.
+    pub fn set_unanswered(&mut self) {
+        self.unanswered = true;
     }
 
     /// The time given to [`set_now`](Self::set_now).

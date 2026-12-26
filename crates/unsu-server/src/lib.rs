@@ -358,6 +358,12 @@
 //!     large. The RPC port has no such limit before it gets a budget for its replies (M8): there
 //!     only the write slots above bound them, 64 for a client IP and 1024 in all. Before the limit
 //!     200 connections, each with an answer of 32 MiB, got a server with 8 GiB killed.
+//!   - openraft holds the answers of all entries that it applies at once, up to 300. A server makes
+//!     results only while a caller of its own waits, and then for every transaction after the end
+//!     of the log as the oldest of these callers found it. So a server that starts, follows or
+//!     catches up makes none, and neither does a new leader for what its log had before. A leader
+//!     that falls behind can hold up to 32 MiB for each transaction that came meanwhile, also for
+//!     those whose callers have given up.
 //!   - One that waits for its place in the HTTP API waits without an end of its own. Without a
 //!     leader each of the 8 takes the whole hold to fail.
 //!   - A follower stops waiting 14 s after a call came (the hold and `propose_timeout`), also when

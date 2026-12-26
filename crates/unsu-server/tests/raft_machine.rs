@@ -50,7 +50,8 @@ use unsu_server::raft::{
 use unsu_state::KvRead as _;
 use unsu_state::Table;
 use unsu_structs::{
-    DirEntry, KVSRequest, NodeService, RegisterRequest, Session, SessionRequest, TxnResponse,
+    DirEntry, KVSRequest, NodeService, RegisterRequest, Session, SessionRequest, TxnKVOp, TxnOp,
+    TxnRequest, TxnResponse,
 };
 
 /// The stamped time of the session entries, in Unix nanoseconds.
@@ -142,6 +143,25 @@ fn kv_set(index: u64, key: &str) -> Entry<TypeConfig> {
     fsm(index, 0, raw(2, &body))
 }
 
+fn kv_txn(index: u64, verb: &str, key: &str, value: Option<Vec<u8>>) -> Entry<TypeConfig> {
+    let op = TxnOp {
+        kv: Some(Box::new(TxnKVOp {
+            verb: verb.into(),
+            dir_ent: DirEntry {
+                key: key.into(),
+                value: value.map(unsu_structs::go::Bytes),
+                ..DirEntry::default()
+            },
+        })),
+        ..TxnOp::default()
+    };
+    let body = enc(&TxnRequest {
+        ops: Some(vec![op]),
+        ..TxnRequest::default()
+    });
+    fsm(index, 0, raw(8, &body))
+}
+
 /// Register a node, create a session with `LockDelay` 10 s, acquire `k`,
 /// destroy the session; all stamped at `T`, from log index 1.
 fn session_entries() -> Vec<Entry<TypeConfig>> {
@@ -215,6 +235,44 @@ fn frame_and_entry_caps() {
     // ruling: M4c-Q29, M4c-Q18
     assert_eq!(UNSU_RAFT_FRAME, 4 << 20);
     assert_eq!(MAX_ENTRY, (4 << 20) - (64 << 10));
+}
+
+// req: TXN-001, ARC-6
+#[tokio::test]
+async fn nobody_reads_the_results_of_a_replay() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    // openraft applies 64 entries at once at a start, up to 300 on a follower, and holds their
+    // answers until the last has applied.
+    let mut entries = vec![kv_txn(1, "set", "k/a", Some(vec![b'v'; 1 << 20]))];
+    entries.extend((2..=64).map(|i| kv_txn(i, "get-tree", "k/", None)));
+    let held = |out: Vec<Committed>| -> Vec<usize> {
+        let results = out.into_iter().map(|c| match c.applied {
+            Applied::Txn(TxnResponse {
+                results,
+                errors: None,
+            }) => results,
+            other => panic!("{other:?}"),
+        });
+        let value = |r: unsu_structs::TxnResult| r.kv.and_then(|kv| kv.value);
+        let len = |r| value(r).map_or(0, |v| v.0.len());
+        results
+            .map(|r| r.into_iter().flatten().map(len).sum())
+            .collect()
+    };
+    assert_eq!(held(m.apply(entries).await.unwrap()), [0; 64]);
+
+    // Callers of a leader that still has entries to apply from before they came.
+    let batch = |from: u64| (from..from + 4).map(|i| kv_txn(i, "get-tree", "k/", None));
+    let (first, second) = (m.await_results(66), m.await_results(67));
+    let out = m.apply(batch(65).collect::<Vec<_>>()).await.unwrap();
+    assert_eq!(held(out), [0, 0, 1 << 20, 1 << 20]);
+    drop(first);
+    let out = m.apply(batch(69).collect::<Vec<_>>()).await.unwrap();
+    assert_eq!(held(out), [1 << 20; 4]);
+    drop(second);
+    let out = m.apply(batch(73).collect::<Vec<_>>()).await.unwrap();
+    assert_eq!(held(out), [0; 4]);
 }
 
 // req: RFT-003

@@ -8,9 +8,12 @@
 )] // test-only
 
 use kiyome_codec::Options;
+use kiyome_snapshot::{Configuration, SnapshotMeta};
 use kiyome_testkit::wire::{self, Message};
 use serde::Serialize;
-use unsu_fsm::{Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType};
+use unsu_fsm::{
+    Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType, NO_RESTORE_LIMITS, save_snapshot,
+};
 use unsu_state::{Data, KvRead};
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, Coordinate, CoordinateUpdateRequest, DirEntry,
@@ -473,6 +476,69 @@ fn replicas_with_different_clocks_hold_equal_state() {
     let (a, b) = (run(1_000), run(9_000_000_000_000));
     // Lock delays are replica-local and outside equality; everything else matches.
     assert_eq!(Data::clone(&a), Data::clone(&b));
+}
+
+// req: FSM-1, TXN-001
+#[test]
+fn the_state_is_the_same_whether_somebody_reads_the_results() {
+    let ops = |ops: Vec<TxnOp>| {
+        let ops = Some(ops);
+        entry(
+            8,
+            &enc(&TxnRequest {
+                ops,
+                ..TxnRequest::default()
+            }),
+        )
+    };
+    let mut large = txn_set("k/large", "set", 0);
+    large.kv.as_mut().unwrap().dir_ent.value = Some(unsu_structs::go::Bytes(vec![b'v'; 17 << 20]));
+    let set = |key: &str| txn_set(key, "set", 0);
+    let tree = || txn_set("k/", "get-tree", 0);
+    let mut entries: Vec<_> = captured("Txn.Apply").iter().map(|b| entry(8, b)).collect();
+    // The last is whether it applies.
+    let mut expected = vec![None; entries.len()];
+    for (e, applies) in [
+        (ops(vec![large]), true),
+        (ops(vec![set("a"), tree()]), true),
+        // ruling: M5-Q64: over 32 MiB.
+        (ops(vec![set("b"), tree(), tree()]), false),
+        (ops(vec![set("c"), txn_set("a", "cas", 99)]), false),
+        (ops(vec![set("d"), txn_set("a", "delete", 0)]), true),
+    ] {
+        entries.push(e);
+        expected.push(Some(applies));
+    }
+    let (mut read, mut unread) = (Fsm::new(), Fsm::new());
+    for (i, (e, applies)) in entries.iter().zip(expected).enumerate() {
+        let index = i as u64 + 1;
+        let with = read.apply(index, 0, e).unwrap();
+        let without = unread.apply_for(index, 0, e, false).unwrap();
+        let (Applied::Txn(with), Applied::Txn(without)) = (with, without) else {
+            panic!("{i}")
+        };
+        assert_eq!(without.results, None, "{i}");
+        let failed = |r: &unsu_structs::TxnResponse| -> Option<Vec<i64>> {
+            Some(r.errors.as_ref()?.iter().map(|e| e.op_index).collect())
+        };
+        assert_eq!(failed(&with), failed(&without), "{i}");
+        assert_eq!(with.results.is_some(), with.errors.is_none(), "{i}");
+        if let Some(applies) = applies {
+            assert_eq!(with.errors.is_none(), applies, "{i}");
+        }
+        assert_eq!(
+            Data::clone(&read.snapshot()),
+            Data::clone(&unread.snapshot()),
+            "{i}"
+        );
+        assert_eq!(read.saved_size(), unread.saved_size(), "{i}");
+    }
+    let saved = |fsm: &Fsm| {
+        let meta = SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
+        save_snapshot(&fsm.snapshot(), Vec::new(), &meta, 0, NO_RESTORE_LIMITS).unwrap()
+    };
+    let same = saved(&read) == saved(&unread);
+    assert!(same, "the snapshots differ");
 }
 
 // req: FSM-1, CAT-001

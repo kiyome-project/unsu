@@ -46,7 +46,8 @@ impl Room {
 /// other object its [`size`].
 struct Answer {
     room: Room,
-    results: Vec<TxnResult>,
+    /// `None` when nobody reads them.
+    results: Option<Vec<TxnResult>>,
 }
 
 impl Answer {
@@ -59,7 +60,9 @@ impl Answer {
         // One that comes after the refusal is not counted, which would encode it for nothing.
         let size = if self.room.0 == 0 { 1 } else { size(object) };
         self.room.take(size)?;
-        self.results.push(result(Box::new(object.clone())));
+        if let Some(results) = &mut self.results {
+            results.push(result(Box::new(object.clone())));
+        }
         Ok(())
     }
 
@@ -70,16 +73,18 @@ impl Answer {
             .into_iter()
             .fold(ENTRY, usize::saturating_add);
         self.room.take(size)?;
-        let entry = DirEntry {
-            key: e.key.clone(),
-            session: e.session.clone(),
-            value: value.cloned(),
-            ..*e
-        };
-        self.results.push(TxnResult {
-            kv: Some(Box::new(entry)),
-            ..TxnResult::default()
-        });
+        if let Some(results) = &mut self.results {
+            let entry = DirEntry {
+                key: e.key.clone(),
+                session: e.session.clone(),
+                value: value.cloned(),
+                ..*e
+            };
+            results.push(TxnResult {
+                kv: Some(Box::new(entry)),
+                ..TxnResult::default()
+            });
+        }
         Ok(())
     }
 }
@@ -146,7 +151,8 @@ impl Write<'_> {
     ///
     /// The results take at most 32 MiB, and so do the errors. An operation whose result does not
     /// fit any more fails, before the result is copied; an error that does not fit has the text of
-    /// that failure (ruling M5-Q64).
+    /// that failure (ruling M5-Q64). A write that is [`unanswered`](Self::set_unanswered) decides
+    /// alike.
     ///
     /// The limit of 128 ops (`http-api.md` §4.7), the request size limit, the defaults of
     /// absent fields (ruling M5-Q53) and a
@@ -168,7 +174,7 @@ impl Write<'_> {
         let before = self.data().clone();
         let mut answer = Answer {
             room: Room(TXN_ANSWER_MAX),
-            results: Vec::new(),
+            results: (!self.unanswered).then(Vec::new),
         };
         let mut errors = Vec::new();
         let mut room = Room(TXN_ANSWER_MAX);
@@ -177,14 +183,15 @@ impl Write<'_> {
                 // `format!` can leave as much again.
                 what.shrink_to_fit();
                 let fits = room.take(what.len().saturating_add(ENTRY));
+                let what = fits.err().unwrap_or(what);
                 errors.push(TxnError {
                     op_index: i64::try_from(i).unwrap_or(i64::MAX),
-                    what: fits.err().unwrap_or(what),
+                    what: if self.unanswered { String::new() } else { what },
                 });
             }
         }
         if errors.is_empty() {
-            Ok(Some(answer.results))
+            Ok(answer.results)
         } else {
             Err(Some(errors))
         }
