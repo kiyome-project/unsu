@@ -565,7 +565,8 @@ mod tests {
                 "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature",
             ),
         ] {
-            // http-api.md §9.18; a read of autopilot as all others (not recorded).
+            // http-api.md §9.18. Those that read autopilot are recorded as ignoring both
+            // (`fixtures/api/server-agent/logs/w20-1.txt`), and have no route yet.
             for (method, path) in [
                 ("GET", "/v1/kv/a"),
                 ("PUT", "/v1/kv/a"),
@@ -577,7 +578,6 @@ mod tests {
                 ("PUT", "/v1/catalog/register"),
                 ("PUT", "/v1/catalog/deregister"),
                 ("PUT", "/v1/coordinate/update"),
-                ("GET", "/v1/operator/autopilot/configuration"),
             ] {
                 let res = check(method, path, q).expect_err(path);
                 assert_eq!(res.status(), StatusCode::BAD_REQUEST);
