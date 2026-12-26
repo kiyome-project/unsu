@@ -350,7 +350,12 @@ fn unreadable_parameters_write_nothing() {
             (
                 "PUT",
                 "a?flags=abc&cas=1&acquire=%26+%0A&dc=b&dc=a",
-                conflict("acquire=%26%20%0A&cas=1&dc=b&dc=a&flags=abc"),
+                conflict("acquire=%26+%0A&cas=1&dc=b&dc=a&flags=abc"),
+            ),
+            (
+                "PUT",
+                "a?cas=1&acquire=x&foo=a%20b%26c%2Fd%2B",
+                conflict("acquire=x&cas=1&foo=a+b%26c%2Fd%2B"),
             ),
             // unsu leaves the token out (SEC-004).
             (

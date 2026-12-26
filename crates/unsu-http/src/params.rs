@@ -79,7 +79,8 @@ impl Query {
         let pairs = pairs
             .iter()
             .map(|(k, v)| format!("{}={}", encoded(k), encoded(v)));
-        pairs.collect::<Vec<_>>().join("&")
+        // A space is a `+` (http-api.md §4.5, `w18`). No other `%20` is left, as `%` is encoded.
+        pairs.collect::<Vec<_>>().join("&").replace("%20", "+")
     }
 
     /// `passing`, the one flag whose value counts (http-api.md §9.10).

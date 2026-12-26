@@ -423,12 +423,12 @@ fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
         || conn.is_some_and(|c| allowed.iter().any(|cidr| cidr.contains(c.client().ip())))
 }
 
-/// `ns` and `partition` may be empty only, but the status routes, a transaction, the routes of
-/// queries and the writes of autopilot ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52;
+/// `ns` and `partition` may be empty only, but the status routes, a transaction and the routes of
+/// queries ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52;
 /// `fixtures/api/server-agent/logs/w20-1.txt`).
 fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
     let ignored = match path {
-        "/v1/txn" | "/v1/operator/autopilot/configuration" => method != Method::GET,
+        "/v1/txn" => method != Method::GET,
         "/v1/query" => true,
         _ => path.starts_with("/v1/status/") || path.starts_with("/v1/query/"),
     };
@@ -594,7 +594,7 @@ mod tests {
                 "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature",
             ),
         ] {
-            // http-api.md §9.18. Those that read autopilot are recorded as ignoring both
+            // http-api.md §9.18. Those of autopilot are recorded as ignoring both
             // (`fixtures/api/server-agent/logs/w20-1.txt`), and have no route yet.
             for (method, path) in [
                 ("GET", "/v1/kv/a"),
@@ -621,7 +621,6 @@ mod tests {
                 ("POST", "/v1/query"),
                 ("PUT", "/v1/query/x"),
                 ("DELETE", "/v1/query/x"),
-                ("PUT", "/v1/operator/autopilot/configuration"),
             ] {
                 assert!(check(method, path, q).is_ok(), "{method} {path}");
             }
