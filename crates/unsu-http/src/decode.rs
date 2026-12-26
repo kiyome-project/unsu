@@ -87,7 +87,7 @@ impl Shape {
         }
     }
 
-    fn refuse(&self, problem: &str) -> Response {
+    pub(crate) fn refuse(&self, problem: &str) -> Response {
         text(StatusCode::BAD_REQUEST, format!("{}{problem}", self.prefix))
     }
 }
@@ -366,17 +366,32 @@ impl Shape {
 
 /// Whether Go takes `key` for `field`, which is ASCII. `fold_eq` alone would let `ß` be `ss`, and
 /// is slow for a body of many keys.
-fn same(key: &str, field: &str) -> bool {
+pub(crate) fn same(key: &str, field: &str) -> bool {
     key.chars().count() == field.len() && fold_eq(key, field)
 }
 
 /// What an error text repeats of `sent`.
-fn cut(mut sent: String) -> String {
+pub(crate) fn cut(mut sent: String) -> String {
     if sent.len() > MAX_REPEATED {
         sent.truncate(sent.floor_char_boundary(MAX_REPEATED));
         sent.push_str("...");
     }
     sent
+}
+
+/// The nanoseconds of a duration that was sent as a text.
+///
+/// # Errors
+/// Go's text, with what was sent [`cut`].
+pub(crate) fn duration(sent: String) -> Result<i64, String> {
+    parse_go_signed(&sent).map_err(|problem| {
+        if sent.len() > MAX_REPEATED {
+            let sent = kiyome_gotypes::quote(&cut(sent));
+            format!("time: invalid duration {sent}")
+        } else {
+            problem
+        }
+    })
 }
 
 /// A text for the client.
@@ -630,16 +645,7 @@ impl De<'_> {
     /// http-api.md §9.4, §9.19: a duration is no type error.
     fn duration(self) -> Result<i64, Error> {
         let sent = match self.node {
-            Some(Node::String(text)) => {
-                return parse_go_signed(&text).map_err(|problem| {
-                    Error(if text.len() > MAX_REPEATED {
-                        let text = kiyome_gotypes::quote(&cut(text));
-                        format!("time: invalid duration {text}")
-                    } else {
-                        problem
-                    })
-                });
-            }
+            Some(Node::String(text)) => return duration(text).map_err(Error),
             #[expect(clippy::cast_possible_truncation, reason = "a fraction is cut")]
             Some(Node::Number(n)) => return self.at.float(&n).map(|n| n as i64),
             Some(Node::Bool(b)) => b.to_string(),
@@ -1229,7 +1235,7 @@ mod tests {
             };
             let sent = sent(what);
             let got = match route {
-                _ if what == r#"{"LockDelay":"x"}"# => continue, // Task 14
+                _ if what == r#"{"LockDelay":"x"}"# => continue, // `routes/session.rs`
                 "PUT /v1/catalog/register" => r(&sent).map(drop),
                 "PUT /v1/catalog/deregister" => {
                     read::<DeregisterRequest>(&sent, &DEREGISTER).map(drop)
