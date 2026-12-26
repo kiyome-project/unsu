@@ -15,7 +15,12 @@
 //! - In `Proxy`, its `Upstreams` and `Expose.Paths`, a key may have any `_` (M5-Q56).
 //! - A key of a struct that comes twice, each time with an object or a list, is refused; Consul
 //!   merges the two (M5-Q62, §9.14). So it is with its two spellings, where Consul takes one
-//!   (§9.20). Only the arguments of a check may come twice.
+//!   (§9.20). Only the arguments of a check may come twice. `Agent` and `Defaults` in `AI` are
+//!   refused with any two values, as their types are not recorded.
+//! - A list or a map whose second value is of another kind is refused with the same text; Consul
+//!   names the type (§9.14, §9.19).
+//! - A fault in a value that a later `null` of its key ends passes. Consul refuses a fault in a
+//!   value that another one replaces (§9.14); for `null` that is not recorded.
 //! - The `AI` of a sidecar is shown with all its keys; Consul leaves out the empty ones (§9.20, log
 //!   `w15`).
 //! - `Ports`, `AI` and `Connect` of a service in a transaction are kept, and checked as those of a
@@ -1348,7 +1353,7 @@ mod tests {
             };
             let recorded = answer[..answer.rfind('\'').unwrap()].replace(r"\\", r"\");
             let Some(recorded) = recorded.strip_prefix(R.prefix) else {
-                continue; // transactions (Task 15b) and autopilot
+                continue; // transactions and autopilot
             };
             let sent = sent(what);
             let got = match route {

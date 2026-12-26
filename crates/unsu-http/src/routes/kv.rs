@@ -157,7 +157,8 @@ async fn put(
     apply(&api, conn, p, op, entry).await
 }
 
-/// Does not read a body (http-api.md §9.24).
+/// Does not read a body (http-api.md §9.24). One that is chunked, or that arrives after the header,
+/// closes the connection behind the answer (ruling M5-Q49); Consul keeps it.
 async fn delete(
     (State(api), Extension(conn), Extension(query), headers, uri): Args,
 ) -> Result<Response, Response> {

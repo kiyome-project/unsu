@@ -7,10 +7,10 @@
 //!
 //! # Accepted risks
 //!
-//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API of the agent only reads:
-//! the commands that these rows and some errors and warnings name, `operator raft remove-peer` and
-//! `list-peers`, come with M7 and their HTTP routes later in M5; until then only the RPC methods
-//! behind them serve.
+//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API has no route below
+//! `/v1/operator` or `/v1/agent`: the commands that these rows and some errors and warnings name,
+//! `operator raft remove-peer` and `list-peers`, come with M7 and their HTTP routes later in M5;
+//! until then only the RPC methods behind them serve.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
