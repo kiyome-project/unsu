@@ -15,7 +15,8 @@ use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{
-    Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, folds_equal, node_key,
+    Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, check_node_id, folds_equal,
+    node_key,
 };
 use unsu_structs::go::{Opaque, quote};
 use unsu_structs::{
@@ -416,6 +417,9 @@ impl Server {
         }
         if r.address.is_empty() && !r.skip_node_update {
             return refusal("Must provide address if SkipNodeUpdate is not set");
+        }
+        if let Err(e) = check_node_id(&r.id) {
+            return refusal(&e.to_string());
         }
         if let Some(s) = r.service.as_deref()
             && s.service.is_empty()

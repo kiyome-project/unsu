@@ -100,10 +100,15 @@ pub(crate) fn exact_key(node: &str, rest: &str) -> Key {
     (node_key(node), rest.to_owned())
 }
 
-/// Refuses a node ID that is not empty and no UUID (`http-api.md` §9.20).
+/// Refuses a node ID that is not empty and no UUID (`http-api.md` §9.20). A registration is asked
+/// before its proposal: a node that a snapshot brought, or a member whose `id` tag is no UUID, must
+/// still turn critical, and no entry of the log is refused for it.
+///
+/// # Errors
+/// [`StateError::BadNodeId`].
 // ruling: of several bytes that are no hex digits the first is named, and a control character is not
 // shown: neither is recorded.
-fn check_node_id(id: &str) -> Result<(), StateError> {
+pub fn check_node_id(id: &str) -> Result<(), StateError> {
     let bad = |text: String| Err(StateError::BadNodeId(text));
     if id.is_empty() {
         return Ok(());
@@ -383,7 +388,7 @@ impl Write<'_> {
     /// the node exists.
     ///
     /// # Errors
-    /// [`StateError::MissingNode`], [`StateError::MissingAddress`], [`StateError::BadNodeId`],
+    /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
     /// [`StateError::MissingServiceName`],
     /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
     /// [`StateError::InsertingService`] for a service `Meta` over its limits,
@@ -399,7 +404,6 @@ impl Write<'_> {
         if req.address.is_empty() && !req.skip_node_update {
             return Err(StateError::MissingAddress);
         }
-        check_node_id(&req.id)?;
         let service = req.service.as_deref();
         if service.is_some_and(|s| s.service.is_empty()) {
             return Err(StateError::MissingServiceName);

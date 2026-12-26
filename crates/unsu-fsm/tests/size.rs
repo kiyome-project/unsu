@@ -34,11 +34,13 @@ const PHASE1: &[u8] = include_bytes!("../../../fixtures/snapshot/consul-2.1.1/sn
 
 // `K` is U+212A, three bytes long, and folds to `k`; `Ⱥ` has two bytes and its lower case three.
 const NODES: [&str; 6] = ["n1", "N1", "k2", "K2", "\u{212a}2", "Ⱥ"];
-const NODE_IDS: [&str; 4] = [
+// The state takes an ID that is no UUID from a registration in the log.
+const NODE_IDS: [&str; 5] = [
     "",
     "00000000-0000-4000-8000-00000000abcd",
     "00000000-0000-4000-8000-00000000ABCD",
     "00000000-0000-4000-8000-000000000001",
+    "id-\u{212a}",
 ];
 const SERVICES: [&str; 5] = ["web", "WEB", "\u{212a}v", "kv", "db"];
 const SERVICE_IDS: [&str; 5] = ["", "web", "Web", "\u{212a}v", "kv"];

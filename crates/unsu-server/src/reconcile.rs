@@ -954,7 +954,7 @@ fn id_tag(m: &MemberView) -> &str {
 /// Whether two node IDs are one: as UUIDs, else as text without case (`server.md` §5.6).
 // shortcut: the state compares text alone, so a member whose UUID a snapshot brought in another form
 // (without hyphens) is not repaired, and a new address is refused while `serfHealth` passes; upgrade
-// if such snapshots are seen. A registration refuses these IDs.
+// if such snapshots are seen. A client's registration refuses these IDs.
 fn same_id(a: &str, b: &str) -> bool {
     match (uuid::Uuid::parse_str(a), uuid::Uuid::parse_str(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1223,8 +1223,7 @@ mod tests {
             r.reconcile_all().await;
             let snap = s.reader().snapshot();
             for m in &bad {
-                // http-api.md §9.20: no node has the ID of `m1`.
-                assert_eq!(snap.node(&m.name).is_some(), m.name != "m1", "{}", m.name);
+                assert!(snap.node(&m.name).is_some(), "{}", m.name);
                 assert_eq!(snap.node_services(&m.name).count(), 0, "{}", m.name);
             }
             let voters = s
@@ -2264,9 +2263,38 @@ mod tests {
     fn an_unchanged_member_still_writes_nothing() {
         let id = "00000000-0000-4000-8000-00000000abcd";
         let c1 = member("c1", MemberStatus::Alive, &[("id", id)]);
-        // The same UUID in the two spellings a client may register.
-        for stored in [id.to_owned(), id.to_uppercase()] {
+        // The same UUID in the spellings a client may register, and in one of a snapshot.
+        for stored in [id.to_owned(), id.to_uppercase(), id.replace('-', "")] {
             writes_nothing(c1.clone(), stored);
+        }
+    }
+
+    // req: RFT-004, CAT-001, KV-001
+    #[test]
+    fn a_member_whose_id_is_no_uuid_fails_as_any_other() {
+        // http-api.md §9.20 refuses such an ID from a client; a tag or a snapshot can have it.
+        for id in ["nope", "00000000000040008000000000000007"] {
+            let seen = |status| member("c1", status, &[("id", id)]);
+            let failed = seen(MemberStatus::Failed);
+            let c2 = client("c2", MemberStatus::Alive, 8);
+            let members = vec![seen(MemberStatus::Alive), c2.clone()];
+            with_reconciler(members, async move |first, s| {
+                let status = |name| entry_of(&s, name).map(|(_, _, status)| status);
+                // A new member, which does not keep the others out.
+                first.reconcile_all().await;
+                assert_eq!(status("c1").as_deref(), Some(PASSING));
+                assert_eq!(status("c2").as_deref(), Some(PASSING));
+                let failed = vec![failed, c2];
+                let r = Reconciler::new(s.clone(), Arc::new(Fake::from(failed)));
+                r.reconcile_all().await;
+                assert_eq!(status("c1").as_deref(), Some(CRITICAL));
+
+                node_with_session(&s, "c1", id).await;
+                r.reconcile_all().await;
+                assert_eq!(status("c1").as_deref(), Some(CRITICAL));
+                assert_eq!(s.reader().snapshot().node_sessions("c1").count(), 0);
+                assert_eq!(holder(&s, "c1"), "");
+            });
         }
     }
 

@@ -258,6 +258,40 @@ fn restored_ids_are_indexed_and_name_one_node() {
     assert_eq!(names, ["n2", "n3", "n4", "n5"]);
 }
 
+// req: FSM-3, CAT-001, KV-001
+#[test]
+fn a_restored_node_whose_id_is_no_uuid_turns_critical() {
+    // http-api.md §9.20 refuses the ID from a client; what is restored must still fail.
+    let node = |status: &str| RegisterRequest {
+        node: "n".into(),
+        id: "nope".into(),
+        address: "192.0.2.1".into(),
+        skip_node_update: true,
+        check: Some(Box::new(HealthCheck {
+            status: status.into(),
+            ..check("n", "serfHealth")
+        })),
+        ..RegisterRequest::default()
+    };
+    let mut r = Restore::new();
+    r.register(node("passing")).unwrap();
+    r.session(Session {
+        id: SID.into(),
+        node: "n".into(),
+        node_checks: Some(vec!["serfHealth".into()]),
+        ..Session::default()
+    });
+    let mut store = Store::new();
+    let snap = r.install(&mut store, 10).unwrap();
+    assert_eq!(snap.sessions().count(), 1);
+    // As the leader marks a failed member.
+    let mut w = write(&mut store, 11).unwrap();
+    w.ensure_registration(&node("critical")).unwrap();
+    let snap = w.commit();
+    assert_eq!(snap.node_checks("n").next().unwrap().status, "critical");
+    assert_eq!(snap.sessions().count(), 0);
+}
+
 /// The state of `snap` as a server that installs its records has it.
 fn installed(snap: &Snapshot) -> Snapshot {
     let mut r = Restore::new();
