@@ -222,6 +222,7 @@ fn http_config_takes_the_keys_of_consul() {
         ] {
             assert_eq!(
                 err(&block(&format!("{key} = {value}"))),
+                // unsu text
                 format!(
                     "'http_config.{key}' expected type 'slice', got unconvertible type '{got}'"
                 )

@@ -158,8 +158,9 @@ pub struct HttpConfig {
     /// the address of the TCP connection; empty is everybody. Loopback is not exempt.
     pub allow_write_http_from: Vec<Cidr>,
     /// `block_endpoints` (config.md §5.8): refused is each path that begins with one of these once
-    /// it is decoded. This does not protect a key: a transaction, or a path that is cleaned to
-    /// the same key (`/v1/kv/x%2F..%2Fa`), still reaches it (http-api.md §9.12; ruling M5-Q57).
+    /// it is decoded; an empty one refuses every route. This does not protect a key: a
+    /// transaction, or a path that is cleaned to the same key (`/v1/kv/x%2F..%2Fa`), still reaches
+    /// it (http-api.md §9.12; ruling M5-Q57).
     pub block_endpoints: Vec<String>,
 }
 
@@ -173,7 +174,9 @@ pub struct Cidr {
 }
 
 impl Cidr {
-    /// `address/length`; `None` for anything else, an address without a length too.
+    /// `address/length`; `None` for anything else, an address without a length too. What is behind
+    /// the length does not count: `10.1.2.3/8` is `10.0.0.0/8`. unsu's choice: an IPv4-mapped one
+    /// is IPv4, `::ffff:10.0.0.0/104` is the same again, and one shorter than `/96` is `None`.
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         let (addr, length) = s.split_once('/')?;

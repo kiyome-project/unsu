@@ -1482,6 +1482,32 @@ fn an_api_open_to_others_warns_that_they_read_what_they_may_not_write() {
             };
             assert!(line.ends_with(&format!("{who} {can}")), "{line}");
         }
+        let blocked = format!(
+            "{any}\nhttp_config {{ block_endpoints = [\"/v1/\"], allow_write_http_from = [{list}] }}"
+        );
+        let plain = got.swap_remove(0);
+        let mut got = start_warnings(&config(tmp.path(), "", &blocked));
+        got.retain(|w| w.contains(" API "));
+        let but = ", but for the paths in http_config.block_endpoints";
+        assert_eq!(got[0], format!("{plain}{but}"));
+    }
+}
+
+// req: AGT-001, API-008
+#[test]
+fn a_block_that_can_match_nothing_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hcl = r#"http_config {
+        block_endpoints = ["/v1/kv/a", "v1/kv", "", "/v1/%74xn", "/v1/txn/", "/", " /v1/txn"]
+    }"#;
+    let mut got = start_warnings(&config(tmp.path(), "", hcl));
+    got.retain(|w| w.contains("block_endpoints"));
+    assert_eq!(got.len(), 3, "{got:?}");
+    for (line, entry) in got
+        .iter()
+        .zip(["\"v1/kv\"", "\"/v1/%74xn\"", "\" /v1/txn\""])
+    {
+        assert!(line.contains(entry), "{entry}: {line}");
     }
 }
 

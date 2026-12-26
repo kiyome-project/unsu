@@ -523,6 +523,13 @@ fn blocked_paths() {
         }
         assert_eq!(status(app, request("PUT", "/v1/nope")).await, 404);
     });
+    // Not recorded; unsu's choice: every path begins with nothing.
+    on_server(r#"http_config { block_endpoints = [""] }"#, async |app| {
+        for path in ["/v1/kv/a", "/v1/status/leader", "/v1/txn"] {
+            assert_403(&get(&app, path).await, BLOCKED, path);
+        }
+        assert_eq!(get(&app, "/v1/nope").await.status, 404);
+    });
 }
 
 // req: API-008

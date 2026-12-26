@@ -134,7 +134,8 @@ struct Front {
     routes: Router,
 }
 
-/// The routes over `api`.
+/// The routes over `api`. What is not in `routes::router()`, as the answer to an unknown path, is
+/// outside `allow_write_http_from` and `block_endpoints`.
 pub fn router(api: Api) -> Router {
     let front = Front {
         config: Arc::clone(&api.config),

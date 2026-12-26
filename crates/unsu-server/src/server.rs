@@ -389,10 +389,24 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         } else {
             "read all data, and write it from an address in http_config.allow_write_http_from"
         };
+        let but = if cfg.http_config.block_endpoints.is_empty() {
+            ""
+        } else {
+            ", but for the paths in http_config.block_endpoints"
+        };
         // unsu text
         all.push(format!(
-            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can {can}",
+            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can {can}{but}",
             ips.join(", ")
+        ));
+    }
+    let odd = |e: &&String| !e.is_empty() && (!e.starts_with('/') || e.contains('%'));
+    for entry in cfg.http_config.block_endpoints.iter().filter(odd) {
+        // unsu text
+        all.push(format!(
+            "http_config.block_endpoints: {} may block nothing: an entry must begin with /, and \
+             it is compared with the decoded path",
+            quote(entry)
         ));
     }
     let mut own = cfg.http_config.response_headers.keys();

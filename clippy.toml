@@ -5,4 +5,8 @@ allow-indexing-slicing-in-tests = true
 allow-print-in-tests = true
 disallowed-methods = [
     { path = "axum::Router::route", reason = "without `unsu_http::conventions::route` a route lacks the method check, the standard headers and the parsed query" },
+    { path = "axum::Router::route_service", reason = "as `Router::route`" },
+    { path = "axum::Router::fallback_service", reason = "as `Router::route`" },
+    { path = "axum::Router::nest", reason = "a nested route sees its path without the prefix, so `block_endpoints` would not match" },
+    { path = "axum::Router::nest_service", reason = "as `Router::nest`" },
 ]
