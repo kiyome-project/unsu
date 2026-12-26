@@ -386,9 +386,9 @@ async fn long_headers_and_a_large_value_go_together() {
     wait_until("a leader", || s.server.leadership().borrow().is_some())
         .await
         .unwrap();
-    // Below the 128 KiB of ruling M5-Q75, on one connection.
+    // Below the 64 KiB of ruling M5-Q75, on one connection.
     let token = "t".repeat(60_000);
-    let headers = format!("Host: localhost\r\nX-A: {token}\r\nX-B: {token}\r\n");
+    let headers = format!("Host: localhost\r\nX-A: {token}\r\n");
     let value = "v".repeat(512 << 10);
     let put = format!(
         "PUT /v1/kv/a HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{value}",
@@ -406,7 +406,8 @@ async fn long_headers_and_a_large_value_go_together() {
     let filter = format!("Node!=\"{}\"", "%61".repeat(15_990));
     let filter = filter.replace('"', "%22").replace('=', "%3D");
     let get = format!(
-        "GET /v1/catalog/nodes?filter={filter} HTTP/1.1\r\nHost: localhost\r\nX-A: {token}\r\n\r\n"
+        "GET /v1/catalog/nodes?filter={filter} HTTP/1.1\r\nHost: localhost\r\nX-A: {}\r\n\r\n",
+        "t".repeat(15_000)
     );
     io.write_all(get.as_bytes()).await.unwrap();
     let (status, body) = answer(&mut io).await;

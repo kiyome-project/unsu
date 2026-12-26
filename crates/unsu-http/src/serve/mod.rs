@@ -3,10 +3,9 @@
 //!
 //! hyper answers some requests itself, without a body, without `response_headers` and without a
 //! line in the log above DEBUG, and closes:
-//! - 431 for a request line and headers of more than 131 072 bytes together (ruling M5-Q75) or of
+//! - 431 for a request line and headers of more than 65 536 bytes together (ruling M5-Q75) or of
 //!   more than 100 lines, where Consul takes 1 052 672 bytes and any number of lines (http-api.md
 //!   §9.12), and for a `Content-Length` of 18446744073709551615 or one less;
-//! - 414 for a target of more than 65 534 bytes;
 //! - 400 for what is no HTTP/1.0 or 1.1, and for a raw `<`, `>`, `` ` ``, control character or
 //!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9);
 //! - 400 for a body whose end nobody can tell: a `Transfer-Encoding` that does not end in
@@ -71,13 +70,12 @@ const TOO_MANY: &[u8] = b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/p
 const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 50\r\nConnection: close\r\n\r\nToo many open connections, please try again later\n";
 
 /// The most bytes of a request line and its headers (unsu value; ruling M5-Q75): they are held for
-/// as long as a read blocks and count in no budget, and 100 lines have room for a long `?filter=`
-/// or token.
-const HEADERS_MAX: usize = 128 << 10;
+/// as long as a read blocks and count in no budget. A `?filter=` of 16 KiB fits, written as `%xx`.
+const HEADERS_MAX: usize = 64 << 10;
 
 /// The most connections of all clients together, however many files may be open (unsu value;
-/// ruling M5-Q75): each may hold [`HEADERS_MAX`].
-const CONNS_MAX: u64 = 16_384;
+/// ruling M5-Q75): each may hold some 400 KiB, see the accepted risks of `unsu-server`.
+const CONNS_MAX: u64 = 8192;
 
 /// The connections of all clients together, where so many files may be open. The RPC port, Raft and
 /// gossip need some as well (ruling M5-Q39).
@@ -1379,7 +1377,6 @@ mod tests {
         // The module's docs list these.
         let bad = "400 Bad Request";
         for (request, want) in [
-            (get(&long(65_535)), "414 URI Too Long"),
             (lines(101).into(), "431 Request Header Fields Too Large"),
             (get("/v1/kv/a<b"), bad),
             (get("/v1/kv/a>b"), bad),
@@ -1408,7 +1405,7 @@ mod tests {
             assert_eq!(headers, "Connection: close\r\nContent-Length: 0\r\n");
         }
         for request in [
-            get(&long(65_534)),
+            get(&long(65_000)),
             lines(100).into(),
             get("/v1/kv/a\"{}^|\\"),
             // Unlike other bytes above 0x7f.
@@ -1426,7 +1423,7 @@ mod tests {
 
     // req: ARC-6, API-003
     #[tokio::test]
-    async fn headers_have_at_most_128_kib() {
+    async fn headers_have_at_most_64_kib() {
         // ruling: M5-Q75.
         async fn status<C: AsyncRead + AsyncWrite + Unpin>(
             (mut client, _conn): (C, Conn),
@@ -1443,12 +1440,12 @@ mod tests {
             let value = "a".repeat(len - line.len() - "X: ".len() - end.len());
             format!("{line}X: {value}{end}")
         };
-        let not_ended = headers(131_073);
+        let not_ended = headers(65_537);
         for (sent, want) in [
-            (&headers(131_072)[..], "200"),
-            (&headers(131_073), "431"),
-            (&headers(200_000), "431"),
-            (&not_ended[..131_072], "431"),
+            (&headers(65_536)[..], "200"),
+            (&headers(65_537), "431"),
+            (&headers(100_000), "431"),
+            (&not_ended[..65_536], "431"),
         ] {
             let len = sent.len();
             // A little at a time, and all at once.
@@ -1481,7 +1478,7 @@ mod tests {
         sleep(S).await;
         // The room is what the server has read.
         let read = client.write(&sent).await.unwrap();
-        assert!(read <= 256 << 10, "{read}");
+        assert!(read <= 128 << 10, "{read}");
     }
 
     // req: ARC-6, API-001
@@ -1490,10 +1487,10 @@ mod tests {
         // rulings: M5-Q39, M5-Q75.
         for (files, conns) in [
             (1024, 512),
-            (32_766, 16_383),
-            (32_768, 16_384),
-            (32_770, 16_384),
-            (u64::MAX, 16_384),
+            (16_382, 8191),
+            (16_384, 8192),
+            (16_386, 8192),
+            (u64::MAX, 8192),
         ] {
             assert_eq!(all_conns(files), conns);
         }
