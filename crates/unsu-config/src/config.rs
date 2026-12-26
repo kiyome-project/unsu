@@ -576,6 +576,23 @@ fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
     t.str(key).map(|s| addr(key, s)).transpose()
 }
 
+/// Refuses `tagged_addresses` that a server would refuse in the agent's registration, which has
+/// these and the four of the agent itself (config.md §5.1).
+// ruling: M5-Q72
+fn check_tagged_addresses(addresses: &BTreeMap<String, String>) -> Result<(), ConfigError> {
+    let own = |name: &str| matches!(name, "lan" | "wan" | "lan_ipv4" | "wan_ipv4");
+    let used = || addresses.iter().filter(|(name, _)| !own(name));
+    // unsu text
+    let refused = |text| Err(ConfigError::Invalid(format!("tagged_addresses: {text}")));
+    if used().count() > 60 {
+        return refused("at most 60 are allowed besides lan, wan, lan_ipv4 and wan_ipv4");
+    }
+    if used().any(|(name, value)| name.len() > 128 || value.len() > 512) {
+        return refused("a name has at most 128 bytes and a value at most 512");
+    }
+    Ok(())
+}
+
 /// The hostname, the default `node_name` (config.md §5.1).
 // shortcut: Linux only, reads /proc; move to unsu-sys when another OS is supported.
 fn hostname() -> String {
@@ -912,6 +929,13 @@ pub(crate) fn build(
         )));
     }
 
+    let node_meta = t.str_map("node_meta");
+    if let Err(why) = unsu_structs::check_meta(&node_meta) {
+        // config.md §5.1
+        return Err(ConfigError::Invalid(format!("node_meta invalid: {why}")));
+    }
+    check_tagged_addresses(&t.str_map("tagged_addresses"))?;
+
     // Warnings, as `consul validate` prints them (config.md §2, §9.2, §9.8).
     if !node_name
         .bytes()
@@ -954,7 +978,7 @@ pub(crate) fn build(
         bootstrap_expect,
         node_name,
         node_id: t.str("node_id").map(str::to_owned),
-        node_meta: t.str_map("node_meta"),
+        node_meta,
         bind_addr,
         advertise_addr,
         advertise_addr_wan,

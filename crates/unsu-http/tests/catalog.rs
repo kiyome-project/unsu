@@ -435,10 +435,12 @@ fn metadata_limits_over_http() {
             assert_eq!(write(&app, REGISTER, body.to_string()).await, (500, text));
             assert_eq!(get(&app, "/v1/catalog/node/n1").await.text(), "null");
         }
+        // ruling: M5-Q72: a limit of unsu.
         let body = json!({ "Node": "n1", "Address": "x", "NodeMeta": pairs(65) });
+        let text = "the node has 65 pairs of metadata, at most 64 are allowed".to_owned();
+        assert_eq!(write(&app, REGISTER, body.to_string()).await, (500, text));
+        let body = json!({ "Node": "n1", "Address": "x", "NodeMeta": pairs(64) });
         assert_eq!(write(&app, REGISTER, body.to_string()).await, done());
-        let node = get(&app, "/v1/catalog/node/n1").await.json();
-        assert_eq!(node["Node"]["Meta"], pairs(65));
     });
 }
 

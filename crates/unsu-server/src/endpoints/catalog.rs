@@ -212,19 +212,76 @@ fn refusal(text: &str) -> Served {
 // ruling: M5-Q67
 const NAME_MAX: usize = 4096;
 
+/// Refuses the text `name`, which is the `what`, over [`NAME_MAX`].
+fn short(what: &str, name: &str) -> Result<(), String> {
+    match name.len() {
+        ..=NAME_MAX => Ok(()),
+        // unsu text
+        n => Err(format!(
+            "the {what} has {n} bytes, at most {NAME_MAX} are allowed"
+        )),
+    }
+}
+
+/// The most pairs in the metadata and in the tagged addresses of a node, and the most bytes of a key
+/// and of a value: those of a service's `Meta` (`http-api.md` §4.3.1). Only the sizes count here.
+/// The metadata of an agent has pairs of its own with the reserved prefix `consul-`, two for Consul
+/// 2.1.1 (`config.md` §5.1), of which [`RESERVED_MAX`] more are taken.
+// ruling: M5-Q72
+const PAIRS_MAX: usize = 64;
+const RESERVED_MAX: usize = 16;
+const KEY_MAX: usize = 128;
+const VALUE_MAX: usize = 512;
+
+/// Refuses a registration, or a `set` or `cas` of a transaction, whose node has too large fields.
+/// Each of its services and checks repeats them in a snapshot, and each instance in an answer.
+pub(super) fn check_node_fields(node: &RegisterRequest) -> Result<(), String> {
+    short("address of the node", &node.address)?;
+    short("datacenter of the node", &node.datacenter)?;
+    if let Some(locality) = &node.locality {
+        short("region of the node", &locality.region)?;
+        short("zone of the node", &locality.zone)?;
+    }
+    for (what, pairs) in [
+        ("metadata", &node.node_meta),
+        ("tagged addresses", &node.tagged_addresses),
+    ] {
+        // unsu texts
+        let reserved = |key: &str| what == "metadata" && key.starts_with("consul-");
+        let keys = || pairs.iter().flatten().map(|(key, _)| key);
+        let count = keys().filter(|key| !reserved(key)).count();
+        if count > PAIRS_MAX {
+            return Err(format!(
+                "the node has {count} pairs of {what}, at most {PAIRS_MAX} are allowed"
+            ));
+        }
+        let count = keys().count() - count;
+        if count > RESERVED_MAX {
+            return Err(format!(
+                "the node has {count} pairs of {what} with the prefix 'consul-', at most \
+                 {RESERVED_MAX} are allowed"
+            ));
+        }
+        for (key, value) in pairs.iter().flatten() {
+            for (part, text, most) in [("key", key, KEY_MAX), ("value", value, VALUE_MAX)] {
+                if text.len() > most {
+                    return Err(format!(
+                        "the node has a {part} of {what} of {} bytes, at most {most} are allowed",
+                        text.len()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Refuses names over [`NAME_MAX`] in a registration, or in a `set` or `cas` of a transaction.
 pub(super) fn check_names<'a>(
     node: &str,
     service: Option<&NodeService>,
     checks: impl Iterator<Item = &'a HealthCheck>,
 ) -> Result<(), String> {
-    let short = |what: &str, name: &str| match name.len() {
-        ..=NAME_MAX => Ok(()),
-        // unsu text
-        n => Err(format!(
-            "the {what} has {n} bytes, at most {NAME_MAX} are allowed"
-        )),
-    };
     short("name of the node", node)?;
     if let Some(s) = service {
         short("ID of the service", &s.id)?;
@@ -426,6 +483,7 @@ impl Server {
         r: &RegisterRequest,
     ) -> Result<(RegisterRequest, Vec<u8>), ErrorReply> {
         check_names(&r.node, r.service.as_deref(), checks(r)).map_err(ErrorReply::from)?;
+        check_node_fields(r).map_err(ErrorReply::from)?;
         let too_large = || ErrorReply::from(REQUEST_TOO_LARGE.to_owned());
         // Before the clone.
         if filled_size(r)? > MAX_ENTRY {

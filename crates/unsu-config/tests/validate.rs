@@ -460,6 +460,84 @@ fn zero_intervals_are_refused() {
     assert_eq!(loaded.ignored, ["retry_interval_wan"]);
 }
 
+// req: AGT-001
+#[test]
+fn the_metadata_of_the_agent_is_limited() {
+    // config.md §5.1; `fixtures/api/server-agent/logs/w22-1.txt`
+    let map = |key: &str, pairs: &[(&str, &str)]| {
+        let pairs: Vec<_> = pairs
+            .iter()
+            .map(|(k, v)| format!("{k:?} = {v:?}"))
+            .collect();
+        server_hcl(&format!("{key} = {{ {} }}", pairs.join(", ")))
+    };
+    let meta = |pairs: &[(&str, &str)]| map("node_meta", pairs);
+    let names: Vec<_> = (0..65).map(|i| format!("k{i}")).collect();
+    let many: Vec<_> = names.iter().map(|k| (&**k, "v")).collect();
+    let (k129, v513) = ("k".repeat(129), "v".repeat(513));
+    let e257 = "é".repeat(257);
+    let pair =
+        |k: &str, v: &str, why: &str| format!("Couldn't load metadata pair ('{k}', '{v}'): {why}");
+    let mut bad = many.clone();
+    bad[7].0 = "a.b";
+    let too_many = "Node metadata cannot contain more than 64 key/value pairs".to_owned();
+    for (pairs, why) in [
+        (&many[..], too_many.clone()),
+        (&bad, too_many),
+        (
+            &[(&*k129, "v")],
+            pair(&k129, "v", "Key is too long (limit: 128 characters)"),
+        ),
+        (
+            &[("k", &*v513)],
+            pair("k", &v513, "Value is too long (limit: 512 characters)"),
+        ),
+        (
+            &[("k", &*e257)],
+            pair("k", &e257, "Value is too long (limit: 512 characters)"),
+        ),
+        (&[("", "v")], pair("", "v", "Key cannot be blank")),
+        (
+            &[("a.b", "v")],
+            pair("a.b", "v", "Key contains invalid characters"),
+        ),
+        (
+            &[("consul-version", "v")],
+            pair(
+                "consul-version",
+                "v",
+                "Key prefix 'consul-' is reserved for internal use",
+            ),
+        ),
+    ] {
+        assert_eq!(err(&meta(pairs)), format!("node_meta invalid: {why}"));
+    }
+    let most = load(&meta(&[&many[..63], &[(&k129[1..], &v513[1..])]].concat())).unwrap();
+    assert_eq!(most.config.node_meta.len(), 64);
+
+    // ruling: M5-Q72: as much as a server takes of the registration.
+    let tagged = |pairs: &[(&str, &str)]| map("tagged_addresses", pairs);
+    let own = [
+        ("lan", "nope"),
+        ("wan", &*v513),
+        ("lan_ipv4", ""),
+        ("wan_ipv4", ""),
+    ];
+    let allowed = [&many[..58], &own, &[("a b", ""), (&k129[1..], &v513[1..])]].concat();
+    assert_eq!(
+        load(&tagged(&allowed)).unwrap().ignored,
+        ["tagged_addresses"]
+    );
+    assert_eq!(
+        err(&tagged(&many[..61])),
+        "tagged_addresses: at most 60 are allowed besides lan, wan, lan_ipv4 and wan_ipv4"
+    );
+    for pair in [(&*k129, "v"), ("k", &*v513)] {
+        let text = "tagged_addresses: a name has at most 128 bytes and a value at most 512";
+        assert_eq!(err(&tagged(&[pair])), text);
+    }
+}
+
 const PRIVATE: Ipv4Addr = Ipv4Addr::new(10, 89, 250, 60);
 const SHARED: Ipv4Addr = Ipv4Addr::new(100, 64, 7, 60);
 

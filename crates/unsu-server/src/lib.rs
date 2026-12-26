@@ -253,10 +253,9 @@
 //!   (M4d-Q76). What the decode as a whole can take is under "Restore memory" below.
 //! - **State size** (rulings M4d-Q75, Q77, Q79, Q80, Q100). The state has a size limit, so that a
 //!   snapshot of it can always be built and restored: the apply ceiling of 16 GiB of `state.bin`,
-//!   16 GiB of name copies when restored, and 2^28 elements. Records repeat their node's fields,
-//!   which have no limit of their own, as none was found in Consul (`http-api.md` §4.3.1; only a
-//!   service's `Meta` is bounded, M4d-Q78), so a node with large `NodeMeta` and many checks gets
-//!   there fast. Every server tracks the size and answers alike:
+//!   16 GiB of name copies when restored, and 2^28 elements. Records repeat their node's fields, some
+//!   100 KiB at most for a node that a client registers (M5-Q72), so one with large `NodeMeta` and
+//!   many checks gets there fast. Every server tracks the size and answers alike:
 //!   - A cluster refuses growing writes at 12 GiB of `state.bin`, 3/4 of the ceiling (and so for
 //!     name copies and elements), with `the cluster state has reached its size limit: delete data
 //!     before writing more`; an agent's new services are refused then too. So is an update of the
@@ -283,15 +282,17 @@
 //!   file system remounted read-only), Raft stops on that server, without a halt reason, and the
 //!   node has to exit ([`ServerNode::fatal`]). A user save (`0x05`) of a state over the ceiling
 //!   fails.
-//! - **Installs hold the state in memory** (rulings M4d-Q75, Q101). Only builds, sends and saves
-//!   stream. A server that receives a snapshot or a user restore still needs memory for the archive
-//!   and the decoded state, and so does one that starts from its own pair: a server can build a
-//!   snapshot that it has not the memory to start from. Records repeat their node's fields, so one
-//!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is enough
-//!   for a `state.bin` near the ceiling of 16 GiB, and until ACLs exist any host that reaches port
-//!   8300 can send it. The OOM killer can then stop every server that restarts or installs, again
-//!   and again. The size limit above does not help a server with less memory than that; TLS with
-//!   `verify_incoming` is the defence.
+//! - **Installs hold the state in memory** (rulings M4d-Q75, Q101, M5-Q72). Only builds, sends and
+//!   saves stream. A server that receives a snapshot or a user restore still needs memory for the
+//!   archive and the decoded state, and so does one that starts from its own pair: a server can
+//!   build a snapshot that it has not the memory to start from. Records repeat their node's
+//!   fields, up to about 100 KiB for each service and check of a node, so some MB of small writes
+//!   are enough for a `state.bin` at the size limit above. Until ACLs exist any host that reaches
+//!   port 8300 can send them, and so can any that may write to the HTTP API, for which TLS with
+//!   `verify_incoming` on port 8300 is no defence. The OOM killer can then stop every server that
+//!   restarts or installs, again and again. The size limit does not help a server with less memory
+//!   than such a state takes. The way out is to delete the node before a server restarts
+//!   (`docs/operating.md`).
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to

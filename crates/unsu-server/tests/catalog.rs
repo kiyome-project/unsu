@@ -2225,3 +2225,150 @@ fn names_in_the_catalog_are_limited() {
         Ok(())
     });
 }
+
+// req: CAT-001, TXN-001, ARC-6
+#[test]
+#[allow(clippy::too_many_lines, reason = "one case per field and limit")]
+fn the_fields_of_a_node_are_limited() {
+    on_reference(async |s| {
+        // ruling: M5-Q72
+        let pairs = |n: usize| -> Value {
+            let pairs = (0..n).map(|i| (format!("k{i}"), json!("v")));
+            Value::Object(pairs.collect())
+        };
+        let mut cases = vec![
+            (
+                "Address",
+                json!("x".repeat(4096)),
+                json!("x".repeat(4097)),
+                "address of the node has 4097 bytes, at most 4096 are allowed",
+            ),
+            (
+                "Locality",
+                json!({"Region": "x".repeat(4096)}),
+                json!({"Region": "x".repeat(4097)}),
+                "region of the node has 4097 bytes, at most 4096 are allowed",
+            ),
+            (
+                "Locality",
+                json!({"Zone": "x".repeat(4096)}),
+                json!({"Zone": "x".repeat(4097)}),
+                "zone of the node has 4097 bytes, at most 4096 are allowed",
+            ),
+        ];
+        for (field, text) in [
+            (
+                "Meta",
+                [
+                    "node has 65 pairs of metadata, at most 64 are allowed",
+                    "node has a key of metadata of 129 bytes, at most 128 are allowed",
+                    "node has a value of metadata of 513 bytes, at most 512 are allowed",
+                ],
+            ),
+            (
+                "TaggedAddresses",
+                [
+                    "node has 65 pairs of tagged addresses, at most 64 are allowed",
+                    "node has a key of tagged addresses of 129 bytes, at most 128 are allowed",
+                    "node has a value of tagged addresses of 513 bytes, at most 512 are allowed",
+                ],
+            ),
+        ] {
+            // Agents register keys that a service cannot have.
+            let key = |n: usize| format!("consul-é/{}", "k".repeat(n - 10));
+            cases.push((field, pairs(64), pairs(65), text[0]));
+            cases.push((
+                field,
+                json!({key(128): "v"}),
+                json!({key(129): "v"}),
+                text[1],
+            ));
+            cases.push((
+                field,
+                json!({"k": "v".repeat(512)}),
+                json!({"k": "v".repeat(513)}),
+                text[2],
+            ));
+        }
+        // Of tagged addresses all names count alike.
+        let with = |own: usize, reserved: usize| {
+            let mut all = pairs(own);
+            let more = (0..reserved).map(|i| (format!("consul-{i}"), json!("")));
+            all.as_object_mut().unwrap().extend(more);
+            all
+        };
+        cases.push((
+            "Meta",
+            with(64, 16),
+            with(64, 17),
+            "node has 17 pairs of metadata with the prefix 'consul-', at most 16 are allowed",
+        ));
+        cases.push((
+            "TaggedAddresses",
+            with(60, 4),
+            with(60, 5),
+            "node has 65 pairs of tagged addresses, at most 64 are allowed",
+        ));
+        for (field, most, more, text) in cases {
+            let both = |value: &Value| {
+                let mut node = json!({"Node": "n", "Address": "x"});
+                node[field] = value.clone();
+                let txn = json!({"Ops": [{"Node": {"Verb": "set", "Node": node}}]});
+                if let Some(meta) = node.as_object_mut().unwrap().remove("Meta") {
+                    node["NodeMeta"] = meta;
+                }
+                (
+                    enc(&serde_json::from_value::<RegisterRequest>(node).unwrap()),
+                    enc(&txn),
+                )
+            };
+            let text = format!("the {text}");
+            let index = s.reader().snapshot().index();
+            let (registration, txn) = both(&more);
+            assert_eq!(refused(1, "Catalog.Register", &registration).await, text);
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+            assert_eq!(answer.errors.unwrap()[0].what, text);
+            assert_eq!(s.reader().snapshot().index(), index);
+
+            let (registration, txn) = both(&most);
+            rpc(&addr(1), "Catalog.Register", &registration).await?;
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+            assert_eq!(answer.errors, None, "{text}");
+        }
+        // An agent with 64 pairs of its own (config.md §5.1).
+        let mut meta = pairs(64);
+        meta["consul-network-segment"] = json!("");
+        meta["consul-version"] = json!("2.1.1");
+        let agent = json!({"Node": "agent", "Address": "x", "NodeMeta": meta});
+        let agent = enc(&serde_json::from_value::<RegisterRequest>(agent)?);
+        rpc(&addr(1), "Catalog.Register", &agent).await?;
+        let stored = s
+            .reader()
+            .snapshot()
+            .node("agent")
+            .unwrap()
+            .meta
+            .as_ref()
+            .unwrap()
+            .len();
+        assert_eq!(stored, 66);
+        // Only a transaction can name another datacenter.
+        let far = json!({"Node": "n", "Datacenter": "x".repeat(4097)});
+        let txn = enc(&json!({"Ops": [{"Node": {"Verb": "cas", "Node": far}}]}));
+        let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+        let text = "the datacenter of the node has 4097 bytes, at most 4096 are allowed";
+        assert_eq!(answer.errors.unwrap()[0].what, text);
+        // The state takes what a snapshot or a log has, and the other verbs still reach it.
+        let entry = json!({"Node": "old", "Address": "x", "NodeMeta": pairs(65)});
+        let entry: RegisterRequest = serde_json::from_value(entry)?;
+        s.propose(raw(0, &enc(&entry))).await?;
+        for verb in ["get", "delete"] {
+            let node = json!({"Node": "old", "Meta": pairs(65)});
+            let ops = json!({"Ops": [{"Node": {"Verb": verb, "Node": node}}]});
+            let answer: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &enc(&ops)).await?);
+            assert_eq!(answer.errors, None, "{verb}");
+        }
+        assert!(s.reader().snapshot().node("old").is_none());
+        Ok(())
+    });
+}

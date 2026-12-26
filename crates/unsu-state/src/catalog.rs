@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use indexmap::{IndexMap, IndexSet};
+use indexmap::IndexSet;
 use unsu_structs::{
     AutopilotConfig, DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
     RegisterRequest, SystemMetadataEntry, Weights,
@@ -153,32 +153,6 @@ pub(crate) fn service_is_named(service: &NodeService) -> Result<(), StateError> 
     } else {
         Err(StateError::MissingServiceName)
     }
-}
-
-/// Holds a service's `Meta` to the limits of `http-api.md` §4.3.1; `Err` is the recorded
-/// reason. Node fields have none there.
-// ruling: M4d-Q78. Which of several bad pairs is named is not recorded: here the first in key
-// order, so every server names the same one.
-fn check_service_meta(meta: &IndexMap<String, String>) -> Result<(), String> {
-    if meta.len() > 64 {
-        return Err("Node metadata cannot contain more than 64 key/value pairs".to_owned());
-    }
-    let mut pairs: Vec<_> = meta.iter().collect();
-    pairs.sort_unstable();
-    for (k, v) in pairs {
-        let known = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
-        let why = match k.len() {
-            0 => "Key cannot be blank",
-            _ if !k.bytes().all(known) => "Key contains invalid characters",
-            129.. => "Key is too long (limit: 128 characters)",
-            _ if k.starts_with("consul-") => "Key prefix 'consul-' is reserved for internal use",
-            // In bytes.
-            _ if v.len() > 512 => "Value is too long (limit: 512 characters)",
-            _ => continue,
-        };
-        return Err(format!("Couldn't load metadata pair ('{k}', '{v}'): {why}"));
-    }
-    Ok(())
 }
 
 /// The objects that carry `CreateIndex` and `ModifyIndex`.
@@ -573,7 +547,7 @@ impl Write<'_> {
         if service.id.is_empty() {
             service.id.clone_from(&service.service);
         }
-        if let Some(Err(reason)) = service.meta.as_ref().map(check_service_meta) {
+        if let Some(Err(reason)) = service.meta.as_ref().map(unsu_structs::check_meta) {
             return Err(StateError::InvalidServiceMeta {
                 node: node.to_owned(),
                 service: service.id,

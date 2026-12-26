@@ -53,6 +53,7 @@ const KEYS: &[Key] = &[
     Key("node_name", Ty::Str, U),
     Key("node_id", Ty::Str, U),
     Key("node_meta", Ty::StrMap, U),
+    Key("tagged_addresses", Ty::StrMap, I),
     Key("disable_host_node_id", Ty::Bool, I),
     Key("primary_datacenter", Ty::Str, I),
     Key("domain", Ty::Str, U),

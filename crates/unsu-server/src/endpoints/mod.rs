@@ -1098,9 +1098,11 @@ mod tests {
             c.wait_leader(&[1]).await?;
             // Six bytes each as JSON.
             let long = "\u{1}".repeat(LARGE / 5);
+            let meta = (0..32).map(|i| (i.to_string(), "\u{1}".repeat(512)));
             let register = RegisterRequest {
                 node: "n1".into(),
-                address: long.clone(),
+                address: "192.0.2.1".into(),
+                node_meta: Some(meta.collect()),
                 service: Some(Box::new(NodeService {
                     service: "web".into(),
                     address: long.clone(),

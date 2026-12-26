@@ -4,10 +4,11 @@ use std::iter;
 
 use kiyome_rpc::ErrorReply;
 use unsu_fsm::{Applied, MessageType};
+use unsu_state::node_record;
 use unsu_structs::go::quote;
 use unsu_structs::{TxnError, TxnErrors, TxnOp, TxnRequest, TxnResponse};
 
-use super::catalog::{check_names, check_service, fill_check, fill_service};
+use super::catalog::{check_names, check_node_fields, check_service, fill_check, fill_service};
 use super::{Refusal, entry, refused, unexpected};
 use crate::raft::MAX_ENTRY;
 use crate::{REQUEST_TOO_LARGE, Server};
@@ -35,7 +36,8 @@ fn failed(errors: TxnErrors) -> TxnResponse {
 
 impl Server {
     /// Fills in what a `set` or `cas` leaves out as a registration does (`http-api.md` §9.14,
-    /// §9.21), or the text that refuses its names or its service. A node keeps the `Datacenter` it is sent with.
+    /// §9.21), or the text that refuses its names, its service or the fields of its node. A node
+    /// keeps the `Datacenter` it is sent with.
     // ruling: M5-Q53, Q55
     fn fill_op(&self, op: &mut TxnOp) -> Result<(), String> {
         let writes = |verb: &str| matches!(verb, "set" | "cas");
@@ -46,6 +48,7 @@ impl Server {
         if let Some(op) = &mut op.node {
             if writes(&op.verb) {
                 check_names(&op.node.node, None, iter::empty())?;
+                check_node_fields(&node_record(&op.node))?;
                 if op.node.datacenter.is_empty() {
                     op.node.datacenter.clone_from(&self.0.config.datacenter);
                 }
