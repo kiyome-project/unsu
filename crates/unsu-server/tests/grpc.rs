@@ -782,7 +782,7 @@ fn transfer_in_the_process() {
                 s.transfer_leadership(Some(&own)).await,
                 Err("cannot transfer leadership to itself".into())
             );
-            for id in ["nope", "%41"] {
+            for id in ["nope", "%41", "é\n"] {
                 assert_eq!(
                     s.transfer_leadership(Some(id)).await,
                     Err(format!("Could not find address for server id {id}"))

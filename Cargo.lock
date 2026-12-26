@@ -2821,6 +2821,7 @@ dependencies = [
  "kiyome-snapshot",
  "kiyome-state",
  "kiyome-testkit",
+ "percent-encoding",
  "rcgen",
  "serde",
  "serde_json",

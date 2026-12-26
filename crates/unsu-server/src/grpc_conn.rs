@@ -10,6 +10,7 @@ use h2::server::SendResponse;
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 use kiyome_rpc::Conn;
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode, utf8_percent_encode};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
@@ -69,21 +70,14 @@ fn grpc_head() -> HeaderMap {
     HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/grpc"))])
 }
 
-/// `grpc-status` and `grpc-message` (`rpc.md` §5.1). A byte that is not visible ASCII or a
-/// space becomes `?`, without percent-encoding, so any text makes a header value (ruling:
-/// M4c-Q146).
+/// What gRPC percent-encodes in a `grpc-message`: all but visible ASCII and the space, and the
+/// percent sign (gRPC over HTTP/2, `Status-Message`).
+const STATUS_MESSAGE: &AsciiSet = &CONTROLS.add(b'%');
+
+/// `grpc-status` and `grpc-message` (`rpc.md` §5.1), any text percent-encoded.
 fn grpc_status(code: u8, message: &str) -> HeaderMap {
-    let clean: String = message
-        .chars()
-        .map(|c| {
-            if c.is_ascii_graphic() || c == ' ' {
-                c
-            } else {
-                '?'
-            }
-        })
-        .collect();
-    let message = HeaderValue::from_str(&clean).unwrap_or(HeaderValue::from_static(""));
+    let message = utf8_percent_encode(message, STATUS_MESSAGE).to_string();
+    let message = HeaderValue::from_str(&message).unwrap_or(HeaderValue::from_static(""));
     HeaderMap::from_iter([
         (
             HeaderName::from_static(GRPC_STATUS),
@@ -386,9 +380,8 @@ async fn relay(
     if status == "0" {
         return Ok(Ok(()));
     }
-    // Not percent-decoded, as `grpc_status` does not encode (ruling M4c-Q146).
     let text = end.get(GRPC_MESSAGE).map_or(&b""[..], |m| m.as_bytes());
-    Ok(Err(String::from_utf8_lossy(text).into_owned()))
+    Ok(Err(percent_decode(text).decode_utf8_lossy().into_owned()))
 }
 
 #[cfg(test)]
@@ -440,6 +433,6 @@ mod tests {
     fn grpc_message_is_a_header_value() {
         let h = grpc_status(UNKNOWN, "id \u{e9}\n");
         assert_eq!(h["grpc-status"], "2");
-        assert_eq!(h["grpc-message"], "id ??");
+        assert_eq!(h["grpc-message"], "id %C3%A9%0A");
     }
 }
