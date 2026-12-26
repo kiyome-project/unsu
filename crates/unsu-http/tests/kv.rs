@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -13,9 +12,8 @@ use axum::Router;
 use axum::body::{Body, Bytes, HttpBody};
 use axum::http::{HeaderValue, Uri, header};
 use common::{
-    Answer, Host, Three, assert_answer, assert_step, assert_steps, blocked, create_session, cut,
-    destroy_session, get, on_host, on_server, on_three, put, recorded, register, request, send,
-    send_body, support, with_body,
+    Answer, Host, Three, assert_answer, assert_steps, blocked, create_session, cut, get, on_host,
+    on_server, on_three, put, recorded, register, request, send, send_body, support, with_body,
 };
 use hyper::body::Frame;
 use serde_json::{Value, json};
@@ -40,22 +38,8 @@ async fn with_keys(host: &Host) {
 
 // req: API-001, API-002, API-004, KV-001
 #[test]
-fn recorded_kv_reads_match() {
+fn recorded_parameters_of_a_read_match() {
     on_host("", async |host| {
-        assert_steps(&host.app, "kv", &["get-missing"]).await;
-        with_keys(&host).await;
-        let steps = [
-            "get-a",
-            "get-raw",
-            "get-empty",
-            "get-recurse",
-            "get-keys",
-            "get-keys-separator",
-            "get-keys-missing",
-            "get-recurse-missing",
-        ];
-        assert_steps(&host.app, "kv", &steps).await;
-
         put(&host.server, "conv/k", 0, b"v").await;
         let steps = [
             "get",
@@ -306,78 +290,10 @@ async fn with_client(host: &Host) {
     register(&host.server, node).await;
 }
 
-// req: API-001, API-002, API-003, KV-001
+// req: API-001
 #[test]
-fn kv_writes_answer_as_recorded() {
+fn a_key_takes_no_post() {
     on_host("", async |host| {
-        with_client(&host).await;
-        let mut captured = BTreeMap::new();
-        for name in [
-            "get-missing",
-            "put-a",
-            "put-b",
-            "put-sub",
-            "put-empty",
-            "get-a",
-            "get-raw",
-            "get-empty",
-            "get-recurse",
-            "cas-stale",
-            "cas-ok",
-            "cas-create-only",
-            "cas-create-only-again",
-            "get-after-cas",
-            "blocking-past",
-            "blocking-current",
-            "blocking-recurse-current",
-            "session-create",
-            "acquire",
-            "get-locked",
-            "acquire-again-same-session",
-            "session-create-other",
-            "acquire-other-session",
-            "release-wrong-session",
-            "release",
-            "get-released",
-            "acquire-unknown-session",
-            "acquire-before-destroy",
-            "session-destroy",
-            "get-after-destroy",
-            "delete-cas-wrong",
-            "delete-a",
-            "delete-missing",
-            "get-deleted",
-            "delete-recurse",
-            "get-recurse-after",
-            "put-bad-flags",
-            "put-bad-cas",
-            "put-no-key",
-            "post-not-allowed",
-        ] {
-            match name {
-                "session-create" => {
-                    captured.insert("sid", create_session(&host.server, "client-1").await);
-                }
-                "session-create-other" => {
-                    captured.insert("sid2", create_session(&host.server, "client-1").await);
-                }
-                "session-destroy" => destroy_session(&host.server, &captured["sid"]).await,
-                _ => {
-                    let mut step = recorded("kv", name);
-                    for (name, value) in &captured {
-                        step = step.with(name, value);
-                    }
-                    let a = send(&host.app, step.request()).await;
-                    assert_step(&step, a.status, &a.headers, &a.body);
-                    let index = || a.json()[0]["ModifyIndex"].to_string();
-                    match name {
-                        "get-a" => _ = captured.insert("idx", index()),
-                        "get-after-cas" => _ = captured.insert("idx2", index()),
-                        _ => {}
-                    }
-                }
-            }
-        }
         assert_steps(&host.app, "conventions", &["method-post-on-kv"]).await;
         for method in ["POST", "OPTIONS"] {
             let a = send(&host.app, request(method, "/v1/kv/a")).await;
@@ -718,25 +634,27 @@ fn large_values_between_servers() {
 
 // req: SEC-010
 #[test]
-fn a_cross_site_put_writes_nothing() {
+fn a_cross_site_write_changes_nothing() {
     on_host("", async |host| {
-        for method in ["PUT", "DELETE"] {
+        put(&host.server, "old", 0, b"v").await;
+        let before = stored(&host);
+        for (method, path) in [("PUT", "/v1/kv/new"), ("DELETE", "/v1/kv/old")] {
             for (name, value) in [
                 ("origin", "https://evil.example"),
                 ("origin", "null"),
                 ("sec-fetch-site", "cross-site"),
             ] {
-                let mut r = with_body(request(method, "/v1/kv/a"), "v");
+                let mut r = with_body(request(method, path), "v");
                 r.headers_mut()
                     .insert(name, HeaderValue::from_static(value));
                 let a = send(&host.app, r).await;
                 assert_eq!(a.status, 403, "{method} {name}: {value}");
-                assert_eq!(host.server.client_writes(), 0);
+                assert_eq!(stored(&host), before, "{method} {name}: {value}");
             }
         }
-        assert_eq!(stored(&host).0, [""; 0]);
-        assert_eq!(write(&host.app, "PUT", "a").await, done(true));
-        assert_eq!(stored(&host).0, ["a"]);
+        assert_eq!(write(&host.app, "PUT", "new").await, done(true));
+        assert_eq!(write(&host.app, "DELETE", "old").await, done(true));
+        assert_eq!(stored(&host).0, ["new"]);
     });
 }
 

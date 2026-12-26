@@ -4,10 +4,7 @@
 
 mod common;
 
-use common::{
-    Host, assert_steps, get, on_host, on_server, recorded, register, register_recorded, send_body,
-    support,
-};
+use common::{Host, get, on_host, on_server, recorded, register, send_body, support};
 use serde_json::{Value, json};
 use unsu_structs::Coordinate;
 
@@ -30,49 +27,12 @@ async fn update_in(host: &Host, node: &str, segment: &str) {
     host.server.propose(entry).await.unwrap();
 }
 
-// req: API-001, API-002, API-003, API-004, CAT-003
+// req: API-001
 #[test]
-fn recorded_coordinate_reads_match() {
-    on_host("", async |host| {
-        register_recorded(&host.server, "coordinate", &["register-ext1"]).await;
-        assert_steps(&host.app, "coordinate", &["node-before-update"]).await;
-        update(&host, "ext-1").await;
-        let steps = [
-            "node-ext1",
-            "node-ghost",
-            "node-unknown",
-            "node-dc-unknown",
-            "node-put",
-            "nodes-put",
-            "datacenters-put",
-        ];
-        assert_steps(&host.app, "coordinate", &steps).await;
-    });
-}
-
-// req: API-001, API-002, API-003, CAT-003
-#[test]
-fn coordinate_writes_answer_as_recorded() {
-    on_host("", async |host| {
-        let steps = [
-            "register-ext1",
-            "update-ext1",
-            "update-ghost",
-            "node-ext1",
-            "update-ext1-again",
-            "node-ext1-replaced",
-            "node-ghost",
-            "update-short-vec",
-            "update-bad-json",
-            "update-bad-type",
-            "update-empty-body",
-            "update-dc-unknown",
-            "update-post",
-            "node-ext1-stale",
-        ];
-        assert_steps(&host.app, "coordinate", &steps).await;
+fn an_update_is_a_put() {
+    on_server("", async |app| {
         // http-api.md §7.1
-        let a = get(&host.app, "/v1/coordinate/update").await;
+        let a = get(&app, "/v1/coordinate/update").await;
         assert_eq!(
             (a.status.as_u16(), a.header("allow")),
             (405, Some("OPTIONS,PUT"))

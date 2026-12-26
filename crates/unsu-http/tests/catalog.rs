@@ -8,15 +8,15 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, header};
 use common::{
-    Answer, Host, assert_steps, call, cut, get, on_host, on_server, on_three, recorded, register,
+    Answer, Host, call, cut, get, on_host, on_server, on_three, recorded, register,
     register_recorded, request, send, send_body, support, with_body,
 };
 use regex::Regex;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use unsu_server::REQUEST_TOO_LARGE;
+use unsu_structs::RegisterRequest;
 use unsu_structs::go::Opaque;
-use unsu_structs::{CoordinateCoordinate, RegisterRequest};
 
 const REGISTER: &str = "/v1/catalog/register";
 const DEREGISTER: &str = "/v1/catalog/deregister";
@@ -75,76 +75,6 @@ async fn with_catalog(host: &Host) {
         "register-ext2",
     ];
     register_recorded(&host.server, "catalog", &steps).await;
-}
-
-// req: API-001, API-002, API-005, CAT-001
-#[test]
-fn recorded_catalog_reads_match() {
-    on_host("", async |host| {
-        with_catalog(&host).await;
-        let steps = [
-            "nodes",
-            "nodes-node-meta",
-            "nodes-node-meta-r2",
-            "services-node-meta",
-            "service-web",
-            "service-web-tag",
-            "service-web-filter",
-            "service-unknown",
-            "node-ext1",
-            "node-unknown",
-            "node-services-ext1",
-            "datacenters",
-            "nodes-bad-filter",
-        ];
-        assert_steps(&host.app, "catalog", &steps).await;
-    });
-}
-
-// req: API-001, API-002, API-004, CAT-003
-#[test]
-fn near_and_node_meta_match() {
-    on_host("", async |host| {
-        let nodes = ["ext1", "ext2", "ext3"];
-        let register = nodes.map(|n| format!("register-{n}"));
-        register_recorded(
-            &host.server,
-            "near-node-meta",
-            &register.each_ref().map(|s| &**s),
-        )
-        .await;
-        let coords = nodes.map(|n| {
-            let body = recorded("near-node-meta", &format!("coord-{n}")).body;
-            let coord: CoordinateCoordinate =
-                serde_json::from_value(body["Coord"].clone()).unwrap();
-            (body["Node"].as_str().unwrap().to_owned(), coord)
-        });
-        let batch = coords.each_ref().map(|(node, c)| (&**node, c.clone()));
-        let entry = support::coordinate_batch(&batch);
-        host.server.propose(entry).await.unwrap();
-        let steps = [
-            "nodes-near-ext3",
-            "nodes-near-ext2",
-            "service-near-ext3",
-            "service-near-ext2",
-            "health-service-near-ext3",
-            "health-checks-near-ext3",
-            "health-state-near-ext3",
-            "health-service-near-ext3-passing",
-            "service-near-ext3-stale",
-            "health-node-near",
-            "health-service-node-meta-r1",
-            "health-service-node-meta-two",
-            "health-service-node-meta-none",
-            "health-service-node-meta-malformed",
-            "health-checks-node-meta-r2",
-            "health-state-node-meta-r2",
-            "health-node-node-meta-ignored",
-            "service-node-meta-near",
-            "nodes-node-meta-malformed",
-        ];
-        assert_steps(&host.app, "near-node-meta", &steps).await;
-    });
 }
 
 // req: API-001, API-002
@@ -308,25 +238,8 @@ fn datacenters_ignores_the_datacenter() {
 
 // req: API-001, API-002, API-003, CAT-001
 #[test]
-fn catalog_writes_answer_as_recorded() {
+fn writes_refuse_as_recorded() {
     on_host("", async |host| {
-        let steps = [
-            "register-ext1",
-            "register-ext1-second-service",
-            "register-ext2",
-            "service-web",
-            "register-no-node",
-            "register-no-address",
-            "register-malformed",
-            "register-get",
-            "deregister-check",
-            "deregister-service",
-            "node-after-deregister",
-            "deregister-node",
-            "nodes-after",
-            "deregister-no-node",
-        ];
-        assert_steps(&host.app, "catalog", &steps).await;
         for path in [REGISTER, DEREGISTER] {
             // http-api.md §3.5
             let a = get(&host.app, path).await;

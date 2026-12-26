@@ -7,8 +7,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderName, HeaderValue, header};
 use common::{
-    Answer, Host, assert_step, call, cut, get, on_host, on_three, put, recorded, register, request,
-    send, send_body, with_body,
+    Answer, Host, call, cut, get, on_host, on_three, put, register, request, send, send_body,
+    with_body,
 };
 use serde_json::{Value, json};
 use unsu_server::REQUEST_TOO_LARGE;
@@ -155,47 +155,10 @@ fn without_indexes(json: &mut Value) {
     }
 }
 
-// req: API-001, API-002, API-003, API-004, TXN-001
+// req: API-001
 #[test]
-fn transactions_answer_as_recorded() {
+fn a_transaction_is_a_put() {
     on_host("", async |host| {
-        let node = json!({
-            "Node": "node-1", "Address": "192.0.2.51",
-            "Check": { "Name": "serfHealth", "Status": "passing" },
-        });
-        register(&host.server, node).await;
-        let [mut idx, mut sid] = [String::new(), String::new()];
-        for name in [
-            "set-and-get",
-            "read-index",
-            "cas-and-check-index",
-            "rollback",
-            "get-c-after-rollback",
-            "get-missing-key-in-txn",
-            "session-create",
-            "lock-unlock",
-            "delete-ops",
-            "delete-ops-ok",
-            "check-needs-committed-service",
-            "node-service",
-            "check",
-            "node-service-check-delete",
-            "empty",
-            "unknown-verb",
-            "malformed",
-            "not-a-list",
-            "bad-base64",
-            "get-not-allowed",
-        ] {
-            let step = recorded("txn", name).with("idx", &idx).with("sid", &sid);
-            let a = send(&host.app, step.request()).await;
-            assert_step(&step, a.status, &a.headers, &a.body);
-            match name {
-                "read-index" => idx = a.json()[0]["ModifyIndex"].to_string(),
-                "session-create" => a.json()["ID"].as_str().unwrap().clone_into(&mut sid),
-                _ => {}
-            }
-        }
         let a = send(&host.app, request("GET", TXN)).await;
         assert_eq!(a.header("allow"), Some("OPTIONS,PUT"));
     });

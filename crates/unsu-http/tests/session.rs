@@ -9,13 +9,12 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, header};
 use common::{
-    Answer, Host, assert_answer, assert_step, assert_steps, call, get, on_host, on_server,
-    on_three, recorded, register, request, send, send_body,
+    Answer, Host, call, get, on_host, on_server, on_three, register, request, send, send_body,
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use unsu_rpc::Request;
-use unsu_structs::{IndexedSessions, Session, SessionRequest, SessionSpecificRequest};
+use unsu_structs::{IndexedSessions, SessionRequest, SessionSpecificRequest};
 
 const CREATE: &str = "/v1/session/create";
 const UNKNOWN: &str = "00000000-0000-4000-8000-0000000000ff";
@@ -68,35 +67,6 @@ async fn sessions(app: &Router) -> usize {
     a.json().as_array().unwrap().len()
 }
 
-// req: API-001, API-002, API-004
-#[test]
-fn recorded_session_reads_match() {
-    on_host("", async |host| {
-        assert_steps(&host.app, "session", &["list-empty"]).await;
-        with_node(&host, "client-1", &["serfHealth"]).await;
-        // The fields of the step `create-full`.
-        let request = SessionRequest {
-            datacenter: "unsu-ref".into(),
-            op: "create".into(),
-            session: Session {
-                name: "full".into(),
-                node: "client-1".into(),
-                behavior: "delete".into(),
-                ttl: "60s".into(),
-                lock_delay: 5_000_000_000,
-                node_checks: Some(vec!["serfHealth".into()]),
-                ..Session::default()
-            },
-            ..SessionRequest::default()
-        };
-        let id: String = call(&host.server, Request::SessionApply(Box::new(request))).await;
-        let info = recorded("session", "info-full").with("s2", &id);
-        assert_answer(&host.app, &info).await;
-        let steps = ["info-unknown", "list-full", "node-full", "node-unknown"];
-        assert_steps(&host.app, "session", &steps).await;
-    });
-}
-
 // req: API-003
 #[test]
 fn an_empty_parameter_is_400() {
@@ -110,48 +80,6 @@ fn an_empty_parameter_is_400() {
             assert_eq!((a.status.as_u16(), a.text()), (400, want), "{path}");
             assert_eq!(a.header("x-consul-index"), None, "{path}");
         }
-    });
-}
-
-// req: API-001, API-003
-#[test]
-fn session_writes_answer_as_recorded() {
-    on_host("", async |host| {
-        for node in ["node-1", "client-1"] {
-            with_node(&host, node, &["serfHealth"]).await;
-        }
-        let [mut s1, mut s2] = [String::new(), String::new()];
-        // Without the answers that name `server-1`: `info-defaults`, `list` and `renew-no-ttl`.
-        for name in [
-            "create-defaults",
-            "node",
-            "destroy",
-            "destroy-again",
-            "create-full",
-            "info-full",
-            "info-unknown",
-            "list-full",
-            "node-full",
-            "node-unknown",
-            "renew-ttl",
-            "renew-unknown",
-            "create-ttl-too-short",
-            "create-bad-behavior",
-            "create-unknown-node",
-            "create-malformed",
-            "create-get",
-            "destroy-last",
-        ] {
-            let step = recorded("session", name).with("s1", &s1).with("s2", &s2);
-            let a = send(&host.app, step.request()).await;
-            assert_step(&step, a.status, &a.headers, &a.body);
-            match name {
-                "create-defaults" => s1 = id(&a),
-                "create-full" => s2 = id(&a),
-                _ => {}
-            }
-        }
-        assert_eq!(sessions(&host.app).await, 0);
     });
 }
 

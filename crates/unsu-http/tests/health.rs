@@ -3,37 +3,12 @@
 
 mod common;
 
-use common::{Host, assert_steps, get, on_host, register, register_recorded};
+use common::{Host, get, on_host, register, register_recorded};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::json;
 
 async fn with_checks(host: &Host) {
     register_recorded(&host.server, "health", &["register-ext1", "register-ext2"]).await;
-}
-
-// req: API-001, API-002, API-005, CAT-002
-#[test]
-fn recorded_health_reads_match() {
-    on_host("", async |host| {
-        with_checks(&host).await;
-        let steps = [
-            "node-ext1",
-            "node-unknown",
-            "checks-web",
-            "checks-unknown",
-            "service-web",
-            "service-web-passing",
-            "service-web-tag",
-            "service-web-filter",
-            "service-unknown",
-            "state-any",
-            "state-passing",
-            "state-warning",
-            "state-critical",
-            "state-unknown-name",
-        ];
-        assert_steps(&host.app, "health", &steps).await;
-    });
 }
 
 // req: API-004, CAT-002

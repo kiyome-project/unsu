@@ -168,26 +168,13 @@ pub async fn put(server: &Server, key: &str, flags: u64, value: &[u8]) {
 
 /// Makes a session of `node` without a lock delay; gives its ID.
 pub async fn create_session(server: &Server, node: &str) -> String {
-    let session = Session {
-        node: node.into(),
-        ..Session::default()
-    };
-    session_apply(server, "create", session).await
-}
-
-pub async fn destroy_session(server: &Server, id: &str) {
-    let session = Session {
-        id: id.into(),
-        ..Session::default()
-    };
-    session_apply(server, "destroy", session).await;
-}
-
-async fn session_apply(server: &Server, op: &str, session: Session) -> String {
     let request = SessionRequest {
         datacenter: "unsu-ref".into(),
-        op: op.into(),
-        session,
+        op: "create".into(),
+        session: Session {
+            node: node.into(),
+            ..Session::default()
+        },
         ..SessionRequest::default()
     };
     call(server, unsu_rpc::Request::SessionApply(Box::new(request))).await

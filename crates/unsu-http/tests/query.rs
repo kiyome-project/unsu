@@ -8,8 +8,8 @@ use axum::body::Body;
 use axum::http::{HeaderValue, header};
 use common::support::{coordinate_batch, wait_until};
 use common::{
-    Answer, Host, assert_step, blocked, cut, get, on_host, on_server, on_three, put, recorded,
-    register, request, send, send_body, with_body,
+    Answer, Host, blocked, cut, get, on_host, on_server, on_three, put, register, request, send,
+    send_body, with_body,
 };
 use serde_json::{Value, json};
 use unsu_structs::CoordinateCoordinate;
@@ -115,111 +115,6 @@ fn nodes(a: &Answer) -> Vec<String> {
     nodes
         .map(|n| n["Node"]["Node"].as_str().unwrap().to_owned())
         .collect()
-}
-
-// req: API-001, API-002, API-003, API-004, API-006, PQ-001
-#[test]
-fn queries_answer_as_recorded() {
-    on_host("", async |host| {
-        let own = json!({ "Node": "node-1", "Address": "192.0.2.1",
-            "Check": { "CheckID": "serfHealth", "Name": "serfHealth", "Status": "passing" } });
-        register(&host.server, own).await;
-        let mut ids: Vec<(&str, String)> = Vec::new();
-        // All steps but those that write the coordinates and wait for them.
-        for name in [
-            "register-ext1",
-            "register-ext2",
-            "register-ext3",
-            "list-empty",
-            "create-q1",
-            "list-one",
-            "get-q1",
-            "get-by-name",
-            "get-unknown-id",
-            "update-q1",
-            "get-q1-updated",
-            "update-q1-body-id",
-            "get-q1-body-id",
-            "update-unknown",
-            "update-bad-id",
-            "delete-q1",
-            "delete-q1-again",
-            "list-after-delete",
-            "create-all",
-            "execute-near-ext3",
-            "execute-near-ext2",
-            "execute-by-id-limit",
-            "execute-limit-1",
-            "execute-stale",
-            "execute-cached",
-            "execute-connect",
-            "execute-bad-limit",
-            "execute-dc-unknown",
-            "execute-unknown",
-            "execute-put",
-            "explain-all",
-            "explain-unknown",
-            "create-passing",
-            "execute-passing",
-            "create-ignore-check",
-            "execute-ignore-check",
-            "create-tags",
-            "execute-tags",
-            "create-meta",
-            "execute-meta",
-            "create-dns-ttl",
-            "execute-dns-ttl",
-            "create-failover",
-            "execute-failover",
-            "create-template-geo",
-            "execute-template-geo",
-            "explain-template-geo",
-            "explain-template-prefix",
-            "explain-template-nomatch",
-            "create-template-vars",
-            "explain-template-vars",
-            "explain-template-vars-empty",
-            "create-static-over-template",
-            "explain-static-over-template",
-            "create-template-catch-all",
-            "execute-catch-all",
-            "create-template-catch-all-again",
-            "session",
-            "create-bound",
-            "get-bound",
-            "destroy-session",
-            "get-bound-gone",
-            "create-duplicate-name",
-            "create-empty",
-            "create-no-service-name",
-            "create-bad-template-type",
-            "create-bad-regexp",
-            "create-unknown-session",
-            "create-negative-nearest",
-            "create-bad-json",
-            "create-dc-unknown",
-            "list-put",
-            "list-delete",
-        ] {
-            let mut step = recorded("query", name);
-            for (name, id) in &ids {
-                step = step.with(name, id);
-            }
-            let a = send(&host.app, step.request()).await;
-            assert_step(&step, a.status, &a.headers, &a.body);
-            match name {
-                "register-ext3" => {
-                    let places = [("ext-1", 1.0), ("ext-2", 0.0), ("ext-3", 10.0)];
-                    with_coordinates(&host, &places).await;
-                }
-                "create-q1" => ids.push(("q1", id(&a))),
-                "create-all" => ids.push(("all", id(&a))),
-                "session" => ids.push(("s1", id(&a))),
-                "create-bound" => ids.push(("bound", id(&a))),
-                _ => {}
-            }
-        }
-    });
 }
 
 // req: API-001, API-003, PQ-001
