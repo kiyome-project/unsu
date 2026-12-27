@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, and the gossip and mixed-pool interop against Consul 2.1.1.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), and fuzzing for longer.
 name: nightly
 
 on:
@@ -119,3 +119,60 @@ jobs:
       - name: Tear down
         if: always()
         run: ./dev compose --profile mixed down -v
+
+  compat-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
+      PODMAN_COMPOSE_PROVIDER: podman-compose
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install podman-compose
+        run: |
+          pipx install podman-compose==1.3.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Replay the scenarios (a fresh cluster on the internal network for each)
+        run: fixtures/api/compat.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: compat-api
+          path: |
+            target/compat/recorded/
+            target/compat/logs/
+
+  # Every target for 600 s; `ci` runs them for 60 s on each pull request.
+  fuzz:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The versions of the workspace, and libfuzzer-sys beside them.
+      - run: cp Cargo.lock fuzz/Cargo.lock
+      # cargo-fuzz is a musl build and would take that target, which the nightly does not have.
+      - name: Fuzz each target for 600 s
+        run: |
+          failed=0
+          for file in fuzz/fuzz_targets/*.rs; do
+            target=$(basename "$file" .rs)
+            # New inputs go to the first directory.
+            mkdir -p "fuzz/corpus/$target" "fuzz/seeds/$target"
+            set -- -max_total_time=600
+            [ ! -f "fuzz/$target.dict" ] || set -- "$@" "-dict=$PWD/fuzz/$target.dict"
+            cargo "+$KIYOME_NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$target" \
+              "$PWD/fuzz/corpus/$target" "$PWD/fuzz/seeds/$target" -- "$@" || failed=1
+          done
+          exit $failed
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts/
