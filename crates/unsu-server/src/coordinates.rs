@@ -13,8 +13,8 @@ use std::time::Duration;
 use kiyome_core::{Clock, Env, rng::below};
 use kiyome_gossip::{Pool, Transport};
 use tokio_util::sync::CancellationToken;
-use tracing::warn;
-use unsu_rpc::Request;
+use tracing::{debug, warn};
+use unsu_rpc::{NO_LEADER, Request};
 use unsu_state::node_key;
 use unsu_structs::{Coordinate, CoordinateCoordinate, CoordinateUpdateRequest};
 
@@ -72,8 +72,12 @@ pub(crate) async fn send_own<T: Transport>(
                 ..CoordinateUpdateRequest::default()
             }));
             let me = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
-            if let Err(e) = server.call(request, me).await {
-                warn!(error = ?logged(&e), "own coordinate not sent"); // unsu text
+            // unsu texts
+            match server.call(request, me).await {
+                Ok(_) => {}
+                // The loss of the leader is logged already.
+                Err(e) if e.ends_with(NO_LEADER) => debug!("own coordinate not sent: no leader"),
+                Err(e) => warn!(error = ?logged(&e), "own coordinate not sent"),
             }
         }
     };

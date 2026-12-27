@@ -404,6 +404,28 @@ fn each_server_sends_its_own_coordinate() -> Result {
     sim.run()
 }
 
+// req: WIRE-001
+#[test]
+fn a_server_without_a_leader_does_not_warn_of_its_coordinate() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let logs = support::capture::Logs::default();
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+        isolate(l, &others);
+        // Two tries of at most 30 s, each held for 7 s.
+        tokio::time::sleep(Duration::from_secs(80)).await;
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    let count = |level| logs.count(level, "own coordinate not sent");
+    // The loss of the leader is logged already.
+    assert_eq!(count(tracing::Level::WARN), 0, "{:?}", logs.lines());
+    assert!(count(tracing::Level::DEBUG) >= 2);
+    Ok(())
+}
+
 /// Server `i`'s `Coordinates` table index.
 fn coordinates_index(c: &Cluster, i: usize) -> u64 {
     let s = c.server(i).unwrap().reader().snapshot();

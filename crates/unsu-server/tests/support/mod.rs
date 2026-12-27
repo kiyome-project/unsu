@@ -1491,9 +1491,9 @@ pub mod capture {
 
     impl Subscriber for Logs {
         fn enabled(&self, m: &Metadata<'_>) -> bool {
-            let is_snapshot = m.target() == "unsu_server::snapshot_conn";
+            let debug = ["unsu_server::snapshot_conn", "unsu_server::coordinates"];
             *m.level()
-                <= if is_snapshot {
+                <= if debug.contains(&m.target()) {
                     Level::DEBUG
                 } else {
                     Level::INFO
