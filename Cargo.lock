@@ -2880,6 +2880,7 @@ name = "unsu-sys"
 version = "0.1.0"
 dependencies = [
  "nix",
+ "serde",
 ]
 
 [[package]]
