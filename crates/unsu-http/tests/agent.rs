@@ -10,7 +10,6 @@ use common::support::{self, Cluster, NodeOpts, SERF_WAN, wait_until};
 use common::{Host, assert_answer, get, on_host, recorded, request, same, send};
 use serde_json::{Value, json};
 use unsu_http::{Api, router};
-use unsu_server::Gossip;
 
 const SELF: &str = "/v1/agent/self";
 const MEMBERS: &str = "/v1/agent/members";
@@ -265,6 +264,9 @@ fn members() {
             assert_eq!(names(&wan), ["s1.unsu-ref", "s2.unsu-ref", "s3.unsu-ref"]);
             assert_eq!(wan[0]["Port"], SERF_WAN);
         }
+        // unsu's choice: not recorded.
+        let all = body(&app, &format!("{MEMBERS}?wan=1&segment=_all")).await;
+        assert_eq!(names(&all), ["s1.unsu-ref", "s2.unsu-ref", "s3.unsu-ref"]);
         for (filter, want) in [("s1.unsu-ref", 1), ("s1", 0)] {
             let path = format!("{MEMBERS}?wan=1&filter=Name%20==%20%22{filter}%22");
             assert_eq!(names(&body(&app, &path).await).len(), want, "{filter}");
@@ -355,8 +357,29 @@ fn the_routes_do_not_hold_the_pools() {
 fn no_secret_leaves() {
     // `unsu-test-key-not-a-secret-00009`
     const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDk=";
-    on_host("", async |host| {
-        let dir = tempfile::tempdir().unwrap();
+    // Its bytes in hex, and as a list.
+    let raw = b"unsu-test-key-not-a-secret-00009";
+    let hex = raw.map(|b| format!("{b:02x}")).concat();
+    let list = raw.map(|b| b.to_string());
+    let forms = [
+        KEY.trim_end_matches('=').to_owned(),
+        "unsu-test-key".to_owned(),
+        hex,
+        list.join(","),
+        "/private/".to_owned(),
+    ];
+    let mut sim = support::sim(60);
+    let opts = NodeOpts {
+        n: 1,
+        hcl: format!("encrypt = \"{KEY}\""),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let node = c.node(1).unwrap();
+        let dir = tempfile::tempdir()?;
         let secret = format!(
             r#"encrypt = "{KEY}"
             tls {{
@@ -368,16 +391,23 @@ fn no_secret_leaves() {
         for hcl in ["", &secret] {
             let config = support::config(dir.path(), "", hcl);
             assert_eq!(config.encrypt.is_some(), !hcl.is_empty());
-            let api = Api::new(host.server.clone(), config, Gossip::default());
-            let app = router(api);
-            for path in [SELF, MEMBERS, HOST] {
+            let app = router(Api::new(node.server().clone(), config, node.gossip()));
+            for (path, status) in [
+                (SELF, 200),
+                (MEMBERS, 200),
+                ("/v1/agent/members?wan=1", 200),
+                ("/v1/agent/members?filter=Key==1", 500),
+                (HOST, 200),
+            ] {
                 let a = get(&app, path).await;
-                assert_eq!(a.status, 200, "{path}");
-                for secret in [KEY, "unsu-test-key", "/private/"] {
-                    assert!(!a.text().contains(secret), "{path}: {secret}");
+                assert_eq!(a.status, status, "{path}");
+                for form in &forms {
+                    assert!(!a.text().contains(form), "{path}: {form}");
                 }
             }
-            let got = &body(&app, SELF).await["DebugConfig"];
+            let got = body(&app, SELF).await;
+            assert_eq!(got["Stats"]["serf_lan"]["encrypted"], "true");
+            let got = &got["DebugConfig"];
             for hidden in [
                 &got["EncryptKey"],
                 &got["TLS"]["InternalRPC"]["KeyFile"],
@@ -386,7 +416,9 @@ fn no_secret_leaves() {
                 assert_eq!(hidden, "hidden");
             }
         }
+        Ok(())
     });
+    sim.run().unwrap();
 }
 
 /// The type of `v` as http-api.md §9.26 writes it.
