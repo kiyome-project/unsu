@@ -248,7 +248,9 @@ fn the_agent_raises_its_limit_of_open_files() {
 // req: ARC-6
 #[test]
 fn the_first_connection_that_cannot_be_accepted_is_a_warning() {
-    // For the agent: a few more than it needs by itself.
+    // For the agent: a few more than it needs by itself. A quarter of them is for strangers on
+    // port 8300 (ruling M5-Q87), but a `-dev` agent is a Raft member at 127.0.0.1, and members
+    // are not counted.
     setrlimit(Resource::RLIMIT_NOFILE, 64, 64).unwrap();
     let tmp = tmp();
     let agent = Agent::start(&["-dev", "-log-level=debug"], tmp.path());
