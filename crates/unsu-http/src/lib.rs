@@ -422,6 +422,7 @@ mod tests {
                 |s: &&str| s.starts_with('/') && *s != "/" && !s.contains("__private__axum");
             let paths: Vec<_> = routes.split('"').filter(is_route).collect();
             for known in [
+                "/v1/internal/service-virtual-ip",
                 "/v1/kv/{*rest}",
                 "/v1/operator/raft/peer",
                 "/v1/operator/raft/transfer-leader",
@@ -499,7 +500,8 @@ mod tests {
             let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             let free = body_room();
-            // Not `/v1/snapshot`: its body is in no charge, there is one at a time on a server.
+            // Not `/v1/snapshot`: its body is in no charge, there is one at a time on a server. Nor
+            // `/v1/internal/service-virtual-ip`, which calls nothing.
             for path in [
                 "/v1/catalog/register",
                 "/v1/catalog/deregister",
