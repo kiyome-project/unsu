@@ -15,8 +15,8 @@ use regex::Regex;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use unsu_server::REQUEST_TOO_LARGE;
-use unsu_structs::RegisterRequest;
 use unsu_structs::go::Opaque;
+use unsu_structs::{NodeService, RegisterRequest, TxnOp, TxnRequest, TxnServiceOp};
 
 const REGISTER: &str = "/v1/catalog/register";
 const DEREGISTER: &str = "/v1/catalog/deregister";
@@ -736,6 +736,72 @@ fn the_deepest_bodies_go_through_a_follower() {
             assert_eq!(shown.status, 200, "{}", shown.text());
             assert!(shown.text().contains(&lists), "{}", shown.text());
             assert_eq!(shown.text().matches(r#""SidecarService":{"#).count(), 18);
+        }
+    });
+}
+
+// req: API-003, WIRE-001, ARC-6
+#[test]
+fn what_one_request_nests_can_be_read_back() {
+    // ruling: M5-Q92: an answer has more levels around an object than its request had.
+    on_host("", async |host| {
+        let service = |lists: usize| {
+            let nested = (1..lists).fold(Opaque::Array(vec![]), |a, _| Opaque::Array(vec![a]));
+            let mut service = NodeService {
+                id: "web".into(),
+                service: "web".into(),
+                ..NodeService::default()
+            };
+            service.proxy.config = Some([("a".to_owned(), nested)].into_iter().collect());
+            service
+        };
+        // Four levels around the lists, and seven.
+        let register = |lists: usize| {
+            support::enc(&RegisterRequest {
+                node: "n".into(),
+                address: "192.0.2.1".into(),
+                service: Some(Box::new(service(lists))),
+                ..RegisterRequest::default()
+            })
+        };
+        let txn = |lists: usize| {
+            let set = TxnServiceOp {
+                verb: "set".into(),
+                node: "n".into(),
+                service: service(lists),
+            };
+            support::enc(&TxnRequest {
+                ops: Some(vec![TxnOp {
+                    service: Some(Box::new(set)),
+                    ..TxnOp::default()
+                }]),
+                ..TxnRequest::default()
+            })
+        };
+        let requests = [
+            ("Catalog.Register", register(236), register(237)),
+            ("Txn.Apply", txn(233), txn(234)),
+        ];
+        for (method, deepest, deeper) in requests {
+            let to = support::addr(1);
+            support::rpc(&to, method, &deepest).await.unwrap();
+            let e = support::rpc(&to, method, &deeper).await.unwrap_err();
+            assert!(e.to_string().contains("codec.decoder: "), "{method}: {e}");
+            let lists = if method == "Txn.Apply" { 233 } else { 236 };
+            let lists = format!(r#""a":{}{}"#, "[".repeat(lists), "]".repeat(lists));
+            for path in [
+                "/v1/catalog/node/n",
+                "/v1/catalog/service/web",
+                "/v1/health/service/web",
+            ] {
+                let shown = get(&host.app, path).await;
+                assert_eq!(shown.status, 200, "{method}, {path}: {}", shown.text());
+                assert!(shown.text().contains(&lists), "{method}, {path}");
+            }
+            let read = r#"[{"Service":{"Verb":"get","Node":"n","Service":{"ID":"web"}}}]"#;
+            let (status, text) = write(&host.app, "/v1/txn", read).await;
+            assert_eq!(status, 200, "{method}: {text}");
+            assert!(text.contains(&lists), "{method}");
         }
     });
 }

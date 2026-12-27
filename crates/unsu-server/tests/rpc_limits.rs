@@ -146,12 +146,24 @@ fn nested_sidecars_are_refused() {
 // req: WIRE-001, SNAP-002
 #[test]
 fn an_entry_and_an_archive_have_no_such_limit() {
-    // ruling: M5-Q86: they hold only what passed.
+    // rulings: M5-Q86, M5-Q92: they hold only what passed.
     let mut fsm = Fsm::new();
     fsm.apply(1, 0, &raw(0, &register(60))).unwrap();
+    // 249 levels: 245 lists in the `Config` of a proxy.
+    let config = map(&[("a", &[&[0x91; 244][..], &[0x90]].concat())]);
+    let service = map(&[
+        ("Service", &enc(&"deep")),
+        ("Proxy", &map(&[("Config", &config)])),
+    ]);
+    let deep = map(&[
+        ("Node", &enc(&"n")),
+        ("Address", &enc(&"192.0.2.1")),
+        ("Service", &service),
+    ]);
+    fsm.apply(2, 0, &raw(0, &deep)).unwrap();
     let mut restored = Fsm::new();
-    restored.restore(&archive_of(1, &fsm)).unwrap();
-    assert_eq!(archive_of(1, &restored), archive_of(1, &fsm));
+    restored.restore(&archive_of(2, &fsm)).unwrap();
+    assert_eq!(archive_of(2, &restored), archive_of(2, &fsm));
 }
 
 // req: ARC-6, WIRE-004

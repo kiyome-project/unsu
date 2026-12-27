@@ -12,6 +12,10 @@ pub const BODY_MAX_ELEMENTS: u64 = 65_536;
 /// and its frames can overflow a worker's stack.
 const BODY_MAX_STRUCTS: usize = 48;
 
+/// The most lists, maps and structs inside each other in one request body (ruling: M5-Q92). An
+/// answer has more of them around an object than its request had, and a reader ends at 256.
+const BODY_MAX_DEPTH: usize = 240;
+
 /// msgpack nil.
 const NIL: u8 = 0xc0;
 
@@ -27,6 +31,7 @@ pub fn decode_body<T: DeserializeOwned + Default>(body: &[u8]) -> Result<T, Erro
     let mut opts = Options::consul();
     opts.max_elements = Some(BODY_MAX_ELEMENTS);
     opts.max_struct_depth = Some(BODY_MAX_STRUCTS);
+    opts.max_depth = Some(BODY_MAX_DEPTH);
     kiyome_codec::from_slice_with(body, opts)
         .map_err(|e| ErrorReply::end(format!("codec.decoder: {e}")))
 }
