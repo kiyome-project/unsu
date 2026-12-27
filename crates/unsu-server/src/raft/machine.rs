@@ -822,9 +822,13 @@ impl Machine {
         file: File,
         len: u64,
     ) -> Result<Committed, String> {
+        #[cfg(test)]
+        let gate = tests::take_gate();
         let decoded = tokio::task::spawn_blocking(move || {
             #[cfg(test)]
             tests::record_decode_thread();
+            #[cfg(test)]
+            tests::set_gate(gate);
             // ruling: M4c-Q51, Q92, Q115: the proposer checked its own limits; the apply takes
             // the cluster-wide ceiling. M4d-Q75: and the saved size, as the proposer did.
             let prepared = prepare_file(&file, len, APPLY_RESTORE_LIMITS)?;
@@ -1139,7 +1143,12 @@ fn prepare_install(
         let member = "archive";
         return Err(SnapshotError::TooLarge { member, limit }.into());
     }
-    let restore = prepare_restore(|| Ok(archive), limits)?;
+    let open = || {
+        #[cfg(test)]
+        tests::decoding();
+        Ok(archive)
+    };
+    let restore = prepare_restore(open, limits)?;
     Ok(Decoded {
         base,
         staged,
@@ -1149,11 +1158,15 @@ fn prepare_install(
 
 /// Decodes the pair `n` of `dir`; also its metadata, and the file of its staging if it has one. An
 /// error of reading a file names it.
-fn prepare_pair(dir: &Path, n: u64) -> Result<(Meta, Decoded, Option<File>), MachineError> {
+fn prepare_pair(dir: &Path, n: u64) -> Result<(Meta, Decoded, Option<Stage>), MachineError> {
     let (meta, archive, stage) = open_pair(dir, n)?;
-    let there = stage
-        .as_ref()
-        .map_or(Ok(0), |f| f.metadata().map(|m| m.len()))?;
+    let stage = stage.map(|file| Stage {
+        file,
+        path: path(dir, n, "stage"),
+    });
+    let there = (stage.as_ref())
+        .map_or(Ok(0), |s| s.file.metadata().map(|m| m.len()))
+        .map_err(|e| named(&path(dir, n, "stage"), &e))?;
     let (base, staged) = base_and_staged(&meta, there)?;
     // ruling: M4c-Q51: the node's own pairs are not limited.
     let restore = (archive.metadata())
@@ -1180,6 +1193,8 @@ fn prepare_file(
     }
     let failure = RefCell::new(None);
     let open = || {
+        #[cfg(test)]
+        tests::decoding();
         Ok(Part {
             file,
             pos: 0,
@@ -1194,8 +1209,8 @@ fn prepare_file(
     }
 }
 
-/// The bytes of `file` from `pos` to `len`. Keeps the error of a read in `failure`, as an archive's
-/// reader would take it for one of the archive.
+/// The bytes of `file` from `pos` to `len`. Keeps the error of a read in `failure`, also an end of
+/// the file before `len`, as an archive's reader would take it for one of the archive.
 struct Part<'a> {
     file: &'a File,
     pos: u64,
@@ -1207,25 +1222,36 @@ impl io::Read for Part<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let left = usize::try_from(self.len.saturating_sub(self.pos)).unwrap_or(usize::MAX);
         let most = buf.len().min(left);
-        match self
-            .file
-            .read_at(buf.get_mut(..most).unwrap_or_default(), self.pos)
-        {
-            Ok(read) => {
-                self.pos = self
-                    .pos
-                    .saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
-                Ok(read)
-            }
-            Err(e) => {
-                let kind = e.kind();
-                // Whoever reads tries again after this one.
-                if kind != io::ErrorKind::Interrupted {
-                    self.failure.replace(Some(e));
+        let buf = buf.get_mut(..most).unwrap_or_default();
+        let e = loop {
+            match self.file.read_at(buf, self.pos) {
+                Ok(0) if most > 0 => break io::ErrorKind::UnexpectedEof.into(),
+                Ok(read) => {
+                    self.pos = self
+                        .pos
+                        .saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
+                    return Ok(read);
                 }
-                Err(kind.into())
+                // Not every reader above would try again.
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => break e,
             }
-        }
+        };
+        let kind = e.kind();
+        self.failure.replace(Some(e));
+        Err(kind.into())
+    }
+}
+
+/// The staging's file of a pair. An error of reading it names it.
+struct Stage {
+    file: File,
+    path: PathBuf,
+}
+
+impl io::Read for Stage {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (self.file.read(buf)).map_err(|e| named(&self.path, &e))
     }
 }
 
@@ -1618,16 +1644,16 @@ impl RaftStateMachine<TypeConfig> for Machine {
             .await
             .map_err(|e| halt("failed", e))?;
         let (of, limits) = (meta.clone(), self.install_limits());
+        #[cfg(test)]
+        let gate = tests::take_gate();
         let (data, decoded) = blocking(move || {
             #[cfg(test)]
-            tests::record_decode_thread();
+            tests::set_gate(gate);
             let decoded = prepare_install(&of, &data, limits)?;
             Ok((data, decoded))
         })
         .await
         .map_err(|e| halt("refused", e))?;
-        #[cfg(test)]
-        tokio::time::sleep(tests::restore_delay()).await;
         let (archive, stage) = split(decoded.staged, &data);
         let stage = decoded.staged.map(|_| stage);
         let n = self
@@ -1670,17 +1696,16 @@ pub(crate) mod tests {
     use kiyome_raft::openraft::CommittedLeaderId;
     use kiyome_testkit::FakeClock;
     use unsu_fsm::{DEFAULT_RESTORE_LIMITS, MessageType};
-    use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
+    use unsu_structs::{DirEntry, HealthCheck, KVSRequest, NodeService, RegisterRequest};
 
     use super::*;
     use crate::support::capture;
 
-    /// The thread the last decode of a `Restore` or an install ran on.
+    /// The thread the last decode of a `Restore` ran on.
     static DECODE_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
 
     thread_local! {
-        /// How long a `Restore` apply or an install waits after its decode, on this thread's
-        /// runtimes.
+        /// How long a `Restore` apply waits after its decode, on this thread's runtimes.
         static RESTORE_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     }
 
@@ -1698,6 +1723,36 @@ pub(crate) mod tests {
 
     pub(crate) fn record_decode_thread() {
         *lock(&DECODE_THREAD) = Some(std::thread::current().id());
+    }
+
+    /// Where a decode stops at the start of each of its two passes: it says so, and waits.
+    pub(crate) struct Gate {
+        reached: tokio::sync::mpsc::UnboundedSender<()>,
+        go: std::sync::mpsc::Receiver<()>,
+    }
+
+    thread_local! {
+        /// The gate of the next `Restore` or install on this thread's runtimes, then of the
+        /// decode on this one.
+        static GATE: RefCell<Option<Gate>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn take_gate() -> Option<Gate> {
+        GATE.take()
+    }
+
+    pub(crate) fn set_gate(gate: Option<Gate>) {
+        GATE.set(gate);
+    }
+
+    pub(crate) fn decoding() {
+        GATE.with_borrow(|gate| {
+            if let Some(Gate { reached, go }) = gate {
+                // An error: the test ended.
+                let _ = reached.send(());
+                let _ = go.recv();
+            }
+        });
     }
 
     pub(crate) fn restore_delay() -> Duration {
@@ -1747,7 +1802,7 @@ pub(crate) mod tests {
         SYNC_DIR_FAILS.with(|c| c.set(name));
     }
 
-    /// Makes each `Restore` apply and install on this thread wait `d` after its decode.
+    /// Makes each `Restore` apply on this thread wait `d` after its decode.
     pub(crate) fn set_restore_delay(d: Duration) {
         RESTORE_DELAY.with(|c| c.set(d));
     }
@@ -2221,6 +2276,23 @@ pub(crate) mod tests {
             fs::write(&file, bytes).unwrap();
             assert_eq!(prepare(&file, len + 1), Err(io::ErrorKind::UnexpectedEof));
         }
+        // Cut after its length was checked: the error is kept, not only answered.
+        for cut in [0, 5, archive.len() - 1] {
+            fs::write(&file, &archive[..cut]).unwrap();
+            let failure = RefCell::new(None);
+            let mut part = Part {
+                file: &File::open(&file).unwrap(),
+                pos: 0,
+                len,
+                failure: &failure,
+            };
+            let mut read = Vec::new();
+            let e = part.read_to_end(&mut read).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof);
+            assert_eq!(read, archive[..cut]);
+            let kept = failure.take().map(|e| e.kind());
+            assert_eq!(kept, Some(io::ErrorKind::UnexpectedEof));
+        }
         assert_eq!(prepare(tmp.path(), 1), Err(io::ErrorKind::IsADirectory));
 
         let snapshots = tmp.path().join("snapshots");
@@ -2260,47 +2332,120 @@ pub(crate) mod tests {
         assert_eq!(pairs(&snapshots).unwrap(), [1]);
     }
 
+    /// Runs `work`, which decodes a state with the key `new` for `m`, and reads the old state of `m`
+    /// during both passes of the decode.
+    async fn reads_go_on_during<T>(m: &Machine, work: impl Future<Output = T>) -> T {
+        let (reached, mut at) = tokio::sync::mpsc::unbounded_channel();
+        let (go, wait) = std::sync::mpsc::channel();
+        set_gate(Some(Gate { reached, go: wait }));
+        let mut work = std::pin::pin!(work);
+        let applied = m.applied();
+        for _ in 0..2 {
+            tokio::select! {
+                _ = &mut work => panic!("ended without a decode"),
+                reached = at.recv() => reached.unwrap(),
+            }
+            // Nobody holds the lock while the decode waits.
+            assert_eq!(m.inner.try_lock().unwrap().applied, applied);
+            assert!(!m.reader().snapshot().kv_entries().any(|e| e.key == "new"));
+            go.send(()).unwrap();
+        }
+        let out = work.await;
+        assert!(m.reader().snapshot().kv_entries().any(|e| e.key == "new"));
+        out
+    }
+
+    /// The entry at `index` that sets the key `new`.
+    fn set_new(index: u64) -> Entry<TypeConfig> {
+        let set = KVSRequest {
+            op: "set".into(),
+            dir_ent: DirEntry {
+                key: "new".into(),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        };
+        let body = kiyome_codec::to_vec(&set).unwrap();
+        Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(LogEntry::Fsm {
+                now_unix_nanos: 0,
+                entry: [&[MessageType::Kvs.id()], &body[..]].concat(),
+            }),
+        }
+    }
+
     // req: RFT-004, ARC-6
-    #[tokio::test(start_paused = true)]
-    async fn reads_go_on_during_an_install() {
+    #[tokio::test]
+    async fn reads_go_on_during_the_decode_of_an_install() {
         // ruling: M5-Q76.
         let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let mut a = applied_to(a_dir.path(), 2).await;
-        let node = RegisterRequest {
-            node: "n1".into(),
-            address: "192.0.2.1".into(),
-            ..RegisterRequest::default()
-        };
-        let body = kiyome_codec::to_vec(&node).unwrap();
-        a.apply(vec![Entry {
-            log_id: LogId::new(CommittedLeaderId::new(1, 1), 3),
-            payload: EntryPayload::Normal(LogEntry::Fsm {
-                now_unix_nanos: 0,
-                entry: [&[MessageType::Register.id()], &body[..]].concat(),
-            }),
-        }])
-        .await
-        .unwrap();
+        a.apply(vec![set_new(3)]).await.unwrap();
         let sent = a.build_snapshot().await.unwrap();
         let mut b = applied_to(b_dir.path(), 2).await;
         let machine = b.clone();
-        lock(&DECODE_THREAD).take();
-        set_restore_delay(Duration::from_secs(60));
-        let mut install = std::pin::pin!(b.install_snapshot(&sent.meta, sent.snapshot));
-        tokio::select! {
-            biased;
-            done = &mut install => panic!("installed before the decode ended: {done:?}"),
-            () = tokio::time::sleep(Duration::from_secs(30)) => {}
-        }
-        // Decoded, and not in place: nobody holds the lock.
-        let decoded_on = lock(&DECODE_THREAD).take();
-        assert!(decoded_on.is_some_and(|t| t != std::thread::current().id()));
-        let applied = |m: &Machine| m.inner.try_lock().unwrap().applied.map(|id| id.index);
-        assert_eq!(applied(&machine), Some(2));
-        assert!(machine.reader().snapshot().node("n1").is_none());
-        install.await.unwrap();
-        set_restore_delay(Duration::ZERO);
-        assert_eq!(applied(&machine), Some(3));
-        assert!(machine.reader().snapshot().node("n1").is_some());
+        reads_go_on_during(&machine, b.install_snapshot(&sent.meta, sent.snapshot))
+            .await
+            .unwrap();
+        assert_eq!(machine.applied().map(|id| id.index), Some(3));
+    }
+
+    // req: FSM-2, ARC-6
+    #[tokio::test]
+    async fn reads_go_on_during_the_decode_of_a_restore() {
+        // ruling: M5-Q76.
+        let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = applied_to(a_dir.path(), 2).await;
+        a.apply(vec![set_new(3)]).await.unwrap();
+        let meta = kiyome_snapshot::SnapshotMeta::new(1, 3, 0, Configuration::default(), 0);
+        let archive = lock(&a.inner).fsm.save(Vec::new(), &meta, 0).unwrap();
+        let len = u64::try_from(archive.len()).unwrap();
+        let entry = |index, payload| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(payload),
+        };
+        let mut b = applied_to(b_dir.path(), 2).await;
+        let part = LogEntry::RestorePart {
+            id: 1,
+            offset: 0,
+            bytes: archive,
+        };
+        b.apply(vec![entry(3, part)]).await.unwrap();
+        let machine = b.clone();
+        let restore = vec![entry(4, LogEntry::Restore { id: 1, len })];
+        let out = reads_go_on_during(&machine, b.apply(restore))
+            .await
+            .unwrap();
+        assert_eq!(out[0].applied, Applied::None);
+        assert_eq!(machine.applied().map(|id| id.index), Some(4));
+    }
+
+    // req: RFT-004, ARC-6
+    #[tokio::test]
+    async fn a_staging_that_cannot_be_read_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = applied_to(tmp.path(), 1).await;
+        let part = Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), 2),
+            payload: EntryPayload::Normal(LogEntry::RestorePart {
+                id: 1,
+                offset: 0,
+                bytes: b"x".to_vec(),
+            }),
+        };
+        m.apply(vec![part]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+        drop(m);
+        let stage = path(tmp.path(), 1, "stage");
+        fs::remove_file(&stage).unwrap();
+        // Not empty, so that it is as long as the byte that is staged on every file system.
+        fs::create_dir_all(stage.join("x")).unwrap();
+        let clock = Arc::new(FakeClock::default());
+        let halt = HaltCell::default();
+        let refused = Machine::open(tmp.path(), DEFAULT_RESTORE_LIMITS, halt, clock);
+        let text = refused.map(drop).unwrap_err().to_string();
+        assert!(text.contains(stage.to_str().unwrap()), "{text}");
+        assert!(text.contains("Is a directory"), "{text}");
     }
 }
