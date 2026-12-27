@@ -50,3 +50,5 @@ agent-node/members-wan # three servers there, one here until the WAN pools are j
 
 conventions/cached-hit # `X-Cache: HIT` needs the agent cache of Phase 2 (M5-Q8)
 conventions/cached-max-age # `X-Cache: HIT` needs the agent cache of Phase 2 (M5-Q8)
+conventions/filter-selector-invalid # it asks /v1/agent/services, which comes in Phase 2 (M5-Q4)
+conventions/filter-syntax-invalid # it asks /v1/agent/services, which comes in Phase 2 (M5-Q4)
