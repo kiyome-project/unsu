@@ -65,6 +65,8 @@ struct State {
     part: Part,
     /// Whether the last request line has a `#`.
     is_cut: bool,
+    /// Whether the request at work goes without any deadline, see [`NoDeadline`].
+    lifted: bool,
 }
 
 impl State {
@@ -133,6 +135,23 @@ impl State {
     }
 }
 
+/// Lets the handler of this request take the 900 s off it (ruling M5-Q79). In the extensions of
+/// every request.
+#[derive(Clone)]
+#[cfg_attr(not(test), expect(dead_code, reason = "for the snapshot routes"))]
+pub(crate) struct NoDeadline(pub(super) Exchange);
+
+#[cfg_attr(not(test), expect(dead_code, reason = "for the snapshot routes"))]
+impl NoDeadline {
+    /// The handler may take as long as it does, and must itself end a body that stalls. The answer
+    /// has [`ANSWER`] again.
+    pub(crate) fn lift(&self) {
+        let mut state = self.0.state();
+        state.lifted = true;
+        state.write_by = None;
+    }
+}
+
 /// Where the service tells of the requests of a connection.
 #[derive(Clone)]
 pub(super) struct Exchange(Arc<Mutex<State>>);
@@ -160,10 +179,19 @@ impl Exchange {
         is_cut
     }
 
+    /// The service has made its answer, for which a lifted request has its time from now on.
+    pub(super) fn answered(&self) {
+        let mut state = self.state();
+        if std::mem::take(&mut state.lifted) {
+            state.write_by = Some(Instant::now() + ANSWER);
+        }
+    }
+
     /// Whether the client owes bytes of the body.
     // shortcut: the end of a chunked body is not seen, so it is always owed, and a request with one
-    // is cut after `ANSWER` though the work goes on; no route works that long. Upgrade: a wrapper
-    // around the body that tells its end.
+    // is cut after `ANSWER` though the work goes on; the one route that works that long,
+    // `PUT /v1/snapshot`, lifts it ([`NoDeadline`]). Upgrade: a wrapper around the body that tells
+    // its end.
     pub(super) fn owes_body(&self) -> bool {
         matches!(self.state().part, Part::Body(left) if left > 0)
     }
@@ -199,6 +227,7 @@ impl<S> Timed<S> {
             early: false,
             part: Part::Blank(0),
             is_cut: false,
+            lifted: false,
         })));
         let timed = Self {
             io,
@@ -243,8 +272,13 @@ impl<S> Timed<S> {
         }
         let polled = poll(Pin::new(&mut self.io), cx);
         if polled.is_pending() {
-            let by = Instant::now() + CLOSE;
-            self.exchange.state().write_by.get_or_insert(by);
+            let mut state = self.exchange.state();
+            // Of a lifted request that is a `100 Continue`: without it no body comes, and the
+            // handler ends that.
+            if !state.lifted {
+                state.write_by.get_or_insert(Instant::now() + CLOSE);
+            }
+            drop(state);
             self.check(cx)?;
         }
         polled

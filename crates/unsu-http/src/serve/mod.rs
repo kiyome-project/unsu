@@ -23,6 +23,8 @@
 mod limit;
 mod timed;
 
+pub(crate) use self::timed::NoDeadline;
+
 use std::convert::Infallible;
 use std::io;
 use std::net::SocketAddr;
@@ -300,6 +302,9 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
         let length = request.body().size_hint().exact();
         let is_cut = exchange.begin(length);
         request.extensions_mut().insert(conn);
+        request
+            .extensions_mut()
+            .insert(NoDeadline(exchange.clone()));
         let (app, exchange) = (app.clone(), exchange.clone());
         async move {
             let mut answer = if let Err(refusal) = check_transfer_encoding(request.headers()) {
@@ -316,6 +321,7 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
                 let close = HeaderValue::from_static("close");
                 answer.headers_mut().insert(header::CONNECTION, close);
             }
+            exchange.answered();
             Ok::<_, Infallible>(answer.map(|body| Answer { body, exchange }))
         }
     });
@@ -381,16 +387,19 @@ impl HttpBody for Answer {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Seek as _, Write as _};
+    use std::convert::Infallible;
+    use std::io::{self, Read as _, Seek as _, Write as _};
     use std::net::{IpAddr, SocketAddr};
     use std::os::fd::OwnedFd;
     use std::sync::Arc;
     use std::time::Duration;
 
     use axum::Router;
-    use axum::body::{Body, Bytes};
+    use axum::body::{Body, Bytes, to_bytes};
+    use axum::extract::Extension;
     use axum::http::{StatusCode, Uri};
     use axum::response::{IntoResponse as _, Response};
+    use http_body_util::{BodyExt as _, Full};
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use tokio::io::{
         AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, duplex,
@@ -407,7 +416,9 @@ mod tests {
     use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
     use tokio_util::sync::CancellationToken;
 
-    use super::{ConnLimits, HttpServer, Listener, all_conns, prepare, serve_conn, start_with};
+    use super::{
+        ConnLimits, HttpServer, Listener, NoDeadline, all_conns, prepare, serve_conn, start_with,
+    };
     use crate::ConnInfo;
     use crate::body::tests::limits;
     use crate::body::{Cap, bytes};
@@ -418,35 +429,60 @@ mod tests {
 
     /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, of at most
     /// 1 KiB or as a value of the KV store, or `stopped`
-    /// once the token is cancelled, or `ok`.
+    /// once the token is cancelled, or `ok`. `/lifted` takes its body before the seconds and has no
+    /// deadline, `/kept` is the same with one.
     fn app(stopping: &CancellationToken) -> (Router, Waiting) {
         let waiting = Waiting::new(Semaphore::new(0));
         let (stopping, count) = (stopping.clone(), Arc::clone(&waiting));
         let limits = limits("http_max_request_body_size = 1024");
         let or_refusal =
             |body: Result<Bytes, Response>| body.map_or_else(|r| r, Bytes::into_response);
-        let answer = async move |uri: Uri, body: Body| {
-            let secs = uri.query().and_then(|q| q.parse().ok()).unwrap_or(0);
-            sleep(Duration::from_secs(secs)).await;
-            match uri.path() {
-                "/body" => or_refusal(bytes(&limits, body, Cap::General).await),
-                "/value" => or_refusal(bytes(&limits, body, Cap::Kv).await),
-                "/big" => vec![b'x'; 1 << 20].into_response(),
-                "/none" => StatusCode::NOT_FOUND.into_response(),
-                "/work" => tokio::task::block_in_place(|| {
-                    count.add_permits(1);
-                    std::thread::sleep(9 * S);
-                    "worked".into_response()
-                }),
-                "/header" => [("x-consul-knownleader", "true")].into_response(),
-                "/wait" => {
-                    count.add_permits(1);
-                    stopping.cancelled().await;
-                    "stopped".into_response()
+        let answer =
+            async move |uri: Uri, Extension(no_deadline): Extension<NoDeadline>, body: Body| {
+                let secs = uri.query().and_then(|q| q.parse().ok()).unwrap_or(0);
+                // Read their body first, then work.
+                if let "/lifted" | "/lifted-big" | "/kept" = uri.path() {
+                    if uri.path() != "/kept" {
+                        no_deadline.lift();
+                    }
+                    let body = to_bytes(body, 1024).await.unwrap();
+                    sleep(Duration::from_secs(secs)).await;
+                    return if uri.path() == "/lifted-big" {
+                        vec![b'x'; 1 << 20].into_response()
+                    } else {
+                        body.into_response()
+                    };
                 }
-                _ => format!("ok{secs}").into_response(),
-            }
-        };
+                sleep(Duration::from_secs(secs)).await;
+                match uri.path() {
+                    "/body" => or_refusal(bytes(&limits, body, Cap::General).await),
+                    "/value" => or_refusal(bytes(&limits, body, Cap::Kv).await),
+                    "/big" => vec![b'x'; 1 << 20].into_response(),
+                    "/none" => StatusCode::NOT_FOUND.into_response(),
+                    "/broken" => {
+                        let sent = Full::new(Bytes::from("hello"));
+                        let sent = sent.map_err(|e: Infallible| -> io::Error { match e {} });
+                        let end = async {
+                            sleep(S).await;
+                            Some(Err(io::ErrorKind::UnexpectedEof.into()))
+                        };
+                        let sent = sent.with_trailers(end).into_data_stream();
+                        Body::from_stream(sent).into_response()
+                    }
+                    "/work" => tokio::task::block_in_place(|| {
+                        count.add_permits(1);
+                        std::thread::sleep(9 * S);
+                        "worked".into_response()
+                    }),
+                    "/header" => [("x-consul-knownleader", "true")].into_response(),
+                    "/wait" => {
+                        count.add_permits(1);
+                        stopping.cancelled().await;
+                        "stopped".into_response()
+                    }
+                    _ => format!("ok{secs}").into_response(),
+                }
+            };
         (Router::new().fallback(answer), waiting)
     }
 
@@ -1247,6 +1283,119 @@ mod tests {
         assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
         assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
         assert!(read.ends_with("\r\n\r\n/#\n"), "{read}");
+    }
+
+    /// A `PUT` of `hello`, with a `Content-Length` or in chunks.
+    fn hello(target: &str, chunked: bool) -> Vec<u8> {
+        let body = if chunked {
+            "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+        } else {
+            "Content-Length: 5\r\n\r\nhello"
+        };
+        format!("PUT {target} HTTP/1.1\r\nHost: localhost\r\n{body}").into_bytes()
+    }
+
+    // req: ARC-6, API-001, SNAP-001
+    #[tokio::test(start_paused = true)]
+    async fn a_lifted_request_may_work_for_hours() {
+        // ruling: M5-Q79
+        for chunked in [false, true] {
+            let (mut client, _conn) = connect();
+            let start = Instant::now();
+            let request = hello("/lifted?20000", chunked);
+            client.write_all(&request).await.unwrap();
+            let (head, body) = read_answer(&mut client).await;
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            assert_eq!(body, b"hello");
+            assert_at(start, Instant::now(), 20_000);
+        }
+        // Without it; with a `Content-Length` only the writes have the deadline.
+        let (mut client, conn) = connect();
+        let start = Instant::now();
+        client.write_all(&hello("/kept?2000", true)).await.unwrap();
+        assert_at(start, conn.ended().await, 900);
+        assert_eq!(rest(&mut client).await, b"");
+    }
+
+    // req: ARC-6, API-001, SNAP-001
+    #[tokio::test(start_paused = true)]
+    async fn a_lifted_body_may_take_long() {
+        // ruling: M5-Q79
+        for (line, piece, end) in [
+            ("Content-Length: 34", &b"x"[..], &b""[..]),
+            ("Transfer-Encoding: chunked", b"1\r\nx\r\n", b"0\r\n\r\n"),
+        ] {
+            let (mut client, _conn) = connect();
+            let head = String::from_utf8(put_body(line)).unwrap();
+            let head = head.replace("/body", "/lifted");
+            client.write_all(head.as_bytes()).await.unwrap();
+            for _ in 0..34 {
+                sleep(30 * S).await;
+                client.write_all(piece).await.unwrap();
+            }
+            client.write_all(end).await.unwrap();
+            let (head, body) = read_answer(&mut client).await;
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            assert_eq!(body, [b'x'; 34]);
+        }
+    }
+
+    // req: ARC-6, API-001, SNAP-001
+    #[tokio::test(start_paused = true)]
+    async fn the_answer_has_900_s_again() {
+        // rulings: M5-Q12, Q79
+        for chunked in [false, true] {
+            let (mut client, conn) = connect();
+            let request = hello("/lifted-big?1000", chunked);
+            client.write_all(&request).await.unwrap();
+            sleep(1_000 * S).await;
+            assert_at(Instant::now(), conn.ended().await, 900);
+        }
+        // Nor does the next request on the connection go without.
+        let (mut client, conn) = connect();
+        let request = hello("/lifted?1000", false);
+        client.write_all(&request).await.unwrap();
+        assert_eq!(read_answer(&mut client).await.1, b"hello");
+        sleep(60 * S).await;
+        let start = Instant::now();
+        client.write_all(&hello("/kept?2000", true)).await.unwrap();
+        assert_at(start, conn.ended().await, 900);
+    }
+
+    // req: ARC-6, API-001, SNAP-001
+    #[tokio::test(start_paused = true)]
+    async fn a_go_on_that_waits_sets_no_deadline() {
+        let (mut client, _conn) = connect();
+        client.write_all(&put("/body", "")).await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(client.read_u8().await.unwrap());
+        }
+        // The body, which stays in the stream, leaves room for 24 bytes; the go-on has 25.
+        let request = put_body("Transfer-Encoding: chunked\r\nExpect: 100-continue");
+        let request = String::from_utf8(request).unwrap();
+        let request = request.replace("/body", "/lifted?2000");
+        client.write_all(request.as_bytes()).await.unwrap();
+        sleep(100 * S).await;
+        let mut read = [0; 1000 + 25];
+        client.read_exact(&mut read).await.unwrap();
+        assert!(read.ends_with(b"HTTP/1.1 100 Continue\r\n\r\n"));
+        client.write_all(b"5\r\nhello\r\n0\r\n\r\n").await.unwrap();
+        assert_eq!(read_answer(&mut client).await.1, b"hello");
+    }
+
+    // req: API-003, ARC-6, SNAP-001
+    #[tokio::test(start_paused = true)]
+    async fn a_body_that_fails_has_no_last_chunk() {
+        // ruling: M5-Q77
+        let (mut client, _conn) = connect();
+        client.write_all(&get("/broken")).await.unwrap();
+        let read = String::from_utf8(rest(&mut client).await).unwrap();
+        assert!(
+            read.contains("\r\nTransfer-Encoding: chunked\r\n"),
+            "{read}"
+        );
+        assert!(read.ends_with("\r\n\r\n5\r\nhello\r\n"), "{read}");
     }
 
     // req: ARC-6, API-003, SEC-003
