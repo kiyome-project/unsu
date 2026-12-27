@@ -16,6 +16,7 @@ use unsu_config::Config;
 
 use crate::bootstrap::{ExpectCtx, expect};
 use crate::gossip::{GROUP_TAG, GossipOptions, Membership, gossip_options, server_coordinates};
+use crate::gossip_view::Gossip;
 use crate::group::announce;
 use crate::health;
 use crate::join::retry_join;
@@ -308,6 +309,13 @@ impl<T: Transport> ServerNode<T> {
     #[must_use]
     pub fn membership(&self) -> &Membership<T> {
         &self.0.membership
+    }
+
+    /// The gossip pools as the agent's routes show them; it keeps neither alive.
+    #[must_use]
+    pub fn gossip(&self) -> Gossip {
+        let membership = &self.0.membership;
+        Gossip::new(membership.lan(), membership.wan())
     }
 
     /// Why the node must exit, once it must: `retry_join` ran out of attempts (`config.md`

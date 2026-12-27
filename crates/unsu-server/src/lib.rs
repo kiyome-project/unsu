@@ -766,6 +766,7 @@ mod coordinates;
 mod endpoints;
 mod forward;
 mod gossip;
+mod gossip_view;
 mod group;
 mod grpc_conn;
 mod health;
@@ -790,9 +791,10 @@ mod tombstone_gc;
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 pub use endpoints::autopilot_defaults;
 pub use gossip::{
-    EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
-    gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
+    BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
+    UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
+pub use gossip_view::Gossip;
 pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use offload::{LARGE, Permit};
 pub use propose::ProposeError;
