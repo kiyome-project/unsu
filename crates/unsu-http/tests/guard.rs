@@ -321,6 +321,26 @@ fn what_a_foreign_page_loads_is_refused() {
     }
 }
 
+// req: SEC-010, SEC-004
+#[test]
+fn a_link_of_a_foreign_page_takes_no_backup() {
+    // The browser would save the whole state, again and again while the page is open.
+    on_server("", async |app| {
+        let link = |site| {
+            let mut r = asked("GET", LOOPBACK, &["localhost:8500"], &[]);
+            *r.uri_mut() = "/v1/snapshot?stale".parse().unwrap();
+            loads(from_site(r, &[site]), "navigate", "document")
+        };
+        for site in ["cross-site", "same-site"] {
+            assert_refused(&send(&app, link(site)).await, site);
+        }
+        // Typed or a bookmark, and a link of the API's own site.
+        for site in ["none", "same-origin"] {
+            assert_eq!(status(&app, link(site)).await, 200, "{site}");
+        }
+    });
+}
+
 // req: SEC-010
 #[test]
 fn over_plain_http_to_another_address_a_foreign_page_is_not_seen() {
