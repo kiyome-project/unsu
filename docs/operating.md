@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
 
-The HTTP API has no routes below `/v1/agent`, `/v1/snapshot` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
+The HTTP API has no routes below `/v1/agent` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
 
 ## Who can reach the API, and what they can do
 
@@ -10,7 +10,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
@@ -114,6 +114,36 @@ Four things are different from Consul for a program that writes:
 - **A transaction keeps every field of a service.** Consul drops `Ports`, `AI` and `Connect` there without a word. unsu stores them and checks them as `/v1/catalog/register` does, so it can refuse one that Consul takes.
 - **A body that is sent in chunks closes its connection.** The answer has `Connection: close`, and the next request needs a new connection, on HTTPS with a new handshake. Let a program that writes often send a `Content-Length`.
 - **A key that is there twice, with an object or a list as the second value, is a 400.** Consul merges the two.
+
+## Backup and restore
+
+```sh
+curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot
+curl --fail --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+```
+
+**Backup**
+
+- **Look at the exit code of `curl`, and keep the `--fail`.** A backup that breaks off is an error, but `curl` has then written the part that arrived. Without `--fail` an error text such as `No cluster leader` becomes the file. Through a proxy that asks with HTTP/1.0 a cut backup looks like a whole one: ask the server itself, or let the proxy use HTTP/1.1.
+- **It must be done within 900 seconds**, or the connection is closed. A compressed snapshot of 1 GiB needs 1.2 MB/s for that, one of 4 GiB, the largest that a server takes back, 4.8 MB/s. It ends earlier if the client reads nothing for 60 s (`limits.rpc_client_timeout`).
+- **Keep the file as you keep a private key**: it holds the one of the Connect CA, if the cluster has one, and all values of the KV store.
+- Any server can be asked, and passes on what the leader has. With `?stale` it gives its own state, also without a leader: that can be old, and `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
+
+**Restore**
+
+- **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
+- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. Do not set `--max-time`, or set it high: a restore goes on without its client once all of the file has arrived.
+- A file that is cut or damaged, and an upload that breaks off, change nothing. After any other error look at the data before you try again: `may still apply` in the text means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
+- What a restore may contain and the memory it needs are below, under "Limits".
+
+**One backup or restore at a time on each server.** Another one gets a 500 `a snapshot save is already running` or `a snapshot restore is already running`. A restore through a follower takes the place of the leader too, and so does a backup without `?stale`.
+
+Four risks to know, as long as there are no ACLs:
+
+- **Whoever can connect can take a backup**, and with it every value and the private key of the Connect CA. With `?stale` a server that has no leader, or that was removed from the cluster, gives its state too. `block_endpoints = ["/v1/snapshot"]` closes the route on HTTP and HTTPS, for restores too; port 8300 stays open.
+- **One slow client can keep all others from backup and restore on a server**: an upload of a byte a minute holds the only place, and so does a backup that is read slowly, for up to 900 seconds. `allow_write_http_from` says who may send an upload.
+- **An upload is held in memory as a whole**, in addition to the 256 MiB for request bodies: up to 3 MiB more than `limits.restore_max_bytes`, and never more than 4 GiB, once for each server.
+- **A crafted snapshot takes more memory than its size shows**, up to 4.8 GiB at the default limits, see below. Who may send one can also replace all data.
 
 ## Limits
 

@@ -426,6 +426,7 @@ mod tests {
                 "/v1/operator/raft/peer",
                 "/v1/operator/raft/transfer-leader",
                 "/v1/query",
+                "/v1/snapshot",
                 "/v1/status/peers",
                 "/v1/txn",
             ] {
@@ -439,7 +440,8 @@ mod tests {
                 let app = router(Api::new(c.server(1).unwrap(), config));
                 let (parts, body) = app.oneshot(request.unwrap()).await.unwrap().into_parts();
                 let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
-                let text = String::from_utf8(body.into()).unwrap();
+                // An archive is no text.
+                let text = String::from_utf8_lossy(&body).into_owned();
                 let allow = parts
                     .headers
                     .get("allow")
@@ -497,6 +499,7 @@ mod tests {
             let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             let free = body_room();
+            // Not `/v1/snapshot`: its body is in no charge, there is one at a time on a server.
             for path in [
                 "/v1/catalog/register",
                 "/v1/catalog/deregister",

@@ -19,6 +19,8 @@ use tokio::time::{Instant, sleep, timeout};
 use unsu_config::https_tls;
 use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Server, ServerOptions};
+use unsu_state::KvRead as _;
+use unsu_structs::SnapshotRequest;
 
 struct Running {
     server: Server,
@@ -413,4 +415,144 @@ async fn long_headers_and_a_large_value_go_together() {
     let (status, body) = answer(&mut io).await;
     assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
     assert!(body.starts_with('['), "{body}");
+}
+
+/// A server that leads, with the key `old`.
+async fn leading() -> Running {
+    let s = start_with(-1, "bootstrap = true\n", "127.0.0.1:0").await;
+    wait_until("a leader", || s.server.leadership().borrow().is_some())
+        .await
+        .unwrap();
+    put(&s.server, "old", 0, b"v").await;
+    s
+}
+
+fn has(s: &Running, key: &str) -> bool {
+    s.server.reader().snapshot().kv_get(key).0.is_some()
+}
+
+/// `PUT /v1/snapshot` of `archive` in chunks, or with a `Content-Length` that is `more` than it
+/// has; the last chunk only without `more`.
+fn restore(archive: &[u8], chunked: bool, more: usize) -> Vec<u8> {
+    let length = archive.len();
+    let (line, size, end) = if chunked {
+        let end = if more == 0 { "\r\n0\r\n\r\n" } else { "\r\n" };
+        (
+            "Transfer-Encoding: chunked".into(),
+            format!("{length:x}\r\n"),
+            end,
+        )
+    } else {
+        (
+            format!("Content-Length: {}", length + more),
+            String::new(),
+            "",
+        )
+    };
+    let head = format!("PUT /v1/snapshot HTTP/1.1\r\nHost: localhost\r\n{line}\r\n\r\n{size}");
+    [head.as_bytes(), archive, end.as_bytes()].concat()
+}
+
+// req: API-001, SNAP-001, SNAP-002
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_goes_out_in_chunks_and_comes_back() {
+    let s = leading().await;
+    let get = "GET /v1/snapshot HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    let mut got = Vec::new();
+    let mut io = send(s.addr, get).await;
+    let read = timeout(Duration::from_secs(20), io.read_to_end(&mut got));
+    read.await.expect("still open").unwrap();
+    let at = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8(got[..at].to_vec()).unwrap();
+    // http-api.md §7.5
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+    assert!(head.contains("\r\nTransfer-Encoding: chunked"), "{head}");
+    let (mut chunks, mut archive) = (&got[at + 4..], Vec::new());
+    loop {
+        let at = chunks.windows(2).position(|w| w == b"\r\n").unwrap();
+        let size = std::str::from_utf8(&chunks[..at]).unwrap();
+        let size = usize::from_str_radix(size, 16).unwrap();
+        let chunk = &chunks[at + 2..];
+        archive.extend_from_slice(&chunk[..size]);
+        chunks = &chunk[size + 2..];
+        if size == 0 {
+            break;
+        }
+    }
+    assert_eq!(chunks, b"");
+
+    for chunked in [false, true] {
+        put(&s.server, "new", 0, b"v").await;
+        let mut io = TcpStream::connect(s.addr).await.unwrap();
+        io.write_all(&restore(&archive, chunked, 0)).await.unwrap();
+        let (status, body) = answer(&mut io).await;
+        assert_eq!((&*status, &*body), ("HTTP/1.1 200 OK", ""));
+        assert!(has(&s, "old") && !has(&s, "new"));
+    }
+}
+
+// req: API-001, SNAP-001, ARC-6
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_put_restores_nothing() {
+    // http-api.md §9.26; ruling: M5-Q48: an archive that is whole, but not its body.
+    let s = leading().await;
+    let archive = support::archive_with(50, &[("new".into(), b"v".to_vec())]);
+    for chunked in [false, true] {
+        let request = restore(&archive, chunked, 1);
+        let head = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let body = request[head..].to_vec();
+        // It closes its sending side, and reads why.
+        let mut io = TcpStream::connect(s.addr).await.unwrap();
+        io.write_all(&request).await.unwrap();
+        io.shutdown().await.unwrap();
+        let got = read(&mut io).await;
+        assert!(got.starts_with("HTTP/1.1 500 "), "{got}");
+        assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+        assert!(got.ends_with("\r\n\r\nunexpected EOF"), "{got}");
+        assert!(has(&s, "old") && !has(&s, "new"));
+        // It goes away. The go-on shows that the restore holds the slot and reads.
+        let expect = "HTTP/1.1\r\nExpect: 100-continue\r\n";
+        let request = String::from_utf8_lossy(&request[..head]).replacen("HTTP/1.1\r\n", expect, 1);
+        let mut io = send(s.addr, &request).await;
+        io.read_exact(&mut [0; 25]).await.unwrap();
+        io.write_all(&body).await.unwrap();
+        drop(io);
+        let free = async {
+            while let Err(e) = s.server.save_snapshot(SnapshotRequest::default()).await {
+                assert_eq!(e, "a snapshot save is already running");
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(Duration::from_secs(20), free).await.unwrap();
+        assert!(has(&s, "old") && !has(&s, "new"));
+    }
+}
+
+// req: API-001, SNAP-001, SEC-005
+#[tokio::test]
+async fn a_restore_refused_before_its_body_closes() {
+    let hcl = "bootstrap = true\nlimits {\n  restore_max_bytes = 1048576\n}\n";
+    let s = start_with(-1, hcl, "127.0.0.1:0").await;
+    wait_until("a leader", || s.server.leadership().borrow().is_some())
+        .await
+        .unwrap();
+    // http-api.md §9.26; rulings: M5-Q49, Q80
+    let length = (4 << 20) + 1;
+    let limit =
+        "snapshot archive is larger than the limit of 4194304 bytes (limits.restore_max_bytes)";
+    for (query, sent, text) in [
+        ("?stale", 1, "stale not allowed for restore"),
+        ("?dc=nope", 1, "No path to datacenter"),
+        ("", length, limit),
+    ] {
+        let request = format!(
+            "PUT /v1/snapshot{query} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+            length + 1,
+            "x".repeat(sent),
+        );
+        let got = read(&mut send(s.addr, &request).await).await;
+        assert!(got.starts_with("HTTP/1.1 500 "), "{got}");
+        assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+        assert!(got.ends_with(&format!("\r\n\r\n{text}")), "{got}");
+    }
 }

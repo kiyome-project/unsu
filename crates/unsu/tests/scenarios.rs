@@ -8,8 +8,8 @@
 //!   `stale`, `stale-max-stale`, `consistent`, `cached-…` and `kv-cached`, `index-…` but for
 //!   `index-invalid`, `pretty`, `gzip` and `gzip-error`, `dc-own`, `peer-param`, `filter-…` and
 //!   `json-malformed-body`;
-//! - those of routes that unsu does not serve yet: `agent`, `agent-node`, `agent-self`, the three
-//!   of `operator`, and `snapshot`.
+//! - those of routes that unsu does not serve yet: `agent`, `agent-node`, `agent-self`, and the
+//!   three of `operator`.
 
 #![allow(
     clippy::unwrap_used,
@@ -44,8 +44,10 @@ fn healthy(http: &HttpTransport, url: &str, node: &str) -> bool {
 
 /// Replays scenario `name` against a server of its own. Nothing may differ from the recording.
 fn replay(name: &str) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/api");
-    let scenario = Scenario::load(&dir.join(format!("scenarios/{name}.toml"))).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = root.join("fixtures/api");
+    let mut scenario = Scenario::load(&dir.join(format!("scenarios/{name}.toml"))).unwrap();
+    scenario.root = root;
     let recorded = fixtures::read(&dir.join(format!("recorded-server/{name}.json"))).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let args = ["-dev", "-node=server-1", "-datacenter=unsu-ref"];
@@ -62,7 +64,9 @@ fn replay(name: &str) {
 
     let replayed = fixtures::record(&scenario, &url, &http).unwrap();
     // The leader takes a node that is no member out of the catalog after 60 s (server.md §10).
-    assert!(healthy(&http, &url, "client-1"), "the replay took too long");
+    // The restore of `snapshot` takes it out too.
+    let is_there = name == "snapshot" || healthy(&http, &url, "client-1");
+    assert!(is_there, "the replay took too long");
     let mut differences = fixtures::compare(&recorded, &replayed, &scenario.normalize);
     // `/steps/3/…` with the name of the step
     for (i, step) in scenario.steps.iter().enumerate() {
@@ -84,5 +88,5 @@ macro_rules! scenarios_replay_as_recorded {
     )*};
 }
 scenarios_replay_as_recorded! {
-    catalog coordinate health index_tables kv kv_smoke near_node_meta query session txn
+    catalog coordinate health index_tables kv kv_smoke near_node_meta query session snapshot txn
 }

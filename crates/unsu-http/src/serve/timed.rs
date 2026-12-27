@@ -138,10 +138,8 @@ impl State {
 /// Lets the handler of this request take the 900 s off it (ruling M5-Q79). In the extensions of
 /// every request.
 #[derive(Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "for the snapshot routes"))]
 pub(crate) struct NoDeadline(pub(super) Exchange);
 
-#[cfg_attr(not(test), expect(dead_code, reason = "for the snapshot routes"))]
 impl NoDeadline {
     /// The handler may take as long as it does, and must itself end a body that stalls. The answer
     /// has [`ANSWER`] again.
@@ -366,13 +364,18 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
 
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+    use axum::http::Request;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
     use tokio::time::{sleep, timeout};
+    use tower::ServiceExt as _;
 
     use super::*;
     use crate::serve::tests::{
         Conn, assert_at, connect, connect_tls, get, put, put_body, read_answer,
     };
+    use crate::support::{Cluster, Opts, config, sim};
+    use crate::{Api, ConnInfo, router};
 
     const S: Duration = Duration::from_secs(1);
 
@@ -787,6 +790,36 @@ mod tests {
         }
         exchange.state().flushed();
         assert!(matches!(exchange.state().phase, Phase::Idle(_)));
+    }
+
+    // req: ARC-6, API-001, SNAP-001
+    #[test]
+    fn only_a_restore_is_lifted() {
+        // ruling: M5-Q79
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            for (method, path, lifted) in [
+                ("PUT", "/v1/snapshot?stale", true),
+                ("GET", "/v1/snapshot?dc=nope", false),
+                ("PUT", "/v1/kv/", false),
+            ] {
+                let (_, exchange) = Timed::new(());
+                exchange.begin(Some(1));
+                let request = Request::builder().method(method).uri(path);
+                let request = request.extension(conn).header("host", "localhost");
+                let request = request.extension(NoDeadline(exchange.clone()));
+                let answer = app.clone().oneshot(request.body(Body::empty())?).await?;
+                assert!(!answer.status().is_success());
+                let deadline = exchange.state().deadline();
+                assert_eq!(deadline.is_none(), lifted, "{method} {path}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: ARC-6, API-003
