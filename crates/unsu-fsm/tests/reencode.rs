@@ -301,6 +301,8 @@ fn limits(max_elements: u64, state_bin: u64) -> RestoreLimits {
         },
         max_elements,
         decoded_bytes: u64::MAX,
+        max_structs: usize::MAX,
+        max_depth: usize::MAX,
     }
 }
 

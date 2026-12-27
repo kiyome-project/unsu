@@ -870,6 +870,8 @@ const TINY: RestoreLimits = RestoreLimits {
     },
     max_elements: 1,
     decoded_bytes: 1,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 // req: RFT-003, FSM-3
@@ -1526,6 +1528,8 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
         },
         max_elements: size.units,
         decoded_bytes: u64::MAX,
+        max_structs: usize::MAX,
+        max_depth: usize::MAX,
     });
     m.check_build().unwrap();
     let checked = m.reader().snapshot();
@@ -1571,6 +1575,8 @@ async fn oversize_build_without_a_pair_before_answers_nothing_newer() {
         },
         max_elements: 1,
         decoded_bytes: u64::MAX,
+        max_structs: usize::MAX,
+        max_depth: usize::MAX,
     });
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
     answers_nothing_newer(&mut m).await;

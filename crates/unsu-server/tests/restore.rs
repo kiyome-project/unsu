@@ -366,8 +366,8 @@ fn second_restore_is_busy() {
 
 // req: RFT-003, FSM-2
 #[test]
-fn archive_index_at_2_63_is_refused_before_propose() {
-    // ruling: M4c-Q114.
+fn archive_index_above_2_53_is_refused_before_propose() {
+    // ruling: M5-Q93.
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
@@ -376,13 +376,13 @@ fn archive_index_at_2_63_is_refused_before_propose() {
         let s = c.server(1).unwrap();
         let (before, index) = (last_log_index(&s), s.reader().snapshot().index());
         let err = s
-            .restore(archive_with(1 << 63, &[("k".into(), b"v".to_vec())]))
+            .restore(archive_with((1 << 53) + 1, &[("k".into(), b"v".to_vec())]))
             .await
             .unwrap_err();
         assert!(matches!(err, RestoreError::Refused(_)), "{err}");
         assert_eq!(
             err.to_string(),
-            "snapshot index 9223372036854775808 is too large to restore: it must be below 2^63"
+            "the snapshot's Index 9007199254740993 is too large to restore: it must be at most 2^53"
         );
         assert_eq!(last_log_index(&s), before);
         assert_eq!(s.reader().snapshot().index(), index);
@@ -395,8 +395,8 @@ fn archive_index_at_2_63_is_refused_before_propose() {
 
 // req: RFT-003, FSM-2
 #[test]
-fn archive_index_below_2_63_is_accepted() {
-    // ruling: M4c-Q114, M4c-Q36.
+fn archive_index_of_2_53_is_accepted() {
+    // ruling: M5-Q93, M4c-Q36.
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
@@ -404,9 +404,9 @@ fn archive_index_below_2_63_is_accepted() {
         c.wait_leader(&[1]).await?;
         let s = c.server(1).unwrap();
         let committed = s
-            .restore(archive_with((1 << 63) - 1, &[("k".into(), b"v".to_vec())]))
+            .restore(archive_with(1 << 53, &[("k".into(), b"v".to_vec())]))
             .await?;
-        assert_eq!(committed.index, 1 << 63);
+        assert_eq!(committed.index, (1 << 53) + 1);
         let next = s.propose(kv_set("after", b"v".to_vec())).await?;
         assert_eq!(next.index, committed.index + 1);
         assert_eq!(s.halted(), None);

@@ -74,6 +74,8 @@ pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     // the size of Rust types, so another build of unsu may count an entry otherwise: only the
     // distance keeps servers from answering it differently.
     decoded_bytes: RESTORE_MAX_BYTES_CEILING,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 // ruling: M4d-Q100: the state machine refuses what would outgrow a restore.

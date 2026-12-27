@@ -10,11 +10,11 @@ pub const BODY_MAX_ELEMENTS: u64 = 65_536;
 /// The most structs inside each other in one request body: the 40 that the HTTP API takes and what
 /// the RPC form has around them (ruling: M5-Q86). Only a sidecar in a sidecar nests without end,
 /// and its frames can overflow a worker's stack.
-const BODY_MAX_STRUCTS: usize = 48;
+pub const BODY_MAX_STRUCTS: usize = 48;
 
 /// The most lists, maps and structs inside each other in one request body (ruling: M5-Q92). An
 /// answer has more of them around an object than its request had, and a reader ends at 256.
-const BODY_MAX_DEPTH: usize = 240;
+pub const BODY_MAX_DEPTH: usize = 240;
 
 /// msgpack nil.
 const NIL: u8 = 0xc0;

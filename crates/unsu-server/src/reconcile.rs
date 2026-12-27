@@ -1712,6 +1712,8 @@ mod tests {
                 },
                 max_elements: 1 << 20,
                 decoded_bytes: u64::MAX,
+                max_structs: usize::MAX,
+                max_depth: usize::MAX,
             }),
             ..Opts::default()
         };

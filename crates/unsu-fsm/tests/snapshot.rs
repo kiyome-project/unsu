@@ -553,6 +553,8 @@ fn restore_refuses_an_archive_over_its_limits() {
             },
             max_elements: 1 << 26,
             decoded_bytes: 1 << 30,
+            max_structs: usize::MAX,
+            max_depth: usize::MAX,
         }
     );
     let size = u64::try_from(state_bin(&archive(PHASE1)).len()).unwrap();

@@ -58,7 +58,7 @@ use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
     check_counted, check_save, prepare_restore, save_snapshot, saved_size,
 };
-use unsu_rpc::{GROUP_LEN, group_hex};
+use unsu_rpc::{BODY_MAX_DEPTH, BODY_MAX_STRUCTS, GROUP_LEN, group_hex};
 use unsu_state::INSERTING_NODE;
 
 use crate::group::GroupFile;
@@ -182,9 +182,9 @@ pub enum MachineError {
     /// A snapshot ID that is not `<base>-<term>-<index>-<n>[-<id>-<len>]`.
     #[error("snapshot ID {0:?} is not <base>-<term>-<index>-<n>[-<id>-<len>]")]
     SnapshotId(String),
-    /// A user archive whose `Index` is 2^63 or more (ruling M4c-Q114).
+    /// A user archive whose `Index` is above 2^53 (ruling M5-Q93).
     // unsu text
-    #[error("snapshot index {0} is too large to restore: it must be below 2^63")]
+    #[error("the snapshot's Index {0} is too large to restore: it must be at most 2^53")]
     IndexTooLarge(u64),
     /// A user archive or staging longer than [`RESTORE_ARCHIVE_CEILING`] (ruling M4c-Q115).
     // unsu text
@@ -604,7 +604,7 @@ impl Machine {
     ///   the limits, a raw length over `state_bin + 2 × small_member + 1 MiB`
     ///   included (`TooLarge` of the `archive`; ruling M4c-Q115), or when its state would save
     ///   above the apply ceiling (`SavesTooLarge`; ruling M4d-Q75);
-    /// - [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more (Q114);
+    /// - [`MachineError::IndexTooLarge`] for an `Index` above 2^53 (M5-Q93);
     /// - [`MachineError::Unread`], [`MachineError::AfterGzip`] and
     ///   [`MachineError::GzipEnd`] for bytes after the tar or the gzip stream (Q115), the last
     ///   also for a gzip trailer that is cut or wrong;
@@ -621,14 +621,22 @@ impl Machine {
             tests::decoding();
             Ok(archive)
         };
-        let prepared = prepare_restore(open, self.limits).map_err(|e| archive_error(archive, e))?;
+        // ruling: M5-Q92: what a request may hold, and in its last service the `Proxy` with the
+        // `AccessLogs` that a save writes also where the request had none. The apply and the
+        // start take any nesting.
+        let limits = RestoreLimits {
+            max_structs: BODY_MAX_STRUCTS + 2,
+            max_depth: BODY_MAX_DEPTH,
+            ..self.limits
+        };
+        let prepared = prepare_restore(open, limits).map_err(|e| archive_error(archive, e))?;
         // ruling: M4d-Q75: the state must save again within the apply ceiling.
         prepared.check_saved(APPLY_RESTORE_LIMITS)?;
         let meta = prepared.meta().clone();
-        // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
-        // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
-        // `LockIndex` saturates).
-        if meta.index >= 1 << 63 {
+        // ruling: M5-Q93: what JavaScript holds exactly. So `base` stays small (M4c-Q36) and
+        // `log index + base` cannot overflow (M4c-Q114). The tables' own indexes are taken as
+        // they are and enter no sum (a lock's `LockIndex` saturates).
+        if meta.index > 1 << 53 {
             return Err(MachineError::IndexTooLarge(meta.index));
         }
         check_archive_end(archive, raw_bound(self.limits)).map_err(|e| end_error(archive, e))?;

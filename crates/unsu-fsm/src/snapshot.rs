@@ -71,6 +71,12 @@ pub struct RestoreLimits {
     /// cluster took in small writes can count as more than its `state.bin`, and [`check_save`]
     /// does not look at it.
     pub decoded_bytes: u64,
+    /// Structs inside each other in one record, as `kiyome_codec::Options::max_struct_depth`
+    /// counts them.
+    pub max_structs: usize,
+    /// Lists, maps and structs inside each other in one record, as
+    /// `kiyome_codec::Options::max_depth` counts them.
+    pub max_depth: usize,
 }
 
 /// The limits [`Fsm::restore`] applies unless [`Fsm::with_restore_limits`]
@@ -87,6 +93,8 @@ pub const DEFAULT_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     },
     max_elements: 1 << 26,
     decoded_bytes: 1 << 30,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 /// The size a state must not exceed, so that a snapshot of it can be built and restored on every
@@ -101,6 +109,8 @@ pub const STATE_CEILING: RestoreLimits = RestoreLimits {
     },
     max_elements: 1 << 28,
     decoded_bytes: u64::MAX,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 /// `part` of `of` of the size in `limits`.
@@ -136,6 +146,8 @@ pub const NO_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     },
     max_elements: u64::MAX,
     decoded_bytes: u64::MAX,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 /// The first record type of Consul Enterprise (§5.1).
@@ -271,17 +283,17 @@ pub enum SnapshotError {
 /// The bytes of memory that the records of a restore may take, and how many are left
 /// (ruling M5-Q91).
 struct Decoded {
-    limit: u64,
+    limits: RestoreLimits,
     left: Budget,
     /// The length of the largest record so far.
     largest: u64,
 }
 
 impl Decoded {
-    fn new(limit: u64) -> Self {
+    fn new(limits: RestoreLimits) -> Self {
         Self {
-            limit,
-            left: byte_budget(limit),
+            limits,
+            left: byte_budget(limits.decoded_bytes, limits),
             largest: 0,
         }
     }
@@ -295,7 +307,7 @@ impl Decoded {
 
     /// The value of the record `raw`.
     fn value<T: DeserializeOwned>(&mut self, kind: u8, raw: &[u8]) -> Result<T, SnapshotError> {
-        let limit = self.limit;
+        let limit = self.limits.decoded_bytes;
         let error = |source| match source {
             kiyome_codec::Error::ByteBudget { .. } => SnapshotError::DecodedTooLarge { limit },
             source => SnapshotError::Decode { kind, source },
@@ -310,9 +322,12 @@ impl Decoded {
     }
 
     fn charge(&mut self, bytes: u64) -> Result<(), SnapshotError> {
-        let left = (self.left.remaining_bytes().checked_sub(bytes))
-            .ok_or(SnapshotError::DecodedTooLarge { limit: self.limit })?;
-        self.left = byte_budget(left);
+        let left = (self.left.remaining_bytes().checked_sub(bytes)).ok_or(
+            SnapshotError::DecodedTooLarge {
+                limit: self.limits.decoded_bytes,
+            },
+        )?;
+        self.left = byte_budget(left, self.limits);
         Ok(())
     }
 
@@ -343,10 +358,12 @@ const OBJECT_BYTES: u64 = 300;
 /// two counts of its `Arc`.
 const OPAQUE_BYTES: u64 = 40;
 
-/// A budget of `bytes` alone: the elements are counted by then.
-fn byte_budget(bytes: u64) -> Budget {
+/// A budget of `bytes`, and of the nesting of `limits`: the elements are counted by then.
+fn byte_budget(bytes: u64, limits: RestoreLimits) -> Budget {
     let mut options = Options::default();
     options.max_bytes = Some(bytes);
+    options.max_struct_depth = Some(limits.max_structs);
+    options.max_depth = Some(limits.max_depth);
     Budget::with_options(options)
 }
 
@@ -967,7 +984,7 @@ fn restore_all<R: Read>(
         limit: limits.archive.state_bin,
         used: 0,
     };
-    let mut decoded = Decoded::new(limits.decoded_bytes);
+    let mut decoded = Decoded::new(limits);
     while let Some(rec) = records.next() {
         let rec = rec?;
         decoded.record(rec.raw)?;

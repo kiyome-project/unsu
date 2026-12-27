@@ -10,6 +10,7 @@
 
 mod support;
 
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use kiyome_codec::MAX_DEPTH;
@@ -21,7 +22,8 @@ use tokio::time::Instant;
 use tracing::Level;
 use turmoil::net::TcpStream;
 use unsu_fsm::Fsm;
-use unsu_structs::{IndexedNodeServices, NodeSpecificRequest};
+use unsu_server::RestoreError;
+use unsu_structs::{IndexedNodeServices, NodeSpecificRequest, SnapshotRequest};
 
 const S: Duration = Duration::from_secs(1);
 
@@ -56,6 +58,20 @@ fn register(structs: usize) -> Vec<u8> {
     ])
 }
 
+/// A `Catalog.Register` of `levels` inside each other: the lists in the `Config` of a proxy.
+fn lists(levels: usize) -> Vec<u8> {
+    let config = map(&[("a", &[&vec![0x91; levels - 5][..], &[0x90]].concat())]);
+    let service = map(&[
+        ("Service", &enc(&"deep")),
+        ("Proxy", &map(&[("Config", &config)])),
+    ]);
+    map(&[
+        ("Node", &enc(&"n")),
+        ("Address", &enc(&"192.0.2.1")),
+        ("Service", &service),
+    ])
+}
+
 /// A `Txn.Apply` of `structs` inside each other, whose node [`register`] has made.
 fn txn(structs: usize) -> Vec<u8> {
     let set = map(&[
@@ -86,6 +102,9 @@ fn on_server<T: Future<Output = Result> + 'static>(
 /// Runs `test` where this process may have `files` open files, which servers read at their start.
 /// Connections of the simulation take none.
 fn with_files(files: u64, test: impl FnOnce()) {
+    // `cargo test` runs the tests of this file in one process, which has one limit.
+    static LIMIT: Mutex<()> = Mutex::new(());
+    let _alone = LIMIT.lock().unwrap_or_else(PoisonError::into_inner);
     let nofile = Resource::RLIMIT_NOFILE;
     let (soft, hard) = getrlimit(nofile).unwrap();
     setrlimit(nofile, files, hard).unwrap();
@@ -172,21 +191,47 @@ fn an_entry_and_an_archive_have_no_such_limit() {
     // rulings: M5-Q86, M5-Q92: they hold only what passed.
     let mut fsm = Fsm::new();
     fsm.apply(1, 0, &raw(0, &register(60))).unwrap();
-    // 249 levels: 245 lists in the `Config` of a proxy.
-    let config = map(&[("a", &[&[0x91; 244][..], &[0x90]].concat())]);
-    let service = map(&[
-        ("Service", &enc(&"deep")),
-        ("Proxy", &map(&[("Config", &config)])),
-    ]);
-    let deep = map(&[
-        ("Node", &enc(&"n")),
-        ("Address", &enc(&"192.0.2.1")),
-        ("Service", &service),
-    ]);
-    fsm.apply(2, 0, &raw(0, &deep)).unwrap();
+    fsm.apply(2, 0, &raw(0, &lists(249))).unwrap();
     let mut restored = Fsm::new();
     restored.restore(&archive_of(2, &fsm)).unwrap();
     assert_eq!(archive_of(2, &restored), archive_of(2, &fsm));
+}
+
+// req: ARC-6, SNAP-001, SNAP-002
+#[test]
+fn a_restore_nests_no_deeper_than_a_request() {
+    // ruling: M5-Q92: a reader of the answers ends at 256 levels, and HTTP asks such a reader.
+    let mut sim = sim(200);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        // What a request may hold comes back from its own backup, wherever its nesting ends.
+        for body in [register(47), register(48), lists(240)] {
+            rpc(&support::addr(1), "Catalog.Register", &body).await?;
+            let (_, mut saved) = s.save_snapshot(SnapshotRequest::default()).await?;
+            let mut archive = Vec::new();
+            saved.read_to_end(&mut archive).await?;
+            drop(saved);
+            s.restore(archive).await?;
+        }
+        let before = s.metrics().borrow().last_log_index;
+        for body in [register(51), lists(241), lists(256)] {
+            let mut fsm = Fsm::new();
+            fsm.apply(1, 0, &raw(0, &body)).unwrap();
+            let e = s.restore(archive_of(1, &fsm)).await.unwrap_err();
+            assert!(matches!(e, RestoreError::Refused(_)), "{e}");
+            assert!(
+                e.to_string().contains(" inside each other")
+                    || e.to_string().contains("nesting deeper"),
+                "{e}"
+            );
+        }
+        assert_eq!(s.metrics().borrow().last_log_index, before);
+        Ok(())
+    });
+    sim.run().unwrap();
 }
 
 // req: ARC-6, WIRE-004
