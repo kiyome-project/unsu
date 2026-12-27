@@ -1,5 +1,6 @@
 #!/bin/sh
 # Waits until the unsu reference cluster is up: a leader, 4 alive members, 4 passing serfHealth checks, datacenter unsu-ref.
+# So does the profile `compat`, asked in the container of its server-1.
 # Usage: ready.sh [--timeout SECONDS]   (default 60). Exit 0 when ready, else 1 with "ready: <reason>".
 # Sourced with READY_LIB=1 it only defines the parsers (used by ready_test.sh).
 set -u
@@ -12,9 +13,9 @@ config_dc() {
     sed -n 's/^[[:space:]]*{[[:space:]]*"Config": *{\([^}]*\)}.*/\1/p' | sed -n 's/.*"Datacenter": *"\([^"]*\)".*/\1/p'
 }
 
-# Number of alive members in /v1/agent/members (stdin); Status follows the Tags object.
+# Number of alive members in /v1/agent/members (stdin). A tag of that name would be a string.
 alive_count() {
-    grep -o '}, *"Status": *1[,}]' | wc -l
+    grep -o '"Status": *1[,}]' | wc -l
 }
 
 # Number of serfHealth checks in /v1/health/state/passing (stdin).

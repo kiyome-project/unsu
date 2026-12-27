@@ -1,15 +1,8 @@
 //! The scenarios recorded from a Consul 2.1.1 server that leads (`fixtures/api/recorded-server/`),
-//! replayed against `unsu agent -dev` (ruling M5-Q59). Not among them:
-//! - `status`, whose lists name the four agents of the recorded cluster; its steps are in
-//!   `crates/unsu-http/tests/conventions.rs`;
-//! - `coordinate-cluster`, for the same reason, in `coordinate.rs` there;
-//! - `conventions`, with steps of the agent's routes. 20 of its 44 steps are in `conventions.rs`
-//!   and `kv.rs` there. The rest is not compared with the recording yet: `register`, `put`,
-//!   `stale`, `stale-max-stale`, `consistent`, `cached-…` and `kv-cached`, `index-…` but for
-//!   `index-invalid`, `pretty`, `gzip` and `gzip-error`, `dc-own`, `peer-param`, `filter-…` and
-//!   `json-malformed-body`;
-//! - those of routes that unsu does not serve yet: `agent`, `agent-node`, `agent-self`, and the
-//!   three of `operator`.
+//! replayed against `unsu agent -dev` (ruling M5-Q59). `compat-api` (`fixtures/api/compat.sh`)
+//! replays all twenty against three servers and a client agent. Not among those here, as they need
+//! that cluster or differ in a known step: `agent`, `agent-node`, `agent-self`, `conventions`,
+//! `coordinate-cluster`, `status` and the three of `operator`.
 
 #![allow(
     clippy::unwrap_used,

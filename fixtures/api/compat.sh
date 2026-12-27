@@ -1,0 +1,75 @@
+#!/bin/sh
+# compat-api: replays the API scenarios against a fresh cluster of unsu servers each and compares
+# them with the recordings of a Consul 2.1.1 server that leads (fixtures/api/recorded-server/).
+#   fixtures/api/compat.sh [SCENARIO ...]       such as `status kv`; all without a name
+# What may differ is in compat-known-failures.txt. The recordings, and the agents' logs of each
+# scenario in logs/, stay in target/compat/. Never beside the profile `reference`, which
+# record.sh starts: the addresses are the same.
+set -eu
+cd "$(dirname "$0")/../.."
+OUT=target/compat
+API=http://10.89.240.11:8500
+if [ $# -eq 0 ]; then
+    for file in fixtures/api/scenarios/*.toml; do set -- "$@" "$(basename "$file" .toml)"; done
+fi
+PROJECT=$(sed -n 's/^name: *//p' devenv/compose.yaml)
+# Runs a command in the container of server-1, whose localhost:8500 is unsu.
+on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
+down() { ./dev compose --profile compat down -v >/dev/null 2>&1 || true; }
+trap down EXIT
+trap 'exit 130' INT TERM
+
+leads() { [ "$(on_server curl -s "$API/v1/status/leader")" = '"10.89.240.11:8300"' ]; }
+# A new cluster with a leader, four members and four passing serfHealth, led by server-1.
+# `?id=` does not decide who leads next (M4c-Q139): it is the server that waits least for a
+# leader, and it draws that time once, at its start. So a cluster gets one transfer.
+start() {
+    down
+    ./dev compose --profile compat up -d >>"$OUT/logs/compose" 2>&1
+    on_server sh -s <devenv/reference/ready.sh || return 1
+    leads || on_server curl -s -X POST "$API/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-000000000001" >/dev/null
+    for _ in 1 2 3 4 5; do
+        ! leads || return 0
+        sleep 1
+    done
+    echo "compat.sh: server-1 does not lead, so again" >&2
+    return 1
+}
+keep_logs() {
+    mkdir -p "$OUT/logs/$name"
+    for i in 1 2 3; do cp "$OUT/server-$i/log" "$OUT/logs/$name/server-$i"; done
+    podman logs "${PROJECT}_compat-client_1" >"$OUT/logs/$name/client-1" 2>&1
+}
+fail() {
+    echo "compat.sh: $name: $1" >&2
+    keep_logs || true
+    exit 1
+}
+coordinates() { on_server curl -s "$API/v1/coordinate/nodes" | grep -o '"Node":' | wc -l; }
+
+rm -rf "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
+mkdir -p "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
+./dev sh -c "cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu $OUT/bin/unsu"
+for name in "$@"; do
+    n=1
+    until start; do
+        n=$((n + 1))
+        [ $n -le 15 ] || fail "no cluster that server-1 leads"
+    done
+    n=0
+    until [ "$name" != coordinate-cluster ] || [ "$(coordinates)" -eq 4 ]; do
+        n=$((n + 1))
+        [ $n -le 60 ] || fail "not every node has a coordinate"
+        sleep 1
+    done
+    # The recorder gives up at the first status that is not the expected one. So it is not told:
+    # the comparison sees each status, and the steps after it.
+    sed '/^expect_status *=/d' "fixtures/api/scenarios/$name.toml" >"$OUT/scenarios/$name.toml"
+    # One that cannot be recorded lacks all its steps in the comparison.
+    NETWORK=${PROJECT}_ref ./dev cargo xtask fixtures record --target "$API" \
+        --out "$OUT/recorded" "$OUT/scenarios/$name.toml" || true
+    keep_logs
+done
+down
+./dev cargo xtask fixtures compat --recorded fixtures/api/recorded-server --actual "$OUT/recorded" \
+    --known fixtures/api/compat-known-failures.txt "$@"
