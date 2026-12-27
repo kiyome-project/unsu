@@ -517,9 +517,13 @@ async fn a_cut_put_restores_nothing() {
         io.read_exact(&mut [0; 25]).await.unwrap();
         io.write_all(&body).await.unwrap();
         drop(io);
+        // By a restore of no archive: a save gives the slot back only some time after its drop.
         let free = async {
-            while let Err(e) = s.server.save_snapshot(SnapshotRequest::default()).await {
-                assert_eq!(e, "a snapshot save is already running");
+            let probe = || {
+                let archive = std::io::Cursor::new(b"none");
+                (s.server).restore_snapshot(SnapshotRequest::default(), archive)
+            };
+            while probe().await.unwrap_err() == "a snapshot restore is already running" {
                 sleep(Duration::from_millis(5)).await;
             }
         };
