@@ -8,6 +8,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody as _};
 use axum::http::{HeaderValue, header};
+use common::support::capture::Logs;
 use common::support::{archive_with, members, random, tar_gz};
 use common::{
     Answer, Host, assert_steps, cut, get, on_host, on_three, put, register, request, send,
@@ -156,7 +157,9 @@ fn a_broken_save_breaks_the_body() {
             put(&t.leader.server, &format!("a{i}"), 0, &value).await;
         }
         t.converged().await;
-        for app in [&t.leader.app, &t.follower.app] {
+        let logs = Logs::default();
+        let _guard = tracing::subscriber::set_default(logs.clone());
+        for (done, app) in [&t.leader.app, &t.follower.app].into_iter().enumerate() {
             let res = app.clone().oneshot(request("GET", PATH)).await.unwrap();
             assert_eq!(res.status(), 200);
             let mut body = res.into_body();
@@ -166,6 +169,8 @@ fn a_broken_save_breaks_the_body() {
             tokio::time::sleep(Duration::from_secs(6)).await;
             let end = body.collect().await;
             assert!(end.is_err());
+            let why = "a save broke off: \"the peer read nothing within the timeout\"";
+            assert_eq!(logs.count(tracing::Level::DEBUG, why), done + 1);
             // The next one can start.
             assert_saved(&get(app, PATH).await);
         }

@@ -1449,7 +1449,7 @@ pub async fn snapshot_call(
 }
 
 /// A `tracing` subscriber that keeps each event from INFO up (openraft and turmoil write GiB
-/// below it) as `target message key=value ...`.
+/// below it), and those of a snapshot from DEBUG up, as `target message key=value ...`.
 pub mod capture {
     use std::fmt::Write as _;
     use std::sync::{Arc, Mutex};
@@ -1491,7 +1491,13 @@ pub mod capture {
 
     impl Subscriber for Logs {
         fn enabled(&self, m: &Metadata<'_>) -> bool {
-            *m.level() <= Level::INFO
+            let is_snapshot = m.target() == "unsu_server::snapshot_conn";
+            *m.level()
+                <= if is_snapshot {
+                    Level::DEBUG
+                } else {
+                    Level::INFO
+                }
         }
         fn new_span(&self, _: &Attributes<'_>) -> Id {
             Id::from_u64(1)

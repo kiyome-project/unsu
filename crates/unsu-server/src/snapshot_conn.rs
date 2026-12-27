@@ -725,7 +725,14 @@ impl Server {
         let reply = std::mem::take(&mut saved.reply);
         let (mut to, from) = tokio::io::duplex(FILE_CHUNK);
         let idle = self.0.config.limits.rpc_client_timeout;
-        let task = tokio::spawn(async move { saved.send(&mut to, idle).await });
+        let task = tokio::spawn(async move {
+            let sent = saved.send(&mut to, idle).await;
+            if let Err(why) = &sent {
+                // The client only sees that no more comes.
+                tracing::debug!("a save broke off: {:?}", logged(why));
+            }
+            sent
+        });
         let archive = Archive {
             from,
             task: AbortOnDropHandle::new(task),
