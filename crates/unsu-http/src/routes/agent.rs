@@ -2,6 +2,7 @@
 //! read these take only what is named here (ruling M5-Q81).
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -9,7 +10,8 @@ use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::time::timeout;
 use unsu_server::{BUILD_VERSION, LARGE, Permit};
 
 use super::{Args, GET};
@@ -18,12 +20,15 @@ use crate::budget::Charge;
 use crate::conventions::{json, route, text};
 use crate::debug_config::debug_config;
 
-/// About what a member and a CPU take in an answer, to tell a large one (unsu values).
-const MEMBER: usize = 512;
+/// About what a CPU takes in an answer, to tell a large one (unsu value).
 const CPU: usize = 2_048;
 
 /// One look at the machine at a time (unsu value): it holds a thread that Raft's files need too.
 static LOOKS: Semaphore = Semaphore::const_new(1);
+
+/// The longest wait for a look (unsu value): a file system that hangs would hold every connection
+/// that asks.
+const LOOK_MAX: Duration = Duration::from_secs(7);
 
 pub(super) fn router() -> Router<Api> {
     Router::new()
@@ -39,10 +44,10 @@ fn failed(problem: String) -> Response {
 // ruling: M5-Q82
 async fn own((State(api), ..): Args) -> Result<Response, Response> {
     let config = &*api.config;
-    let members = api.gossip.members(false, "").await.map_err(failed)?;
-    let mut members = members.into_iter().flatten();
-    let member = members.find(|m| m.name == config.node_name);
-    let tags = member.as_ref().and_then(|m| m.tags.as_ref());
+    let mut charge = Charge::new(0)?;
+    let (pools, permit) = api.gossip.own().await;
+    charge.permit = permit;
+    let tags = pools.member.as_ref().and_then(|m| m.tags.as_ref());
     let tag = |name| tags.and_then(|tags| tags.get(name)).map_or("", |v| v);
     let id = tag("id");
     let (_, revision) = tag("build").split_once(':').unwrap_or_default();
@@ -87,9 +92,8 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
             ]),
         ),
     ]);
-    for (name, wan) in [("serf_lan", false), ("serf_wan", true)] {
-        stats.extend(api.gossip.stats(wan).map(|group| (name, group)));
-    }
+    stats.extend(pools.serf_lan.map(|group| ("serf_lan", group)));
+    stats.extend(pools.serf_wan.map(|group| ("serf_wan", group)));
 
     let body = json!({
         "Config": {
@@ -105,9 +109,9 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
             "Version": BUILD_VERSION,
             "unsu": env!("CARGO_PKG_VERSION"),
         },
-        "Coord": api.gossip.coordinate(),
+        "Coord": pools.coordinate,
         "DebugConfig": debug,
-        "Member": member,
+        "Member": pools.member,
         "Meta": { "consul-network-segment": "", "consul-version": BUILD_VERSION },
         "Stats": stats,
         // There is none yet.
@@ -117,7 +121,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
             "SupportedProxies": {},
         },
     });
-    Ok(json(body, Charge::new(0)?))
+    Ok(json(body, charge))
 }
 
 /// `?wan` counts with a value only, whatever that is (http-api.md §9.26).
@@ -125,6 +129,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
 async fn members((State(api), _, Extension(query), ..): Args) -> Result<Response, Response> {
     let value = |name| query.get(name).unwrap_or_default();
     let wan = !value("wan").is_empty();
+    // `_all` with `wan` is not recorded: that it is the usual WAN list is unsu's choice.
     if !matches!(value("segment"), "" | "_all") {
         return Err(if wan {
             let problem = "Cannot provide a segment with wan=true";
@@ -134,28 +139,74 @@ async fn members((State(api), _, Extension(query), ..): Args) -> Result<Response
             text(StatusCode::INTERNAL_SERVER_ERROR, problem)
         });
     }
-    let members = api.gossip.members(wan, value("filter")).await;
-    let members = members.map_err(failed)?;
-    let count = members.as_ref().map_or(0, Vec::len);
     let mut charge = Charge::new(0)?;
-    charge.permit = Permit::acquire(count > LARGE / MEMBER).await;
+    let members = api.gossip.members(wan, value("filter")).await;
+    let (members, permit) = members.map_err(failed)?;
+    charge.permit = permit;
     Ok(json(members, charge))
+}
+
+/// `work` in the one place for looks, and the place, which the caller keeps until its answer is
+/// made.
+///
+/// # Errors
+/// The 503 when that takes longer than [`LOOK_MAX`].
+async fn look<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<(T, Option<SemaphorePermit<'static>>), Response> {
+    let done = timeout(LOOK_MAX, async {
+        // Never closed.
+        let place = LOOKS.acquire().await.ok();
+        // It goes on when nobody waits for it any more, and keeps its place for as long.
+        tokio::task::spawn_blocking(move || (work(), place)).await
+    });
+    match done.await {
+        // Only a job that panics fails.
+        Ok(done) => done.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        // unsu text
+        Err(_) => Err(text(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unsu: the facts of the machine take too long; try again",
+        )),
+    }
 }
 
 // ruling: M5-Q84
 async fn host((State(api), ..): Args) -> Result<Response, Response> {
-    let disk = api.config.data_dir.clone().unwrap_or_default();
-    // Never closed.
-    let look = LOOKS.acquire().await.ok();
-    // It goes on when its client is gone, and keeps its place for as long.
-    let host = tokio::task::spawn_blocking(move || {
-        let _look = look;
-        unsu_sys::host(&disk)
-    });
-    // Only a job that panics fails.
-    let host = host.await;
-    let host = host.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
     let mut charge = Charge::new(0)?;
+    let disk = api.config.data_dir.clone().unwrap_or_default();
+    let (host, place) = look(move || unsu_sys::host(&disk)).await?;
+    charge.place = place;
     charge.permit = Permit::acquire(host.cpu.len() > LARGE / CPU).await;
     Ok(json(host, charge))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: API-009, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_look_that_hangs_keeps_nobody_waiting() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        // In this order: both wait before the clock goes on.
+        let (hangs, next, ()) = tokio::join!(
+            look(move || wait.recv().is_ok()),
+            look(|| true),
+            tokio::time::advance(LOOK_MAX)
+        );
+        for refusal in [hangs.err(), next.err()] {
+            assert_eq!(refusal.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        // The job still has its place.
+        assert_eq!(LOOKS.available_permits(), 0);
+        drop(go);
+        drop(LOOKS.acquire().await.unwrap());
+        let (done, place) = look(|| true).await.unwrap_or_else(|_| panic!());
+        assert!(done);
+        // Until the answer is made.
+        assert_eq!(LOOKS.available_permits(), 0);
+        drop(place);
+        assert_eq!(LOOKS.available_permits(), 1);
+    }
 }

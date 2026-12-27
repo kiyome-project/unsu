@@ -799,7 +799,7 @@ pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
     UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
-pub use gossip_view::Gossip;
+pub use gossip_view::{Gossip, Own};
 pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use offload::{LARGE, Permit};
 pub use propose::ProposeError;

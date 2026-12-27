@@ -65,7 +65,8 @@ pub(crate) struct Charge {
     budget: &'static Budget,
     held: SemaphorePermit<'static>,
     pub permit: Permit,
-    /// The place of a transaction that reads, until its answer is made (ruling M5-Q71).
+    /// The place of a transaction that reads (ruling M5-Q71) or of a look at the machine, until the
+    /// answer is made.
     pub place: Option<SemaphorePermit<'static>>,
 }
 
