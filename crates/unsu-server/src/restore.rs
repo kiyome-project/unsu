@@ -71,7 +71,7 @@ impl Server {
         // ruling: M4c-Q92: the proposer's limits, before any part. The check owns the slot
         // (Q102), so a caller that goes away does not free it while the check runs.
         let checked = tokio::task::spawn_blocking(move || {
-            let checked = machine.check_user(&archive).map(|_| archive);
+            let checked = machine.check_owned(archive);
             (slot, checked)
         })
         .await

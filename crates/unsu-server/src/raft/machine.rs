@@ -41,8 +41,9 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Seek as _, Write as _};
 use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 
 use kiyome_core::Clock;
 use kiyome_raft::openraft::storage::RaftStateMachine;
@@ -309,6 +310,39 @@ impl Captured {
     }
 }
 
+type Job = Box<dyn FnOnce() + Send>;
+
+/// The one thread that decodes archives, until the last clone is gone (ruling M5-Q95). The C
+/// library gives threads heaps of their own, and memory freed in one does not serve another: with
+/// a new thread for each decode the process grew with every restore.
+#[derive(Clone)]
+struct DecodeThread(mpsc::Sender<Job>);
+
+impl DecodeThread {
+    fn start() -> io::Result<Self> {
+        let (jobs, todo) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("restore".into())
+            .spawn(move || todo.into_iter().for_each(|job| job()))?;
+        Ok(Self(jobs))
+    }
+
+    /// Runs `f` there and waits for it; a panic goes on here, and the thread stays.
+    fn run<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, result) = mpsc::channel();
+        let job = move || {
+            let _ = done.send(catch_unwind(AssertUnwindSafe(f)));
+        };
+        // Neither fails: the thread ends only after the last sender.
+        let _ = self.0.send(Box::new(job));
+        match result.recv() {
+            Ok(Ok(out)) => out,
+            Ok(Err(panic)) => resume_unwind(panic),
+            Err(e) => resume_unwind(Box::new(e.to_string())),
+        }
+    }
+}
+
 /// The replicated state machine over [`Fsm`]. Clones share it; see the
 /// module docs.
 #[derive(Clone)]
@@ -337,6 +371,7 @@ pub struct Machine {
     skipped: Arc<[u64]>,
     /// The log indexes of [`await_results`](Self::await_results).
     awaited: Arc<Mutex<Vec<u64>>>,
+    decodes: DecodeThread,
 }
 
 /// See [`Machine::await_results`].
@@ -420,6 +455,7 @@ impl Machine {
             pending: Arc::default(),
             skipped: Arc::default(),
             awaited: Arc::default(),
+            decodes: DecodeThread::start()?,
         };
         let mut loaded = Ok(());
         let mut skipped = Vec::new();
@@ -548,6 +584,14 @@ impl Machine {
         lock(&self.inner).base
     }
 
+    /// [`check_user`](Self::check_user) on the thread of all decodes, for which it waits: call it
+    /// off the async workers. Gives the archive back.
+    pub(crate) fn check_owned(&self, archive: Vec<u8>) -> Result<Vec<u8>, MachineError> {
+        let this = self.clone();
+        self.decodes
+            .run(move || this.check_user(&archive).map(|_| archive))
+    }
+
     /// Checks a user's archive (M4c-2's `0x05`) against the restore limits as
     /// its apply would decode it, and returns its metadata; it installs
     /// nothing (rulings M4c-Q51, Q92).
@@ -569,8 +613,12 @@ impl Machine {
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
         self.check_len(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
-        let prepared =
-            prepare_restore(|| Ok(archive), self.limits).map_err(|e| archive_error(archive, e))?;
+        let open = || {
+            #[cfg(test)]
+            tests::decoding();
+            Ok(archive)
+        };
+        let prepared = prepare_restore(open, self.limits).map_err(|e| archive_error(archive, e))?;
         // ruling: M4d-Q75: the state must save again within the apply ceiling.
         prepared.check_saved(APPLY_RESTORE_LIMITS)?;
         let meta = prepared.meta().clone();
@@ -824,9 +872,7 @@ impl Machine {
     ) -> Result<Committed, String> {
         #[cfg(test)]
         let gate = tests::take_gate();
-        let decoded = tokio::task::spawn_blocking(move || {
-            #[cfg(test)]
-            tests::record_decode_thread();
+        let decode = move || {
             #[cfg(test)]
             tests::set_gate(gate);
             // ruling: M4c-Q51, Q92, Q115: the proposer checked its own limits; the apply takes
@@ -835,10 +881,12 @@ impl Machine {
             Ok::<_, io::Error>(
                 prepared.and_then(|p| p.check_saved(APPLY_RESTORE_LIMITS).map(|_| p)),
             )
-        })
-        .await
-        .map_err(|e| format!("restore decode: {e}"))?
-        .map_err(|e| format!("restore staging: {e}"))?;
+        };
+        let thread = self.decodes.clone();
+        let decoded = tokio::task::spawn_blocking(move || thread.run(decode))
+            .await
+            .map_err(|e| format!("restore decode: {e}"))?
+            .map_err(|e| format!("restore staging: {e}"))?;
         #[cfg(test)]
         tokio::time::sleep(tests::restore_delay()).await;
         let mut inner = lock(&self.inner);
@@ -1646,14 +1694,16 @@ impl RaftStateMachine<TypeConfig> for Machine {
         let (of, limits) = (meta.clone(), self.install_limits());
         #[cfg(test)]
         let gate = tests::take_gate();
-        let (data, decoded) = blocking(move || {
+        let decode = move || {
             #[cfg(test)]
             tests::set_gate(gate);
             let decoded = prepare_install(&of, &data, limits)?;
             Ok((data, decoded))
-        })
-        .await
-        .map_err(|e| halt("refused", e))?;
+        };
+        let thread = self.decodes.clone();
+        let (data, decoded) = blocking(move || thread.run(decode))
+            .await
+            .map_err(|e| halt("refused", e))?;
         let (archive, stage) = split(decoded.staged, &data);
         let stage = decoded.staged.map(|_| stage);
         let n = self
@@ -1690,7 +1740,6 @@ pub(crate) mod tests {
 
     use std::cell::Cell;
     use std::io::Read as _;
-    use std::thread::ThreadId;
     use std::time::Duration;
 
     use kiyome_raft::openraft::CommittedLeaderId;
@@ -1701,10 +1750,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::support::capture;
 
-    /// The thread the last decode of a `Restore` ran on.
-    static DECODE_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
-
     thread_local! {
+        /// The passes that decodes began on this thread.
+        static PASSES: Cell<usize> = const { Cell::new(0) };
         /// How long a `Restore` apply waits after its decode, on this thread's runtimes.
         static RESTORE_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     }
@@ -1719,10 +1767,6 @@ pub(crate) mod tests {
             "snapshot archives differ"
         );
         assert_eq!(unprefixed("other"), "other");
-    }
-
-    pub(crate) fn record_decode_thread() {
-        *lock(&DECODE_THREAD) = Some(std::thread::current().id());
     }
 
     /// Where a decode stops at the start of each of its two passes: it says so, and waits.
@@ -1746,6 +1790,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn decoding() {
+        PASSES.set(PASSES.get() + 1);
         GATE.with_borrow(|gate| {
             if let Some(Gate { reached, go }) = gate {
                 // An error: the test ended.
@@ -1807,42 +1852,53 @@ pub(crate) mod tests {
         RESTORE_DELAY.with(|c| c.set(d));
     }
 
-    // req: ARC-7, FSM-2
+    // req: ARC-7, RFT-004, FSM-2
     #[tokio::test]
-    async fn restore_decodes_on_a_blocking_thread() {
-        // The decode runs off the runtime's thread.
-        let tmp = tempfile::tempdir().unwrap();
-        let mut m = Machine::open(
-            tmp.path(),
-            DEFAULT_RESTORE_LIMITS,
-            HaltCell::default(),
-            Arc::new(FakeClock::default()),
-        )
-        .unwrap();
+    async fn one_thread_decodes_every_restore() {
+        // ruling: M5-Q95: a new thread for each decode has a heap of its own, and the process grows.
+        let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut m = applied_to(a_dir.path(), 1).await;
+        let passes = |m: &Machine| m.decodes.run(|| PASSES.get());
         let meta = kiyome_snapshot::SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
         let archive = Fsm::new().save(Vec::new(), &meta, 0).unwrap();
-        let entry = |index, payload| Entry {
-            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
-            payload: EntryPayload::Normal(payload),
-        };
         let len = u64::try_from(archive.len()).unwrap();
-        let out = m
-            .apply(vec![
-                entry(
-                    1,
-                    LogEntry::RestorePart {
-                        id: 1,
-                        offset: 0,
-                        bytes: archive,
-                    },
-                ),
-                entry(2, LogEntry::Restore { id: 1, len }),
-            ])
-            .await
-            .unwrap();
-        assert_eq!(out[1].applied, Applied::None);
-        let decoded_on = lock(&DECODE_THREAD).take();
-        assert!(decoded_on.is_some_and(|t| t != std::thread::current().id()));
+        for id in 1..=10 {
+            let entry = |index, payload| Entry {
+                log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+                payload: EntryPayload::Normal(payload),
+            };
+            let bytes = m.check_owned(archive.clone()).unwrap();
+            let part = LogEntry::RestorePart {
+                id: id.into(),
+                offset: 0,
+                bytes,
+            };
+            let restore = LogEntry::Restore { id: id.into(), len };
+            let out = m
+                .apply(vec![entry(2 * id, part), entry(2 * id + 1, restore)])
+                .await
+                .unwrap();
+            assert_eq!(out[1].applied, Applied::None);
+        }
+        // Two passes for each check and each apply, and none on this thread.
+        assert_eq!((passes(&m), PASSES.get()), (40, 0));
+
+        let sent = m.build_snapshot().await.unwrap();
+        let mut b = applied_to(b_dir.path(), 1).await;
+        b.install_snapshot(&sent.meta, sent.snapshot).await.unwrap();
+        assert_eq!((passes(&b), PASSES.get()), (2, 0));
+    }
+
+    // req: FSM-2
+    #[tokio::test]
+    async fn a_panic_leaves_the_thread_of_the_decodes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let decodes = applied_to(tmp.path(), 1).await.decodes;
+        let id = decodes.run(|| std::thread::current().id());
+        let run = decodes.clone();
+        let panicked = tokio::task::spawn_blocking(move || run.run(|| panic!("in a check"))).await;
+        assert!(panicked.unwrap_err().is_panic());
+        assert_eq!(decodes.run(|| std::thread::current().id()), id);
     }
 
     /// A machine in `dir` that applied blank entries up to `index`.
