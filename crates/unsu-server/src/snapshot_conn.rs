@@ -5,6 +5,7 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -622,6 +623,10 @@ async fn relay_restore(
     upload(leader, archive, idle, wait).await
 }
 
+/// What the error of a restore ends with when the leader had all of the archive.
+// unsu text
+const MAY_APPLY: &str = "; the restore may still apply";
+
 /// Sends `leader` the archive behind its length (ruling M5-Q78), then reads its reply within
 /// `wait`. The reply is read while the archive is sent, so a leader that refuses before reading
 /// it (busy, no leader, its own bound) is still heard. A success counts only after all is sent,
@@ -633,11 +638,15 @@ async fn upload(
     wait: Duration,
 ) -> Result<(), String> {
     let (mut from, mut to) = tokio::io::split(leader);
+    let whole = AtomicBool::new(false);
+    let sent = &whole;
     let upload = async move {
         write(&mut to, &(archive.len() as u64).to_be_bytes(), idle).await?;
         for chunk in archive.chunks(CHUNK) {
             write(&mut to, chunk, idle).await?;
         }
+        // Its length went first, so the leader does not wait for the end of the stream.
+        sent.store(true, Ordering::Relaxed);
         // Not held while the leader applies it.
         drop(archive);
         close(&mut to, idle).await
@@ -648,6 +657,8 @@ async fn upload(
     let mut uploading = true;
     let reply = loop {
         tokio::select! {
+            // So a lost answer never hides that all was sent.
+            biased;
             w = &mut upload, if uploading => (uploading, written) = (false, w),
             reply = &mut recv => break reply,
             // Once the upload failed, a reply comes soon or not at all.
@@ -655,6 +666,10 @@ async fn upload(
                 break Err("no reply within the timeout".to_owned());
             }
         }
+    };
+    let failed = |e: String| {
+        let sent = whole.load(Ordering::Relaxed);
+        format!("{FORWARDED}{e}{}", if sent { MAY_APPLY } else { "" })
     };
     match reply {
         Ok((reply, _)) if reply.error.is_empty() => {
@@ -665,11 +680,11 @@ async fn upload(
                     .map_err(|_| "the leader did not read the archive in time".to_owned())
                     .flatten();
             }
-            written.map_err(|e| format!("{FORWARDED}{e}"))
+            written.map_err(failed)
         }
         Ok((reply, _)) => Err(reply.error),
         // A write that failed explains a reply that never came.
-        Err(e) => Err(format!("{FORWARDED}{}", written.err().unwrap_or(e))),
+        Err(e) => Err(failed(written.err().unwrap_or(e))),
     }
 }
 
@@ -838,6 +853,7 @@ mod tests {
     use unsu_state::KvRead as _;
 
     use super::*;
+    use crate::raft::set_restore_delay;
     use crate::support::{Cluster, Opts, addr, archive_with, sim, snapshot_call, snapshot_header};
 
     thread_local! {
@@ -1062,6 +1078,73 @@ mod tests {
         let sent = tokio::select! { sent = &mut sent => sent.unwrap(), () = reads => return };
         assert_eq!(start.elapsed(), idle);
         assert!(sent.unwrap_err().starts_with(FORWARDED));
+    }
+
+    // req: WIRE-004, SNAP-001
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_answer_to_a_whole_archive_says_that_it_may_apply() {
+        let idle = Duration::from_secs(5);
+        let archive = vec![7; 4 * CHUNK];
+        let whole = 8 + archive.len();
+        let gone = "closed before a header";
+        let late = "no reply within the timeout";
+        for (read, stays, text) in [
+            (whole, false, format!("{gone}{MAY_APPLY}")),
+            (whole, true, format!("{late}{MAY_APPLY}")),
+            // The leader never had all of it.
+            (whole / 2, false, "broken pipe".to_owned()),
+        ] {
+            let (io, mut leader) = tokio::io::duplex(CHUNK);
+            let sent = tokio::spawn(upload(Box::new(io), archive.clone(), idle, 3 * idle));
+            leader.read_exact(&mut vec![0; read]).await.unwrap();
+            tokio::time::sleep(idle / 2).await;
+            let leader = stays.then_some(leader);
+            let e = sent.await.unwrap().unwrap_err();
+            assert_eq!(e, format!("{FORWARDED}{text}"));
+            drop(leader);
+        }
+    }
+
+    // req: WIRE-004, SNAP-001
+    #[test]
+    fn a_leader_that_dies_in_a_restore_leaves_it_open_on_both_ways() {
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let cc = c.clone();
+        sim.client("test", async move {
+            for http in [false, true] {
+                c.started().await?;
+                let l = c.wait_leader(&c.all()).await?;
+                c.converged(&c.all()).await?;
+                let f = c.all().into_iter().find(|i| *i != l).unwrap();
+                let archive = archive_with(5, &[("k".into(), b"v".to_vec())]);
+                set_restore_delay(Duration::from_secs(5));
+                let relay = async {
+                    if http {
+                        let s = c.server(f).unwrap();
+                        let archive = io::Cursor::new(archive);
+                        let done = s.restore_snapshot(SnapshotRequest::default(), archive);
+                        return done.await.unwrap_err();
+                    }
+                    let header = snapshot_header(RESTORE, false, "dc1");
+                    let called = snapshot_call(&addr(f), &header, Some(&archive), true).await;
+                    called.unwrap().0.error
+                };
+                let crash = async {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    c.crash(l);
+                };
+                let (error, ()) = tokio::join!(relay, crash);
+                set_restore_delay(Duration::ZERO);
+                assert!(
+                    error.starts_with(FORWARDED) && error.ends_with(MAY_APPLY),
+                    "{error}"
+                );
+                c.restart(l);
+            }
+            Ok(())
+        });
+        cc.run(&mut sim);
     }
 
     // req: WIRE-004, SNAP-001, ARC-6
