@@ -1114,3 +1114,33 @@ fn a_leader_and_a_follower_that_swap_addresses_are_found_again() {
     assert_eq!(logs.count(Level::WARN, kept), 1);
     assert_eq!(logs.count(Level::WARN, "its node ID is this server's"), 0);
 }
+
+// req: RFT-004
+#[test]
+fn the_address_is_corrected_after_the_cleanup() {
+    // ruling: M4d-Q124: the leader is at the address of a server that is dead, whose entry keeps
+    // it from its own until dead-server cleanup removes that one.
+    let mut sim = sim(300);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let (cc, logs) = (c.clone(), capture::Logs::default());
+    sim.client("test", async move {
+        let l = established(&c, &c.all()).await?;
+        let dead = 1 + l % 3;
+        c.move_node(l, dead, false);
+        wait_until("the new start", || c.starts(dead) == 2).await?;
+        let [me, gone] = [l, dead].map(|i| node_uuid(i).as_u128());
+        within(4 * MINUTE, "the cleanup", || {
+            !raft_addrs(&c, dead).contains_key(&gone)
+        })
+        .await?;
+        assert_eq!(raft_addrs(&c, dead)[&me], ip_addr(l));
+        // Not at the next run, 10 s later.
+        within(Duration::from_secs(2), "the address", || {
+            raft_addrs(&c, dead)[&me] == ip_addr(dead)
+        })
+        .await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    // By the leader itself, not by another that added it again.
+    assert_eq!(logs.count(Level::INFO, CORRECTED), 1);
+}

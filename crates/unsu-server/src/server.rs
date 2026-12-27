@@ -338,7 +338,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         .flatten()
     {
         let ip = ip.unwrap_or(cfg.bind_addr);
-        // What Consul announces then is not recorded.
+        // rpc.md §9.20: Consul too listens there and announces `advertise_addr`.
         let to = to.or(cfg.advertise_addr).unwrap_or(cfg.bind_addr);
         if !ip.is_unspecified() && ip.to_canonical() != to.to_canonical() {
             // unsu text
@@ -1800,7 +1800,7 @@ type ChangeResult = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>;
 /// Why a member is not added or moved (rulings M4d-Q44, Q124). unsu text
 pub(crate) const ADDRESS_TAKEN: &str = "another Raft member has its address";
 /// unsu text: a change is in progress, in openraft or under the membership lock.
-const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
+pub(crate) const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
 /// openraft's answer to a membership change.
 type ChangeRaftError = RaftError<u128, ClientWriteError<u128, BasicNode>>;
 
