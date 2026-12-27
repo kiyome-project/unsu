@@ -11,7 +11,7 @@ use kiyome_codec::MAX_DEPTH;
 use kiyome_rpc::EMPTY_MAP;
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use support::{Cluster, Opts, PORT, Raw, Result, archive_of, enc, raw, rpc, sim};
-use tokio::io::AsyncReadExt as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
 use tracing::Level;
 use turmoil::net::TcpStream;
@@ -185,5 +185,45 @@ fn all_connections_have_a_limit() {
         open.pop().unwrap().driver.abort();
         tokio::time::sleep(S).await;
         answers(&mut Raw::open(&s1).await?).await
+    });
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn a_header_that_stalls_ends_its_stream() {
+    // rpc.md §9.20, ruling: M5-Q88
+    on_server(&support::capture::Logs::default(), async || {
+        let mut raw = Raw::open(&support::addr(1)).await?;
+        let mut idle = raw.stream().await?;
+        let five = |took: Duration| {
+            let bounds = 5 * S..5 * S + 10 * support::TICK;
+            assert!(bounds.contains(&took), "{took:?}");
+        };
+        // On a new stream and on one that has answered a call.
+        let mut used = raw.stream().await?;
+        answers(&mut used).await?;
+        for mut stalled in [raw.stream().await?, used] {
+            let start = Instant::now();
+            stalled.io().write_all(&[0x82]).await?;
+            stalled.io().flush().await?;
+            tokio::time::sleep(3 * S).await;
+            answers(&mut raw).await?;
+            assert_eq!(rest(&mut stalled).await, b"");
+            five(start.elapsed());
+        }
+        // A header and half a body, as before.
+        let mut body = raw.stream().await?;
+        let start = Instant::now();
+        body.send("Status.Leader", &[0x81]).await?;
+        assert_eq!(body.reply().await?.1, "i/o deadline reached");
+        five(start.elapsed());
+        assert_eq!(rest(&mut body).await, b"");
+
+        // Without a byte neither a stream nor a session ends.
+        let mut silent = Raw::open(&support::addr(1)).await?;
+        tokio::time::sleep(60 * S).await;
+        answers(&mut idle).await?;
+        answers(&mut silent).await?;
+        answers(&mut raw).await
     });
 }
