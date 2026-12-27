@@ -35,6 +35,7 @@ unsu-fsm.workspace = true
 unsu-rpc.workspace = true
 unsu-state.workspace = true
 unsu-structs.workspace = true
+unsu-sys.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
@@ -47,6 +48,7 @@ flate2.workspace = true
 kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-testkit.workspace = true
+nix.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 tempfile.workspace = true
 # Paused time for the blocking unit tests.

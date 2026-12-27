@@ -21,6 +21,9 @@
 //!   connections each) can hold all of [`raft::RAFT_BUDGET`] for up to
 //!   `limits.rpc_client_timeout` (60 s), so real peers' frames are refused and retried. TLS
 //!   with `verify_server_hostname` is the defence: authorization comes before any permit.
+//! - **All connections of port 8300 taken** (ruling M5-Q87). At the limit of all clients together,
+//!   a quarter of the open files and at most 8192, new Raft connections of other servers are refused
+//!   too. With 1024 open files three client addresses reach it.
 //! - **Unauthenticated RPC data access** (ruling M4c-Q75). Phase 1 has no ACLs (M4-Q11): any
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions,
 //!   register and deregister any node, service or check (`Catalog.Register`, `Deregister`) and
@@ -346,8 +349,8 @@
 //!   non-reading client's replies also stay in memory, one per stream, held once plus a copy
 //!   of up to 64 KiB: 1024
 //!   streams per session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100
-//!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
-//!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
+//!   by default, 0 for no cap), and at most 8192 connections per server (M5-Q87). A forwarded reply
+//!   is at most 64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
 //!   what it answers and holds no budget. Only an answer that repeats a node's data for each
 //!   instance of a service has a limit, the same 64 MiB, so that a follower answers what the leader
 //!   answers (M5-Q73): the others are in proportion to the state.

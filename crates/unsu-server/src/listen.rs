@@ -42,6 +42,21 @@ const RAFT_CONNS_PER_IP: usize = 4;
 /// neither the memory nor the log.
 const REFUSED_LOGGED: usize = 1024; // unsu value
 
+/// The most connections of all clients together, however many files may be open (unsu value;
+/// ruling M5-Q87).
+const CONNS_MAX: u64 = 8192;
+
+/// The connections of all clients together, where so many files may be open. HTTP takes a half of
+/// them, the rest is for files, gossip and dials (ruling M5-Q87).
+fn all_conns(open_files: u64) -> NonZeroUsize {
+    let conns = (open_files / 4).min(CONNS_MAX);
+    // Never 0, which would be no limit.
+    usize::try_from(conns)
+        .ok()
+        .and_then(NonZeroUsize::new)
+        .unwrap_or(NonZeroUsize::MIN)
+}
+
 /// The listener settings of `c`.
 pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfig {
     ListenerConfig {
@@ -55,15 +70,17 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         max_conns_per_ip: usize::try_from(c.limits.rpc_max_conns_per_client)
             .ok()
             .and_then(NonZeroUsize::new),
-        max_conns: None,
+        // The system does not refuse this; 1024 is its usual limit.
+        max_conns: Some(all_conns(unsu_sys::open_files().unwrap_or(1024))),
         // ruling: M4c-Q5.
         drain: c.performance.leave_drain_time,
     }
 }
 
 /// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN, and so
-/// is the first accept error; the others are DEBUG lines, as a Go leader comes back every 2.5 s, any
-/// host can open a connection, and an accept that fails is tried again every second.
+/// are the first accept error and the first connection above the limit of all; the others are DEBUG
+/// lines, as a Go leader comes back every 2.5 s, any host can open a connection, and an accept that
+/// fails is tried again every second.
 pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     const GO_RAFT: [&str; 4] = [
         GO_RAFT_REASON_0X01,
@@ -73,10 +90,15 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     ];
     let warned = AtomicBool::new(false);
     let failed = AtomicBool::new(false);
+    let full = AtomicBool::new(false);
     move |report| match (&report.closed, report.peer) {
         (Some(Closed::Accept(e)), _) if !failed.swap(true, Ordering::Relaxed) => {
             // unsu text
             tracing::warn!("cannot accept a connection (further errors are logged at debug): {e}");
+        }
+        (Some(Closed::AtCapacity), Some(peer)) if !full.swap(true, Ordering::Relaxed) => {
+            // unsu text
+            tracing::warn!(%peer, "too many open connections on the RPC port: a quarter of the open files (LimitNOFILE), at most {CONNS_MAX}. This one is closed, and further ones are, logged at debug, until others end");
         }
         (Some(Closed::Refused(reason)), Some(peer))
             if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
@@ -696,6 +718,22 @@ mod tests {
     use super::*;
 
     const IP: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+
+    // req: ARC-6, WIRE-004
+    #[test]
+    fn a_quarter_of_the_open_files_are_for_connections() {
+        // ruling: M5-Q87
+        for (files, conns) in [
+            (0, 1),
+            (1024, 256),
+            (32_764, 8191),
+            (32_768, 8192),
+            (524_288, 8192),
+            (u64::MAX, 8192),
+        ] {
+            assert_eq!(all_conns(files).get(), conns);
+        }
+    }
 
     // req: RFT-004
     #[test]

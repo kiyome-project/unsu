@@ -5,12 +5,20 @@
 
 mod support;
 
+use std::time::Duration;
+
 use kiyome_codec::MAX_DEPTH;
 use kiyome_rpc::EMPTY_MAP;
-use support::{Cluster, Opts, Raw, Result, archive_of, enc, raw, rpc, sim};
+use nix::sys::resource::{Resource, getrlimit, setrlimit};
+use support::{Cluster, Opts, PORT, Raw, Result, archive_of, enc, raw, rpc, sim};
 use tokio::io::AsyncReadExt as _;
+use tokio::time::Instant;
+use tracing::Level;
+use turmoil::net::TcpStream;
 use unsu_fsm::Fsm;
 use unsu_structs::{IndexedNodeServices, NodeSpecificRequest};
+
+const S: Duration = Duration::from_secs(1);
 
 /// A msgpack map of a few short keys. By hand: the encoder's own stack would not hold the deep ones.
 fn map(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -144,4 +152,38 @@ fn an_entry_and_an_archive_have_no_such_limit() {
     let mut restored = Fsm::new();
     restored.restore(&archive_of(1, &fsm)).unwrap();
     assert_eq!(archive_of(1, &restored), archive_of(1, &fsm));
+}
+
+// req: ARC-6, WIRE-004
+#[test]
+fn all_connections_have_a_limit() {
+    // ruling: M5-Q87: a quarter of the open files. Connections of the simulation take none.
+    let nofile = Resource::RLIMIT_NOFILE;
+    let (_, hard) = getrlimit(nofile).unwrap();
+    setrlimit(nofile, 64, hard).unwrap();
+    let logs = support::capture::Logs::default();
+    let seen = logs.clone();
+    on_server(&logs, async move || {
+        let s1 = support::addr(1);
+        // Those of the start have ended.
+        tokio::time::sleep(6 * S).await;
+        let mut open = Vec::new();
+        for _ in 0..16 {
+            open.push(Raw::open(&s1).await?);
+        }
+        let start = Instant::now();
+        for _ in 0..3 {
+            let mut io = TcpStream::connect((support::host(1), PORT)).await?;
+            assert!(matches!(io.read(&mut [0; 1]).await, Ok(0) | Err(_)));
+        }
+        assert!(start.elapsed() < S, "not at once");
+        let warned = || seen.count(Level::WARN, "too many open connections on the RPC port");
+        assert_eq!(warned(), 1, "{:?}", seen.lines());
+        for raw in &mut open {
+            answers(raw).await?;
+        }
+        open.pop().unwrap().driver.abort();
+        tokio::time::sleep(S).await;
+        answers(&mut Raw::open(&s1).await?).await
+    });
 }
