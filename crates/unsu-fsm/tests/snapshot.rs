@@ -18,16 +18,16 @@ use kiyome_snapshot::{
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use unsu_fsm::{
     DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError, prepare_restore,
 };
 use unsu_state::{Data, IndexKey, KvRead, Snapshot, Table};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    Coordinate, CoordinateCoordinate, DeregisterRequest, DirEntry, HealthCheck, KVSRequest,
-    NodeService, PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session,
-    SessionRequest, TombstoneRequest,
+    Coordinate, CoordinateCoordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry,
+    KVSRequest, NodeService, PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceCheck,
+    ServiceQuery, Session, SessionRequest, SystemMetadataEntry, TombstoneRequest,
 };
 
 /// The Phase 1 snapshot (`snapshot.md` §8).
@@ -1415,7 +1415,8 @@ fn an_archive_is_opened_twice() {
 // req: FSM-3, ARC-6
 #[test]
 fn a_record_that_decodes_to_more_than_its_limit_is_refused() {
-    // ruling: M5-Q91: 50 000 empty checks, 50 KB, are some 40 MiB decoded; two such
+    // ruling: M5-Q91: 50 000 empty checks, 50 KB, are some 40 MiB decoded, and take as much
+    // again and 15 MiB when they are stored; two such
     // records share the limit.
     let record = |checks: u16| {
         let checks = [
@@ -1433,15 +1434,15 @@ fn a_record_that_decodes_to_more_than_its_limit_is_refused() {
     let one = archive_of(6, &[(0, record(50_000))]);
     let two = archive_of(6, &[(0, record(50_000)), (0, record(50_000))]);
     let prepare = |archive: &[u8], bytes| prepare_restore(|| Ok(archive), decoded(bytes));
-    prepare(&one, 64 << 20).unwrap();
-    let err = prepare(&two, 64 << 20).unwrap_err();
+    prepare(&one, 128 << 20).unwrap();
+    let err = prepare(&two, 128 << 20).unwrap_err();
     assert!(
-        matches!(err, SnapshotError::DecodedTooLarge { limit } if limit == 64 << 20),
+        matches!(err, SnapshotError::DecodedTooLarge { limit } if limit == 128 << 20),
         "{err}"
     );
     assert_eq!(
         err.to_string(),
-        "snapshot decodes to more than 67108864 bytes (limits.restore_max_bytes)"
+        "snapshot decodes to more than 134217728 bytes (limits.restore_max_bytes)"
     );
     prepare(&two, u64::MAX).unwrap();
 }
@@ -1473,10 +1474,76 @@ fn records_kept_as_they_are_count_as_memory() {
         };
         prepare_restore(|| Ok(&archive[..]), limits)
     };
-    prepare(4100).unwrap();
-    let err = prepare(4099).unwrap_err();
+    // And two for the buffer of the largest record.
+    prepare(4102).unwrap();
+    let err = prepare(4101).unwrap_err();
     assert!(
-        matches!(err, SnapshotError::DecodedTooLarge { limit: 4099 }),
+        matches!(err, SnapshotError::DecodedTooLarge { limit: 4101 }),
         "{err}"
     );
+}
+
+/// `N` objects of `size` bytes, whose names `prepare_restore` holds `copies` times, are charged
+/// 300 bytes each beside that (ruling M5-Q91). `records` makes the records from the names.
+fn charged(kind: u8, size: usize, copies: usize, records: impl Fn(&[String]) -> Vec<Json>) {
+    const N: usize = 100;
+    for len in [4, 2000] {
+        let names: Vec<String> = (0..N).map(|i| format!("{i:0len$}")).collect();
+        let records: Vec<_> = (records(&names).iter()).map(|r| (kind, enc(r))).collect();
+        let largest = records.iter().map(|(_, r)| r.len()).max().unwrap();
+        let archive = archive_of(6, &records);
+        let prepare = |bytes: usize| {
+            let limits = RestoreLimits {
+                decoded_bytes: bytes as u64,
+                ..DEFAULT_RESTORE_LIMITS
+            };
+            prepare_restore(|| Ok(&archive[..]), limits).map(drop)
+        };
+        let least = N * (size + 300 + copies * len) + 2 * largest;
+        let err = prepare(least - 1).unwrap_err();
+        assert!(
+            matches!(err, SnapshotError::DecodedTooLarge { .. }),
+            "type {kind}: {err}"
+        );
+        // Short other strings, and for a list the record around it.
+        prepare(least + N * 40 + 1000).unwrap_or_else(|e| panic!("type {kind}: {e}"));
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn each_stored_object_is_charged() {
+    let each = |record: fn(&str) -> Json| {
+        move |names: &[String]| names.iter().map(|n| record(n)).collect::<Vec<_>>()
+    };
+    let register = size_of::<RegisterRequest>();
+    charged(0, register, 3, each(|n| json!({"Node": n})));
+    let service = |n: &str| json!({"Node": "n", "Service": {"ID": n}});
+    charged(0, register + size_of::<NodeService>(), 3, each(service));
+    let check = |n: &str| json!({"Node": "n", "Check": {"CheckID": n}});
+    charged(0, register + size_of::<HealthCheck>(), 4, each(check));
+    charged(2, size_of::<DirEntry>(), 3, each(|n| json!({"Key": n})));
+    charged(5, size_of::<DirEntry>(), 2, each(|n| json!({"Key": n})));
+    charged(3, size_of::<Session>(), 4, each(|n| json!({"ID": n})));
+    charged(7, size_of::<PreparedQuery>(), 4, each(|n| json!({"ID": n})));
+    charged(16, size_of::<IndexEntry>(), 1, each(|n| json!({"Key": n})));
+    let metadata = size_of::<SystemMetadataEntry>();
+    charged(31, metadata, 2, each(|n| json!({"Key": n})));
+    // A list is held until all it has are stored. A session's checks are each filed.
+    charged(0, 2 * size_of::<HealthCheck>(), 4, |names| {
+        let checks: Vec<_> = names.iter().map(|n| json!({"CheckID": n})).collect();
+        vec![json!({"Node": "n", "Checks": checks})]
+    });
+    charged(6, 2 * size_of::<Coordinate>(), 2, |names| {
+        vec![names.iter().map(|n| json!({"Node": n})).collect()]
+    });
+    for list in ["Checks", "NodeChecks"] {
+        charged(3, size_of::<String>(), 1, |names| {
+            vec![json!({"ID": "s", list: names})]
+        });
+    }
+    charged(3, size_of::<ServiceCheck>(), 1, |names| {
+        let checks: Vec<_> = names.iter().map(|n| json!({"ID": n})).collect();
+        vec![json!({"ID": "s", "ServiceChecks": checks})]
+    });
 }

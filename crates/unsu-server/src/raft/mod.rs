@@ -70,7 +70,9 @@ pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
         small_member: DEFAULT_RESTORE_LIMITS.archive.small_member,
     },
     max_elements: RESTORE_MAX_ELEMENTS_CEILING,
-    // ruling: M5-Q91: twice what a proposer's own limit can be, which decides.
+    // ruling: M5-Q91: twice what a proposer's own limit can be, which decides. The count goes by
+    // the size of Rust types, so another build of unsu may count an entry otherwise: only the
+    // distance keeps servers from answering it differently.
     decoded_bytes: RESTORE_MAX_BYTES_CEILING,
 };
 

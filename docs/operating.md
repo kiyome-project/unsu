@@ -143,7 +143,7 @@ Four risks to know, as long as there are no ACLs:
 - **Whoever can connect can take a backup**, and with it every value and the private key of the Connect CA. With `?stale` a server that has no leader, or that was removed from the cluster, gives its state too. `block_endpoints = ["/v1/snapshot"]` closes the route on HTTP and HTTPS, for restores too; port 8300 stays open.
 - **One slow client can keep all others from backup and restore on a server**: an upload of a byte a minute holds the only place, and so does a backup that is read slowly, for up to 900 seconds. `allow_write_http_from` says who may send an upload.
 - **An upload is held in memory as a whole**, in addition to the 256 MiB for request bodies: up to 3 MiB more than `limits.restore_max_bytes`, and never more than 4 GiB, once for each server.
-- **A crafted snapshot takes more memory than its size shows**, up to 4.8 GiB at the default limits, see below. Who may send one can also replace all data.
+- **A crafted snapshot takes more memory than its size shows**: one of 68 KiB took a server to 3.1 GiB at the default limits, see below. Who may send one can also replace all data.
 
 ## Limits
 
@@ -169,9 +169,9 @@ Four risks to know, as long as there are no ACLs:
 - **Only eight transactions that read run at a time on a server**, those of all clients together, and the others wait their turn. A transaction reads if it has a `get`, `get-tree` or `get-or-empty`, or if it writes a check of a service, as its answer then has the tags of the service. All others wait for none. One client that sends slow ones on many connections makes those of everybody else wait. One that has waited 7 seconds (`performance.rpc_hold_timeout`) gets a 503 and was not done, so send it again. With answers of 32 MB and 200 connections of one client the process reached 1.9 GiB, with 1024 connections of 16 clients 2.4 GiB.
 - **`?separator=` takes at most 512 bytes**, more is a 400.
 - **The state of the cluster: 12 GiB**, counted as its snapshot unpacked. Beyond that every write that adds something fails with `the cluster state has reached its size limit: delete data before writing more`, the registrations of agents too. Deletes and checks that change go on. In a snapshot each service and each check repeats the fields of its node, so one node with the largest fields allowed, some 100 KiB, and 130 000 checks reaches the limit, with less than 3 MB of requests. Delete such a node with `/v1/catalog/deregister`.
-- **A start needs about as much memory as the running server takes**, whatever its snapshot has unpacked. A server that gets a snapshot from the leader needs that twice for a moment, for the old state and the new one, and in addition the compressed snapshot. How long a start takes goes by the unpacked size, see below.
+- **A start needs about as much memory as the running server takes**, whatever its snapshot has unpacked. A server that gets a snapshot from the leader should need about twice that for a moment (not measured), for the old state and the new one, and in addition the compressed snapshot. How long a start takes goes by the unpacked size, see below.
 - **A restore needs up to three times the memory of its state** on the server that you ask, which reads the snapshot once to check it and once to put it in place, and holds the old state until then. The memory may stay with the process afterwards. Measured on a server that got its own snapshot back: from 994 to 2954 MiB in 10.7 s with 600 000 small checks, from 144 to 398 MiB in 1.2 s with 100 000 keys of 1 KiB.
-- **What a restore may contain:** `limits.restore_max_bytes`, 1 GiB by default and at most 8 GiB, holds for the unpacked snapshot and for what its records take in memory. That is up to three times the unpacked size where the records are small: the 600 000 checks above are 371 MiB unpacked and count as 689 MiB. **Set it higher on every server before you need it if your state is larger**, or your own backup is refused with a text that names the key. `limits.restore_max_elements`, 67 108 864 by default and at most 268 435 456, limits the work; a small check has some 62 elements. A crafted snapshot of 26 MiB can still take a server to 4.8 GiB at the defaults.
+- **What a restore may contain:** `limits.restore_max_bytes`, 1 GiB by default and at most 8 GiB, holds for the unpacked snapshot and for what its state takes in memory, as unsu counts it before it stores anything. That is more than the unpacked size where the objects are small: the 600 000 checks above are 371 MiB unpacked and count as 880 MiB, so some 700 000 such checks fit into the default. **Set it higher on every server before you need it if your state is larger**, or your own backup is refused with a text that names the key. `limits.restore_max_elements`, 67 108 864 by default and at most 268 435 456, limits the work; a small check has some 62 elements. The count is not exact: at the defaults a crafted snapshot of 68 KiB took a server to 3.1 GiB, and one of 695 000 checks took an empty server to 2.1 GiB.
 - **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
 - **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
 - **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
@@ -197,9 +197,19 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
+### A snapshot that cannot be read
+
+A server does not start if the disk fails to read its newest snapshot. The error names the file, for example `snapshot directory: /var/lib/unsu/raft/snapshots/00000000000000000007.snap: Input/output error (os error 5)`. unsu does not take the older snapshot by itself then, as the error may pass.
+
+1. Check the disk and the rights of the file, and start the server again. If it starts, nothing is lost.
+2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader. First remove it from the cluster (`DELETE /v1/operator/raft/peer`), then take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it. Do not skip the removal, or acknowledged writes can be lost.
+3. If it is the only server, or the others have no leader, stop its service, so that nothing starts it in between, and move **all** files with that number (`.snap`, `.json` and, if there is one, `.stage`) out of `raft/snapshots`, into another directory. Do not delete them, and leave none behind: a start removes a `.snap` without its `.json`, and the other way round. The server then loads the older snapshot and applies the log after it, which usually reaches back that far, so nothing is lost. If it does not, the server refuses to start and says what is left to do. Do not mix files with different numbers.
+
+A snapshot that can be read but is damaged does not stop the start: the server logs it and takes the older one by itself.
+
 ### A large snapshot
 
-No version of unsu needs the memory for its unpacked snapshot any more, only the time to read it. Measured starts:
+unsu does not need the memory for its unpacked snapshot, only the time to read it. Measured starts:
 
 | State | Snapshot | Unpacked | Start | Memory |
 |---|---|---|---|---|

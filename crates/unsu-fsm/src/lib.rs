@@ -2,10 +2,11 @@
 //!
 //! # Accepted risks
 //!
-//! - **Restore memory** (rulings M4c-Q51, M5-Q91). The records of a user's restore may take
-//!   `limits.restore_max_bytes` (1 GiB by default) once decoded. The maps and indexes around them
-//!   are not counted: an archive crafted of tiny records takes up to 4.6 times that, one list that
-//!   grows up to twice. Phase 1 has no ACLs (M4-Q11), so anyone who reaches port 8300 can start a
+//! - **Restore memory** (rulings M4c-Q51, M5-Q91). A user's restore may take
+//!   `limits.restore_max_bytes` (1 GiB by default): its decoded records, a fixed charge for each
+//!   object in the store's maps, and the largest record. What the allocator adds to each short
+//!   string is not counted, so millions of tags of one letter took 2.2 times the limit, the most
+//!   that was measured for one decode. Phase 1 has no ACLs (M4-Q11), so anyone who reaches port 8300 can start a
 //!   user restore (M4c-2's `0x05`). The operator lowers `limits.restore_max_bytes`; network ACLs
 //!   are the defence.
 //! - **Restore time** (ruling M5-Q91). The first pass reads up to `limits.restore_max_elements`

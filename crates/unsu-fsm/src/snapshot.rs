@@ -26,10 +26,13 @@ use unsu_state::{
     Object, Restore, Snapshot, StateError, Store, index_records, register_copy_bytes,
     register_record,
 };
-use unsu_structs::{Coordinates, HealthCheck, Node, NodeService};
+use unsu_structs::{
+    Coordinate, Coordinates, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
+    RegisterRequest, Session, SystemMetadataEntry,
+};
 
 use crate::apply::{Fsm, MessageType};
-use crate::size::{SavedSize, State, header_len, saved_size};
+use crate::size::{SavedSize, State, header_len, len, saved_size};
 
 /// Opaque record types by their place in the persist order (§5): before the
 /// catalog (virtual IPs), after sessions (ACLs), after autopilot (legacy
@@ -62,10 +65,11 @@ pub struct RestoreLimits {
     /// `kiyome_codec::Options::max_elements`. Checked by a pass
     /// that keeps nothing, before any record is decoded.
     pub max_elements: u64,
-    /// Bytes of memory that all records may take together once decoded, as
-    /// `kiyome_codec::Options::max_bytes` counts them (ruling M5-Q91). For user restores
-    /// alone: a state that the cluster took in small writes can count as more than its
-    /// `state.bin`, and [`check_save`] does not look at it.
+    /// Bytes of memory that a restore may take: its records once decoded, as
+    /// `kiyome_codec::Options::max_bytes` counts them, what the store's maps take for each
+    /// object, and the largest record (ruling M5-Q91). For user restores alone: a state that the
+    /// cluster took in small writes can count as more than its `state.bin`, and [`check_save`]
+    /// does not look at it.
     pub decoded_bytes: u64,
 }
 
@@ -269,6 +273,8 @@ pub enum SnapshotError {
 struct Decoded {
     limit: u64,
     left: Budget,
+    /// The length of the largest record so far.
+    largest: u64,
 }
 
 impl Decoded {
@@ -276,7 +282,15 @@ impl Decoded {
         Self {
             limit,
             left: byte_budget(limit),
+            largest: 0,
         }
+    }
+
+    /// Charges the reader's buffer, which grows to twice the largest record and stays.
+    fn record(&mut self, raw: &[u8]) -> Result<(), SnapshotError> {
+        let more = len(raw).saturating_sub(self.largest);
+        self.largest = self.largest.saturating_add(more);
+        self.charge(more.saturating_mul(2))
     }
 
     /// The value of the record `raw`.
@@ -295,17 +309,35 @@ impl Decoded {
         }
     }
 
-    /// Charges a record that is kept as it is.
-    fn opaque(&mut self, raw: &[u8]) -> Result<(), SnapshotError> {
-        let bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
-        let left = bytes
-            .checked_add(OPAQUE_BYTES)
-            .and_then(|n| self.left.remaining_bytes().checked_sub(n))
+    fn charge(&mut self, bytes: u64) -> Result<(), SnapshotError> {
+        let left = (self.left.remaining_bytes().checked_sub(bytes))
             .ok_or(SnapshotError::DecodedTooLarge { limit: self.limit })?;
         self.left = byte_budget(left);
         Ok(())
     }
+
+    /// Charges the store's maps for `objects`, and the strings that they copy.
+    fn stored(&mut self, objects: usize, copied: &[&str]) -> Result<(), SnapshotError> {
+        let copied = (copied.iter()).fold(0, |sum: u64, s| sum.saturating_add(len(s.as_bytes())));
+        self.charge(times(objects, OBJECT_BYTES).saturating_add(copied))
+    }
+
+    /// Charges the store's maps for the `listed` elements of a record's list, and each `T` once
+    /// more: the list is held until all of them are stored.
+    fn listed<T>(&mut self, listed: usize) -> Result<(), SnapshotError> {
+        let each = OBJECT_BYTES.saturating_add(times(size_of::<T>(), 1));
+        self.charge(times(listed, each))
+    }
 }
+
+fn times(n: usize, bytes: u64) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX).saturating_mul(bytes)
+}
+
+/// What the store takes for an object beside its decoded bytes: its places in the maps, the
+/// counts of its `Arc`, and what the allocator adds. Measured with short names, 120 (a node) to
+/// 320 bytes (a session).
+const OBJECT_BYTES: u64 = 300;
 
 /// What a record that is kept as it is takes beside its own bytes: its place in the list, and the
 /// two counts of its `Arc`.
@@ -339,26 +371,75 @@ fn restore_record(
     }
     match MessageType::from_id(kind) {
         Some(M::Register) => {
-            let req = decoded.value(kind, raw)?;
+            let req: RegisterRequest = decoded.value(kind, raw)?;
             // ruling: M4d-Q76: refused before the copies are made.
-            copies.used = copies.used.saturating_add(register_copy_bytes(&req));
+            let names = register_copy_bytes(&req);
+            copies.used = copies.used.saturating_add(names);
             if copies.used > copies.limit {
                 return Err(SnapshotError::CopiesTooLarge {
                     limit: copies.limit,
                 });
             }
+            let listed = req.checks.as_ref().map_or(0, Vec::len);
+            decoded.listed::<HealthCheck>(listed)?;
+            // A record with a service or a check only repeats its node.
+            let alone = usize::from(req.service.is_some()) + usize::from(req.check.is_some());
+            decoded.stored(alone.max(1), &[])?;
+            decoded.charge(names)?;
             r.register(req)?;
         }
-        Some(M::Kvs) => r.kv(decoded.value(kind, raw)?),
-        Some(M::Session) => r.session(decoded.value(kind, raw)?),
-        Some(M::Tombstone) => r.tombstone(decoded.value(kind, raw)?),
-        Some(M::CoordinateBatchUpdate) => {
-            r.coordinates(decoded.value::<Coordinates>(kind, raw)?.unwrap_or_default());
+        Some(M::Kvs) => {
+            let entry: DirEntry = decoded.value(kind, raw)?;
+            // By key, and for a lock by session.
+            decoded.stored(1, &[&entry.key, &entry.key, &entry.session])?;
+            r.kv(entry);
         }
-        Some(M::PreparedQuery) => r.prepared_query(decoded.value(kind, raw)?),
+        Some(M::Session) => {
+            let session: Session = decoded.value(kind, raw)?;
+            // By ID, by node, and by each check, which share one more copy of the ID.
+            let checks = [
+                session.checks.as_ref().map_or(0, Vec::len),
+                session.node_checks.as_ref().map_or(0, Vec::len),
+                session.service_checks.as_ref().map_or(0, Vec::len),
+            ];
+            let id = &*session.id;
+            decoded.stored(
+                1 + checks.iter().sum::<usize>(),
+                &[id, id, id, &session.node],
+            )?;
+            r.session(session);
+        }
+        Some(M::Tombstone) => {
+            let entry: DirEntry = decoded.value(kind, raw)?;
+            decoded.stored(1, &[&entry.key])?;
+            r.tombstone(entry);
+        }
+        Some(M::CoordinateBatchUpdate) => {
+            let batch = decoded.value::<Coordinates>(kind, raw)?.unwrap_or_default();
+            decoded.listed::<Coordinate>(batch.len())?;
+            for c in &batch {
+                decoded.stored(0, &[&c.node, &c.segment])?;
+            }
+            r.coordinates(batch);
+        }
+        Some(M::PreparedQuery) => {
+            let query: PreparedQuery = decoded.value(kind, raw)?;
+            // By ID, by name, and by session.
+            let id = &*query.id;
+            decoded.stored(1, &[id, id, id, &query.name, &query.session])?;
+            r.prepared_query(query);
+        }
         Some(M::Autopilot) => r.autopilot(decoded.value(kind, raw)?),
-        Some(M::SystemMetadata) => r.system_metadata(decoded.value(kind, raw)?),
-        Some(M::Index) => r.index(decoded.value(kind, raw)?),
+        Some(M::SystemMetadata) => {
+            let entry: SystemMetadataEntry = decoded.value(kind, raw)?;
+            decoded.stored(1, &[&entry.key])?;
+            r.system_metadata(entry);
+        }
+        Some(M::Index) => {
+            let entry = decoded.value(kind, raw)?;
+            decoded.stored(1, &[])?;
+            r.index(entry);
+        }
         // The save writes it when there is none.
         _ if kind == CHUNKING && raw == EMPTY_CHUNKING_STATE => {}
         _ if [
@@ -371,7 +452,7 @@ fn restore_record(
         .iter()
         .any(|group| group.contains(&kind)) =>
         {
-            decoded.opaque(raw)?;
+            decoded.charge(len(raw).saturating_add(OPAQUE_BYTES))?;
             r.opaque(kind, raw);
         }
         _ => return Err(SnapshotError::UnknownRecord(kind)),
@@ -851,6 +932,7 @@ fn restore_all<R: Read>(
     let mut decoded = Decoded::new(limits.decoded_bytes);
     while let Some(rec) = records.next() {
         let rec = rec?;
+        decoded.record(rec.raw)?;
         restore_record(&mut restore, rec.kind, rec.raw, &mut copies, &mut decoded)?;
     }
     Ok(restore)

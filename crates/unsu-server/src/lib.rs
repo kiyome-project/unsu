@@ -252,7 +252,8 @@
 //!   Their copies are made under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts; a pair whose files cannot
-//!   be read ends the start with an error that names the file (M5-Q76). A Raft install from
+//!   be read ends the start with an error that names the file (M5-Q76; the way out is in
+//!   `docs/operating.md`). A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
 //!   `verify_server_hostname`); otherwise the install is held to the cluster-wide apply
 //!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
@@ -260,8 +261,8 @@
 //!   staging, about 20 GiB. No snapshot is built of a state past the ceiling, so a follower that
 //!   needs one waits until the state is back below it ("State size" below).
 //!   A user's restore has two limits (ruling M5-Q91): `limits.restore_max_bytes` (1 GiB, at most
-//!   `RESTORE_USER_MAX_BYTES`, 8 GiB) for the size of `state.bin` and for what its records take
-//!   decoded, and `limits.restore_max_elements` (2^26, at most the apply ceiling) for the work.
+//!   `RESTORE_USER_MAX_BYTES`, 8 GiB) for the size of `state.bin` and for what its state
+//!   takes in memory, and `limits.restore_max_elements` (2^26, at most the apply ceiling) for the work.
 //!   A state can save as far more than the archive had: each service and check record of a node
 //!   repeats the node's fields (its name, `NodeMeta`, `TaggedAddresses`), so a node with large
 //!   fields and many checks grows with their product.
@@ -305,7 +306,7 @@
 //! - **Installs hold the archive in memory** (rulings M4d-Q75, Q101, M5-Q72, Q76). `state.bin` is
 //!   never held whole: builds, sends and saves stream, and a start, an install and a restore decode
 //!   record by record. A start needs what the running server takes and one record; an install needs
-//!   that twice, for the old state and the new one, and a user's restore up to three times
+//!   that twice, for the old state and the new one (by the code, not measured), and a user's restore up to three times
 //!   ("Restore memory" below). An archive from the leader or from
 //!   a user is also held as it came, compressed. Records repeat their node's fields, up to about
 //!   100 KiB for each service and check of a node, so some MB of small writes are enough for a
@@ -598,12 +599,13 @@
 //!     that joined it, empty its data directory and start it again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry decodes the staging (up to 4
 //!   GiB) from its file, up to 16 GiB of `state.bin`, on every server. The decode may add up to
-//!   16 GiB of copied node names (M4d-Q76). What the records take decoded is held to
-//!   `limits.restore_max_bytes` of the server that proposes the restore (M5-Q91), as a one-byte
-//!   `{}` can become a few hundred bytes. The maps and indexes around the records are not counted,
-//!   nor is what the allocator keeps: a state takes 1.1 to 4.6 times the count, the most with many
-//!   tiny records. A crafted archive of 26 MiB took a server to 4.8 GiB at the defaults. Neither
-//!   the archive nor `state.bin` is held in memory (M5-Q76), but the server that a user asks holds
+//!   16 GiB of copied node names (M4d-Q76). What the records take decoded, with a
+//!   fixed charge for each object in the store's maps, is held to `limits.restore_max_bytes` of
+//!   the server that proposes the restore (M5-Q91), as a one-byte `{}` can become a few hundred
+//!   bytes. What the allocator adds and keeps is not counted: one decode took 0.8 to 2.2 times the
+//!   limit in what was measured, the most with millions of tags of one letter. With the second
+//!   decode (below) a crafted archive of 68 KiB took a server to 3.1 GiB at the defaults, and one
+//!   of many small checks to 2.1 GiB. Neither the archive nor `state.bin` is held in memory (M5-Q76), but the server that a user asks holds
 //!   the archive as it came. That server also decodes twice, for its check and for the apply, and
 //!   the memory of the first may not be free for the second: a restore over a state of the same
 //!   size took it to three times that state.

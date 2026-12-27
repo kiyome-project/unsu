@@ -30,7 +30,7 @@ pub struct SavedSize {
     pub copies: u64,
 }
 
-fn len(raw: &[u8]) -> u64 {
+pub(crate) fn len(raw: &[u8]) -> u64 {
     u64::try_from(raw.len()).unwrap_or(u64::MAX)
 }
 
