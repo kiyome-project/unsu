@@ -55,7 +55,7 @@ pub fn run(
 /// Prints what differs and what is wrong with the list. Whether the run passes.
 fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
     let known = std::fs::read_to_string(&args.known)
-        .with_context(|| format!("reading {}", args.known.display()))?;
+        .context(format!("reading {}", args.known.display()))?;
     let known: Vec<(&str, &str)> = known
         .lines()
         .map(|line| line.split_once('#').unwrap_or((line, "")))
@@ -154,7 +154,7 @@ mod tests {
     use serde_json::json;
 
     /// Recordings of `names` in a directory of their own. Each scenario has the steps `a` and `b`,
-    /// which answer 200 in the recording and what `replay` says in the replay: `None` is no answer.
+    /// which answer 200 in the recording and, until a test writes another one, in the replay.
     struct Case(tempfile::TempDir);
 
     impl Case {
