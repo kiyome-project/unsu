@@ -165,6 +165,7 @@ impl Exchange {
         let mut state = self.state();
         state.phase = Phase::Busy;
         state.write_by = Some(Instant::now() + ANSWER);
+        state.lifted = false;
         state.early = false;
         // Nothing is read as a request behind a body of unknown length.
         let body = Part::Body(length.unwrap_or(u64::MAX));
@@ -829,6 +830,10 @@ mod tests {
         let (mut timed, exchange) = Timed::new(server);
         // A request that nobody saw.
         assert!(exchange.begin(Some(0)));
+        // The next request after one that was never answered.
+        NoDeadline(exchange.clone()).lift();
+        exchange.begin(Some(0));
+        assert!(!exchange.state().lifted);
         // What follows one of unknown length is not kept.
         exchange.state().received(b"GET / HTTP/1.1\r\n\r\n");
         assert!(!exchange.begin(None));
