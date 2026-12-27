@@ -15,6 +15,7 @@ use tracing::{error, warn};
 use unsu_config::Config;
 
 use crate::bootstrap::{ExpectCtx, expect};
+use crate::coordinates::send_own;
 use crate::gossip::{GROUP_TAG, GossipOptions, Membership, gossip_options, server_coordinates};
 use crate::gossip_view::Gossip;
 use crate::group::announce;
@@ -245,10 +246,13 @@ impl<T: Transport> ServerNode<T> {
                 health::health_loop(s.clone(), Arc::new(s), lan, clock, interval, stop)
             }),
         );
-        // As the health loop: in no term, and it drops its pool clone when it ends.
+        // As the health loop: in no term, and they drop their pool clones when they end.
         let (s, lan) = (server.clone(), Arc::clone(membership.lan()));
         let clock = Arc::clone(env.clock());
         drop(leader.spawn(|stop| announce(s, lan, clock, stop)));
+        let (s, lan) = (server.clone(), Arc::clone(membership.lan()));
+        let e = env.clone();
+        drop(leader.spawn(|stop| send_own(s, lan, e, stop)));
         let bootstrap = root.child("bootstrap");
         if opts.expect >= 2 {
             let ctx = ExpectCtx {

@@ -380,6 +380,30 @@ async fn nodes_up(c: &Cluster) -> Result<usize> {
     Ok(l)
 }
 
+// req: CAT-003, WIRE-004
+#[test]
+fn each_server_sends_its_own_coordinate() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        assert_eq!(listed_nodes(l).await, Vec::<String>::new());
+        // http-api.md §7.1: every server has one; server.md §8.1, §8.2: within 30 s and a flush.
+        within(Duration::from_secs(36), "three coordinates", || {
+            c.data(l).unwrap().coordinates().count() == 3
+        })
+        .await?;
+        assert_eq!(listed_nodes(l).await, ["s1", "s2", "s3"]);
+        // And again, not once.
+        let first = coordinates_index(&c, l);
+        within(Duration::from_secs(36), "newer coordinates", || {
+            coordinates_index(&c, l) > first
+        })
+        .await
+    });
+    sim.run()
+}
+
 /// Server `i`'s `Coordinates` table index.
 fn coordinates_index(c: &Cluster, i: usize) -> u64 {
     let s = c.server(i).unwrap().reader().snapshot();
