@@ -202,10 +202,18 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 A server does not start if the disk fails to read its newest snapshot. The error names the file, for example `snapshot directory: /var/lib/unsu/raft/snapshots/00000000000000000007.snap: Input/output error (os error 5)`. unsu does not take the older snapshot by itself then, as the error may pass.
 
 1. Check the disk and the rights of the file, and start the server again. If it starts, nothing is lost.
-2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader. First remove it from the cluster (`DELETE /v1/operator/raft/peer`), then take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it. Do not skip the removal, or acknowledged writes can be lost.
-3. If it is the only server, or the others have no leader, stop its service, so that nothing starts it in between, and move **all** files with that number (`.snap`, `.json` and, if there is one, `.stage`) out of `raft/snapshots`, into another directory. Do not delete them, and leave none behind: a start removes a `.snap` without its `.json`, and the other way round. The server then loads the older snapshot and applies the log after it, which usually reaches back that far, so nothing is lost. If it does not, the server refuses to start and says what is left to do. Do not mix files with different numbers.
+2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader.
+   1. Stop its service, so that nothing starts it in between.
+   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`).
+   3. Look at `/v1/operator/raft/configuration`. **Go on only when this server is not in the list any more.** Otherwise it comes back as a voter that has forgotten its votes, and acknowledged writes can be lost.
+   4. Take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it.
 
-A snapshot that can be read but is damaged does not stop the start: the server logs it and takes the older one by itself.
+   **Never put the old data directory back**, not even later: it holds old votes and an old log, with which acknowledged writes can be lost too.
+3. If it is the only server, or the others have no leader, stop its service and move **all** files with that number (`.snap`, `.json` and, if there is one, `.stage`) out of `raft/snapshots`, into another directory. Do not delete them, and leave none behind: a start removes a `.snap` without its `.json`, and the other way round. The server then loads the older snapshot and applies the log after it, which usually reaches back that far, so nothing is lost. Do not mix files with different numbers.
+
+   If the log does not reach back, the server refuses to start and tells you to restore the newest `.snap` in `raft/snapshots`. That is then the older one, and the writes since are missing in it. Put the moved files back first and try to read them again, or to rescue them from the disk; take the older one only if that fails.
+
+A snapshot that can be read but is damaged does not stop the start: the server logs it and takes the older one by itself, if that one loads and the log reaches back to it.
 
 ### A large snapshot
 
