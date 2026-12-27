@@ -12,10 +12,12 @@ API=http://10.89.240.11:8500
 if [ $# -eq 0 ]; then
     for file in fixtures/api/scenarios/*.toml; do set -- "$@" "$(basename "$file" .toml)"; done
 fi
-PROJECT=$(sed -n 's/^name: *//p' devenv/compose.yaml)
+# A compose project of its own: `down -v` removes every volume and network of its project, those of
+# the other profiles too.
+PROJECT=unsu-compat
 # Runs a command in the container of server-1, whose localhost:8500 is unsu.
 on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
-down() { ./dev compose --profile compat down -v >/dev/null 2>&1 || true; }
+down() { ./dev compose -p "$PROJECT" --profile compat down -v >/dev/null 2>&1 || true; }
 trap down EXIT
 trap 'exit 130' INT TERM
 
@@ -25,7 +27,7 @@ leads() { [ "$(on_server curl -s "$API/v1/status/leader")" = '"10.89.240.11:8300
 # leader, and it draws that time once, at its start. So a cluster gets one transfer.
 start() {
     down
-    ./dev compose --profile compat up -d >>"$OUT/logs/compose" 2>&1
+    ./dev compose -p "$PROJECT" --profile compat up -d >>"$OUT/logs/compose" 2>&1
     on_server sh -s <devenv/reference/ready.sh || return 1
     leads || on_server curl -s -X POST "$API/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-000000000001" >/dev/null
     for _ in 1 2 3 4 5; do
@@ -50,6 +52,7 @@ coordinates() { on_server curl -s "$API/v1/coordinate/nodes" | grep -o '"Node":'
 rm -rf "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
 mkdir -p "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
 ./dev sh -c "cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu $OUT/bin/unsu"
+lost=
 for name in "$@"; do
     n=1
     until start; do
@@ -65,11 +68,12 @@ for name in "$@"; do
     # The recorder gives up at the first status that is not the expected one. So it is not told:
     # the comparison sees each status, and the steps after it.
     sed '/^expect_status *=/d' "fixtures/api/scenarios/$name.toml" >"$OUT/scenarios/$name.toml"
-    # One that cannot be recorded lacks all its steps in the comparison.
+    # The others go on after one that cannot be recorded.
     NETWORK=${PROJECT}_ref ./dev cargo xtask fixtures record --target "$API" \
-        --out "$OUT/recorded" "$OUT/scenarios/$name.toml" || true
+        --out "$OUT/recorded" "$OUT/scenarios/$name.toml" || lost="$lost $name"
     keep_logs
 done
 down
 ./dev cargo xtask fixtures compat --recorded fixtures/api/recorded-server --actual "$OUT/recorded" \
-    --known fixtures/api/compat-known-failures.txt "$@"
+    --known fixtures/api/compat-known-failures.txt "$@" || lost="$lost (comparison)"
+[ -z "$lost" ] || { echo "compat.sh: failed:$lost" >&2; exit 1; }

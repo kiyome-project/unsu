@@ -38,7 +38,9 @@
 #               with the addresses, node IDs and server.hcl of `reference`, and a Consul 2.1.1 client
 #               agent as client-1, a member that nobody asks. The binary is mounted from
 #               target/compat/bin; each server keeps its data and its log in target/compat/server-N/.
-#               Isolation: as `reference`, on the same internal network `ref`, and no port is published.
+#               Isolation: as `reference`, on an internal network of the same addresses, and no port is
+#               published. compat.sh gives it a compose project of its own, `unsu-compat`, so that its
+#               `down -v` leaves the volumes and networks of the other profiles alone.
 #               Never up beside `reference`: the addresses are the same.
 
 name: unsu
