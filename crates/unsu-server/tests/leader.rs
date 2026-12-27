@@ -118,7 +118,7 @@ fn restore_restarts_the_subsystems() -> Result {
         n.server()
             .restore(archive_with(1, &[("k".into(), b"v".to_vec())]))
             .await?;
-        assert_eq!(*n.server().restores().borrow(), restores + 1);
+        assert!(*n.server().restores().borrow() > restores);
         within(
             Duration::from_secs(5),
             "the leader establishes again",

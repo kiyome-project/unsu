@@ -1198,7 +1198,7 @@ impl Server {
         self.0.leadership.clone()
     }
 
-    /// The user restores installed here since the start (ruling M4d-Q17).
+    /// The log index of the last user restore installed here since the start (ruling M4d-Q17).
     #[must_use]
     pub fn restores(&self) -> watch::Receiver<u64> {
         self.0.machine.restores()

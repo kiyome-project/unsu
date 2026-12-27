@@ -146,6 +146,7 @@ mod tests {
 
     use super::*;
     use crate::raft::set_restore_delay;
+    use crate::snapshots::tests::set_delay;
     use crate::support::{Cluster, Opts, archive_with, random, sim, wait_until};
 
     /// The offset of the part a restore stops before, the signal that it stopped, and the
@@ -211,6 +212,40 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    // req: RFT-003, FSM-3
+    #[test]
+    fn a_crash_between_a_restore_and_its_snapshot_starts_right() {
+        // ruling: M5-Q94: the log still holds the restore, and the start does the rest.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        let cc = c.clone();
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            set_delay(Duration::from_hours(1));
+            let archive = archive_with(5, &[("k".into(), b"v".to_vec())]);
+            c.server(1).unwrap().restore(archive).await?;
+            let restore = last_log_index(&c.server(1).unwrap());
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(std::fs::read_dir(c.snapshots(1))?.count(), 0);
+            c.crash(1);
+            wait_until("the crash", || c.running().is_empty()).await?;
+            set_delay(Duration::ZERO);
+            c.restart(1);
+            c.started().await?;
+            wait_until("the purge", || {
+                let purged = c.server(1).unwrap().metrics().borrow().purged;
+                purged.is_some_and(|p| p.index >= restore)
+            })
+            .await?;
+            let s = c.server(1).unwrap();
+            assert_eq!(*s.restores().borrow(), restore);
+            assert_eq!(s.reader().snapshot().kv_entries().count(), 1);
+            Ok(())
+        });
+        cc.run(&mut sim);
     }
 
     // req: RFT-003

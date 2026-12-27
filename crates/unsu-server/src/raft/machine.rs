@@ -357,8 +357,10 @@ pub struct Machine {
     /// Whether Raft peers are authenticated servers (ruling M4c-Q53).
     verified_peers: bool,
     halt: HaltCell,
-    /// The user `Restore` entries installed since the open (ruling M4d-Q17).
+    /// The log index of the last user `Restore` installed since the open (ruling M4d-Q17).
     restores: Arc<watch::Sender<u64>>,
+    /// The log index of the newest state that a build wrote, or failed to write.
+    tried: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
     /// Takes the ID of the first `Group` entry; `None` on a machine without a server.
@@ -448,6 +450,7 @@ impl Machine {
             verified_peers: false,
             halt,
             restores: Arc::new(watch::Sender::new(0)),
+            tried: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
             group: None,
@@ -700,11 +703,17 @@ impl Machine {
         Ok(file)
     }
 
-    /// Counts the user `Restore` entries installed since the open, a replay of the log
-    /// included; a refused one does not count (ruling M4d-Q17).
+    /// The log index of the last user `Restore` installed since the open, a replay of the log
+    /// included, and 0 for none; a refused one does not count (ruling M4d-Q17).
     #[must_use]
     pub fn restores(&self) -> watch::Receiver<u64> {
         self.restores.subscribe()
+    }
+
+    /// The log index of the newest state that a snapshot build wrote, or failed to write; 0 for
+    /// none since the open.
+    pub(crate) fn tried(&self) -> watch::Receiver<u64> {
+        self.tried.subscribe()
     }
 
     /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).
@@ -897,7 +906,7 @@ impl Machine {
             Err(e) => Applied::Error(e.to_string()),
         };
         if matches!(applied, Applied::None) {
-            self.restores.send_modify(|n| *n = n.wrapping_add(1));
+            self.restores.send_replace(log_id.index);
         }
         Ok(commit(&mut inner, log_id, applied))
     }
@@ -1616,11 +1625,14 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
     /// pair, which openraft ignores: an error would stop Raft.
     async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError<u128>> {
         let pending = lock(&self.pending).take();
+        // Without a capture, the state that the build takes is at least this one.
+        let of = (pending.as_ref()).map_or_else(|| self.applied(), |c| c.meta.last_log_id);
         let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
-        let (meta, data) = blocking(move || this.build(pending))
-            .await
-            .map_err(|e| write_error(&e))?;
+        let built = blocking(move || this.build(pending)).await;
+        let of = of.map_or(0, |id| id.index);
+        self.tried.send_modify(|tried| *tried = of.max(*tried));
+        let (meta, data) = built.map_err(|e| write_error(&e))?;
         Ok(Snapshot {
             meta,
             snapshot: Box::new(data),

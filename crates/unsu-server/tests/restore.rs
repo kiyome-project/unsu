@@ -83,6 +83,131 @@ fn restore_parts_apply_on_every_server() {
     sim.run().unwrap();
 }
 
+/// Waits until every log of `ids` is purged up to `index`, which it must be at once: far fewer
+/// entries follow than a snapshot waits for.
+async fn purged(c: &Cluster, ids: &[usize], index: u64) -> support::Result {
+    let purged = |i: usize| c.server(i).unwrap().metrics().borrow().purged;
+    within(std::time::Duration::from_secs(20), "the purge", || {
+        ids.iter()
+            .all(|i| purged(*i).is_some_and(|p| p.index >= index))
+    })
+    .await
+}
+
+// req: RFT-003, SNAP-001
+#[test]
+fn restores_do_not_stay_in_the_log() {
+    // ruling: M5-Q94.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let archive = archive_with(10, &[("k".into(), random(1, RESTORE_PART / 2))]);
+        let size = |i: usize| {
+            let log = c.dir(i).join("raft/raft.redb");
+            std::fs::metadata(log).unwrap().len()
+        };
+        let mut sizes = Vec::new();
+        for _ in 0..6 {
+            let s = c.server(l).unwrap();
+            s.restore(archive.clone()).await?;
+            let restore = last_log_index(&s);
+            purged(&c, &c.all(), restore).await?;
+            sizes.push(c.all().into_iter().map(size).collect::<Vec<_>>());
+        }
+        // The file keeps the pages of the restores before, and uses them again.
+        for i in 0..3 {
+            let at = |n: usize| sizes[n][i];
+            assert!(at(5) <= at(1), "{sizes:?}");
+        }
+        for i in c.all() {
+            c.crash(i);
+        }
+        wait_until("the crash", || c.running().is_empty()).await?;
+        for i in c.all() {
+            c.restart(i);
+        }
+        c.started().await?;
+        c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("after", b"v".to_vec())).await?;
+        let snap = c.converged(&c.all()).await?;
+        assert_eq!(snap.kv_entries().count(), 2);
+        for i in c.all() {
+            assert_eq!(*c.server(i).unwrap().restores().borrow(), 0, "s{i}");
+        }
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-002, RFT-003, SNAP-001
+#[test]
+fn a_follower_that_missed_a_restore_gets_the_snapshot() {
+    // ruling: M5-Q94.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let away = c.all().into_iter().find(|i| *i != l).unwrap();
+        let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != away).collect();
+        c.crash(away);
+        wait_until("the crash", || !c.running().contains(&away)).await?;
+        let (s, archive) = (c.server(l).unwrap(), big_archive());
+        s.restore(archive.clone()).await?;
+        purged(&c, &rest, last_log_index(&s)).await?;
+        c.propose(&rest, kv_set("after", b"v".to_vec())).await?;
+        c.restart(away);
+        c.started().await?;
+        let snap = c.converged(&c.all()).await?;
+        assert_eq!(snap.kv_entries().count(), 6);
+        let s = c.server(away).unwrap();
+        assert!(s.metrics().borrow().snapshot.is_some());
+        assert_eq!(*s.restores().borrow(), 0);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-003, FSM-2, SNAP-001
+#[test]
+fn a_restore_whose_snapshot_fails_stays_in_the_log() {
+    // ruling: M5-Q94: one attempt, not a loop; the next restore tries again.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        // The file of each build is a link to nowhere, so none can write. One that failed removes
+        // its link.
+        let links: Vec<_> = (1..50)
+            .map(|n| c.snapshots(1).join(format!("{n:020}.snap.tmp")))
+            .collect();
+        for link in &links {
+            std::os::unix::fs::symlink("missing/file", link)?;
+        }
+        let failed = || links.iter().filter(|l| !l.is_symlink()).count();
+        let archive = entries(3);
+        s.restore(archive.clone()).await?;
+        wait_until("the failed build", || failed() == 1).await?;
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        assert_eq!(failed(), 1);
+        assert_eq!(s.metrics().borrow().purged, None);
+        assert_eq!(s.halted(), None);
+        for link in &links {
+            let _ = std::fs::remove_file(link);
+        }
+        s.restore(archive).await?;
+        purged(&c, &[1], last_log_index(&s)).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: RFT-003, SNAP-001
 #[test]
 fn restore_lifts_the_index_above_the_archive() {

@@ -8,17 +8,21 @@
 //! triggers a build of that capture only if it fits, so no later write can fail it (ruling
 //! M4d-Q80). A refused build logs one ERROR and waits for another threshold of entries; the
 //! log keeps growing meanwhile.
+//!
+//! After each user restore a second task builds one more and purges the log up to and with the
+//! `Restore` entry (ruling M5-Q94), as the parts of the archive are in it.
 
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kiyome_raft::openraft::error::Fatal;
-use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics};
+use kiyome_raft::openraft::{BasicNode, LogId, Raft, RaftMetrics};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use unsu_fsm::{SavedSize, SnapshotError};
 
-use crate::raft::MachineError;
+use crate::raft::{Machine, MachineError, TypeConfig};
 use crate::server::{Server, ServerOptions};
 
 /// The capture and size check before a build: `Machine::check_build`.
@@ -64,7 +68,7 @@ impl Pacer {
 }
 
 /// Starts [`run`] for `server`: the machine's check every `raft_snapshot_threshold` entries,
-/// and openraft's trigger.
+/// and openraft's trigger; and [`after_restores`].
 pub(crate) fn spawn(server: &Server, opts: &ServerOptions) {
     let machine = server.0.machine.clone();
     let fits: Fits = Arc::new(move || machine.check_build());
@@ -74,6 +78,9 @@ pub(crate) fn spawn(server: &Server, opts: &ServerOptions) {
         let raft = raft.clone();
         async move { raft.trigger().snapshot().await }
     };
+    let restores = after_restores(server.0.machine.clone(), server.0.raft.clone());
+    let stop = server.0.stop.clone();
+    tokio::spawn(async move { stop.run_until_cancelled(restores).await });
     let threshold = opts.timings.snapshot_threshold;
     tokio::spawn(run(
         metrics,
@@ -104,24 +111,9 @@ pub(crate) async fn run<T, F>(
         };
         if due {
             let fits = Arc::clone(&fits);
-            match tokio::task::spawn_blocking(move || fits()).await {
-                Ok(Ok(_)) => {
-                    if trigger().await.is_err() {
-                        // Raft has stopped.
-                        break;
-                    }
-                }
-                // unsu text
-                Ok(Err(e)) => {
-                    let until = match e {
-                        MachineError::Snapshot(SnapshotError::SaveTooLarge { .. }) => {
-                            "the state fits"
-                        }
-                        _ => "a later build succeeds",
-                    };
-                    tracing::error!("snapshot not built: {e}; the log keeps growing until {until}");
-                }
-                Err(e) => tracing::error!("snapshot size check failed: {e}"),
+            if checked(move || fits()).await && trigger().await.is_err() {
+                // Raft has stopped.
+                break;
             }
         }
         tokio::select! {
@@ -131,17 +123,89 @@ pub(crate) async fn run<T, F>(
     }
 }
 
+/// Runs `fits` off the async workers; a refusal is logged.
+async fn checked(fits: impl FnOnce() -> Result<SavedSize, MachineError> + Send + 'static) -> bool {
+    match tokio::task::spawn_blocking(fits).await {
+        Ok(Ok(_)) => return true,
+        // unsu text
+        Ok(Err(e)) => {
+            let until = match e {
+                MachineError::Snapshot(SnapshotError::SaveTooLarge { .. }) => "the state fits",
+                _ => "a later build succeeds",
+            };
+            tracing::error!("snapshot not built: {e}; the log keeps growing until {until}");
+        }
+        Err(e) => tracing::error!("snapshot size check failed: {e}"),
+    }
+    false
+}
+
+/// How long a build that was asked for may take to begin, or to end, before it is asked for again.
+const ASK_AGAIN: Duration = Duration::from_secs(1);
+
+/// Builds a snapshot after each user restore, and purges the log up to and with its `Restore`
+/// entry once a snapshot that holds it is on disk (ruling M5-Q94). A build that fails is not
+/// tried again before the next restore; the purge then follows any later snapshot. Ends when Raft
+/// does.
+async fn after_restores(machine: Machine, raft: Raft<TypeConfig>) {
+    let (mut restores, mut tried) = (machine.restores(), machine.tried());
+    let mut metrics = raft.metrics();
+    loop {
+        // One of a log replayed at the start may be there already.
+        let restore = *restores.borrow_and_update();
+        if restore > 0 {
+            #[cfg(test)]
+            tests::pause().await;
+            let this = machine.clone();
+            let mut wanted = checked(move || this.check_build()).await;
+            // openraft ignores the call while it builds an older state.
+            while wanted && *tried.borrow() < restore {
+                if raft.trigger().snapshot().await.is_err() {
+                    return;
+                }
+                let done = tried.wait_for(|t| *t >= restore);
+                wanted = tokio::time::timeout(ASK_AGAIN, done).await.is_err();
+            }
+            let held = |m: &RaftMetrics<_, _>| m.snapshot.is_some_and(|s| s.index >= restore);
+            tokio::select! {
+                held = metrics.wait_for(held) => if held.is_err() { return },
+                _ = restores.changed() => continue,
+            }
+            // openraft holds the purge back while it sends one of these entries.
+            if raft.trigger().purge_log(restore).await.is_err() {
+                return;
+            }
+        }
+        if restores.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)] // test-only
 
+    use std::cell::Cell;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use kiyome_raft::openraft::CommittedLeaderId;
 
     use super::*;
     use crate::support::capture;
+
+    thread_local! {
+        /// How long the build after a restore waits, on this thread's runtimes.
+        static DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    pub(crate) fn set_delay(d: Duration) {
+        DELAY.set(d);
+    }
+
+    pub(super) async fn pause() {
+        tokio::time::sleep(DELAY.get()).await;
+    }
 
     // req: RFT-003
     #[test]
