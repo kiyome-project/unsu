@@ -120,6 +120,8 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 
 A 200 can mislead too: `POST /v1/operator/raft/transfer-leader?id=` answers `{"Success":true}` also when another server than the one you named leads afterwards. `/v1/operator/raft/configuration` shows which one does.
 
+`PUT /v1/internal/service-virtual-ip`, which consul-k8s calls for its transparent proxy, always answers a 200 with `"Found":false` and stores nothing: unsu has no virtual IPs for services yet.
+
 Four things are different from Consul for a program that writes:
 
 - **A request that is cut off never writes.** Consul carries out a registration or a transaction if the JSON that arrived happens to be complete; unsu answers `unexpected EOF`. A `DELETE` has no body to wait for, so it is done as soon as its headers are there.

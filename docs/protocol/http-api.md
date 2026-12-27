@@ -1090,6 +1090,8 @@ The body names a service and its manual virtual IPs. `UnassignedFrom` is `null` 
 
 `GET` and `POST` are 405, `Allow: OPTIONS,PUT`. The rest of the body rules is in 9.14.
 
+*open:* a `Token` in the body.
+
 ### 9.17 `?filter=` on checks [`reads`]
 
 A node with one check whose `Definition` has `Interval` `10s`, `Timeout` `500ms` and `DeregisterCriticalServiceAfter` `1m`, one with a `TTL`, and one without a definition. `/v1/health/node/:n`, `/v1/health/checks/:s`, `/v1/health/state/any` and `Health.NodeChecks` on `0x04` agree.
