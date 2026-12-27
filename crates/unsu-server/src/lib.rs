@@ -22,8 +22,10 @@
 //!   `limits.rpc_client_timeout` (60 s), so real peers' frames are refused and retried. TLS
 //!   with `verify_server_hostname` is the defence: authorization comes before any permit.
 //! - **All connections of port 8300 taken** (ruling M5-Q87). At the limit of all clients together,
-//!   a quarter of the open files and at most 8192, new Raft connections of other servers are refused
-//!   too. With 1024 open files three client addresses reach it.
+//!   a quarter of the open files and at most 8192, client agents and servers that are no Raft
+//!   members yet are refused; so is a member that dials from another address than its Raft one, or
+//!   whose Raft address is a name. With 1024 open files three client addresses reach the limit, and
+//!   one IPv6 host may have a whole /64 of them. A firewall before the port is the defence.
 //! - **Unauthenticated RPC data access** (ruling M4c-Q75). Phase 1 has no ACLs (M4-Q11): any
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions,
 //!   register and deregister any node, service or check (`Catalog.Register`, `Deregister`) and

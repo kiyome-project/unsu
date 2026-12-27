@@ -12,13 +12,13 @@ use kiyome_raft::network::{
     Envelope, Request as RaftRequest, Response, check_target, read_frame, write_frame,
 };
 use kiyome_raft::openraft::raft::AppendEntriesResponse;
-use kiyome_raft::openraft::{BasicNode, Raft, SnapshotMeta};
+use kiyome_raft::openraft::{BasicNode, Raft, RaftMetrics, SnapshotMeta};
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{
     Body, ChargedReply, Closed, Conn, ErrorReply, Handler, ListenerConfig, Report, serve_session,
 };
 use tokio::io::AsyncReadExt as _;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
     Endpoints, GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
@@ -58,8 +58,33 @@ fn all_conns(open_files: u64) -> NonZeroUsize {
         .unwrap_or(NonZeroUsize::MIN)
 }
 
-/// The listener settings of `c`.
-pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfig {
+/// Whether `ip` is the IP of a node of the Raft configuration, the last one that is known. A node
+/// whose address is a name counts as none.
+pub(crate) fn is_member(
+    metrics: &watch::Receiver<RaftMetrics<u128, BasicNode>>,
+    ip: IpAddr,
+) -> bool {
+    let m = metrics.borrow();
+    m.membership_config
+        .membership()
+        .nodes()
+        // ruling: M4c-Q113: compared as canonical IPs.
+        .any(|(_, n)| {
+            let a = n.addr.parse::<SocketAddr>();
+            a.is_ok_and(|a| a.ip().to_canonical() == ip.to_canonical())
+        })
+}
+
+/// The listener settings of `c`, for the server that has `metrics`.
+pub(crate) fn listener_config(
+    c: &Config,
+    tls: Option<&RpcTls>,
+    metrics: watch::Receiver<RaftMetrics<u128, BasicNode>>,
+) -> ListenerConfig {
+    // config.md §5.7: 100 by default; 0 sets no cap.
+    let max_conns_per_ip = usize::try_from(c.limits.rpc_max_conns_per_client)
+        .ok()
+        .and_then(NonZeroUsize::new);
     ListenerConfig {
         // rpc.md §8.1: 5 s by default.
         handshake_timeout: c.limits.rpc_handshake_timeout,
@@ -67,15 +92,16 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         // rpc.md §8.1: with verify_incoming every plain byte the table does not allow is refused.
         // Read from the config too, so options built by hand fail closed.
         require_tls: c.tls.internal_rpc.verify_incoming || tls.is_some_and(|t| t.verify_incoming),
-        // config.md §5.7: 100 by default; 0 sets no cap.
-        max_conns_per_ip: usize::try_from(c.limits.rpc_max_conns_per_client)
-            .ok()
-            .and_then(NonZeroUsize::new),
+        max_conns_per_ip,
         // The system does not refuse this; 1024 is its usual limit.
         max_conns: Some(all_conns(unsu_sys::open_files().unwrap_or(1024))),
+        // ruling: M5-Q87: each Raft request dials anew, so strangers must not take the servers'
+        // places. Without a limit per address nobody is let past.
+        uncounted: max_conns_per_ip.map(|_| {
+            Arc::new(move |ip| is_member(&metrics, ip)) as Arc<dyn Fn(_) -> _ + Send + Sync>
+        }),
         // ruling: M4c-Q5.
         drain: c.performance.leave_drain_time,
-        ..ListenerConfig::default()
     }
 }
 
@@ -718,6 +744,8 @@ async fn run(
 mod tests {
     use std::net::Ipv6Addr;
 
+    use kiyome_raft::openraft::{Membership, StoredMembership};
+
     use crate::support::capture::Logs;
 
     use super::*;
@@ -737,6 +765,44 @@ mod tests {
             (u64::MAX, 8192),
         ] {
             assert_eq!(all_conns(files).get(), conns);
+        }
+    }
+
+    // req: ARC-6, WIRE-004
+    #[test]
+    fn members_are_not_counted() {
+        // ruling: M5-Q87
+        let mut metrics = RaftMetrics::new_initial(1);
+        let (sender, receiver) = watch::channel(metrics.clone());
+        let hook = |max: u32| {
+            let limit = format!("limits {{ rpc_max_conns_per_client = {max} }}");
+            let c = crate::support::config(std::path::Path::new("/d"), "", &limit);
+            listener_config(&c, None, receiver.clone()).uncounted
+        };
+        // Such a peer would have no limit at all.
+        assert!(hook(0).is_none());
+        let uncounted = hook(100).unwrap();
+        // Before the membership is known.
+        assert!(!uncounted(IP));
+        // A voter, two learners.
+        let nodes = [
+            "192.0.2.1:8300",
+            "[2001:db8::1]:8300",
+            "192.0.2.3.example:8300",
+        ];
+        let nodes: std::collections::BTreeMap<_, _> =
+            (1..).zip(nodes.map(BasicNode::new)).collect();
+        let members = Membership::new(vec![[1].into()], nodes);
+        metrics.membership_config = Arc::new(StoredMembership::new(None, members));
+        sender.send(metrics).unwrap();
+        for (ip, passes) in [
+            ("192.0.2.1", true),
+            ("::ffff:192.0.2.1", true),
+            ("2001:db8::1", true),
+            ("2001:db8::2", false),
+            ("192.0.2.3", false),
+        ] {
+            assert_eq!(uncounted(ip.parse().unwrap()), passes, "{ip}");
         }
     }
 

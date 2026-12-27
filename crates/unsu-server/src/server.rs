@@ -880,7 +880,7 @@ impl Server {
             net,
             listener,
             Arc::new(dispatch_table()),
-            listener_config(&cfg, opts.tls.as_ref()),
+            listener_config(&cfg, opts.tls.as_ref(), server.metrics()),
             serving,
             log_reports(),
             server.0.stop.clone(),

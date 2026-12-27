@@ -35,7 +35,7 @@ use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
-use crate::listen::{IpSlot, NoSlot, WriteSlot};
+use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
 use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
@@ -451,7 +451,7 @@ impl Server {
         ip: IpAddr,
         until: Instant,
     ) -> Result<WriteSlot, Option<ErrorReply>> {
-        let cap = if self.is_member(ip) {
+        let cap = if is_member(&self.metrics(), ip) {
             WRITES_PER_MEMBER
         } else {
             WRITES_PER_IP
@@ -470,20 +470,6 @@ impl Server {
             )))),
             Some(Ok(Err(NoSlot::Closed)) | Err(_)) | None => Err(None),
         }
-    }
-
-    /// Whether `ip` is the IP of a node of the Raft configuration.
-    fn is_member(&self, ip: IpAddr) -> bool {
-        let m = self.0.raft.metrics();
-        let m = m.borrow();
-        m.membership_config
-            .membership()
-            .nodes()
-            // ruling: M4c-Q113: compared as canonical IPs.
-            .any(|(_, n)| {
-                let a = n.addr.parse::<SocketAddr>();
-                a.is_ok_and(|a| a.ip().to_canonical() == ip.to_canonical())
-            })
     }
 
     /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for

@@ -223,6 +223,50 @@ fn all_connections_have_a_limit() {
     with_files(64, || on_server(&logs, test));
 }
 
+// req: ARC-6, WIRE-004, RFT-004
+#[test]
+fn strangers_do_not_lock_out_the_servers() {
+    // ruling: M5-Q87: each Raft request dials anew, so a follower whose port is full would hear no
+    // heartbeat, win an election and get no forwarded call.
+    let mut sim = sim(200);
+    let opts = Opts {
+        ip_addrs: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        c.converged(&c.all()).await?;
+        let full = 1 + leader % 3;
+        let to = support::addr(full);
+        let mut strangers = Vec::new();
+        while !refused(full).await {
+            let mut raw = Raw::open(&to).await?;
+            answers(&mut raw).await?;
+            strangers.push(raw);
+        }
+        assert!(strangers.len() <= 20, "{}", strangers.len());
+        let term = c.server(leader).unwrap().metrics().borrow().current_term;
+        for i in 0..40 {
+            tokio::time::sleep(S).await;
+            // Through the full one, and on the leader.
+            let write = support::kv_set(&format!("full/{i}"), b"v".to_vec());
+            let (error, _) = strangers[0].call("KVS.Apply", &write[1..]).await?;
+            assert_eq!(error, "", "{i} s");
+            let write = support::kv_set(&format!("leader/{i}"), b"v".to_vec());
+            rpc(&support::addr(leader), "KVS.Apply", &write[1..]).await?;
+        }
+        assert!(refused(full).await);
+        let metrics = c.server(full).unwrap().metrics();
+        assert_eq!(metrics.borrow().current_term, term);
+        assert_eq!(c.wait_leader(&c.all()).await?, leader);
+        c.converged(&c.all()).await?;
+        Ok(())
+    });
+    with_files(80, || sim.run().unwrap());
+}
+
 // req: WIRE-004, ARC-6
 #[test]
 fn a_header_that_stalls_ends_its_stream() {
