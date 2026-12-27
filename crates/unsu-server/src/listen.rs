@@ -74,6 +74,7 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         max_conns: Some(all_conns(unsu_sys::open_files().unwrap_or(1024))),
         // ruling: M4c-Q5.
         drain: c.performance.leave_drain_time,
+        ..ListenerConfig::default()
     }
 }
 
