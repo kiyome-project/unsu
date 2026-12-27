@@ -226,7 +226,7 @@ A server does not start if the disk fails to read its newest snapshot. The error
 1. Check the disk and the rights of the file, and start the server again. If it starts, nothing is lost.
 2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader.
    1. Stop its service, so that nothing starts it in between.
-   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`).
+   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`). Often the leader has done it already: it takes a failed server out by itself within seconds. The answer is then a 500 `… was not found in the Raft configuration`, and that is fine.
    3. Look at `/v1/operator/raft/configuration`. **Go on only when this server is not in the list any more.** Otherwise it comes back as a voter that has forgotten its votes, and acknowledged writes can be lost.
    4. Take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it.
 
