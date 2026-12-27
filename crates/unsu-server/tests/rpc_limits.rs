@@ -1,7 +1,12 @@
 //! What port 8300 takes from one request, one stream and all clients (rulings M5-Q86 to Q88), on
 //! turmoil clusters.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only
 
 mod support;
 
@@ -76,6 +81,24 @@ fn on_server<T: Future<Output = Result> + 'static>(
         test().await
     });
     tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+}
+
+/// Runs `test` where this process may have `files` open files, which servers read at their start.
+/// Connections of the simulation take none.
+fn with_files(files: u64, test: impl FnOnce()) {
+    let nofile = Resource::RLIMIT_NOFILE;
+    let (soft, hard) = getrlimit(nofile).unwrap();
+    setrlimit(nofile, files, hard).unwrap();
+    test();
+    setrlimit(nofile, soft, hard).unwrap();
+}
+
+/// Whether the server closes a new connection to host `i` at once and without a byte.
+async fn refused(i: usize) -> bool {
+    let mut io = TcpStream::connect((support::host(i), PORT)).await.unwrap();
+    let read = tokio::time::timeout(S, io.read(&mut [0; 1])).await;
+    assert!(matches!(read, Err(_) | Ok(Ok(0) | Err(_))), "{read:?}");
+    read.is_ok()
 }
 
 /// What the server still sends on the stream until it ends it.
@@ -169,13 +192,10 @@ fn an_entry_and_an_archive_have_no_such_limit() {
 // req: ARC-6, WIRE-004
 #[test]
 fn all_connections_have_a_limit() {
-    // ruling: M5-Q87: a quarter of the open files. Connections of the simulation take none.
-    let nofile = Resource::RLIMIT_NOFILE;
-    let (_, hard) = getrlimit(nofile).unwrap();
-    setrlimit(nofile, 64, hard).unwrap();
+    // ruling: M5-Q87: a quarter of the open files.
     let logs = support::capture::Logs::default();
     let seen = logs.clone();
-    on_server(&logs, async move || {
+    let test = async move || {
         let s1 = support::addr(1);
         // Those of the start have ended.
         tokio::time::sleep(6 * S).await;
@@ -183,21 +203,24 @@ fn all_connections_have_a_limit() {
         for _ in 0..16 {
             open.push(Raw::open(&s1).await?);
         }
-        let start = Instant::now();
         for _ in 0..3 {
-            let mut io = TcpStream::connect((support::host(1), PORT)).await?;
-            assert!(matches!(io.read(&mut [0; 1]).await, Ok(0) | Err(_)));
+            assert!(refused(1).await);
         }
-        assert!(start.elapsed() < S, "not at once");
         let warned = || seen.count(Level::WARN, "too many open connections on the RPC port");
         assert_eq!(warned(), 1, "{:?}", seen.lines());
+        // At most one line a minute, which says how many were left out.
+        tokio::time::sleep(60 * S).await;
+        assert!(refused(1).await && refused(1).await);
+        assert_eq!(warned(), 2, "{:?}", seen.lines());
+        assert_eq!(seen.count(Level::WARN, "left_out=2"), 1);
         for raw in &mut open {
             answers(raw).await?;
         }
         open.pop().unwrap().driver.abort();
         tokio::time::sleep(S).await;
         answers(&mut Raw::open(&s1).await?).await
-    });
+    };
+    with_files(64, || on_server(&logs, test));
 }
 
 // req: WIRE-004, ARC-6

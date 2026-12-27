@@ -30,6 +30,7 @@ use crate::Server;
 use crate::group::{GroupFile, follows_member, is_voter, serves};
 use crate::grpc_conn::serve_grpc;
 use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME, logged};
+use crate::rare::Rare;
 use crate::server::Inner;
 use crate::snapshot_conn::serve_snapshot;
 
@@ -79,9 +80,9 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
 }
 
 /// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN, and so
-/// are the first accept error and the first connection above the limit of all; the others are DEBUG
-/// lines, as a Go leader comes back every 2.5 s, any host can open a connection, and an accept that
-/// fails is tried again every second.
+/// is the first accept error; the others are DEBUG lines, as a Go leader comes back every 2.5 s and
+/// an accept that fails is tried again every second. A connection above the limit of all is a WARN
+/// once a minute.
 pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     const GO_RAFT: [&str; 4] = [
         GO_RAFT_REASON_0X01,
@@ -91,15 +92,18 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     ];
     let warned = AtomicBool::new(false);
     let failed = AtomicBool::new(false);
-    let full = AtomicBool::new(false);
+    let full = Rare::default();
     move |report| match (&report.closed, report.peer) {
         (Some(Closed::Accept(e)), _) if !failed.swap(true, Ordering::Relaxed) => {
             // unsu text
             tracing::warn!("cannot accept a connection (further errors are logged at debug): {e}");
         }
-        (Some(Closed::AtCapacity), Some(peer)) if !full.swap(true, Ordering::Relaxed) => {
-            // unsu text
-            tracing::warn!(%peer, "too many open connections on the RPC port: a quarter of the open files (LimitNOFILE), at most {CONNS_MAX}. This one is closed, and further ones are, logged at debug, until others end");
+        (Some(Closed::AtCapacity), Some(peer)) => {
+            tracing::debug!(?report, "RPC connection");
+            if let Some(left_out) = full.due() {
+                // unsu text
+                tracing::warn!(%peer, left_out, "too many open connections on the RPC port: a quarter of the open files (LimitNOFILE), at most {CONNS_MAX}. This one is closed, and further ones are until others end");
+            }
         }
         (Some(Closed::Refused(reason)), Some(peer))
             if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
