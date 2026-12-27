@@ -293,6 +293,29 @@ fn remove_leader_through_a_follower_answers_a_success() {
 
 // req: WIRE-004
 #[test]
+fn a_removal_right_after_another_change_answers_a_success() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let (gone, asked) = (followers[0], followers[1]);
+        let method = "Operator.RaftRemovePeerByAddress";
+        // Opens the session, so that the second call is there at once.
+        configuration(asked, false).await;
+        rpc(&addr(leader), method, &remove("", &addr(gone))).await?;
+        // The follower does not know yet that this one has committed.
+        let m = c.server(asked).unwrap().metrics().borrow().clone();
+        assert!(*m.membership_config.log_id() > m.last_applied);
+        let reply = rpc(&addr(asked), method, &remove("", &addr(leader))).await?;
+        assert_eq!(reply, EMPTY_MAP);
+        assert_eq!(peers(asked).await, [addr(asked)]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
 fn a_removal_that_dies_with_the_leader_answers_leader_changed() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &named());

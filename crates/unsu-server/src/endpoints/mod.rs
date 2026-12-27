@@ -221,9 +221,8 @@ impl Server {
         // first body while that is charged.
         let mut wait_ends = None;
         let mut _charged = None;
-        // Whether the server that a removal names is a member as the call comes.
-        let member =
-            operator::committed_member(&self.0.raft.metrics().borrow(), &request) == Some(true);
+        // The server that a removal names, if it is a member as the call comes.
+        let target = operator::removal_target(&self.0.raft.metrics().borrow(), &request);
         // Each renews the followers' leases (ruling M4d-Q107).
         let renews = consistent || class == Class::Write;
         loop {
@@ -297,7 +296,9 @@ impl Server {
                             // it is never sent twice.
                             None if class == Class::Write => {
                                 // ruling: M4c-Q120 (amended): a removal can be seen here.
-                                if member && self.removal_committed(&request).await {
+                                if let Some(id) = target
+                                    && self.removal_committed(id).await
+                                {
                                     return Ok(Body::new(EMPTY_MAP.to_vec()));
                                 }
                                 return leader_changed();

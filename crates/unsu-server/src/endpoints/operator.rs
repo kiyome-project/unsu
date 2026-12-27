@@ -44,20 +44,22 @@ fn named(m: &RaftMetrics<u128, BasicNode>, r: &RaftRemovePeerRequest, by_id: boo
     found.map(|(id, _)| *id)
 }
 
-/// Whether the server that the removal `request` names is in the Raft configuration of `m`.
-/// `None` for another request, and while that configuration is not known to be committed: a new
-/// leader could still take it back.
-pub(super) fn committed_member(
-    m: &RaftMetrics<u128, BasicNode>,
-    request: &Request,
-) -> Option<bool> {
-    let (r, by_id) = match request {
-        Request::OperatorRaftRemovePeerById(r) => (r, true),
-        Request::OperatorRaftRemovePeerByAddress(r) => (r, false),
-        _ => return None,
-    };
+/// The member of `m`'s newest Raft configuration that `request` removes; `None` for another
+/// request.
+pub(super) fn removal_target(m: &RaftMetrics<u128, BasicNode>, request: &Request) -> Option<u128> {
+    match request {
+        Request::OperatorRaftRemovePeerById(r) => named(m, r, true),
+        Request::OperatorRaftRemovePeerByAddress(r) => named(m, r, false),
+        _ => None,
+    }
+}
+
+/// Whether `id` is in the Raft configuration of `m`. `None` while that is not known to be
+/// committed: a new leader could still take it back.
+fn committed_member(m: &RaftMetrics<u128, BasicNode>, id: u128) -> Option<bool> {
     // What is applied is committed.
-    (*m.membership_config.log_id() <= m.last_applied).then(|| named(m, r, by_id).is_some())
+    (*m.membership_config.log_id() <= m.last_applied)
+        .then(|| m.membership_config.membership().get_node(&id).is_some())
 }
 
 /// Autopilot's configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
@@ -367,16 +369,16 @@ impl Server {
         }
     }
 
-    /// Whether the removal `request`, whose leader went away during the call, has committed: the
-    /// server is out of the committed configuration here. Waits for that until a leader's term has
+    /// Whether the removal of `id`, whose leader went away during the call, has committed: `id`
+    /// is out of the committed configuration here. Waits for that until a leader's term has
     /// an applied entry here, which tells what the old leader committed, but at most for the hold.
     // ruling: M4c-Q120 (amended)
-    pub(super) async fn removal_committed(&self, request: &Request) -> bool {
+    pub(super) async fn removal_committed(&self, id: u128) -> bool {
         let hold = self.0.config.performance.rpc_hold_timeout;
         self.wait_for(Instant::now() + hold, |m| {
             let term = m.last_applied.map(|id| id.leader_id.term);
             let synced = self.leader_of(m).is_some() && term == Some(m.current_term);
-            let member = committed_member(m, request)?;
+            let member = committed_member(m, id)?;
             (!member || synced).then_some(!member)
         })
         .await
@@ -437,8 +439,8 @@ mod tests {
     #[test]
     fn only_a_committed_configuration_tells_of_a_removal() {
         let at = |index| Some(LogId::new(CommittedLeaderId::new(1, 1), index));
-        let metrics = |applied, configured, ids: &[u128]| {
-            let nodes = ids.iter().map(|&i| (i, BasicNode::new(format!("s{i}"))));
+        let metrics = |applied, configured, members: &[(u128, &str)]| {
+            let nodes = members.iter().map(|&(i, addr)| (i, BasicNode::new(addr)));
             let nodes: BTreeMap<_, _> = nodes.collect();
             let voters = nodes.keys().copied().collect();
             let mut m = RaftMetrics::new_initial(1);
@@ -449,22 +451,31 @@ mod tests {
             ));
             m
         };
-        let request = Box::new(RaftRemovePeerRequest {
+        let both = [(1, "s1"), (2, "s2")];
+        let r = Box::new(RaftRemovePeerRequest {
             id: uuid::Uuid::from_u128(2).to_string(),
             address: "s2".to_owned(),
             ..RaftRemovePeerRequest::default()
         });
         for request in [
-            Request::OperatorRaftRemovePeerById(request.clone()),
-            Request::OperatorRaftRemovePeerByAddress(request),
+            Request::OperatorRaftRemovePeerById(r.clone()),
+            Request::OperatorRaftRemovePeerByAddress(r),
         ] {
-            let member = |m| committed_member(&m, &request);
-            assert_eq!(member(metrics(5, 5, &[1, 2])), Some(true));
-            assert_eq!(member(metrics(5, 5, &[1])), Some(false));
-            // ruling: M4c-Q120 (amended): the entry that removes it is here, but not committed.
-            assert_eq!(member(metrics(5, 6, &[1])), None);
+            let target = |m| removal_target(&m, &request);
+            // ruling: M4c-Q120 (amended): in the newest configuration, committed or not.
+            assert_eq!(target(metrics(5, 5, &both)), Some(2));
+            assert_eq!(target(metrics(5, 6, &both)), Some(2));
+            assert_eq!(target(metrics(5, 5, &both[..1])), None);
         }
         let other = Request::StatusRaftStats;
-        assert_eq!(committed_member(&metrics(5, 5, &[1]), &other), None);
+        assert_eq!(removal_target(&metrics(5, 5, &both), &other), None);
+
+        let member = |m| committed_member(&m, 2);
+        assert_eq!(member(metrics(5, 5, &both)), Some(true));
+        assert_eq!(member(metrics(5, 5, &both[..1])), Some(false));
+        // The entry that removes it is here, but not committed.
+        assert_eq!(member(metrics(5, 6, &both[..1])), None);
+        // A new leader gave it another address: still a member.
+        assert_eq!(member(metrics(5, 5, &[both[0], (2, "s9")])), Some(true));
     }
 }
