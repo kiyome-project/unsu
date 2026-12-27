@@ -118,13 +118,13 @@ Four things are different from Consul for a program that writes:
 ## Backup and restore
 
 ```sh
-curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot
-curl --fail --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot && gzip -t backup.snap
+curl --fail-with-body --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
 ```
 
 **Backup**
 
-- **Look at the exit code of `curl`, and keep the `--fail`.** A backup that breaks off is an error, but `curl` has then written the part that arrived. Without `--fail` an error text such as `No cluster leader` becomes the file. Through a proxy that asks with HTTP/1.0 a cut backup looks like a whole one: ask the server itself, or let the proxy use HTTP/1.1.
+- **Look at the exit code, and keep the `--fail` and the `gzip -t`.** A backup that breaks off is an error, but `curl` has then written the part that arrived. Without `--fail` an error text such as `No cluster leader` becomes the file. `gzip -t` finds a file that was cut in any way, also where `curl` cannot see it: behind a proxy that asks with HTTP/1.0 a cut backup looks to it like a whole one.
 - **It must be done within 900 seconds**, or the connection is closed. A compressed snapshot of 1 GiB needs 1.2 MB/s for that, one of 4 GiB, the largest that a server takes back, 4.8 MB/s. It ends earlier if the client reads nothing for 60 s (`limits.rpc_client_timeout`).
 - **Keep the file as you keep a private key**: it holds the one of the Connect CA, if the cluster has one, and all values of the KV store.
 - Any server can be asked, and passes on what the leader has. With `?stale` it gives its own state, also without a leader: that can be old, and `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
@@ -133,7 +133,7 @@ curl --fail --silent --show-error --request PUT --upload-file backup.snap http:/
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
 - **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. Do not set `--max-time`, or set it high: a restore goes on without its client once all of the file has arrived.
-- A file that is cut or damaged, and an upload that breaks off, change nothing. After any other error look at the data before you try again: `may still apply` in the text means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
+- A file that is cut or damaged, and an upload that breaks off, change nothing. Why a restore failed is in the text of the answer, which `curl` prints with `--fail-with-body` (from version 7.76 on) and drops with `--fail`. After any other error look at the data before you try again: `may still apply` in the text means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
 - What a restore may contain and the memory it needs are below, under "Limits".
 
 **One backup or restore at a time on each server.** Another one gets a 500 `a snapshot save is already running` or `a snapshot restore is already running`. A restore through a follower takes the place of the leader too, and so does a backup without `?stale`.
