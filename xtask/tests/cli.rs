@@ -39,3 +39,19 @@ fn trace_titles_the_report_with_the_product() {
 fn unknown_command_is_usage_error() {
     xtask().arg("nope").assert().code(2);
 }
+
+// req: API-001
+#[test]
+fn fixtures_compat_is_a_command_of_unsu() {
+    let compat = || {
+        let mut cmd = xtask();
+        cmd.args(["fixtures", "compat"]);
+        cmd
+    };
+    compat().arg("--help").assert().success();
+    compat()
+        .args(["--recorded=r", "--actual=a", "--known=/nope", "kv"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("reading /nope"));
+}
