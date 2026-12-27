@@ -42,7 +42,9 @@ Three routes tell about the server itself, to everybody who can connect and with
 | `/v1/agent/members` | name, address, port, tags and state of every gossip member | |
 | `/v1/agent/host` | host name, Linux distribution, kernel, processor with its flags, memory, uptime, and the size and use of the file system of the data directory | `hostId` is always empty, since the `machine-id` is confidential |
 
-Do not put a secret in `node_meta` or `response_headers`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
+Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
+
+Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term.
 
 ## Listen addresses
 
