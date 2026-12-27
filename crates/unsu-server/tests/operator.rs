@@ -265,25 +265,65 @@ fn remove_peer_drops_the_leader() {
 
 // req: WIRE-004
 #[test]
-fn remove_leader_through_a_follower_answers_leader_changed() {
+fn remove_leader_through_a_follower_answers_a_success() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &named());
     sim.client("test", async move {
         let (leader, followers) = up(&c).await?;
-        // ruling: M4c-Q120: the follower sees the leader go before its reply comes, so it
-        // answers the M4c-Q83 text, and the removal has committed all the same.
-        let e = refused(
-            followers[0],
+        // ruling: M4c-Q120 (amended): the follower sees the leader go before its reply comes, and
+        // then that the removal has committed.
+        let reply = rpc(
+            &addr(followers[0]),
             "Operator.RaftRemovePeerByID",
             &remove(&id(leader), ""),
         )
-        .await;
-        assert_eq!(e, format!("{PREFIX}the leader changed during the call"));
+        .await?;
+        assert_eq!(reply, EMPTY_MAP);
+        // Known when it answers, not only later.
+        assert!(!peers(followers[0]).await.contains(&addr(leader)));
         c.wait_leader(&followers).await?;
         for i in &followers {
             wait_until("two peers", || c.server(*i).unwrap().peers().len() == 2).await?;
             assert!(!peers(*i).await.contains(&addr(leader)));
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn a_removal_that_dies_with_the_leader_answers_leader_changed() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        // Opens the session to the leader, which stays open; nothing reaches the leader any more.
+        configuration(followers[0], false).await;
+        support::isolate(leader, &followers);
+        let start = Instant::now();
+        let fresh = "6f1c9a52-4f39-4c2e-9d0a-3b8e1f5d7c21";
+        let (own, other) = (remove(&id(leader), ""), remove("", &addr(leader)));
+        let never = remove(fresh, "");
+        // ruling: M4c-Q120 (amended): still a member, by ID and by address; and one that never
+        // was a member has not been removed.
+        let answers = tokio::join!(
+            refused(followers[0], "Operator.RaftRemovePeerByID", &own),
+            refused(followers[0], "Operator.RaftRemovePeerByAddress", &other),
+            refused(followers[0], "Operator.RaftRemovePeerByID", &never),
+        );
+        let changed = format!("{PREFIX}the leader changed during the call");
+        assert_eq!(answers, (changed.clone(), changed.clone(), changed));
+        // Answered once the new leader is known, not at the end of the hold (7 s).
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+        let new = c.wait_leader(&followers).await?;
+        // Not sent again to the new leader.
+        c.converged(&followers).await?;
+        assert_eq!(c.server(new).unwrap().peers().len(), 3);
         Ok(())
     });
     sim.run().unwrap();

@@ -20,7 +20,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kiyome_codec::Options;
-use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
+use kiyome_rpc::{
+    Body, CallError, ChargedReply, EMPTY_MAP, ErrorReply, HeldReply, ReadError, Reply,
+};
 use kiyome_state::WatchSet;
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -219,6 +221,9 @@ impl Server {
         // first body while that is charged.
         let mut wait_ends = None;
         let mut _charged = None;
+        // Whether the server that a removal names is a member as the call comes.
+        let member =
+            operator::committed_member(&self.0.raft.metrics().borrow(), &request) == Some(true);
         // Each renews the followers' leases (ruling M4d-Q107).
         let renews = consistent || class == Class::Write;
         loop {
@@ -290,7 +295,13 @@ impl Server {
                             Some(reply) => return reply.map(|r| holding(r, write_slot)),
                             // ruling: M4c-Q83: a write may have applied on the old leader, so
                             // it is never sent twice.
-                            None if class == Class::Write => return leader_changed(),
+                            None if class == Class::Write => {
+                                // ruling: M4c-Q120 (amended): a removal can be seen here.
+                                if member && self.removal_committed(&request).await {
+                                    return Ok(Body::new(EMPTY_MAP.to_vec()));
+                                }
+                                return leader_changed();
+                            }
                             // ruling: M4c-Q82: a read is routed again, under a new hold.
                             None => {
                                 deadline = Instant::now() + hold;
