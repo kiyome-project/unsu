@@ -647,7 +647,7 @@ impl Agent {
             tcp,
             tls: tls.clone(),
         });
-        let api = Api::new(node.server().clone(), Arc::clone(&config));
+        let api = Api::new(node.server().clone(), Arc::clone(&config), node.gossip());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
         Ok(Self { config, node, http })
     }
@@ -1216,6 +1216,29 @@ mod tests {
             }
         }
         panic!("no free port");
+    }
+
+    // req: API-009
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_api_shows_the_pools_of_the_agent() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = dev(tmp.path(), "node_name = \"made-up\"").await;
+        let port = u16::try_from(agent.config.ports.http).unwrap();
+        for (query, name) in [("", "made-up"), ("?wan=1", "made-up.dc1")] {
+            let to = ("127.0.0.1", port);
+            let mut api = tokio::net::TcpStream::connect(to).await.unwrap();
+            let ask = format!(
+                "GET /v1/agent/members{query} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            );
+            api.write_all(ask.as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            api.read_to_string(&mut answer).await.unwrap();
+            assert!(answer.contains(&format!("\"Name\":\"{name}\"")), "{query}");
+        }
+        agent.http.shutdown().await;
+        agent.node.shutdown(false).await;
     }
 
     // req: RFT-004, FSM-2

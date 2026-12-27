@@ -18,7 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
 use unsu_config::https_tls;
 use unsu_http::{Api, HttpServer, Listener};
-use unsu_server::{Server, ServerOptions};
+use unsu_server::{Gossip, Server, ServerOptions};
 use unsu_state::KvRead as _;
 use unsu_structs::SnapshotRequest;
 
@@ -52,7 +52,7 @@ async fn start_with(https: i32, hcl: &str, on: &str) -> Running {
     let tcp = TcpListener::bind(on).await.unwrap();
     let addr = ([127, 0, 0, 1], tcp.local_addr().unwrap().port()).into();
     let tls = https_tls(&config).unwrap();
-    let api = Api::new(server.clone(), config);
+    let api = Api::new(server.clone(), config, Gossip::default());
     let http = HttpServer::start(vec![Listener { tcp, tls }], api);
     Running {
         server,

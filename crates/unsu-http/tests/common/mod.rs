@@ -45,7 +45,8 @@ impl Host {
     /// Host `i` of `c`, which runs with `hcl`.
     pub fn new(c: &support::Cluster, i: usize, hcl: &str) -> Self {
         let server = c.server(i).unwrap();
-        let api = Api::new(server.clone(), support::config(&c.dir(i), "", hcl));
+        let gossip = c.node(i).map(|node| node.gossip()).unwrap_or_default();
+        let api = Api::new(server.clone(), support::config(&c.dir(i), "", hcl), gossip);
         let app = router(api.clone());
         Self { server, api, app }
     }
@@ -299,6 +300,11 @@ impl Step {
         self.path = self.path.replace(&name, value);
         self.sent = self.sent.map(|body| body.replace(&name, value));
         self
+    }
+
+    /// The recorded body of the answer.
+    pub fn body_of_answer(&self) -> Value {
+        self.response["body"].clone()
     }
 
     pub fn request(&self) -> Request<Body> {

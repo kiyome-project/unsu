@@ -7,10 +7,10 @@
 //!
 //! # Accepted risks
 //!
-//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API has no route below
-//! `/v1/agent`: the commands that these rows and some errors and warnings name, `operator raft
-//! remove-peer` and `list-peers`, come with M7; until then their HTTP routes serve, `DELETE
-//! /v1/operator/raft/peer` and `GET /v1/operator/raft/configuration`.
+//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API has only `self`,
+//! `members` and `host` below `/v1/agent`: the commands that these rows and some errors and
+//! warnings name, `operator raft remove-peer` and `list-peers`, come with M7; until then their HTTP
+//! routes serve, `DELETE /v1/operator/raft/peer` and `GET /v1/operator/raft/configuration`.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
@@ -53,6 +53,8 @@
 //!   to some 400 KiB for each connection, a third of it in the kernel's socket buffers. So 41
 //!   addresses with the 8192 connections of ruling M5-Q75 take 3.1 GiB for up to ten minutes, over
 //!   HTTP and HTTPS alike, beside what the state and the answers take.
+//!   `/v1/agent/self` shows the configuration, without the gossip key and the paths of private keys,
+//!   and `/v1/agent/host` facts of the machine, without its `machine-id` (rulings M5-Q83, Q84).
 //!   `docs/operating.md` says what an operator can do.
 //! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
 //!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×

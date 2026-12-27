@@ -872,6 +872,7 @@ fn cidrs() {
         ("::ffff:0:0/96", "0.0.0.0/0"),
     ] {
         assert_eq!(cidr(one), cidr(same), "{one}");
+        assert_eq!(cidr(one).to_string(), same);
     }
     assert_ne!(cidr("10.0.0.0/8"), cidr("10.0.0.0/9"));
     for none in [

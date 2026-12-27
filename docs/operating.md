@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
 
-The HTTP API has no routes below `/v1/agent` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
+Below `/v1/agent` the HTTP API has only `/v1/agent/self`, `/v1/agent/members` and `/v1/agent/host` yet, and nothing below `/v1/event`, among others: the rest answers 404. `/v1/agent/service/register` is missing too, which most programs register with. Use `/v1/catalog/register` until it comes.
 
 ## Who can reach the API, and what they can do
 
@@ -10,7 +10,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
@@ -31,6 +31,18 @@ What to do:
 
 - Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
 - For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip.
+
+### What the agent tells about itself
+
+Three routes tell about the server itself, to everybody who can connect and with no token:
+
+| Route | What it tells | What it leaves out |
+|---|---|---|
+| `/v1/agent/self` | most of the configuration: addresses and ports, the data directory, the paths of certificates and CA files, `retry_join`, `node_meta`, the limits, `allow_write_http_from` and `block_endpoints`, the response headers; the Raft servers and the version | the gossip key and the paths of private keys are always `hidden`, set or not |
+| `/v1/agent/members` | name, address, port, tags and state of every gossip member | |
+| `/v1/agent/host` | host name, Linux distribution, kernel, processor with its flags, memory, uptime, and the size and use of the file system of the data directory | `hostId` is always empty, since the `machine-id` is confidential |
+
+Do not put a secret in `node_meta` or `response_headers`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
 
 ## Listen addresses
 

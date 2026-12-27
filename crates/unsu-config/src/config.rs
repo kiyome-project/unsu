@@ -1,6 +1,7 @@
 //! The typed agent config (config.md §4, §5, §9).
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -199,6 +200,13 @@ impl Cidr {
     #[must_use]
     pub fn contains(&self, ip: IpAddr) -> bool {
         network(ip.to_canonical(), self.bits) == Some(self.addr)
+    }
+}
+
+/// `address/length`, as [`Cidr::parse`] reads it.
+impl fmt::Display for Cidr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.addr, self.bits)
     }
 }
 

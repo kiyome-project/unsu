@@ -424,10 +424,11 @@ fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
 }
 
 /// `ns` and `partition` may be empty only, but the status routes, a transaction, a snapshot, the
-/// routes of queries and those of the operator ignore them (http-api.md §3.3, §9.10, §9.18, §9.26; rulings
-/// M5-Q52, Q81; `fixtures/api/server-agent/logs/w20-1.txt`).
+/// routes of queries, of the operator and of the agent ignore them, but for `partition` on two
+/// (http-api.md §3.3, §9.10, §9.18, §9.26; rulings M5-Q52, Q81; `fixtures/api/server-agent/logs/w20-1.txt`).
 fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
-    const IGNORED_BELOW: [&str; 4] = [
+    const IGNORED_BELOW: [&str; 5] = [
+        "/v1/agent/",
         "/v1/status/",
         "/v1/query/",
         "/v1/operator/raft/",
@@ -438,8 +439,12 @@ fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), R
         "/v1/query" | "/v1/snapshot" => true,
         _ => IGNORED_BELOW.iter().any(|below| path.starts_with(below)),
     };
+    let reads_partition = matches!(
+        path,
+        "/v1/operator/raft/transfer-leader" | "/v1/agent/members"
+    );
     for (key, feature) in [("ns", "Namespaces are"), ("partition", "Partitions are")] {
-        let ignored = ignored && (key, path) != ("partition", "/v1/operator/raft/transfer-leader");
+        let ignored = ignored && !(key == "partition" && reads_partition);
         if !ignored && query.get(key).is_some_and(|v| !v.is_empty()) {
             return Err(text(
                 StatusCode::BAD_REQUEST,
@@ -654,7 +659,11 @@ mod tests {
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
-            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let api = Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                unsu_server::Gossip::default(),
+            );
             for (cap, policy) in [(Cap::General, None), (Cap::Kv, Some("allow"))] {
                 let handler = async move |(State(api), .., sent): WriteArgs| {
                     let read = bytes(&api.config.limits, sent, cap).await;
@@ -690,7 +699,11 @@ mod tests {
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
-            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let api = Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                unsu_server::Gossip::default(),
+            );
             let config = Arc::clone(&api.config);
             let app = route("/", &[Method::GET, Method::PUT], put(async || "put")).with_state(api);
             let ask = |method| {
