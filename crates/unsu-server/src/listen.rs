@@ -55,9 +55,9 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         max_conns_per_ip: usize::try_from(c.limits.rpc_max_conns_per_client)
             .ok()
             .and_then(NonZeroUsize::new),
-        max_conns: None,
         // ruling: M4c-Q5.
         drain: c.performance.leave_drain_time,
+        ..ListenerConfig::default()
     }
 }
 
