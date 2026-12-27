@@ -1167,6 +1167,8 @@ impl Server {
             ("last_log_term", m.current_term.to_string()),
             ("last_snapshot_index", snapshot_index.to_string()),
             ("last_snapshot_term", snapshot_term.to_string()),
+            // unsu's own key: Consul has none for its store (RFT-006).
+            ("log_store", "unsu-redb".to_owned()),
             ("latest_configuration", format!("[{servers}]")),
             ("latest_configuration_index", "0".to_owned()),
             ("num_peers", peers.to_string()),

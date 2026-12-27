@@ -90,7 +90,7 @@ fn assert_names(want: &Value, got: &Value, at: &str, more: &mut Vec<String>) {
     more.extend(own.map(|name| format!("{at}/{name}")));
 }
 
-// req: API-001, API-009
+// req: API-001, API-009, RFT-006
 #[test]
 fn self_has_the_keys_of_a_server() {
     on_nodes(async |c, leader| {
@@ -108,7 +108,8 @@ fn self_has_the_keys_of_a_server() {
             [
                 "/Config/unsu",
                 "/Member/Tags/unsu",
-                "/Member/Tags/unsu_group"
+                "/Member/Tags/unsu_group",
+                "/Stats/raft/log_store",
             ]
         );
         for (name, group) in got["Stats"].as_object().unwrap() {
@@ -166,6 +167,7 @@ fn self_has_the_keys_of_a_server() {
         });
         let servers = servers.collect::<Vec<_>>().join(" ");
         let raft = &stats["raft"];
+        assert_eq!(raft["log_store"], "unsu-redb");
         assert_eq!(raft["latest_configuration"], format!("[{servers}]"));
         for name in ["applied_index", "commit_index", "last_log_index", "term"] {
             let n: u64 = raft[name].as_str().unwrap().parse().unwrap();
