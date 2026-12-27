@@ -1,0 +1,147 @@
+//! What port 8300 takes from one request, one stream and all clients (rulings M5-Q86 to Q88), on
+//! turmoil clusters.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only
+
+mod support;
+
+use kiyome_codec::MAX_DEPTH;
+use kiyome_rpc::EMPTY_MAP;
+use support::{Cluster, Opts, Raw, Result, archive_of, enc, raw, rpc, sim};
+use tokio::io::AsyncReadExt as _;
+use unsu_fsm::Fsm;
+use unsu_structs::{IndexedNodeServices, NodeSpecificRequest};
+
+/// A msgpack map of a few short keys. By hand: the encoder's own stack would not hold the deep ones.
+fn map(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = vec![0x80 | u8::try_from(entries.len()).unwrap()];
+    for (key, value) in entries {
+        out.extend(enc(key));
+        out.extend_from_slice(value);
+    }
+    out
+}
+
+/// A service that is `structs` inside each other: the service, its `Connect`, the sidecar in that,
+/// its `Connect`, and so on.
+fn service(structs: usize) -> Vec<u8> {
+    let mut inner = map(&[]);
+    for level in (2..structs).rev() {
+        let sidecar = level % 2 == 0;
+        let key = if sidecar { "SidecarService" } else { "Connect" };
+        inner = map(&[(key, &inner)]);
+    }
+    map(&[("Service", &enc(&"web")), ("Connect", &inner)])
+}
+
+/// A `Catalog.Register` of `structs` inside each other.
+fn register(structs: usize) -> Vec<u8> {
+    map(&[
+        ("Node", &enc(&"n")),
+        ("Address", &enc(&"192.0.2.1")),
+        ("Service", &service(structs - 1)),
+    ])
+}
+
+/// A `Txn.Apply` of `structs` inside each other, whose node [`register`] has made.
+fn txn(structs: usize) -> Vec<u8> {
+    let set = map(&[
+        ("Verb", &enc(&"set")),
+        ("Node", &enc(&"n")),
+        ("Service", &service(structs - 3)),
+    ]);
+    let mut ops = vec![0x91];
+    ops.extend(map(&[("Service", &set)]));
+    map(&[("Ops", &ops)])
+}
+
+/// Runs `test` against a server that leads; its log lines go to `logs`.
+fn on_server<T: Future<Output = Result> + 'static>(
+    logs: &support::capture::Logs,
+    test: impl FnOnce() -> T + 'static,
+) {
+    let mut sim = sim(200);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        test().await
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+}
+
+/// What the server still sends on the stream until it ends it.
+async fn rest(s: &mut Raw) -> Vec<u8> {
+    let mut all = Vec::new();
+    s.io().read_to_end(&mut all).await.unwrap();
+    all
+}
+
+/// That a call on `s` is answered.
+async fn answers(s: &mut Raw) -> Result {
+    let (error, _) = s.call("Status.Leader", &EMPTY_MAP).await?;
+    assert_eq!(error, "");
+    Ok(())
+}
+
+// req: WIRE-001, ARC-6, SEC-009
+#[test]
+fn nested_sidecars_are_refused() {
+    // ruling: M5-Q86
+    on_server(&support::capture::Logs::default(), async || {
+        let s1 = support::addr(1);
+        let methods = [
+            ("Catalog.Register", register as fn(usize) -> Vec<u8>),
+            ("Txn.Apply", txn),
+        ];
+        let mut raw = Raw::open(&s1).await?;
+        for (method, body) in methods {
+            for structs in [40, 48] {
+                let (error, _) = raw.call(method, &body(structs)).await?;
+                assert_eq!(error, "", "{method}, {structs}");
+            }
+            for structs in [49, MAX_DEPTH] {
+                let mut deep = raw.stream().await?;
+                let (error, reply) = deep.call(method, &body(structs)).await?;
+                let text = "codec.decoder: ";
+                assert!(error.starts_with(text), "{method}, {structs}: {error}");
+                assert_eq!(reply, EMPTY_MAP);
+                // The stream ends, the session goes on.
+                assert_eq!(rest(&mut deep).await, b"");
+                answers(&mut raw.stream().await?).await?;
+            }
+        }
+        // The last one that was taken is there as it was sent.
+        let node = enc(&NodeSpecificRequest {
+            node: "n".into(),
+            ..NodeSpecificRequest::default()
+        });
+        let found = rpc(&s1, "Catalog.NodeServices", &node).await?;
+        let found: IndexedNodeServices = kiyome_codec::from_slice(&found)?;
+        let services = found.node_services.unwrap().services.unwrap();
+        let web = services.values().next().unwrap().as_ref().unwrap();
+        let mut sidecars = 0;
+        let mut next = web.connect.sidecar_service.as_deref();
+        while let Some(sidecar) = next {
+            sidecars += 1;
+            next = sidecar
+                .connect
+                .as_deref()
+                .and_then(|c| c.sidecar_service.as_deref());
+        }
+        // 45 structs of the service, every second a `Connect`.
+        assert_eq!(sidecars, 22);
+        Ok(())
+    });
+}
+
+// req: WIRE-001, SNAP-002
+#[test]
+fn an_entry_and_an_archive_have_no_such_limit() {
+    // ruling: M5-Q86: they hold only what passed.
+    let mut fsm = Fsm::new();
+    fsm.apply(1, 0, &raw(0, &register(60))).unwrap();
+    let mut restored = Fsm::new();
+    restored.restore(&archive_of(1, &fsm)).unwrap();
+    assert_eq!(archive_of(1, &restored), archive_of(1, &fsm));
+}

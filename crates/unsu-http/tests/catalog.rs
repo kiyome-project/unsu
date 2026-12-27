@@ -705,3 +705,37 @@ fn a_follower_answers_as_the_leader() {
         assert_eq!(nodes().await[0]["Node"], "n");
     });
 }
+
+// req: API-003, WIRE-001, WIRE-004
+#[test]
+fn the_deepest_bodies_go_through_a_follower() {
+    // rulings: M5-Q61, M5-Q86: what the API takes, the leader takes from a follower.
+    on_three("", async |t| {
+        let lists = format!(r#""a":{}{}"#, "[".repeat(196), "]".repeat(196));
+        let config = format!(r#"{{"Service":"config","Proxy":{{"Config":{{{lists}}}}}}}"#);
+        let sidecars = |n: usize| {
+            let open = r#","Connect":{"SidecarService":{"Name":"s""#.repeat(n);
+            format!(r#"{{"Service":"web"{open}{}}}"#, "}}".repeat(n))
+        };
+        for service in [config, sidecars(19)] {
+            let body = format!(r#"{{"Node":"n","Address":"192.0.2.1","Service":{service}}}"#);
+            assert_eq!(write(&t.follower.app, REGISTER, body).await, done());
+        }
+        let set = format!(r#"{{"Verb":"set","Node":"n","Service":{}}}"#, sidecars(18));
+        let (status, text) = write(
+            &t.follower.app,
+            "/v1/txn",
+            format!(r#"[{{"Service":{set}}}]"#),
+        )
+        .await;
+        assert_eq!(status, 200, "{text}");
+        t.converged().await;
+        for host in [&t.leader, &t.follower] {
+            // Too deep for `Answer::json`.
+            let shown = get(&host.app, "/v1/catalog/node/n?stale").await;
+            assert_eq!(shown.status, 200, "{}", shown.text());
+            assert!(shown.text().contains(&lists), "{}", shown.text());
+            assert_eq!(shown.text().matches(r#""SidecarService":{"#).count(), 18);
+        }
+    });
+}

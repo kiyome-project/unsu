@@ -7,6 +7,11 @@ use serde::de::DeserializeOwned;
 /// The absolute decode budget of one request body, in `kiyome_codec` units (ruling: M4c-Q21).
 pub const BODY_MAX_ELEMENTS: u64 = 65_536;
 
+/// The most structs inside each other in one request body: the 40 that the HTTP API takes and what
+/// the RPC form has around them (ruling: M5-Q86). Only a sidecar in a sidecar nests without end,
+/// and its frames can overflow a worker's stack.
+const BODY_MAX_STRUCTS: usize = 48;
+
 /// msgpack nil.
 const NIL: u8 = 0xc0;
 
@@ -21,6 +26,7 @@ pub fn decode_body<T: DeserializeOwned + Default>(body: &[u8]) -> Result<T, Erro
     }
     let mut opts = Options::consul();
     opts.max_elements = Some(BODY_MAX_ELEMENTS);
+    opts.max_struct_depth = Some(BODY_MAX_STRUCTS);
     kiyome_codec::from_slice_with(body, opts)
         .map_err(|e| ErrorReply::end(format!("codec.decoder: {e}")))
 }
