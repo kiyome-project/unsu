@@ -1,6 +1,10 @@
 # Steps in which unsu may differ from the recordings of Consul (ruling M5-Q89), read by
 # `cargo xtask fixtures compat`: `scenario/step # reason`. A difference that is not here fails the
 # job, and so does a line that nothing differs for. At least 16 of the 20 scenarios have none.
+#
+# A line covers its step however that differs: a 500 where the reason tells of a 404 is not seen.
+# So read the output when a listed step is touched. An answer that is missing is always a failure,
+# listed or not: the server or the recorder gave up there.
 
 agent/services-empty # the agent's own services and checks come in Phase 2 (M5-Q4)
 agent/checks-empty # the agent's own services and checks come in Phase 2 (M5-Q4)

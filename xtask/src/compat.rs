@@ -29,6 +29,9 @@ struct Args {
     names: Vec<String>,
 }
 
+/// What is said of a step that the replay does not have.
+const MISSING: &str = "missing in the replay";
+
 /// Runs the command. Returns the exit code of the process.
 pub fn run(
     args: impl IntoIterator<Item = OsString>,
@@ -70,7 +73,8 @@ fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
         let found = differences(args, name)?;
         whole += usize::from(found.is_empty());
         for (step, difference) in found {
-            let listed = known.iter().any(|(k, _)| *k == step);
+            // No reason on the list explains that there is no answer.
+            let listed = difference != MISSING && known.iter().any(|(k, _)| *k == step);
             ok &= listed;
             let mark = if listed { " (known)" } else { "" };
             writeln!(out, "{step}: {difference}{mark}")?;
@@ -144,7 +148,7 @@ fn differences(args: &Args, name: &str) -> Result<Vec<(String, String)>> {
         }
     }
     let missing = names.iter().skip(replayed);
-    found.extend(missing.map(|s| (format!("{name}/{s}"), "missing in the replay".to_owned())));
+    found.extend(missing.map(|s| (format!("{name}/{s}"), MISSING.to_owned())));
     Ok(found)
 }
 
@@ -266,11 +270,11 @@ mod tests {
         let (code, out) = case.run("", &["s"]);
         assert_eq!(code, 1);
         assert_eq!(out, "s/b: missing in the replay\n0 of 1 scenarios pass\n");
-        // no replay at all, as when the recorder gave up
+        // No replay at all, as when the recorder gave up. No line on the list explains that.
         std::fs::remove_file(case.0.path().join("actual/s.json")).unwrap();
-        let (code, out) = case.run("s/a # x\n", &["s"]);
+        let (code, out) = case.run("s/a # x\ns/b # x\n", &["s"]);
         assert_eq!(code, 1);
-        let lines = "s/a: missing in the replay (known)\ns/b: missing in the replay\n";
+        let lines = "s/a: missing in the replay\ns/b: missing in the replay\n";
         assert_eq!(out, format!("{lines}0 of 1 scenarios pass\n"));
     }
 
