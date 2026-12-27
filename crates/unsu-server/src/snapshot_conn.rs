@@ -624,7 +624,8 @@ async fn relay_restore(
 
 /// Sends `leader` the archive behind its length (ruling M5-Q78), then reads its reply within
 /// `wait`. The reply is read while the archive is sent, so a leader that refuses before reading
-/// it (busy, no leader, its own bound) is still heard. A success counts only after all is sent.
+/// it (busy, no leader, its own bound) is still heard. A success counts only after all is sent,
+/// within `idle` from then on.
 async fn upload(
     leader: BoxIo,
     archive: Vec<u8>,
@@ -658,7 +659,11 @@ async fn upload(
     match reply {
         Ok((reply, _)) if reply.error.is_empty() => {
             if uploading {
-                written = upload.await;
+                written = timeout(idle, upload)
+                    .await
+                    // unsu text
+                    .map_err(|_| "the leader did not read the archive in time".to_owned())
+                    .flatten();
             }
             written.map_err(|e| format!("{FORWARDED}{e}"))
         }
@@ -1027,6 +1032,29 @@ mod tests {
                 assert!(e.starts_with(FORWARDED), "{e}");
             }
         }
+    }
+
+    // req: WIRE-004, SNAP-001, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_leader_that_reads_slowly_behind_its_answer_ends_the_relay() {
+        // It holds the only snapshot slot.
+        let idle = Duration::from_secs(5);
+        let (io, mut leader) = tokio::io::duplex(CHUNK);
+        let start = tokio::time::Instant::now();
+        let mut sent = tokio::spawn(upload(Box::new(io), vec![7; 40 * CHUNK], idle, idle));
+        leader
+            .write_all(&failure(String::new()).unwrap())
+            .await
+            .unwrap();
+        let reads = async {
+            loop {
+                tokio::time::sleep(idle / 2).await;
+                leader.read_exact(&mut [0; CHUNK]).await.unwrap();
+            }
+        };
+        let sent = tokio::select! { sent = &mut sent => sent.unwrap(), () = reads => return };
+        assert_eq!(start.elapsed(), idle);
+        assert!(sent.unwrap_err().starts_with(FORWARDED));
     }
 
     // req: WIRE-004, SNAP-001, ARC-6
