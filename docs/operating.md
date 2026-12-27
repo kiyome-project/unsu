@@ -46,6 +46,8 @@ Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_e
 
 Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term.
 
+Do not use these routes as a health check. `self` and `members` wait their turn behind large lists that other clients ask for, which can take 10 to 15 seconds on a healthy server. `/v1/status/leader` does not wait for them.
+
 ## Listen addresses
 
 - `client_addr` (or `-client`) is 127.0.0.1 by default. It takes several IP addresses, separated by spaces. `addresses.http` and `addresses.https` override it for one of the two.
