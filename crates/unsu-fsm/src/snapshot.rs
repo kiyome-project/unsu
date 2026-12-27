@@ -20,11 +20,11 @@ use kiyome_snapshot::{
     ArchiveError, Limits, RecordReader, SnapshotMeta, StateBin, StateBinError,
     read_archive_streamed, write_archive_with,
 };
-use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::ser::SerializeStruct as _;
+use serde::{Serialize, Serializer};
 use unsu_state::{
     Object, Restore, Snapshot, StateError, Store, index_records, register_copy_bytes,
-    register_record,
 };
 use unsu_structs::{
     Coordinate, Coordinates, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
@@ -521,6 +521,37 @@ struct Bin<'w> {
     record: Vec<u8>,
 }
 
+/// [`unsu_state::register_record`] without the copy of its parts, which can take gigabytes for one
+/// service: they would be freed on a thread whose memory no other one uses again (ruling M5-Q95).
+struct Registered<'a> {
+    node: &'a Node,
+    service: Option<&'a NodeService>,
+    check: Option<&'a HealthCheck>,
+}
+
+impl Serialize for Registered<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let n = self.node;
+        let mut st = s.serialize_struct("RegisterRequest", 15)?;
+        st.serialize_field("Address", &n.address)?;
+        st.serialize_field("Check", &self.check)?;
+        st.serialize_field("Checks", &None::<()>)?;
+        st.serialize_field("CreateIndex", &n.create_index)?;
+        st.serialize_field("Datacenter", &n.datacenter)?;
+        st.serialize_field("ID", &n.id)?;
+        st.serialize_field("Locality", &n.locality)?;
+        st.serialize_field("ModifyIndex", &n.modify_index)?;
+        st.serialize_field("Node", &n.node)?;
+        st.serialize_field("NodeMeta", &n.meta)?;
+        st.serialize_field("PeerName", &n.peer_name)?;
+        st.serialize_field("Service", &self.service)?;
+        st.serialize_field("SkipNodeUpdate", &false)?;
+        st.serialize_field("TaggedAddresses", &n.tagged_addresses)?;
+        st.serialize_field("Token", "")?;
+        st.end()
+    }
+}
+
 impl<'a> Sink<'a> for Bin<'_> {
     fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
         self.record.clear();
@@ -534,7 +565,14 @@ impl<'a> Sink<'a> for Bin<'_> {
         service: Option<&NodeService>,
         check: Option<&HealthCheck>,
     ) -> Result<(), SnapshotError> {
-        self.put(M::Register, &register_record(node, service, check))
+        self.put(
+            M::Register,
+            &Registered {
+                node,
+                service,
+                check,
+            },
+        )
     }
 }
 
@@ -942,7 +980,8 @@ fn restore_all<R: Read>(
 mod tests {
     #![allow(clippy::unwrap_used)] // test-only
 
-    use unsu_state::Table;
+    use unsu_state::{Table, register_record};
+    use unsu_structs::Locality;
 
     use super::*;
 
@@ -968,6 +1007,68 @@ mod tests {
                 "{e}"
             );
         }
+    }
+
+    // req: FSM-3, SNAP-001
+    #[test]
+    fn a_borrowed_register_record_has_the_bytes_of_the_owned_one() {
+        let archives: [&[u8]; 4] = [
+            PHASE1,
+            include_bytes!("../../../fixtures/snapshot/consul-2.1.1/snapshot.snap"),
+            include_bytes!("../../../fixtures/wire/rpc/consul-2.1.1/snapshot.snap"),
+            include_bytes!("../tests/saved/every-kind.snap"),
+        ];
+        let same = |node: &Node, service: Option<&NodeService>, check: Option<&HealthCheck>| {
+            let owned = register_record(node, service, check);
+            let borrowed = Registered {
+                node,
+                service,
+                check,
+            };
+            assert_eq!(encode(&borrowed).unwrap(), encode(&owned).unwrap());
+        };
+        let (mut services, mut checks) = (0, 0);
+        for archive in archives {
+            let mut fsm = Fsm::new();
+            fsm.restore(archive).unwrap();
+            let snap = fsm.snapshot();
+            for node in snap.nodes() {
+                // As it is, empty, and with every field its own value.
+                let full = Node {
+                    id: "id".into(),
+                    node: "name".into(),
+                    address: "192.0.2.1".into(),
+                    datacenter: "dc7".into(),
+                    tagged_addresses: Some([("lan".into(), "192.0.2.2".into())].into()),
+                    meta: Some([("rack".into(), "r1".into())].into()),
+                    locality: Some(Box::new(Locality {
+                        region: "region".into(),
+                        zone: "zone".into(),
+                    })),
+                    peer_name: "peer".into(),
+                    create_index: 5,
+                    modify_index: 6,
+                    ..Node::default()
+                };
+                for n in [node, &Node::default(), &full] {
+                    same(n, None, None);
+                    for s in snap.node_services(&node.node) {
+                        same(n, Some(s), None);
+                        services += 1;
+                    }
+                    for c in snap.node_checks(&node.node) {
+                        same(n, None, Some(c));
+                        checks += 1;
+                    }
+                    same(
+                        n,
+                        Some(&NodeService::default()),
+                        Some(&HealthCheck::default()),
+                    );
+                }
+            }
+        }
+        assert!(services > 0 && checks > 0);
     }
 
     // req: RFT-003, SNAP-001
