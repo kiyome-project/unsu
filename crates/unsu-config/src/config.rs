@@ -624,7 +624,9 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
                 quote(&name)
             ));
         } else {
-            service_ttl.insert(name.to_lowercase(), ttl);
+            // As `unsu_state::fold`, with which DNS looks them up: each character alone.
+            let lower = name.chars().map(|c| c.to_lowercase().next().unwrap_or(c));
+            service_ttl.insert(lower.collect(), ttl);
         }
     }
     let on = |key: &str, default| t.bool(key).unwrap_or(default);

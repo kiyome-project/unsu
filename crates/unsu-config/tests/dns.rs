@@ -93,12 +93,16 @@ fn dns_variants_load() {
 fn the_other_dns_keys_are_read() {
     let d = dns(
         "allow_stale = false\nmax_stale = \"5s\"\ndisable_compression = true\n\
-         service_ttl = { \"Web-API\" = \"1500ms\" }",
+         service_ttl = { \"Web-API\" = \"1500ms\" \"ΟΔΟΣİ\" = \"1s\" }",
     );
     assert!(!d.allow_stale && d.disable_compression);
     assert_eq!(d.max_stale, Duration::from_secs(5));
     // ruling: M6-Q19, without case
-    let ttl = BTreeMap::from([("web-api".into(), Duration::from_millis(1500))]);
+    let ttl = BTreeMap::from([
+        ("web-api".into(), Duration::from_millis(1500)),
+        // server.md §5.6: each character alone
+        ("οδοσi".into(), Duration::from_secs(1)),
+    ]);
     assert_eq!(d.service_ttl, ttl);
     // unsu text
     assert_eq!(
