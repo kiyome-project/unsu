@@ -25,20 +25,33 @@ use unsu_structs::{PreparedQueryRequest, RegisterRequest};
 
 const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
 
+/// The same with the datacenter of `fixtures/dns/m6/run.sh`.
+const M6: &str = "datacenter = \"m6\"\nnode_name = \"node-1\"\n";
+
 /// The DNS of `server`, with `hcl` in its config.
 pub fn dns(server: &Server, hcl: &str) -> Dns {
-    let config = support::config(Path::new("/unused"), "", &format!("{DC}{hcl}"));
+    dns_with(server, &format!("{DC}{hcl}"))
+}
+
+/// The same for the server of [`on_m6`].
+pub fn dns_m6(server: &Server, hcl: &str) -> Dns {
+    dns_with(server, &format!("{M6}{hcl}"))
+}
+
+fn dns_with(server: &Server, hcl: &str) -> Dns {
+    let config = support::config(Path::new("/unused"), "", hcl);
     Dns::new(server.clone(), config, support::env(1)).unwrap()
 }
 
-/// `n` servers; runs `test` once they have a leader that all know.
+/// `n` servers with this config; runs `test` once they have a leader that all know.
 fn on<T: Future<Output = ()> + 'static>(
     n: usize,
+    hcl: &str,
     test: impl FnOnce(support::Cluster, usize) -> T + 'static,
 ) {
     let opts = support::Opts {
         // So that `Cluster::purge` is quick.
-        hcl: format!("{DC}raft_snapshot_threshold = 10\nraft_trailing_logs = 0\n"),
+        hcl: format!("{hcl}raft_snapshot_threshold = 10\nraft_trailing_logs = 0\n"),
         ..support::Opts::default()
     };
     let mut sim = support::sim(120);
@@ -60,7 +73,12 @@ fn on<T: Future<Output = ()> + 'static>(
 }
 
 pub fn on_server<T: Future<Output = ()> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
-    on(1, |c, _| test(c.server(1).unwrap()));
+    on(1, DC, |c, _| test(c.server(1).unwrap()));
+}
+
+/// A server for the recordings of `fixtures/dns/m6/`.
+pub fn on_m6<T: Future<Output = ()> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
+    on(1, M6, |c, _| test(c.server(1).unwrap()));
 }
 
 /// A single server on real sockets, as `unsu-http/tests/serve.rs` has it; its data goes with the
@@ -118,7 +136,7 @@ impl Three {
 }
 
 pub fn on_three<T: Future<Output = ()> + 'static>(test: impl FnOnce(Three) -> T + 'static) {
-    on(3, |c, leader| {
+    on(3, DC, |c, leader| {
         let mut others = c.all().into_iter().filter(|i| *i != leader);
         let numbers = [leader, others.next().unwrap(), others.next().unwrap()];
         test(Three {
@@ -138,15 +156,13 @@ async fn call(server: &Server, request: Request) {
 
 /// Registers the body of a `PUT /v1/catalog/register`.
 pub async fn register(server: &Server, body: Value) {
-    let mut r: RegisterRequest = serde_json::from_value(body).unwrap();
-    r.datacenter = "unsu-ref".into();
+    let r: RegisterRequest = serde_json::from_value(body).unwrap();
     call(server, Request::CatalogRegister(Box::new(r))).await;
 }
 
 /// Creates the prepared query of a `POST /v1/query`.
 pub async fn create_query(server: &Server, body: Value) {
     let r = PreparedQueryRequest {
-        datacenter: "unsu-ref".into(),
         op: "create".into(),
         query: Some(serde_json::from_value(body).unwrap()),
         ..PreparedQueryRequest::default()

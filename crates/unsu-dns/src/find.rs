@@ -93,6 +93,10 @@ impl Dns {
 impl Inner {
     async fn find(&self, asked: &Asked, client: SocketAddr) -> (Found, Permit) {
         let name = &asked.query.name;
+        let lookup = lookup(name, &self.zone);
+        if asked.query.query_type == RecordType::AXFR && lookup != Lookup::Outside {
+            return (Found::Transfer, Permit::default());
+        }
         let of_servers = matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
             && self.zone.domain.zone_of(name);
         let looked = if of_servers {
@@ -100,7 +104,7 @@ impl Inner {
             let servers = self.service("consul", false, client).await;
             servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
         } else {
-            self.look_up(lookup(name, &self.zone), client).await
+            self.look_up(lookup, client).await
         };
         looked.unwrap_or_else(|problem| {
             // ruling: M6-Q10. unsu text; the reason can hold the name asked.

@@ -36,6 +36,8 @@ pub(crate) enum Found {
     Nothing,
     /// Not a name of this server.
     Outside,
+    /// A zone transfer was asked for.
+    Transfer,
     /// The lookup failed.
     Failed,
 }
@@ -60,9 +62,12 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
     };
     let mut m = Message::response(asked.id, OpCode::Query);
     m.metadata.recursion_desired = asked.rd;
+    m.metadata.checking_disabled = asked.cd;
     m.metadata.authoritative = !matches!(found, Found::Outside | Found::Failed);
     m.queries.push(asked.query.clone());
-    m.edns = asked.edns.map(|_| opt());
+    // dns.md §13.2
+    let has_opt = !matches!(found, Found::Outside);
+    m.edns = asked.edns.filter(|_| has_opt).map(|_| opt());
     let mut reply = Reply {
         message: m,
         pairs: vec![],
@@ -108,6 +113,8 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
         Found::Empty => {}
         Found::Nothing => reply.negative(ResponseCode::NXDomain),
         Found::Outside => reply.message.metadata.response_code = ResponseCode::Refused,
+        // dns.md §14
+        Found::Transfer => reply.message.metadata.response_code = ResponseCode::NotImp,
         Found::Failed => reply.message.metadata.response_code = ResponseCode::ServFail,
     }
     reply.cut(asked, most)
@@ -583,6 +590,7 @@ pub(crate) mod tests {
         Asked {
             id: 0x1234,
             rd: true,
+            cd: false,
             query: Query::query(name(asked), kind),
             edns: None,
             tcp: false,
@@ -1289,7 +1297,7 @@ pub(crate) mod tests {
     // req: DNS-002, SEC-007
     #[test]
     fn negative_answers() {
-        use RecordType::{A, AAAA, MX, SRV};
+        use RecordType::{A, AAAA, AXFR, MX, SRV};
         let v4 = || on(node("n", "10.0.0.1"), "", 1);
         let one = || Found::Node(Box::new(node("n", "10.0.0.1")));
         // The code, AA, and whether there is a SOA (dns.md §6; ruling: M6-Q10).
@@ -1304,6 +1312,8 @@ pub(crate) mod tests {
             (A, Found::Empty, 0, true, false),
             (A, Found::Outside, 5, false, false),
             (A, Found::Failed, 2, false, false),
+            // dns.md §14
+            (AXFR, Found::Transfer, 4, true, false),
         ];
         for (kind, found, code, aa, soa) in table {
             let what = format!("{kind} {found:?}");
@@ -1326,9 +1336,11 @@ pub(crate) mod tests {
                 "{what}"
             );
             assert_eq!(counts(&m), (0, 0), "{what}");
-            // The question comes back as it was, and an OPT for an OPT.
+            // The question comes back as it was, and an OPT for an OPT, but for REFUSED (dns.md
+            // §13.2).
             assert_eq!(m.queries[0].name.to_ascii(), "X.consul.");
-            assert_eq!(m.edns.map(|e| e.max_payload()), Some(4096));
+            let size = (code != 5).then_some(4096);
+            assert_eq!(m.edns.map(|e| e.max_payload()), size, "{what}");
         }
     }
 }
