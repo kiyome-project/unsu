@@ -359,8 +359,8 @@ pub struct Machine {
     halt: HaltCell,
     /// The log index of the last user `Restore` installed since the open (ruling M4d-Q17).
     restores: Arc<watch::Sender<u64>>,
-    /// The log index of the newest state that a build wrote, or failed to write.
-    tried: Arc<watch::Sender<u64>>,
+    /// The log index of the newest state that a build tried to write, and whether it did.
+    tried: Arc<watch::Sender<(u64, bool)>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
     /// Takes the ID of the first `Group` entry; `None` on a machine without a server.
@@ -450,7 +450,7 @@ impl Machine {
             verified_peers: false,
             halt,
             restores: Arc::new(watch::Sender::new(0)),
-            tried: Arc::new(watch::Sender::new(0)),
+            tried: Arc::new(watch::Sender::new((0, false))),
             clock,
             writer: Arc::new(ConsulArchive),
             group: None,
@@ -718,9 +718,9 @@ impl Machine {
         self.restores.subscribe()
     }
 
-    /// The log index of the newest state that a snapshot build wrote, or failed to write; 0 for
-    /// none since the open.
-    pub(crate) fn tried(&self) -> watch::Receiver<u64> {
+    /// The log index of the newest state that a snapshot build tried to write, 0 for none since
+    /// the open, and whether it did.
+    pub(crate) fn tried(&self) -> watch::Receiver<(u64, bool)> {
         self.tried.subscribe()
     }
 
@@ -1638,8 +1638,16 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
         let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
         let built = blocking(move || this.build(pending)).await;
-        let of = of.map_or(0, |id| id.index);
-        self.tried.send_modify(|tried| *tried = of.max(*tried));
+        // One that failed answers the pair before.
+        let written = matches!(&built, Ok((meta, _)) if meta.last_log_id >= of);
+        let tried = (of.map_or(0, |id| id.index), written);
+        self.tried.send_if_modified(|newest| {
+            let newer = tried.0 >= newest.0;
+            if newer {
+                *newest = tried;
+            }
+            newer
+        });
         let (meta, data) = built.map_err(|e| write_error(&e))?;
         Ok(Snapshot {
             meta,

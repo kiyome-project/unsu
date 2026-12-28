@@ -157,19 +157,22 @@ async fn after_restores(machine: Machine, raft: Raft<TypeConfig>) {
             #[cfg(test)]
             tests::pause().await;
             let this = machine.clone();
-            let mut wanted = checked(move || this.check_build()).await;
+            let fits = checked(move || this.check_build()).await;
             // openraft ignores the call while it builds an older state.
-            while wanted && *tried.borrow() < restore {
+            while fits && tried.borrow().0 < restore {
                 if raft.trigger().snapshot().await.is_err() {
                     return;
                 }
-                let done = tried.wait_for(|t| *t >= restore);
-                wanted = tokio::time::timeout(ASK_AGAIN, done).await.is_err();
+                let done = tried.wait_for(|t| t.0 >= restore);
+                let _ = tokio::time::timeout(ASK_AGAIN, done).await;
             }
+            let written = fits && tried.borrow().1;
             let held = |m: &RaftMetrics<_, _>| m.snapshot.is_some_and(|s| s.index >= restore);
             tokio::select! {
                 held = metrics.wait_for(held) => if held.is_err() { return },
-                _ = restores.changed() => continue,
+                // Only a failed build is given up for the next restore. One that was written is
+                // there in a moment, and restores may come faster than builds end.
+                changed = restores.changed(), if !written => if changed.is_err() { return } else { continue },
             }
             // openraft holds the purge back while it sends one of these entries.
             if raft.trigger().purge_log(restore).await.is_err() {

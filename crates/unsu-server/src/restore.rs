@@ -248,6 +248,31 @@ mod tests {
         cc.run(&mut sim);
     }
 
+    // req: RFT-003, ARC-6
+    #[test]
+    fn a_restore_during_the_build_does_not_skip_the_purge() {
+        // ruling: M5-Q94. The next restores come sooner than the build of the one before ends.
+        let mut sim = sim(900);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            set_delay(Duration::from_secs(100));
+            let mut restores = Vec::new();
+            for _ in 0..6 {
+                s.restore(archive_with(5, &[("k".into(), b"v".to_vec())]))
+                    .await?;
+                restores.push(last_log_index(&s));
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            let purged = s.metrics().borrow().purged.map(|p| p.index);
+            assert!(purged >= Some(restores[1]), "{purged:?} of {restores:?}");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
     // req: RFT-003
     #[test]
     fn restore_entry_deadline_covers_the_decode() {
