@@ -1304,15 +1304,20 @@ mod tests {
             let mut leads = server.leadership();
             let led = tokio::time::timeout(BOUND, leads.wait_for(Option::is_some)).await;
             drop(led.unwrap().unwrap());
-            // The API is open until the agent ends, and closes before the server stops.
-            let port = u16::try_from(agent.config.ports.http).unwrap();
-            let api = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            api.set_nonblocking(true).unwrap();
+            // The API and DNS are open until the agent ends, and close before the server stops.
+            let open = [agent.config.ports.http, agent.config.ports.dns].map(|port| {
+                let port = u16::try_from(port).unwrap();
+                let io = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+                io.set_nonblocking(true).unwrap();
+                io
+            });
             let closed = || {
-                let read = std::io::Read::read(&mut &api, &mut [0]);
-                read.map_err(|e| e.kind()) != Err(io::ErrorKind::WouldBlock)
+                open.each_ref().map(|mut io| {
+                    let read = std::io::Read::read(&mut io, &mut [0]);
+                    read.map_err(|e| e.kind()) != Err(io::ErrorKind::WouldBlock)
+                })
             };
-            assert!(!closed());
+            assert_eq!(closed(), [false; 2]);
             let (tx, rx) = mpsc::channel(1);
             let ended = tokio::spawn(agent.run_until(rx));
             if leaving {
@@ -1327,7 +1332,7 @@ mod tests {
                 let (begun, sent) = tokio::join!(begun, tx.send(Signal::Terminate));
                 begun.unwrap();
                 sent.unwrap();
-                assert!(closed());
+                assert_eq!(closed(), [true; 2]);
             }
             // Without its senders the agent waits for what else can end it.
             drop(tx);
@@ -1338,7 +1343,7 @@ mod tests {
             drop(server);
             let code = tokio::time::timeout(BOUND, ended).await.unwrap().unwrap();
             assert_eq!(code, ExitCode::FAILURE, "leaving: {leaving}");
-            assert!(closed());
+            assert_eq!(closed(), [true; 2]);
             let left = steps.lock().unwrap().iter().any(|s| s == "leave");
             assert_eq!(left, leaving);
         }
