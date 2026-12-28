@@ -167,7 +167,7 @@ pub struct Dns {
     pub max_stale: Duration,
     /// `node_ttl`, 0.
     pub node_ttl: Duration,
-    /// `service_ttl`: names in lower case, `*` for the others (ruling M6-Q19).
+    /// `service_ttl`: names in lower case (ruling: M6-Q35); one with a `*` at its end is a prefix.
     pub service_ttl: BTreeMap<String, Duration>,
     /// `enable_truncate`, false.
     pub enable_truncate: bool,
@@ -631,10 +631,10 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
     let mut service_ttl = BTreeMap::new();
     for (name, ttl) in t.str_map("dns_config.service_ttl") {
         let ttl = parse_duration(&format!("dns_config.service_ttl.{name}"), &ttl)?;
-        if name.contains('*') && name != "*" {
-            // ruling: M6-Q19. unsu text
+        if name.strip_suffix('*').unwrap_or(&name).contains('*') {
+            // ruling: M6-Q35. unsu text
             warnings.push(format!(
-                "dns_config.service_ttl: {} matches no service: `*` stands for all others, and only alone",
+                "dns_config.service_ttl: {} matches no service: a `*` counts only at the end",
                 quote(&name)
             ));
         } else {

@@ -97,7 +97,7 @@ fn the_other_dns_keys_are_read() {
     );
     assert!(!d.allow_stale && d.disable_compression);
     assert_eq!(d.max_stale, Duration::from_secs(5));
-    // ruling: M6-Q19, without case
+    // ruling: M6-Q35, without case
     let ttl = BTreeMap::from([
         ("web-api".into(), Duration::from_millis(1500)),
         // server.md §5.6: each character alone
@@ -220,7 +220,7 @@ fn keys_without_effect() {
          dns_config {\n  recursor_strategy = \"random\"\n  recursor_timeout = \"1s\"\n  \
          use_cache = true\n  cache_max_age = \"1s\"\n  prefer_namespace = true\n  \
          allow_stale = true\n  max_stale = \"1s\"\n  node_ttl = \"1s\"\n  \
-         service_ttl = { \"we*\" = \"1s\", \"*\" = \"2s\" }\n  enable_truncate = true\n  \
+         service_ttl = { \"we*\" = \"1s\", \"*sub\" = \"4s\", \"*\" = \"2s\" }\n  enable_truncate = true\n  \
          only_passing = true\n  disable_compression = true\n  udp_answer_limit = 1\n  \
          a_record_limit = 1\n  enable_additional_node_meta_txt = true\n  \
          soa { expire = 1 refresh = 1 retry = 1 min_ttl = 1 }\n}",
@@ -237,13 +237,15 @@ fn keys_without_effect() {
             "recursors",
         ]
     );
-    // ruling: M6-Q19. unsu text
+    // ruling: M6-Q35. unsu text
     assert_eq!(
         loaded.warnings,
-        [
-            "dns_config.service_ttl: \"we*\" matches no service: `*` stands for all others, and only alone"
-        ]
+        ["dns_config.service_ttl: \"*sub\" matches no service: a `*` counts only at the end"]
     );
-    let ttl = BTreeMap::from([("*".into(), Duration::from_secs(2))]);
+    // dns.md §20
+    let ttl = BTreeMap::from([
+        ("*".into(), Duration::from_secs(2)),
+        ("we*".into(), Duration::from_secs(1)),
+    ]);
     assert_eq!(loaded.config.dns.service_ttl, ttl);
 }

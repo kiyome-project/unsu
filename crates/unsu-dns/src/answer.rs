@@ -532,10 +532,19 @@ fn host_record(owner: &Name, ttl: u32, host: Name) -> Record {
     Record::from_rdata(owner.clone(), ttl, RData::CNAME(CNAME(host)))
 }
 
-/// Of the service, else of `*`, else 0 (ruling: M6-Q19).
+/// Of the service, else of the longest prefix of its name, else 0 (dns.md §20; ruling: M6-Q35 for
+/// the case).
 fn service_ttl(dns: &Dns, service: &str) -> u32 {
-    let ttls = &dns.service_ttl;
-    let ttl = ttls.get(&fold(service)).or_else(|| ttls.get("*"));
+    let (ttls, service) = (&dns.service_ttl, fold(service));
+    let is_prefix = |key: &str| {
+        key.strip_suffix('*')
+            .is_some_and(|k| service.starts_with(k))
+    };
+    let prefixes = || ttls.iter().filter(|(key, _)| is_prefix(key));
+    let longest = || prefixes().max_by_key(|(key, _)| key.len());
+    let ttl = ttls
+        .get(&*service)
+        .or_else(|| longest().map(|(_, ttl)| ttl));
     ttl.copied().map_or(0, seconds)
 }
 
@@ -1117,6 +1126,16 @@ pub(crate) mod tests {
             reply(&ask("n.consul", A), of(service, None), &dns).answers[0].ttl
         };
         assert_eq!(get(BTreeMap::new(), "web"), 0);
+        // dns.md §20
+        let few = |keys: &[(&str, u64)]| {
+            let one = |(k, s): &(&str, u64)| ((*k).to_owned(), Duration::from_secs(*s));
+            keys.iter().map(one).collect::<BTreeMap<_, _>>()
+        };
+        let keys = [("*", 1), ("w*", 2), ("web*", 3), ("web2", 4)];
+        for (service, ttl) in [("api", 1), ("w", 2), ("WEB", 3), ("webapp", 3), ("Web2", 4)] {
+            assert_eq!(get(few(&keys), service), ttl, "{service}");
+        }
+        assert_eq!(get(few(&keys[1..]), "api"), 0);
         // RFC 2181 §8
         let ever = BTreeMap::from([("*".to_owned(), Duration::MAX)]);
         assert_eq!(get(ever, "web"), 2_147_483_647);

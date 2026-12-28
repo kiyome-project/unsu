@@ -554,3 +554,68 @@ fn odd_labels() {
         assert_eq!((same, kept), (122, 6));
     });
 }
+/// What `run.sh` gives `agent` as `-hcl`.
+fn hcl(agent: &str) -> String {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dns/m6/run.sh");
+    let script = std::fs::read_to_string(path).unwrap();
+    let start = format!("agent {agent} ");
+    let line = script
+        .lines()
+        .find(|l| l.trim().starts_with(&start))
+        .unwrap();
+    let (_, hcl) = line.split_once(" -hcl '").unwrap();
+    hcl.strip_suffix('\'').unwrap().to_owned()
+}
+
+// req: DNS-003
+#[test]
+fn ttls() {
+    on_m6(async |server| {
+        let services = [
+            "web", "webapp", "WEB2", "api", "api-v1", "frac", "sub", "neg", "other",
+        ];
+        for (i, name) in (1..).zip(services) {
+            let own = json!({"Service": name, "Port": 80, "Address": format!("10.9.4.{i}")});
+            let more = json!({"NodeMeta": {"k": "v"}});
+            let address = format!("10.9.3.{i}");
+            reg(&server, &format!("t-{name}"), &address, own, more).await;
+            let query = json!({"Name": format!("q-{name}"), "Service": {"Service": name}});
+            create_query(&server, query).await;
+        }
+        for ttl in ["0s", "1500ms", "400ms", "7s"] {
+            let name = format!("own-{ttl}");
+            let query = json!({"Name": name, "Service": {"Service": "web"}, "DNS": {"TTL": ttl}});
+            create_query(&server, query).await;
+        }
+        let (mut same, mut kept) = (0, 0);
+        for mut line in load_m6("f10").into_iter().filter(|l| l.case == "ttl") {
+            // The servers are in `domains`.
+            if line.query.starts_with("consul ") {
+                continue;
+            }
+            // ruling: M6-Q35: a key counts whatever its case, and so does the service of a query.
+            let own = match (&*line.agent, line.query.split('.').next().unwrap()) {
+                ("ttl-star", "web" | "WEB" | "_web" | "q-web" | "q-WEB") => Some(2),
+                ("ttl-star", "q-web2") => Some(1),
+                ("ttl-two", "q-web2") => Some(15),
+                _ => None,
+            };
+            let m = line.response.as_mut().unwrap();
+            let mut is_kept = false;
+            for r in m.answers.iter_mut().chain(&mut m.additionals) {
+                // ruling: M6-Q35: a negative one is 0.
+                let ttl = own.unwrap_or(if r.ttl > 1 << 31 { 0 } else { r.ttl });
+                is_kept |= ttl != r.ttl;
+                r.ttl = ttl;
+            }
+            let dns = dns_m6(&server, &hcl(&line.agent));
+            assert_same(&dns, &line).await;
+            if is_kept {
+                kept += 1;
+            } else {
+                same += 1;
+            }
+        }
+        assert_eq!((same, kept), (122, 46));
+    });
+}
