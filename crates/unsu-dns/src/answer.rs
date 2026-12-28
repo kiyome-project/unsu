@@ -12,7 +12,7 @@ use unsu_config::Dns;
 use unsu_state::fold;
 use unsu_structs::{CheckServiceNode, HealthCheck, Node, NodeService};
 
-use crate::lookup::{Zone, dns_name};
+use crate::lookup::{Domain, Zone, dns_name};
 use crate::packet::{Asked, Sections, opt, write};
 
 /// What a lookup found.
@@ -68,12 +68,17 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
     m.metadata.authoritative = is_ours;
     m.queries.push(asked.query.clone());
     m.edns = asked.edns.filter(|_| is_ours).map(|_| opt());
+    let name = &asked.query.name;
+    // Under a reverse zone nothing has a domain but its SOA and the PTR.
+    let domain = with.zone.of(name).unwrap_or(&with.zone.domain);
     let mut reply = Reply {
         message: m,
+        domain,
+        domain_asked: name.trim_to(usize::from(domain.name.num_labels())),
         pairs: vec![],
         texts: vec![],
         beside_soa: false,
-        owner: &asked.query.name,
+        owner: name,
         kind,
         with,
     };
@@ -135,6 +140,10 @@ struct Reply<'a> {
     beside_soa: bool,
     /// The name asked, which owns the answers.
     owner: &'a Name,
+    /// The domain it is in.
+    domain: &'a Domain,
+    /// The same as the client wrote it.
+    domain_asked: Name,
     kind: RecordType,
     with: &'a Answering<'a>,
 }
@@ -229,26 +238,32 @@ impl Reply<'_> {
     /// The code and the SOA (dns.md §6).
     fn negative(&mut self, code: ResponseCode) {
         self.message.metadata.response_code = code;
-        let soa = self.soa();
+        // dns.md §18: that of `alt_domain` only for a query that has it in lower case.
+        let domain = if self.domain.name.eq_case(&self.domain_asked) {
+            self.domain
+        } else {
+            &self.with.zone.domain
+        };
+        let soa = self.soa(domain);
         self.message.authorities.push(soa);
     }
 
     /// dns.md §5
-    fn soa(&self) -> Record {
-        let (soa, zone) = (self.with.dns.soa, self.with.zone);
+    fn soa(&self, domain: &Domain) -> Record {
+        let soa = self.with.dns.soa;
         let ttl = held(soa.min_ttl);
         // Intervals are signed on the wire and in hickory-proto.
         let signed = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
         let data = SOA::new(
-            zone.mname.clone(),
-            zone.rname.clone(),
+            domain.mname.clone(),
+            domain.rname.clone(),
             self.with.serial,
             signed(soa.refresh),
             signed(soa.retry),
             signed(soa.expire),
             ttl,
         );
-        Record::from_rdata(zone.domain.clone(), ttl, RData::SOA(data))
+        Record::from_rdata(domain.name.clone(), ttl, RData::SOA(data))
     }
 
     /// A node by its name (dns.md §4, §5).
@@ -333,7 +348,8 @@ impl Reply<'_> {
     fn srv(&mut self, nodes: &[Instance<'_>], ttl: u32) {
         let mut seen = HashSet::new();
         for instance in nodes {
-            let Some((target, ip, named)) = instance.target(self.with.zone) else {
+            let Some((target, ip, named)) = instance.target(self.with.zone, &self.domain_asked)
+            else {
                 continue;
             };
             // dns.md §4: the priority is 1.
@@ -355,7 +371,8 @@ impl Reply<'_> {
     fn servers(&mut self, nodes: &[CheckServiceNode]) {
         let ttl = seconds(self.with.dns.node_ttl);
         if self.kind == RecordType::SOA {
-            let soa = self.soa();
+            // dns.md §18
+            let soa = self.soa(&self.with.zone.domain);
             self.message.answers.push(soa);
             self.beside_soa = true;
         }
@@ -363,15 +380,15 @@ impl Reply<'_> {
         shuffle(self.with.rng, &mut nodes);
         let mut seen = HashSet::new();
         for node in nodes {
-            let zone = self.with.zone;
-            let Some(name) = node_name(&node.node, zone).filter(|n| seen.insert(n.clone())) else {
+            let name = self.with.zone.name(&node.node, "node", &self.domain.name);
+            let Some(name) = name.filter(|n| seen.insert(n.clone())) else {
                 continue;
             };
             let glue = match Address::parse(&node.address) {
                 Some(Address::Ip(ip)) => Some(address_record(&name, ttl, ip)),
                 _ => None,
             };
-            let record = Record::from_rdata(zone.domain.clone(), ttl, RData::NS(NS(name)));
+            let record = Record::from_rdata(self.domain_asked.clone(), ttl, RData::NS(NS(name)));
             self.add(record, glue);
         }
         if self.pairs.is_empty() && !self.beside_soa {
@@ -409,14 +426,15 @@ impl<'a> Instance<'a> {
     /// Where its SRV points to, the address of that name, and whether it is the name of the node:
     /// a service with another address than its node has `<hex>.addr`, and one with a host name
     /// that (dns.md §4).
-    fn target(&self, zone: &Zone) -> Option<(Name, Option<IpAddr>, bool)> {
+    fn target(&self, zone: &Zone, domain: &Name) -> Option<(Name, Option<IpAddr>, bool)> {
         match self.address()? {
             Address::Host(host) => Some((host, None, false)),
             Address::Ip(ip) => {
                 let of_node = Address::parse(&self.node.address) == Some(Address::Ip(ip));
-                let node = of_node.then(|| node_name(&self.node.node, zone)).flatten();
+                let node = of_node.then(|| zone.name(&self.node.node, "node", domain));
+                let node = node.flatten();
                 let named = node.is_some();
-                let name = node.or_else(|| address_name(ip, zone))?;
+                let name = node.or_else(|| zone.name(&hex(ip), "addr", domain))?;
                 Some((name, Some(ip), named))
             }
         }
@@ -498,28 +516,12 @@ fn held(ttl: u32) -> u32 {
     ttl.min(i32::MAX.unsigned_abs())
 }
 
-/// The name of a node, as one label (ruling: M6-Q15); `None` for one that DNS cannot carry.
-pub(crate) fn node_name(node: &str, zone: &Zone) -> Option<Name> {
-    name_in(zone, node, "node")
-}
-
-/// The same of a service.
-pub(crate) fn service_name(service: &str, zone: &Zone) -> Option<Name> {
-    name_in(zone, service, "service")
-}
-
-fn address_name(ip: IpAddr, zone: &Zone) -> Option<Name> {
-    let hex = match ip {
+/// The label of an address (dns.md §4).
+fn hex(ip: IpAddr) -> String {
+    match ip {
         IpAddr::V4(ip) => format!("{:08x}", u32::from(ip)),
         IpAddr::V6(ip) => format!("{:032x}", u128::from(ip)),
-    };
-    name_in(zone, &hex, "addr")
-}
-
-/// `<label>.<kind>.<dc>.<domain>` (dns.md §3).
-fn name_in(zone: &Zone, label: &str, kind: &str) -> Option<Name> {
-    let labels = [label, kind, &zone.datacenter].map(str::as_bytes);
-    Name::from_labels(labels.into_iter().chain(&zone.domain)).ok()
+    }
 }
 
 #[cfg(test)]
@@ -602,7 +604,7 @@ pub(crate) mod tests {
     }
 
     fn zone() -> Zone {
-        Zone::new("consul", "unsu-ref").unwrap()
+        Zone::new("consul", "", "unsu-ref").unwrap()
     }
 
     /// The answer as the client reads it. It fits, whatever it is.
@@ -882,7 +884,7 @@ pub(crate) mod tests {
     // req: DNS-002, DNS-004
     #[test]
     fn servers_beside_a_soa_are_cut_too() {
-        let zone = Zone::new("consul", "dc1").unwrap();
+        let zone = Zone::new("consul", "", "dc1").unwrap();
         let server = |c: &str| on(node(&c.repeat(63), "10.0.0.1"), "", 8300);
         let dns = Dns {
             enable_truncate: true,
@@ -1205,7 +1207,7 @@ pub(crate) mod tests {
             ("a_b", "a_b"),
             ("ä b", "\\303\\244\\040b"),
         ] {
-            let got = node_name(odd, &zone()).unwrap();
+            let got = zone().name(odd, "node", &name("consul")).unwrap();
             assert_eq!(got.num_labels(), 4);
             assert_eq!(got.to_ascii(), format!("{label}.node.unsu-ref.consul."));
         }
@@ -1213,8 +1215,7 @@ pub(crate) mod tests {
             ("", "10.0.0.1", "0a000001"),
             (&long, "fd00::1", "fd000000000000000000000000000001"),
         ] {
-            assert_eq!(node_name(none, &zone()), None);
-            assert_eq!(service_name(none, &zone()), None);
+            assert_eq!(zone().name(none, "node", &name("consul")), None);
             let one = on(with_meta(none, address, &[("k", "v")]), "", 1);
             let m = reply(
                 &ask("s.consul", RecordType::SRV),
@@ -1229,8 +1230,6 @@ pub(crate) mod tests {
             assert_eq!(m.additionals.len(), 1);
             assert_eq!(m.additionals[0].name.to_ascii(), target);
         }
-        let web = service_name("web", &zone()).unwrap();
-        assert_eq!(web.to_ascii(), "web.service.unsu-ref.consul.");
     }
 
     // req: DNS-002

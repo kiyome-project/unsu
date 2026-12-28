@@ -204,8 +204,10 @@ fn dns_flags() {
     assert_eq!((c.ports.dns, c.domain.as_str()), (1, "file."));
     s.flags.dns_port = Some(8601);
     s.flags.domain = Some("x.".into());
+    s.flags.alt_domain = Some("Y".into());
     let c = load(&s).unwrap().config;
     assert_eq!((c.ports.dns, c.domain.as_str()), (8601, "x."));
+    assert_eq!(c.alt_domain, "Y");
 }
 
 // req: DNS-003
@@ -227,7 +229,6 @@ fn keys_without_effect() {
     assert_eq!(
         loaded.ignored,
         [
-            "alt_domain",
             "dns_config.cache_max_age",
             "dns_config.prefer_namespace",
             "dns_config.recursor_strategy",

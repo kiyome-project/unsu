@@ -152,3 +152,53 @@ fn without_a_leader() {
         assert_eq!((same, kept), (37, 3));
     });
 }
+
+// req: DNS-001, DNS-002, DNS-006
+#[test]
+fn domains() {
+    on_m6(async |server| {
+        reg(&server, "web-1", "10.9.0.1", service("web"), Value::Null).await;
+        let mut own = service("web");
+        own["Address"] = json!("10.9.1.2");
+        reg(&server, "web-2", "10.9.0.2", own, Value::Null).await;
+        reg(
+            &server,
+            "agent",
+            "10.89.222.1",
+            service("consul"),
+            Value::Null,
+        )
+        .await;
+        let mut same = 0;
+        // As in `run.sh`. `root`, `empty` and `bad` do not start here (ruling: M6-Q26).
+        for (agent, number, hcl) in [
+            ("mixed", 11, "domain = \"Example.Org\""),
+            ("mixeddot", 12, "domain = \"Example.Org.\""),
+            ("alt", 13, "alt_domain = \"Alt.Test\""),
+            (
+                "altdot",
+                14,
+                "domain = \"example.org\"\nalt_domain = \"alt.test.\"",
+            ),
+            ("altsame", 17, "alt_domain = \"consul\""),
+        ] {
+            let dns = dns_m6(&server, hcl);
+            // Each agent of the recording was a server with a name of its own.
+            let named = |line: String| {
+                line.replace(&format!("\"{agent}.node."), "\"agent.node.")
+                    .replace(&format!("10.89.222.{number})"), "10.89.222.1)")
+            };
+            let lines = load_m6("f8").into_iter();
+            for line in lines.filter(|l| l.case == "domain" && l.agent == agent) {
+                let mut got = canon(&answer(&dns, &line).await.unwrap());
+                let want = canon(line.response.as_ref().unwrap()).into_iter();
+                let mut want: Vec<_> = want.map(named).collect();
+                got.sort();
+                want.sort();
+                assert_eq!(got, want, "{agent} {}", line.query);
+                same += 1;
+            }
+        }
+        assert_eq!(same, 215);
+    });
+}

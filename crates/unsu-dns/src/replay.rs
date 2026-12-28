@@ -203,7 +203,7 @@ fn asked(line: &Line) -> Asked {
 
 /// Replays the lines of `case`; the number of those that differ on purpose.
 fn replay(file: &str, case: &str) -> (usize, usize) {
-    let zone = Zone::new("consul", "m6").unwrap();
+    let zone = Zone::new("consul", "", "m6").unwrap();
     let rng = SeededRng::new(1);
     let (mut same, mut kept) = (0, 0);
     for line in load_m6(file).iter().filter(|l| l.case == case) {

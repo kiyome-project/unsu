@@ -51,6 +51,8 @@ pub struct Config {
     pub serf_wan: Option<IpAddr>,
     /// `domain` (§5.1).
     pub domain: String,
+    /// `alt_domain` (§5.1), a second one for DNS; empty when unset.
+    pub alt_domain: String,
     /// `ports` (§5.2).
     pub ports: Ports,
     /// `addresses` (§5.2).
@@ -1086,6 +1088,7 @@ pub(crate) fn build(
         serf_lan: opt_addr(&t, "serf_lan")?,
         serf_wan: opt_addr(&t, "serf_wan")?,
         domain: t.str("domain").unwrap_or("consul.").to_owned(),
+        alt_domain: t.str("alt_domain").unwrap_or_default().to_owned(),
         ports,
         addresses,
         dns: dns(&t, warnings)?,

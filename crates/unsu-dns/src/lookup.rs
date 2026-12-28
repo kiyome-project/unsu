@@ -5,14 +5,15 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use hickory_proto::rr::Name;
 
-/// A `domain` that DNS cannot serve: the root would make unsu claim every name (ruling: M6-Q26).
+/// A `domain` or `alt_domain`, by its key, that DNS cannot serve: the root would make unsu claim
+/// every name (ruling: M6-Q26).
 #[derive(Debug, PartialEq, Eq)]
-pub struct BadDomain;
+pub struct BadDomain(pub &'static str);
 
 impl fmt::Display for BadDomain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // unsu text
-        f.write_str("domain must be a DNS name other than the root")
+        write!(f, "{} must be a DNS name other than the root", self.0)
     }
 }
 
@@ -21,24 +22,56 @@ impl std::error::Error for BadDomain {}
 /// What this server answers for.
 #[derive(Debug)]
 pub(crate) struct Zone {
-    /// As configured, with the last dot.
-    pub domain: Name,
-    pub datacenter: String,
+    pub domain: Domain,
+    /// Another name for it.
+    alt: Option<Domain>,
+    datacenter: String,
+}
+
+/// A domain in lower case, with the last dot (dns.md §18).
+#[derive(Debug)]
+pub(crate) struct Domain {
+    pub name: Name,
     /// The names in the SOA (dns.md §5).
     pub mname: Name,
     pub rname: Name,
 }
 
-impl Zone {
-    pub(crate) fn new(domain: &str, datacenter: &str) -> Result<Self, BadDomain> {
-        let domain = dns_name(domain).ok_or(BadDomain)?;
-        let below = |label: &str| domain.prepend_label(label).map_err(|_| BadDomain);
+impl Domain {
+    fn new(key: &'static str, value: &str) -> Result<Self, BadDomain> {
+        let name = dns_name(value).ok_or(BadDomain(key))?.to_lowercase();
+        let below = |label: &str| name.prepend_label(label).map_err(|_| BadDomain(key));
         Ok(Self {
             mname: below("ns")?,
             rname: below("hostmaster")?,
-            datacenter: datacenter.to_owned(),
-            domain,
+            name,
         })
+    }
+}
+
+impl Zone {
+    /// `alt` is empty if there is none.
+    pub(crate) fn new(domain: &str, alt: &str, datacenter: &str) -> Result<Self, BadDomain> {
+        let alt = (!alt.is_empty()).then(|| Domain::new("alt_domain", alt));
+        Ok(Self {
+            domain: Domain::new("domain", domain)?,
+            alt: alt.transpose()?,
+            datacenter: datacenter.to_owned(),
+        })
+    }
+
+    /// The domain that `name` ends with, the longer one if it is both.
+    pub(crate) fn of(&self, name: &Name) -> Option<&Domain> {
+        let both = self.alt.iter().chain([&self.domain]);
+        both.filter(|d| d.name.zone_of(name))
+            .max_by_key(|d| d.name.num_labels())
+    }
+
+    /// `<label>.<kind>.<dc>.<domain>` (dns.md §3); `None` for a label that DNS cannot carry (ruling:
+    /// M6-Q15).
+    pub(crate) fn name(&self, label: &str, kind: &str, domain: &Name) -> Option<Name> {
+        let labels = [label, kind, &self.datacenter].map(str::as_bytes);
+        Name::from_labels(labels.into_iter().chain(domain)).ok()
     }
 }
 
@@ -71,8 +104,8 @@ pub(crate) enum Lookup {
 pub(crate) fn lookup(name: &Name, zone: &Zone) -> Lookup {
     let labels: Vec<&[u8]> = name.iter().collect();
     let known = |found: Option<Lookup>| found.unwrap_or(Lookup::Unknown);
-    let domain: Vec<_> = zone.domain.iter().collect();
-    if let Some(rest) = below(&labels, &domain) {
+    let domain = zone.of(name).map(|d| d.name.iter().collect::<Vec<_>>());
+    if let Some(rest) = domain.and_then(|domain| below(&labels, &domain)) {
         known(under_domain(rest, zone))
     } else if let Some(rest) = below(&labels, &[b"in-addr", b"arpa"]) {
         known(ipv4(rest).map(Lookup::Reverse))
@@ -186,7 +219,7 @@ mod tests {
     use crate::recording;
 
     fn zone() -> Zone {
-        Zone::new("consul", "unsu-ref").unwrap()
+        Zone::new("consul", "", "unsu-ref").unwrap()
     }
 
     fn look(name: &str) -> Lookup {
@@ -334,7 +367,7 @@ mod tests {
     #[test]
     fn another_domain_and_datacenter() {
         // The names of a datacenter called `node` are read as unsu writes them.
-        let zone = Zone::new("Example.org", "node").unwrap();
+        let zone = Zone::new("Example.org", "", "node").unwrap();
         for (name, want) in [
             ("web-1.node.example.ORG", node("web-1")),
             ("web-1.node.node.example.org", node("web-1")),
@@ -383,27 +416,49 @@ mod tests {
         // ruling: M6-Q26
         for (domain, name) in [
             ("consul", "consul."),
-            ("Consul.", "Consul."),
+            // dns.md §18
+            ("Consul.", "consul."),
             ("a-b.c_d.example", "a-b.c_d.example."),
         ] {
-            let zone = Zone::new(domain, "dc1").unwrap();
-            assert_eq!(zone.domain.to_ascii(), name);
-            assert_eq!(zone.mname.to_ascii(), format!("ns.{name}"));
-            assert_eq!(zone.rname.to_ascii(), format!("hostmaster.{name}"));
+            let zone = Zone::new(domain, domain, "dc1").unwrap();
+            for domain in [&zone.domain, zone.alt.as_ref().unwrap()] {
+                assert_eq!(domain.name.to_ascii(), name);
+                assert_eq!(domain.mname.to_ascii(), format!("ns.{name}"));
+                assert_eq!(domain.rname.to_ascii(), format!("hostmaster.{name}"));
+            }
         }
         let long = "a".repeat(64);
         // As a name it fits, but not its SOA.
         let names = vec!["a".repeat(61); 4].join(".");
-        for domain in [
+        for bad in [
             "", ".", "..", "a..b", ".a", "a b", "a\\.b", "*.a", "é", &long, &names,
         ] {
-            let got = Zone::new(domain, "dc1").map(|_| ());
-            assert_eq!(got, Err(BadDomain), "{domain}");
+            let got = Zone::new(bad, "", "dc1").map(|_| ());
+            assert_eq!(got, Err(BadDomain("domain")), "{bad}");
+            let got = Zone::new("consul", bad, "dc1").map(|_| ());
+            // An empty one is none.
+            let want = if bad.is_empty() {
+                Ok(())
+            } else {
+                Err(BadDomain("alt_domain"))
+            };
+            assert_eq!(got, want, "{bad}");
         }
         assert_eq!(
-            BadDomain.to_string(),
+            BadDomain("domain").to_string(),
             "domain must be a DNS name other than the root"
         );
+    }
+
+    // req: DNS-001
+    #[test]
+    fn a_domain_below_the_other() {
+        for (domain, alt) in [("consul", "x.consul"), ("x.consul", "consul")] {
+            let zone = Zone::new(domain, alt, "dc1").unwrap();
+            for name in ["web-1.node.consul", "web-1.node.x.consul"] {
+                assert_eq!(look_in(name, &zone), node("web-1"), "{domain} {name}");
+            }
+        }
     }
 
     proptest! {

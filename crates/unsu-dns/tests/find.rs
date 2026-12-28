@@ -477,6 +477,6 @@ fn a_domain_that_dns_cannot_serve() {
         // ruling: M6-Q26
         let config = support::config(Path::new("/unused"), "", "domain = \".\"");
         let got = Dns::new(server, config, support::env(1));
-        assert_eq!(got.map(|_| ()).err(), Some(BadDomain));
+        assert_eq!(got.map(|_| ()).err(), Some(BadDomain("domain")));
     });
 }

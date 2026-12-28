@@ -57,7 +57,7 @@ const KEYS: &[Key] = &[
     Key("disable_host_node_id", Ty::Bool, I),
     Key("primary_datacenter", Ty::Str, I),
     Key("domain", Ty::Str, U),
-    Key("alt_domain", Ty::Str, I),
+    Key("alt_domain", Ty::Str, U),
     Key("advertise_addr", Ty::Str, U),
     Key("advertise_addr_ipv4", Ty::Str, I),
     Key("advertise_addr_ipv6", Ty::Str, I),

@@ -674,7 +674,7 @@ fn every_known_agent_flag_is_taken_or_refused_by_name() {
             assert_eq!(first, "flag provided but not defined: -bogus", "-{flag}");
         }
     }
-    assert_eq!(refusals, 33);
+    assert_eq!(refusals, 32);
 }
 
 // req: AGT-001
@@ -917,6 +917,10 @@ fn dns_that_cannot_be_served_refuses_the_start() {
     for (flag, want) in [
         // ruling: M6-Q26
         ("-domain=.", "domain must be a DNS name other than the root"),
+        (
+            "-alt-domain=a..b",
+            "alt_domain must be a DNS name other than the root",
+        ),
         ("-dns-port=70000", "ports.dns: 70000 is not a port"),
     ] {
         let args = [&on(&dir)[..], &[flag.to_owned()]].concat();

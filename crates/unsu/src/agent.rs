@@ -42,7 +42,6 @@ const UDP_BUFFER: usize = 2 << 20;
 
 /// The agent flags of `fixtures/cli/golden/help-agent.stdout` that unsu does not have.
 const UNSUPPORTED: &[&str] = &[
-    "alt-domain",
     "auto-reload-config",
     "check_output_max_size",
     "default-query-time",
@@ -180,6 +179,9 @@ pub(crate) struct Args {
     /// The domain that DNS answers for; consul. by default
     #[arg(long, value_name = "DOMAIN")]
     domain: Option<String>,
+    /// A second domain that DNS answers for
+    #[arg(long, value_name = "NAME")]
+    alt_domain: Option<String>,
     /// The port of the server RPC
     #[arg(long, value_name = "PORT")]
     server_port: Option<i64>,
@@ -251,6 +253,7 @@ impl Args {
                 https_port: self.https_port,
                 dns_port: self.dns_port,
                 domain: self.domain,
+                alt_domain: self.alt_domain,
                 client: self.client,
                 datacenter: self.datacenter,
                 encrypt: self.encrypt,
@@ -951,6 +954,7 @@ mod tests {
             ),
             ("dns-port", "1006", &[], |c| c.ports.dns.to_string(), "1006"),
             ("domain", "x.", &[], |c| c.domain.clone(), "x."),
+            ("alt-domain", "x.", &[], |c| c.alt_domain.clone(), "x."),
             (
                 "serf-lan-bind",
                 "127.0.0.4",

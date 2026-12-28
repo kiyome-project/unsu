@@ -36,6 +36,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         serf_lan,
         serf_wan,
         domain,
+        alt_domain,
         ports,
         addresses:
             Addresses {
@@ -195,6 +196,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
             ),
         ),
         ("DNSAllowStale", json!(allow_stale)),
+        ("DNSAltDomain", json!(alt_domain)),
         ("DNSDisableCompression", json!(disable_compression)),
         ("DNSDomain", json!(domain)),
         ("DNSEnableTruncate", json!(enable_truncate)),

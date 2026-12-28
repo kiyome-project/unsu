@@ -20,7 +20,7 @@ use unsu_structs::{
     PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, QuerySource, ServiceSpecificRequest,
 };
 
-use crate::answer::{Answering, Found, answer, node_name, seconds, service_name};
+use crate::answer::{Answering, Found, answer, seconds};
 use crate::lookup::{BadDomain, Lookup, Zone, lookup};
 use crate::packet::{Asked, Read, encode, read};
 
@@ -47,15 +47,19 @@ struct Inner {
     failed: Rare,
 }
 
+fn zone(config: &Config) -> Result<Zone, BadDomain> {
+    Zone::new(&config.domain, &config.alt_domain, &config.datacenter)
+}
+
 impl Dns {
     /// The DNS of `server`, which runs with `config`.
     ///
     /// # Errors
-    /// A `domain` that DNS cannot serve (ruling: M6-Q26).
+    /// A `domain` or `alt_domain` that DNS cannot serve (ruling: M6-Q26).
     pub fn new(server: Server, config: Arc<Config>, env: Env) -> Result<Self, BadDomain> {
         Ok(Self(Arc::new(Inner {
             server,
-            zone: Zone::new(&config.domain, &config.datacenter)?,
+            zone: zone(&config)?,
             config,
             env,
             names: Names::default(),
@@ -68,7 +72,7 @@ impl Dns {
     /// # Errors
     /// As [`Dns::new`].
     pub fn check(config: &Config) -> Result<(), BadDomain> {
-        Zone::new(&config.domain, &config.datacenter).map(drop)
+        zone(config).map(drop)
     }
 
     /// The reply to `packet`, or none (ruling: M6-Q13).
@@ -98,7 +102,7 @@ impl Inner {
             return (Found::Transfer, Permit::default());
         }
         let of_servers = matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
-            && self.zone.domain.zone_of(name);
+            && self.zone.of(name).is_some();
         let looked = if of_servers {
             // ruling: M6-Q18
             let servers = self.service("consul", false, client).await;
@@ -367,10 +371,13 @@ impl Known {
     /// out (ruling: M6-Q15).
     fn read(s: &Snapshot, zone: &Zone) -> Self {
         let mut names = HashMap::new();
-        let nodes = s.nodes().map(|n| (&n.address, node_name(&n.node, zone)));
+        let domain = &zone.domain.name;
+        let nodes = s
+            .nodes()
+            .map(|n| (&n.address, zone.name(&n.node, "node", domain)));
         let services = s
             .instances()
-            .map(|(_, i)| (&i.address, service_name(&i.service, zone)));
+            .map(|(_, i)| (&i.address, zone.name(&i.service, "service", domain)));
         for (address, name) in nodes.chain(services) {
             if let (Ok(ip), Some(name)) = (address.parse(), name) {
                 names.entry(ip).or_insert(name);
@@ -408,7 +415,11 @@ mod tests {
     }
 
     fn zone() -> Zone {
-        Zone::new("consul", "dc1").unwrap()
+        Zone::new("consul", "", "dc1").unwrap()
+    }
+
+    fn node_name(node: &str, zone: &Zone) -> Option<Name> {
+        zone.name(node, "node", &zone.domain.name)
     }
 
     fn ip(i: u64) -> IpAddr {
