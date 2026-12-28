@@ -136,7 +136,19 @@ impl Three {
 }
 
 pub fn on_three<T: Future<Output = ()> + 'static>(test: impl FnOnce(Three) -> T + 'static) {
-    on(3, DC, |c, leader| {
+    on_three_with(DC, test);
+}
+
+/// The same for the recordings of `fixtures/dns/m6/`.
+pub fn on_three_m6<T: Future<Output = ()> + 'static>(test: impl FnOnce(Three) -> T + 'static) {
+    on_three_with(M6, test);
+}
+
+fn on_three_with<T: Future<Output = ()> + 'static>(
+    hcl: &str,
+    test: impl FnOnce(Three) -> T + 'static,
+) {
+    on(3, hcl, |c, leader| {
         let mut others = c.all().into_iter().filter(|i| *i != leader);
         let numbers = [leader, others.next().unwrap(), others.next().unwrap()];
         test(Three {

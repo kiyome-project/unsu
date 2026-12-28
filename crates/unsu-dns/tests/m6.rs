@@ -5,7 +5,8 @@
 mod common;
 
 use common::recording::{Line, canon, load_m6};
-use common::{client, dns_m6, on_m6, register};
+use common::support;
+use common::{client, create_query, dns_m6, on_m6, on_three_m6, register};
 use hickory_proto::op::{Message, ResponseCode};
 use serde_json::{Value, json};
 use unsu_dns::Dns;
@@ -93,5 +94,61 @@ fn edns_versions_flags_and_options() {
             same += 1;
         }
         assert_eq!(same, 66);
+    });
+}
+
+// req: DNS-003, DNS-004
+#[test]
+fn without_a_leader() {
+    on_three_m6(async |t| {
+        let server = &t.leader;
+        reg(server, "web-1", "10.9.0.1", service("web"), Value::Null).await;
+        let query = json!({"Name": "web-pq", "Service": {"Service": "web"}});
+        create_query(server, query).await;
+        t.converged().await;
+        t.cut_off();
+        let metrics = t.follower.metrics();
+        let none = || metrics.borrow().current_leader.is_none();
+        support::wait_until("no leader", none).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        // All at once, as each waits.
+        let mut answers = Vec::new();
+        for line in load_m6("f5").into_iter().filter(|l| l.case == "no-leader") {
+            let dns = dns_m6(
+                &t.follower,
+                match &*line.agent {
+                    "nostale1" => "dns_config { allow_stale = false }",
+                    "max1s1" => "dns_config { max_stale = \"1s\" }",
+                    _ => "",
+                },
+            );
+            answers.push(tokio::spawn(async move {
+                let m = answer(&dns, &line).await.unwrap();
+                (line, m)
+            }));
+        }
+        let (mut same, mut kept) = (0, 0);
+        for answer in answers {
+            let (line, m) = answer.await.unwrap();
+            let is_strict = line.agent != "def1";
+            // The names of the servers are in `tests/recorded.rs`.
+            if !is_strict && line.query.starts_with("consul ") {
+                continue;
+            }
+            if is_strict && line.query.starts_with("consul NS") {
+                // ruling: M6-Q33: a failure, where Consul has an empty answer.
+                assert_eq!(m.metadata.response_code, ResponseCode::ServFail);
+                kept += 1;
+            } else if line.agent == "nostale1" && line.query.starts_with("1.0.9.10.") {
+                // ruling: M6-Q14: from the state of the server, where Consul says NXDOMAIN.
+                assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+                kept += 1;
+            } else {
+                let want = line.response.as_ref().unwrap();
+                assert_eq!(canon(&m), canon(want), "{} {}", line.agent, line.query);
+                same += 1;
+            }
+        }
+        assert_eq!((same, kept), (37, 3));
     });
 }

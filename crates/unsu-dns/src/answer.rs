@@ -56,18 +56,18 @@ pub(crate) struct Answering<'a> {
 pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Message {
     let kind = asked.query.query_type;
     let found = match found {
-        // ruling: M6-Q18: a SOA does without the set.
+        // dns.md §15: a SOA does without the set. ruling: M6-Q33: a NS does not.
         Found::Servers(None) if kind != RecordType::SOA => Found::Failed,
         found => found,
     };
     let mut m = Message::response(asked.id, OpCode::Query);
     m.metadata.recursion_desired = asked.rd;
     m.metadata.checking_disabled = asked.cd;
-    m.metadata.authoritative = !matches!(found, Found::Outside | Found::Failed);
+    // dns.md §13.2, §14, §15
+    let is_ours = !matches!(found, Found::Outside);
+    m.metadata.authoritative = is_ours;
     m.queries.push(asked.query.clone());
-    // dns.md §13.2
-    let has_opt = !matches!(found, Found::Outside);
-    m.edns = asked.edns.filter(|_| has_opt).map(|_| opt());
+    m.edns = asked.edns.filter(|_| is_ours).map(|_| opt());
     let mut reply = Reply {
         message: m,
         pairs: vec![],
@@ -719,7 +719,7 @@ pub(crate) mod tests {
     // req: DNS-002
     #[test]
     fn servers_that_are_not_read() {
-        // ruling: M6-Q18
+        // ruling: M6-Q33
         let m = reply(
             &ask("consul", RecordType::SOA),
             Found::Servers(None),
@@ -731,7 +731,7 @@ pub(crate) mod tests {
         let m = reply(&ask("consul", RecordType::NS), Found::Servers(None), &dns());
         assert_eq!(m.metadata.response_code, ResponseCode::ServFail);
         assert_eq!(m.all_sections().count(), 0);
-        assert!(!m.metadata.authoritative);
+        assert!(m.metadata.authoritative);
         // None of them has a name for DNS.
         let odd = Found::Servers(Some(vec![on(node("", "10.0.0.1"), "", 8300)]));
         let m = reply(&ask("consul", RecordType::NS), odd, &dns());
@@ -1300,7 +1300,7 @@ pub(crate) mod tests {
         use RecordType::{A, AAAA, AXFR, MX, SRV};
         let v4 = || on(node("n", "10.0.0.1"), "", 1);
         let one = || Found::Node(Box::new(node("n", "10.0.0.1")));
-        // The code, AA, and whether there is a SOA (dns.md §6; ruling: M6-Q10).
+        // The code, AA, and whether there is a SOA (dns.md §6, §15).
         let table = [
             (A, Found::Nothing, 3, true, true),
             (SRV, Found::Nothing, 3, true, true),
@@ -1311,7 +1311,7 @@ pub(crate) mod tests {
             (SRV, one(), 0, true, false),
             (A, Found::Empty, 0, true, false),
             (A, Found::Outside, 5, false, false),
-            (A, Found::Failed, 2, false, false),
+            (A, Found::Failed, 2, true, false),
             // dns.md §14
             (AXFR, Found::Transfer, 4, true, false),
         ];

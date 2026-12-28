@@ -47,11 +47,11 @@ async fn assert_found(dns: &Dns) {
     }
 }
 
-/// SERVFAIL without a record, and not in the name of the zone (ruling: M6-Q10).
+/// SERVFAIL with AA and without a record (dns.md §15).
 async fn assert_failed(dns: &Dns, name: &str, kind: RecordType) {
     let m = ask(dns, name, kind).await;
     assert_eq!(m.metadata.response_code, ServFail, "{name}");
-    assert!(!m.metadata.authoritative, "{name}");
+    assert!(m.metadata.authoritative, "{name}");
     assert_eq!(m.all_sections().count(), 0, "{name}");
 }
 
@@ -212,7 +212,7 @@ fn an_unknown_age_counts_only_with_a_bound() {
             .await
             .unwrap();
         let server = t.cluster.server(behind).unwrap();
-        // ruling: M6-Q9
+        // ruling: M6-Q33: where Consul fails.
         assert_found(&dns(&server, "")).await;
         assert_failed(
             &dns(&server, "dns_config { max_stale = \"87599h\" }"),
