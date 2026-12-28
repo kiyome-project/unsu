@@ -564,18 +564,20 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `max_stale` | duration | `87600h` |
 | `node_ttl` | duration | `0s` |
 | `service_ttl` | map name to duration (`*` wildcard) | 0 for all |
-| `enable_truncate` | bool | not stated |
+| `enable_truncate` | bool | `false` (observed) |
 | `only_passing` | bool | `false` |
 | `recursor_strategy` | string `sequential`/`random` | `sequential` |
 | `recursor_timeout` | duration | `2s` |
-| `disable_compression` | bool | not stated |
-| `udp_answer_limit` | int | not stated; deprecated since 1.0.7 in favour of `a_record_limit`; caps answer-section records of UDP responses to queries under 512 bytes only |
-| `a_record_limit` | int | no limit; caps A, AAAA and ANY answers on both UDP and TCP, shuffled first; does not apply to SRV |
+| `disable_compression` | bool | `false` (observed) |
+| `udp_answer_limit` | int | 3 (observed); deprecated since 1.0.7 in favour of `a_record_limit` (docs). Observed: caps the answers of every type to UDP queries without EDNS or with an EDNS size up to 512, never above 8 (`dns.md` 13.1) |
+| `a_record_limit` | int | no limit; caps A, AAAA, ANY and TXT (observed) answers on both UDP and TCP, shuffled first; does not apply to SRV |
 | `enable_additional_node_meta_txt` | bool | `true` |
 | `soa.expire` / `refresh` / `retry` / `min_ttl` | int seconds | 86400 / 3600 / 600 / 0 |
-| `use_cache`, `cache_max_age` | bool, duration | not stated |
+| `use_cache`, `cache_max_age` | bool, duration | `false`, `0s` (observed) |
 | `prefer_namespace` | bool | `false` (Enterprise, deprecated) |
 | top-level `recursors` | list | none |
+
+*Observed*: the `DNS*` fields of `DebugConfig` of an agent that sets none of these keys (`fixtures/config/golden/server.json`). What the keys do: `dns.md` sections 11 and 13 to 20.
 
 Reloadable: not stated for any (*open*).
 
