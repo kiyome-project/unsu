@@ -386,7 +386,8 @@ fn a_closed_stderr_does_not_end_the_agent() {
             ports,
         };
         wait_until("the start", BOUND, || {
-            agent.exited().is_some() || std::net::TcpStream::connect(agent.rpc_addr()).is_ok()
+            // With every port open: RPC is before those of the API and DNS.
+            agent.exited().is_some() || agent.listening() == ports.len()
         });
         // On a taken port it ends, and cannot say so here.
         agent.exited().is_none().then_some(agent)
@@ -435,7 +436,8 @@ fn a_stderr_that_nobody_reads_stops_neither_the_agent_nor_its_signals() {
                 ports,
             };
             wait_until("the start", BOUND, || {
-                agent.exited().is_some() || std::net::TcpStream::connect(agent.rpc_addr()).is_ok()
+                // With every port open: RPC is before those of the API and DNS.
+                agent.exited().is_some() || agent.listening() == ports.len()
             });
             // On a taken port it ends, and cannot say so here.
             agent.exited().is_none().then_some(agent)
