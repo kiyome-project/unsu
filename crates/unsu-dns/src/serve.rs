@@ -220,6 +220,8 @@ impl Serving {
                 return;
             };
             let framed = [&len.to_be_bytes(), reply.as_slice()].concat();
+            // A slow client holds the answer once, not twice.
+            drop(reply);
             let Ok(Ok(())) = timeout(CLIENT_TIME, io.write_all(&framed)).await else {
                 return;
             };
