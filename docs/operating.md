@@ -132,7 +132,7 @@ The types are A, AAAA, SRV, TXT, ANY, PTR, and SOA and NS for the domain itself.
 
 ### Let your resolver ask unsu
 
-unsu does not pass queries on: a name outside of its domain is `REFUSED`, whatever `recursors` says. So do not put unsu into `/etc/resolv.conf`. Let the resolver of the machine or of the network send it only the names under `consul.`, and leave DNS on 127.0.0.1 where that resolver runs on the same machine. The lines below follow the manuals of the two programs and were not tried with unsu yet:
+unsu does not pass queries on: a name outside of its domain is `REFUSED`, whatever `recursors` says. So do not put unsu into `/etc/resolv.conf`. Let the resolver of the machine or of the network send it only the names under `consul.`, and leave DNS on 127.0.0.1 where that resolver runs on the same machine. The lines below were not tried with unsu yet, so compare them with the manuals of the two programs:
 
 ```
 # dnsmasq
