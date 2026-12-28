@@ -36,6 +36,12 @@ fn is_template(q: &PreparedQuery) -> bool {
     !q.template.r#type.is_empty()
 }
 
+/// What follows `prefix` in `name`, without regard to ASCII case (`dns.md` §27).
+fn after_prefix<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+    let (start, rest) = name.split_at_checked(prefix.len())?;
+    start.eq_ignore_ascii_case(prefix).then_some(rest)
+}
+
 /// Compiles a template's `Regexp` within the limits, for the apply and the expansion alike. The
 /// error is what follows `Bad Regexp: `.
 ///
@@ -225,7 +231,7 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, 
         .then(|| compile_regexp(&t.regexp).ok())
         .flatten();
     let captures = regexp.as_ref().and_then(|re| re.captures(name));
-    let suffix = name.strip_prefix(query.name.as_str()).unwrap_or_default();
+    let suffix = after_prefix(name, &query.name).unwrap_or_default();
     let var = |v: &str| -> Option<&str> {
         Some(match v {
             "name.full" => name,
@@ -339,21 +345,29 @@ fn close_from(text: &str, from: usize) -> usize {
 }
 
 impl Data {
-    /// The query with this ID, or else the one with exactly this name.
+    /// The query with this ID, or else the one with this name in any case.
     #[must_use]
     pub fn prepared_query(&self, id_or_name: &str) -> Option<&Arc<PreparedQuery>> {
-        self.queries.get(id_or_name).or_else(|| {
-            let id = self.queries_by_name.get(id_or_name)?;
-            self.queries.get(id)
-        })
+        (self.queries.get(id_or_name)).or_else(|| self.queries_with_name(id_or_name).next())
     }
 
-    /// Drops `old`'s name entry, unless it maps to another query (a snapshot can hold two
-    /// queries of one name).
+    /// The queries whose name differs from `name` in ASCII case at most (`http-api.md` §7.2), by ID.
+    /// Only a snapshot from before M6-Q37 can bring more than one, and every server finds the same
+    /// one first, however the snapshot was ordered.
+    ///
+    /// Replicated semantics: servers that compare otherwise refuse different entries of the log, so
+    /// a change here needs a migration plan, as a log-format change does (M4c-Q11).
+    fn queries_with_name(&self, name: &str) -> impl Iterator<Item = &Arc<PreparedQuery>> + use<'_> {
+        let name = name.to_ascii_lowercase();
+        self.queries_by_name
+            .range((name.clone(), String::new())..)
+            .take_while(move |(n, _)| *n == name)
+            .filter_map(|(_, id)| self.queries.get(id))
+    }
+
     fn unindex_name(&mut self, old: &PreparedQuery) {
-        if self.queries_by_name.get(&old.name) == Some(&old.id) {
-            self.queries_by_name.remove(&old.name);
-        }
+        self.queries_by_name
+            .remove(&(old.name.to_ascii_lowercase(), old.id.clone()));
     }
 
     /// Stores `query` under its ID with its name and session indexes,
@@ -366,7 +380,8 @@ impl Data {
                 .remove(&(old.session.clone(), id.clone()));
         }
         if !query.name.is_empty() {
-            self.queries_by_name.insert(query.name.clone(), id.clone());
+            self.queries_by_name
+                .insert((query.name.to_ascii_lowercase(), id.clone()));
         }
         if !query.session.is_empty() {
             self.queries_by_session
@@ -383,17 +398,17 @@ impl Data {
     /// The template that answers a lookup of `name`: the one whose `Name`
     /// is the longest prefix of it; the template with the empty name matches
     /// every name and so comes last. Static queries are not templates.
-    // ruling: precedence (§7.2 marks it *open*): the longest `Name` prefix wins, the empty-name
-    // catch-all last. Names are unique, so there is no tie. The `Regexp` plays no part in the
-    // choice: a name that matches the prefix but not the regexp still selects the template and
-    // expands with empty captures (§7.2, recorded). The caller tries an exact static name first.
+    // Without regard to ASCII case, and the `Regexp` plays no part (`dns.md` §27): a name that does
+    // not match it expands with empty captures (§7.2). The caller tries a static name first.
+    // ruling: M6-Q37: of two names of one length, which only a snapshot can bring, the first by ID.
     // shortcut: a scan of all queries, not an index; index the templates by name when a cluster
     // with thousands of queries shows it.
     #[must_use]
     pub fn query_template_for(&self, name: &str) -> Option<&Arc<PreparedQuery>> {
         self.queries
             .values()
-            .filter(|q| is_template(q) && name.starts_with(q.name.as_str()))
+            .filter(|q| is_template(q) && after_prefix(name, &q.name).is_some())
+            .rev()
             .max_by_key(|q| q.name.len())
     }
 
@@ -424,9 +439,8 @@ impl Data {
 
     /// The static query `name`, else the template for it.
     fn query_named(&self, name: &str) -> Option<&Arc<PreparedQuery>> {
-        (self.queries_by_name.get(name))
-            .and_then(|id| self.queries.get(id))
-            .filter(|q| !is_template(q))
+        self.queries_with_name(name)
+            .find(|q| !is_template(q))
             .or_else(|| self.query_template_for(name))
     }
 
@@ -587,10 +601,7 @@ impl Data {
             }
         }
         if !q.name.is_empty() {
-            let by_name = data
-                .queries_by_name
-                .get(&q.name)
-                .is_some_and(|id| *id != q.id);
+            let by_name = data.queries_with_name(&q.name).any(|o| o.id != q.id);
             if by_name || (q.name != q.id && data.queries.contains_key(&q.name)) {
                 return Err(StateError::QueryNameAliases(q.name.clone()));
             }

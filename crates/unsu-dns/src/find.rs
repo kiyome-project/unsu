@@ -273,10 +273,8 @@ fn execute(
             ip: client.ip().to_string(),
             ..QuerySource::default()
         },
-        // The server takes a query's name as it is, and `WEB-PQ` finds `web-pq` (dns.md §10; ruling:
-        // M6-Q8). shortcut: DNS does not find a query with a capital in its name, nor a tag that a
-        // template makes of one; until the state finds queries without case (ruling: M6-Q37).
-        query_id_or_name: name.to_ascii_lowercase(),
+        // The state finds it in any case (dns.md §28).
+        query_id_or_name: name.to_owned(),
         allow_stale,
         ..PreparedQueryExecuteRequest::default()
     }

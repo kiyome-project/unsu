@@ -72,7 +72,7 @@ fn any_case_finds_name_and_tag() {
         register(&server, instance("s", "10.0.0.3", "οδοσ", &[])).await;
         create_query(
             &server,
-            json!({"Name": "my-q", "Service": {"Service": "web"}}),
+            json!({"Name": "My-Q", "Service": {"Service": "web"}}),
         )
         .await;
         let dns = dns(
@@ -87,6 +87,9 @@ fn any_case_finds_name_and_tag() {
             ("_wEB._pRIMARY.service.consul", vec!["10.0.0.1"]),
             ("ä.web.service.consul", vec!["10.0.0.1"]),
             ("SECONDARY.web.service.consul", vec!["10.0.0.2"]),
+            // dns.md §28
+            ("My-Q.query.consul", vec!["10.0.0.1", "10.0.0.2"]),
+            ("my-q.query.consul", vec!["10.0.0.1", "10.0.0.2"]),
             ("mY-q.query.consul", vec!["10.0.0.1", "10.0.0.2"]),
         ] {
             let want = want.into_iter().map(str::to_owned).collect();
