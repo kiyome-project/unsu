@@ -173,10 +173,9 @@ pub struct Dns {
     pub only_passing: bool,
     /// `disable_compression`, false.
     pub disable_compression: bool,
-    /// `udp_answer_limit`, 3; 0 is no limit, and so are the negative numbers, which read as 0
-    /// (ruling M6-Q11).
+    /// `udp_answer_limit`, 3; 0 is no limit of its own (ruling M6-Q31).
     pub udp_answer_limit: u32,
-    /// `a_record_limit`, 0; the same (ruling M6-Q11).
+    /// `a_record_limit`, 0, which is no limit (dns.md §13.4).
     pub a_record_limit: u32,
     /// `enable_additional_node_meta_txt`, true.
     pub node_meta_txt: bool,
@@ -447,9 +446,14 @@ impl Tree {
         self.int(path).map_or(Ok(default), |v| narrow(path, v))
     }
 
-    /// As `num`, but a negative value is 0, which is no limit.
-    fn limit(&self, path: &str, default: i64) -> Result<u32, ConfigError> {
-        narrow(path, self.int(path).unwrap_or(default).max(0))
+    /// As `num`, but a negative value has the text of dns.md §13.4.
+    fn limit(&self, path: &str, default: u32) -> Result<u32, ConfigError> {
+        if let Some(n) = self.int(path).filter(|n| *n < 0) {
+            return Err(ConfigError::Invalid(format!(
+                "{path} cannot be {n}. Must be greater than or equal to zero"
+            )));
+        }
+        self.num(path, default)
     }
 
     /// As `num`, but a value above `max` fails (rulings M4c-Q115, M4d-Q58).

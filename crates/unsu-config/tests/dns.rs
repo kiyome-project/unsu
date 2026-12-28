@@ -135,9 +135,19 @@ fn one_service_with_two_ttls_is_warned_about() {
 
 // req: DNS-003, ARC-6
 #[test]
-fn dns_limits_below_zero_are_none() {
-    let d = dns("udp_answer_limit = -1\na_record_limit = -1");
+fn dns_numbers_out_of_range() {
+    let d = dns("udp_answer_limit = 0\na_record_limit = 0");
     assert_eq!((d.udp_answer_limit, d.a_record_limit), (0, 0));
+    // dns.md §13.4
+    let file = common::fixtures().join("../dns/m6/recorded/f10.jsonl");
+    let recorded = std::fs::read_to_string(file).unwrap();
+    for key in ["udp_answer_limit", "a_record_limit"] {
+        let refused = err(&hcl(&format!("dns_config {{ {key} = -1 }}")));
+        assert!(
+            recorded.contains(&format!("\"==> {refused}\"")),
+            "{refused}"
+        );
+    }
     for key in ["expire", "refresh", "retry", "min_ttl"] {
         for value in [-1, 1_i64 << 32] {
             // unsu text
