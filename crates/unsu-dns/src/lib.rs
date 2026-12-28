@@ -6,8 +6,12 @@ mod lookup;
 mod packet;
 
 #[cfg(test)]
-#[path = "../tests/common/recording.rs"]
-mod recording;
+extern crate self as unsu_dns; // as `common` names it
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[cfg(test)]
+use common::recording;
 
 pub use find::Dns;
 pub use lookup::BadDomain;

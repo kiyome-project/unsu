@@ -11,9 +11,9 @@ use common::{Three, ask, client, create_query, data, dns, on_server, on_three, r
 use hickory_proto::op::ResponseCode::{NXDomain, NoError, Refused, ServFail};
 use hickory_proto::rr::{RData, RecordType};
 use serde_json::{Value, json};
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout};
 use unsu_dns::{BadDomain, Dns};
-use unsu_server::Server;
+use unsu_server::{Permit, Server};
 
 use RecordType::{A, AAAA, NS, PTR, SOA, SRV};
 
@@ -251,6 +251,66 @@ fn a_failed_lookup_is_servfail() {
     });
 }
 
+// req: DNS-004, SEC-007
+#[test]
+fn a_failure_is_logged_once_a_minute_without_its_reason() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(file.reopen().unwrap())
+        .finish();
+    let name = "x".repeat(60);
+    let asked = format!("{name}.query.consul");
+    tracing::subscriber::with_default(subscriber, || {
+        on_server(async move |server| {
+            let service = json!({"Service": "web", "Tags": vec!["${name.full}".repeat(100); 20]});
+            let template = json!({"Type": "name_prefix_match"});
+            create_query(&server, json!({"Template": template, "Service": service})).await;
+            let dns = dns(&server, "");
+            for wait in [0, 59, 2] {
+                sleep(Duration::from_secs(wait)).await;
+                assert_failed(&dns, &asked, A).await;
+            }
+        });
+    });
+    let log = std::fs::read_to_string(file.path()).unwrap();
+    // The server's text is seen at debug, so it would be above.
+    let reason = "expansion would add more";
+    assert_eq!(log.lines().filter(|l| l.contains(reason)).count(), 3);
+    let above = |l: &&str| !l.contains(" DEBUG ");
+    for line in log.lines().filter(above) {
+        assert!(!line.contains(reason) && !line.contains(&name), "{line}");
+    }
+    let failed = |l: &&str| l.contains("a DNS lookup failed; ");
+    let lines: Vec<_> = log.lines().filter(above).filter(failed).collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].contains("left_out=1"), "{lines:?}");
+}
+
+// req: DNS-003, ARC-6
+#[test]
+fn a_large_reply_read_again_needs_no_second_permit() {
+    on_three(async |t| {
+        let text = "x".repeat(500);
+        for i in 0..150 {
+            let mut body = instance(&format!("n{i}"), &format!("10.0.0.{i}"), "large", &[]);
+            body["NodeMeta"] = json!({"m": text});
+            register(&t.leader, body).await;
+        }
+        t.converged().await;
+        // ruling: M6-Q20: one permit is free, for each reply after the other.
+        let mut held = Vec::new();
+        for _ in 0..3 {
+            held.push(Permit::acquire(true).await);
+        }
+        let dns = dns(&t.follower, "dns_config { max_stale = \"1ns\" }");
+        let answer = data(&dns, "large.service.consul", A);
+        let answer = timeout(Duration::from_secs(5), answer).await.unwrap();
+        assert_eq!((answer.0, answer.1.len()), (NoError, 150));
+    });
+}
+
 // req: DNS-001, DNS-002
 #[test]
 fn an_unknown_query_is_nxdomain() {
@@ -341,6 +401,11 @@ fn reverse() {
             let want = (code, want.into_iter().collect());
             assert_eq!(data(&dns, name, PTR).await, want, "{name}");
         }
+        // The address of a service alone.
+        register(&server, on("d", "fd00::5", "fd00::7")).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(data(&dns, &service_v6, PTR).await.0, NXDomain);
+        assert_eq!(data(&dns, &no_v6, PTR).await.0, NoError);
         register(&server, on("a", "10.0.0.5", "10.0.0.3")).await;
         sleep(Duration::from_secs(1)).await;
         for (name, want) in [
