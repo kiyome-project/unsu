@@ -102,8 +102,7 @@ struct Places {
     refused: Cell<bool>,
 }
 
-/// Runs `work`, which takes one of `places` before it first waits with a [`LARGE`] reply, and has it
-/// until it ends. With none free it ends there, and there is no result.
+/// Runs `work`, which takes one of `places` before its first long work, and has it until it ends. With none free it ends there, and there is no result.
 pub async fn with_places<T>(places: Arc<Semaphore>, work: impl Future<Output = T>) -> Option<T> {
     let places = Places {
         free: places,
@@ -125,8 +124,9 @@ pub async fn with_places<T>(places: Arc<Semaphore>, work: impl Future<Output = T
     PLACES.scope(places, work).await
 }
 
-/// Takes the place of a large reply, under [`with_places`]; before the wait for a permit.
-pub(crate) async fn place() {
+/// Takes the place for long work, under [`with_places`]. Whoever waits for the long work of others
+/// asks for it too.
+pub async fn place() {
     let refused = PLACES.try_with(|p| {
         if p.own.get().is_none() {
             match Arc::clone(&p.free).try_acquire_owned() {
@@ -143,17 +143,12 @@ pub(crate) async fn place() {
     }
 }
 
-/// [`offload`] of the work on a reply, with a [`place`] if it is `large`.
-pub(crate) async fn offload_reply<T>(large: bool, work: impl FnOnce() -> T) -> T {
-    if large {
-        place().await;
-    }
-    offload(large, work).await
-}
-
 /// As [`offload`], and gives the permit with the result, for work that goes on with it.
 pub(crate) async fn offload_on<T>(kind: impl Into<Kind>, work: impl FnOnce() -> T) -> (T, Permit) {
     let kind = kind.into();
+    if kind != Kind::Short {
+        place().await;
+    }
     let _place = if kind == Kind::Filter {
         FILTERS.acquire().await.ok()
     } else {

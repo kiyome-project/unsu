@@ -27,7 +27,7 @@ use super::{
     refused, unexpected,
 };
 use crate::Server;
-use crate::offload::{Kind, offload_reply};
+use crate::offload::{Kind, offload};
 
 /// The length of a query ID (`http-api.md` §7.2).
 const ID_LEN: usize = 36;
@@ -349,10 +349,10 @@ impl Server {
         };
         // As in `read_list`: many wait for no permit of their own.
         if many_checked(&self.reader().snapshot(), &query.service) {
-            return offload_reply(true, || encoded(rows())).await;
+            return offload(true, || encoded(rows())).await;
         }
         let few = rows();
-        offload_reply(Instance::are_large(few.as_deref()), || encoded(few)).await
+        offload(Instance::are_large(few.as_deref()), || encoded(few)).await
     }
 
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with

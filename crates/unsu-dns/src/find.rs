@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
-use unsu_server::{Permit, Rare, Server, with_places};
+use unsu_server::{Permit, Rare, Server, place, with_places};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::{
     CheckServiceNode, IndexedCheckServiceNodes, IndexedNodeServices, NodeSpecificRequest,
@@ -33,9 +33,9 @@ const MAX_STALE: Duration = Duration::from_hours(87600);
 /// M6-Q20).
 const LOOKUP_TIME: Duration = Duration::from_secs(10);
 
-/// The lookups with a large reply at a time, once for UDP and once for TCP: half of the places, so
-/// that they leave the others to small names (unsu value; ruling: M6-Q20).
-const LARGE_LOOKUPS: usize = 8;
+/// The lookups with long work at a time, as those with a large reply, once for UDP and once for TCP:
+/// half of the places, so that they leave the others to small names (unsu value; ruling: M6-Q20).
+const LONG_LOOKUPS: usize = 8;
 
 /// How often the names of addresses are read again at most (ruling: M6-Q14).
 const NAMES_EVERY: Duration = Duration::from_secs(1);
@@ -55,8 +55,8 @@ struct Inner {
     env: Env,
     names: Names,
     failed: Rare,
-    /// The places for large replies, of UDP and of TCP.
-    large: [Arc<Semaphore>; 2],
+    /// The places for long work, of UDP and of TCP.
+    long: [Arc<Semaphore>; 2],
 }
 
 fn zone(config: &Config) -> Result<Zone, BadDomain> {
@@ -76,7 +76,7 @@ impl Dns {
             env,
             names: Names::default(),
             failed: Rare::default(),
-            large: [(); 2].map(|()| Arc::new(Semaphore::new(LARGE_LOOKUPS))),
+            long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
         })))
     }
 
@@ -107,12 +107,12 @@ impl Dns {
             let (found, permit) = self.0.find(&asked, client).await;
             permit.run(|| reply(found))
         });
-        let [of_udp, of_tcp] = &self.0.large;
+        let [of_udp, of_tcp] = &self.0.long;
         let places = Arc::clone(if tcp { of_tcp } else { of_udp });
         match with_places(places, work).await {
             Some(reply) => reply,
             // unsu text
-            None => reply(self.0.failed(&asked, "too many lookups with a large reply")),
+            None => reply(self.0.failed(&asked, "too many lookups with long work")),
         }
     }
 }
@@ -365,7 +365,10 @@ impl Names {
         }
         let name = |known: &Known| known.names.get(&ip).cloned();
         let _reading = match self.known() {
-            None => self.reading.lock().await,
+            None => {
+                place().await;
+                self.reading.lock().await
+            }
             Some(known) if known.is_due(reader) => match self.reading.try_lock() {
                 Ok(reading) => reading,
                 Err(_) => return Ok(name(&known)),

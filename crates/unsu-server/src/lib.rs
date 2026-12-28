@@ -826,7 +826,7 @@ pub use gossip::{
 };
 pub use gossip_view::{Gossip, Own};
 pub use node::{GossipSockets, NodeOptions, ServerNode};
-pub use offload::{LARGE, Permit, with_places};
+pub use offload::{LARGE, Permit, place, with_places};
 pub use propose::ProposeError;
 pub use rare::Rare;
 pub use restore::RestoreError;

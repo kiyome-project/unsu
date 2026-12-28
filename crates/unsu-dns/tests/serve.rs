@@ -283,7 +283,13 @@ async fn large_lookups_leave_half_of_the_places() {
     register(&server, body).await;
     let query_of_large = json!({"Name": "q", "Service": {"Service": "large"}});
     create_query(&server, query_of_large).await;
-    register(&server, json!({"Node": "small", "Address": "10.9.0.1"})).await;
+    let web = json!({"Node": "small", "Address": "10.9.0.1", "Service": {"Service": "web"}});
+    register(&server, web).await;
+    // The `Regexp` is long work, whatever it finds.
+    let template = json!({"Type": "name_prefix_match", "Regexp": "^re-([a-z]+)$"});
+    let by_regexp =
+        json!({"Name": "re-", "Service": {"Service": "${match(1)}"}, "Template": template});
+    create_query(&server, by_regexp).await;
     // So many are read only once there is a permit.
     for i in 0..1000 {
         let service = json!({"Service": "many", "ID": format!("many-{i}")});
@@ -299,6 +305,7 @@ async fn large_lookups_leave_half_of_the_places() {
         "large.service.consul",
         "q.query.consul",
         "many.service.consul",
+        "re-web.query.consul",
     ];
     let large = names.map(|name| query(name, RecordType::A));
     for large in &large {
@@ -312,7 +319,9 @@ async fn large_lookups_leave_half_of_the_places() {
     tokio::time::pause();
 
     let limit = Duration::from_secs(10);
-    for large in &large {
+    // The names of addresses, which nobody has asked for yet: all wait until they are read.
+    let reverse = query("1.0.9.10.in-addr.arpa", RecordType::PTR);
+    for large in large.iter().chain([&reverse]) {
         let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let start = Instant::now();
         for _ in 0..8 {
