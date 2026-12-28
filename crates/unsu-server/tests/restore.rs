@@ -17,13 +17,14 @@ use support::{
     Cluster, NodeOpts, Opts, addr, archive_with, capture, enc, host, ip_addr, kv_set, members,
     random, rpc, sim, tar_gz, until, wait_until, within,
 };
+use tokio::io::AsyncReadExt as _;
 use unsu_fsm::{Fsm, RestoreLimits, STATE_FULL, saved_size};
 use unsu_server::raft::RESTORE_PART;
 use unsu_server::{RestoreError, Server};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, Session, SessionRequest, TxnKVOp, TxnOp,
-    TxnRequest,
+    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, Session, SessionRequest, SnapshotRequest,
+    TxnKVOp, TxnOp, TxnRequest,
 };
 
 fn de<T: DeserializeOwned>(body: &[u8]) -> T {
@@ -366,7 +367,7 @@ fn second_restore_is_busy() {
 
 // req: RFT-003, FSM-2
 #[test]
-fn archive_index_above_2_53_is_refused_before_propose() {
+fn archive_index_above_2_62_is_refused_before_propose() {
     // ruling: M5-Q93.
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
@@ -376,13 +377,13 @@ fn archive_index_above_2_53_is_refused_before_propose() {
         let s = c.server(1).unwrap();
         let (before, index) = (last_log_index(&s), s.reader().snapshot().index());
         let err = s
-            .restore(archive_with((1 << 53) + 1, &[("k".into(), b"v".to_vec())]))
+            .restore(archive_with((1 << 62) + 1, &[("k".into(), b"v".to_vec())]))
             .await
             .unwrap_err();
         assert!(matches!(err, RestoreError::Refused(_)), "{err}");
         assert_eq!(
             err.to_string(),
-            "the snapshot's Index 9007199254740993 is too large to restore: it must be at most 2^53"
+            "the snapshot's Index 4611686018427387905 is too large to restore: it must be at most 2^62, or the index of this cluster"
         );
         assert_eq!(last_log_index(&s), before);
         assert_eq!(s.reader().snapshot().index(), index);
@@ -395,8 +396,8 @@ fn archive_index_above_2_53_is_refused_before_propose() {
 
 // req: RFT-003, FSM-2
 #[test]
-fn archive_index_of_2_53_is_accepted() {
-    // ruling: M5-Q93, M4c-Q36.
+fn archive_index_of_2_62_and_what_follows_it_are_accepted() {
+    // ruling: M5-Q93, M4c-Q36: also the cluster's own backups, whose index is higher.
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
@@ -404,11 +405,23 @@ fn archive_index_of_2_53_is_accepted() {
         c.wait_leader(&[1]).await?;
         let s = c.server(1).unwrap();
         let committed = s
-            .restore(archive_with(1 << 53, &[("k".into(), b"v".to_vec())]))
+            .restore(archive_with(1 << 62, &[("k".into(), b"v".to_vec())]))
             .await?;
-        assert_eq!(committed.index, (1 << 53) + 1);
+        assert_eq!(committed.index, (1 << 62) + 1);
         let next = s.propose(kv_set("after", b"v".to_vec())).await?;
         assert_eq!(next.index, committed.index + 1);
+        let (_, mut saved) = s.save_snapshot(SnapshotRequest::default()).await?;
+        let mut backup = Vec::new();
+        saved.read_to_end(&mut backup).await?;
+        drop(saved);
+        s.propose(kv_set("later", b"v".to_vec())).await?;
+        let index = s.restore(backup).await?.index;
+        let snap = s.reader().snapshot();
+        assert_eq!(snap.kv_entries().count(), 2);
+        // One above what is there now is no backup of it.
+        let above = archive_with(index + 1, &[("k".into(), b"v".to_vec())]);
+        let e = s.restore(above).await.unwrap_err();
+        assert!(matches!(e, RestoreError::Refused(_)), "{e}");
         assert_eq!(s.halted(), None);
         Ok(())
     });

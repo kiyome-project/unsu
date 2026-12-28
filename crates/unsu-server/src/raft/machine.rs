@@ -182,9 +182,11 @@ pub enum MachineError {
     /// A snapshot ID that is not `<base>-<term>-<index>-<n>[-<id>-<len>]`.
     #[error("snapshot ID {0:?} is not <base>-<term>-<index>-<n>[-<id>-<len>]")]
     SnapshotId(String),
-    /// A user archive whose `Index` is above 2^53 (ruling M5-Q93).
+    /// A user archive whose `Index` is above 2^62 and this server's own (ruling M5-Q93).
     // unsu text
-    #[error("the snapshot's Index {0} is too large to restore: it must be at most 2^53")]
+    #[error(
+        "the snapshot's Index {0} is too large to restore: it must be at most 2^62, or the index of this cluster"
+    )]
     IndexTooLarge(u64),
     /// A user archive or staging longer than [`RESTORE_ARCHIVE_CEILING`] (ruling M4c-Q115).
     // unsu text
@@ -604,7 +606,8 @@ impl Machine {
     ///   the limits, a raw length over `state_bin + 2 × small_member + 1 MiB`
     ///   included (`TooLarge` of the `archive`; ruling M4c-Q115), or when its state would save
     ///   above the apply ceiling (`SavesTooLarge`; ruling M4d-Q75);
-    /// - [`MachineError::IndexTooLarge`] for an `Index` above 2^53 (M5-Q93);
+    /// - [`MachineError::IndexTooLarge`] for an `Index` above 2^62 and the server's
+    ///   own (M5-Q93);
     /// - [`MachineError::Unread`], [`MachineError::AfterGzip`] and
     ///   [`MachineError::GzipEnd`] for bytes after the tar or the gzip stream (Q115), the last
     ///   also for a gzip trailer that is cut or wrong;
@@ -633,10 +636,11 @@ impl Machine {
         // ruling: M4d-Q75: the state must save again within the apply ceiling.
         prepared.check_saved(APPLY_RESTORE_LIMITS)?;
         let meta = prepared.meta().clone();
-        // ruling: M5-Q93: what JavaScript holds exactly. So `base` stays small (M4c-Q36) and
-        // `log index + base` cannot overflow (M4c-Q114). The tables' own indexes are taken as
-        // they are and enter no sum (a lock's `LockIndex` saturates).
-        if meta.index > 1 << 53 {
+        // ruling: M5-Q93: so `base` stays far below 2^63 (M4c-Q36) and `log index + base` cannot
+        // overflow (M4c-Q114). What is not above the own index raises nothing, and is a backup of
+        // this cluster, whose index goes on from a restore at the limit. The tables' own indexes
+        // are taken as they are and enter no sum (a lock's `LockIndex` saturates).
+        if meta.index > 1 << 62 && meta.index > lock(&self.inner).fsm.snapshot().index() {
             return Err(MachineError::IndexTooLarge(meta.index));
         }
         check_archive_end(archive, raw_bound(self.limits)).map_err(|e| end_error(archive, e))?;
