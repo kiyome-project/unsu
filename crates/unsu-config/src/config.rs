@@ -446,8 +446,13 @@ impl Tree {
         self.int(path).map_or(Ok(default), |v| narrow(path, v))
     }
 
+    /// As `num`, but a negative value is 0, which is no limit.
+    fn limit(&self, path: &str, default: i64) -> Result<u32, ConfigError> {
+        narrow(path, self.int(path).unwrap_or(default).max(0))
+    }
+
     /// As `num`, but a negative value has the text of dns.md §13.4.
-    fn limit(&self, path: &str, default: u32) -> Result<u32, ConfigError> {
+    fn answers(&self, path: &str, default: u32) -> Result<u32, ConfigError> {
         if let Some(n) = self.int(path).filter(|n| *n < 0) {
             return Err(ConfigError::Invalid(format!(
                 "{path} cannot be {n}. Must be greater than or equal to zero"
@@ -652,8 +657,8 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
         enable_truncate: on("dns_config.enable_truncate", false),
         only_passing: on("dns_config.only_passing", false),
         disable_compression: on("dns_config.disable_compression", false),
-        udp_answer_limit: t.limit("dns_config.udp_answer_limit", 3)?,
-        a_record_limit: t.limit("dns_config.a_record_limit", 0)?,
+        udp_answer_limit: t.answers("dns_config.udp_answer_limit", 3)?,
+        a_record_limit: t.answers("dns_config.a_record_limit", 0)?,
         node_meta_txt: on("dns_config.enable_additional_node_meta_txt", true),
         soa: Soa {
             expire: t.num("dns_config.soa.expire", 86400)?,
