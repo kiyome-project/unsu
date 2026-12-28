@@ -43,6 +43,7 @@ pub struct DnsServer(Serving);
 #[derive(Clone)]
 struct Serving {
     dns: Dns,
+    /// The places for lookups. Nobody closes them, so taking one does not fail.
     udp: Arc<Semaphore>,
     tcp: Arc<Semaphore>,
     conns: Conns,
@@ -138,9 +139,7 @@ impl Serving {
             // The place comes first, so that what waits is in the kernel (ruling: M6-Q20); but a
             // socket that nobody asks holds none.
             let ready = socket.readable().await;
-            let Ok(place) = Arc::clone(&self.udp).acquire_owned().await else {
-                return;
-            };
+            let place = Arc::clone(&self.udp).acquire_owned().await;
             let (len, client) = match ready.and_then(|()| socket.try_recv_from(&mut packet)) {
                 Ok(received) => received,
                 // As after a packet with a bad checksum.
@@ -211,9 +210,7 @@ impl Serving {
                 return;
             };
             let reply = {
-                let Ok(_place) = self.tcp.acquire().await else {
-                    return;
-                };
+                let _place = self.tcp.acquire().await;
                 self.dns.answer(&query, client, true).await
             };
             let Some(reply) = reply else { continue };
@@ -333,8 +330,10 @@ mod tests {
         };
         let mut first = tokio::net::TcpStream::connect(to).await.unwrap();
         assert_eq!(ask(&mut first).await.unwrap(), ResponseCode::Refused);
-        let mut second = tokio::net::TcpStream::connect(to).await.unwrap();
-        assert!(ask(&mut second).await.is_err());
+        for _ in 0..2 {
+            let mut second = tokio::net::TcpStream::connect(to).await.unwrap();
+            assert!(ask(&mut second).await.is_err());
+        }
         assert_eq!(ask(&mut first).await.unwrap(), ResponseCode::Refused);
     }
 }

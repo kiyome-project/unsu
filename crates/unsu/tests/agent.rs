@@ -809,7 +809,7 @@ fn both_families_can_be_listed() {
     }
     let tmp = tmp();
     let hcl = "client_addr = \"127.0.0.1 ::1\"";
-    let agent = Agent::start(&["-dev", "-hcl", hcl], tmp.path());
+    let mut agent = Agent::start(&["-dev", "-hcl", hcl], tmp.path());
     let addrs = [agent.http_addr(), format!("[::1]:{}", agent.ports[3])];
     for addr in &addrs {
         let got = http::get(addr, "/v1/status/leader");
@@ -822,6 +822,8 @@ fn both_families_can_be_listed() {
         assert_eq!(code(&dns_tcp(addr, &OUTSIDE)), 5, "{addr}");
     }
     assert_eq!(agent.started("dns"), addrs.join(","));
+    agent.signal(Signal::SIGTERM);
+    assert_eq!(agent.ended().0, Some(1));
 }
 
 /// Labels of a name that is not under the domain: REFUSED, code 5 (RFC 1035 §4.1.1).

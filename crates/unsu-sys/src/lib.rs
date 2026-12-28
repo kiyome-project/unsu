@@ -161,15 +161,16 @@ mod tests {
     #[test]
     fn a_udp_socket_leaves_ipv4_alone() {
         let any_port = SocketAddr::new(Ipv6Addr::LOCALHOST.into(), 0);
-        let Ok(socket) = udp_v6_only(any_port) else {
-            return; // This host has no IPv6.
-        };
-        assert!(getsockopt(&socket, sockopt::Ipv6V6Only).unwrap());
-        // As tokio needs it.
-        let empty = socket.recv(&mut [0]).unwrap_err();
-        assert_eq!(empty.kind(), io::ErrorKind::WouldBlock);
-        let taken = udp_v6_only(socket.local_addr().unwrap()).unwrap_err();
-        assert_eq!(taken.kind(), io::ErrorKind::AddrInUse);
+        let checked = udp_v6_only(any_port).map(|socket| {
+            assert!(getsockopt(&socket, sockopt::Ipv6V6Only).unwrap());
+            // As tokio needs it.
+            let empty = socket.recv(&mut [0]).unwrap_err();
+            assert_eq!(empty.kind(), io::ErrorKind::WouldBlock);
+            let taken = udp_v6_only(socket.local_addr().unwrap()).unwrap_err();
+            assert_eq!(taken.kind(), io::ErrorKind::AddrInUse);
+        });
+        // This host may have no IPv6.
+        assert_eq!(checked.is_ok(), UdpSocket::bind(any_port).is_ok());
     }
 
     // req: ARC-6
