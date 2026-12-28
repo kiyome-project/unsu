@@ -363,6 +363,8 @@ pub struct Machine {
     restores: Arc<watch::Sender<u64>>,
     /// The log index of the newest state that a build tried to write, and whether it did.
     tried: Arc<watch::Sender<(u64, bool)>>,
+    /// The log index of the last user `Restore` whose snapshot and purge have ended, or failed.
+    settled: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
     /// Takes the ID of the first `Group` entry; `None` on a machine without a server.
@@ -453,6 +455,7 @@ impl Machine {
             halt,
             restores: Arc::new(watch::Sender::new(0)),
             tried: Arc::new(watch::Sender::new((0, false))),
+            settled: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
             group: None,
@@ -726,6 +729,19 @@ impl Machine {
     /// the open, and whether it did.
     pub(crate) fn tried(&self) -> watch::Receiver<(u64, bool)> {
         self.tried.subscribe()
+    }
+
+    /// Says that the snapshot after the user `Restore` at `restore`, and the purge up to it, have
+    /// ended or failed (ruling M5-Q94).
+    pub(crate) fn settle(&self, restore: u64) {
+        self.settled.send_replace(restore);
+    }
+
+    /// Waits until [`settle`](Self::settle) was called for the last user restore installed here.
+    pub(crate) async fn settled(&self) {
+        let last = *self.restores.borrow();
+        // The sender is in `self`.
+        let _ = self.settled.subscribe().wait_for(|s| *s >= last).await;
     }
 
     /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).

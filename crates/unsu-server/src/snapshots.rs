@@ -167,6 +167,9 @@ async fn after_restores(machine: Machine, raft: Raft<TypeConfig>) {
                 let _ = tokio::time::timeout(ASK_AGAIN, done).await;
             }
             let written = fits && tried.borrow().1;
+            if !written {
+                machine.settle(restore);
+            }
             let held = |m: &RaftMetrics<_, _>| m.snapshot.is_some_and(|s| s.index >= restore);
             tokio::select! {
                 held = metrics.wait_for(held) => if held.is_err() { return },
@@ -178,6 +181,13 @@ async fn after_restores(machine: Machine, raft: Raft<TypeConfig>) {
             if raft.trigger().purge_log(restore).await.is_err() {
                 return;
             }
+            let purged = |m: &RaftMetrics<_, _>| m.purged.is_some_and(|p| p.index >= restore);
+            tokio::select! {
+                purged = metrics.wait_for(purged) => if purged.is_err() { return },
+                // Came to a follower, or after `ROUND_MAX`; its own purge does for both.
+                changed = restores.changed() => if changed.is_err() { return } else { restores.mark_changed() },
+            }
+            machine.settle(restore);
         }
         if restores.changed().await.is_err() {
             return;

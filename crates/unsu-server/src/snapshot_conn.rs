@@ -18,6 +18,7 @@ use tokio::io::{
 };
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::SnapshotError;
 use unsu_rpc::{
@@ -29,6 +30,7 @@ use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::forward::{Leader, Peer};
 use crate::raft::{MachineError, RESTORE_PART, logged, not_gzip};
+use crate::restore::ROUND_MAX;
 use crate::{RestoreError, Server};
 
 // rpc.md §6: `Op` 0 saves, 1 restores.
@@ -253,7 +255,11 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8], relayed: bool) -> Resul
         Ok(archive) if announced.is_some_and(|len| len != archive.len() as u64) => {
             Err(WRONG_LENGTH.to_owned())
         }
-        Ok(archive) => restore(server, leader, slot, raw, archive).await,
+        // Whether the client is still there cannot be seen: it has closed its side.
+        Ok(archive) => {
+            let gone = CancellationToken::new();
+            restore(server, leader, slot, raw, archive, &gone).await
+        }
         Err(text) => Err(text),
     };
     // rpc.md §9.7: Error "", Index 0, KnownLeader false.
@@ -300,13 +306,14 @@ async fn admit(
 }
 
 /// Restores `archive` on every server; `header` is the request, for the leader. The error is the
-/// `Error` of the reply.
+/// `Error` of the reply. `gone` is as for `Server::restore_in`.
 async fn restore(
     server: &Server,
     leader: Leader,
     slot: OwnedMutexGuard<()>,
     header: &[u8],
     archive: Vec<u8>,
+    gone: &CancellationToken,
 ) -> Result<(), String> {
     match leader {
         // Asked only now, as the archive can take long to come. Nothing is proposed yet.
@@ -315,7 +322,7 @@ async fn restore(
             if let Some(text) = not_gzip(&archive) {
                 return Err(format!("failed to decompress snapshot: {text}"));
             }
-            let done = server.restore_in(slot, archive).await;
+            let done = server.restore_in(slot, archive, gone).await;
             done.map(drop).map_err(|e| restore_text(&e))
         }
         Leader::Other(leader) => relay_restore(server, &leader, header, archive).await,
@@ -616,7 +623,9 @@ async fn relay_restore(
     archive: Vec<u8>,
 ) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
-    let wait = reply_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX));
+    let wait = reply_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX))
+        // The leader may first wait for the one before.
+        .saturating_add(ROUND_MAX);
     let leader = dial_leader(server, leader, header, idle)
         .await
         .map_err(|e| format!("{FORWARDED}{e}"))?;
@@ -758,7 +767,8 @@ impl Server {
 
     /// Replaces the state of every server with `archive`, as a `0x05` restore does (`rpc.md`
     /// §9.7). Reads `archive` to its end first, a byte at least every `limits.rpc_client_timeout`.
-    /// An error of the reader restores nothing. Goes on when the caller is dropped after that.
+    /// An error of the reader restores nothing. Goes on when the caller is dropped after that, unless
+    /// it still waits here for the restore before (ruling M5-Q94).
     ///
     /// # Errors
     /// The error of the reader, or the `Error` that a client on `0x05` reads.
@@ -772,7 +782,9 @@ impl Server {
         let archive = read_archive(self, &mut archive).await??;
         let header = encode(&request)?;
         let server = self.clone();
-        tokio::spawn(async move { restore(&server, leader, slot, &header, archive).await })
+        let gone = CancellationToken::new();
+        let _here = gone.clone().drop_guard();
+        tokio::spawn(async move { restore(&server, leader, slot, &header, archive, &gone).await })
             .await
             .map_err(|e| e.to_string())?
     }

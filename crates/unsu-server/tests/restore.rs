@@ -199,6 +199,13 @@ fn a_restore_whose_snapshot_fails_stays_in_the_log() {
         assert_eq!(failed(), 1);
         assert_eq!(s.metrics().borrow().purged, None);
         assert_eq!(s.halted(), None);
+        // Neither does a build that failed, or fails, hold up the next restore.
+        let start = tokio::time::Instant::now();
+        for _ in 0..3 {
+            s.restore(archive.clone()).await?;
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(s.metrics().borrow().purged, None);
         for link in &links {
             let _ = std::fs::remove_file(link);
         }
