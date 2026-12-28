@@ -423,7 +423,8 @@
 //!   With 57 MiB restored 40 times without a pause it had at most 127 MiB, and the data directory
 //!   at most 259 MiB. A follower that was away gets the snapshot. What is left:
 //!   - A follower whose builds are slower than the leader's can have more restores in its log, as
-//!     nobody waits for it. It purges all of them after its next build.
+//!     nobody waits for it. It purges all of them after its next build. With three servers and
+//!     20 restores of the same archive the data directory of one had at most 323 MiB.
 //!   - A build that fails, on a full disk say, is tried again only after the next restore or
 //!     `raft_snapshot_threshold` entries (16 384), and none is built while the state is over the
 //!     apply ceiling (M4d-Q77). The log is purged only after one succeeds. Until a snapshot covers
