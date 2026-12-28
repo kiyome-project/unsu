@@ -213,6 +213,45 @@
       }
     },
     {
+      "name": "coord-wait-ext3",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-3"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0,
+              "Error": 1.5,
+              "Height": 0.0001,
+              "Vec": [
+                10,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-3",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
       "name": "coord-wait-ext1",
       "request": {
         "body": null,
@@ -277,45 +316,6 @@
               ]
             },
             "Node": "ext-2",
-            "Segment": ""
-          }
-        ],
-        "headers": {
-          "content-type": "application/json",
-          "x-consul-default-acl-policy": "allow",
-          "x-consul-index": "<index:5>",
-          "x-consul-knownleader": "true",
-          "x-consul-query-backend": "blocking-query"
-        },
-        "status": 200
-      }
-    },
-    {
-      "name": "coord-wait-ext3",
-      "request": {
-        "body": null,
-        "method": "GET",
-        "path": "/v1/coordinate/node/ext-3"
-      },
-      "response": {
-        "body": [
-          {
-            "Coord": {
-              "Adjustment": 0,
-              "Error": 1.5,
-              "Height": 0.0001,
-              "Vec": [
-                10,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0
-              ]
-            },
-            "Node": "ext-3",
             "Segment": ""
           }
         ],
