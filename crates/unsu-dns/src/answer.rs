@@ -82,6 +82,11 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
         kind,
         with,
     };
+    // dns.md §24: all that a SOA query for the name of an address gives, there or not.
+    if kind == RecordType::SOA && matches!(found, Found::Name(_) | Found::Nothing) {
+        let soa = reply.soa(&with.zone.domain);
+        reply.message.authorities.push(soa);
+    }
     let mut most = usize::MAX;
     match found {
         Found::Node(node) => reply.node(&node),
@@ -102,14 +107,20 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
             reply.instances(&nodes, ttl);
         }
         Found::Address(ip) => {
-            let record = address_record(reply.owner, seconds(with.dns.node_ttl), ip);
+            let ttl = seconds(with.dns.node_ttl);
+            let mut record = address_record(reply.owner, ttl, ip);
+            // dns.md §21: these two labels are always in lower case.
+            let rest = name.iter().skip(2);
+            let hex = hex(ip);
+            let labels = [hex.as_bytes(), b"addr"].into_iter().chain(rest);
+            record.name = Name::from_labels(labels).unwrap_or(record.name);
             if is_of(ip, kind) {
                 reply.add(record, None);
             } else {
                 reply.message.additionals.push(record);
             }
         }
-        // ruling: M6-Q19
+        // dns.md §20: whatever the TTLs are, 0.
         Found::Name(name) => {
             let record = Record::from_rdata(reply.owner.clone(), 0, RData::PTR(PTR(name)));
             reply.add(record, None);
@@ -150,6 +161,8 @@ struct Reply<'a> {
 
 /// The most answers without EDNS, whatever `udp_answer_limit` says (dns.md §13.1).
 const MOST_SMALL: usize = 8;
+/// The most servers beside a SOA and in an answer to NS (dns.md §25).
+const MOST_SERVERS: usize = 3;
 /// No answer takes less: a pointer to its name, type, class, TTL, length and one byte.
 const LEAST_BYTES: usize = 13;
 
@@ -266,10 +279,10 @@ impl Reply<'_> {
         Record::from_rdata(domain.name.clone(), ttl, RData::SOA(data))
     }
 
-    /// A node by its name (dns.md §4, §5).
+    /// A node by its name (dns.md §4, §5, §22).
     fn node(&mut self, node: &Node) {
         let ttl = seconds(self.with.dns.node_ttl);
-        let address = Address::parse(&node.address);
+        let address = Address::of(node, self.kind);
         let hosted = matches!(address, Some(Address::Host(_)));
         let record = match address {
             Some(Address::Ip(ip)) if is_of(ip, self.kind) => {
@@ -319,7 +332,9 @@ impl Reply<'_> {
             RecordType::SRV => self.srv(&nodes, ttl),
             // dns.md §5: TXT is answered as A.
             RecordType::TXT => self.addresses(&nodes, ttl, RecordType::A),
-            kind if by_address(kind) => self.addresses(&nodes, ttl, kind),
+            kind if by_address(kind) || kind == RecordType::CNAME => {
+                self.addresses(&nodes, ttl, kind);
+            }
             _ => {}
         }
         if self.pairs.is_empty() {
@@ -327,12 +342,12 @@ impl Reply<'_> {
         }
     }
 
-    /// Each address once; a host name only if there is no address (ruling: M6-Q16).
+    /// Each address once; a host name only if there is no address of the type (dns.md §22).
     fn addresses(&mut self, nodes: &[Instance<'_>], ttl: u32, kind: RecordType) {
         let mut seen = HashSet::new();
         let mut host = None;
         for instance in nodes {
-            match instance.address() {
+            match instance.address(kind) {
                 Some(Address::Ip(ip)) if is_of(ip, kind) && seen.insert(ip) => {
                     self.add(address_record(self.owner, ttl, ip), None);
                 }
@@ -348,18 +363,24 @@ impl Reply<'_> {
     fn srv(&mut self, nodes: &[Instance<'_>], ttl: u32) {
         let mut seen = HashSet::new();
         for instance in nodes {
-            let Some((target, ip, named)) = instance.target(self.with.zone, &self.domain_asked)
-            else {
-                continue;
-            };
-            // dns.md §4: the priority is 1.
-            let port = u16::try_from(instance.service.port).unwrap_or(0);
-            let data = RData::SRV(SRV::new(1, instance.weight(), port, target.clone()));
-            if !seen.insert(data.clone()) {
+            // dns.md §22: only an instance beside another on its node and port is the same.
+            let service = instance.service;
+            if !seen.insert((&instance.node.node, service.port, &service.address)) {
                 continue;
             }
-            if named && self.with.dns.node_meta_txt {
-                let texts = self.metadata(&target, ttl, instance.node);
+            let Some((target, ip)) = instance.target(self.with.zone, &self.domain_asked) else {
+                continue;
+            };
+            // dns.md §23: the port has the low 16 bits. §4: the priority is 1.
+            let port = u16::try_from(service.port & 0xffff).unwrap_or_default();
+            let data = RData::SRV(SRV::new(1, instance.weight(), port, target.clone()));
+            let node = self
+                .with
+                .zone
+                .name(&instance.node.node, "node", &self.domain_asked);
+            // They have the name of the node, also when the target is `<hex>.addr` (§20, F10).
+            if let Some(node) = node.filter(|_| ip.is_some() && self.with.dns.node_meta_txt) {
+                let texts = self.metadata(&node, ttl, instance.node);
                 self.texts.extend(texts);
             }
             let address = ip.map(|ip| address_record(&target, ttl, ip));
@@ -367,7 +388,7 @@ impl Reply<'_> {
         }
     }
 
-    /// The SOA with the set of servers beside it, or the set (dns.md §5; ruling: M6-Q18).
+    /// The SOA with the set of servers beside it, or the set (dns.md §5, §25).
     fn servers(&mut self, nodes: &[CheckServiceNode]) {
         let ttl = seconds(self.with.dns.node_ttl);
         if self.kind == RecordType::SOA {
@@ -380,19 +401,20 @@ impl Reply<'_> {
         shuffle(self.with.rng, &mut nodes);
         let mut seen = HashSet::new();
         for node in nodes {
-            let name = self.with.zone.name(&node.node, "node", &self.domain.name);
+            if self.pairs.len() == MOST_SERVERS {
+                break;
+            }
+            let name = Some(&node.node).filter(|n| !n.contains(['.', '_']));
+            let name = name.and_then(|n| self.with.zone.name(n, "node", &self.domain.name));
             let Some(name) = name.filter(|n| seen.insert(n.clone())) else {
                 continue;
             };
-            let glue = match Address::parse(&node.address) {
+            let glue = match Address::of(node, RecordType::ANY) {
                 Some(Address::Ip(ip)) => Some(address_record(&name, ttl, ip)),
                 _ => None,
             };
             let record = Record::from_rdata(self.domain_asked.clone(), ttl, RData::NS(NS(name)));
             self.add(record, glue);
-        }
-        if self.pairs.is_empty() && !self.beside_soa {
-            self.negative(ResponseCode::NoError);
         }
     }
 }
@@ -414,43 +436,41 @@ impl<'a> Instance<'a> {
     }
 
     /// Of the service, else of the node (dns.md §4).
-    fn address(&self) -> Option<Address> {
+    fn address(&self, kind: RecordType) -> Option<Address> {
         let own = &self.service.address;
-        Address::parse(if own.is_empty() {
-            &self.node.address
+        if own.is_empty() {
+            Address::of(self.node, kind)
         } else {
-            own
-        })
+            Address::parse(own)
+        }
     }
 
-    /// Where its SRV points to, the address of that name, and whether it is the name of the node:
-    /// a service with another address than its node has `<hex>.addr`, and one with a host name
-    /// that (dns.md §4).
-    fn target(&self, zone: &Zone, domain: &Name) -> Option<(Name, Option<IpAddr>, bool)> {
-        match self.address()? {
-            Address::Host(host) => Some((host, None, false)),
+    /// Where its SRV points to, and the address of that name: `<hex>.addr` for another address than
+    /// that of the node, and a host name for itself (dns.md §4, §22). So is it for a node that DNS
+    /// cannot name (ruling: M6-Q36).
+    fn target(&self, zone: &Zone, domain: &Name) -> Option<(Name, Option<IpAddr>)> {
+        match self.address(RecordType::SRV)? {
+            Address::Host(host) => Some((host, None)),
             Address::Ip(ip) => {
                 let of_node = Address::parse(&self.node.address) == Some(Address::Ip(ip));
                 let node = of_node.then(|| zone.name(&self.node.node, "node", domain));
-                let node = node.flatten();
-                let named = node.is_some();
-                let name = node.or_else(|| zone.name(&hex(ip), "addr", domain))?;
-                Some((name, Some(ip), named))
+                let addr = || zone.name(&hex(ip), "addr", domain);
+                Some((node.flatten().or_else(addr)?, Some(ip)))
             }
         }
     }
 
-    /// ruling: M6-Q17
+    /// dns.md §23
     fn weight(&self) -> u16 {
         let Some(weights) = &self.service.weights else {
             return 1;
         };
         let weight = if self.checks.iter().any(|c| c.status == "warning") {
-            weights.warning
+            u16::try_from(weights.warning).ok()
         } else {
-            weights.passing
+            u16::try_from(weights.passing).ok().filter(|w| *w > 0)
         };
-        u16::try_from(weight.max(0)).unwrap_or(u16::MAX)
+        weight.unwrap_or(1)
     }
 }
 
@@ -462,10 +482,23 @@ enum Address {
 }
 
 impl Address {
-    /// `None` for one that is neither (ruling: M6-Q15).
+    /// Of a node, for a query of this type: that of the LAN goes first, IPv6 before IPv4 where both
+    /// would do (dns.md §22).
+    fn of(node: &Node, kind: RecordType) -> Option<Self> {
+        let tagged = |key| {
+            let address = node.tagged_addresses.as_ref()?.get(key)?;
+            Some(Self::Ip(address.parse::<IpAddr>().ok()?.to_canonical()))
+        };
+        let v6 = || tagged("lan_ipv6").filter(|_| kind != RecordType::A);
+        let v4 = || tagged("lan_ipv4").filter(|_| kind != RecordType::AAAA);
+        v6().or_else(v4).or_else(|| Self::parse(&node.address))
+    }
+
+    /// `None` for one that is neither (ruling: M6-Q36).
     fn parse(s: &str) -> Option<Self> {
-        if let Ok(ip) = s.parse() {
-            return Some(Self::Ip(ip));
+        if let Ok(ip) = s.parse::<IpAddr>() {
+            // dns.md §22: an IPv4 address in an IPv6 one is IPv4.
+            return Some(Self::Ip(ip.to_canonical()));
         }
         // RFC 1123 §2.1: the last label of a host name is no number.
         let named = |n: &Name| {
@@ -537,7 +570,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::packet::{Read, encode, read};
-    use crate::recording::{canon, load};
+    use crate::recording::{canon, load, load_m6};
 
     thread_local! {
         /// How many answers [`Reply::fits`] looked at.
@@ -718,6 +751,75 @@ pub(crate) mod tests {
         }
     }
 
+    // req: DNS-002, DNS-004
+    #[test]
+    fn sets_of_servers_as_recorded() {
+        let zone = Zone::new("consul", "", "m6").unwrap();
+        let (dns, rng) = (dns(), SeededRng::new(1));
+        let with = Answering {
+            dns: &dns,
+            zone: &zone,
+            serial: 7,
+            rng: &rng,
+        };
+        let long = "n".repeat(64);
+        let (mut same, mut kept) = (0, 0);
+        for line in load_m6("f15") {
+            let query = &line.query;
+            if !["consul NS", "consul SOA", "web-1.node.consul NS"]
+                .iter()
+                .any(|q| query.starts_with(q))
+            {
+                continue;
+            }
+            // Those that `health` shows as not critical, with their last byte.
+            let up: &[(&str, u8)] = match (&*line.agent, &*line.case) {
+                ("t1", "all-up") => &[("t1", 11), ("t2", 12), ("t3", 13)],
+                ("t1", _) => &[("t1", 11), ("t2", 12)],
+                ("v1", "all-up") => &[("v1", 21), ("v2", 22), ("v3", 23), ("v4", 24), ("v5", 25)],
+                ("v1", _) => &[("v1", 21), ("v2", 22), ("v4", 24), ("v5", 25)],
+                ("plain", "maintenance") => &[],
+                ("plain", _) => &[("plain", 35)],
+                ("dash", _) => &[("-dash", 34)],
+                ("dot", _) => &[("dot.ted", 31)],
+                ("under", _) => &[("under_score", 33)],
+                _ => &[(&long, 32)],
+            };
+            let up = up
+                .iter()
+                .map(|(n, i)| on(node(n, &format!("10.89.222.{i}")), "", 8300));
+            let found = Found::Servers(Some(up.collect()));
+            let Read::Asked(asked) = read(&line.request, line.is_tcp()) else {
+                panic!("{query}");
+            };
+            let m = answer(&asked, found, &with);
+            if line.agent == "long" {
+                // ruling: M6-Q36: without a name for it, where Consul does not reply.
+                assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+                assert_eq!((m.authorities.len(), m.additionals.len()), (0, 0));
+                kept += 1;
+                continue;
+            }
+            let want = line.response.unwrap();
+            if line.agent == "v1" {
+                // Which three is random.
+                let counts =
+                    |m: &Message| [&m.answers, &m.authorities, &m.additionals].map(Vec::len);
+                assert_eq!(counts(&m), counts(&want), "{} {query}", line.case);
+            } else {
+                assert_eq!(
+                    canon(&m),
+                    canon(&want),
+                    "{} {} {query}",
+                    line.agent,
+                    line.case
+                );
+            }
+            same += 1;
+        }
+        assert_eq!((same, kept), (66, 6));
+    }
+
     // req: DNS-002
     #[test]
     fn servers_that_are_not_read() {
@@ -734,19 +836,12 @@ pub(crate) mod tests {
         assert_eq!(m.metadata.response_code, ResponseCode::ServFail);
         assert_eq!(m.all_sections().count(), 0);
         assert!(m.metadata.authoritative);
-        // None of them has a name for DNS.
-        let odd = Found::Servers(Some(vec![on(node("", "10.0.0.1"), "", 8300)]));
-        let m = reply(&ask("consul", RecordType::NS), odd, &dns());
-        assert_eq!(
-            (counts(&m), lines(&m.authorities)),
-            ((0, 0), vec![SOA_LINE.into()])
-        );
-        // Each server once.
+        // At most three, and each once (dns.md §25).
         let five = (1..=5).map(|i| on(node(&format!("s{i}"), &format!("fd00::{i}")), "", 8300));
         let five: Vec<_> = five.collect();
         let asked = ask("consul", RecordType::NS);
         let twice = Found::Servers(Some([&five[..], &five].concat()));
-        assert_eq!(counts(&reply(&over_tcp(asked), twice, &dns())), (5, 5));
+        assert_eq!(counts(&reply(&over_tcp(asked), twice, &dns())), (3, 3));
         let asked = ask("consul", RecordType::NS);
         let m = reply(&asked, Found::Servers(Some(five)), &dns());
         assert_eq!(counts(&m), (3, 3));
@@ -888,6 +983,7 @@ pub(crate) mod tests {
         let server = |c: &str| on(node(&c.repeat(63), "10.0.0.1"), "", 8300);
         let dns = Dns {
             enable_truncate: true,
+            disable_compression: true,
             ..dns()
         };
         let with = Answering {
@@ -906,9 +1002,9 @@ pub(crate) mod tests {
             let sizes = (m.answers.len(), m.authorities.len(), m.additionals.len());
             (sizes, m.metadata.truncation)
         };
-        assert_eq!(get(&["a", "b", "c"]), ((1, 3, 3), false));
+        assert_eq!(get(&["a", "b"]), ((1, 2, 2), false));
         // The SOA stays, and says that it is there; so no TC.
-        assert_eq!(get(&["a", "b", "c", "d", "e"]), ((1, 2, 2), false));
+        assert_eq!(get(&["a", "b", "c"]), ((1, 2, 2), false));
     }
 
     // req: DNS-002
@@ -986,7 +1082,7 @@ pub(crate) mod tests {
     #[test]
     fn ttls() {
         use RecordType::{A, PTR, SRV, TXT};
-        // ruling: M6-Q19
+        // dns.md §20
         let dns = ttl();
         let of = |service: &str, ttl| Found::Instances {
             service: service.into(),
@@ -1058,7 +1154,7 @@ pub(crate) mod tests {
     // req: DNS-002
     #[test]
     fn weights() {
-        // ruling: M6-Q17
+        // dns.md §23
         let w = |passing, warning| Some(Box::new(Weights { passing, warning }));
         let table = [
             (None, vec![], 1),
@@ -1067,9 +1163,12 @@ pub(crate) mod tests {
             (w(5, 2), vec!["passing", "passing"], 5),
             (w(5, 2), vec!["passing", "warning"], 2),
             (w(5, 2), vec!["critical"], 5),
-            (w(0, 2), vec!["passing"], 0),
-            (w(-1, 2), vec!["passing"], 0),
-            (w(70000, 2), vec!["passing"], 65535),
+            (w(5, 0), vec!["warning"], 0),
+            (w(0, 2), vec!["passing"], 1),
+            (w(-1, 2), vec!["passing"], 1),
+            (w(5, -1), vec!["warning"], 1),
+            (w(5, 65536), vec!["warning"], 1),
+            (w(65536, 2), vec!["passing"], 1),
         ];
         for (weights, states, want) in table {
             let what = format!("{weights:?} {states:?}");
@@ -1085,11 +1184,10 @@ pub(crate) mod tests {
                 instances(vec![one]),
                 &dns(),
             );
-            // A port that is none is 0.
             let target = name("n.node.unsu-ref.consul");
             assert_eq!(
                 m.answers[0].data,
-                RData::SRV(SRV::new(1, want, 0, target)),
+                RData::SRV(SRV::new(1, want, 4464, target)),
                 "{what}"
             );
         }
@@ -1112,7 +1210,7 @@ pub(crate) mod tests {
         let ip = |s: &str| format!("s.consul. 0 {s}");
         let srv = |s: &str| format!("s.consul. 0 SRV 1 1 {s}");
         let cname = || vec![ip("CNAME d.example.com.")];
-        // ruling: M6-Q16, M6-Q15; dns.md §4
+        // dns.md §4, §22; ruling: M6-Q36 for what is no address
         let table = [
             (A, vec![v4(), same(), v6()], vec![ip("A 10.0.0.1")], vec![]),
             (
@@ -1200,17 +1298,13 @@ pub(crate) mod tests {
     // req: DNS-002
     #[test]
     fn odd_node_names() {
-        // ruling: M6-Q15
+        // dns.md §21
         let long = "n".repeat(64);
-        for (odd, label) in [
-            ("a.b", "a\\.b"),
-            ("a_b", "a_b"),
-            ("ä b", "\\303\\244\\040b"),
-        ] {
+        for (odd, label) in [("a.b", "a.b"), ("a_b", "a_b"), ("ä b", "\\303\\244\\040b")] {
             let got = zone().name(odd, "node", &name("consul")).unwrap();
-            assert_eq!(got.num_labels(), 4);
             assert_eq!(got.to_ascii(), format!("{label}.node.unsu-ref.consul."));
         }
+        // ruling: M6-Q36; the metadata has no name that it could have.
         for (none, address, target) in [
             ("", "10.0.0.1", "0a000001"),
             (&long, "fd00::1", "fd000000000000000000000000000001"),

@@ -75,7 +75,7 @@ impl Dns {
         zone(config).map(drop)
     }
 
-    /// The reply to `packet`, or none (ruling: M6-Q13).
+    /// The reply to `packet`, or none (dns.md §14).
     pub async fn answer(&self, packet: &[u8], client: SocketAddr, tcp: bool) -> Option<Vec<u8>> {
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
@@ -104,7 +104,7 @@ impl Inner {
         let of_servers = matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
             && self.zone.of(name).is_some();
         let looked = if of_servers {
-            // ruling: M6-Q18
+            // dns.md §5
             let servers = self.service("consul", false, client).await;
             servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
         } else {
@@ -131,11 +131,13 @@ impl Inner {
     async fn look_up(&self, lookup: Lookup, client: SocketAddr) -> Looked {
         let found = match lookup {
             Lookup::Node(name) => return self.node(&name, client).await,
+            // dns.md §21
+            Lookup::Service { name, .. } if name.is_empty() => Found::Failed,
             Lookup::Service { name, tag } => {
                 let only_passing = self.config.dns.only_passing;
                 let (mut nodes, permit) = self.service(&name, only_passing, client).await?;
                 if let Some(tag) = tag {
-                    // ruling: M6-Q8
+                    // dns.md §21
                     let has_tag = |n: &CheckServiceNode| {
                         let mut tags = n.service.iter().flat_map(|s| s.tags.iter().flatten());
                         tags.any(|t| t.eq_ignore_ascii_case(&tag))
@@ -368,7 +370,7 @@ impl Known {
     }
 
     /// The first node with an address has it, else the first service. What has no name in DNS is left
-    /// out (ruling: M6-Q15).
+    /// out (ruling: M6-Q36).
     fn read(s: &Snapshot, zone: &Zone) -> Self {
         let mut names = HashMap::new();
         let domain = &zone.domain.name;

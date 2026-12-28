@@ -65,14 +65,20 @@ impl Line {
     }
 }
 
-/// The lines of a query and its reply.
-pub fn load_m6(name: &str) -> Vec<Line> {
+/// All lines of `fixtures/dns/m6/recorded/<name>.jsonl`.
+pub fn all_m6(name: &str) -> Vec<serde_json::Value> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/dns/m6/recorded")
         .join(name)
         .with_extension("jsonl");
-    let line = |line| {
-        let json: serde_json::Value = serde_json::from_str(line).unwrap();
+    let text = std::fs::read_to_string(path).unwrap();
+    let lines = text.lines().map(serde_json::from_str);
+    lines.collect::<Result<_, _>>().unwrap()
+}
+
+/// The lines of a query and its reply.
+pub fn load_m6(name: &str) -> Vec<Line> {
+    let line = |json: serde_json::Value| {
         let text = |key: &str| json[key].as_str().unwrap_or_default().to_owned();
         let request = unhex(json.get("request_hex")?.as_str()?);
         let response = json["response_hex"]
@@ -87,8 +93,7 @@ pub fn load_m6(name: &str) -> Vec<Line> {
             json,
         })
     };
-    let text = std::fs::read_to_string(path).unwrap();
-    text.lines().filter_map(line).collect()
+    all_m6(name).into_iter().filter_map(line).collect()
 }
 
 /// What two equal answers have in common: header, question, OPT, and each section sorted, without

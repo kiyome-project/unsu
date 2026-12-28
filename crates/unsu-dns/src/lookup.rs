@@ -67,11 +67,11 @@ impl Zone {
             .max_by_key(|d| d.name.num_labels())
     }
 
-    /// `<label>.<kind>.<dc>.<domain>` (dns.md §3); `None` for a label that DNS cannot carry (ruling:
-    /// M6-Q15).
-    pub(crate) fn name(&self, label: &str, kind: &str, domain: &Name) -> Option<Name> {
-        let labels = [label, kind, &self.datacenter].map(str::as_bytes);
-        Name::from_labels(labels.into_iter().chain(domain)).ok()
+    /// `<name>.<kind>.<dc>.<domain>` (dns.md §3), with a label for each part of `name` between dots
+    /// (§21); `None` for one that DNS cannot carry (ruling: M6-Q36).
+    pub(crate) fn name(&self, name: &str, kind: &str, domain: &Name) -> Option<Name> {
+        let labels = name.split('.').chain([kind, &self.datacenter]);
+        Name::from_labels(labels.map(str::as_bytes).chain(domain)).ok()
     }
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn dns_name(s: &str) -> Option<Name> {
     (!name.is_root()).then_some(name)
 }
 
-/// What a name asks for. Names are as they came (ruling: M6-Q8).
+/// What a name asks for. Names are as they came (dns.md §21).
 #[derive(Debug, PartialEq)]
 pub(crate) enum Lookup {
     Node(String),
@@ -136,9 +136,11 @@ fn under_domain(labels: &[&[u8]], zone: &Zone) -> Option<Lookup> {
 /// The forms of dns.md §4 and §10; `dc` if `.dc` stood behind.
 fn form(labels: &[&[u8]], dc: bool) -> Option<Lookup> {
     let (kind, before) = labels.split_last()?;
+    // dns.md §21: a label with any other byte, or with a dot in it, finds nothing.
+    let plain = |l: &&[u8]| l.iter().all(|b| b.is_ascii_graphic() && *b != b'.');
     let before: Vec<&str> = before
         .iter()
-        .map(|l| std::str::from_utf8(l).ok())
+        .map(|l| std::str::from_utf8(l).ok().filter(|_| plain(l)))
         .collect::<Option<_>>()?;
     match (kind.to_ascii_lowercase().as_slice(), before.as_slice()) {
         (_, []) => None,
@@ -151,7 +153,8 @@ fn form(labels: &[&[u8]], dc: bool) -> Option<Lookup> {
             }),
         },
         (b"query", _) if !dc => match rfc2782(&before)? {
-            Some((name, tag)) => tag.is_none().then_some(Lookup::Query(name)),
+            Some((name, None)) if !name.is_empty() => Some(Lookup::Query(name)),
+            Some(_) => None,
             None => Some(Lookup::Query(before.join("."))),
         },
         (b"addr", [hex]) => address(hex).map(Lookup::Address),
@@ -161,15 +164,16 @@ fn form(labels: &[&[u8]], dc: bool) -> Option<Lookup> {
     }
 }
 
-/// `_<name>._tcp`, `_<name>._<tag>`: the name and the tag (dns.md §4; ruling: M6-Q7).
+/// `_<name>._tcp`, `_<name>._<tag>`: the name and the tag, if that is not empty (dns.md §4, §21).
 /// `Some(None)` for another form, and `None` for one that finds nothing.
 #[expect(clippy::option_option)]
 fn rfc2782(labels: &[&str]) -> Option<Option<(String, Option<String>)>> {
     let bare: Option<Vec<_>> = labels.iter().map(|l| l.strip_prefix('_')).collect();
     match bare.as_deref() {
         None | Some([_]) => Some(None),
-        Some([name, tag]) if !name.is_empty() && !tag.is_empty() => {
-            let tag = (!tag.eq_ignore_ascii_case("tcp")).then(|| (*tag).to_owned());
+        Some([name, tag]) => {
+            let is_any = tag.is_empty() || tag.eq_ignore_ascii_case("tcp");
+            let tag = (!is_any).then(|| (*tag).to_owned());
             Some(Some(((*name).to_owned(), tag)))
         }
         Some(_) => None,
@@ -334,16 +338,18 @@ mod tests {
             ("web-1.node.dc.consul", Unknown),
             ("unsu-ref.dc.consul", Unknown),
             ("web-1.node.unsu-ref.dc", Outside),
-            // ruling: M6-Q7
+            // §21
             ("a.b.node.consul", node("a.b")),
             ("t.u.web.service.consul", tagged("t.u", "web")),
             ("v1.web-pq.query.consul", query("v1.web-pq")),
             ("_web-pq._v1.query.consul", Unknown),
+            ("_._tcp.query.consul", Unknown),
             ("_web.service.consul", service("_web")),
             ("a._web.service.consul", tagged("a", "_web")),
             ("_a.web.service.consul", tagged("_a", "web")),
-            ("_._tcp.service.consul", Unknown),
-            ("_web._.service.consul", Unknown),
+            ("_._tcp.service.consul", service("")),
+            ("_web._.service.consul", service("web")),
+            ("_web.tcp.service.consul", tagged("_web", "tcp")),
             ("node.node.consul", node("node")),
             ("service.node.unsu-ref.consul", node("service")),
         ];
@@ -354,12 +360,15 @@ mod tests {
 
     // req: DNS-001
     #[test]
-    fn a_name_that_is_no_text_finds_nothing() {
-        for kind in ["node", "service", "query", "addr", "virtual"] {
-            let labels = [b"\xff", kind.as_bytes(), b"consul"];
-            let name = Name::from_labels(labels).unwrap();
-            let got = lookup(&name, &zone());
-            assert_eq!(got, Lookup::Unknown, "{kind}");
+    fn a_label_with_other_bytes_finds_nothing() {
+        // dns.md §21
+        for label in ["\u{ff}", "a b", "a.b", "a\0", "a\x7f"] {
+            for kind in ["node", "service", "query", "addr", "virtual"] {
+                let labels = [label.as_bytes(), kind.as_bytes(), b"consul"];
+                let name = Name::from_labels(labels).unwrap();
+                let got = lookup(&name, &zone());
+                assert_eq!(got, Lookup::Unknown, "{label:?} {kind}");
+            }
         }
     }
 

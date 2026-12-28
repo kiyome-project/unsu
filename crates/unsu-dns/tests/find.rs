@@ -59,33 +59,24 @@ async fn assert_failed(dns: &Dns, name: &str, kind: RecordType) {
 #[test]
 fn any_case_finds_name_and_tag() {
     on_server(async |server| {
-        register(
-            &server,
-            instance("Web-1", "10.0.0.1", "Web", &["Primary", "ä"]),
-        )
-        .await;
+        register(&server, instance("Web-1", "10.0.0.1", "Web", &["Primary"])).await;
         register(
             &server,
             instance("web-2", "10.0.0.2", "web", &["secondary"]),
         )
         .await;
-        register(&server, instance("s", "10.0.0.3", "οδοσ", &[])).await;
         create_query(
             &server,
             json!({"Name": "My-Q", "Service": {"Service": "web"}}),
         )
         .await;
-        let dns = dns(
-            &server,
-            "dns_config { service_ttl = { \"ΟΔΟΣ\" = \"9s\" } }",
-        );
-        // ruling: M6-Q8
+        let dns = dns(&server, "");
+        // dns.md §21
         for (name, want) in [
             ("wEB-1.nODE.CONSUL", vec!["10.0.0.1"]),
             ("WeB.SeRvIcE.CONSUL", vec!["10.0.0.1", "10.0.0.2"]),
             ("pRIMARY.wEB.service.consul", vec!["10.0.0.1"]),
             ("_wEB._pRIMARY.service.consul", vec!["10.0.0.1"]),
-            ("ä.web.service.consul", vec!["10.0.0.1"]),
             ("SECONDARY.web.service.consul", vec!["10.0.0.2"]),
             // dns.md §28
             ("My-Q.query.consul", vec!["10.0.0.1", "10.0.0.2"]),
@@ -100,12 +91,6 @@ fn any_case_finds_name_and_tag() {
             "primary.secondary.web.service.consul",
         ] {
             assert_eq!(data(&dns, name, A).await.0, NXDomain, "{name}");
-        }
-        // server.md §5.6: `Σ` is `σ`, at the end of a word too. The TTL is found as the service is.
-        for name in ["οδοσ.service.consul", "ΟΔΟΣ.service.consul"] {
-            let m = ask(&dns, name, A).await;
-            let ttls: Vec<_> = m.answers.iter().map(|r| r.ttl).collect();
-            assert_eq!(ttls, [9], "{name}");
         }
     });
 }
@@ -245,7 +230,7 @@ fn a_failed_lookup_is_servfail() {
         }
         t.cut_off();
         no_leader(&t).await;
-        // ruling: M6-Q18
+        // ruling: M6-Q33
         let strict = dns(&t.follower, "dns_config { allow_stale = false }");
         assert_failed(&strict, "consul", NS).await;
         let m = ask(&strict, "consul", SOA).await;
@@ -378,13 +363,13 @@ fn reverse() {
             let service = json!({"ID": "s", "Service": format!("of-{node}"), "Address": own});
             json!({"Node": node, "Address": address, "Service": service})
         };
-        // `a` comes before `b`, and a node before a service. ruling: M6-Q14
+        // `a` comes before `b`, and a node before a service (dns.md §24).
         register(&server, on("b", "10.0.0.1", "10.0.0.3")).await;
         register(&server, on("a", "10.0.0.1", "10.0.0.3")).await;
         register(&server, on("c", "10.0.0.2", "10.0.0.1")).await;
         register(&server, on("d", "fd00::5", "fd00::6")).await;
         register(&server, on("e", "e.example.com", "")).await;
-        // Neither name can be in an answer (ruling: M6-Q15), so the next one is.
+        // Neither name can be in an answer (ruling: M6-Q36), so the next one is.
         let long = "0".repeat(64);
         register(&server, on(&long, "10.0.0.2", "10.0.0.4")).await;
         let v6 = |last: char| format!("{last}.{}d.f.ip6.arpa", "0.".repeat(29));
@@ -458,7 +443,7 @@ fn packets() {
         let mut sizes = Vec::new();
         for hcl in ["", "dns_config { disable_compression = true }"] {
             let dns = dns(&server, hcl);
-            // ruling: M6-Q13
+            // dns.md §14
             assert_eq!(dns.answer(&packet(0x80), client(), false).await, None);
             let refused = dns.answer(&packet(0x28), client(), false).await.unwrap();
             assert_eq!(refused[..4], [0x12, 0x34, 0xa8, 4]);

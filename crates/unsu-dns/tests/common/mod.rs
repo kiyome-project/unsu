@@ -21,7 +21,7 @@ use tokio::net::TcpListener;
 use unsu_dns::Dns;
 use unsu_rpc::Request;
 use unsu_server::{Bootstrap, Server, ServerOptions};
-use unsu_structs::{PreparedQueryRequest, RegisterRequest};
+use unsu_structs::{DeregisterRequest, PreparedQueryRequest, RegisterRequest};
 
 const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
 
@@ -170,6 +170,12 @@ async fn call(server: &Server, request: Request) {
 pub async fn register(server: &Server, body: Value) {
     let r: RegisterRequest = serde_json::from_value(body).unwrap();
     call(server, Request::CatalogRegister(Box::new(r))).await;
+}
+
+/// Takes a node out of the catalog.
+pub async fn deregister(server: &Server, node: &str) {
+    let r: DeregisterRequest = serde_json::from_value(json!({"Node": node})).unwrap();
+    call(server, Request::CatalogDeregister(Box::new(r))).await;
 }
 
 /// Creates the prepared query of a `POST /v1/query`.
