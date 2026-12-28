@@ -67,11 +67,13 @@ pub(crate) fn check(config: &Config, own: &HeaderMap, req: &Request) -> Result<(
     // A page cannot read what it loads from another site, as a script say, but it learns whether
     // that loaded: whether a key exists, for one. Only browsers send these headers, and only to
     // HTTPS and loopback addresses. A link that a user follows is let through; not a frame, which
-    // tells the page around it something about the answer.
+    // tells the page around it something about the answer, nor one to a backup, which the browser
+    // would save with all its secrets.
     let mut sites = req.headers().get_all("sec-fetch-site").iter();
     let foreign = sites.any(|s| s == "cross-site" || s == "same-site");
     let says = |name, value| req.headers().get(name).is_some_and(|v| v == value);
     let link = req.method() == Method::GET
+        && req.uri().path() != "/v1/snapshot"
         && says("sec-fetch-mode", "navigate")
         && says("sec-fetch-dest", "document");
     let opened = !writes && own.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN);

@@ -48,7 +48,7 @@ Same gates as ronin (COV-1…COV-8), with these crate lists:
 
 | Suite | Method |
 |---|---|
-| `compat-api` | Scenario corpus (`fixtures/api/scenarios/*.toml`) replayed against Consul 2.1.1 and unsu with `cargo xtask fixtures record`, normalised (UUIDs, timestamps, indexes, addresses, node IDs mapped symbolically) and compared with `cargo xtask fixtures diff`. Same recorder as ronin. |
+| `compat-api` | Scenario corpus (`fixtures/api/scenarios/*.toml`) replayed against Consul 2.1.1 and unsu with `cargo xtask fixtures record`, normalised (UUIDs, timestamps, indexes, addresses, node IDs mapped symbolically) and compared with `cargo xtask fixtures compat` against a list of known failures, each with its reason. Same recorder as ronin. |
 | `compat-dns` | Query corpus (all lookup forms × record types × config variants) against both; set comparison plus χ² over answer ordering. |
 | `compat-sdk` | Go `api` package tests, Terraform provider acceptance tests, consul-template and envconsul integration tests against unsu (CR-5). |
 | `compat-cli` | Golden output for every command/flag combination in `fixtures/cli/`. |

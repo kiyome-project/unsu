@@ -16,7 +16,7 @@ pub mod status;
 pub mod table;
 pub mod target;
 
-pub use decode::{BODY_MAX_ELEMENTS, decode_body};
+pub use decode::{BODY_MAX_DEPTH, BODY_MAX_ELEMENTS, BODY_MAX_STRUCTS, decode_body};
 pub use raft::{GROUP_LEN, Group, RaftConnector, authorize_server_conn, group_hex, group_id};
 pub use request::{
     EmptyRequest, FORWARDED, LEAVING, NO_LEADER, NO_PATH, ReadOptions, Request,

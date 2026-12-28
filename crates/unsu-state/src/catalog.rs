@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use indexmap::IndexSet;
 use unsu_structs::{
-    AutopilotConfig, DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
-    RegisterRequest, SystemMetadataEntry, Weights,
+    DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery, RegisterRequest,
+    SystemMetadataEntry, Weights,
 };
 
 use crate::data::{CHECK_COPIES_MAX, Data, Index, Key, TAG_ITSELF, Write};
@@ -180,8 +180,7 @@ indexed!(
     HealthCheck,
     DirEntry,
     PreparedQuery,
-    SystemMetadataEntry,
-    AutopilotConfig
+    SystemMetadataEntry
 );
 
 /// Sets `new`'s indexes for a write at `index` that replaces `old`. False if

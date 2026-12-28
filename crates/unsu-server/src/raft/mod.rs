@@ -9,7 +9,7 @@ mod snapshot_buf;
 
 pub use entry::LogEntry;
 pub use machine::{Awaited, ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
-pub(crate) use machine::{has_pair, logged, sync_dir};
+pub(crate) use machine::{has_pair, logged, not_gzip, sync_dir};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
@@ -70,6 +70,12 @@ pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
         small_member: DEFAULT_RESTORE_LIMITS.archive.small_member,
     },
     max_elements: RESTORE_MAX_ELEMENTS_CEILING,
+    // ruling: M5-Q91: twice what a proposer's own limit can be, which decides. The count goes by
+    // the size of Rust types, so another build of unsu may count an entry otherwise: only the
+    // distance keeps servers from answering it differently.
+    decoded_bytes: RESTORE_MAX_BYTES_CEILING,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 // ruling: M4d-Q100: the state machine refuses what would outgrow a restore.

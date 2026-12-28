@@ -6,11 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::OwnedMutexGuard;
+use tokio_util::sync::CancellationToken;
 use unsu_fsm::Applied;
 use unsu_structs::go::duration::format_go;
 
 use crate::raft::{Committed, LogEntry, MachineError, RESTORE_PART};
 use crate::{ProposeError, Server};
+
+/// How long a restore waits for the snapshot and the purge after the one before (ruling M5-Q94).
+pub(crate) const ROUND_MAX: Duration = Duration::from_secs(60);
 
 /// Why a user restore did not apply.
 #[derive(Debug, thiserror::Error)]
@@ -48,12 +52,17 @@ impl Server {
     /// `propose_timeout`, and the `Restore` entry under `propose_timeout` plus
     /// `limits.rpc_client_timeout`. Answers the `Restore` entry's commit.
     ///
+    /// Before the first part it waits until this server has a snapshot of the restore before and
+    /// has purged that from its log, for a minute at most (ruling M5-Q94): restores without a
+    /// pause would fill the disk.
+    ///
     /// # Errors
     /// [`RestoreError`]: another restore runs here, the archive is refused, an entry is not
     /// committed, or the restore applied with an error or not in time.
     pub async fn restore(&self, archive: Vec<u8>) -> Result<Committed, RestoreError> {
         let slot = self.snapshot_slot().ok_or(RestoreError::Busy)?;
-        self.restore_in(slot, archive).await
+        self.restore_in(slot, archive, &CancellationToken::new())
+            .await
     }
 
     /// The one snapshot operation of this server (ruling M4c-Q102); `None` while another runs.
@@ -61,23 +70,26 @@ impl Server {
         Arc::clone(&self.0.snapshot_op).try_lock_owned().ok()
     }
 
-    /// [`restore`](Self::restore) with the snapshot slot already taken.
+    /// [`restore`](Self::restore) with the snapshot slot already taken. `gone` ends it while it
+    /// still waits for the one before.
     pub(crate) async fn restore_in(
         &self,
         slot: OwnedMutexGuard<()>,
         archive: Vec<u8>,
+        gone: &CancellationToken,
     ) -> Result<Committed, RestoreError> {
         let machine = self.0.machine.clone();
         // ruling: M4c-Q92: the proposer's limits, before any part. The check owns the slot
         // (Q102), so a caller that goes away does not free it while the check runs.
         let checked = tokio::task::spawn_blocking(move || {
-            let checked = machine.check_user(&archive).map(|_| archive);
+            let checked = machine.check_owned(archive);
             (slot, checked)
         })
         .await
         .map_err(|e| RestoreError::Refused(MachineError::Archive(format!("check failed: {e}"))))?;
         let (slot, archive) = checked;
         let archive = archive.map_err(RestoreError::Refused)?;
+        self.round_ended(gone).await?;
         let id = self.0.ids.generate().as_u128();
         let mut offset = 0;
         for bytes in archive.chunks(RESTORE_PART) {
@@ -134,7 +146,28 @@ impl Server {
             _ => Ok(committed),
         }
     }
+
+    /// Waits for the snapshot and the purge after the restore before, or for [`ROUND_MAX`]. Holds
+    /// nothing but the caller's slot, so neither can wait for it in turn.
+    ///
+    /// # Errors
+    /// [`ProposeError::NotLeader`] when this server leads no more or stops, or when `gone`;
+    /// nothing was proposed.
+    async fn round_ended(&self, gone: &CancellationToken) -> Result<(), RestoreError> {
+        let mut leadership = self.leadership();
+        let term = *leadership.borrow();
+        tokio::select! {
+            biased;
+            () = self.0.machine.settled() => Ok(()),
+            () = tokio::time::sleep(ROUND_MAX) => Ok(()),
+            _ = leadership.wait_for(|t| t.is_none() || *t != term) => Err(NOT_LEADER),
+            () = self.0.stop.cancelled() => Err(NOT_LEADER),
+            () = gone.cancelled() => Err(NOT_LEADER),
+        }
+    }
 }
+
+const NOT_LEADER: RestoreError = RestoreError::Propose(ProposeError::NotLeader { leader: None });
 
 #[cfg(test)]
 mod tests {
@@ -146,7 +179,11 @@ mod tests {
 
     use super::*;
     use crate::raft::set_restore_delay;
-    use crate::support::{Cluster, Opts, archive_with, random, sim, wait_until};
+    use crate::snapshots::tests::set_delay;
+    use crate::support::{
+        Cluster, Opts, addr, archive_with, random, sim, snapshot_call, snapshot_header,
+        transfer_leader, wait_until,
+    };
 
     /// The offset of the part a restore stops before, the signal that it stopped, and the
     /// gate it waits for.
@@ -208,6 +245,223 @@ mod tests {
             let mut fresh = unsu_fsm::Fsm::new();
             fresh.restore(&archive[..])?;
             assert_eq!(**snap, **fresh.snapshot());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-003, FSM-3
+    #[test]
+    fn a_crash_between_a_restore_and_its_snapshot_starts_right() {
+        // ruling: M5-Q94: the log still holds the restore, and the start does the rest.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        let cc = c.clone();
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            set_delay(Duration::from_hours(1));
+            let archive = archive_with(5, &[("k".into(), b"v".to_vec())]);
+            c.server(1).unwrap().restore(archive).await?;
+            let restore = last_log_index(&c.server(1).unwrap());
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(std::fs::read_dir(c.snapshots(1))?.count(), 0);
+            c.crash(1);
+            wait_until("the crash", || c.running().is_empty()).await?;
+            set_delay(Duration::ZERO);
+            c.restart(1);
+            c.started().await?;
+            wait_until("the purge", || {
+                let purged = c.server(1).unwrap().metrics().borrow().purged;
+                purged.is_some_and(|p| p.index >= restore)
+            })
+            .await?;
+            let s = c.server(1).unwrap();
+            assert_eq!(*s.restores().borrow(), restore);
+            assert_eq!(s.reader().snapshot().kv_entries().count(), 1);
+            Ok(())
+        });
+        cc.run(&mut sim);
+    }
+
+    // req: RFT-003, ARC-6
+    #[test]
+    fn a_restore_during_the_build_does_not_skip_the_purge() {
+        // ruling: M5-Q94. The next restores come sooner than the build of the one before ends.
+        let mut sim = sim(900);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            set_delay(Duration::from_secs(100));
+            let mut restores = Vec::new();
+            for _ in 0..6 {
+                s.restore(archive_with(5, &[("k".into(), b"v".to_vec())]))
+                    .await?;
+                restores.push(last_log_index(&s));
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            let purged = s.metrics().borrow().purged.map(|p| p.index);
+            assert!(purged >= Some(restores[1]), "{purged:?} of {restores:?}");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    fn one_key() -> Vec<u8> {
+        archive_with(5, &[("k".into(), b"v".to_vec())])
+    }
+
+    // req: RFT-003, ARC-6
+    #[test]
+    fn restores_without_a_pause_leave_two_in_the_log() {
+        // ruling: M5-Q94: each waits for the purge of the one before, which here is slow.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            set_delay(Duration::from_secs(5));
+            let mut restores = Vec::new();
+            for n in 0..8 {
+                s.restore(one_key()).await?;
+                restores.push(last_log_index(&s));
+                let purged = s.metrics().borrow().purged.map_or(0, |p| p.index);
+                let held = restores.iter().filter(|r| **r > purged).count();
+                assert!(held <= 2, "{held} after {n}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-003, RFT-004
+    #[test]
+    fn a_server_that_is_away_holds_up_no_restore() {
+        // openraft puts a purge off while it sends one of its entries.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let cc = c.clone();
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let away = c.all().into_iter().find(|i| *i != l).unwrap();
+            let s = c.server(l).unwrap();
+            for cut in [true, false] {
+                if cut {
+                    crate::support::isolate(away, &[l]);
+                } else {
+                    turmoil::repair(crate::support::host(away), crate::support::host(l));
+                    c.crash(away);
+                }
+                let start = tokio::time::Instant::now();
+                for _ in 0..5 {
+                    s.restore(one_key()).await?;
+                }
+                let took = start.elapsed();
+                assert!(took < Duration::from_secs(10), "{cut}: {took:?}");
+            }
+            Ok(())
+        });
+        cc.run(&mut sim);
+    }
+
+    // req: RFT-003, ARC-6
+    #[test]
+    fn a_restore_waits_a_minute_at_most_for_the_one_before() {
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            set_delay(Duration::from_secs(200));
+            s.restore(one_key()).await?;
+            let start = tokio::time::Instant::now();
+            s.restore(one_key()).await?;
+            let took = start.elapsed();
+            let bounds = ROUND_MAX..ROUND_MAX + Duration::from_secs(1);
+            assert!(bounds.contains(&took), "{took:?}");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-003, ARC-6
+    #[test]
+    fn what_ends_the_wait_for_the_restore_before() {
+        // The caller that leaves, the leadership and the shutdown. Nothing is proposed.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            set_delay(Duration::from_secs(50));
+            s.restore(one_key()).await?;
+            let before = last_log_index(&s);
+            let soon = Duration::from_secs(2);
+            let request = unsu_structs::SnapshotRequest::default();
+            let archive = std::io::Cursor::new(one_key());
+            let call = s.restore_snapshot(request, archive);
+            tokio::time::timeout(soon, call).await.unwrap_err();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            // The slot is free again.
+            let waits = |s: &Server| {
+                let s = s.clone();
+                tokio::spawn(async move { s.restore(one_key()).await })
+            };
+            let task = waits(&s);
+            tokio::time::sleep(soon).await;
+            assert!(!task.is_finished());
+            assert_eq!(last_log_index(&s), before);
+            transfer_leader(l).await?;
+            let e = tokio::time::timeout(soon, task).await??.unwrap_err();
+            assert_eq!(e.to_string(), "not the leader");
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let l = c.wait_leader(&others).await?;
+            let s = c.server(l).unwrap();
+            // On port 8300, where a stop waits for the calls that go on.
+            let task = tokio::spawn(async move {
+                let header = snapshot_header(1, false, "dc1");
+                let called = snapshot_call(&addr(l), &header, Some(&one_key()), true).await;
+                called.unwrap().0.error
+            });
+            tokio::time::sleep(soon).await;
+            assert!(!task.is_finished());
+            let start = tokio::time::Instant::now();
+            s.shutdown().await;
+            assert!(start.elapsed() < Duration::from_secs(1));
+            assert!(task.await?.ends_with("not the leader"));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: WIRE-004, RFT-003
+    #[test]
+    fn a_relay_waits_longer_than_the_leader_for_the_restore_before() {
+        let mut sim = sim(300);
+        let opts = Opts {
+            hcl: "limits {\n  rpc_client_timeout = \"2s\"\n}".into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 3, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let f = c.all().into_iter().find(|i| *i != l).unwrap();
+            let f = c.server(f).unwrap();
+            set_delay(Duration::from_secs(50));
+            let start = tokio::time::Instant::now();
+            for _ in 0..2 {
+                let request = unsu_structs::SnapshotRequest::default();
+                f.restore_snapshot(request, std::io::Cursor::new(one_key()))
+                    .await?;
+            }
+            assert!(start.elapsed() > Duration::from_secs(45));
             Ok(())
         });
         sim.run().unwrap();

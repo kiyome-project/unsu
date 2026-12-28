@@ -10,25 +10,31 @@
 
 mod support;
 
-use std::io::{Read as _, Write as _};
-use std::path::Path;
+use std::io::{self, Cursor, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
+use kiyome_rpc::{ClientTls, Preamble, TurmoilNet};
+use kiyome_snapshot::{Configuration, SnapshotMeta};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, Opts, TICK, addr, archive_with, enc, kv_set, random, read_all, register, rpc,
-    session_create, sim, snapshot_call, snapshot_header, snapshot_open, snapshot_raw,
-    snapshot_reply, wait_until, within,
+    Cluster, Opts, TICK, addr, archive_with, enc, kv_set, members, node_id, random, read_all,
+    register, rpc, session_create, sim, snapshot_call, snapshot_header, snapshot_open,
+    snapshot_raw, snapshot_reply, tar_gz, wait_until, within,
 };
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, ReadBuf};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 use unsu_fsm::Fsm;
-use unsu_server::Server;
+use unsu_rpc::Target;
+use unsu_server::{Archive, Server};
 use unsu_structs::{
-    IndexedDirEntries, IndexedSessions, KeyRequest, QueryMeta, SessionSpecificRequest,
-    SnapshotRequest, SnapshotResponse,
+    HealthCheck, IndexedDirEntries, IndexedSessions, KeyRequest, QueryMeta, RegisterRequest,
+    SessionSpecificRequest, SnapshotRequest, SnapshotResponse,
 };
 
 /// "At once": within this of the send.
@@ -129,6 +135,50 @@ fn snapshot_save_restore_round_trips_over_0x05() {
         // B holds A's state at the save.
         assert_eq!(restored(&archive), data);
         assert_eq!(b.data(1).unwrap(), data);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001, ARC-7
+#[test]
+fn a_backup_of_100_000_checks_restores_under_the_default_limits() {
+    // ruling: M5-Q91.
+    let mut fsm = Fsm::new();
+    for i in 0..100 {
+        let check = |j| HealthCheck {
+            check_id: format!("check-{j}"),
+            name: format!("the check {j}"),
+            status: "passing".into(),
+            output: "HTTP GET http://192.0.2.1:8080/health: 200 OK".into(),
+            ..HealthCheck::default()
+        };
+        let node = RegisterRequest {
+            node: format!("node-{i}"),
+            address: "192.0.2.1".into(),
+            checks: Some((0..1000).map(check).collect()),
+            ..RegisterRequest::default()
+        };
+        // `snapshot.md` §5: type 0 is Register.
+        fsm.apply(i + 1, 0, &[&[0][..], &enc(&node)].concat())
+            .unwrap();
+    }
+    let meta = SnapshotMeta::new(1, 100, 0, Configuration::default(), 0);
+    let archive = fsm.save(Vec::new(), &meta, 0).unwrap();
+    // Simulated time runs while the server decodes in real time.
+    let mut sim = sim(7200);
+    let opts = Opts {
+        hcl: "limits {\n  rpc_client_timeout = \"1h\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let header = snapshot_header(RESTORE, false, DC);
+        let (reply, _) = snapshot_call(&addr(1), &header, Some(&archive), true).await?;
+        refused(&reply, "");
+        assert_eq!(c.data(1).unwrap(), **fsm.snapshot());
         Ok(())
     });
     sim.run().unwrap();
@@ -580,7 +630,7 @@ fn restore_refusals_follow_section_9_17_r() {
         });
         let padded = repack(&good, |tar| tar.extend_from_slice(&[0; 3072]));
         // rpc.md §9.17 r; ruling: M4c-Q105.
-        let cases: [(Vec<u8>, &str, bool); 6] = [
+        let cases: [(Vec<u8>, &str, bool); 9] = [
             (Vec::new(), "failed to decompress snapshot: EOF", true),
             (
                 vec![0; 100],
@@ -599,8 +649,27 @@ fn restore_refusals_follow_section_9_17_r() {
                 true,
             ),
             (padded, "3072 unread uncompressed bytes remain", true),
-            // ruling: M4c-Q105: cut inside the gzip header (unsu text after the prefix).
-            (vec![0x1f, 0x8b], "failed to decompress snapshot: ", false),
+            // http-api.md §7.5, §9.26, ruling: M5-Q80: shorter than a gzip header.
+            (
+                vec![b'x'; 9],
+                "failed to decompress snapshot: unexpected EOF",
+                true,
+            ),
+            (
+                vec![b'x'; 10],
+                "failed to decompress snapshot: gzip: invalid header",
+                true,
+            ),
+            (
+                b"garbage".to_vec(),
+                "failed to decompress snapshot: unexpected EOF",
+                true,
+            ),
+            (
+                vec![0x1f, 0x8b],
+                "failed to decompress snapshot: unexpected EOF",
+                true,
+            ),
         ];
         let header = snapshot_header(RESTORE, false, DC);
         for (archive, text, exact) in cases {
@@ -619,6 +688,222 @@ fn restore_refusals_follow_section_9_17_r() {
             tokio::time::sleep(Duration::from_millis(500)).await;
             assert_eq!(last_log_index(&c.server(l).unwrap()), before, "{text}");
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The rows of the table "Archives that are none" (`http-api.md` §9.26), made of the archive
+/// `good`: the body, and Consul's text or why ours differs.
+#[allow(clippy::too_many_lines, reason = "one row per text")]
+fn archives_that_are_none(good: &[u8]) -> Vec<(String, Vec<u8>, Result<String, &'static str>)> {
+    let m = members(good);
+    let [(_, meta), (_, state), (_, sums)] = &m[..] else {
+        panic!("{} members", m.len());
+    };
+    let pack =
+        |meta: Option<&[u8]>, state: Option<&[u8]>, sums: Option<&[u8]>, x: Option<&[u8]>| {
+            let named = [
+                ("meta.json", meta),
+                ("state.bin", state),
+                ("SHA256SUMS", sums),
+                ("x", x),
+            ];
+            let there: Vec<_> = named
+                .into_iter()
+                .filter_map(|(name, data)| Some((name, b'0', data?)))
+                .collect();
+            tar_gz(&there)
+        };
+    let flip = |bytes: &[u8], at: usize| {
+        let mut bytes = bytes.to_vec();
+        bytes[at] ^= 0xff;
+        bytes
+    };
+    // Two lines of a hash each; the digit stays one.
+    let wrong = |line: usize| {
+        let mut sums = sums.clone();
+        let at = line * sums.iter().position(|&b| b == b'\n').unwrap() + line;
+        sums[at] = if sums[at] == b'0' { b'1' } else { b'0' };
+        sums
+    };
+    let line = |line: usize| sums.split_inclusive(|&b| b == b'\n').nth(line).unwrap();
+    let (meta, state) = (Some(&meta[..]), Some(&state[..]));
+    let all = Some(&sums[..]);
+    let end = good.len();
+
+    let gunzip = |text: &str| Ok(format!("failed to decompress snapshot: {text}"));
+    let file = |text: &str| Ok(format!("failed to read snapshot file: {text}"));
+    let read = |text: &str| file(&format!("failed reading snapshot: {text}"));
+    let sum = |text: &str| file(&format!("failed checking integrity of snapshot: {text}"));
+    let bare = |text: &str| Ok(text.to_owned());
+    let hash = "hash check failed for";
+    let missing = "file missing for";
+    let either = "both files are at fault, and Consul names one or the other";
+    let unpacked = "in Consul too it depends on what the byte unpacks to";
+
+    let mut rows = vec![
+        ("empty", Vec::new(), gunzip("EOF")),
+        ("1f 8b", vec![0x1f, 0x8b], gunzip("unexpected EOF")),
+        ("cut after 10", good[..10].to_vec(), read("unexpected EOF")),
+        (
+            "cut after 100",
+            good[..100].to_vec(),
+            read("unexpected EOF"),
+        ),
+        ("gzip of 100 x", gzip(&[b'x'; 100]), read("unexpected EOF")),
+        (
+            "cut in the middle",
+            good[..end / 2].to_vec(),
+            file("failed to read or write snapshot data: unexpected EOF"),
+        ),
+        (
+            "without its last byte",
+            good[..end - 1].to_vec(),
+            bare("unexpected EOF"),
+        ),
+        (
+            "without its last 8",
+            good[..end - 8].to_vec(),
+            bare("unexpected EOF"),
+        ),
+        (
+            "wrong CRC",
+            flip(good, end - 8),
+            bare("gzip: invalid checksum"),
+        ),
+        (
+            "gzip of 1024 x",
+            gzip(&[b'x'; 1024]),
+            read("archive/tar: invalid tar header"),
+        ),
+        (
+            "wrong sum of state.bin",
+            pack(meta, state, Some(&wrong(1)), None),
+            sum(&format!("{hash} \"state.bin\"")),
+        ),
+        (
+            "wrong sum of meta.json",
+            pack(meta, state, Some(&wrong(0)), None),
+            sum(&format!("{hash} \"meta.json\"")),
+        ),
+        (
+            "changed byte in state.bin",
+            pack(meta, Some(&flip(state.unwrap(), 5000)), all, None),
+            sum(&format!("{hash} \"state.bin\"")),
+        ),
+        (
+            "changed byte in meta.json",
+            pack(Some(&flip(meta.unwrap(), 100)), state, all, None),
+            sum(&format!("{hash} \"meta.json\"")),
+        ),
+        (
+            "without state.bin",
+            pack(meta, None, all, None),
+            sum(&format!("{hash} \"state.bin\"")),
+        ),
+        (
+            "without meta.json",
+            pack(None, state, all, None),
+            sum(&format!("{hash} \"meta.json\"")),
+        ),
+        (
+            "without the line of state.bin",
+            pack(meta, state, Some(line(0)), None),
+            sum(&format!("{missing} \"state.bin\"")),
+        ),
+        (
+            "without the line of meta.json",
+            pack(meta, state, Some(line(1)), None),
+            sum(&format!("{missing} \"meta.json\"")),
+        ),
+        (
+            "one more file",
+            pack(meta, state, all, Some(b"x")),
+            file("unexpected file \"x\" in snapshot"),
+        ),
+        (
+            "and one more byte",
+            [good, b"x"].concat(),
+            bare("unexpected EOF"),
+        ),
+        (
+            "and 100 more x",
+            [good, &[b'x'; 100]].concat(),
+            bare("gzip: invalid header"),
+        ),
+        (
+            "twice",
+            [good, good].concat(),
+            Err(
+                "our reader stops at the end of the first gzip stream, so it does not know the \
+                 size of the second tar",
+            ),
+        ),
+        (
+            "without SHA256SUMS",
+            pack(meta, state, None, None),
+            Err(either),
+        ),
+        ("gzip of nothing", gzip(b""), Err(either)),
+        (
+            "changed byte in the middle",
+            flip(good, end / 2),
+            Err(unpacked),
+        ),
+    ]
+    .into_iter()
+    .map(|(row, body, text)| (row.to_owned(), body, text))
+    .collect::<Vec<_>>();
+    for n in [1, 9, 10, 11, 100, 1000] {
+        let text = if n < 10 {
+            "unexpected EOF"
+        } else {
+            "gzip: invalid header"
+        };
+        for byte in [b'x', 0] {
+            rows.push((format!("{n} bytes {byte:#x}"), vec![byte; n], gunzip(text)));
+        }
+    }
+    rows
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn archives_that_are_none_are_refused_with_consuls_texts() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let f = followers(&c, l)[0];
+        let (leader, follower) = (c.server(l).unwrap(), c.server(f).unwrap());
+        let path = "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap";
+        let good = std::fs::read(format!("{}{path}", env!("CARGO_MANIFEST_DIR")))?;
+        // Rebuilt, it is restored, so each refusal is of what the row changes.
+        let m = members(&good);
+        let m: Vec<_> = m.iter().map(|(n, d)| (n.as_str(), b'0', &d[..])).collect();
+        restore(&leader, Cursor::new(tar_gz(&m))).await?;
+        let (index, data) = (last_log_index(&leader), c.data(l));
+        let header = snapshot_header(RESTORE, false, DC);
+        let mut wrong = Vec::new();
+        for (row, body, text) in archives_that_are_none(&good) {
+            let (reply, _) = snapshot_call(&addr(l), &header, Some(&body), true).await?;
+            let relayed = restore(&follower, Cursor::new(body)).await;
+            assert_eq!(relayed, Err(reply.error.clone()), "{row}");
+            match text {
+                Ok(text) if text != reply.error => {
+                    wrong.push(format!("{row}: {}\n  not {text}", reply.error));
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    assert_ne!(reply.error, "", "{row}");
+                    println!("{row}: {} ({why})", reply.error);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!((last_log_index(&leader), c.data(l)), (index, data));
         Ok(())
     });
     sim.run().unwrap();
@@ -896,11 +1181,18 @@ fn files(dir: &Path) -> (Vec<String>, usize) {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    let unnamed = std::fs::read_dir("/proc/self/fd")
-        .unwrap()
-        .filter_map(|fd| std::fs::read_link(fd.unwrap().path()).ok())
-        .filter(|to| to.starts_with(dir) && to.to_string_lossy().ends_with(" (deleted)"));
-    (names, unnamed.count())
+    (names, unnamed(dir).len())
+}
+
+/// The open files of `dir` that have no name, by their path in `/proc`.
+fn unnamed(dir: &Path) -> Vec<PathBuf> {
+    let fds = std::fs::read_dir("/proc/self/fd").unwrap();
+    fds.map(|fd| fd.unwrap().path())
+        .filter(|fd| {
+            std::fs::read_link(fd)
+                .is_ok_and(|to| to.starts_with(dir) && to.to_string_lossy().ends_with(" (deleted)"))
+        })
+        .collect()
 }
 
 // req: WIRE-004, SNAP-001, ARC-6
@@ -999,4 +1291,586 @@ fn a_full_disk_fails_only_the_save() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// A request in the process, with the other `op` than the call it is for, which sets its own.
+fn request(allow_stale: bool, datacenter: &str, op: i64) -> SnapshotRequest {
+    SnapshotRequest {
+        allow_stale,
+        datacenter: datacenter.into(),
+        op: 1 - op,
+        token: String::new(),
+    }
+}
+
+/// A save of `s` in the process, whole.
+async fn save(s: &Server, allow_stale: bool) -> support::Result<(SnapshotResponse, Vec<u8>)> {
+    let (reply, mut archive) = s.save_snapshot(request(allow_stale, DC, SAVE)).await?;
+    let mut bytes = Vec::new();
+    archive.read_to_end(&mut bytes).await?;
+    Ok((reply, bytes))
+}
+
+async fn restore(
+    s: &Server,
+    archive: impl AsyncRead + Send + Unpin + 'static,
+) -> Result<(), String> {
+    s.restore_snapshot(request(false, DC, RESTORE), archive)
+        .await
+}
+
+/// Writes 2 MiB, more than the network and the server hold for a reader that waits.
+async fn fill(c: &Cluster) -> support::Result {
+    for i in 0..4 {
+        c.propose(&c.all(), kv_set(&format!("pad{i}"), random(i, 512 << 10)))
+            .await?;
+    }
+    c.converged(&c.all()).await?;
+    Ok(())
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn save_in_the_process() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("pad", random(5, 256 << 10)))
+            .await?;
+        c.converged(&c.all()).await?;
+        let f = followers(&c, l)[0];
+        let index = c.server(l).unwrap().reader().snapshot().index();
+        let header = snapshot_header(SAVE, false, DC);
+        let (_, over_0x05) = snapshot_call(&addr(l), &header, None, false).await?;
+        // ruling: M5-Q78: nothing changes on 0x05, on a follower either.
+        let (reply, relayed) = snapshot_call(&addr(f), &header, None, true).await?;
+        assert_eq!((reply.index, reply.last_contact), (index, 0));
+        assert_eq!(relayed, over_0x05);
+        for i in [l, f] {
+            let (reply, archive) = save(&c.server(i).unwrap(), false).await?;
+            // rpc.md §9.11: a follower's reply is the leader's.
+            assert_eq!(reply.error, "");
+            assert_eq!((reply.known_leader, reply.last_contact), (true, 0), "s{i}");
+            assert_eq!(reply.index, index);
+            assert_eq!(
+                kiyome_snapshot::read_archive(&archive[..])?.meta.index,
+                index
+            );
+            assert_eq!(archive, over_0x05, "s{i}");
+        }
+        // rpc.md §9.11: the follower's own state, without the leader.
+        let before = c.accepted(l).len();
+        let (reply, archive) = save(&c.server(f).unwrap(), true).await?;
+        assert!(reply.known_leader && reply.last_contact > 0, "{reply:?}");
+        assert_eq!(restored(&archive), c.data(f).unwrap());
+        assert!(c.accepted(l)[before..].iter().all(|(_, b)| *b != 0x56));
+        // A server takes it back, so it passes `check_user`.
+        restore(&c.server(l).unwrap(), Cursor::new(archive)).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn restore_in_the_process() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        for (n, i) in [l, followers(&c, l)[0]].into_iter().enumerate() {
+            let archive = archive_with(50, &[(format!("k{n}"), random(6, 256 << 10))]);
+            restore(&c.server(i).unwrap(), Cursor::new(archive.clone())).await?;
+            assert_eq!(**c.converged(&c.all()).await?, restored(&archive), "s{i}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Ends the file of the save that host `l` sends after `len` bytes, so it stops and closes the
+/// connection.
+fn cut_save(c: &Cluster, l: usize, len: u64) {
+    let files = unnamed(&c.snapshots(l));
+    assert_eq!(files.len(), 1);
+    let file = std::fs::File::options().write(true).open(&files[0]);
+    file.unwrap().set_len(len).unwrap();
+}
+
+/// Reads `archive` on: an error, and never an end. The bytes before it.
+async fn broken_off(archive: &mut Archive) -> usize {
+    let mut rest = Vec::new();
+    let e = archive.read_to_end(&mut rest).await.unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof, "{e}");
+    let again = archive.read(&mut [0; 1]).await.unwrap_err();
+    assert_eq!(again.kind(), io::ErrorKind::UnexpectedEof, "{again}");
+    rest.len()
+}
+
+// req: WIRE-004, SNAP-001, SNAP-002
+#[test]
+fn a_cut_save_is_an_error() {
+    // rulings: M5-Q77, Q78.
+    const HALF: usize = 1 << 20;
+    let mut sim = sim(200);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        fill(&c).await?;
+        let f = c.server(followers(&c, l)[0]).unwrap();
+        let whole = save(&f, false).await?.1;
+        assert!(whole.len() > 2 * HALF);
+        let halve = || cut_save(&c, l, HALF as u64);
+
+        // What the leader sends another server: the length between the reply and the archive.
+        let relayed = async || {
+            let mut s = turmoil::net::TcpStream::connect(addr(l)).await?;
+            let to = Target {
+                group: [0; 16],
+                node: node_id(l, 3),
+            };
+            let header = snapshot_header(SAVE, false, DC);
+            s.write_all(&[&[0x56][..], &to.to_bytes(), &header].concat())
+                .await?;
+            s.shutdown().await?;
+            support::Result::Ok(s)
+        };
+        let (bytes, end) = read_all(&mut relayed().await?).await;
+        end?;
+        let (_, rest) = snapshot_reply(&bytes).await?;
+        let (len, archive) = rest.split_at(8);
+        assert_eq!(u64::from_be_bytes(len.try_into()?), whole.len() as u64);
+        assert_eq!(archive, whole);
+        // One that is cut has the same clean end: only the length tells.
+        let mut s = relayed().await?;
+        let mut head = vec![0; bytes.len() - archive.len()];
+        s.read_exact(&mut head).await?;
+        halve();
+        let (cut, end) = read_all(&mut s).await;
+        end?;
+        assert_eq!(
+            (head, cut),
+            (
+                bytes[..bytes.len() - whole.len()].into(),
+                whole[..HALF].into()
+            )
+        );
+
+        let start = Instant::now();
+        let (_, mut archive) = f.save_snapshot(request(false, DC, SAVE)).await?;
+        halve();
+        assert_eq!(broken_off(&mut archive).await, HALF);
+        assert!(start.elapsed() < Duration::from_secs(1), "a timeout");
+        // The same on the leader itself.
+        let server = c.server(l).unwrap();
+        let (_, mut archive) = server.save_snapshot(request(false, DC, SAVE)).await?;
+        halve();
+        assert_eq!(broken_off(&mut archive).await, HALF);
+        assert_eq!(save(&f, false).await?.1, whole);
+
+        // The leader stops.
+        let (_, mut archive) = f.save_snapshot(request(false, DC, SAVE)).await?;
+        archive.read_exact(&mut vec![0; HALF]).await?;
+        c.crash(l);
+        assert!(broken_off(&mut archive).await < HALF);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, WIRE-006, SNAP-001
+#[test]
+fn a_cut_save_over_tls_has_no_clean_end() {
+    // ruling: M5-Q78: on 0x05 through a follower, without `close_notify`.
+    let pki = support::Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_incoming = true"),
+        ..Opts::default()
+    };
+    let client = pki.client("client.dc1.consul");
+    let mut sim = sim(200);
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        // Far more than the servers and the network hold.
+        for i in 0..12 {
+            c.propose(&c.all(), kv_set(&format!("pad{i}"), random(i, 512 << 10)))
+                .await?;
+        }
+        let preamble = Preamble {
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: client,
+                server_name: "server.dc1.consul".try_into()?,
+            }),
+            byte: 0x05,
+        };
+        let f = addr(followers(&c, l)[0]);
+        for cut in [false, true] {
+            let mut s = kiyome_rpc::dial(&TurmoilNet, &f, &preamble, AT_ONCE * 100).await?;
+            s.write_all(&snapshot_header(SAVE, false, DC)).await?;
+            s.shutdown().await?;
+            let mut bytes = vec![0; 1 << 10];
+            s.read_exact(&mut bytes).await?;
+            if cut {
+                cut_save(&c, l, 1 << 20);
+            }
+            let end = s.read_to_end(&mut bytes).await.map_err(|e| e.kind());
+            let archive = snapshot_reply(&bytes).await?.1;
+            if cut {
+                assert_eq!(end, Err(io::ErrorKind::UnexpectedEof));
+                assert!(archive.len() < 3 << 20, "{}", archive.len());
+            } else {
+                end.unwrap();
+                kiyome_snapshot::read_archive(&archive[..])?;
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001, SNAP-002
+#[test]
+fn a_relayed_restore_needs_its_announced_length() {
+    // ruling: M5-Q78, the other way round: an upload that dies has the clean end of a whole one.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("old", b"1".to_vec())).await?;
+        let old = c.converged(&c.all()).await?;
+        let archive = archive();
+        let relayed = async |len: usize| {
+            let to = Target {
+                group: [0; 16],
+                node: node_id(l, 3),
+            };
+            let header = snapshot_header(RESTORE, false, DC);
+            let len = (len as u64).to_be_bytes();
+            let mut s = turmoil::net::TcpStream::connect(addr(l)).await?;
+            s.write_all(&[&[0x56][..], &to.to_bytes(), &header, &len, &archive].concat())
+                .await?;
+            s.shutdown().await?;
+            let (bytes, end) = read_all(&mut s).await;
+            end?;
+            support::Result::Ok(snapshot_reply(&bytes).await?.0)
+        };
+        let before = last_log_index(&c.server(l).unwrap());
+        // Junk was to follow the archive; then more came than was announced.
+        for len in [archive.len() + 4, archive.len() - 1] {
+            refused(
+                &relayed(len).await?,
+                "the archive does not have the length it was announced with",
+            );
+        }
+        assert_eq!(last_log_index(&c.server(l).unwrap()), before);
+        assert_eq!(**c.converged(&c.all()).await?, **old);
+        refused(&relayed(archive.len()).await?, "");
+        assert_eq!(**c.converged(&c.all()).await?, restored(&archive));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A stream that fails: the end of an HTTP body that was cut.
+struct Broken;
+
+impl AsyncRead for Broken {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Poll::Ready(Err(io::Error::other("the body was cut")))
+    }
+}
+
+// req: WIRE-004, SNAP-001, SNAP-002
+#[test]
+fn a_cut_restore_restores_nothing() {
+    // ruling: M5-Q77.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("old", b"1".to_vec())).await?;
+        let old = c.converged(&c.all()).await?;
+        for i in [l, followers(&c, l)[0]] {
+            let s = c.server(i).unwrap();
+            let before = last_log_index(&c.server(l).unwrap());
+            let cut = tokio::io::AsyncReadExt::chain(Cursor::new(archive()), Broken);
+            assert_eq!(restore(&s, cut).await, Err("the body was cut".into()));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(last_log_index(&c.server(l).unwrap()), before);
+            assert_eq!(**c.converged(&c.all()).await?, **old);
+        }
+        // The slots are free.
+        restore(&c.server(l).unwrap(), Cursor::new(archive())).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001, ARC-6
+#[test]
+fn one_at_a_time() {
+    // ruling: M4c-Q102.
+    const SAVES: &str = "a snapshot save is already running";
+    const RESTORES: &str = "a snapshot restore is already running";
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        fill(&c).await?;
+        let archive = archive();
+        for i in [l, followers(&c, l)[0]] {
+            let s = c.server(i).unwrap();
+            let busy = async || {
+                let start = Instant::now();
+                let e = s.save_snapshot(request(false, DC, SAVE)).await.err();
+                assert_eq!(e.as_deref(), Some(SAVES), "s{i}");
+                let e = restore(&s, Cursor::new(archive.clone())).await;
+                assert_eq!(e, Err(RESTORES.into()), "s{i}");
+                assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+            };
+            let (_, mut first) = s.save_snapshot(request(false, DC, SAVE)).await?;
+            first.read_exact(&mut [0; 1]).await?;
+            busy().await;
+            drop(first);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            // That of the leader too, which a save through a follower holds.
+            for i in [i, l] {
+                save(&c.server(i).unwrap(), false).await?;
+            }
+
+            // A restore whose archive is still to come.
+            let begin = async || {
+                let (mut to, from) = tokio::io::duplex(1 << 20);
+                to.write_all(&archive[..1000]).await?;
+                let s = s.clone();
+                let first = tokio::spawn(async move { restore(&s, from).await });
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                support::Result::Ok((to, first))
+            };
+            let (to, first) = begin().await?;
+            busy().await;
+            first.abort();
+            assert!(first.await.unwrap_err().is_cancelled());
+            drop(to);
+            let (mut to, first) = begin().await?;
+            busy().await;
+            to.write_all(&archive[1000..]).await?;
+            drop(to);
+            first.await??;
+            fill(&c).await?;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Tells when the reader of `archive` has seen its end.
+struct Told(Cursor<Vec<u8>>, Arc<Notify>);
+
+impl AsyncRead for Told {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        if self.0.position() == self.0.get_ref().len() as u64 {
+            self.1.notify_one();
+        }
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn a_restore_outlives_its_caller() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        for (n, i) in [l, followers(&c, l)[0]].into_iter().enumerate() {
+            let archive = archive_with(50, &[(format!("k{n}"), random(7, 256 << 10))]);
+            let new = restored(&archive);
+            let s = c.server(i).unwrap();
+            let ended = Arc::new(Notify::new());
+            let told = Told(Cursor::new(archive), Arc::clone(&ended));
+            {
+                let call = restore(&s, told);
+                tokio::select! {
+                    biased;
+                    done = call => panic!("s{i}: {done:?} before the caller went away"),
+                    () = ended.notified() => {}
+                }
+            }
+            assert_ne!(c.data(l).unwrap(), new);
+            wait_until("the restore", || {
+                c.all().iter().all(|j| c.data(*j).unwrap() == new)
+            })
+            .await?;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A stale save of the last of three servers, which had led or had followed.
+fn stale_save_without_a_leader(led: bool) {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("a", b"1".to_vec())).await?;
+        c.converged(&c.all()).await?;
+        let f = followers(&c, l);
+        let (s, killed) = if led { (l, f[0]) } else { (f[0], l) };
+        c.crash(killed);
+        c.crash(f[1]);
+        let server = c.server(s).unwrap();
+        // On the test's clock, for the calls in the process.
+        wait_until("the survivor to lose its leader", || {
+            server.leader_addr().is_none()
+        })
+        .await?;
+        let read = async || {
+            let list = enc(&KeyRequest {
+                allow_stale: true,
+                ..KeyRequest::default()
+            });
+            let body = rpc(&addr(s), "KVS.List", &list).await?;
+            support::Result::Ok(de::<QueryMeta>(&body))
+        };
+        // On its own clock, which can be behind.
+        let before = loop {
+            let read = read().await?;
+            if !read.known_leader {
+                break read;
+            }
+            tokio::time::sleep(TICK).await;
+        };
+        // http-api.md §9.26: an archive, X-Consul-Knownleader false, the age as of other reads.
+        let header = snapshot_header(SAVE, true, DC);
+        let asked = snapshot_call(&addr(s), &header, None, false).await?;
+        let after = read().await?;
+        let ages = before.last_contact..=after.last_contact;
+        assert!(before.last_contact > 0);
+        assert!(ages.contains(&asked.0.last_contact), "{ages:?}");
+        // In the process its age is on the test's clock, which is not the server's.
+        let saves = [asked, save(&server, true).await?];
+        for (reply, archive) in saves {
+            assert_eq!(reply.error, "");
+            assert!(!reply.known_leader);
+            assert!(reply.last_contact > 0);
+            assert_eq!(reply.index, server.reader().snapshot().index());
+            assert_eq!(restored(&archive), c.data(s).unwrap());
+        }
+        // Without it nothing changes.
+        let header = snapshot_header(SAVE, false, DC);
+        let (reply, rest) = snapshot_call(&addr(s), &header, None, false).await?;
+        refused(&reply, "No cluster leader");
+        assert_eq!(rest, [] as [u8; 0]);
+        let done = server.save_snapshot(request(false, DC, SAVE)).await;
+        assert_eq!(done.err().as_deref(), Some("No cluster leader"));
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn stale_save_without_a_leader_on_a_former_leader() {
+    stale_save_without_a_leader(true);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn stale_save_without_a_leader_on_a_former_follower() {
+    stale_save_without_a_leader(false);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn stale_save_without_raft_state_is_refused() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        // rpc.md §9.3, §9.11: no archive of nothing, and no hold.
+        let start = Instant::now();
+        let header = snapshot_header(SAVE, true, DC);
+        let (reply, rest) = snapshot_call(&addr(1), &header, None, false).await?;
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        refused(&reply, "No cluster leader");
+        assert_eq!(rest, [] as [u8; 0]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn refusals_in_the_process() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let f = followers(&c, l);
+        // The archive is not read.
+        let refused = async |i: usize, stale: bool, dc: &str, text: &str| {
+            let server = c.server(i).unwrap();
+            let start = Instant::now();
+            let done = server.restore_snapshot(request(stale, dc, RESTORE), Broken);
+            assert_eq!(done.await, Err(text.into()), "s{i}");
+            assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        };
+        let refused_save = async |i: usize, dc: &str, text: &str| {
+            let server = c.server(i).unwrap();
+            let start = Instant::now();
+            let done = server.save_snapshot(request(false, dc, SAVE)).await;
+            assert_eq!(done.err().as_deref(), Some(text), "s{i}");
+            assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        };
+        for i in [l, f[0]] {
+            // rpc.md §9.11, §9.17 r; http-api.md §7.5.
+            refused(i, false, "nope", "No path to datacenter").await;
+            refused_save(i, "nope", "No path to datacenter").await;
+            refused(i, true, DC, "stale not allowed for restore").await;
+            let e = restore(&c.server(i).unwrap(), &b"garbage"[..]).await;
+            let text = "failed to decompress snapshot: unexpected EOF";
+            assert_eq!(e, Err(text.into()), "s{i}");
+        }
+        c.crash(l);
+        c.crash(f[1]);
+        wait_until("the survivor to lose its leader", || {
+            c.server(f[0]).is_some_and(|s| s.leader_addr().is_none())
+        })
+        .await?;
+        // rpc.md §9.11: at once, no hold.
+        refused(f[0], false, DC, "No cluster leader").await;
+        refused_save(f[0], DC, "No cluster leader").await;
+        Ok(())
+    });
+    cc.run(&mut sim);
 }

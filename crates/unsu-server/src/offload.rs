@@ -81,13 +81,26 @@ impl From<bool> for Kind {
 /// filters, never the other way round (ruling M5-Q40). Both go when `work` ends or panics, and
 /// `work` does not run when the future is dropped before.
 pub(crate) async fn offload<T>(kind: impl Into<Kind>, work: impl FnOnce() -> T) -> T {
+    let (done, _permit) = offload_on(kind, work).await;
+    done
+}
+
+/// As [`offload`], and gives the permit with the result, for work that goes on with it.
+pub(crate) async fn offload_on<T>(kind: impl Into<Kind>, work: impl FnOnce() -> T) -> (T, Permit) {
     let kind = kind.into();
     let _place = if kind == Kind::Filter {
         FILTERS.acquire().await.ok()
     } else {
         None
     };
-    Permit::acquire(kind != Kind::Short).await.run(work)
+    let permit = Permit::acquire(kind != Kind::Short).await;
+    (permit.run(work), permit)
+}
+
+/// How many permits and how many places of the filters are free.
+#[cfg(test)]
+pub(crate) fn free() -> (usize, usize) {
+    (PERMITS.available_permits(), FILTERS.available_permits())
 }
 
 /// All four permits: long work waits until they are dropped.

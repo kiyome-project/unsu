@@ -380,6 +380,52 @@ async fn nodes_up(c: &Cluster) -> Result<usize> {
     Ok(l)
 }
 
+// req: CAT-003, WIRE-004
+#[test]
+fn each_server_sends_its_own_coordinate() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        assert_eq!(listed_nodes(l).await, Vec::<String>::new());
+        // http-api.md §7.1: every server has one; server.md §8.1, §8.2: within 30 s and a flush.
+        within(Duration::from_secs(36), "three coordinates", || {
+            c.data(l).unwrap().coordinates().count() == 3
+        })
+        .await?;
+        assert_eq!(listed_nodes(l).await, ["s1", "s2", "s3"]);
+        // And again, not once.
+        let first = coordinates_index(&c, l);
+        within(Duration::from_secs(36), "newer coordinates", || {
+            coordinates_index(&c, l) > first
+        })
+        .await
+    });
+    sim.run()
+}
+
+// req: WIRE-001
+#[test]
+fn a_server_without_a_leader_does_not_warn_of_its_coordinate() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let logs = support::capture::Logs::default();
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+        isolate(l, &others);
+        // Two tries of at most 30 s, each held for 7 s.
+        tokio::time::sleep(Duration::from_secs(80)).await;
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    let count = |level| logs.count(level, "own coordinate not sent");
+    // The loss of the leader is logged already.
+    assert_eq!(count(tracing::Level::WARN), 0, "{:?}", logs.lines());
+    assert!(count(tracing::Level::DEBUG) >= 2);
+    Ok(())
+}
+
 /// Server `i`'s `Coordinates` table index.
 fn coordinates_index(c: &Cluster, i: usize) -> u64 {
     let s = c.server(i).unwrap().reader().snapshot();
@@ -529,13 +575,22 @@ fn pending_updates_are_dropped_at_revoke() -> Result {
     sim.client("test", async move {
         let old = nodes_up(&c).await?;
         let others: Vec<usize> = c.all().into_iter().filter(|i| *i != old).collect();
+        // Of no server: each sends its own coordinate too.
+        for n in ["dropped", "sent"] {
+            c.propose(&[old], register(n)).await?;
+        }
         prime(&c, old, "s1").await?;
         let s = c.server(old).unwrap();
-        let reply = rpc(&addr(old), "Coordinate.Update", &update("s2", Some(good()))).await?;
+        let reply = rpc(
+            &addr(old),
+            "Coordinate.Update",
+            &update("dropped", Some(good())),
+        )
+        .await?;
         assert_eq!(reply, EMPTY_MAP);
         assert_eq!(s.pending_coordinates(), Some(1));
         // Right after a flush, so the step-down comes long before the next one; the cluster stays
-        // connected, so a flush that took s2 first would commit it and show it below.
+        // connected, so a flush that took it first would commit it and show it below.
         transfer_leader(old).await?; // ruling: M4c-Q139
         let new = c.wait_leader(&others).await?;
         within(
@@ -546,15 +601,20 @@ fn pending_updates_are_dropped_at_revoke() -> Result {
         .await?;
         assert_eq!(s.pending_coordinates(), None);
         // Forwarded to the new leader, which buffers and applies it.
-        let reply = rpc(&addr(old), "Coordinate.Update", &update("s3", Some(good()))).await?;
+        let reply = rpc(
+            &addr(old),
+            "Coordinate.Update",
+            &update("sent", Some(good())),
+        )
+        .await?;
         assert_eq!(reply, EMPTY_MAP);
         assert_eq!(s.pending_coordinates(), None);
-        listed_within(new, "s3").await?;
+        listed_within(new, "sent").await?;
         tokio::time::sleep(BATCH_WAIT).await;
         for i in c.all() {
             assert!(
-                !listed_nodes(i).await.contains(&"s2".to_owned()),
-                "s2 on s{i}"
+                !listed_nodes(i).await.contains(&"dropped".to_owned()),
+                "on s{i}"
             );
         }
         Ok(())

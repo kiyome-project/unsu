@@ -38,8 +38,8 @@ pub const EVENT_BUFFER: usize = 256; // ruling: M4d-Q15
 
 /// `Vsn` of every Consul 2.1.1 member: memberlist 1, 5, 2 and Serf 2, 5, 4.
 const VSN: Vsn = Vsn([1, 5, 2, 2, 5, 4]); // gossip.md §3, §8.1 (obs)
-/// The version part of the `build` tag.
-const BUILD_VERSION: &str = "2.1.1"; // gossip.md §4 `build`; ruling: M4d-Q11
+/// The Consul version that unsu shows as its own: the version part of the `build` tag.
+pub const BUILD_VERSION: &str = "2.1.1"; // gossip.md §4 `build`; ruling: M4d-Q11
 /// The revision part of the `build` tag without `UNSU_REVISION`.
 const NO_REVISION: &str = "00000000"; // ruling: M4d-Q11
 /// The `role` of a server.

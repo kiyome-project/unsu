@@ -64,12 +64,12 @@ fn raft_timings_follow_the_multiplier() {
 // req: ARC-6
 #[test]
 fn restore_settings_come_from_limits() {
-    // ruling M4c-Q10: defaults 1 << 30 and 1 << 22.
+    // rulings: M4c-Q10, M5-Q91: defaults 1 << 30 and 1 << 26.
     assert_eq!(
         config(&server_hcl("")).restore(),
         RestoreSettings {
             max_bytes: 1 << 30,
-            max_elements: 1 << 22,
+            max_elements: 1 << 26,
         }
     );
     assert_eq!(

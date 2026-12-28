@@ -1,5 +1,9 @@
 //! OS glue; see `docs/spec/03-architecture.md` section 2.
 
+mod host;
+
+pub use host::{Cpu, Disk, Host, HostInfo, Memory, host};
+
 use std::collections::BTreeSet;
 use std::io;
 use std::net::Ipv4Addr;

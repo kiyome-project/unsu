@@ -1030,6 +1030,31 @@ pub fn tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
+/// The members of `archive`'s tar, by name and data.
+pub fn members(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read as _;
+    let mut tar = Vec::new();
+    flate2::read::GzDecoder::new(archive)
+        .read_to_end(&mut tar)
+        .unwrap();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while tar[at..at + 512].iter().any(|&b| b != 0) {
+        let h = &tar[at..at + 512];
+        let name = String::from_utf8(h[..100].split(|&b| b == 0).next().unwrap().to_vec()).unwrap();
+        let size = usize::from_str_radix(
+            std::str::from_utf8(&h[124..135])
+                .unwrap()
+                .trim_matches(['\0', ' ']),
+            8,
+        )
+        .unwrap();
+        out.push((name, tar[at + 512..at + 512 + size].to_vec()));
+        at += 512 + size.next_multiple_of(512);
+    }
+    out
+}
+
 /// A Consul archive of an `Fsm` that holds the `kv` entries, the last at `index`, saved at
 /// `index` (`snapshot.md` §1).
 pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
@@ -1424,7 +1449,7 @@ pub async fn snapshot_call(
 }
 
 /// A `tracing` subscriber that keeps each event from INFO up (openraft and turmoil write GiB
-/// below it) as `target message key=value ...`.
+/// below it), and those of a snapshot from DEBUG up, as `target message key=value ...`.
 pub mod capture {
     use std::fmt::Write as _;
     use std::sync::{Arc, Mutex};
@@ -1466,7 +1491,13 @@ pub mod capture {
 
     impl Subscriber for Logs {
         fn enabled(&self, m: &Metadata<'_>) -> bool {
-            *m.level() <= Level::INFO
+            let debug = ["unsu_server::snapshot_conn", "unsu_server::coordinates"];
+            *m.level()
+                <= if debug.contains(&m.target()) {
+                    Level::DEBUG
+                } else {
+                    Level::INFO
+                }
         }
         fn new_span(&self, _: &Attributes<'_>) -> Id {
             Id::from_u64(1)

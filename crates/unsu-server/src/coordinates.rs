@@ -1,18 +1,22 @@
 //! The leader's coordinate batching (`server.md` §8.1; rulings M4d-Q51, Q65 to Q67):
 //! `Coordinate.Update` buffers into [`Pending`] while the `coordinates` subsystem runs, and the
-//! subsystem proposes the buffer every [`PERIOD`] in slices of [`BATCH_SIZE`].
+//! subsystem proposes the buffer every [`PERIOD`] in slices of [`BATCH_SIZE`]. And [`send_own`],
+//! with which every server sends its own (`server.md` §8.2).
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kiyome_core::Clock;
+use kiyome_core::{Clock, Env, rng::below};
+use kiyome_gossip::{Pool, Transport};
 use tokio_util::sync::CancellationToken;
-use tracing::warn;
+use tracing::{debug, warn};
+use unsu_rpc::{NO_LEADER, Request};
 use unsu_state::node_key;
-use unsu_structs::Coordinate;
+use unsu_structs::{Coordinate, CoordinateCoordinate, CoordinateUpdateRequest};
 
 use crate::endpoints::{batch_entry, batch_slices};
 use crate::raft::{MAX_ENTRY, logged};
@@ -32,6 +36,52 @@ pub(crate) const MAX_UPDATE: usize = 4 << 10; // ruling: M4d-Q65
 /// The flush period: [`DEV_PERIOD`] with `-dev`, else [`PERIOD`].
 pub(crate) fn period(dev: bool) -> Duration {
     if dev { DEV_PERIOD } else { PERIOD }
+}
+
+/// How long an agent waits at least before it sends its own coordinate, at most twice that
+/// (`server.md` §8.2): 15 s, or a second for each 64 members.
+fn sync_interval(members: usize) -> Duration {
+    let members = u32::try_from(members).unwrap_or(u32::MAX);
+    (Duration::from_secs(1) * members / 64).max(Duration::from_secs(15))
+}
+
+/// Sends this server's coordinate in the LAN pool to the leader, again and again (`server.md`
+/// §8.2), as every agent does. An update that fails is logged: the next one follows.
+pub(crate) async fn send_own<T: Transport>(
+    server: Server,
+    lan: Arc<Pool<T>>,
+    env: Env,
+    stop: CancellationToken,
+) {
+    let sending = async {
+        loop {
+            let least = sync_interval(lan.members().len());
+            let more = below(&**env.rng(), u64::try_from(least.as_millis()).unwrap_or(0));
+            let wait = least + Duration::from_millis(more.unwrap_or(0));
+            env.clock().sleep(wait).await;
+            let c = lan.coordinate();
+            let request = Request::CoordinateUpdate(Box::new(CoordinateUpdateRequest {
+                datacenter: server.0.config.datacenter.clone(),
+                node: server.0.config.node_name.clone(),
+                coord: Some(Box::new(CoordinateCoordinate {
+                    adjustment: c.adjustment,
+                    error: c.error,
+                    height: c.height,
+                    vec: Some(c.vec),
+                })),
+                ..CoordinateUpdateRequest::default()
+            }));
+            let me = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+            // unsu texts
+            match server.call(request, me).await {
+                Ok(_) => {}
+                // The loss of the leader is logged already.
+                Err(e) if e.ends_with(NO_LEADER) => debug!("own coordinate not sent: no leader"),
+                Err(e) => warn!(error = ?logged(&e), "own coordinate not sent"),
+            }
+        }
+    };
+    stop.run_until_cancelled(sending).await;
 }
 
 /// The updates waiting for the next flush, by [`node_key`] (the segment is always empty, ruling
@@ -195,9 +245,17 @@ pub(crate) async fn run(
 mod tests {
     use kiyome_testkit::FakeClock;
     use tokio::sync::Notify;
-    use unsu_structs::CoordinateCoordinate;
 
     use super::*;
+
+    // req: CAT-003
+    #[test]
+    fn the_sync_interval_grows_with_the_pool() {
+        // server.md §8.2
+        for (members, least) in [(4, 15), (960, 15), (1920, 30), (6400, 100)] {
+            assert_eq!(sync_interval(members), Duration::from_secs(least));
+        }
+    }
     use crate::support::capture;
 
     fn update(node: &str, x: f64) -> Coordinate {

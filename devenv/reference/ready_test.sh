@@ -15,6 +15,8 @@ m='{"Name":"a","Tags":{"Status":"1"},"Status":1,"X":1}'
 eq alive_all "$(printf '[%s,%s,%s,%s]' "$m" "$m" "$m" "$m" | alive_count)" 4
 d='{"Name":"d","Tags":{},"Status":3,"X":1}'
 eq alive_some "$(printf '[%s,%s,%s,%s]' "$m" "$m" "$m" "$d" | alive_count)" 3
+s='{"Name":"s","ProtocolMin":1,"Status":1,"Tags":{"Status":"1"}}'
+eq alive_sorted "$(printf '[%s,%s]' "$s" "$s" | alive_count)" 2 # unsu writes the keys in order
 c='{"Node":"n","CheckID":"serfHealth","Status":"passing"}'
 o='{"Node":"n","CheckID":"web","Status":"passing"}'
 eq serf_three "$(printf '[%s,%s,%s,%s]' "$c" "$c" "$c" "$o" | serf_count)" 3

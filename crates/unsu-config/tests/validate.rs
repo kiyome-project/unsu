@@ -201,13 +201,13 @@ fn multiplier_out_of_range_is_refused() {
 // req: RFT-003, ARC-7
 #[test]
 fn config_restore_limits_above_the_ceiling_are_refused() {
-    // ruling: M4d-Q58: the user bounds, which re-encode within the apply ceiling (M4c-Q115).
+    // rulings: M4d-Q58, M5-Q91.
     let limits = |key: &str, n: u64| server_hcl(&format!("limits {{\n  {key} = {n}\n}}"));
     for (key, max) in [
         ("restore_max_bytes", unsu_config::RESTORE_USER_MAX_BYTES),
         (
             "restore_max_elements",
-            unsu_config::RESTORE_USER_MAX_ELEMENTS,
+            unsu_config::RESTORE_MAX_ELEMENTS_CEILING,
         ),
     ] {
         assert_eq!(
@@ -216,6 +216,7 @@ fn config_restore_limits_above_the_ceiling_are_refused() {
         );
         load(&limits(key, max)).unwrap();
     }
+    assert_eq!(unsu_config::RESTORE_USER_MAX_BYTES, 8 << 30);
     assert_eq!(unsu_config::RESTORE_MAX_BYTES_CEILING, 16 << 30);
     assert_eq!(unsu_config::RESTORE_MAX_ELEMENTS_CEILING, 1 << 28);
 }
@@ -272,11 +273,8 @@ fn server_defaults() {
     assert_eq!(c.limits.rpc_max_conns_per_client, 100);
     assert_eq!(c.limits.kv_max_value_size, 524_288);
     assert_eq!(c.limits.restore_max_bytes, 1 << 30);
-    // ruling: M4d-Q58.
-    assert_eq!(
-        c.limits.restore_max_elements,
-        (1 << 22).min(unsu_config::RESTORE_USER_MAX_ELEMENTS)
-    );
+    // ruling: M5-Q91.
+    assert_eq!(c.limits.restore_max_elements, 1 << 26);
     assert!(!c.leave_on_terminate && c.skip_leave_on_interrupt);
     assert!(c.encrypt_verify_incoming && c.encrypt_verify_outgoing);
     assert_eq!(c.tls.internal_rpc.tls_min_version, "TLSv1_2");
@@ -874,6 +872,7 @@ fn cidrs() {
         ("::ffff:0:0/96", "0.0.0.0/0"),
     ] {
         assert_eq!(cidr(one), cidr(same), "{one}");
+        assert_eq!(cidr(one).to_string(), same);
     }
     assert_ne!(cidr("10.0.0.0/8"), cidr("10.0.0.0/9"));
     for none in [

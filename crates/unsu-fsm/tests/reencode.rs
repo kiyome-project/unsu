@@ -1,24 +1,15 @@
-//! How much a restored record grows when it is saved again (ruling M4d-Q58):
-//! the measurement behind `unsu_config::REENCODE_UNIT_GROWTH` and
-//! `REENCODE_EXTRA_BYTES_PER_UNIT`, and the user restore bounds derived from them.
-//! `cargo nextest run -p unsu-fsm --test reencode --no-capture` prints the table, so the
-//! constants are re-measured by running it.
+//! The size a restored state saves as, for every struct that a record can hold (ruling M4d-Q75).
 
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing,
-    clippy::cast_precision_loss
+    clippy::indexing_slicing
 )] // test-only
 
 use kiyome_snapshot::{Configuration, SnapshotMeta, StateBin, read_archive, write_archive};
 use proptest::prelude::*;
 use serde_json::{Value as Json, json};
-use unsu_config::{
-    REENCODE_EXTRA_BYTES_PER_UNIT, REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING,
-    RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS,
-};
 use unsu_fsm::{
     Fsm, MessageType as M, NO_RESTORE_LIMITS, RestoreLimits, SavedSize, prepare_restore,
     restore_units, save_snapshot, saved_size,
@@ -191,55 +182,6 @@ fn cost(bin: &[u8]) -> SavedSize {
     size
 }
 
-// req: SNAP-001, ARC-6
-#[test]
-fn reencoded_size_per_element_is_bounded() {
-    let meta = SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
-    let (mut max_growth, mut max_extra) = (0_f64, 0_f64);
-    eprintln!(
-        "{:<22} {:<75} {:>8} {:>8} {:>9} {:>9}",
-        "kind", "field", "in u", "out u", "in B", "out B"
-    );
-    for &(kind, path) in PROBES {
-        let raw = kiyome_codec::to_vec(&probe(kind, path)).unwrap();
-        let mut bin = Vec::new();
-        StateBin::write_header(&mut bin, 1).unwrap();
-        StateBin::write_record(&mut bin, kind.id(), &raw);
-        let (in_units, in_bytes) = (cost(&bin).units, cost(&bin).bytes);
-        let archive = write_archive(Vec::new(), &meta, &bin, 0).unwrap();
-
-        let mut fsm = Fsm::new();
-        fsm.install_restore(
-            prepare_restore(archive.as_slice(), NO_RESTORE_LIMITS).unwrap(),
-            1,
-        )
-        .unwrap();
-        let saved =
-            save_snapshot(&fsm.snapshot(), Vec::new(), &meta, 0, NO_RESTORE_LIMITS).unwrap();
-        let out = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
-        let (out_units, out_bytes) = (out.units, out.bytes);
-
-        eprintln!(
-            "{:<22} {:<75} {in_units:>8} {out_units:>8} {in_bytes:>9} {out_bytes:>9}",
-            format!("{kind:?}"),
-            path
-        );
-        max_growth = max_growth.max(out_units as f64 / in_units as f64);
-        max_extra = max_extra.max(out_bytes.saturating_sub(in_bytes) as f64 / in_units as f64);
-        assert!(
-            out_units <= REENCODE_UNIT_GROWTH * in_units,
-            "{kind:?} {path}: {out_units} units from {in_units}"
-        );
-        assert!(
-            out_bytes <= in_bytes + REENCODE_EXTRA_BYTES_PER_UNIT * in_units,
-            "{kind:?} {path}: {out_bytes} bytes from {in_bytes} ({in_units} units)"
-        );
-    }
-    eprintln!(
-        "max units out per unit in: {max_growth:.2}; max extra bytes per unit in: {max_extra:.2}"
-    );
-}
-
 /// Register records whose node's fields repeat in each of `n` checks (ruling M4d-Q75): large
 /// `NodeMeta`, `TaggedAddresses`, a long node name, and the node record last, after its checks
 /// (the last node record wins).
@@ -295,7 +237,7 @@ fn restored(kind: M, records: &[Json]) -> (unsu_fsm::PreparedRestore, Fsm) {
         StateBin::write_record(&mut bin, kind.id(), &kiyome_codec::to_vec(r).unwrap());
     }
     let archive = write_archive(Vec::new(), &meta(), &bin, 0).unwrap();
-    let prepared = || prepare_restore(archive.as_slice(), NO_RESTORE_LIMITS).unwrap();
+    let prepared = || prepare_restore(|| Ok(archive.as_slice()), NO_RESTORE_LIMITS).unwrap();
     let mut fsm = Fsm::new();
     fsm.install_restore(prepared(), 1).unwrap();
     (prepared(), fsm)
@@ -358,6 +300,9 @@ fn limits(max_elements: u64, state_bin: u64) -> RestoreLimits {
             small_member: 1 << 20,
         },
         max_elements,
+        decoded_bytes: u64::MAX,
+        max_structs: usize::MAX,
+        max_depth: usize::MAX,
     }
 }
 
@@ -450,14 +395,15 @@ fn restore_copies_are_charged_to_the_byte_budget() {
     let budget = limits(1 << 22, 1 << 20);
     let long = archive(&"x".repeat(16 << 10));
     assert_eq!(
-        prepare_restore(long.as_slice(), budget)
+        prepare_restore(|| Ok(long.as_slice()), budget)
             .unwrap_err()
             .to_string(),
         "snapshot restore copies more than 1048576 bytes of names into its records \
          (limits.restore_max_bytes)"
     );
     // A short name with the same checks fits.
-    prepare_restore(archive("n").as_slice(), budget).unwrap();
+    let short = archive("n");
+    prepare_restore(|| Ok(short.as_slice()), budget).unwrap();
 }
 
 proptest! {
@@ -496,34 +442,11 @@ proptest! {
         let saved = save_snapshot(&snap, Vec::new(), &meta(), 0, limits);
         prop_assert_eq!(saved.is_ok(), fits);
         if let Ok(saved) = saved {
-            prop_assert!(prepare_restore(saved.as_slice(), limits).is_ok());
+            prop_assert!(prepare_restore(|| Ok(saved.as_slice()), limits).is_ok());
         } else {
             // And what it refuses, the install refuses too.
             let any = save_snapshot(&snap, Vec::new(), &meta(), 0, NO_RESTORE_LIMITS).unwrap();
-            prop_assert!(prepare_restore(any.as_slice(), limits).is_err());
+            prop_assert!(prepare_restore(|| Ok(any.as_slice()), limits).is_err());
         }
     }
-}
-
-/// Whether a restore of `n` units and [`RESTORE_USER_MAX_BYTES`] re-encodes within the apply
-/// ceiling.
-fn fits(n: u64) -> bool {
-    let units = n.checked_mul(REENCODE_UNIT_GROWTH);
-    let bytes = n
-        .checked_mul(REENCODE_EXTRA_BYTES_PER_UNIT)
-        .and_then(|b| b.checked_add(RESTORE_USER_MAX_BYTES));
-    units.is_some_and(|u| u <= RESTORE_MAX_ELEMENTS_CEILING)
-        && bytes.is_some_and(|b| b <= RESTORE_MAX_BYTES_CEILING)
-}
-
-// req: SNAP-001, ARC-6
-#[test]
-fn user_restore_ceilings_fit_the_apply_ceiling() {
-    // ruling: M4d-Q58.
-    assert_eq!(RESTORE_USER_MAX_BYTES, 8 << 30);
-    assert!(RESTORE_USER_MAX_ELEMENTS.is_power_of_two());
-    assert!(fits(RESTORE_USER_MAX_ELEMENTS));
-    assert!(!fits(2 * RESTORE_USER_MAX_ELEMENTS));
-    assert!(REENCODE_UNIT_GROWTH.is_power_of_two());
-    assert!(REENCODE_EXTRA_BYTES_PER_UNIT.is_power_of_two());
 }

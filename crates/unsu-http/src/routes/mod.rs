@@ -1,11 +1,15 @@
 //! The routes, one file for each group.
 
+mod agent;
 mod catalog;
 mod coordinate;
 mod health;
+mod internal;
 mod kv;
+pub(crate) mod operator;
 mod query;
 mod session;
+mod snapshot;
 mod status;
 pub(crate) mod txn;
 
@@ -54,6 +58,10 @@ pub(crate) fn router() -> Router<Api> {
         .merge(coordinate::router())
         .merge(txn::router())
         .merge(query::router())
+        .merge(operator::router())
+        .merge(snapshot::router())
+        .merge(internal::router())
+        .merge(agent::router())
 }
 
 /// Puts `given`, from beside the body, in place of what the body says, unless it is empty.

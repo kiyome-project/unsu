@@ -423,20 +423,29 @@ fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
         || conn.is_some_and(|c| allowed.iter().any(|cidr| cidr.contains(c.client().ip())))
 }
 
-/// `ns` and `partition` may be empty only, but the status routes, a transaction and the routes of
-/// queries ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52;
-/// `fixtures/api/server-agent/logs/w20-1.txt`).
+/// `ns` and `partition` may be empty only, but the status routes, a transaction, a snapshot, the
+/// routes of queries, of the operator and of the agent ignore them, but for `partition` on two
+/// (http-api.md §3.3, §9.10, §9.18, §9.26; rulings M5-Q52, Q81; `fixtures/api/server-agent/logs/w20-1.txt`).
 fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
+    const IGNORED_BELOW: [&str; 5] = [
+        "/v1/agent/",
+        "/v1/status/",
+        "/v1/query/",
+        "/v1/operator/raft/",
+        "/v1/operator/autopilot/",
+    ];
     let ignored = match path {
         "/v1/txn" => method != Method::GET,
-        "/v1/query" => true,
-        _ => path.starts_with("/v1/status/") || path.starts_with("/v1/query/"),
+        "/v1/query" | "/v1/snapshot" => true,
+        _ => IGNORED_BELOW.iter().any(|below| path.starts_with(below)),
     };
-    if ignored {
-        return Ok(());
-    }
+    let reads_partition = matches!(
+        path,
+        "/v1/operator/raft/transfer-leader" | "/v1/agent/members"
+    );
     for (key, feature) in [("ns", "Namespaces are"), ("partition", "Partitions are")] {
-        if query.get(key).is_some_and(|v| !v.is_empty()) {
+        let ignored = ignored && !(key == "partition" && reads_partition);
+        if !ignored && query.get(key).is_some_and(|v| !v.is_empty()) {
             return Err(text(
                 StatusCode::BAD_REQUEST,
                 format!(
@@ -594,8 +603,7 @@ mod tests {
                 "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature",
             ),
         ] {
-            // http-api.md §9.18. Those of autopilot are recorded as ignoring both
-            // (`fixtures/api/server-agent/logs/w20-1.txt`), and have no route yet.
+            // http-api.md §9.18.
             for (method, path) in [
                 ("GET", "/v1/kv/a"),
                 ("PUT", "/v1/kv/a"),
@@ -621,10 +629,16 @@ mod tests {
                 ("POST", "/v1/query"),
                 ("PUT", "/v1/query/x"),
                 ("DELETE", "/v1/query/x"),
+                ("PUT", "/v1/operator/autopilot/configuration"),
+                ("DELETE", "/v1/operator/raft/peer"),
             ] {
                 assert!(check(method, path, q).is_ok(), "{method} {path}");
             }
         }
+        // http-api.md §9.26
+        let transfer = "/v1/operator/raft/transfer-leader";
+        assert!(check("POST", transfer, "ns=x&partition=").is_ok());
+        assert!(check("POST", transfer, "partition=x").is_err());
         assert!(check("PUT", "/v1/kv/a", "ns=&partition=").is_ok());
         let both = check("PUT", "/v1/kv/a", "partition=x&ns=x").unwrap_err();
         assert!(
@@ -645,7 +659,11 @@ mod tests {
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
-            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let api = Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                unsu_server::Gossip::default(),
+            );
             for (cap, policy) in [(Cap::General, None), (Cap::Kv, Some("allow"))] {
                 let handler = async move |(State(api), .., sent): WriteArgs| {
                     let read = bytes(&api.config.limits, sent, cap).await;
@@ -681,7 +699,11 @@ mod tests {
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
-            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let api = Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                unsu_server::Gossip::default(),
+            );
             let config = Arc::clone(&api.config);
             let app = route("/", &[Method::GET, Method::PUT], put(async || "put")).with_state(api);
             let ask = |method| {

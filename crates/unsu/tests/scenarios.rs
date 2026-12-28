@@ -1,15 +1,8 @@
 //! The scenarios recorded from a Consul 2.1.1 server that leads (`fixtures/api/recorded-server/`),
-//! replayed against `unsu agent -dev` (ruling M5-Q59). Not among them:
-//! - `status`, whose lists name the four agents of the recorded cluster; its steps are in
-//!   `crates/unsu-http/tests/conventions.rs`;
-//! - `coordinate-cluster`, for the same reason, in `coordinate.rs` there;
-//! - `conventions`, with steps of the agent's routes. 20 of its 44 steps are in `conventions.rs`
-//!   and `kv.rs` there. The rest is not compared with the recording yet: `register`, `put`,
-//!   `stale`, `stale-max-stale`, `consistent`, `cached-…` and `kv-cached`, `index-…` but for
-//!   `index-invalid`, `pretty`, `gzip` and `gzip-error`, `dc-own`, `peer-param`, `filter-…` and
-//!   `json-malformed-body`;
-//! - those of routes that unsu does not serve yet: `agent`, `agent-node`, `agent-self`, the three
-//!   of `operator`, and `snapshot`.
+//! replayed against `unsu agent -dev` (ruling M5-Q59). `compat-api` (`fixtures/api/compat.sh`)
+//! replays all twenty against three servers and a client agent. Not among those here, as they need
+//! that cluster or differ in a known step: `agent`, `agent-node`, `agent-self`, `conventions`,
+//! `coordinate-cluster`, `status` and the three of `operator`.
 
 #![allow(
     clippy::unwrap_used,
@@ -44,8 +37,10 @@ fn healthy(http: &HttpTransport, url: &str, node: &str) -> bool {
 
 /// Replays scenario `name` against a server of its own. Nothing may differ from the recording.
 fn replay(name: &str) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/api");
-    let scenario = Scenario::load(&dir.join(format!("scenarios/{name}.toml"))).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = root.join("fixtures/api");
+    let mut scenario = Scenario::load(&dir.join(format!("scenarios/{name}.toml"))).unwrap();
+    scenario.root = root;
     let recorded = fixtures::read(&dir.join(format!("recorded-server/{name}.json"))).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let args = ["-dev", "-node=server-1", "-datacenter=unsu-ref"];
@@ -62,7 +57,9 @@ fn replay(name: &str) {
 
     let replayed = fixtures::record(&scenario, &url, &http).unwrap();
     // The leader takes a node that is no member out of the catalog after 60 s (server.md §10).
-    assert!(healthy(&http, &url, "client-1"), "the replay took too long");
+    // The restore of `snapshot` takes it out too.
+    let is_there = name == "snapshot" || healthy(&http, &url, "client-1");
+    assert!(is_there, "the replay took too long");
     let mut differences = fixtures::compare(&recorded, &replayed, &scenario.normalize);
     // `/steps/3/…` with the name of the step
     for (i, step) in scenario.steps.iter().enumerate() {
@@ -84,5 +81,5 @@ macro_rules! scenarios_replay_as_recorded {
     )*};
 }
 scenarios_replay_as_recorded! {
-    catalog coordinate health index_tables kv kv_smoke near_node_meta query session txn
+    catalog coordinate health index_tables kv kv_smoke near_node_meta query session snapshot txn
 }

@@ -2,7 +2,8 @@
 //! (FSM-3, SNAP-001, SNAP-002; `docs/protocol/snapshot.md` §4 to §6).
 //!
 //! `state.bin` is the header `{LastIndex}` and then `[type][msgpack value]`
-//! records. Restore decodes every record into a [`Restore`] off the store
+//! records. Restore reads the archive twice and holds one record at a time
+//! (ruling M5-Q76): it decodes every record into a [`Restore`] off the store
 //! and installs it only when all of them decoded, so a failed restore leaves
 //! the store, its index and its watches as they were. Records of types unsu
 //! does not model are kept as they are and written back on save (ruling
@@ -16,18 +17,22 @@ use std::io::{self, Read, Write};
 use MessageType as M;
 use kiyome_codec::{Budget, Options};
 use kiyome_snapshot::{
-    ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError, write_archive_with,
+    ArchiveError, Limits, RecordReader, SnapshotMeta, StateBin, StateBinError,
+    read_archive_streamed, write_archive_with,
 };
-use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::ser::SerializeStruct as _;
+use serde::{Serialize, Serializer};
 use unsu_state::{
     Object, Restore, Snapshot, StateError, Store, index_records, register_copy_bytes,
-    register_record,
 };
-use unsu_structs::{Coordinates, HealthCheck, Node, NodeService};
+use unsu_structs::{
+    Coordinate, Coordinates, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
+    RegisterRequest, Session, SystemMetadataEntry,
+};
 
 use crate::apply::{Fsm, MessageType};
-use crate::size::{SavedSize, State, header_len, saved_size};
+use crate::size::{SavedSize, State, header_len, len, saved_size};
 
 /// Opaque record types by their place in the persist order (§5): before the
 /// catalog (virtual IPs), after sessions (ACLs), after autopilot (legacy
@@ -58,23 +63,38 @@ pub struct RestoreLimits {
     /// Decode units all of `state.bin`'s records may cost together: one per
     /// record, plus its elements under the rules of
     /// `kiyome_codec::Options::max_elements`. Checked by a pass
-    /// that allocates nothing, before any record is decoded.
+    /// that keeps nothing, before any record is decoded.
     pub max_elements: u64,
+    /// Bytes of memory that a restore may take: its records once decoded, as
+    /// `kiyome_codec::Options::max_bytes` counts them, what the store's maps take for each
+    /// object, and the largest record (ruling M5-Q91). For user restores alone: a state that the
+    /// cluster took in small writes can count as more than its `state.bin`, and [`check_save`]
+    /// does not look at it.
+    pub decoded_bytes: u64,
+    /// Structs inside each other in one record, as `kiyome_codec::Options::max_struct_depth`
+    /// counts them.
+    pub max_structs: usize,
+    /// Lists, maps and structs inside each other in one record, as
+    /// `kiyome_codec::Options::max_depth` counts them.
+    pub max_depth: usize,
 }
 
 /// The limits [`Fsm::restore`] applies unless [`Fsm::with_restore_limits`]
 /// sets others: 1 GiB for `state.bin`, 1 MiB for `meta.json` and
-/// `SHA256SUMS`, and 2^22 decode units. A restore is a trust boundary, so a
+/// `SHA256SUMS`, 2^26 decode units, and 1 GiB decoded. A restore is a trust boundary, so a
 /// larger member is refused unread, and a larger state undecoded.
 // ruling: 1 GiB is unsu's default, not Consul's (no limit is recorded); the Phase 1 snapshot's
 // state.bin is 22 KB. The server config (M4) can override it through `with_restore_limits`.
-// ruling: M4c-Q9, an absolute budget of 2^22 units, not a multiple of the input length.
+// ruling: M5-Q91: the bytes bound the memory, the units the work.
 pub const DEFAULT_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     archive: Limits {
         state_bin: 1 << 30,
         small_member: 1 << 20,
     },
-    max_elements: 1 << 22,
+    max_elements: 1 << 26,
+    decoded_bytes: 1 << 30,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 /// The size a state must not exceed, so that a snapshot of it can be built and restored on every
@@ -88,6 +108,9 @@ pub const STATE_CEILING: RestoreLimits = RestoreLimits {
         small_member: 1 << 20,
     },
     max_elements: 1 << 28,
+    decoded_bytes: u64::MAX,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 /// `part` of `of` of the size in `limits`.
@@ -98,6 +121,7 @@ fn share(limits: RestoreLimits, part: u64, of: u64) -> RestoreLimits {
             ..limits.archive
         },
         max_elements: limits.max_elements / of * part,
+        ..limits
     }
 }
 
@@ -121,6 +145,9 @@ pub const NO_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
         small_member: u64::MAX,
     },
     max_elements: u64::MAX,
+    decoded_bytes: u64::MAX,
+    max_structs: usize::MAX,
+    max_depth: usize::MAX,
 };
 
 /// The first record type of Consul Enterprise (§5.1).
@@ -197,6 +224,14 @@ pub enum SnapshotError {
         /// The budget, [`Limits::state_bin`].
         limit: u64,
     },
+    /// A restore whose records decode to more than [`RestoreLimits::decoded_bytes`] (ruling
+    /// M5-Q91).
+    // unsu text: names the config key, as `TooLarge` does.
+    #[error("snapshot decodes to more than {limit} bytes (limits.restore_max_bytes)")]
+    DecodedTooLarge {
+        /// The budget.
+        limit: u64,
+    },
     /// A state whose `state.bin` would be over a save's limits (ruling M4d-Q75).
     // unsu text
     #[error(
@@ -245,8 +280,91 @@ pub enum SnapshotError {
     Install(#[from] kiyome_state::Error),
 }
 
-fn decode<T: DeserializeOwned>(kind: u8, raw: &[u8]) -> Result<T, SnapshotError> {
-    kiyome_codec::from_slice(raw).map_err(|source| SnapshotError::Decode { kind, source })
+/// The bytes of memory that the records of a restore may take, and how many are left
+/// (ruling M5-Q91).
+struct Decoded {
+    limits: RestoreLimits,
+    left: Budget,
+    /// The length of the largest record so far.
+    largest: u64,
+}
+
+impl Decoded {
+    fn new(limits: RestoreLimits) -> Self {
+        Self {
+            limits,
+            left: byte_budget(limits.decoded_bytes, limits),
+            largest: 0,
+        }
+    }
+
+    /// Charges the reader's buffer, which grows to twice the largest record and stays.
+    fn record(&mut self, raw: &[u8]) -> Result<(), SnapshotError> {
+        let more = len(raw).saturating_sub(self.largest);
+        self.largest = self.largest.saturating_add(more);
+        self.charge(more.saturating_mul(2))
+    }
+
+    /// The value of the record `raw`.
+    fn value<T: DeserializeOwned>(&mut self, kind: u8, raw: &[u8]) -> Result<T, SnapshotError> {
+        let limit = self.limits.decoded_bytes;
+        let error = |source| match source {
+            kiyome_codec::Error::ByteBudget { .. } => SnapshotError::DecodedTooLarge { limit },
+            source => SnapshotError::Decode { kind, source },
+        };
+        let (value, used) =
+            kiyome_codec::from_slice_partial_budget(raw, &mut self.left).map_err(error)?;
+        // A list with more elements than its struct has fields.
+        match raw.len() - used {
+            0 => Ok(value),
+            n => Err(error(kiyome_codec::Error::TrailingBytes(n))),
+        }
+    }
+
+    fn charge(&mut self, bytes: u64) -> Result<(), SnapshotError> {
+        let left = (self.left.remaining_bytes().checked_sub(bytes)).ok_or(
+            SnapshotError::DecodedTooLarge {
+                limit: self.limits.decoded_bytes,
+            },
+        )?;
+        self.left = byte_budget(left, self.limits);
+        Ok(())
+    }
+
+    /// Charges the store's maps for `objects`, and the strings that they copy.
+    fn stored(&mut self, objects: usize, copied: &[&str]) -> Result<(), SnapshotError> {
+        let copied = (copied.iter()).fold(0, |sum: u64, s| sum.saturating_add(len(s.as_bytes())));
+        self.charge(times(objects, OBJECT_BYTES).saturating_add(copied))
+    }
+
+    /// Charges the store's maps for the `listed` elements of a record's list, and each `T` once
+    /// more: the list is held until all of them are stored.
+    fn listed<T>(&mut self, listed: usize) -> Result<(), SnapshotError> {
+        let each = OBJECT_BYTES.saturating_add(times(size_of::<T>(), 1));
+        self.charge(times(listed, each))
+    }
+}
+
+fn times(n: usize, bytes: u64) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX).saturating_mul(bytes)
+}
+
+/// What the store takes for an object beside its decoded bytes: its places in the maps, the
+/// counts of its `Arc`, and what the allocator adds. Measured with short names, 120 (a node) to
+/// 320 bytes (a session).
+const OBJECT_BYTES: u64 = 300;
+
+/// What a record that is kept as it is takes beside its own bytes: its place in the list, and the
+/// two counts of its `Arc`.
+const OPAQUE_BYTES: u64 = 40;
+
+/// A budget of `bytes`, and of the nesting of `limits`: the elements are counted by then.
+fn byte_budget(bytes: u64, limits: RestoreLimits) -> Budget {
+    let mut options = Options::default();
+    options.max_bytes = Some(bytes);
+    options.max_struct_depth = Some(limits.max_structs);
+    options.max_depth = Some(limits.max_depth);
+    Budget::with_options(options)
 }
 
 /// The bytes of strings a restore may copy beyond its records' own, and how many are left
@@ -256,38 +374,89 @@ struct Copies {
     used: u64,
 }
 
-/// Files one record into `r`; a Register record's copies are charged to `copies` first.
+/// Files one record into `r`, within `decoded`; a Register record's copies are charged to
+/// `copies` first.
 fn restore_record(
     r: &mut Restore,
     kind: u8,
     raw: &[u8],
     copies: &mut Copies,
+    decoded: &mut Decoded,
 ) -> Result<(), SnapshotError> {
     if kind >= ENTERPRISE {
         return Err(SnapshotError::Enterprise(kind));
     }
     match MessageType::from_id(kind) {
         Some(M::Register) => {
-            let req = decode(kind, raw)?;
+            let req: RegisterRequest = decoded.value(kind, raw)?;
             // ruling: M4d-Q76: refused before the copies are made.
-            copies.used = copies.used.saturating_add(register_copy_bytes(&req));
+            let names = register_copy_bytes(&req);
+            copies.used = copies.used.saturating_add(names);
             if copies.used > copies.limit {
                 return Err(SnapshotError::CopiesTooLarge {
                     limit: copies.limit,
                 });
             }
+            let listed = req.checks.as_ref().map_or(0, Vec::len);
+            decoded.listed::<HealthCheck>(listed)?;
+            // A record with a service or a check only repeats its node.
+            let alone = usize::from(req.service.is_some()) + usize::from(req.check.is_some());
+            decoded.stored(alone.max(1), &[])?;
+            decoded.charge(names)?;
             r.register(req)?;
         }
-        Some(M::Kvs) => r.kv(decode(kind, raw)?),
-        Some(M::Session) => r.session(decode(kind, raw)?),
-        Some(M::Tombstone) => r.tombstone(decode(kind, raw)?),
-        Some(M::CoordinateBatchUpdate) => {
-            r.coordinates(decode::<Coordinates>(kind, raw)?.unwrap_or_default());
+        Some(M::Kvs) => {
+            let entry: DirEntry = decoded.value(kind, raw)?;
+            // By key, and for a lock by session.
+            decoded.stored(1, &[&entry.key, &entry.key, &entry.session])?;
+            r.kv(entry);
         }
-        Some(M::PreparedQuery) => r.prepared_query(decode(kind, raw)?),
-        Some(M::Autopilot) => r.autopilot(decode(kind, raw)?),
-        Some(M::SystemMetadata) => r.system_metadata(decode(kind, raw)?),
-        Some(M::Index) => r.index(decode(kind, raw)?),
+        Some(M::Session) => {
+            let session: Session = decoded.value(kind, raw)?;
+            // By ID, by node, and by each check, which share one more copy of the ID.
+            let checks = [
+                session.checks.as_ref().map_or(0, Vec::len),
+                session.node_checks.as_ref().map_or(0, Vec::len),
+                session.service_checks.as_ref().map_or(0, Vec::len),
+            ];
+            let id = &*session.id;
+            decoded.stored(
+                1 + checks.iter().sum::<usize>(),
+                &[id, id, id, &session.node],
+            )?;
+            r.session(session);
+        }
+        Some(M::Tombstone) => {
+            let entry: DirEntry = decoded.value(kind, raw)?;
+            decoded.stored(1, &[&entry.key])?;
+            r.tombstone(entry);
+        }
+        Some(M::CoordinateBatchUpdate) => {
+            let batch = decoded.value::<Coordinates>(kind, raw)?.unwrap_or_default();
+            decoded.listed::<Coordinate>(batch.len())?;
+            for c in &batch {
+                decoded.stored(0, &[&c.node, &c.segment])?;
+            }
+            r.coordinates(batch);
+        }
+        Some(M::PreparedQuery) => {
+            let query: PreparedQuery = decoded.value(kind, raw)?;
+            // By ID, by name, and by session.
+            let id = &*query.id;
+            decoded.stored(1, &[id, id, id, &query.name, &query.session])?;
+            r.prepared_query(query);
+        }
+        Some(M::Autopilot) => r.autopilot(decoded.value(kind, raw)?),
+        Some(M::SystemMetadata) => {
+            let entry: SystemMetadataEntry = decoded.value(kind, raw)?;
+            decoded.stored(1, &[&entry.key])?;
+            r.system_metadata(entry);
+        }
+        Some(M::Index) => {
+            let entry = decoded.value(kind, raw)?;
+            decoded.stored(1, &[])?;
+            r.index(entry);
+        }
         // The save writes it when there is none.
         _ if kind == CHUNKING && raw == EMPTY_CHUNKING_STATE => {}
         _ if [
@@ -300,6 +469,7 @@ fn restore_record(
         .iter()
         .any(|group| group.contains(&kind)) =>
         {
+            decoded.charge(len(raw).saturating_add(OPAQUE_BYTES))?;
             r.opaque(kind, raw);
         }
         _ => return Err(SnapshotError::UnknownRecord(kind)),
@@ -368,6 +538,37 @@ struct Bin<'w> {
     record: Vec<u8>,
 }
 
+/// [`unsu_state::register_record`] without the copy of its parts, which can take gigabytes for one
+/// service: they would be freed on a thread whose memory no other one uses again (ruling M5-Q95).
+struct Registered<'a> {
+    node: &'a Node,
+    service: Option<&'a NodeService>,
+    check: Option<&'a HealthCheck>,
+}
+
+impl Serialize for Registered<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let n = self.node;
+        let mut st = s.serialize_struct("RegisterRequest", 15)?;
+        st.serialize_field("Address", &n.address)?;
+        st.serialize_field("Check", &self.check)?;
+        st.serialize_field("Checks", &None::<()>)?;
+        st.serialize_field("CreateIndex", &n.create_index)?;
+        st.serialize_field("Datacenter", &n.datacenter)?;
+        st.serialize_field("ID", &n.id)?;
+        st.serialize_field("Locality", &n.locality)?;
+        st.serialize_field("ModifyIndex", &n.modify_index)?;
+        st.serialize_field("Node", &n.node)?;
+        st.serialize_field("NodeMeta", &n.meta)?;
+        st.serialize_field("PeerName", &n.peer_name)?;
+        st.serialize_field("Service", &self.service)?;
+        st.serialize_field("SkipNodeUpdate", &false)?;
+        st.serialize_field("TaggedAddresses", &n.tagged_addresses)?;
+        st.serialize_field("Token", "")?;
+        st.end()
+    }
+}
+
 impl<'a> Sink<'a> for Bin<'_> {
     fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
         self.record.clear();
@@ -381,7 +582,14 @@ impl<'a> Sink<'a> for Bin<'_> {
         service: Option<&NodeService>,
         check: Option<&HealthCheck>,
     ) -> Result<(), SnapshotError> {
-        self.put(M::Register, &register_record(node, service, check))
+        self.put(
+            M::Register,
+            &Registered {
+                node,
+                service,
+                check,
+            },
+        )
     }
 }
 
@@ -469,7 +677,8 @@ pub(crate) fn records<'a, S: Sink<'a>>(
 
 /// [`saved_size`] of `snap` with `LastIndex` `last_index`, refused when it is over `limits`:
 /// more units than `max_elements`, or more bytes or name copies than `archive.state_bin`. An
-/// accepted state also passes [`prepare_restore`] under `limits` (rulings M4d-Q75, Q77, Q80).
+/// accepted state also passes [`prepare_restore`] under `limits`, but for their `decoded_bytes`
+/// (rulings M4d-Q75, Q77, Q80).
 ///
 /// # Errors
 /// [`SnapshotError::SaveTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object does
@@ -600,18 +809,20 @@ impl Fsm {
     /// ([`DEFAULT_RESTORE_LIMITS`], or [`Fsm::with_restore_limits`]): its
     /// members within their sizes, and all its records together within the
     /// element budget, which a first pass checks before any record is
-    /// decoded. Records are applied in file order through a [`Restore`]: a
+    /// decoded, and within the byte budget while they are. Records are applied
+    /// in file order through a [`Restore`]: a
     /// duplicate record replaces the earlier one (last wins), two nodes with
     /// one ID are refused, and references between records are not checked.
     ///
     /// # Errors
     /// [`SnapshotError`] for an invalid or too large archive, records over
-    /// the element budget ([`SnapshotError::Budget`]), a record type
+    /// the element budget ([`SnapshotError::Budget`]) or the byte budget
+    /// ([`SnapshotError::DecodedTooLarge`]), a record type
     /// that is not persisted (§5.1), a record that does not decode, two
     /// nodes with one ID ([`SnapshotError::State`]), or index 0. The store
     /// is then unchanged.
-    pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
-        self.restore_within(input, self.restore_limits)
+    pub fn restore(&mut self, archive: &[u8]) -> Result<SnapshotMeta, SnapshotError> {
+        self.restore_within(archive, self.restore_limits)
     }
 
     /// [`restore`](Self::restore) under `limits` instead of this machine's
@@ -620,12 +831,12 @@ impl Fsm {
     ///
     /// # Errors
     /// As [`restore`](Self::restore).
-    pub fn restore_within<R: Read>(
+    pub fn restore_within(
         &mut self,
-        input: R,
+        archive: &[u8],
         limits: RestoreLimits,
     ) -> Result<SnapshotMeta, SnapshotError> {
-        let prepared = prepare_restore(input, limits)?;
+        let prepared = prepare_restore(|| Ok(archive), limits)?;
         let meta = prepared.meta.clone();
         self.install_restore(prepared, meta.index)?;
         Ok(meta)
@@ -688,64 +899,106 @@ impl PreparedRestore {
     }
 }
 
+/// One pass over the archive that `open` gives: its metadata, and what `state` made of `state.bin`,
+/// which counts only as the archive held.
+fn read_state<R: Read, T>(
+    open: impl Fn() -> io::Result<R>,
+    limits: Limits,
+    state: impl FnOnce(RecordReader<&mut dyn Read>) -> T,
+) -> Result<(SnapshotMeta, T), SnapshotError> {
+    let input = open().map_err(ArchiveError::Io)?;
+    let read = read_archive_streamed(input, limits, |bin| {
+        Ok::<_, ArchiveError>(state(RecordReader::new(bin)))
+    });
+    read.map_err(|e| match e {
+        // Both follow `limits.restore_max_bytes`; the small members have no key.
+        ArchiveError::TooLarge {
+            member: member @ ("state.bin" | "archive"),
+            limit,
+        } => SnapshotError::TooLarge { member, limit },
+        e => SnapshotError::Archive(e),
+    })
+}
+
 /// Reads, checks and decodes an archive as [`Fsm::restore_within`] does,
-/// without installing it, and counts what its state saves as.
+/// without installing it, and counts what its state saves as. `open` gives the archive from its
+/// start. It is called twice, so that `state.bin` is never held whole: the first pass checks the
+/// archive, the header and the element budget and keeps nothing, the second decodes record by
+/// record (ruling M5-Q76).
 ///
 /// # Errors
-/// As [`Fsm::restore`], but for index 0, which only the install refuses.
+/// As [`Fsm::restore`], but for index 0, which only the install refuses;
+/// [`ArchiveError::Io`] when `open` fails.
 pub fn prepare_restore<R: Read>(
-    input: R,
+    open: impl Fn() -> io::Result<R>,
     limits: RestoreLimits,
 ) -> Result<PreparedRestore, SnapshotError> {
-    let archive =
-        kiyome_snapshot::read_archive_with_limits(input, limits.archive).map_err(|e| match e {
-            // Both follow `limits.restore_max_bytes`; the small members have no key.
-            ArchiveError::TooLarge {
-                member: member @ ("state.bin" | "archive"),
-                limit,
-            } => SnapshotError::TooLarge { member, limit },
-            e => SnapshotError::Archive(e),
-        })?;
-    let (last_index, records) = StateBin::parse(&archive.state_bin)?;
-    if last_index > archive.meta.index {
+    // ruling: M4c-Q9; this pass allocates nothing but the reader's buffer, so a state too large to
+    // decode is refused before any record is.
+    let (meta, (last_index, charged)) = read_state(&open, limits.archive, |mut records| {
+        let last_index = StateBin::read_header(&mut records);
+        (last_index, charge_all(records, limits.max_elements))
+    })?;
+    let last_index = last_index?;
+    if last_index > meta.index {
         return Err(SnapshotError::IndexMismatch {
             header: last_index,
-            meta: archive.meta.index,
+            meta: meta.index,
         });
     }
-    // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
-    // before any record is.
-    let mut budget = Budget::new(limits.max_elements);
-    for rec in records.clone() {
+    charged?;
+    let (meta, restore) = read_state(&open, limits.archive, |records| {
+        restore_all(records, limits)
+    })?;
+    let restore = restore?;
+    // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
+    let state = restore
+        .clone()
+        .install(&mut Store::new(), meta.index.max(1))?;
+    Ok(PreparedRestore {
+        size: saved_size(&state, u64::MAX)?,
+        restore,
+        meta,
+    })
+}
+
+/// Charges every record to a budget of `limit` ([`charge`]).
+fn charge_all<R: Read>(mut records: RecordReader<R>, limit: u64) -> Result<(), SnapshotError> {
+    let mut budget = Budget::new(limit);
+    while let Some(rec) = records.next() {
         let rec = rec?;
-        charge(rec.kind, rec.raw, &mut budget, limits.max_elements)?;
+        charge(rec.kind, rec.raw, &mut budget, limit)?;
     }
+    Ok(())
+}
+
+/// The state in `records`, which begin with the header.
+fn restore_all<R: Read>(
+    mut records: RecordReader<R>,
+    limits: RestoreLimits,
+) -> Result<Restore, SnapshotError> {
+    StateBin::read_header(&mut records)?;
     let mut restore = Restore::new();
     // ruling: M4d-Q76: the copies share the byte budget of `state.bin`.
     let mut copies = Copies {
         limit: limits.archive.state_bin,
         used: 0,
     };
-    for rec in records {
+    let mut decoded = Decoded::new(limits);
+    while let Some(rec) = records.next() {
         let rec = rec?;
-        restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
+        decoded.record(rec.raw)?;
+        restore_record(&mut restore, rec.kind, rec.raw, &mut copies, &mut decoded)?;
     }
-    // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
-    let state = restore
-        .clone()
-        .install(&mut Store::new(), archive.meta.index.max(1))?;
-    Ok(PreparedRestore {
-        size: saved_size(&state, u64::MAX)?,
-        restore,
-        meta: archive.meta,
-    })
+    Ok(restore)
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test-only
 
-    use unsu_state::Table;
+    use unsu_state::{Table, register_record};
+    use unsu_structs::Locality;
 
     use super::*;
 
@@ -773,10 +1026,73 @@ mod tests {
         }
     }
 
+    // req: FSM-3, SNAP-001
+    #[test]
+    fn a_borrowed_register_record_has_the_bytes_of_the_owned_one() {
+        let archives: [&[u8]; 4] = [
+            PHASE1,
+            include_bytes!("../../../fixtures/snapshot/consul-2.1.1/snapshot.snap"),
+            include_bytes!("../../../fixtures/wire/rpc/consul-2.1.1/snapshot.snap"),
+            include_bytes!("../tests/saved/every-kind.snap"),
+        ];
+        let same = |node: &Node, service: Option<&NodeService>, check: Option<&HealthCheck>| {
+            let owned = register_record(node, service, check);
+            let borrowed = Registered {
+                node,
+                service,
+                check,
+            };
+            assert_eq!(encode(&borrowed).unwrap(), encode(&owned).unwrap());
+        };
+        let (mut services, mut checks) = (0, 0);
+        for archive in archives {
+            let mut fsm = Fsm::new();
+            fsm.restore(archive).unwrap();
+            let snap = fsm.snapshot();
+            for node in snap.nodes() {
+                // As it is, empty, and with every field its own value.
+                let full = Node {
+                    id: "id".into(),
+                    node: "name".into(),
+                    address: "192.0.2.1".into(),
+                    datacenter: "dc7".into(),
+                    tagged_addresses: Some([("lan".into(), "192.0.2.2".into())].into()),
+                    meta: Some([("rack".into(), "r1".into())].into()),
+                    locality: Some(Box::new(Locality {
+                        region: "region".into(),
+                        zone: "zone".into(),
+                    })),
+                    peer_name: "peer".into(),
+                    create_index: 5,
+                    modify_index: 6,
+                    // Each field is named, so that a new one has to be thought of here.
+                    partition: "part".into(),
+                };
+                for n in [node, &Node::default(), &full] {
+                    same(n, None, None);
+                    for s in snap.node_services(&node.node) {
+                        same(n, Some(s), None);
+                        services += 1;
+                    }
+                    for c in snap.node_checks(&node.node) {
+                        same(n, None, Some(c));
+                        checks += 1;
+                    }
+                    same(
+                        n,
+                        Some(&NodeService::default()),
+                        Some(&HealthCheck::default()),
+                    );
+                }
+            }
+        }
+        assert!(services > 0 && checks > 0);
+    }
+
     // req: RFT-003, SNAP-001
     #[test]
     fn prepared_restore_installs_at_the_given_index() {
-        let prepared = prepare_restore(PHASE1, NO_RESTORE_LIMITS).unwrap();
+        let prepared = prepare_restore(|| Ok(PHASE1), NO_RESTORE_LIMITS).unwrap();
         assert_eq!(prepared.meta().index, 50);
         let mut fsm = Fsm::new();
         fsm.install_restore(prepared, 400).unwrap();

@@ -65,6 +65,8 @@ struct State {
     part: Part,
     /// Whether the last request line has a `#`.
     is_cut: bool,
+    /// Whether the request at work goes without any deadline, see [`NoDeadline`].
+    lifted: bool,
 }
 
 impl State {
@@ -133,6 +135,21 @@ impl State {
     }
 }
 
+/// Lets the handler of this request take the 900 s off it (ruling M5-Q79). In the extensions of
+/// every request.
+#[derive(Clone)]
+pub(crate) struct NoDeadline(pub(super) Exchange);
+
+impl NoDeadline {
+    /// The handler may take as long as it does, and must itself end a body that stalls. The answer
+    /// has [`ANSWER`] again.
+    pub(crate) fn lift(&self) {
+        let mut state = self.0.state();
+        state.lifted = true;
+        state.write_by = None;
+    }
+}
+
 /// Where the service tells of the requests of a connection.
 #[derive(Clone)]
 pub(super) struct Exchange(Arc<Mutex<State>>);
@@ -148,6 +165,7 @@ impl Exchange {
         let mut state = self.state();
         state.phase = Phase::Busy;
         state.write_by = Some(Instant::now() + ANSWER);
+        state.lifted = false;
         state.early = false;
         // Nothing is read as a request behind a body of unknown length.
         let body = Part::Body(length.unwrap_or(u64::MAX));
@@ -160,10 +178,19 @@ impl Exchange {
         is_cut
     }
 
+    /// The service has made its answer, for which a lifted request has its time from now on.
+    pub(super) fn answered(&self) {
+        let mut state = self.state();
+        if std::mem::take(&mut state.lifted) {
+            state.write_by = Some(Instant::now() + ANSWER);
+        }
+    }
+
     /// Whether the client owes bytes of the body.
     // shortcut: the end of a chunked body is not seen, so it is always owed, and a request with one
-    // is cut after `ANSWER` though the work goes on; no route works that long. Upgrade: a wrapper
-    // around the body that tells its end.
+    // is cut after `ANSWER` though the work goes on; the one route that works that long,
+    // `PUT /v1/snapshot`, lifts it ([`NoDeadline`]). Upgrade: a wrapper around the body that tells
+    // its end.
     pub(super) fn owes_body(&self) -> bool {
         matches!(self.state().part, Part::Body(left) if left > 0)
     }
@@ -199,6 +226,7 @@ impl<S> Timed<S> {
             early: false,
             part: Part::Blank(0),
             is_cut: false,
+            lifted: false,
         })));
         let timed = Self {
             io,
@@ -243,8 +271,13 @@ impl<S> Timed<S> {
         }
         let polled = poll(Pin::new(&mut self.io), cx);
         if polled.is_pending() {
-            let by = Instant::now() + CLOSE;
-            self.exchange.state().write_by.get_or_insert(by);
+            let mut state = self.exchange.state();
+            // Of a lifted request that is a `100 Continue`: without it no body comes, and the
+            // handler ends that.
+            if !state.lifted {
+                state.write_by.get_or_insert(Instant::now() + CLOSE);
+            }
+            drop(state);
             self.check(cx)?;
         }
         polled
@@ -332,13 +365,18 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
 
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+    use axum::http::Request;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
     use tokio::time::{sleep, timeout};
+    use tower::ServiceExt as _;
 
     use super::*;
     use crate::serve::tests::{
         Conn, assert_at, connect, connect_tls, get, put, put_body, read_answer,
     };
+    use crate::support::{Cluster, Opts, config, sim};
+    use crate::{Api, ConnInfo, router};
 
     const S: Duration = Duration::from_secs(1);
 
@@ -755,6 +793,40 @@ mod tests {
         assert!(matches!(exchange.state().phase, Phase::Idle(_)));
     }
 
+    // req: ARC-6, API-001, SNAP-001
+    #[test]
+    fn only_a_restore_is_lifted() {
+        // ruling: M5-Q79
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let app = router(Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                unsu_server::Gossip::default(),
+            ));
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            for (method, path, lifted) in [
+                ("PUT", "/v1/snapshot?stale", true),
+                ("GET", "/v1/snapshot?dc=nope", false),
+                ("PUT", "/v1/kv/", false),
+            ] {
+                let (_, exchange) = Timed::new(());
+                exchange.begin(Some(1));
+                let request = Request::builder().method(method).uri(path);
+                let request = request.extension(conn).header("host", "localhost");
+                let request = request.extension(NoDeadline(exchange.clone()));
+                let answer = app.clone().oneshot(request.body(Body::empty())?).await?;
+                assert!(!answer.status().is_success());
+                let deadline = exchange.state().deadline();
+                assert_eq!(deadline.is_none(), lifted, "{method} {path}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
     // req: ARC-6, API-003
     #[tokio::test(start_paused = true)]
     async fn what_hyper_should_not_do_ends_the_connection() {
@@ -762,6 +834,10 @@ mod tests {
         let (mut timed, exchange) = Timed::new(server);
         // A request that nobody saw.
         assert!(exchange.begin(Some(0)));
+        // The next request after one that was never answered.
+        NoDeadline(exchange.clone()).lift();
+        exchange.begin(Some(0));
+        assert!(!exchange.state().lifted);
         // What follows one of unknown length is not kept.
         exchange.state().received(b"GET / HTTP/1.1\r\n\r\n");
         assert!(!exchange.begin(None));

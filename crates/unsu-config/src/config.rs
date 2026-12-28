@@ -1,6 +1,7 @@
 //! The typed agent config (config.md §4, §5, §9).
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -202,6 +203,13 @@ impl Cidr {
     }
 }
 
+/// `address/length`, as [`Cidr::parse`] reads it.
+impl fmt::Display for Cidr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.addr, self.bits)
+    }
+}
+
 /// The first `bits` of `ip`, the others 0; `None` when it has fewer.
 fn network(ip: IpAddr, bits: u8) -> Option<IpAddr> {
     let bits = u32::from(bits);
@@ -230,44 +238,16 @@ pub struct Performance {
     pub leave_drain_time: Duration,
 }
 
-/// The largest `limits.restore_max_bytes`: the decompressed `state.bin` that every server's
-/// restore apply accepts (ruling M4c-Q115).
+/// The decompressed `state.bin`, and the bytes its records decode to, that every server's
+/// restore apply accepts (rulings M4c-Q115, M5-Q91).
 pub const RESTORE_MAX_BYTES_CEILING: u64 = 16 << 30;
 
 /// The largest `limits.restore_max_elements`, which every server's restore apply accepts
 /// (ruling M4c-Q115).
 pub const RESTORE_MAX_ELEMENTS_CEILING: u64 = 1 << 28;
 
-/// The most restore units a restored record re-encodes to per unit it costs, when the state
-/// is saved again: the maximum `unsu-fsm`'s `tests/reencode.rs` measures (20.6, a Register
-/// record's `Checks`, each saved as a record of its own), rounded up to the next power of two
-/// (ruling M4d-Q58).
-pub const REENCODE_UNIT_GROWTH: u64 = 32;
-
-/// The most bytes a restored record grows by per restore unit it costs, when the state is
-/// saved again: measured as [`REENCODE_UNIT_GROWTH`] (203.4, the same probe) and rounded up
-/// (ruling M4d-Q58).
-pub const REENCODE_EXTRA_BYTES_PER_UNIT: u64 = 256;
-
 /// The largest `limits.restore_max_bytes`, 8 GiB (ruling M4d-Q58).
 pub const RESTORE_USER_MAX_BYTES: u64 = 8 << 30;
-
-/// The largest `limits.restore_max_elements`: the largest power of two `n` for which a restore
-/// of `n` units and [`RESTORE_USER_MAX_BYTES`] re-encodes within [`RESTORE_MAX_ELEMENTS_CEILING`]
-/// and [`RESTORE_MAX_BYTES_CEILING`] at the measured growth per unit (ruling M4d-Q58). A node
-/// with large fields and many checks grows faster: the exact size is checked per restore
-/// (ruling M4d-Q75).
-pub const RESTORE_USER_MAX_ELEMENTS: u64 = {
-    let by_units = RESTORE_MAX_ELEMENTS_CEILING / REENCODE_UNIT_GROWTH;
-    let by_bytes =
-        (RESTORE_MAX_BYTES_CEILING - RESTORE_USER_MAX_BYTES) / REENCODE_EXTRA_BYTES_PER_UNIT;
-    let n = if by_units < by_bytes {
-        by_units
-    } else {
-        by_bytes
-    };
-    1 << n.ilog2()
-};
 
 /// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,8 +274,7 @@ pub struct Limits {
     pub txn_max_req_len: u64,
     /// `restore_max_bytes`, `1 << 30` (unsu only).
     pub restore_max_bytes: u64,
-    /// `restore_max_elements`, the smaller of `1 << 22` and [`RESTORE_USER_MAX_ELEMENTS`] (unsu
-    /// only).
+    /// `restore_max_elements`, `1 << 26` (unsu only; ruling M5-Q91).
     pub restore_max_elements: u64,
 }
 
@@ -1039,8 +1018,8 @@ pub(crate) fn build(
             )?,
             restore_max_elements: t.num_at_most(
                 "limits.restore_max_elements",
-                RESTORE_USER_MAX_ELEMENTS.min(1 << 22),
-                RESTORE_USER_MAX_ELEMENTS,
+                1 << 26,
+                RESTORE_MAX_ELEMENTS_CEILING,
             )?,
         },
         // ruling: M4d-Q102

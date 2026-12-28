@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w20`: 9.18 to 9.25 are new, with corrections to 4.6, 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w20`: 9.18 to 9.25 are new, with corrections to 4.6, 4.7, 9.10, 9.12, 9.14 and 9.15; item `w23`, 2026-12-26: 9.26 is new, snapshot, operator, agent and internal routes, with corrections to 3.3, 7.3 to 7.6, 9.10, 9.13 and 9.18). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -80,7 +80,7 @@ Header summary for a server-routed read (catalog, health): `X-Consul-Index`, `X-
 ### 3.3 Query parameters on every read
 
 - `?dc=unsu-ref` is accepted; an unknown datacenter is 500 `rpc error making call: No path to datacenter` (also on `/v1/status/leader`). On `/v1/catalog/nodes` the failure still carries `X-Consul-Index: 1`, `X-Consul-KnownLeader: false`.
-- `?peer=` is accepted and ignored (200). `?ns=` and `?partition=` are 400 with `Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature` and `Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature`.
+- `?peer=` is accepted and ignored (200). `?ns=` and `?partition=` are 400 with `Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature` and `Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature`. **Many routes ignore one or both**: 9.10, 9.26.
 - Tokens: `X-Consul-Token`, `Authorization: Bearer` and `?token=` are all accepted with ACLs off (any value).
 - `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix). Which fields and operators a check knows: 9.17; regular expressions: 9.25.
 
@@ -263,7 +263,7 @@ Field sets are in the recordings; only behaviour is listed.
 ### 4.2 Agent (`agent-node`, `agent`)
 
 - `GET /v1/agent/self` has the top-level keys `Config`, `DebugConfig`, `Coord`, `Member`, `Stats`, `Meta`, `xDS`. `Config` holds `Datacenter`, `PrimaryDatacenter`, `NodeName`, `NodeID`, `Revision`, `Server`, `Version`, `BuildDate`, `BindAddr`. `Meta` has `consul-network-segment` and `consul-version`; `xDS` lists `SupportedProxies` (`envoy` versions) and ports. `DebugConfig` and `Stats` are not recorded (*open*, config is `config.md`'s area).
-- `GET /v1/agent/members` lists the LAN members (4), each with `Name, Addr, Port, Tags, Status, ProtocolMin/Max/Cur, DelegateMin/Max/Cur`; `Status` 1 is alive. Order varies between runs. `?wan=true` on a client agent answers `null`. `POST` is 405.
+- `GET /v1/agent/members` lists the LAN members (4), each with `Name, Addr, Port, Tags, Status, ProtocolMin/Max/Cur, DelegateMin/Max/Cur`; `Status` 1 is alive. Order varies between runs. `?wan=true` on a client agent answers `null`; `?wan` without a value is the LAN list (9.26). `POST` is 405.
 - `PUT /v1/agent/service/register` answers 200 with an empty body. `GET /v1/agent/services` is a map keyed by service ID: `ID, Service, Tags, Meta, Port, Address, Weights {Passing, Warning}, EnableTagOverride, Datacenter`; `TaggedAddresses` (`lan_ipv4`, `wan_ipv4`) appears only when `Address` is set. Defaults: `Weights` 1/1, `Tags` and `Meta` `[]`/`{}` for a service registered without them. `?filter=Service == "db"` works.
 - `GET /v1/agent/service/:id` adds `ContentHash` (body and header). A registration with an inline `Check` creates a check named by `CheckID`, status `critical` until updated.
 - Check routes: `pass`, `warn`, `fail` (`?note=` becomes `Output`), `update` (JSON `Status`, `Output`), `register` (TTL checks recorded), `deregister`. A check's `Type` is `ttl` in `/v1/agent/checks` and `""` in the aggregated health answer; `Interval` is `""` in the checks list but `"0s"` inside `Definition` of the health answer. Agent-local `CreateIndex` and `ModifyIndex` are 0.
@@ -448,15 +448,15 @@ This table defines the **covered routes** for P1-Q3: a route is covered when a s
 ### 7.3 Operator Raft (`operator-raft`)
 
 - `GET /v1/operator/raft/configuration` answers `{"Servers": [...], "Index": 0}` without index or consistency headers. Each entry is `{ID, Node, Address, Leader, ProtocolVersion, Voter, LastIndex}` (curl): `ID` the pinned node ID, `Address` `10.89.240.1x:8300`, `ProtocolVersion` the string `"3"`, `LastIndex` a number. The order is map order (differs between runs); `?stale` and `?dc=` behave as in 3.2 and 3.3. Recorded: `Index` and the masked list.
-- `DELETE /v1/operator/raft/peer`: neither `?id` nor `?address` is 400 `Must specify either ?id with the server's ID or ?address with IP:port of peer to remove`; both is 400 `Must specify only one of ?id or ?address`; an unknown one is 500 `id "nope" was not found in the Raft configuration` (or `address "1.2.3.4:8300" ...`, RPC prefix once or twice). Success is 200 with an empty body (`application/json; charset=utf-8`). Removing a follower by `?address` dropped it from the configuration and left two voters, `FailureTolerance` 0, in the autopilot health, and `/v1/status/peers` with two entries (curl); the removal of a follower did not touch its serf membership in a check done after removing the leader (all four members stayed `alive`, curl). Removing the **leader** by `?id` answered 200, leadership moved to another server, and the removed server was still listed with `"Voter": false` (curl). Removing the same server again is 500 not-found in the follower case. Recorded: the errors, and one removal of `10.89.240.13:8300` as the last step (200; which server it was varies).
+- `DELETE /v1/operator/raft/peer`: neither `?id` nor `?address` is 400 `Must specify either ?id with the server's ID or ?address with IP:port of peer to remove`; both is 400 `Must specify only one of ?id or ?address` (an empty one counts as given: 9.26); an unknown one is 500 `id "nope" was not found in the Raft configuration` (or `address "1.2.3.4:8300" ...`, RPC prefix once or twice). Success is 200 with an empty body (`application/json; charset=utf-8`). Removing a follower by `?address` dropped it from the configuration and left two voters, `FailureTolerance` 0, in the autopilot health, and `/v1/status/peers` with two entries (curl); the removal of a follower did not touch its serf membership in a check done after removing the leader (all four members stayed `alive`, curl). Removing the **leader** by `?id` answered 200, leadership moved to another server, and the removed server was still listed with `"Voter": false` (curl). Removing the same server again is 500 not-found in the follower case. Recorded: the errors, and one removal of `10.89.240.13:8300` as the last step (200; which server it was varies).
 - `POST /v1/operator/raft/transfer-leader` without `id` answers 200 `{"Success": true}` (recorded) and a **different** server leads afterwards (curl); with `?id=<server ID>` of a follower the same, and that server leads (curl); `?id=` of the current leader is 500 `cannot transfer leadership to itself` (curl); an unknown `id` is 500 `Could not find address for server id nope` (recorded; no RPC prefix). `GET` and `PUT` are 405 with `Allow: OPTIONS,POST`.
-- *Open:* `?stale` on `peer`, a removal of a non-voter, the ACL requirement (`operator:write`), the effect of a removal on a restarted server.
+- `?stale` and the other parameters: 9.26. *Open:* a removal of a non-voter, the ACL requirement (`operator:write`), the effect of a removal on a restarted server.
 
 ### 7.4 Operator Autopilot (`operator-autopilot`, `operator-autopilot-health`)
 
 - `GET /v1/operator/autopilot/configuration` (no index or consistency headers): `{CleanupDeadServers: true, LastContactThreshold: "200ms", MaxTrailingLogs: 250, MinQuorum: 0, ServerStabilizationTime: "10s", RedundancyZoneTag: "", DisableUpgradeMigration: false, UpgradeVersionTag: "", CreateIndex, ModifyIndex}` on a fresh cluster (`CreateIndex` and `ModifyIndex` are 4 in curl: the configuration is written at bootstrap). Durations are strings.
 - `PUT` answers `true`. A body that leaves a field out sets it to **its default** (recorded: `{"CleanupDeadServers": true}` after a custom configuration gave `200ms`, `250`, `0`, `10s`, `""`, `false`, `""`; `{}` gives `CleanupDeadServers: true`). `ModifyIndex` moves, `CreateIndex` stays.
-- `?cas=<n>` writes only if `ModifyIndex == n`; otherwise the answer is 200 `false` and nothing changes (recorded: an old index, and `cas=0`). Without `cas` the write is unconditional. A non-number `cas` is 400 `Error parsing cas value: strconv.ParseUint: parsing "abc": invalid syntax`; a bad duration 400 `Error parsing autopilot config: time: invalid duration "xx"`; malformed JSON 400 `Error parsing autopilot config: invalid character 'x' looking for beginning of value`; unknown `dc` 500; `POST` 405 `Allow: OPTIONS,GET,PUT`.
+- `?cas=<n>` writes only if `ModifyIndex == n`; otherwise the answer is 200 `false` and nothing changes (recorded: an old index, and `cas=0`). Without `cas` the write is unconditional. A non-number `cas` is 400 `Error parsing cas value: strconv.ParseUint: parsing "abc": invalid syntax`; a bad duration 400 `Error parsing autopilot config: time: invalid duration "xx"`; malformed JSON 400 `Error parsing autopilot config: invalid character 'x' looking for beginning of value`; unknown `dc` 500; `POST` 405 `Allow: OPTIONS,GET,PUT`. Which of several faults is named, and the body `null`: 9.26.
 - `GET /v1/operator/autopilot/health`: `{Healthy, FailureTolerance, Servers: [{ID, Name, Address, SerfStatus, Version, Leader, LastContact, LastTerm, LastIndex, Healthy, Voter, StableSince}]}` (curl); `LastContact` a duration string (`"73.649875ms"`, `"0s"`), `StableSince` an RFC 3339 time with whole seconds, `SerfStatus` `alive`, `Version` `2.1.1`. Healthy cluster: 200, `FailureTolerance` 1. **Unhealthy: 429** with the same body: right after start-up, before the servers have a log index, every entry has `Healthy: false`, `LastIndex: 1`, `Leader: false` for all, `FailureTolerance` 0 (seen by the recorder, which waits for 200; also seen once on a `?stale` read, which a follower had answered before it had caught up). Recorded: `Healthy`, `FailureTolerance`, errors; the list is masked.
 - `GET /v1/operator/autopilot/state`: `{Healthy, FailureTolerance, OptimisticFailureTolerance, Servers: {"<node ID>": {ID, Name, Address, NodeStatus, Version, LastContact, LastTerm, LastIndex, Healthy, StableSince, ReadReplica, Status, Meta, NodeType}}, Leader, Voters: [IDs]}` (recorded with measured values masked). The enterprise-only keys (`RedundancyZones`, `Upgrade`, entry keys `RedundancyZone`, `UpgradeVersion`) are absent. `Status` is `leader` or `voter`, `NodeType` `voter`, `Meta` holds `consul-version` and, for some servers only, `consul-network-segment` (masked in the recording because it differed between servers). `StableSince` has nanoseconds here (RFC 3339 with fraction), unlike the health answer.
 - *A dead server's status* (obs, M4d-2 task 16 item c; runs `bc-1` and `bc-2` in `fixtures/server/m4d2/logs/`, method in `server.md` 9.3: `CleanupDeadServers` false, three voters and two non-voters, `s5` (a non-voter) and then `s3` (a voter) killed with SIGKILL, so neither leaves; every read on `s1`). Once Serf marked the killed server failed, the three answers agreed at every change printed in both runs:
@@ -471,15 +471,15 @@ This table defines the **covered routes** for P1-Q3: a route is covered when a s
 
 - `GET /v1/snapshot`: 200, `Content-Type: application/x-gzip`, chunked body, headers `X-Consul-Index` (the Raft index of the snapshot; not recorded, it moves with background writes), `X-Consul-KnownLeader: true`, `X-Consul-LastContact` (0 on the leader, the contact age on `?stale`) and `X-Consul-Query-Backend: blocking-query`, and no `X-Consul-Effective-Consistency`. The body is a gzip tar of `meta.json`, `state.bin` and `SHA256SUMS`, in that order (`snapshot.md` has the format); `meta.json` holds `Configuration`, `ConfigurationIndex`, `ID`, `Index`, `Peers`, `Size`, `Term`, `Version` (1). The recorder checks the sums and records that shape only; no body bytes are committed. No `Digest` header was sent (`digest_ok` is false in the recording).
 - `?dc=` unknown: 500 `No path to datacenter` (no RPC prefix); `POST` and `DELETE` are 405 with `Allow: OPTIONS,GET,PUT`.
-- `PUT /v1/snapshot` restores. Success is 200 with an empty body and **`Content-Type: application/octet-stream`** (the public page says `text/plain`; the recording wins). The catalog afterwards is the snapshot's: a node registered before is gone (recorded with the archive of the RPC capture, which comes from another cluster; the node lists of `snapshot` before and after show it). An empty body is 500 `failed to decompress snapshot: EOF`; a body that is not an archive 500 `failed to decompress snapshot: unexpected EOF`; a restore with an unknown `dc` is 500 as well, but its text varied between the two recorded runs (`No path to datacenter` or `failed to half close snapshot connection: ...` with the connection addresses), so it is not held by the recording. After a restore the `X-Consul-Index` of reads goes by the restored state; whether it can move backwards (BQ-2) is not shown by `snapshot` alone; run R settles it: indexes go backwards (3.4.3).
-- *Open:* `?stale` effects other than `X-Consul-LastContact`, an archive that fails its sums, a very large archive, the ACL requirement (`management`), a restore into a cluster with different servers.
+- `PUT /v1/snapshot` restores. Success is 200 with an empty body and **`Content-Type: application/octet-stream`** (the public page says `text/plain`; the recording wins). The catalog afterwards is the snapshot's: a node registered before is gone (recorded with the archive of the RPC capture, which comes from another cluster; the node lists of `snapshot` before and after show it). An empty body is 500 `failed to decompress snapshot: EOF`; a body that is not an archive 500 `failed to decompress snapshot: unexpected EOF` (up to 9 bytes; from 10 bytes on `failed to decompress snapshot: gzip: invalid header`, 9.26); a restore with an unknown `dc` is 500 as well, but its text varied between the two recorded runs (`No path to datacenter` or `failed to half close snapshot connection: ...` with the connection addresses), so it is not held by the recording. After a restore the `X-Consul-Index` of reads goes by the restored state; whether it can move backwards (BQ-2) is not shown by `snapshot` alone; run R settles it: indexes go backwards (3.4.3).
+- Parameters, archives that are none, bodies that end early, a server without a leader: 9.26. *Open:* a very large archive, the ACL requirement (`management`), a restore into a cluster with different servers.
 
 ### 7.6 Agent self, members and host (`agent-self`)
 
 - `GET /v1/agent/self` on the client agent: `Config {Datacenter, PrimaryDatacenter, NodeName, NodeID, Revision, Server, Version, BuildDate, BindAddr}`, `DebugConfig` (masked), `Coord` (the agent's own coordinate, numbers masked), `Member`, `Stats`, `Meta {consul-network-segment, consul-version}`, `xDS` (as 4.2). `Member` is the agent's serf member in the shape of `/v1/agent/members`: `Name, Addr, Port (8301), Tags, Status (1), ProtocolMin/Max/Cur (1, 5, 2), DelegateMin/Max/Cur (2, 5, 4)`; `Tags` of a client: `build` (`2.1.1:<revision>`), `dc`, `id`, `role: node`, `segment`, `vsn`, `vsn_min`, `vsn_max`. Values of `Config` and `Member` are stable on the pinned cluster and are recorded in full.
 - `Stats` is a map of maps of **strings**: `agent {check_monitors, check_ttls, checks, services}`, `build {prerelease, revision, version, version_metadata}`, `consul {acl: "disabled", known_servers, server}`, `runtime {arch, cpu_count, goroutines, max_procs, os, version}` (the Go version string), `serf_lan {coordinate_resets, encrypted, event_queue, event_time, failed, health_score, intent_queue, left, member_time, members, query_queue, query_time}`. A **client** has no `raft` key and no `serf_wan`; a server's `Stats` is in 9.13. The measured leaves (`goroutines`, `cpu_count`, `max_procs`, the serf clocks and queue lengths, `health_score`) are masked.
-- `GET /v1/agent/members` is a list of members (4 here, in map order). `?filter=` works on it (`Name == "server-1"`), unlike on `/v1/coordinate/nodes`: an unknown selector is 500 `Failed to create boolean expression evaluator: Selector "Nope" is not valid` and no match `[]`. `?segment=_all` is accepted. A server's `Tags` hold `acls`, `build`, `dc`, `expect`, `ft_fs`, `ft_si`, `grpc_tls_port`, `id`, `port` (`8300`), `raft_vsn`, `role: consul`, `segment`, `vsn`, `vsn_max`, `vsn_min`, `wan_join_port` (recorded for `server-1`; gossip detail is `gossip.md`).
-- `GET /v1/agent/host` answers `{Memory, CPU, Host, Disk, CollectionTime, Errors}` (recorded as a key set; the values describe the machine and are masked, `Errors` is `null`). `Memory` is an object of numbers; `CPU` a list with one object per logical CPU (`cpu, vendorId, family, model, stepping, physicalId, coreId, cores, modelName, mhz, cacheSize, flags, microcode`); `Host` `{hostname, uptime, bootTime, procs, os, platform, platformFamily, platformVersion, kernelVersion, kernelArch, virtualizationSystem, virtualizationRole, hostId}`; `Disk` `{path, fstype, total, free, used, usedPercent, inodesTotal, inodesUsed, inodesFree, inodesUsedPercent}` (curl, key names only). `Content-Type: application/json`, chunked. `PUT` is 405 `Allow: OPTIONS,GET`. A reimplementation need not return host values byte for byte: only the key set and types.
+- `GET /v1/agent/members` is a list of members (4 here, in map order). `?filter=` works on it (`Name == "server-1"`), unlike on `/v1/coordinate/nodes`: an unknown selector is 500 `Failed to create boolean expression evaluator: Selector "Nope" is not valid` and no match `[]`. `?segment=_all` is accepted, **another segment is 500** (9.26). A server's `Tags` hold `acls`, `build`, `dc`, `expect`, `ft_fs`, `ft_si`, `grpc_tls_port`, `id`, `port` (`8300`), `raft_vsn`, `role: consul`, `segment`, `vsn`, `vsn_max`, `vsn_min`, `wan_join_port` (recorded for `server-1`; gossip detail is `gossip.md`).
+- `GET /v1/agent/host` answers `{Memory, CPU, Host, Disk, CollectionTime, Errors}` (recorded as a key set; the values describe the machine and are masked, `Errors` is `null`). `Memory` is an object of numbers; `CPU` a list with one object per logical CPU (`cpu, vendorId, family, model, stepping, physicalId, coreId, cores, modelName, mhz, cacheSize, flags, microcode`); `Host` `{hostname, uptime, bootTime, procs, os, platform, platformFamily, platformVersion, kernelVersion, kernelArch, virtualizationSystem, virtualizationRole, hostId}`; `Disk` `{path, fstype, total, free, used, usedPercent, inodesTotal, inodesUsed, inodesFree, inodesUsedPercent}` (curl, key names only). The names in `Memory` and all types: 9.26. `Content-Type: application/json`, chunked. `PUT` is 405 `Allow: OPTIONS,GET`. A reimplementation need not return host values byte for byte: only the key set and types.
 - `Stats`, `Config` and `Member` of a server and `?wan` on it: 9.13.
 - *Open:* `DebugConfig` (`config.md`), the ACL requirements (ACLs are off on the reference).
 
@@ -764,7 +764,7 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 - `+` in a query is a space, `%2B` a plus.
 - A query string that does not parse (`%zz`, or a `;`) is **500 with an empty body** (`text/plain`), and nothing is written.
 - `keys` wins over `recurse` and `raw`.
-- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`PUT /v1/txn`, all of `/v1/query` (also `/:id`, `/:id/execute` and `/:id/explain`), `/v1/operator/autopilot/` `configuration`, `health` and `state`, `/v1/operator/raft/configuration`**, reads and writes alike (9.18), **`/v1/status/leader` and `/v1/status/peers` ignore both** (200). The two status routes still check `dc`, `index`, `wait` and `stale` with `consistent` like the other routes.
+- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`PUT /v1/txn`, all of `/v1/query` (also `/:id`, `/:id/execute` and `/:id/explain`), `/v1/operator/autopilot/` `configuration`, `health` and `state`, `/v1/operator/raft/configuration`**, reads and writes alike (9.18), **`/v1/status/leader` and `/v1/status/peers` ignore both** (200). So do `/v1/snapshot`, `/v1/operator/raft/peer`, `/v1/agent/self` and `/v1/agent/host`; `/v1/agent/members` and `/v1/operator/raft/transfer-leader` ignore `ns` alone (9.26). The two status routes still check `dc`, `index`, `wait` and `stale` with `consistent` like the other routes.
 
 **`max_stale`**
 
@@ -882,7 +882,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 - `xDS`: `Port` 8503, `Ports` `{"Plaintext": -1, "TLS": 8503}`; on the client agent 8502 plain, as configured there.
 - `Meta`, `Coord` and `DebugConfig` have the same form.
 
-**`GET /v1/agent/members?wan=true`** on a server is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
+**`GET /v1/agent/members?wan=true`** on a server (any value, but not `?wan` alone: 9.26) is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
 
 ### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`, `w17`, `w19`]
 
@@ -1090,6 +1090,8 @@ The body names a service and its manual virtual IPs. `UnassignedFrom` is `null` 
 
 `GET` and `POST` are 405, `Allow: OPTIONS,PUT`. The rest of the body rules is in 9.14.
 
+*open:* a `Token` in the body.
+
 ### 9.17 `?filter=` on checks [`reads`]
 
 A node with one check whose `Definition` has `Interval` `10s`, `Timeout` `500ms` and `DeregisterCriticalServiceAfter` `1m`, one with a `TTL`, and one without a definition. `/v1/health/node/:n`, `/v1/health/checks/:s`, `/v1/health/state/any` and `Health.NodeChecks` on `0x04` agree.
@@ -1140,6 +1142,7 @@ Each route was asked with a good body and one parameter. "Checked" is 400 and no
 | `session/create` | `ns`, the JSON, the datacenter |
 | `session/renew/` | `ns` before the missing ID |
 | `txn` | 9.21 |
+| `PUT /v1/operator/autopilot/configuration` | the size (413), the JSON (400), `cas` (400), the datacenter (500) [`w23`] |
 
 Of `ns` and `partition` together `ns` is named.
 
@@ -1607,3 +1610,112 @@ An expression that does not compile is **500** `Failed to create boolean express
 | `(a{100}){100}`, `(a{11}){100}` | ``invalid repeat count: `{100}` ``: nested counts are multiplied, and 1000 is the most |
 | `\C`, `\Z` | ``invalid escape sequence: `\C` ``, ``... `\Z` `` |
 | `a(` | ``missing closing ): `a(` `` |
+
+### 9.26 Snapshot, operator, agent and internal routes [`w23`, `w23-restore`, `w23-dead`]
+
+Three servers; `s1` leads and `s2` follows. The restores had a cluster of their own.
+
+**Parameters.** "Ignored" is the same answer as without the parameter; for `raft/peer` and `transfer-leader` that was the 500 for `id=nope`, which comes from behind the checks.
+
+| Route | `ns=x`, `ns=default` | `partition=x`, `partition=default` | `index=abc`, `wait=abc`, `max_stale=abc`, `Cache-Control: max-age=abc` | `stale&consistent` | `dc=nope` |
+|---|---|---|---|---|---|
+| `GET /v1/snapshot` | **ignored** | **ignored** | **ignored** | **200**, `stale` counts | 500 |
+| `PUT /v1/snapshot` | **ignored**, restored | **ignored**, restored | ignored, restored | 500, as `stale` | 500, nothing restored |
+| `DELETE /v1/operator/raft/peer` | **ignored** | **ignored** | ignored | ignored | 500 (after the 400 for a missing `id` and `address`) |
+| `POST /v1/operator/raft/transfer-leader` | **ignored** | **400** | ignored | ignored | **ignored** |
+| `GET /v1/agent/members` | **ignored** | **400** | ignored | ignored | ignored |
+| `GET /v1/agent/self`, `GET /v1/agent/host` | **ignored** | **ignored** | ignored | ignored | ignored |
+| `PUT /v1/internal/service-virtual-ip` | 400 | 400 | ignored | ignored | ignored |
+
+The 400 has the text of 3.3 (`Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature`), the 500 is `No path to datacenter`. Empty `ns=` and `partition=` are ignored everywhere here. `GET /v1/snapshot` was asked on the leader and on the follower, `PUT` too.
+
+**`PUT /v1/snapshot?stale`** is **500 `stale not allowed for restore`**, on the leader and on a follower, whatever the value (`stale=false`), also with `consistent`; nothing is restored. `max_stale=1s`, `consistent` and `cached` are ignored.
+
+**Archives that are none.** 500, `text/plain; charset=utf-8`, no `X-Consul-*` header but the ACL one, nothing restored. The same text on the leader, on a follower and as `Error` on `0x05` at the leader:
+
+| Body | Text |
+|---|---|
+| empty | `failed to decompress snapshot: EOF` |
+| 1 and 9 bytes (`x` or zeros), `1f 8b` alone | `failed to decompress snapshot: unexpected EOF` |
+| 10, 11, 100 and 1000 bytes (`x` or zeros) | `failed to decompress snapshot: gzip: invalid header` |
+| an archive cut after 10 or 100 bytes; gzip of 100 bytes `x` | `failed to read snapshot file: failed reading snapshot: unexpected EOF` |
+| an archive cut in the middle (inside `state.bin`) | `failed to read snapshot file: failed to read or write snapshot data: unexpected EOF` |
+| an archive without its last byte, or without its last 8 (the gzip trailer) | `unexpected EOF` |
+| a wrong CRC in the gzip trailer | `gzip: invalid checksum` |
+| gzip of 1024 bytes `x` | `failed to read snapshot file: failed reading snapshot: archive/tar: invalid tar header` |
+| a wrong sum of a file, a changed byte in it, or the file missing | `failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"` (or `"meta.json"`) |
+| `SHA256SUMS` missing, or without the line of a file | `failed to read snapshot file: failed checking integrity of snapshot: file missing for "meta.json"` (or `"state.bin"`) |
+| one more file `x` in the tar | `failed to read snapshot file: unexpected file "x" in snapshot` |
+| a whole archive and one more byte | `unexpected EOF` |
+| a whole archive and 100 more bytes `x` | `gzip: invalid header` |
+| a whole archive twice | `15360 unread uncompressed bytes remain` (the size of the second tar) |
+
+- If both files are at fault, either may be named: it varied between requests for the gzip of nothing and for the missing `SHA256SUMS`.
+- A changed byte in the middle of the gzip gave `archive/tar: invalid tar header` in one run and `hash check failed for "state.bin"` in the other: it depends on what the byte unpacks to.
+
+**A body that ends early** (short `Content-Length`, no last chunk, a bad chunk size), sent with a half-close, a reset, or a close after 5 s:
+
+| What arrived | On the leader | On a follower |
+|---|---|---|
+| less than a whole archive (none, half, all but one byte) | 500 with the text of the table above, not restored | 500 `failed to copy snapshot in: readfrom tcp <follower>:<port>-><leader>:8300: unexpected EOF`, not restored |
+| **the whole archive, then the end** (1 or 10 bytes less than announced, or no last chunk) | 500 `unexpected EOF`, **not restored** | the same 500, but **the archive is restored** |
+| the whole archive in a chunk, then the chunk size `zz` | 500 `invalid byte in chunk length`, not restored | 500 `failed to copy snapshot in: ...: invalid byte in chunk length`, **restored** |
+| the whole archive in a chunk, then 5 bytes of a chunk of 10 | 500 `unexpected EOF`, not restored | 500 as above, not restored |
+
+- A follower does so after a reset and a close too, where nobody gets the answer. As long as the connection is open and the body not complete there is no answer and no restore (watched for 5 s). *Reading:* the follower sends the body on while it reads it, and the leader takes the end of that connection as the end of the archive (`rpc.md` section 6). An implementation should not copy this.
+- With an answer the server closes the connection; `Connection: close` is only in the answers to chunked bodies. A whole chunked archive is restored, 200.
+
+**A failed `GET /v1/snapshot`** (`dc=nope`, no leader) has no `X-Consul-Index`, `-Knownleader`, `-Lastcontact` or `-Query-Backend`: `Content-Type: text/plain; charset=utf-8`, `Content-Length`, `Vary` and the ACL header.
+
+**Without a leader** (two of three servers killed; the one left had led, and in a second part had followed):
+
+| Request | Answer |
+|---|---|
+| `GET /v1/snapshot`, also with `consistent`; `PUT /v1/snapshot` with a good archive, an empty body, 100 bytes `x` | 500 `No cluster leader` **within a second**; before the archive is judged |
+| `GET /v1/snapshot?stale` | **200 with an archive**, `X-Consul-Knownleader: false`, `X-Consul-Lastcontact` the age |
+| `PUT /v1/snapshot?stale`; `GET /v1/snapshot?dc=nope` | `stale not allowed for restore`; `No path to datacenter` |
+| `GET /v1/kv/a`, `raft/configuration`, `transfer-leader`, `raft/peer`, autopilot `configuration` (`GET`, `PUT`), `health` and `state` | 500 `No cluster leader` after 7 to 19 s (four samples of each) |
+
+**`PUT /v1/operator/autopilot/configuration`**
+
+- **Order:** the size (413), the JSON with types, unknown keys and durations (400), `cas` (400), the datacenter (500). `?cas=` (empty) is 400 `Error parsing cas value: strconv.ParseUint: parsing "": invalid syntax`.
+- The answer of the `GET` can be sent back. `CreateIndex` and `ModifyIndex` are read (a string is 400, `... Go struct field AutopilotConfiguration.CreateIndex of type uint64`) and have no effect: `CreateIndex` stays, `ModifyIndex` is that of the write, and only `?cas=` compares.
+- **The body `null` is `{}`**: 200 `true`, every field gets its default. What stands behind the first value is not read (`null null`, `{} x`: 200). An empty body is 400 `Error parsing autopilot config: EOF`; `[]`, `""`, `1`, `true` are type errors. `"MaxTrailingLogs":null` and `"CleanupDeadServers":null` give the default, **`"LastContactThreshold":null` gives `0s`**.
+
+**`raft/peer` and `transfer-leader`**
+
+| Request | Answer |
+|---|---|
+| `raft/peer?id=`, `?id` | **500 `id "" was not found in the Raft configuration`** |
+| `raft/peer?address=` | 500 `address "" was not found in the Raft configuration` |
+| `raft/peer?id=&address=`, `?id=nope&address=`, `?id=&address=192.0.2.1:8300` | 400 `Must specify only one of ?id or ?address` |
+| `transfer-leader?id=`, `?id` | as without `id`: 200 `{"Success":true}`, another server leads |
+| `transfer-leader?id=%20` | 500 `Could not find address for server id  ` (the space is the ID) |
+| `transfer-leader?address=192.0.2.1:8300` | `address` is ignored: 200 |
+
+So an empty `id` or `address` counts as given on `raft/peer`.
+
+**`GET /v1/agent/members`** on a server
+
+- **`?segment=x` is 500 `Network segments are not supported in this version of Consul`**, before the filter. With `wan=1` it is 400 `Cannot provide a segment with wan=true`. `segment=` and `segment=_all` are the usual list.
+- **`?wan` without a value, and `?wan=`, are the LAN list.** Any value gives the WAN pool: `1`, `true`, `x`, and also `0` and `false`.
+- `?filter=` works on the WAN pool: `Name == "server-1.unsu-ref"` finds one member there, `Name == "server-1"` none (`[]`). `filter=` is no filter.
+
+**`GET /v1/agent/host`**, names and types (values are not recorded). `i` is an integer, `f` a number with a point, `s` a string:
+
+- `CollectionTime` `i`: nanoseconds since 1970. `Errors` `null`.
+- `Memory`: `usedPercent` `f`; `i`: `total`, `available`, `used`, `free`, `active`, `inactive`, `wired`, `laundry`, `buffers`, `cached`, `writeBack`, `dirty`, `writeBackTmp`, `shared`, `slab`, `sreclaimable`, `sunreclaim`, `pageTables`, `swapCached`, `commitLimit`, `committedAS`, `highTotal`, `highFree`, `lowTotal`, `lowFree`, `swapTotal`, `swapFree`, `mapped`, `vmallocTotal`, `vmallocUsed`, `vmallocChunk`, `hugePagesTotal`, `hugePagesFree`, `hugePagesRsvd`, `hugePagesSurp`, `hugePageSize`, `anonHugePages`.
+- `CPU`, a list: `cpu`, `stepping`, `cores`, `mhz`, `cacheSize` `i`; `vendorId`, `family`, `model`, `physicalId`, `coreId`, `modelName`, `microcode` `s`; `flags` a list of `s`. (Whole numbers have no point here, so `mhz` may be a float.)
+- `Host`: `uptime`, `bootTime`, `procs` `i`; the others `s`.
+- `Disk`: `usedPercent`, `inodesUsedPercent` `f`; `path`, `fstype` `s`; the others `i`.
+
+**`OptimisticFailureTolerance`** equals `FailureTolerance` at every change that was seen (`CleanupDeadServers` false; `server.md` 9.2 has the same with non-voters):
+
+| Voters | Dead | Both values | `Healthy`, status of `health` |
+|---|---|---|---|
+| 3 | 0 | 1 | true, 200 |
+| 3 | 1 | 0 | false, 429 |
+| 5 | 0 | 2 | true, 200 |
+| 5 | 1 | 1 | false, 429 |
+| 5 | 2 | 0 | false, 429 |
+| 3, after `CleanupDeadServers` true had removed the two dead | 0 | 1 | true, 200 |

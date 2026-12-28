@@ -14,16 +14,17 @@ use kiyome_rpc::EMPTY_MAP;
 use kiyome_snapshot::{StateBin, write_archive};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, NodeOpts, Opts, addr, archive_with, capture, enc, host, ip_addr, kv_set, random, rpc,
-    sim, tar_gz, until, wait_until, within,
+    Cluster, NodeOpts, Opts, addr, archive_with, capture, enc, host, ip_addr, kv_set, members,
+    random, rpc, sim, tar_gz, until, wait_until, within,
 };
+use tokio::io::AsyncReadExt as _;
 use unsu_fsm::{Fsm, RestoreLimits, STATE_FULL, saved_size};
 use unsu_server::raft::RESTORE_PART;
 use unsu_server::{RestoreError, Server};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, Session, SessionRequest, TxnKVOp, TxnOp,
-    TxnRequest,
+    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, Session, SessionRequest, SnapshotRequest,
+    TxnKVOp, TxnOp, TxnRequest,
 };
 
 fn de<T: DeserializeOwned>(body: &[u8]) -> T {
@@ -78,6 +79,138 @@ fn restore_parts_apply_on_every_server() {
         for i in c.all() {
             assert_eq!(c.server(i).unwrap().halted(), None);
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Waits until every log of `ids` is purged up to `index`, which it must be at once: far fewer
+/// entries follow than a snapshot waits for.
+async fn purged(c: &Cluster, ids: &[usize], index: u64) -> support::Result {
+    let purged = |i: usize| c.server(i).unwrap().metrics().borrow().purged;
+    within(std::time::Duration::from_secs(20), "the purge", || {
+        ids.iter()
+            .all(|i| purged(*i).is_some_and(|p| p.index >= index))
+    })
+    .await
+}
+
+// req: RFT-003, SNAP-001
+#[test]
+fn restores_do_not_stay_in_the_log() {
+    // ruling: M5-Q94.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let archive = archive_with(10, &[("k".into(), random(1, RESTORE_PART / 2))]);
+        let size = |i: usize| {
+            let log = c.dir(i).join("raft/raft.redb");
+            std::fs::metadata(log).unwrap().len()
+        };
+        let mut sizes = Vec::new();
+        for _ in 0..6 {
+            let s = c.server(l).unwrap();
+            s.restore(archive.clone()).await?;
+            let restore = last_log_index(&s);
+            purged(&c, &c.all(), restore).await?;
+            sizes.push(c.all().into_iter().map(size).collect::<Vec<_>>());
+        }
+        // The file keeps the pages of the restores before, and uses them again.
+        for i in 0..3 {
+            let at = |n: usize| sizes[n][i];
+            assert!(at(5) <= at(1), "{sizes:?}");
+        }
+        for i in c.all() {
+            c.crash(i);
+        }
+        wait_until("the crash", || c.running().is_empty()).await?;
+        for i in c.all() {
+            c.restart(i);
+        }
+        c.started().await?;
+        c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), kv_set("after", b"v".to_vec())).await?;
+        let snap = c.converged(&c.all()).await?;
+        assert_eq!(snap.kv_entries().count(), 2);
+        for i in c.all() {
+            assert_eq!(*c.server(i).unwrap().restores().borrow(), 0, "s{i}");
+        }
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-002, RFT-003, SNAP-001
+#[test]
+fn a_follower_that_missed_a_restore_gets_the_snapshot() {
+    // ruling: M5-Q94.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let away = c.all().into_iter().find(|i| *i != l).unwrap();
+        let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != away).collect();
+        c.crash(away);
+        wait_until("the crash", || !c.running().contains(&away)).await?;
+        let (s, archive) = (c.server(l).unwrap(), big_archive());
+        s.restore(archive.clone()).await?;
+        purged(&c, &rest, last_log_index(&s)).await?;
+        c.propose(&rest, kv_set("after", b"v".to_vec())).await?;
+        c.restart(away);
+        c.started().await?;
+        let snap = c.converged(&c.all()).await?;
+        assert_eq!(snap.kv_entries().count(), 6);
+        let s = c.server(away).unwrap();
+        assert!(s.metrics().borrow().snapshot.is_some());
+        assert_eq!(*s.restores().borrow(), 0);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-003, FSM-2, SNAP-001
+#[test]
+fn a_restore_whose_snapshot_fails_stays_in_the_log() {
+    // ruling: M5-Q94: one attempt, not a loop; the next restore tries again.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        // The file of each build is a link to nowhere, so none can write. One that failed removes
+        // its link.
+        let links: Vec<_> = (1..50)
+            .map(|n| c.snapshots(1).join(format!("{n:020}.snap.tmp")))
+            .collect();
+        for link in &links {
+            std::os::unix::fs::symlink("missing/file", link)?;
+        }
+        let failed = || links.iter().filter(|l| !l.is_symlink()).count();
+        let archive = entries(3);
+        s.restore(archive.clone()).await?;
+        wait_until("the failed build", || failed() == 1).await?;
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        assert_eq!(failed(), 1);
+        assert_eq!(s.metrics().borrow().purged, None);
+        assert_eq!(s.halted(), None);
+        // Neither does a build that failed, or fails, hold up the next restore.
+        let start = tokio::time::Instant::now();
+        for _ in 0..3 {
+            s.restore(archive.clone()).await?;
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(s.metrics().borrow().purged, None);
+        for link in &links {
+            let _ = std::fs::remove_file(link);
+        }
+        s.restore(archive).await?;
+        purged(&c, &[1], last_log_index(&s)).await?;
         Ok(())
     });
     sim.run().unwrap();
@@ -241,8 +374,8 @@ fn second_restore_is_busy() {
 
 // req: RFT-003, FSM-2
 #[test]
-fn archive_index_at_2_63_is_refused_before_propose() {
-    // ruling: M4c-Q114.
+fn archive_index_above_2_62_is_refused_before_propose() {
+    // ruling: M5-Q93.
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
@@ -251,13 +384,13 @@ fn archive_index_at_2_63_is_refused_before_propose() {
         let s = c.server(1).unwrap();
         let (before, index) = (last_log_index(&s), s.reader().snapshot().index());
         let err = s
-            .restore(archive_with(1 << 63, &[("k".into(), b"v".to_vec())]))
+            .restore(archive_with((1 << 62) + 1, &[("k".into(), b"v".to_vec())]))
             .await
             .unwrap_err();
         assert!(matches!(err, RestoreError::Refused(_)), "{err}");
         assert_eq!(
             err.to_string(),
-            "snapshot index 9223372036854775808 is too large to restore: it must be below 2^63"
+            "the snapshot's Index 4611686018427387905 is too large to restore: it must be at most 2^62, or the index of this cluster"
         );
         assert_eq!(last_log_index(&s), before);
         assert_eq!(s.reader().snapshot().index(), index);
@@ -270,8 +403,8 @@ fn archive_index_at_2_63_is_refused_before_propose() {
 
 // req: RFT-003, FSM-2
 #[test]
-fn archive_index_below_2_63_is_accepted() {
-    // ruling: M4c-Q114, M4c-Q36.
+fn archive_index_of_2_62_and_what_follows_it_are_accepted() {
+    // ruling: M5-Q93, M4c-Q36: also the cluster's own backups, whose index is higher.
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
@@ -279,11 +412,23 @@ fn archive_index_below_2_63_is_accepted() {
         c.wait_leader(&[1]).await?;
         let s = c.server(1).unwrap();
         let committed = s
-            .restore(archive_with((1 << 63) - 1, &[("k".into(), b"v".to_vec())]))
+            .restore(archive_with(1 << 62, &[("k".into(), b"v".to_vec())]))
             .await?;
-        assert_eq!(committed.index, 1 << 63);
+        assert_eq!(committed.index, (1 << 62) + 1);
         let next = s.propose(kv_set("after", b"v".to_vec())).await?;
         assert_eq!(next.index, committed.index + 1);
+        let (_, mut saved) = s.save_snapshot(SnapshotRequest::default()).await?;
+        let mut backup = Vec::new();
+        saved.read_to_end(&mut backup).await?;
+        drop(saved);
+        s.propose(kv_set("later", b"v".to_vec())).await?;
+        let index = s.restore(backup).await?.index;
+        let snap = s.reader().snapshot();
+        assert_eq!(snap.kv_entries().count(), 2);
+        // One above what is there now is no backup of it.
+        let above = archive_with(index + 1, &[("k".into(), b"v".to_vec())]);
+        let e = s.restore(above).await.unwrap_err();
+        assert!(matches!(e, RestoreError::Refused(_)), "{e}");
         assert_eq!(s.halted(), None);
         Ok(())
     });
@@ -331,27 +476,18 @@ fn archive_longer_than_its_bound_is_refused_before_propose() {
     );
     // At the bound it is read, and refused for what follows its gzip stream.
     archive.truncate(bound);
-    let after = bound - archive_with(5, &[]).len();
-    refused_before_propose(
-        hcl,
-        archive,
-        format!("snapshot archive has {after} bytes after its gzip stream"),
-    );
+    refused_before_propose(hcl, archive, "gzip: invalid header".into());
 }
 
 // req: RFT-003, ARC-6
 #[test]
 fn archive_with_trailing_bytes_is_refused_before_propose() {
-    // ruling: M4c-Q115; rpc.md §9.17 r: a tar padded with zero blocks after its end.
+    // ruling: M4c-Q115; http-api.md §9.26; rpc.md §9.17 r: a tar padded with zero blocks after its end.
     use std::io::{Read as _, Write as _};
     let good = archive_with(5, &[("k".into(), b"v".to_vec())]);
     let mut junk = good.clone();
     junk.extend_from_slice(b"junk");
-    refused_before_propose(
-        "",
-        junk,
-        "snapshot archive has 4 bytes after its gzip stream".into(),
-    );
+    refused_before_propose("", junk, "unexpected EOF".into());
     let mut tar = Vec::new();
     flate2::read::GzDecoder::new(&good[..])
         .read_to_end(&mut tar)
@@ -364,31 +500,6 @@ fn archive_with_trailing_bytes_is_refused_before_propose() {
         gz.finish().unwrap(),
         "3072 unread uncompressed bytes remain".into(),
     );
-}
-
-/// The members of `archive`'s tar, by name and data.
-fn members(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
-    use std::io::Read as _;
-    let mut tar = Vec::new();
-    flate2::read::GzDecoder::new(archive)
-        .read_to_end(&mut tar)
-        .unwrap();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while tar[at..at + 512].iter().any(|&b| b != 0) {
-        let h = &tar[at..at + 512];
-        let name = String::from_utf8(h[..100].split(|&b| b == 0).next().unwrap().to_vec()).unwrap();
-        let size = usize::from_str_radix(
-            std::str::from_utf8(&h[124..135])
-                .unwrap()
-                .trim_matches(['\0', ' ']),
-            8,
-        )
-        .unwrap();
-        out.push((name, tar[at + 512..at + 512 + size].to_vec()));
-        at += 512 + size.next_multiple_of(512);
-    }
-    out
 }
 
 /// Host 1 restores `archive`, or refuses it before proposing anything.
@@ -498,7 +609,7 @@ fn full_state_keeps_the_cluster_working() {
                 state_bin: LIMIT / 3 * 4,
                 small_member: 1 << 20,
             },
-            max_elements: 1 << 20,
+            ..unsu_fsm::STATE_CEILING
         }),
         ..NodeOpts::default()
     };

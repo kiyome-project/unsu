@@ -247,12 +247,6 @@ pub(crate) struct HealthState {
     pub(crate) servers: Vec<ServerHealth>,
     pub(crate) healthy: bool,
     pub(crate) failure_tolerance: i64,
-    /// `OptimisticFailureTolerance` of the HTTP state answer (`http-api.md` §7.4).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "M5's HTTP state answer reads it")
-    )]
-    pub(crate) optimistic: i64,
 }
 
 /// `FailureTolerance` (`server.md` §9.3): healthy voters minus the quorum of the voters, at
@@ -284,7 +278,6 @@ fn healthy(s: &ServerHealth, lead: Option<(u64, u64)>, config: &AutopilotConfig)
 /// address (rulings M4d-Q53, Q71) and when it turns healthy; it stays when it turns unhealthy
 /// (`fixtures/server/m4d2/logs/bc-1.txt`, `bc-2.txt`), so a healthy server has been healthy
 /// since then.
-/// `OptimisticFailureTolerance` is `FailureTolerance` (`server.md` §9.3, M4d-2 item b).
 pub(crate) fn assess(
     prev: &HealthState,
     mut servers: Vec<ServerHealth>,
@@ -310,12 +303,10 @@ pub(crate) fn assess(
     }
     let voters = servers.iter().filter(|s| s.voter).count();
     let healthy_voters = servers.iter().filter(|s| s.voter && s.healthy).count();
-    let failure_tolerance = tolerance(voters, healthy_voters);
     HealthState {
         // server.md §9.2: any unhealthy server, voter or not; none at all is not healthy.
         healthy: !servers.is_empty() && servers.iter().all(|s| s.healthy),
-        failure_tolerance,
-        optimistic: failure_tolerance,
+        failure_tolerance: tolerance(voters, healthy_voters),
         servers,
     }
 }
@@ -1186,7 +1177,7 @@ mod tests {
 
     // req: RFT-005
     #[test]
-    fn optimistic_failure_tolerance_follows_step_1() {
+    fn failure_tolerance_counts_no_non_voters() {
         // server.md §9.3 (M4d-2 item b): voters, healthy voters, healthy non-voters, the value.
         for (voters, healthy, non_voters, want) in
             [(3, 3, 2, 1), (3, 3, 1, 1), (3, 2, 1, 0), (2, 2, 1, 0)]
@@ -1211,8 +1202,7 @@ mod tests {
                 Duration::ZERO,
             );
             assert_eq!(
-                (state.failure_tolerance, state.optimistic),
-                (want, want),
+                state.failure_tolerance, want,
                 "{voters}/{healthy}/{non_voters}"
             );
         }

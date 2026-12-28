@@ -124,10 +124,36 @@ jobs:
       # New inputs go to the first directory.
       - run: mkdir -p fuzz/corpus/http_body
       # cargo-fuzz is a musl build and would take that target, which the nightly does not have.
-      - run: >-
+      - timeout-minutes: 25
+        run: >-
           cargo "+$KIYOME_NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu http_body
           "$PWD/fuzz/corpus/http_body" "$PWD/fuzz/seeds/http_body" --
           -max_total_time=60 "-dict=$PWD/fuzz/http_body.dict"
+
+  # API-001: scenarios against a cluster of unsu servers; `nightly` runs all of them.
+  compat-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
+      PODMAN_COMPOSE_PROVIDER: podman-compose
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install podman-compose
+        run: |
+          pipx install podman-compose==1.3.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Replay the scenarios (a fresh cluster on the internal network for each)
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 40
+        run: fixtures/api/compat.sh status catalog kv session txn
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: compat-api
+          path: |
+            target/compat/recorded/
+            target/compat/logs/
 
   # Isolated job (CR-4, CR-7): the only place the BUSL reference tree is fetched.
   # No secrets beyond the read-only token, nothing is uploaded, and the scanner prints

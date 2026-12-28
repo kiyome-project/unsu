@@ -13,29 +13,37 @@
 //!   directory holds `<n>.snap` (the archive, mode 0600) and `<n>.json`
 //!   (a checksum and openraft's metadata, written last); `n` counts up and
 //!   the two newest pairs are kept. Opening removes leftovers of an
-//!   interrupted write and loads the newest pair that reads, falling back to
-//!   the older one, but refuses a whole pair in a form this version does not
-//!   know, or with a state it refuses. An archive is written while the state
-//!   is encoded, and openraft reads a pair from its files, so neither is held
-//!   in memory (ruling M4d-Q101).
+//!   interrupted write and loads the newest pair, falling back to the older one
+//!   when it is corrupt, but refuses a whole pair in a form this version does not
+//!   know, or with a state it refuses, and a pair whose files cannot be read. An
+//!   archive is written while the state is encoded, and openraft reads a pair
+//!   from its files, so neither is held in memory (ruling M4d-Q101).
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
 //!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
-//!   entry decodes it under the cluster-wide apply limits (M4c-Q115), not the
-//!   node's own, in `spawn_blocking`, and installs it at log index `r` with
+//!   entry decodes it from there under the cluster-wide apply limits (M4c-Q115),
+//!   not the node's own, and installs it at log index `r` with
 //!   `base = max(base, A + 1 - r)` for the archive `Index` `A` (M4c-Q36). A
 //!   snapshot taken while a staging is open carries it: its ID ends in
 //!   `-<id as 32 hex digits>-<len>`, the pair keeps `<n>.stage`, and its data
 //!   is the archive followed by the staged bytes.
+//! - **Decoding (ruling M5-Q76).** An archive is read twice and decoded record by
+//!   record: from its file at a start and for a `Restore` entry, from memory, as
+//!   it came, for an install and a user's check. That takes no lock, and for
+//!   entries and installs it runs in `spawn_blocking`, so reads go on with the
+//!   old state. The lock is held to put the new state in place. openraft applies
+//!   and installs one after the other, so no write is lost in between.
 
 // openraft's storage traits are async; the state store is synchronous.
 #![allow(clippy::unused_async_trait_impl)]
 
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{self, Read as _, Seek as _, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::io::{self, Seek as _, Write as _};
+use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 
 use kiyome_core::Clock;
 use kiyome_raft::openraft::storage::RaftStateMachine;
@@ -50,7 +58,7 @@ use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
     check_counted, check_save, prepare_restore, save_snapshot, saved_size,
 };
-use unsu_rpc::{GROUP_LEN, group_hex};
+use unsu_rpc::{BODY_MAX_DEPTH, BODY_MAX_STRUCTS, GROUP_LEN, group_hex};
 use unsu_state::INSERTING_NODE;
 
 use crate::group::GroupFile;
@@ -174,9 +182,11 @@ pub enum MachineError {
     /// A snapshot ID that is not `<base>-<term>-<index>-<n>[-<id>-<len>]`.
     #[error("snapshot ID {0:?} is not <base>-<term>-<index>-<n>[-<id>-<len>]")]
     SnapshotId(String),
-    /// A user archive whose `Index` is 2^63 or more (ruling M4c-Q114).
+    /// A user archive whose `Index` is above 2^62 and this server's own (ruling M5-Q93).
     // unsu text
-    #[error("snapshot index {0} is too large to restore: it must be below 2^63")]
+    #[error(
+        "the snapshot's Index {0} is too large to restore: it must be at most 2^62, or the index of this cluster"
+    )]
     IndexTooLarge(u64),
     /// A user archive or staging longer than [`RESTORE_ARCHIVE_CEILING`] (ruling M4c-Q115).
     // unsu text
@@ -195,6 +205,14 @@ pub enum MachineError {
     // unsu text
     #[error("snapshot archive has {0} bytes after its gzip stream")]
     AfterGzip(u64),
+    /// The end of the archive's gzip stream, or what follows it, in Consul's words.
+    // http-api.md §9.26
+    #[error("{0}")]
+    GzipEnd(&'static str),
+    /// A user archive that ends early, after the tar header of `state.bin`.
+    // http-api.md §9.26
+    #[error("failed to read or write snapshot data: unexpected EOF")]
+    CutState,
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
@@ -294,6 +312,39 @@ impl Captured {
     }
 }
 
+type Job = Box<dyn FnOnce() + Send>;
+
+/// The one thread that decodes archives, until the last clone is gone (ruling M5-Q95). The C
+/// library gives threads heaps of their own, and memory freed in one does not serve another: with
+/// a new thread for each decode the process grew with every restore.
+#[derive(Clone)]
+struct DecodeThread(mpsc::Sender<Job>);
+
+impl DecodeThread {
+    fn start() -> io::Result<Self> {
+        let (jobs, todo) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("restore".into())
+            .spawn(move || todo.into_iter().for_each(|job| job()))?;
+        Ok(Self(jobs))
+    }
+
+    /// Runs `f` there and waits for it; a panic goes on here, and the thread stays.
+    fn run<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, result) = mpsc::channel();
+        let job = move || {
+            let _ = done.send(catch_unwind(AssertUnwindSafe(f)));
+        };
+        // Neither fails: the thread ends only after the last sender.
+        let _ = self.0.send(Box::new(job));
+        match result.recv() {
+            Ok(Ok(out)) => out,
+            Ok(Err(panic)) => resume_unwind(panic),
+            Err(e) => resume_unwind(Box::new(e.to_string())),
+        }
+    }
+}
+
 /// The replicated state machine over [`Fsm`]. Clones share it; see the
 /// module docs.
 #[derive(Clone)]
@@ -308,8 +359,12 @@ pub struct Machine {
     /// Whether Raft peers are authenticated servers (ruling M4c-Q53).
     verified_peers: bool,
     halt: HaltCell,
-    /// The user `Restore` entries installed since the open (ruling M4d-Q17).
+    /// The log index of the last user `Restore` installed since the open (ruling M4d-Q17).
     restores: Arc<watch::Sender<u64>>,
+    /// The log index of the newest state that a build tried to write, and whether it did.
+    tried: Arc<watch::Sender<(u64, bool)>>,
+    /// The log index of the last user `Restore` whose snapshot and purge have ended, or failed.
+    settled: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
     /// Takes the ID of the first `Group` entry; `None` on a machine without a server.
@@ -318,10 +373,11 @@ pub struct Machine {
     snapshot_limits: RestoreLimits,
     /// The checked capture the next build writes (ruling M4d-Q80).
     pending: Arc<Mutex<Option<Captured>>>,
-    /// The pairs newer than the loaded one that did not load, and whether each is corrupt.
-    skipped: Arc<[(u64, bool)]>,
+    /// The corrupt pairs newer than the loaded one.
+    skipped: Arc<[u64]>,
     /// The log indexes of [`await_results`](Self::await_results).
     awaited: Arc<Mutex<Vec<u64>>>,
+    decodes: DecodeThread,
 }
 
 /// See [`Machine::await_results`].
@@ -354,14 +410,14 @@ impl Machine {
     /// pairs are not limited (rulings M4c-Q51, Q53, Q117). `clock` dates the
     /// snapshots it builds.
     ///
-    /// A newer pair that does not load is logged and never served, but stays
+    /// A newer pair that is corrupt is logged and never served, but stays
     /// on disk until [`remove_unreadable`](Self::remove_unreadable). The
     /// caller syncs the directory that holds `dir`.
     ///
     /// # Errors
-    /// [`MachineError`] when the directory cannot be read or synced, no pair
-    /// in it loads, or the newest whose archive reads holds a state that this
-    /// version refuses.
+    /// [`MachineError`] when the directory, or a file of the newest pair that is
+    /// not corrupt, cannot be read or synced, no pair loads, or the newest whose
+    /// archive reads holds a state that this version refuses.
     pub fn open(
         dir: &Path,
         limits: RestoreLimits,
@@ -398,6 +454,8 @@ impl Machine {
             verified_peers: false,
             halt,
             restores: Arc::new(watch::Sender::new(0)),
+            tried: Arc::new(watch::Sender::new((0, false))),
+            settled: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
             group: None,
@@ -405,21 +463,23 @@ impl Machine {
             pending: Arc::default(),
             skipped: Arc::default(),
             awaited: Arc::default(),
+            decodes: DecodeThread::start()?,
         };
         let mut loaded = Ok(());
         let mut skipped = Vec::new();
         for &n in pairs.iter().rev() {
-            // ruling: M4c-Q51: the node's own pairs are not limited.
-            loaded = read_pair(dir, n)
-                .and_then(|(meta, data)| machine.load(&meta, &data, NO_RESTORE_LIMITS).map(drop));
+            loaded = prepare_pair(dir, n)
+                .and_then(|(meta, decoded, stage)| machine.load(&meta, decoded, stage).map(drop));
             loaded = match loaded {
                 // This version would lose what the older pair lacks.
                 Err(e) if is_whole(&e) => return Err(MachineError::RefusedState(n, Box::new(e))),
+                // ruling: M5-Q76: that may pass, and says nothing about the pair.
+                Err(e @ MachineError::Io(_)) => return Err(e),
                 other => other,
             };
             let Err(e) = &loaded else { break };
             tracing::error!("snapshot pair {n} not loaded: {:?}", logged(&e.to_string())); // unsu text
-            skipped.push((n, is_corrupt(e)));
+            skipped.push(n);
         }
         loaded?;
         machine.skipped = skipped.into();
@@ -440,9 +500,8 @@ impl Machine {
 
     /// Removes the corrupt pairs newer than the loaded one. Only for a server whose start was
     /// accepted: when the log does not reach back to the loaded pair, they are all that is left.
-    /// A pair whose read failed stays, as that may pass (ruling M4c-Q51).
     pub(crate) fn remove_unreadable(&self) {
-        for (n, _) in self.skipped.iter().filter(|(_, corrupt)| *corrupt) {
+        for n in self.skipped.iter() {
             if let Err(e) = self.discard(*n) {
                 tracing::error!("snapshot pair {n} not removed: {e}"); // unsu text
             }
@@ -497,12 +556,15 @@ impl Machine {
 
     /// The limits of an install from the leader (ruling M4c-Q53): the apply ceiling, not this
     /// node's limits, so a follower with smaller limits takes any state the cluster accepted
-    /// (ruling M4c-Q117).
+    /// (ruling M4c-Q117), whatever it takes decoded.
     fn install_limits(&self) -> RestoreLimits {
         if self.verified_peers {
             NO_RESTORE_LIMITS
         } else {
-            APPLY_RESTORE_LIMITS
+            RestoreLimits {
+                decoded_bytes: u64::MAX,
+                ..APPLY_RESTORE_LIMITS
+            }
         }
     }
 
@@ -530,6 +592,14 @@ impl Machine {
         lock(&self.inner).base
     }
 
+    /// [`check_user`](Self::check_user) on the thread of all decodes, for which it waits: call it
+    /// off the async workers. Gives the archive back.
+    pub(crate) fn check_owned(&self, archive: Vec<u8>) -> Result<Vec<u8>, MachineError> {
+        let this = self.clone();
+        self.decodes
+            .run(move || this.check_user(&archive).map(|_| archive))
+    }
+
     /// Checks a user's archive (M4c-2's `0x05`) against the restore limits as
     /// its apply would decode it, and returns its metadata; it installs
     /// nothing (rulings M4c-Q51, Q92).
@@ -539,9 +609,12 @@ impl Machine {
     ///   the limits, a raw length over `state_bin + 2 × small_member + 1 MiB`
     ///   included (`TooLarge` of the `archive`; ruling M4c-Q115), or when its state would save
     ///   above the apply ceiling (`SavesTooLarge`; ruling M4d-Q75);
-    /// - [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more (Q114);
-    /// - [`MachineError::Unread`] and [`MachineError::AfterGzip`] for bytes
-    ///   after the tar or the gzip stream (Q115);
+    /// - [`MachineError::IndexTooLarge`] for an `Index` above 2^62 and the server's
+    ///   own (M5-Q93);
+    /// - [`MachineError::Unread`], [`MachineError::AfterGzip`] and
+    ///   [`MachineError::GzipEnd`] for bytes after the tar or the gzip stream (Q115), the last
+    ///   also for a gzip trailer that is cut or wrong;
+    /// - [`MachineError::CutState`] for an archive cut inside `state.bin`;
     /// - [`MachineError::Archive`] for a tar that is not exactly the three
     ///   regular files of `snapshot.md` §1 in order (Q116).
     pub fn check_user(
@@ -549,17 +622,31 @@ impl Machine {
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
         self.check_len(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
-        let prepared = prepare_restore(archive, self.limits)?;
+        let open = || {
+            #[cfg(test)]
+            tests::decoding();
+            Ok(archive)
+        };
+        // ruling: M5-Q92: what a request may hold, and in its last service the `Proxy` with the
+        // `AccessLogs` that a save writes also where the request had none. The apply and the
+        // start take any nesting.
+        let limits = RestoreLimits {
+            max_structs: BODY_MAX_STRUCTS + 2,
+            max_depth: BODY_MAX_DEPTH,
+            ..self.limits
+        };
+        let prepared = prepare_restore(open, limits).map_err(|e| archive_error(archive, e))?;
         // ruling: M4d-Q75: the state must save again within the apply ceiling.
         prepared.check_saved(APPLY_RESTORE_LIMITS)?;
         let meta = prepared.meta().clone();
-        // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
-        // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
-        // `LockIndex` saturates).
-        if meta.index >= 1 << 63 {
+        // ruling: M5-Q93: so `base` stays far below 2^63 (M4c-Q36) and `log index + base` cannot
+        // overflow (M4c-Q114). What is not above the own index raises nothing, and is a backup of
+        // this cluster, whose index goes on from a restore at the limit. The tables' own indexes
+        // are taken as they are and enter no sum (a lock's `LockIndex` saturates).
+        if meta.index > 1 << 62 && meta.index > lock(&self.inner).fsm.snapshot().index() {
             return Err(MachineError::IndexTooLarge(meta.index));
         }
-        check_archive_end(archive, raw_bound(self.limits)).map_err(end_error)?;
+        check_archive_end(archive, raw_bound(self.limits)).map_err(|e| end_error(archive, e))?;
         Ok(meta)
     }
 
@@ -631,11 +718,30 @@ impl Machine {
         Ok(file)
     }
 
-    /// Counts the user `Restore` entries installed since the open, a replay of the log
-    /// included; a refused one does not count (ruling M4d-Q17).
+    /// The log index of the last user `Restore` installed since the open, a replay of the log
+    /// included, and 0 for none; a refused one does not count (ruling M4d-Q17).
     #[must_use]
     pub fn restores(&self) -> watch::Receiver<u64> {
         self.restores.subscribe()
+    }
+
+    /// The log index of the newest state that a snapshot build tried to write, 0 for none since
+    /// the open, and whether it did.
+    pub(crate) fn tried(&self) -> watch::Receiver<(u64, bool)> {
+        self.tried.subscribe()
+    }
+
+    /// Says that the snapshot after the user `Restore` at `restore`, and the purge up to it, have
+    /// ended or failed (ruling M5-Q94).
+    pub(crate) fn settle(&self, restore: u64) {
+        self.settled.send_replace(restore);
+    }
+
+    /// Waits until [`settle`](Self::settle) was called for the last user restore installed here.
+    pub(crate) async fn settled(&self) {
+        let last = *self.restores.borrow();
+        // The sender is in `self`.
+        let _ = self.settled.subscribe().wait_for(|s| *s >= last).await;
     }
 
     /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).
@@ -644,44 +750,35 @@ impl Machine {
         lock(&self.inner).staging.as_ref().map(|s| (s.id, s.len))
     }
 
-    /// Replaces the state with the snapshot `data` (the archive, then any
-    /// staged bytes) that `meta` describes, and the staging with the
-    /// snapshot's; returns the pair number to keep it under (drawn in the
-    /// same lock). A refused archive changes nothing.
-    fn load(&self, meta: &Meta, data: &[u8], limits: RestoreLimits) -> Result<u64, MachineError> {
-        let (base, staged, archive, stage) = split(meta, data)?;
-        // ruling: M4c-Q115: a peer's staging within the ceiling too.
-        if staged.is_some_and(|(_, len)| len > raw_ceiling()) {
-            return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
-        }
-        // ruling: M4c-Q117 (amended): the archive within its own bound, before it is decoded.
-        let bound = raw_bound(limits);
-        if u64::try_from(archive.len()).unwrap_or(u64::MAX) > bound {
-            let e = SnapshotError::TooLarge {
-                member: "archive",
-                limit: bound,
-            };
-            return Err(e.into());
-        }
+    /// Replaces the state with the decoded one of the snapshot that `meta` describes, and the
+    /// staging with the snapshot's, whose bytes `stage` begins with; returns the pair number to
+    /// keep it under (drawn in the same lock).
+    fn load(
+        &self,
+        meta: &Meta,
+        decoded: Decoded,
+        stage: Option<impl io::Read>,
+    ) -> Result<u64, MachineError> {
         let mut inner = lock(&self.inner);
-        match inner.fsm.restore_within(archive, limits) {
+        let index = decoded.restore.meta().index;
+        match inner.fsm.install_restore(decoded.restore, index) {
             // Index 0: no write precedes the snapshot's last log ID, and this
             // store is at an earlier log ID (or is new), so it is empty too.
-            Ok(_) | Err(SnapshotError::Install(kiyome_state::Error::ZeroIndex)) => {}
+            Ok(()) | Err(SnapshotError::Install(kiyome_state::Error::ZeroIndex)) => {}
             Err(e) => return Err(e.into()),
         }
         // ruling: M4c-Q104: a new file, so a build that holds the old one keeps it.
         inner.staging = None;
         remove_if_exists(&self.dir.join(STAGING))?;
-        if let Some((id, len)) = staged {
-            write_synced(&self.dir.join(STAGING), |f| Ok(f.write_all(stage)?))?;
+        if let Some(((id, len), stage)) = decoded.staged.zip(stage) {
+            write_synced(&self.dir.join(STAGING), |f| copy_exact(stage, len, f))?;
             // The staging's term is the last applied entry's (see `step`).
             let term = meta.last_log_id.map_or(0, |id| id.leader_id.term);
             inner.staging = Some(Staging { id, len, term });
         }
         inner.applied = meta.last_log_id;
         inner.membership = meta.last_membership.clone();
-        inner.base = base;
+        inner.base = decoded.base;
         inner.draw()
     }
 
@@ -810,23 +907,23 @@ impl Machine {
         file: File,
         len: u64,
     ) -> Result<Committed, String> {
-        let decoded = tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        let gate = tests::take_gate();
+        let decode = move || {
             #[cfg(test)]
-            tests::record_decode_thread();
-            // One allocation, not a doubling Vec.
-            let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
-            file.take(len).read_to_end(&mut bytes)?;
-            if u64::try_from(bytes.len()).ok() != Some(len) {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-            }
+            tests::set_gate(gate);
             // ruling: M4c-Q51, Q92, Q115: the proposer checked its own limits; the apply takes
             // the cluster-wide ceiling. M4d-Q75: and the saved size, as the proposer did.
-            Ok(prepare_restore(&bytes[..], APPLY_RESTORE_LIMITS)
-                .and_then(|p| p.check_saved(APPLY_RESTORE_LIMITS).map(|_| p)))
-        })
-        .await
-        .map_err(|e| format!("restore decode: {e}"))?
-        .map_err(|e| format!("restore staging: {e}"))?;
+            let prepared = prepare_file(&file, len, APPLY_RESTORE_LIMITS)?;
+            Ok::<_, io::Error>(
+                prepared.and_then(|p| p.check_saved(APPLY_RESTORE_LIMITS).map(|_| p)),
+            )
+        };
+        let thread = self.decodes.clone();
+        let decoded = tokio::task::spawn_blocking(move || thread.run(decode))
+            .await
+            .map_err(|e| format!("restore decode: {e}"))?
+            .map_err(|e| format!("restore staging: {e}"))?;
         #[cfg(test)]
         tokio::time::sleep(tests::restore_delay()).await;
         let mut inner = lock(&self.inner);
@@ -837,7 +934,7 @@ impl Machine {
             Err(e) => Applied::Error(e.to_string()),
         };
         if matches!(applied, Applied::None) {
-            self.restores.send_modify(|n| *n = n.wrapping_add(1));
+            self.restores.send_replace(log_id.index);
         }
         Ok(commit(&mut inner, log_id, applied))
     }
@@ -949,12 +1046,7 @@ impl Machine {
         let mut staged = None;
         if let Some((staging, len)) = stage {
             let file = tmp(&path(&self.dir, n, "stage"));
-            write_synced(&file, |f| {
-                if io::copy(&mut staging.take(len), f)? != len {
-                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
-                }
-                Ok(())
-            })?;
+            write_synced(&file, |f| copy_exact(staging, len, f))?;
             staged = Some(File::open(&file)?);
         }
         let data = SnapshotBuf::from_files(archive, staged)?;
@@ -1003,8 +1095,12 @@ impl Machine {
     fn newest(&self) -> Result<Option<(Meta, SnapshotBuf)>, MachineError> {
         let _files = lock(&self.files);
         let mut pairs = pairs(&self.dir)?;
-        pairs.retain(|n| self.skipped.iter().all(|(skipped, _)| skipped != n));
-        pairs.pop().map(|n| open_pair(&self.dir, n)).transpose()
+        pairs.retain(|n| !self.skipped.contains(n));
+        let Some(n) = pairs.pop() else {
+            return Ok(None);
+        };
+        let (meta, archive, stage) = open_pair(&self.dir, n)?;
+        Ok(Some((meta, SnapshotBuf::from_files(archive, stage)?)))
     }
 }
 
@@ -1024,18 +1120,6 @@ fn is_whole(e: &MachineError) -> bool {
                     | SnapshotError::Decode { .. }
                     | SnapshotError::Archive(ArchiveError::Version(_) | ArchiveError::Meta(_))
             )
-    )
-}
-
-/// Whether `e` means the pair itself is bad, so a newer pair that fails
-/// this way may be removed; a read or limit failure keeps it (ruling
-/// M4c-Q51).
-fn is_corrupt(e: &MachineError) -> bool {
-    !matches!(
-        e,
-        MachineError::Io(_)
-            | MachineError::PairsExhausted
-            | MachineError::Snapshot(SnapshotError::Budget { .. } | SnapshotError::TooLarge { .. })
     )
 }
 
@@ -1102,22 +1186,171 @@ fn parse_id(id: &str) -> Option<(u64, Staged)> {
     Some((base.parse().ok()?, staged))
 }
 
-/// A snapshot's base and staging, and its data split into the archive and
-/// the staged bytes.
-type Split<'a> = (u64, Staged, &'a [u8], &'a [u8]);
+/// A snapshot off the store, for [`Machine::load`].
+struct Decoded {
+    base: u64,
+    staged: Staged,
+    restore: PreparedRestore,
+}
 
-/// The base and staging of `meta`'s ID, and `data` split into the archive
-/// and the staged bytes.
-fn split<'a>(meta: &Meta, data: &'a [u8]) -> Result<Split<'a>, MachineError> {
+/// The base and staging of `meta`'s ID, of whose staged bytes there are at most `there`.
+fn base_and_staged(meta: &Meta, there: u64) -> Result<(u64, Staged), MachineError> {
     let id = &meta.snapshot_id;
     let (base, staged) = parse_id(id).ok_or_else(|| MachineError::SnapshotId(id.clone()))?;
     let len = staged.map_or(0, |(_, len)| len);
-    let at = usize::try_from(len)
-        .ok()
-        .and_then(|len| data.len().checked_sub(len))
-        .ok_or_else(|| MachineError::ShortStage(id.clone()))?;
-    let (archive, stage) = data.split_at(at);
-    Ok((base, staged, archive, stage))
+    if len > there {
+        return Err(MachineError::ShortStage(id.clone()));
+    }
+    // ruling: M4c-Q115: a peer's staging within the ceiling too.
+    if len > raw_ceiling() {
+        return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
+    }
+    Ok((base, staged))
+}
+
+/// The archive in `data` and the staged bytes after it, as many as `staged` says.
+fn split(staged: Staged, data: &[u8]) -> (&[u8], &[u8]) {
+    let len = staged.and_then(|(_, len)| usize::try_from(len).ok());
+    data.split_at(data.len().saturating_sub(len.unwrap_or(0)))
+}
+
+/// Decodes the snapshot `data` of a leader, the archive and then any staged bytes, under `limits`.
+fn prepare_install(
+    meta: &Meta,
+    data: &[u8],
+    limits: RestoreLimits,
+) -> Result<Decoded, MachineError> {
+    let (base, staged) = base_and_staged(meta, u64::try_from(data.len()).unwrap_or(u64::MAX))?;
+    let (archive, _) = split(staged, data);
+    // ruling: M4c-Q117 (amended): the archive within its own bound, before it is decoded.
+    let limit = raw_bound(limits);
+    if u64::try_from(archive.len()).unwrap_or(u64::MAX) > limit {
+        let member = "archive";
+        return Err(SnapshotError::TooLarge { member, limit }.into());
+    }
+    let open = || {
+        #[cfg(test)]
+        tests::decoding();
+        Ok(archive)
+    };
+    let restore = prepare_restore(open, limits)?;
+    Ok(Decoded {
+        base,
+        staged,
+        restore,
+    })
+}
+
+/// Decodes the pair `n` of `dir`; also its metadata, and the file of its staging if it has one. An
+/// error of reading a file names it.
+fn prepare_pair(dir: &Path, n: u64) -> Result<(Meta, Decoded, Option<Stage>), MachineError> {
+    let (meta, archive, stage) = open_pair(dir, n)?;
+    let stage = stage.map(|file| Stage {
+        file,
+        path: path(dir, n, "stage"),
+    });
+    let there = (stage.as_ref())
+        .map_or(Ok(0), |s| s.file.metadata().map(|m| m.len()))
+        .map_err(|e| named(&path(dir, n, "stage"), &e))?;
+    let (base, staged) = base_and_staged(&meta, there)?;
+    // ruling: M4c-Q51: the node's own pairs are not limited.
+    let restore = (archive.metadata())
+        .and_then(|m| prepare_file(&archive, m.len(), NO_RESTORE_LIMITS))
+        .map_err(|e| named(&path(dir, n, "snap"), &e))??;
+    let decoded = Decoded {
+        base,
+        staged,
+        restore,
+    };
+    Ok((meta, decoded, stage))
+}
+
+/// Decodes the archive in the first `len` bytes of `file`, read twice by offset (ruling M5-Q76).
+/// The outer error: the file could not be read, or is shorter than `len`, which says nothing about
+/// the archive.
+fn prepare_file(
+    file: &File,
+    len: u64,
+    limits: RestoreLimits,
+) -> io::Result<Result<PreparedRestore, SnapshotError>> {
+    if file.metadata()?.len() < len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    let failure = RefCell::new(None);
+    let open = || {
+        #[cfg(test)]
+        tests::decoding();
+        Ok(Part {
+            file,
+            pos: 0,
+            len,
+            failure: &failure,
+        })
+    };
+    let prepared = prepare_restore(open, limits);
+    match failure.take() {
+        Some(e) => Err(e),
+        None => Ok(prepared),
+    }
+}
+
+/// The bytes of `file` from `pos` to `len`. Keeps the error of a read in `failure`, also an end of
+/// the file before `len`, as an archive's reader would take it for one of the archive.
+struct Part<'a> {
+    file: &'a File,
+    pos: u64,
+    len: u64,
+    failure: &'a RefCell<Option<io::Error>>,
+}
+
+impl io::Read for Part<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = usize::try_from(self.len.saturating_sub(self.pos)).unwrap_or(usize::MAX);
+        let most = buf.len().min(left);
+        let buf = buf.get_mut(..most).unwrap_or_default();
+        let e = loop {
+            match self.file.read_at(buf, self.pos) {
+                Ok(0) if most > 0 => break io::ErrorKind::UnexpectedEof.into(),
+                Ok(read) => {
+                    self.pos = self
+                        .pos
+                        .saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
+                    return Ok(read);
+                }
+                // Not every reader above would try again.
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => break e,
+            }
+        };
+        let kind = e.kind();
+        self.failure.replace(Some(e));
+        Err(kind.into())
+    }
+}
+
+/// The staging's file of a pair. An error of reading it names it.
+struct Stage {
+    file: File,
+    path: PathBuf,
+}
+
+impl io::Read for Stage {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (self.file.read(buf)).map_err(|e| named(&self.path, &e))
+    }
+}
+
+/// `e` with the file it is about.
+fn named(file: &Path, e: &io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", file.display()))
+}
+
+/// Writes the first `len` bytes of `from` to `to`; an error if there are fewer.
+fn copy_exact(from: impl io::Read, len: u64, to: &mut File) -> Result<(), MachineError> {
+    if io::copy(&mut from.take(len), to)? != len {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+    }
+    Ok(())
 }
 
 /// Takes the `id` of an applied `Group` entry if no ID is known (ruling M4d-Q95 (b)).
@@ -1172,22 +1405,19 @@ fn read_meta(file: &[u8]) -> Result<Meta, MachineError> {
     }
 }
 
-/// The snapshot pair `n` in `dir`: its metadata, and its archive followed by
-/// its staging if it has one, to read from the files.
-fn open_pair(dir: &Path, n: u64) -> Result<(Meta, SnapshotBuf), MachineError> {
-    let meta = read_meta(&fs::read(path(dir, n, "json"))?)?;
-    let archive = File::open(path(dir, n, "snap"))?;
+/// The snapshot pair `n` in `dir`: its metadata, and the files of its archive
+/// and of its staging if it has one. An error of a file names it.
+fn open_pair(dir: &Path, n: u64) -> Result<(Meta, File, Option<File>), MachineError> {
+    let open = |ext| {
+        let path = path(dir, n, ext);
+        File::open(&path).map_err(|e| named(&path, &e))
+    };
+    let json = path(dir, n, "json");
+    let meta = read_meta(&fs::read(&json).map_err(|e| named(&json, &e))?)?;
+    let archive = open("snap")?;
     let staged = parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some());
-    let stage = staged
-        .then(|| File::open(path(dir, n, "stage")))
-        .transpose()?;
-    Ok((meta, SnapshotBuf::from_files(archive, stage)?))
-}
-
-/// [`open_pair`] with its data in memory.
-fn read_pair(dir: &Path, n: u64) -> Result<(Meta, Vec<u8>), MachineError> {
-    let (meta, data) = open_pair(dir, n)?;
-    Ok((meta, data.into_inner()?))
+    let stage = staged.then(|| open("stage")).transpose()?;
+    Ok((meta, archive, stage))
 }
 
 /// Runs `f` off the async workers.
@@ -1217,11 +1447,47 @@ fn raw_ceiling() -> u64 {
     RESTORE_ARCHIVE_CEILING
 }
 
+/// The length of a gzip header (RFC 1952).
+const GZIP_HEADER: usize = 10;
+
 /// The members of an archive, in order (`snapshot.md` §1).
 const MEMBERS: [&str; 3] = ["meta.json", "state.bin", "SHA256SUMS"];
 
-/// [`kiyome_snapshot::check_archive_end`]'s refusal in unsu's `0x05` answers (ruling M4d-Q8).
-fn end_error(e: EndError) -> MachineError {
+/// Consul's word for `bytes` that do not start a gzip stream (`1f 8b 08`, `rpc.md` §6, §9.17 r),
+/// or are shorter than its header (`http-api.md` §7.5, §9.26; ruling M5-Q80).
+pub(crate) fn not_gzip(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [] => Some("EOF"),
+        _ if bytes.len() < GZIP_HEADER => Some("unexpected EOF"),
+        [0x1f, 0x8b, 8, ..] => None,
+        _ => Some("gzip: invalid header"),
+    }
+}
+
+/// `e` of reading the user archive `archive`; [`MachineError::CutState`] when that is what it is.
+fn archive_error(archive: &[u8], e: SnapshotError) -> MachineError {
+    let cut = matches!(&e, SnapshotError::Archive(ArchiveError::Gzip(e))
+        if e.kind() == io::ErrorKind::UnexpectedEof);
+    // Refused for the size in its header, `state.bin` was reached.
+    let limits = kiyome_snapshot::Limits {
+        state_bin: 0,
+        ..kiyome_snapshot::Limits::DEFAULT
+    };
+    let reached = || {
+        matches!(
+            kiyome_snapshot::read_archive_with_limits(archive, limits),
+            Err(ArchiveError::TooLarge { member, .. }) if member == MEMBERS[1]
+        )
+    };
+    if cut && reached() {
+        return MachineError::CutState;
+    }
+    e.into()
+}
+
+/// [`kiyome_snapshot::check_archive_end`]'s refusal of `archive` in unsu's `0x05` answers (ruling
+/// M4d-Q8).
+fn end_error(archive: &[u8], e: EndError) -> MachineError {
     match e {
         EndError::TooLarge { limit } => MachineError::Snapshot(SnapshotError::TooLarge {
             member: "archive",
@@ -1241,7 +1507,19 @@ fn end_error(e: EndError) -> MachineError {
         }
         // rpc.md §9.17 r
         EndError::Unread(n) => MachineError::Unread(n),
-        EndError::AfterGzip(n) => MachineError::AfterGzip(n),
+        // http-api.md §9.26: what follows is read as one more gzip stream.
+        EndError::AfterGzip(n) => usize::try_from(n)
+            .ok()
+            .and_then(|n| archive.get(archive.len().checked_sub(n)?..))
+            .and_then(not_gzip)
+            .map_or(MachineError::AfterGzip(n), MachineError::GzipEnd),
+        // http-api.md §9.26: the gzip trailer.
+        EndError::Io(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            MachineError::GzipEnd("unexpected EOF")
+        }
+        EndError::Io(e) if e.to_string().contains("checksum") => {
+            MachineError::GzipEnd("gzip: invalid checksum")
+        }
         EndError::Io(e) => MachineError::Archive(e.to_string()),
         // A variant after v0.9.0: its text without the prefix `Archive` adds again, with or
         // without its colon.
@@ -1375,11 +1653,22 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
     /// pair, which openraft ignores: an error would stop Raft.
     async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError<u128>> {
         let pending = lock(&self.pending).take();
+        // Without a capture, the state that the build takes is at least this one.
+        let of = (pending.as_ref()).map_or_else(|| self.applied(), |c| c.meta.last_log_id);
         let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
-        let (meta, data) = blocking(move || this.build(pending))
-            .await
-            .map_err(|e| write_error(&e))?;
+        let built = blocking(move || this.build(pending)).await;
+        // One that failed answers the pair before.
+        let written = matches!(&built, Ok((meta, _)) if meta.last_log_id >= of);
+        let tried = (of.map_or(0, |id| id.index), written);
+        self.tried.send_if_modified(|newest| {
+            let newer = tried.0 >= newest.0;
+            if newer {
+                *newest = tried;
+            }
+            newer
+        });
+        let (meta, data) = built.map_err(|e| write_error(&e))?;
         Ok(Snapshot {
             meta,
             snapshot: Box::new(data),
@@ -1450,23 +1739,32 @@ impl RaftStateMachine<TypeConfig> for Machine {
         let data = blocking(move || Ok(snapshot.into_inner()?))
             .await
             .map_err(|e| halt("failed", e))?;
+        let (of, limits) = (meta.clone(), self.install_limits());
+        #[cfg(test)]
+        let gate = tests::take_gate();
+        let decode = move || {
+            #[cfg(test)]
+            tests::set_gate(gate);
+            let decoded = prepare_install(&of, &data, limits)?;
+            Ok((data, decoded))
+        };
+        let thread = self.decodes.clone();
+        let (data, decoded) = blocking(move || thread.run(decode))
+            .await
+            .map_err(|e| halt("refused", e))?;
+        let (archive, stage) = split(decoded.staged, &data);
+        let stage = decoded.staged.map(|_| stage);
         let n = self
-            .load(meta, &data, self.install_limits())
+            .load(meta, decoded, stage)
             .map_err(|e| halt("refused", e))?;
         #[cfg(test)]
         tokio::time::sleep(tests::install_delay()).await;
-        split(meta, &data)
-            .and_then(|(_, staged, archive, stage)| {
-                write_synced(&tmp(&path(&self.dir, n, "snap")), |f| {
-                    Ok(f.write_all(archive)?)
-                })?;
-                if staged.is_some() {
-                    write_synced(&tmp(&path(&self.dir, n, "stage")), |f| {
-                        Ok(f.write_all(stage)?)
-                    })?;
-                }
-                self.publish(n, meta)
-            })
+        let write = |ext, bytes: &[u8]| {
+            write_synced(&tmp(&path(&self.dir, n, ext)), |f| Ok(f.write_all(bytes)?))
+        };
+        write("snap", archive)
+            .and_then(|()| stage.map_or(Ok(()), |stage| write("stage", stage)))
+            .and_then(|()| self.publish(n, meta))
             .map_err(|e| halt("failed", e))
     }
 
@@ -1489,21 +1787,20 @@ pub(crate) mod tests {
     #![allow(clippy::unwrap_used)] // test-only
 
     use std::cell::Cell;
-    use std::thread::ThreadId;
+    use std::io::Read as _;
     use std::time::Duration;
 
     use kiyome_raft::openraft::CommittedLeaderId;
     use kiyome_testkit::FakeClock;
     use unsu_fsm::{DEFAULT_RESTORE_LIMITS, MessageType};
-    use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
+    use unsu_structs::{DirEntry, HealthCheck, KVSRequest, NodeService, RegisterRequest};
 
     use super::*;
     use crate::support::capture;
 
-    /// The thread the last `Restore` decode ran on.
-    static DECODE_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
-
     thread_local! {
+        /// The passes that decodes began on this thread.
+        static PASSES: Cell<usize> = const { Cell::new(0) };
         /// How long a `Restore` apply waits after its decode, on this thread's runtimes.
         static RESTORE_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     }
@@ -1520,8 +1817,35 @@ pub(crate) mod tests {
         assert_eq!(unprefixed("other"), "other");
     }
 
-    pub(crate) fn record_decode_thread() {
-        *lock(&DECODE_THREAD) = Some(std::thread::current().id());
+    /// Where a decode stops at the start of each of its two passes: it says so, and waits.
+    pub(crate) struct Gate {
+        reached: tokio::sync::mpsc::UnboundedSender<()>,
+        go: std::sync::mpsc::Receiver<()>,
+    }
+
+    thread_local! {
+        /// The gate of the next `Restore` or install on this thread's runtimes, then of the
+        /// decode on this one.
+        static GATE: RefCell<Option<Gate>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn take_gate() -> Option<Gate> {
+        GATE.take()
+    }
+
+    pub(crate) fn set_gate(gate: Option<Gate>) {
+        GATE.set(gate);
+    }
+
+    pub(crate) fn decoding() {
+        PASSES.set(PASSES.get() + 1);
+        GATE.with_borrow(|gate| {
+            if let Some(Gate { reached, go }) = gate {
+                // An error: the test ended.
+                let _ = reached.send(());
+                let _ = go.recv();
+            }
+        });
     }
 
     pub(crate) fn restore_delay() -> Duration {
@@ -1576,42 +1900,53 @@ pub(crate) mod tests {
         RESTORE_DELAY.with(|c| c.set(d));
     }
 
-    // req: ARC-7, FSM-2
+    // req: ARC-7, RFT-004, FSM-2
     #[tokio::test]
-    async fn restore_decodes_on_a_blocking_thread() {
-        // The decode runs off the runtime's thread.
-        let tmp = tempfile::tempdir().unwrap();
-        let mut m = Machine::open(
-            tmp.path(),
-            DEFAULT_RESTORE_LIMITS,
-            HaltCell::default(),
-            Arc::new(FakeClock::default()),
-        )
-        .unwrap();
+    async fn one_thread_decodes_every_restore() {
+        // ruling: M5-Q95: a new thread for each decode has a heap of its own, and the process grows.
+        let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut m = applied_to(a_dir.path(), 1).await;
+        let passes = |m: &Machine| m.decodes.run(|| PASSES.get());
         let meta = kiyome_snapshot::SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
         let archive = Fsm::new().save(Vec::new(), &meta, 0).unwrap();
-        let entry = |index, payload| Entry {
-            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
-            payload: EntryPayload::Normal(payload),
-        };
         let len = u64::try_from(archive.len()).unwrap();
-        let out = m
-            .apply(vec![
-                entry(
-                    1,
-                    LogEntry::RestorePart {
-                        id: 1,
-                        offset: 0,
-                        bytes: archive,
-                    },
-                ),
-                entry(2, LogEntry::Restore { id: 1, len }),
-            ])
-            .await
-            .unwrap();
-        assert_eq!(out[1].applied, Applied::None);
-        let decoded_on = lock(&DECODE_THREAD).take();
-        assert!(decoded_on.is_some_and(|t| t != std::thread::current().id()));
+        for id in 1..=10 {
+            let entry = |index, payload| Entry {
+                log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+                payload: EntryPayload::Normal(payload),
+            };
+            let bytes = m.check_owned(archive.clone()).unwrap();
+            let part = LogEntry::RestorePart {
+                id: id.into(),
+                offset: 0,
+                bytes,
+            };
+            let restore = LogEntry::Restore { id: id.into(), len };
+            let out = m
+                .apply(vec![entry(2 * id, part), entry(2 * id + 1, restore)])
+                .await
+                .unwrap();
+            assert_eq!(out[1].applied, Applied::None);
+        }
+        // Two passes for each check and each apply, and none on this thread.
+        assert_eq!((passes(&m), PASSES.get()), (40, 0));
+
+        let sent = m.build_snapshot().await.unwrap();
+        let mut b = applied_to(b_dir.path(), 1).await;
+        b.install_snapshot(&sent.meta, sent.snapshot).await.unwrap();
+        assert_eq!((passes(&b), PASSES.get()), (2, 0));
+    }
+
+    // req: FSM-2
+    #[tokio::test]
+    async fn a_panic_leaves_the_thread_of_the_decodes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let decodes = applied_to(tmp.path(), 1).await.decodes;
+        let id = decodes.run(|| std::thread::current().id());
+        let run = decodes.clone();
+        let panicked = tokio::task::spawn_blocking(move || run.run(|| panic!("in a check"))).await;
+        assert!(panicked.unwrap_err().is_panic());
+        assert_eq!(decodes.run(|| std::thread::current().id()), id);
     }
 
     /// A machine in `dir` that applied blank entries up to `index`.
@@ -2004,7 +2339,7 @@ pub(crate) mod tests {
         let bound = 64 << 10;
         let start = std::time::Instant::now();
         let err = check_archive_end(&bomb, bound)
-            .map_err(end_error)
+            .map_err(|e| end_error(&archive, e))
             .unwrap_err();
         assert!(start.elapsed() < Duration::from_secs(2));
         let cap = bound + (1 << 20);
@@ -2016,5 +2351,205 @@ pub(crate) mod tests {
             "{err}"
         );
         check_archive_end(&archive, bound).unwrap();
+    }
+
+    fn archive() -> Vec<u8> {
+        let meta = kiyome_snapshot::SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
+        Fsm::new().save(Vec::new(), &meta, 0).unwrap()
+    }
+
+    // req: RFT-004, ARC-6
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_is_no_bad_archive() {
+        // ruling: M5-Q76.
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("file");
+        let archive = archive();
+        let len = u64::try_from(archive.len()).unwrap();
+        fs::write(&file, [&archive[..], b"more"].concat()).unwrap();
+        let prepare = |file: &Path, len| {
+            prepare_file(&File::open(file).unwrap(), len, NO_RESTORE_LIMITS)
+                .map(|p| p.map(|p| p.meta().index).map_err(|e| e.to_string()))
+                .map_err(|e| e.kind())
+        };
+        assert_eq!(prepare(&file, len), Ok(Ok(1)));
+        // Cut by `len`, the archive is bad and the file is not.
+        assert!(matches!(prepare(&file, len - 20), Ok(Err(_))));
+        // Shorter than `len`, whatever it holds.
+        for bytes in [&archive[..], b"x", b""] {
+            fs::write(&file, bytes).unwrap();
+            assert_eq!(prepare(&file, len + 1), Err(io::ErrorKind::UnexpectedEof));
+        }
+        // Cut after its length was checked: the error is kept, not only answered.
+        for cut in [0, 5, archive.len() - 1] {
+            fs::write(&file, &archive[..cut]).unwrap();
+            let failure = RefCell::new(None);
+            let mut part = Part {
+                file: &File::open(&file).unwrap(),
+                pos: 0,
+                len,
+                failure: &failure,
+            };
+            let mut read = Vec::new();
+            let e = part.read_to_end(&mut read).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof);
+            assert_eq!(read, archive[..cut]);
+            let kept = failure.take().map(|e| e.kind());
+            assert_eq!(kept, Some(io::ErrorKind::UnexpectedEof));
+        }
+        assert_eq!(prepare(tmp.path(), 1), Err(io::ErrorKind::IsADirectory));
+
+        let snapshots = tmp.path().join("snapshots");
+        let mut m = applied_to(&snapshots, 1).await;
+        m.build_snapshot().await.unwrap();
+        let next = Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), 2),
+            payload: EntryPayload::Blank,
+        };
+        m.apply(vec![next]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+        drop(m);
+        let open = || {
+            let halt = HaltCell::default();
+            let clock = Arc::new(FakeClock::default());
+            Machine::open(&snapshots, DEFAULT_RESTORE_LIMITS, halt, clock)
+        };
+        let newest = path(&snapshots, 2, "snap");
+        let good = fs::read(&newest).unwrap();
+        // A directory in its place cannot be read, by root neither.
+        fs::remove_file(&newest).unwrap();
+        fs::create_dir(&newest).unwrap();
+        let refused = open().map(drop).unwrap_err();
+        assert!(matches!(&refused, MachineError::Io(e) if e.kind() == io::ErrorKind::IsADirectory));
+        let text = refused.to_string();
+        assert!(text.contains(newest.to_str().unwrap()), "{text}");
+        assert!(text.contains("Is a directory"), "{text}");
+        assert_eq!(pairs(&snapshots).unwrap(), [1, 2]);
+        fs::remove_dir(&newest).unwrap();
+        // A wrong byte is the pair's own fault.
+        let mut bad = good.clone();
+        bad[good.len() / 2] ^= 1;
+        fs::write(&newest, bad).unwrap();
+        let m = open().unwrap();
+        assert_eq!(m.applied().map(|id| id.index), Some(1));
+        m.remove_unreadable();
+        assert_eq!(pairs(&snapshots).unwrap(), [1]);
+    }
+
+    /// Runs `work`, which decodes a state with the key `new` for `m`, and reads the old state of `m`
+    /// during both passes of the decode.
+    async fn reads_go_on_during<T>(m: &Machine, work: impl Future<Output = T>) -> T {
+        let (reached, mut at) = tokio::sync::mpsc::unbounded_channel();
+        let (go, wait) = std::sync::mpsc::channel();
+        set_gate(Some(Gate { reached, go: wait }));
+        let mut work = std::pin::pin!(work);
+        let applied = m.applied();
+        for _ in 0..2 {
+            tokio::select! {
+                _ = &mut work => panic!("ended without a decode"),
+                reached = at.recv() => reached.unwrap(),
+            }
+            // Nobody holds the lock while the decode waits.
+            assert_eq!(m.inner.try_lock().unwrap().applied, applied);
+            assert!(!m.reader().snapshot().kv_entries().any(|e| e.key == "new"));
+            go.send(()).unwrap();
+        }
+        let out = work.await;
+        assert!(m.reader().snapshot().kv_entries().any(|e| e.key == "new"));
+        out
+    }
+
+    /// The entry at `index` that sets the key `new`.
+    fn set_new(index: u64) -> Entry<TypeConfig> {
+        let set = KVSRequest {
+            op: "set".into(),
+            dir_ent: DirEntry {
+                key: "new".into(),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        };
+        let body = kiyome_codec::to_vec(&set).unwrap();
+        Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(LogEntry::Fsm {
+                now_unix_nanos: 0,
+                entry: [&[MessageType::Kvs.id()], &body[..]].concat(),
+            }),
+        }
+    }
+
+    // req: RFT-004, ARC-6
+    #[tokio::test]
+    async fn reads_go_on_during_the_decode_of_an_install() {
+        // ruling: M5-Q76.
+        let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = applied_to(a_dir.path(), 2).await;
+        a.apply(vec![set_new(3)]).await.unwrap();
+        let sent = a.build_snapshot().await.unwrap();
+        let mut b = applied_to(b_dir.path(), 2).await;
+        let machine = b.clone();
+        reads_go_on_during(&machine, b.install_snapshot(&sent.meta, sent.snapshot))
+            .await
+            .unwrap();
+        assert_eq!(machine.applied().map(|id| id.index), Some(3));
+    }
+
+    // req: FSM-2, ARC-6
+    #[tokio::test]
+    async fn reads_go_on_during_the_decode_of_a_restore() {
+        // ruling: M5-Q76.
+        let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = applied_to(a_dir.path(), 2).await;
+        a.apply(vec![set_new(3)]).await.unwrap();
+        let meta = kiyome_snapshot::SnapshotMeta::new(1, 3, 0, Configuration::default(), 0);
+        let archive = lock(&a.inner).fsm.save(Vec::new(), &meta, 0).unwrap();
+        let len = u64::try_from(archive.len()).unwrap();
+        let entry = |index, payload| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(payload),
+        };
+        let mut b = applied_to(b_dir.path(), 2).await;
+        let part = LogEntry::RestorePart {
+            id: 1,
+            offset: 0,
+            bytes: archive,
+        };
+        b.apply(vec![entry(3, part)]).await.unwrap();
+        let machine = b.clone();
+        let restore = vec![entry(4, LogEntry::Restore { id: 1, len })];
+        let out = reads_go_on_during(&machine, b.apply(restore))
+            .await
+            .unwrap();
+        assert_eq!(out[0].applied, Applied::None);
+        assert_eq!(machine.applied().map(|id| id.index), Some(4));
+    }
+
+    // req: RFT-004, ARC-6
+    #[tokio::test]
+    async fn a_staging_that_cannot_be_read_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = applied_to(tmp.path(), 1).await;
+        let part = Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), 2),
+            payload: EntryPayload::Normal(LogEntry::RestorePart {
+                id: 1,
+                offset: 0,
+                bytes: b"x".to_vec(),
+            }),
+        };
+        m.apply(vec![part]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+        drop(m);
+        let stage = path(tmp.path(), 1, "stage");
+        fs::remove_file(&stage).unwrap();
+        // Not empty, so that it is as long as the byte that is staged on every file system.
+        fs::create_dir_all(stage.join("x")).unwrap();
+        let clock = Arc::new(FakeClock::default());
+        let halt = HaltCell::default();
+        let refused = Machine::open(tmp.path(), DEFAULT_RESTORE_LIMITS, halt, clock);
+        let text = refused.map(drop).unwrap_err().to_string();
+        assert!(text.contains(stage.to_str().unwrap()), "{text}");
+        assert!(text.contains("Is a directory"), "{text}");
     }
 }

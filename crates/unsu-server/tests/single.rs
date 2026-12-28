@@ -176,6 +176,13 @@ fn restore_limits_come_from_config() {
         "snapshot state.bin is larger than the limit of 1024 bytes (limits.restore_max_bytes)"
     );
     assert_eq!(index, 0);
+    // ruling: M5-Q91: its `state.bin` of 13 434 bytes takes some 24 000 decoded.
+    let (index, r) = restore_phase1("limits {\n  restore_max_bytes = 16384\n}");
+    assert_eq!(
+        r.unwrap_err(),
+        "snapshot decodes to more than 16384 bytes (limits.restore_max_bytes)"
+    );
+    assert_eq!(index, 0);
     // rpc.md §9.10: the restore sits above the archive's `Index`, 50 here.
     let (index, r) = restore_phase1("");
     r.unwrap();

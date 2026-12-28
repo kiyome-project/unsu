@@ -19,10 +19,15 @@ use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
 use crate::raft::logged;
 use crate::reconcile::{ServerMember, server_member};
+use crate::server::IN_PROGRESS;
 use crate::{MembershipError, Server};
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
 pub(crate) const AUTOPILOT_INTERVAL: Duration = Duration::from_secs(10);
+
+/// How long the correction of the own address waits for another change to end (unsu value).
+// ruling: M4d-Q124
+const CORRECT_AGAIN: Duration = Duration::from_secs(1);
 
 /// `server.md` §9.6: a voter removal would go below `MinQuorum`.
 const BELOW_MIN_QUORUM: &str =
@@ -181,8 +186,9 @@ pub(crate) fn caught_up(
 /// [`AUTOPILOT_INTERVAL`] from its start, the phase fixed then, finishes a joint membership a
 /// lost leader left, promotes and then prunes; a kick ([`Server::kick_autopilot`]) prunes the
 /// learners at once (ruling M4d-Q72 (b)). Each step waits for the end of a leadership transfer
-/// (ruling M4d-Q82). At once and at every tick, a leader that the Raft configuration has at another
-/// address corrects that (ruling M4d-Q124). `stop` ends it within one await.
+/// (ruling M4d-Q82). At once, at every tick and after each prune, a leader that the Raft
+/// configuration has at another address corrects that (ruling M4d-Q124). `stop` ends it within one
+/// await.
 pub(crate) async fn run(
     server: Server,
     lan: Arc<dyn Members>,
@@ -193,13 +199,14 @@ pub(crate) async fn run(
     let ticks = async {
         let mut sleep = clock.sleep(AUTOPILOT_INTERVAL);
         let mut refused = None;
-        correct_address(&server, &mut refused).await;
+        correct_address(&server, &*clock, &mut refused).await;
         loop {
             tokio::select! {
                 biased;
                 () = &mut sleep => {}
                 () = server.0.autopilot_kick.notified() => {
                     prune(&server, &*lan, Steps::Learners).await;
+                    correct_address(&server, &*clock, &mut refused).await;
                     continue;
                 }
             }
@@ -208,9 +215,10 @@ pub(crate) async fn run(
                 // unsu text
                 warn!(error = ?logged(&e.to_string()), "failed to finish a membership change");
             }
-            correct_address(&server, &mut refused).await;
+            correct_address(&server, &*clock, &mut refused).await;
             promote(&server, &*lan, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
+            correct_address(&server, &*clock, &mut refused).await;
             // The next tick keeps the phase, whatever the wall clock does.
             let spent = clock.monotonic().saturating_sub(began);
             sleep = clock.sleep(AUTOPILOT_INTERVAL.saturating_sub(spent));
@@ -221,22 +229,33 @@ pub(crate) async fn run(
 
 /// Puts this leader's entry in the Raft configuration at the address it advertises (ruling
 /// M4d-Q124): the other servers forward their clients' calls to that entry. While another member
-/// has the address, cleanup has to remove that one first. `refused` is the last failure logged.
-async fn correct_address(server: &Server, refused: &mut Option<MembershipError>) {
-    let Some(old) = server.elsewhere() else {
-        return;
-    };
-    let (me, new) = (server.nodes().0, &server.0.rpc_addr);
-    // unsu texts
-    match server.readdress(me, new.clone()).await {
-        Ok(()) => {
-            info!(old = ?logged(&old), %new, "corrected this server's address in the Raft configuration");
-        }
-        Err(e) if refused.as_ref() != Some(&e) => {
+/// has the address, cleanup has to remove that one first. While another change is in progress it is
+/// tried again every [`CORRECT_AGAIN`]: autopilot's own steps would be refused as well. `refused`
+/// is the last failure logged.
+async fn correct_address(
+    server: &Server,
+    clock: &dyn Clock,
+    refused: &mut Option<MembershipError>,
+) {
+    while let Some(old) = server.elsewhere() {
+        let (me, new) = (server.nodes().0, &server.0.rpc_addr);
+        // unsu texts
+        let e = match server.readdress(me, new.clone()).await {
+            Ok(()) => {
+                info!(old = ?logged(&old), %new, "corrected this server's address in the Raft configuration");
+                return;
+            }
+            Err(e) => e,
+        };
+        let again = e == MembershipError::Refused(IN_PROGRESS);
+        if refused.as_ref() != Some(&e) {
             warn!(error = %e, old = ?logged(&old), %new, "the Raft configuration keeps the old address of this server: no other server reaches it as the leader");
             *refused = Some(e);
         }
-        Err(_) => {}
+        if !again {
+            return;
+        }
+        clock.sleep(CORRECT_AGAIN).await;
     }
 }
 
@@ -1419,6 +1438,48 @@ mod tests {
             finished[0].contains(&format!("removed={dropped}")),
             "{finished:?}"
         );
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_change_in_progress_is_tried_again() {
+        use crate::support::{heal, isolate};
+
+        // ruling: M4d-Q124
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let raft = s.0.raft.clone();
+            let wrong = BTreeMap::from([(s.nodes().0, BasicNode::new("192.0.2.9:8300"))]);
+            raft.change_membership(ChangeMembers::SetNodes(wrong), true)
+                .await?;
+            wait_until("the wrong address", || s.elsewhere().is_some()).await?;
+            // Another change that waits for its quorum, for less than an election takes.
+            let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+            isolate(l, &rest);
+            let node = BasicNode::new("192.0.2.7:8300");
+            let other = tokio::spawn(async move { raft.add_learner(7, node, false).await });
+            wait_until("the other change", || is_member(&s, 7)).await?;
+            let stop = CancellationToken::new();
+            let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
+            let lan: Arc<dyn Members> = Arc::new(Forced::default());
+            let task = tokio::spawn(run(s.clone(), lan, clock, stop.clone()));
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert!(!other.is_finished() && s.elsewhere().is_some());
+            heal(l, &rest);
+            other.await??;
+            assert!(s.elsewhere().is_some());
+            // Not at the next run, 10 s later.
+            let second = Duration::from_secs(1) + Duration::from_millis(20);
+            within(second, "the address", || s.elsewhere().is_none()).await?;
+            stop.cancel();
+            task.await?;
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: RFT-004

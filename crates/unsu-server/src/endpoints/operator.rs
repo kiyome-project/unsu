@@ -7,11 +7,11 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use kiyome_raft::openraft::ServerState;
+use kiyome_raft::openraft::{BasicNode, RaftMetrics, ServerState};
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
 use unsu_fsm::{Applied, MessageType};
-use unsu_rpc::{Method, encode_reply};
+use unsu_rpc::{Method, Request, encode_reply};
 use unsu_state::Table;
 use unsu_structs::go::duration::format_go;
 use unsu_structs::go::quote;
@@ -31,10 +31,42 @@ const GATES_STATE: &str = "feature-gates-state";
 /// The nanoseconds of one second.
 const SECOND: i64 = 1_000_000_000;
 
-/// The configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
+/// The member of `m`'s Raft configuration that `r` names by `ID` (`by_id`) or by `Address`.
+fn named(m: &RaftMetrics<u128, BasicNode>, r: &RaftRemovePeerRequest, by_id: bool) -> Option<u128> {
+    let mut nodes = m.membership_config.membership().nodes();
+    let found = nodes.find(|(id, n)| {
+        if by_id {
+            uuid::Uuid::from_u128(**id).to_string() == r.id
+        } else {
+            n.addr == r.address
+        }
+    });
+    found.map(|(id, _)| *id)
+}
+
+/// The member of `m`'s newest Raft configuration that `request` removes; `None` for another
+/// request.
+pub(super) fn removal_target(m: &RaftMetrics<u128, BasicNode>, request: &Request) -> Option<u128> {
+    match request {
+        Request::OperatorRaftRemovePeerById(r) => named(m, r, true),
+        Request::OperatorRaftRemovePeerByAddress(r) => named(m, r, false),
+        _ => None,
+    }
+}
+
+/// Whether `id` is in the Raft configuration of `m`. `None` while that is not known to be
+/// committed: a new leader could still take it back.
+fn committed_member(m: &RaftMetrics<u128, BasicNode>, id: u128) -> Option<bool> {
+    // What is applied is committed.
+    (*m.membership_config.log_id() <= m.last_applied)
+        .then(|| m.membership_config.membership().get_node(&id).is_some())
+}
+
+/// Autopilot's configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
 // ruling: M4c-Q99: `CreateIndex` and `ModifyIndex` 0 until `autopilot-config` writes it
 // (ruling M4d-Q54).
-pub(crate) fn autopilot_defaults() -> AutopilotConfig {
+#[must_use]
+pub fn autopilot_defaults() -> AutopilotConfig {
     AutopilotConfig {
         cleanup_dead_servers: true,
         last_contact_threshold: SECOND / 5,
@@ -253,9 +285,11 @@ impl Server {
         self.another_leads(deadline).await
     }
 
-    /// The membership in its order, with this server's `last_log_index` and name (ruling
-    /// M4c-Q97).
+    /// The membership in its order, with this server's `last_log_index`. The names of the others
+    /// are those of the health loop: empty for a server that has no LAN member.
     pub(super) fn raft_configuration(&self) -> Reply {
+        let health = self.health_state().servers;
+        let name = |id| health.iter().find(|s| s.id == id).map(|s| s.name.clone());
         let servers = {
             // Copied out, the guard dropped before anything else borrows.
             let m = self.0.raft.metrics();
@@ -269,11 +303,10 @@ impl Server {
                     id: uuid::Uuid::from_u128(*id).to_string(),
                     last_index: m.last_log_index.unwrap_or(0),
                     leader: m.current_leader == Some(*id),
-                    // ruling: M4c-Q97: other names come with M4d's gossip.
                     node: if *id == m.id {
                         self.0.config.node_name.clone()
                     } else {
-                        String::new()
+                        name(*id).unwrap_or_default()
                     },
                     // http-api.md §7.3
                     protocol_version: "3".to_owned(),
@@ -297,7 +330,7 @@ impl Server {
     /// (ruling M4d-Q23): a deposed leader's membership may lack a server the reconciler added
     /// since. A failed confirmation is [`Refusal::NotLeader`], so the call is routed again.
     ///
-    /// Through a follower, removing the leader answers the M4c-Q83 text though it committed: the
+    /// Through a follower, removing the leader is answered by [`Server::removal_committed`]: the
     /// follower sees the leader go before the reply comes (ruling M4c-Q120).
     pub(super) async fn remove_peer(&self, r: &RaftRemovePeerRequest, by_id: bool) -> Served {
         if let Some(reason) = self.halted() {
@@ -309,16 +342,7 @@ impl Server {
             if m.state != ServerState::Leader {
                 return Err(Refusal::NotLeader);
             }
-            let membership = m.membership_config.membership();
-            let mut nodes = membership.nodes();
-            let found = nodes.find(|(id, n)| {
-                if by_id {
-                    uuid::Uuid::from_u128(**id).to_string() == r.id
-                } else {
-                    n.addr == r.address
-                }
-            });
-            found.map(|(id, _)| *id)
+            named(&m, r, by_id)
         };
         let Some(id) = found else {
             // ruling: M4d-Q23
@@ -343,6 +367,22 @@ impl Server {
             Err(MembershipError::Refused(text)) => Err(ErrorReply::from(text).into()),
             Err(MembershipError::Propose(e)) => Err(refused("", e)),
         }
+    }
+
+    /// Whether the removal of `id`, whose leader went away during the call, has committed: `id`
+    /// is out of the committed configuration here. Waits for that until a leader's term has
+    /// an applied entry here, which tells what the old leader committed, but at most for the hold.
+    // ruling: M4c-Q120 (amended)
+    pub(super) async fn removal_committed(&self, id: u128) -> bool {
+        let hold = self.0.config.performance.rpc_hold_timeout;
+        self.wait_for(Instant::now() + hold, |m| {
+            let term = m.last_applied.map(|id| id.leader_id.term);
+            let synced = self.leader_of(m).is_some() && term == Some(m.current_term);
+            let member = committed_member(m, id)?;
+            (!member || synced).then_some(!member)
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// The stored configuration, or the defaults; no query meta (`rpc.md` §5.1).
@@ -383,5 +423,59 @@ impl Server {
             ..FeatureGateGetResponse::default()
         };
         encode_reply(Method::OperatorFeatureGateGet, &reply.with_meta(&meta))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use kiyome_raft::openraft::{CommittedLeaderId, LogId, Membership, StoredMembership};
+
+    use super::*;
+
+    // req: WIRE-004
+    #[test]
+    fn only_a_committed_configuration_tells_of_a_removal() {
+        let at = |index| Some(LogId::new(CommittedLeaderId::new(1, 1), index));
+        let metrics = |applied, configured, members: &[(u128, &str)]| {
+            let nodes = members.iter().map(|&(i, addr)| (i, BasicNode::new(addr)));
+            let nodes: BTreeMap<_, _> = nodes.collect();
+            let voters = nodes.keys().copied().collect();
+            let mut m = RaftMetrics::new_initial(1);
+            m.last_applied = at(applied);
+            m.membership_config = Arc::new(StoredMembership::new(
+                at(configured),
+                Membership::new(vec![voters], nodes),
+            ));
+            m
+        };
+        let both = [(1, "s1"), (2, "s2")];
+        let r = Box::new(RaftRemovePeerRequest {
+            id: uuid::Uuid::from_u128(2).to_string(),
+            address: "s2".to_owned(),
+            ..RaftRemovePeerRequest::default()
+        });
+        for request in [
+            Request::OperatorRaftRemovePeerById(r.clone()),
+            Request::OperatorRaftRemovePeerByAddress(r),
+        ] {
+            let target = |m| removal_target(&m, &request);
+            // ruling: M4c-Q120 (amended): in the newest configuration, committed or not.
+            assert_eq!(target(metrics(5, 5, &both)), Some(2));
+            assert_eq!(target(metrics(5, 6, &both)), Some(2));
+            assert_eq!(target(metrics(5, 5, &both[..1])), None);
+        }
+        let other = Request::StatusRaftStats;
+        assert_eq!(removal_target(&metrics(5, 5, &both), &other), None);
+
+        let member = |m| committed_member(&m, 2);
+        assert_eq!(member(metrics(5, 5, &both)), Some(true));
+        assert_eq!(member(metrics(5, 5, &both[..1])), Some(false));
+        // The entry that removes it is here, but not committed.
+        assert_eq!(member(metrics(5, 6, &both[..1])), None);
+        // A new leader gave it another address: still a member.
+        assert_eq!(member(metrics(5, 5, &[both[0], (2, "s9")])), Some(true));
     }
 }

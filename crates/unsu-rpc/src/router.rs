@@ -372,7 +372,10 @@ pub fn session_config(budget: Arc<Semaphore>, write_deadline: Duration) -> Sessi
         // ruling: M4c-Q33.
         max_streams: 1024,
         budget: Some(budget),
-        // rpc.md §9.2: 5 s from the end of the header, then `i/o deadline reached`.
+        // rpc.md §9.20: 5 s from its first byte, then the stream ends without a reply.
+        header_deadline: Some(Duration::from_secs(5)),
+        // rpc.md §9.2: 5 s, then `i/o deadline reached`. ruling: M5-Q88: from the end of the
+        // header, where Consul counts from its first byte (§9.20) and ends the stream alone.
         body_deadline: Some(BodyDeadline {
             after: Duration::from_secs(5),
             text: "i/o deadline reached".to_owned(),

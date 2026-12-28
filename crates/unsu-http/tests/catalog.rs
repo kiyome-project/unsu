@@ -15,8 +15,8 @@ use regex::Regex;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use unsu_server::REQUEST_TOO_LARGE;
-use unsu_structs::RegisterRequest;
 use unsu_structs::go::Opaque;
+use unsu_structs::{NodeService, RegisterRequest, TxnOp, TxnRequest, TxnServiceOp};
 
 const REGISTER: &str = "/v1/catalog/register";
 const DEREGISTER: &str = "/v1/catalog/deregister";
@@ -703,5 +703,105 @@ fn a_follower_answers_as_the_leader() {
         let body = r#"{"Node":"n","Address":"x"}"#;
         assert_eq!(write(&t.follower.app, REGISTER, body).await, done());
         assert_eq!(nodes().await[0]["Node"], "n");
+    });
+}
+
+// req: API-003, WIRE-001, WIRE-004
+#[test]
+fn the_deepest_bodies_go_through_a_follower() {
+    // rulings: M5-Q61, M5-Q86: what the API takes, the leader takes from a follower.
+    on_three("", async |t| {
+        let lists = format!(r#""a":{}{}"#, "[".repeat(196), "]".repeat(196));
+        let config = format!(r#"{{"Service":"config","Proxy":{{"Config":{{{lists}}}}}}}"#);
+        let sidecars = |n: usize| {
+            let open = r#","Connect":{"SidecarService":{"Name":"s""#.repeat(n);
+            format!(r#"{{"Service":"web"{open}{}}}"#, "}}".repeat(n))
+        };
+        for service in [config, sidecars(19)] {
+            let body = format!(r#"{{"Node":"n","Address":"192.0.2.1","Service":{service}}}"#);
+            assert_eq!(write(&t.follower.app, REGISTER, body).await, done());
+        }
+        let set = format!(r#"{{"Verb":"set","Node":"n","Service":{}}}"#, sidecars(18));
+        let (status, text) = write(
+            &t.follower.app,
+            "/v1/txn",
+            format!(r#"[{{"Service":{set}}}]"#),
+        )
+        .await;
+        assert_eq!(status, 200, "{text}");
+        t.converged().await;
+        for host in [&t.leader, &t.follower] {
+            // Too deep for `Answer::json`.
+            let shown = get(&host.app, "/v1/catalog/node/n?stale").await;
+            assert_eq!(shown.status, 200, "{}", shown.text());
+            assert!(shown.text().contains(&lists), "{}", shown.text());
+            assert_eq!(shown.text().matches(r#""SidecarService":{"#).count(), 18);
+        }
+    });
+}
+
+// req: API-003, WIRE-001, ARC-6
+#[test]
+fn what_one_request_nests_can_be_read_back() {
+    // ruling: M5-Q92: an answer has more levels around an object than its request had.
+    on_host("", async |host| {
+        let service = |lists: usize| {
+            let nested = (1..lists).fold(Opaque::Array(vec![]), |a, _| Opaque::Array(vec![a]));
+            let mut service = NodeService {
+                id: "web".into(),
+                service: "web".into(),
+                ..NodeService::default()
+            };
+            service.proxy.config = Some([("a".to_owned(), nested)].into_iter().collect());
+            service
+        };
+        // Four levels around the lists, and seven.
+        let register = |lists: usize| {
+            support::enc(&RegisterRequest {
+                node: "n".into(),
+                address: "192.0.2.1".into(),
+                service: Some(Box::new(service(lists))),
+                ..RegisterRequest::default()
+            })
+        };
+        let txn = |lists: usize| {
+            let set = TxnServiceOp {
+                verb: "set".into(),
+                node: "n".into(),
+                service: service(lists),
+            };
+            support::enc(&TxnRequest {
+                ops: Some(vec![TxnOp {
+                    service: Some(Box::new(set)),
+                    ..TxnOp::default()
+                }]),
+                ..TxnRequest::default()
+            })
+        };
+        let requests = [
+            ("Catalog.Register", register(236), register(237)),
+            ("Txn.Apply", txn(233), txn(234)),
+        ];
+        for (method, deepest, deeper) in requests {
+            let to = support::addr(1);
+            support::rpc(&to, method, &deepest).await.unwrap();
+            let e = support::rpc(&to, method, &deeper).await.unwrap_err();
+            assert!(e.to_string().contains("codec.decoder: "), "{method}: {e}");
+            let lists = if method == "Txn.Apply" { 233 } else { 236 };
+            let lists = format!(r#""a":{}{}"#, "[".repeat(lists), "]".repeat(lists));
+            for path in [
+                "/v1/catalog/node/n",
+                "/v1/catalog/service/web",
+                "/v1/health/service/web",
+            ] {
+                let shown = get(&host.app, path).await;
+                assert_eq!(shown.status, 200, "{method}, {path}: {}", shown.text());
+                assert!(shown.text().contains(&lists), "{method}, {path}");
+            }
+            let read = r#"[{"Service":{"Verb":"get","Node":"n","Service":{"ID":"web"}}}]"#;
+            let (status, text) = write(&host.app, "/v1/txn", read).await;
+            assert_eq!(status, 200, "{method}: {text}");
+            assert!(text.contains(&lists), "{method}");
+        }
     });
 }

@@ -216,7 +216,7 @@ fn failed(kind: Kind, problem: String) -> Response {
 
 /// The four headers of a read of the server (http-api.md §3.1); the contact in whole
 /// milliseconds (§3.2).
-fn index_headers(meta: Meta, backend: &'static str) -> HeaderMap {
+pub(crate) fn index_headers(meta: Meta, backend: &'static str) -> HeaderMap {
     let known = if meta.known_leader { "true" } else { "false" };
     [
         ("x-consul-index", meta.index.into()),

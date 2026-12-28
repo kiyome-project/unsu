@@ -254,6 +254,7 @@ impl ServerOptions {
         let mut limits = DEFAULT_RESTORE_LIMITS;
         limits.archive.state_bin = r.max_bytes;
         limits.max_elements = r.max_elements;
+        limits.decoded_bytes = r.max_bytes;
         limits
     }
 }
@@ -337,7 +338,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         .flatten()
     {
         let ip = ip.unwrap_or(cfg.bind_addr);
-        // What Consul announces then is not recorded.
+        // rpc.md §9.20: Consul too listens there and announces `advertise_addr`.
         let to = to.or(cfg.advertise_addr).unwrap_or(cfg.bind_addr);
         if !ip.is_unspecified() && ip.to_canonical() != to.to_canonical() {
             // unsu text
@@ -879,7 +880,7 @@ impl Server {
             net,
             listener,
             Arc::new(dispatch_table()),
-            listener_config(&cfg, opts.tls.as_ref()),
+            listener_config(&cfg, opts.tls.as_ref(), server.metrics()),
             serving,
             log_reports(),
             server.0.stop.clone(),
@@ -1120,6 +1121,68 @@ impl Server {
         }
     }
 
+    /// The groups `consul` and `raft` of `Stats` in `/v1/agent/self` (http-api.md §9.13). `term` is
+    /// the term of the last entry too, as in `Status.RaftStats` (ruling M4d-Q52), and what is
+    /// applied here is what counts as committed: openraft's metrics have neither.
+    #[must_use]
+    pub fn stats(&self) -> BTreeMap<&'static str, BTreeMap<&'static str, String>> {
+        // Before the metrics are borrowed.
+        let leader_addr = self.leader_addr().unwrap_or_default();
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let (leads, age) = self.heard(&m);
+        let membership = m.membership_config.membership();
+        let voters: BTreeSet<u128> = membership.voter_ids().collect();
+        let servers = membership.nodes().map(|(id, node)| {
+            let suffrage = if voters.contains(id) {
+                "Voter"
+            } else {
+                "Nonvoter"
+            };
+            let (id, address) = (uuid::Uuid::from_u128(*id), &node.addr);
+            format!("{{Suffrage:{suffrage} ID:{id} Address:{address}}}")
+        });
+        let servers = servers.collect::<Vec<_>>().join(" ");
+        let applied = m.last_applied.map_or(0, |id| id.index);
+        let (snapshot_index, snapshot_term) = m
+            .snapshot
+            .map_or((0, 0), |id| (id.index, id.leader_id.term));
+        let state = if leads { "Leader" } else { "Follower" };
+        let peers = voters.iter().filter(|id| **id != m.id).count();
+        let consul = [
+            ("acl", "disabled".to_owned()), // M4-Q11
+            ("bootstrap", self.0.config.bootstrap.to_string()),
+            // As `/v1/catalog/datacenters`: its own alone.
+            ("known_datacenters", "1".to_owned()),
+            ("leader", leads.to_string()),
+            ("leader_addr", leader_addr),
+            ("server", "true".to_owned()),
+        ];
+        let raft = [
+            ("applied_index", applied.to_string()),
+            ("commit_index", applied.to_string()),
+            ("fsm_pending", "0".to_owned()),
+            ("last_contact", last_contact_text(leads, age)),
+            ("last_log_index", m.last_log_index.unwrap_or(0).to_string()),
+            ("last_log_term", m.current_term.to_string()),
+            ("last_snapshot_index", snapshot_index.to_string()),
+            ("last_snapshot_term", snapshot_term.to_string()),
+            // unsu's own key: Consul has none for its store (RFT-006).
+            ("log_store", "unsu-redb".to_owned()),
+            ("latest_configuration", format!("[{servers}]")),
+            ("latest_configuration_index", "0".to_owned()),
+            ("num_peers", peers.to_string()),
+            ("protocol_version", "3".to_owned()),
+            ("protocol_version_max", "3".to_owned()),
+            ("protocol_version_min", "0".to_owned()),
+            ("snapshot_version_max", "1".to_owned()),
+            ("snapshot_version_min", "0".to_owned()),
+            ("state", state.to_owned()),
+            ("term", m.current_term.to_string()),
+        ];
+        BTreeMap::from([("consul", consul.into()), ("raft", raft.into())])
+    }
+
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).
     #[must_use]
     pub fn halted(&self) -> Option<String> {
@@ -1135,7 +1198,7 @@ impl Server {
         self.0.leadership.clone()
     }
 
-    /// The user restores installed here since the start (ruling M4d-Q17).
+    /// The log index of the last user restore installed here since the start (ruling M4d-Q17).
     #[must_use]
     pub fn restores(&self) -> watch::Receiver<u64> {
         self.0.machine.restores()
@@ -1739,7 +1802,7 @@ type ChangeResult = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>;
 /// Why a member is not added or moved (rulings M4d-Q44, Q124). unsu text
 pub(crate) const ADDRESS_TAKEN: &str = "another Raft member has its address";
 /// unsu text: a change is in progress, in openraft or under the membership lock.
-const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
+pub(crate) const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
 /// openraft's answer to a membership change.
 type ChangeRaftError = RaftError<u128, ClientWriteError<u128, BasicNode>>;
 

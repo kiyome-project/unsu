@@ -59,7 +59,7 @@ fn terms(expr: &Expr) -> Vec<(&[String], Op)> {
 ///
 /// # Errors
 /// The refusal of rpc.md §9.17 s.
-pub(super) async fn compile<T: DeserializeOwned>(
+pub(crate) async fn compile<T: DeserializeOwned>(
     filter: &str,
 ) -> Result<Option<Filter>, ErrorReply> {
     offload(Kind::filter(!filter.is_empty()), || parse::<T>(filter)).await
@@ -111,7 +111,7 @@ fn parse<T: DeserializeOwned>(filter: &str) -> Result<Option<Filter>, ErrorReply
 
 /// When the evaluation of a filter that begins now has to be over: [`keep`]'s `until` for all
 /// items of one run of a read.
-pub(super) fn evaluation_ends() -> Instant {
+pub(crate) fn evaluation_ends() -> Instant {
     Instant::now() + EVALUATION_MAX
 }
 
@@ -119,7 +119,7 @@ pub(super) fn evaluation_ends() -> Instant {
 ///
 /// # Errors
 /// A failure to match, as a refusal (ruling M4c-Q126); so is `until`, which one term can outlast.
-pub(super) fn keep<T: Serialize>(
+pub(crate) fn keep<T: Serialize>(
     filter: Option<&Filter>,
     until: Instant,
     item: &T,

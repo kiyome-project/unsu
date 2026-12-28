@@ -7,23 +7,27 @@
     clippy::indexing_slicing
 )] // test-only
 
+use std::cell::Cell;
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use kiyome_codec::{Options, Value};
-use kiyome_snapshot::{Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive};
+use kiyome_snapshot::{
+    ArchiveError, Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive,
+};
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use unsu_fsm::{
     DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError, prepare_restore,
 };
 use unsu_state::{Data, IndexKey, KvRead, Snapshot, Table};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    Coordinate, CoordinateCoordinate, DeregisterRequest, DirEntry, HealthCheck, KVSRequest,
-    NodeService, PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session,
-    SessionRequest, TombstoneRequest,
+    Coordinate, CoordinateCoordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry,
+    KVSRequest, NodeService, PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceCheck,
+    ServiceQuery, Session, SessionRequest, SystemMetadataEntry, TombstoneRequest,
 };
 
 /// The Phase 1 snapshot (`snapshot.md` §8).
@@ -493,6 +497,7 @@ fn limits(state_bin: u64, max_elements: u64) -> RestoreLimits {
             ..DEFAULT_RESTORE_LIMITS.archive
         },
         max_elements,
+        ..DEFAULT_RESTORE_LIMITS
     }
 }
 
@@ -546,7 +551,10 @@ fn restore_refuses_an_archive_over_its_limits() {
                 state_bin: 1 << 30,
                 small_member: 1 << 20
             },
-            max_elements: 1 << 22,
+            max_elements: 1 << 26,
+            decoded_bytes: 1 << 30,
+            max_structs: usize::MAX,
+            max_depth: usize::MAX,
         }
     );
     let size = u64::try_from(state_bin(&archive(PHASE1)).len()).unwrap();
@@ -623,7 +631,7 @@ fn scalar_records_are_charged() {
         StateBin::write_record(&mut bin, 13, &[0xc0]);
     }
     let bytes = write_archive(Vec::new(), &meta(1), &bin, 0).unwrap();
-    let mut fsm = with_one_key(Fsm::new());
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1 << 30, 1 << 22)));
     let err = refused(&mut fsm, &bytes);
     assert!(
         matches!(err, SnapshotError::Budget { limit: 4_194_304 }),
@@ -717,7 +725,7 @@ fn an_archive_with_an_id_twice_or_folded_names_is_refused() {
         ),
     ] {
         let twice = archive_of(5, &[(0, first), (0, second)]);
-        let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
+        let err = prepare_restore(|| Ok(twice.as_slice()), NO_RESTORE_LIMITS).unwrap_err();
         assert_eq!(err.to_string(), text);
         let err = refused(&mut with_one_key(Fsm::new()), &twice);
         assert_eq!(err.to_string(), text);
@@ -1254,4 +1262,290 @@ fn restore_limit_errors_name_the_config_key() {
         err,
         "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
     );
+}
+
+/// `archive` with another checksum for `state.bin`.
+fn with_a_wrong_sum(archive: &[u8]) -> Vec<u8> {
+    let mut tar = Vec::new();
+    flate2::read::GzDecoder::new(archive)
+        .read_to_end(&mut tar)
+        .unwrap();
+    // `snapshot.md` §1: `<64 hex digits>  state.bin`.
+    let line = b"  state.bin\n";
+    let at = tar.windows(line.len()).rposition(|w| w == line).unwrap() - 1;
+    tar[at] = if tar[at] == b'0' { b'1' } else { b'0' };
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar).unwrap();
+    gz.finish().unwrap()
+}
+
+/// A record that no session decodes from; it costs one unit.
+const NO_SESSION: (u8, &[u8]) = (3, &[0x01]);
+
+// req: FSM-3, SNAP-001, ARC-6
+#[test]
+fn errors_keep_their_order() {
+    let kv = kv_rec("k", b"v", "");
+    // `LastIndex` over `Index` 6 or not, a record that does not decode, and one that does.
+    let bin = |last_index| {
+        let mut bin = Vec::new();
+        StateBin::write_header(&mut bin, last_index).unwrap();
+        StateBin::write_record(&mut bin, NO_SESSION.0, NO_SESSION.1);
+        StateBin::write_record(&mut bin, 2, &kv);
+        bin
+    };
+    let pack = |bin: &[u8]| write_archive(Vec::new(), &meta(6), bin, 0).unwrap();
+    let bad_header = [&[0xc1][..], &bin(7)].concat();
+    let size = bin(7).len() as u64;
+    let many = 1 << 22;
+    let cases: [(&str, Vec<u8>, RestoreLimits, Is); 6] = [
+        (
+            "the size before the sum",
+            with_a_wrong_sum(&pack(&bin(7))),
+            limits(size - 1, 1),
+            |e| {
+                matches!(
+                    e,
+                    SnapshotError::TooLarge {
+                        member: "state.bin",
+                        ..
+                    }
+                )
+            },
+        ),
+        (
+            "the sum before the header",
+            with_a_wrong_sum(&pack(&bad_header)),
+            limits(1 << 30, 1),
+            |e| {
+                matches!(
+                    e,
+                    SnapshotError::Archive(ArchiveError::Checksum("state.bin"))
+                )
+            },
+        ),
+        (
+            "the header before the rest",
+            pack(&bad_header),
+            limits(1 << 30, 1),
+            |e| matches!(e, SnapshotError::StateBin(_)),
+        ),
+        (
+            "the index before the budget",
+            pack(&bin(7)),
+            limits(1 << 30, 1),
+            |e| matches!(e, SnapshotError::IndexMismatch { header: 7, meta: 6 }),
+        ),
+        (
+            "the budget before the record",
+            pack(&bin(6)),
+            limits(1 << 30, 1),
+            |e| matches!(e, SnapshotError::Budget { limit: 1 }),
+        ),
+        ("the record", pack(&bin(6)), limits(1 << 30, many), |e| {
+            matches!(e, SnapshotError::Decode { kind: 3, .. })
+        }),
+    ];
+    for (name, archive, limits, is) in cases {
+        let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits));
+        let err = refused(&mut fsm, &archive);
+        assert!(is(&err), "{name}: {err}");
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn nothing_is_decoded_before_the_budget() {
+    let kv = kv_rec("k", b"v", "");
+    let need = 2 + units(&kiyome_codec::from_slice::<Value>(&kv).unwrap());
+    let archive = archive_of(6, &[(NO_SESSION.0, NO_SESSION.1.to_vec()), (2, kv)]);
+    let prepare = |units| prepare_restore(|| Ok(&archive[..]), limits(1 << 30, units));
+    let err = prepare(need - 1).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::Budget { limit } if limit == need - 1),
+        "{err}"
+    );
+    let err = prepare(need).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::Decode { kind: 3, .. }),
+        "{err}"
+    );
+}
+
+// req: FSM-3, SNAP-001, ARC-6
+#[test]
+fn an_archive_is_opened_twice() {
+    // ruling: M5-Q76
+    let good = archive(PHASE1);
+    let opened = Cell::new(0);
+    let prepare = |archive: &[u8], limits, fails_at| {
+        opened.set(0);
+        prepare_restore(
+            || {
+                opened.set(opened.get() + 1);
+                if opened.get() == fails_at {
+                    return Err(io::Error::other("gone"));
+                }
+                Ok(archive)
+            },
+            limits,
+        )
+    };
+    assert_eq!(
+        prepare(&good, NO_RESTORE_LIMITS, 0).unwrap().meta().index,
+        55
+    );
+    assert_eq!(opened.get(), 2);
+    for (bad, limits) in [
+        (&b"not gzip"[..], NO_RESTORE_LIMITS),
+        (&with_a_wrong_sum(&good)[..], NO_RESTORE_LIMITS),
+        (&good[..], limits(1 << 30, 10)),
+    ] {
+        prepare(bad, limits, 0).unwrap_err();
+        assert_eq!(opened.get(), 1);
+    }
+    for at in [1, 2] {
+        let err = prepare(&good, NO_RESTORE_LIMITS, at).unwrap_err();
+        assert_eq!(opened.get(), at);
+        assert!(
+            matches!(&err, SnapshotError::Archive(ArchiveError::Io(e)) if e.to_string() == "gone"),
+            "{err}"
+        );
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn a_record_that_decodes_to_more_than_its_limit_is_refused() {
+    // ruling: M5-Q91: 50 000 empty checks, 50 KB, are some 40 MiB decoded, and take as much
+    // again and 15 MiB when they are stored; two such
+    // records share the limit.
+    let record = |checks: u16| {
+        let checks = [
+            &[0xdc][..],
+            &checks.to_be_bytes(),
+            &vec![0x80; checks.into()],
+        ]
+        .concat();
+        [&b"\x82\xa4Node\xa1n\xa6Checks"[..], &checks].concat()
+    };
+    let decoded = |bytes| RestoreLimits {
+        decoded_bytes: bytes,
+        ..DEFAULT_RESTORE_LIMITS
+    };
+    let one = archive_of(6, &[(0, record(50_000))]);
+    let two = archive_of(6, &[(0, record(50_000)), (0, record(50_000))]);
+    let prepare = |archive: &[u8], bytes| prepare_restore(|| Ok(archive), decoded(bytes));
+    prepare(&one, 128 << 20).unwrap();
+    let err = prepare(&two, 128 << 20).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::DecodedTooLarge { limit } if limit == 128 << 20),
+        "{err}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "snapshot decodes to more than 134217728 bytes (limits.restore_max_bytes)"
+    );
+    prepare(&two, u64::MAX).unwrap();
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn a_list_longer_than_its_struct_is_refused() {
+    // Index records (type 16) as `[Key, Value]`, and with a third element.
+    let list = |raw: &[u8]| archive_of(6, &[(16, raw.to_vec())]);
+    let mut fsm = Fsm::new();
+    fsm.restore(&list(b"\x92\xa3kvs\x05")).unwrap();
+    assert_eq!(fsm.snapshot().table_index(Table::Kvs), 5);
+    let err = refused(&mut fsm, &list(b"\x93\xa3kvs\x05\x07"));
+    assert!(
+        matches!(err, SnapshotError::Decode { kind: 16, .. }),
+        "{err}"
+    );
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn records_kept_as_they_are_count_as_memory() {
+    // ruling: M5-Q91: type 13 (ConnectCA, `snapshot.md` §5) of one byte each, 40 more in memory.
+    let archive = archive_of(6, &vec![(13, vec![0xc0]); 100]);
+    let prepare = |bytes| {
+        let limits = RestoreLimits {
+            decoded_bytes: bytes,
+            ..DEFAULT_RESTORE_LIMITS
+        };
+        prepare_restore(|| Ok(&archive[..]), limits)
+    };
+    // And two for the buffer of the largest record.
+    prepare(4102).unwrap();
+    let err = prepare(4101).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::DecodedTooLarge { limit: 4101 }),
+        "{err}"
+    );
+}
+
+/// `N` objects of `size` bytes, whose names `prepare_restore` holds `copies` times, are charged
+/// 300 bytes each beside that (ruling M5-Q91). `records` makes the records from the names.
+fn charged(kind: u8, size: usize, copies: usize, records: impl Fn(&[String]) -> Vec<Json>) {
+    const N: usize = 100;
+    for len in [4, 2000] {
+        let names: Vec<String> = (0..N).map(|i| format!("{i:0len$}")).collect();
+        let records: Vec<_> = (records(&names).iter()).map(|r| (kind, enc(r))).collect();
+        let largest = records.iter().map(|(_, r)| r.len()).max().unwrap();
+        let archive = archive_of(6, &records);
+        let prepare = |bytes: usize| {
+            let limits = RestoreLimits {
+                decoded_bytes: bytes as u64,
+                ..DEFAULT_RESTORE_LIMITS
+            };
+            prepare_restore(|| Ok(&archive[..]), limits).map(drop)
+        };
+        let least = N * (size + 300 + copies * len) + 2 * largest;
+        let err = prepare(least - 1).unwrap_err();
+        assert!(
+            matches!(err, SnapshotError::DecodedTooLarge { .. }),
+            "type {kind}: {err}"
+        );
+        // Short other strings, and for a list the record around it.
+        prepare(least + N * 40 + 1000).unwrap_or_else(|e| panic!("type {kind}: {e}"));
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn each_stored_object_is_charged() {
+    let each = |record: fn(&str) -> Json| {
+        move |names: &[String]| names.iter().map(|n| record(n)).collect::<Vec<_>>()
+    };
+    let register = size_of::<RegisterRequest>();
+    charged(0, register, 3, each(|n| json!({"Node": n})));
+    let service = |n: &str| json!({"Node": "n", "Service": {"ID": n}});
+    charged(0, register + size_of::<NodeService>(), 3, each(service));
+    let check = |n: &str| json!({"Node": "n", "Check": {"CheckID": n}});
+    charged(0, register + size_of::<HealthCheck>(), 4, each(check));
+    charged(2, size_of::<DirEntry>(), 3, each(|n| json!({"Key": n})));
+    charged(5, size_of::<DirEntry>(), 2, each(|n| json!({"Key": n})));
+    charged(3, size_of::<Session>(), 4, each(|n| json!({"ID": n})));
+    charged(7, size_of::<PreparedQuery>(), 4, each(|n| json!({"ID": n})));
+    charged(16, size_of::<IndexEntry>(), 1, each(|n| json!({"Key": n})));
+    let metadata = size_of::<SystemMetadataEntry>();
+    charged(31, metadata, 2, each(|n| json!({"Key": n})));
+    // A list is held until all it has are stored. A session's checks are each filed.
+    charged(0, 2 * size_of::<HealthCheck>(), 4, |names| {
+        let checks: Vec<_> = names.iter().map(|n| json!({"CheckID": n})).collect();
+        vec![json!({"Node": "n", "Checks": checks})]
+    });
+    charged(6, 2 * size_of::<Coordinate>(), 2, |names| {
+        vec![names.iter().map(|n| json!({"Node": n})).collect()]
+    });
+    for list in ["Checks", "NodeChecks"] {
+        charged(3, size_of::<String>(), 1, |names| {
+            vec![json!({"ID": "s", list: names})]
+        });
+    }
+    charged(3, size_of::<ServiceCheck>(), 1, |names| {
+        let checks: Vec<_> = names.iter().map(|n| json!({"ID": n})).collect();
+        vec![json!({"ID": "s", "ServiceChecks": checks})]
+    });
 }

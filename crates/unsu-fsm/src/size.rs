@@ -30,7 +30,7 @@ pub struct SavedSize {
     pub copies: u64,
 }
 
-fn len(raw: &[u8]) -> u64 {
+pub(crate) fn len(raw: &[u8]) -> u64 {
     u64::try_from(raw.len()).unwrap_or(u64::MAX)
 }
 
@@ -299,6 +299,9 @@ mod tests {
                 small_member: 0,
             },
             max_elements: 1 << 20,
+            decoded_bytes: u64::MAX,
+            max_structs: usize::MAX,
+            max_depth: usize::MAX,
         };
         let mut fsm = Fsm::new().with_state_limits(limits);
         let lines = Arc::new(Errors::default());

@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
 
-The HTTP API has no routes below `/v1/agent`, `/v1/operator`, `/v1/snapshot` and `/v1/event` yet, among others: they answer 404. `/v1/agent/service/register` is one of them, which most programs register with. Use `/v1/catalog/register` until it comes.
+Below `/v1/agent` the HTTP API has only `/v1/agent/self`, `/v1/agent/members` and `/v1/agent/host` yet, and nothing below `/v1/event`, among others: the rest answers 404. `/v1/agent/service/register` is missing too, which most programs register with. Use `/v1/catalog/register` until it comes.
 
 ## Who can reach the API, and what they can do
 
@@ -10,7 +10,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
@@ -31,6 +31,22 @@ What to do:
 
 - Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
 - For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip.
+
+### What the agent tells about itself
+
+Three routes tell about the server itself, to everybody who can connect and with no token:
+
+| Route | What it tells | What it leaves out |
+|---|---|---|
+| `/v1/agent/self` | most of the configuration: addresses and ports, the data directory, the paths of certificates and CA files, `retry_join`, `node_meta`, the limits, `allow_write_http_from` and `block_endpoints`, the response headers; the Raft servers and the version | the gossip key and the paths of private keys are always `hidden`, set or not |
+| `/v1/agent/members` | name, address, port, tags and state of every gossip member | |
+| `/v1/agent/host` | host name, Linux distribution, kernel, processor with its flags, memory, uptime, and the size and use of the file system of the data directory | `hostId` is always empty, since the `machine-id` is confidential |
+
+Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
+
+Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term. For a leader that has lost its majority, `Stats.raft.state` says `Follower`, while `Leader` in `/v1/operator/raft/configuration` still marks it.
+
+Do not use these routes as a health check. `self` and `members` wait their turn behind large lists that other clients ask for, which can take 10 to 15 seconds on a healthy server. `/v1/status/leader` does not wait for them.
 
 ## Listen addresses
 
@@ -72,7 +88,7 @@ A web page can send requests to every address that the browser showing it can re
 
 - On a **loopback** connection, to every request whose `Host` is not an IP address, `localhost`, a name that ends in `.localhost`, or the node name.
 - On **every** address, to a write whose `Origin` is another site than its `Host`. On an address that is not loopback, a write with an `Origin` also needs such a `Host`, unless the page came over HTTPS and the browser says that it is the same site (`Sec-Fetch-Site: same-origin`).
-- On **every** address, to whatever a page of another site loads (`Sec-Fetch-Site: cross-site` or `same-site`). The page could not read the answer, but it would learn whether there was one, and so whether a key exists. A link that somebody clicks still works, a frame does not.
+- On **every** address, to whatever a page of another site loads (`Sec-Fetch-Site: cross-site` or `same-site`). The page could not read the answer, but it would learn whether there was one, and so whether a key exists. A link that somebody clicks still works, but not one to `/v1/snapshot`, which would save a backup with all its secrets, and a frame does not.
 
 `curl`, Consul's Go client and Terraform send no `Origin` and normally use an IP address or `localhost`, so they notice nothing. Three set-ups do:
 
@@ -103,7 +119,12 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 - Where others write too, use `?cas=` with the `ModifyIndex` that you read. If the first `PUT` was done, the second answers `false` and changes nothing. Then read the key to see whose value it has.
 - A session that is created again exists twice. Give it a `Name`, and look for that in `/v1/session/list` first. A prepared query with a `Name` cannot exist twice: if the first try was done, the second fails with `aliases an existing query name`.
 - **A transaction** can be sent again if each of its operations that write is a `cas` or a `delete-cas` with the index that you read: if the first try was done, the second changes nothing, and is a 409 if there is a `cas` in it. Without them it writes twice. Asked through a follower it can also end in `RPC call timed out` after the leader has applied it, and the text does not say so.
+- **`DELETE /v1/operator/raft/peer`**, asked through a follower, answers 500 `rpc error making call: the leader changed during the call` if the leader is lost meanwhile and the follower cannot see that the server is out of the Raft configuration. If it can, as when the leader itself was removed, the answer is a 200. After the 500 look at `/v1/operator/raft/configuration` before you try again.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
+
+A 200 can mislead too: `POST /v1/operator/raft/transfer-leader?id=` answers `{"Success":true}` also when another server than the one you named leads afterwards. `/v1/operator/raft/configuration` shows which one does.
+
+`PUT /v1/internal/service-virtual-ip`, which consul-k8s calls for its transparent proxy, always answers a 200 with `"Found":false` and stores nothing: unsu has no virtual IPs for services yet.
 
 Four things are different from Consul for a program that writes:
 
@@ -112,14 +133,52 @@ Four things are different from Consul for a program that writes:
 - **A body that is sent in chunks closes its connection.** The answer has `Connection: close`, and the next request needs a new connection, on HTTPS with a new handshake. Let a program that writes often send a `Content-Length`.
 - **A key that is there twice, with an object or a list as the second value, is a 400.** Consul merges the two.
 
+## Backup and restore
+
+```sh
+curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot && gzip -t backup.snap
+curl --fail-with-body --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+```
+
+**Backup**
+
+- **Look at the exit code, and keep the `--fail` and the `gzip -t`.** A backup that breaks off is an error, but `curl` has then written the part that arrived. Without `--fail` an error text such as `No cluster leader` becomes the file. `gzip -t` finds a file that was cut in any way, also where `curl` cannot see it: behind a proxy that asks with HTTP/1.0 a cut backup looks to it like a whole one.
+- **It must be done within 900 seconds**, or the connection is closed. A compressed snapshot of 1 GiB needs 1.2 MB/s for that, one of 4 GiB, the largest that a server takes back, 4.8 MB/s. It ends earlier if the client reads nothing for 60 s (`limits.rpc_client_timeout`).
+- **Keep the file as you keep a private key**: it holds the one of the Connect CA, if the cluster has one, and all values of the KV store.
+- Any server can be asked, and passes on what the leader has. With `?stale` it gives its own state, also without a leader: that can be old, and `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
+
+**Restore**
+
+- **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
+- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. Do not set `--max-time`, or set it high: a restore goes on without its client once all of the file has arrived. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
+- A file that is cut or damaged, and an upload that breaks off, change nothing. Why a restore failed is in the text of the answer, which `curl` prints with `--fail-with-body` (from version 7.76 on) and drops with `--fail`. After any other error look at the data before you try again: `may still apply` in the text means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
+- **A large restore can hold up other writes for some seconds.** Those that wait too long fail with `no commit within the propose timeout`.
+- **Every server writes a snapshot right after a restore**, and then removes the restore from its log. A server that was away meanwhile gets that snapshot. **The next restore waits for that**, for a minute at most, and its answer comes that much later: ten restores of 57 MiB without a pause took 18.5 s, of which some 7 s were waiting.
+- What a restore may contain and the memory it needs are below, under "Limits".
+
+**One backup or restore at a time on each server.** Another one gets a 500 `a snapshot save is already running` or `a snapshot restore is already running`. A restore through a follower takes the place of the leader too, and so does a backup without `?stale`. A restore that is refused so early can lose the text, as the server does not read the upload: `curl` then sometimes ends with `Send failure: Broken pipe` (5 of 300 calls). Nothing is restored in that case.
+
+Four risks to know, as long as there are no ACLs:
+
+- **Whoever can connect can take a backup**, and with it every value and the private key of the Connect CA. With `?stale` a server that has no leader, or that was removed from the cluster, gives its state too. `block_endpoints = ["/v1/snapshot"]` closes the route on HTTP and HTTPS, for restores too; port 8300 stays open.
+- **One slow client can keep all others from backup and restore on a server**: an upload of a byte a minute holds the only place, and so does a backup that is read slowly, for up to 900 seconds. `allow_write_http_from` says who may send an upload.
+- **An upload is held in memory as a whole**, in addition to the 256 MiB for request bodies: up to 3 MiB more than `limits.restore_max_bytes`, and never more than 4 GiB, once for each server.
+- **A crafted snapshot takes more memory than its size shows**: one of 68 KiB took a server to 2.0 GiB at the default limits, and sent again to 4 GiB, where it stayed however often it came. See below. Who may send one can also replace all data.
+
 ## Limits
 
 - **Connections of one client: 200**, HTTP and HTTPS together. The next one gets a 429, on HTTPS it is closed without an answer. All programs on the machine share the 200 of 127.0.0.1, and all clients behind one proxy or NAT share those of its address. Change `limits.http_max_conns_per_client`; 0 is no limit.
 - **Connections of all clients: half of the files the agent may open, but never more than 8192.** The next one gets a 503, on HTTPS it is closed. unsu raises its soft limit to the hard one by itself, so raise the hard one (`LimitNOFILE=` in a systemd unit). With 1024 that is 512 connections, which three clients can use up. With 16 384 it is 8192, and more files do not give more connections.
+- **Connections on port 8300: a quarter of the files the agent may open, but never more than 8192**, all clients together. With `LimitNOFILE=1024` that is 256, with 16 384 it is 4096, from 32 768 on 8192. A Consul client agent holds up to two, all of them on one server if the others are down. So set at least eight times the number of client agents, and some more: 32 768 for 3000 agents. **More than some 4000 client agents per server do not fit**, whatever you set. One address gets at most 100 (`limits.rpc_max_conns_per_client`).
+  - **The other servers of the cluster are not counted** and not refused, only their 100 per address hold. unsu knows them by their address in the Raft configuration. A server that connects from another address, as with several interfaces or temporary IPv6 addresses, counts as any client, and so does one that is not in the Raft configuration yet. Set `limits.rpc_max_conns_per_client` to 0 and all servers are counted like clients.
+  - `too many open connections on the RPC port` in the log is a warning, at most one a minute, whose `left_out` counts the others since the last one. The connection was closed without an answer. Until others end, client agents that connect get errors, and new servers cannot join. A server that counts as a client is not heard either: if a follower gets no heartbeat it can win an election, and then writes fail in the whole cluster. Raise `LimitNOFILE=`, and look for a client that opens connections and does not close them.
+  - The 100 are for one whole IPv6 address, and a single host often has a /64 of them. **Put a firewall before port 8300** that lets in only servers and client agents.
 - **The URL and the headers of a request: 64 KiB together** (65 536 bytes), and 100 header lines. More is a 431 without a text, and the connection is closed. A character written as `%xx` counts three bytes, so a long `?filter=` can take 48 KiB of them.
 - **Large answers: 1 GiB for those that are finished**, all clients together. An answer above 64 KiB counts from the moment it is made until its client has read all of it. One that does not fit any more gets a 503, small answers go on. **A transaction that has written gets a 500 instead, which says that it was applied and only its answer is missing: do not send it again.** Clients that ask for large lists and then do not read them can use this up: one connection for up to 15 minutes, but the client can come back at once and take the place again. Ask for less: a prefix, or `?keys` instead of `?recurse`.
 - **Memory of the process: more than that 1 GiB.** Up to four large answers are in work at the same time, each with several copies of its data. With lists of 139 MB the process reached 5.2 GiB, and some 3 GiB stayed with it afterwards. Give a machine or a container that holds such lists more than that, or it can be killed by a single client.
 - **Memory of open connections: up to 3.1 GiB** beside all that. A blocking query keeps its headers while it waits, and what its client sends behind them, some 400 KiB for each connection. That takes 41 addresses with 200 connections each, all of which mean harm; without an ACL nothing else stops them. Let only machines you trust reach the port. A lower `LimitNOFILE=` lowers the number of connections, and with it this memory.
+- **All of it together: some 15 GiB at the defaults**, beside the state itself. That is 5.2 GiB for large lists in work, 3.1 GiB for connections, 0.5 GiB for large bodies and 0.2 GiB for small ones, 0.7 GiB for port 8300, and for a restore 1 GiB of upload and some 4 GiB to read it. The parts are measured or calculated, the sum was only added up. It takes clients that mean harm to reach it. **Set a memory limit for the service that leaves the rest of the machine alive**, for example in the systemd unit `MemoryMax=` with 2 GiB less than the machine has. Without one the kernel may end another program instead.
+  - **A known limit: large answers for one object.** After the crafted snapshot of 68 KiB below, one `GET /v1/catalog/node/<name>` has 137 MB of JSON, and eight of them at once took the process to some 15 GiB. With 8 GiB it was killed. The state stays, so ordinary readers can cause that again after the next start.
 - **One request body: 512 KiB** (524 288 bytes). Three keys of `limits` change that: `kv_max_value_size` for a value of `/v1/kv`, `txn_max_req_len` for `/v1/txn`, which follows `kv_max_value_size` if it is not set, and `http_max_request_body_size` for all others. **Look at them in a config from an earlier version of unsu, which ignored the first two: they count now.** A longer body gets a 413 that says `too large` with the limit, nothing is written and the connection is closed. A client that is still sending, over a slow line for instance, may see `connection reset` instead of the 413.
 - **One write between servers: 4 128 768 bytes, whatever you set above.** A value of some 4 MB or more cannot be stored, it gets a 413 that says `the request takes more than 4128768 bytes between servers`. A registration can meet this with a shorter body, as each of its checks gets a copy of the node's name, and one without a `CheckID` its own name once more.
 - **65 536 values in one body**, every field and every element of a list counted. More is a 400 `too many values`. A registration has room for some 1 400 checks.
@@ -136,8 +195,10 @@ Four things are different from Consul for a program that writes:
 - **Only eight transactions that read run at a time on a server**, those of all clients together, and the others wait their turn. A transaction reads if it has a `get`, `get-tree` or `get-or-empty`, or if it writes a check of a service, as its answer then has the tags of the service. All others wait for none. One client that sends slow ones on many connections makes those of everybody else wait. One that has waited 7 seconds (`performance.rpc_hold_timeout`) gets a 503 and was not done, so send it again. With answers of 32 MB and 200 connections of one client the process reached 1.9 GiB, with 1024 connections of 16 clients 2.4 GiB.
 - **`?separator=` takes at most 512 bytes**, more is a 400.
 - **The state of the cluster: 12 GiB**, counted as its snapshot unpacked. Beyond that every write that adds something fails with `the cluster state has reached its size limit: delete data before writing more`, the registrations of agents too. Deletes and checks that change go on. In a snapshot each service and each check repeats the fields of its node, so one node with the largest fields allowed, some 100 KiB, and 130 000 checks reaches the limit, with less than 3 MB of requests. Delete such a node with `/v1/catalog/deregister`.
-- **A start needs about as much memory as the last snapshot has unpacked plus what the running server takes**, and so does a server that gets one from the leader. That can be many times what it takes while it runs: 6.1 GiB after 0.2 GiB. With less the kernel kills the server at every try, and 2 MB of requests are enough to bring a server with 8 GiB there. See below.
-- **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
+- **A start needs about as much memory as the running server takes**, whatever its snapshot has unpacked. A server that gets a snapshot from the leader should need about twice that for a moment (not measured), for the old state and the new one, and in addition the compressed snapshot. How long a start takes goes by the unpacked size, see below.
+- **A restore needs two to three times the memory of its state** on every server, as the old state stays until the new one is in place. The memory may stay with the process afterwards, but the next restore uses it again. Measured with 600 000 small checks: 1004 MiB after the first restore, at most 3054 MiB with eleven more in a row, 7 to 15 s for each. The server that you ask also holds the compressed snapshot meanwhile.
+- **What a restore may contain:** `limits.restore_max_bytes`, 1 GiB by default and at most 8 GiB, holds for the unpacked snapshot and for what its state takes in memory, as unsu counts it before it stores anything. That is more than the unpacked size where the objects are small: the 600 000 checks above are 371 MiB unpacked and count as 880 MiB, so some 700 000 such checks fit into the default. **Set it higher on every server before you need it if your state is larger**, or your own backup is refused with a text that names the key. `limits.restore_max_elements`, 67 108 864 by default and at most 268 435 456, limits the work; a small check has some 62 elements. The count is not exact: at the defaults a crafted snapshot of 68 KiB, one service with 36 million tags, took a server to 2.0 GiB, and to 4 GiB when it was sent again. After twelve in a row it was still 4 GiB. **An `Index` above 2^62 in the snapshot is refused**, unless the cluster itself is there already, so its own backups always fit into it. **A new cluster refuses them, though a save still answers 200:** this happens once somebody has restored a snapshot with an index close to 2^62. You notice it by an `X-Consul-Index` above 4 * 10^18, on any list such as `/v1/catalog/nodes`. For such a cluster copy the data itself to a new one, not the snapshot. Refused too are more than 240 lists, maps and objects inside each other, as in a registration.
+- **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. Restores do not add up in it: it keeps a restore only until the snapshot after it is written. The next restore waits for that snapshot, for 60 s at most, so the log has one or two restores at a time as long as a snapshot is written in less than that. With a slower one it can have more. The file seldom shrinks, but uses the space again: with a snapshot of 57 MiB restored 40 times without a pause it had at most 127 MiB, and the data directory at most 259 MiB, some four and a half times the snapshot. A server that is slower than the leader can have more restores in its log for a while: of three servers, restored 20 times without a pause, one that was not the leader reached 323 MiB. **Keep six times the size of your compressed snapshot free on every server.** If that snapshot cannot be written, as on a full disk, the log keeps that restore and those after it until a later one is. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
 - **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
 - **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
 
@@ -162,21 +223,35 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
-### A snapshot that is too large for a start
+### A snapshot that cannot be read
 
-Look at the size before you restart or upgrade a server if programs that you do not trust can write. In the data directory, for the file with the highest number:
+A server does not start if the disk fails to read its newest snapshot. The error names the file, for example `snapshot directory: /var/lib/unsu/raft/snapshots/00000000000000000007.snap: Input/output error (os error 5)`. unsu does not take the older snapshot by itself then, as the error may pass.
 
-```sh
-zcat raft/snapshots/<number>.snap | wc -c
-```
+1. Check the disk and the rights of the file, and start the server again. If it starts, nothing is lost.
+2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader.
+   1. Stop its service, so that nothing starts it in between.
+   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`). Often the leader has done it already: it takes a failed server out by itself within seconds. The answer is then a 500 `… was not found in the Raft configuration`, and that is fine.
+   3. Look at `/v1/operator/raft/configuration`. **Go on only when this server is not in the list any more.** Otherwise it comes back as a voter that has forgotten its votes, and acknowledged writes can be lost.
+   4. Take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it.
 
-Add the memory that the running server takes (`VmRSS` in `/proc/<pid>/status`): a start needs about the sum. With many small checks the snapshot is the smaller part of it. Measured starts took between 1.03 and 3.7 times the unpacked size. If the server has less, do not restart it yet:
+   **Never put the old data directory back**, not even later: it holds old votes and an old log, with which acknowledged writes can be lost too.
+3. If it is the only server, or the others have no leader, stop its service and move **all** files with that number (`.snap`, `.json` and, if there is one, `.stage`) out of `raft/snapshots`, into another directory. Do not delete them, and leave none behind: a start removes a `.snap` without its `.json`, and the other way round. The server then loads the older snapshot and applies the log after it. The log usually reaches back that far, and then nothing is lost. **After a restore it does not**, as the log before it is removed: if the newest snapshot is the first one since the restore, the server refuses to start without it. Restore a backup then, on an empty server. Do not mix files with different numbers.
 
-1. Find the node with much metadata and many services or checks, and delete it with `/v1/catalog/deregister`.
-2. Wait until each server has a newer snapshot, a small one. **Deleting alone does not help:** a start loads the last snapshot, and the next one comes only after 16 384 more writes (`raft_snapshot_threshold`). Any write counts, such as a `PUT` of one key again and again.
-3. Then restart.
+   If the log does not reach back, the server refuses to start and tells you to restore the newest `.snap` in `raft/snapshots`. That is then the older one, and the writes since are missing in it. Put the moved files back first and try to read them again, or to rescue them from the disk; take the older one only if that fails.
 
-A server that no longer starts needs that memory until it has a small snapshot of its own.
+A snapshot that can be read but is damaged does not stop the start: the server logs it and takes the older one by itself, if that one loads and the log reaches back to it.
+
+### A large snapshot
+
+unsu does not need the memory for its unpacked snapshot, only the time to read it. Measured starts:
+
+| State | Snapshot | Unpacked | Start | Memory |
+|---|---|---|---|---|
+| 100 000 keys of 1 KiB | 1 MiB | 105 MiB | 0.6 s | 144 MiB |
+| 600 000 small checks | 4.4 MiB | 371 MiB | 5.3 s | 993 MiB |
+| 90 000 checks on a node with the largest fields allowed | 112 MiB | 8.9 GiB | 14.6 s | 167 MiB |
+
+`zcat raft/snapshots/<number>.snap | wc -c` in the data directory gives the unpacked size; the file with the highest number is the last snapshot. On disk snapshots stay compressed, the last two of them.
 
 ## Changes to the config need a restart
 

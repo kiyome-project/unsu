@@ -20,7 +20,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kiyome_codec::Options;
-use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
+use kiyome_rpc::{
+    Body, CallError, ChargedReply, EMPTY_MAP, ErrorReply, HeldReply, ReadError, Reply,
+};
 use kiyome_state::WatchSet;
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -35,11 +37,13 @@ use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
-use crate::listen::{IpSlot, NoSlot, WriteSlot};
+use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
 use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
-pub(crate) use operator::{Transfers, autopilot_defaults};
+pub(crate) use filter::{compile, evaluation_ends, keep};
+pub(crate) use operator::Transfers;
+pub use operator::autopilot_defaults;
 use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
@@ -217,6 +221,8 @@ impl Server {
         // first body while that is charged.
         let mut wait_ends = None;
         let mut _charged = None;
+        // The server that a removal names, if it is a member as the call comes.
+        let target = operator::removal_target(&self.0.raft.metrics().borrow(), &request);
         // Each renews the followers' leases (ruling M4d-Q107).
         let renews = consistent || class == Class::Write;
         loop {
@@ -288,7 +294,15 @@ impl Server {
                             Some(reply) => return reply.map(|r| holding(r, write_slot)),
                             // ruling: M4c-Q83: a write may have applied on the old leader, so
                             // it is never sent twice.
-                            None if class == Class::Write => return leader_changed(),
+                            None if class == Class::Write => {
+                                // ruling: M4c-Q120 (amended): a removal can be seen here.
+                                if let Some(id) = target
+                                    && self.removal_committed(id).await
+                                {
+                                    return Ok(Body::new(EMPTY_MAP.to_vec()));
+                                }
+                                return leader_changed();
+                            }
                             // ruling: M4c-Q82: a read is routed again, under a new hold.
                             None => {
                                 deadline = Instant::now() + hold;
@@ -449,7 +463,7 @@ impl Server {
         ip: IpAddr,
         until: Instant,
     ) -> Result<WriteSlot, Option<ErrorReply>> {
-        let cap = if self.is_member(ip) {
+        let cap = if is_member(&self.metrics(), ip) {
             WRITES_PER_MEMBER
         } else {
             WRITES_PER_IP
@@ -468,20 +482,6 @@ impl Server {
             )))),
             Some(Ok(Err(NoSlot::Closed)) | Err(_)) | None => Err(None),
         }
-    }
-
-    /// Whether `ip` is the IP of a node of the Raft configuration.
-    fn is_member(&self, ip: IpAddr) -> bool {
-        let m = self.0.raft.metrics();
-        let m = m.borrow();
-        m.membership_config
-            .membership()
-            .nodes()
-            // ruling: M4c-Q113: compared as canonical IPs.
-            .any(|(_, n)| {
-                let a = n.addr.parse::<SocketAddr>();
-                a.is_ok_and(|a| a.ip().to_canonical() == ip.to_canonical())
-            })
     }
 
     /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for

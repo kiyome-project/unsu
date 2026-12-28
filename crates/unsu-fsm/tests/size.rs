@@ -618,6 +618,9 @@ fn ceiling(bytes: u64, units: u64) -> RestoreLimits {
             small_member: 1 << 20,
         },
         max_elements: units,
+        decoded_bytes: u64::MAX,
+        max_structs: usize::MAX,
+        max_depth: usize::MAX,
     }
 }
 

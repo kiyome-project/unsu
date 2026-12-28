@@ -327,7 +327,11 @@ mod tests {
         sim.client("test", async move {
             c.started().await?;
             c.wait_leader(&[1]).await?;
-            let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
+            let app = router(Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                unsu_server::Gossip::default(),
+            ));
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             let request = move |method: &str, path: &str, body: &Value| {
                 let request = Request::builder().method(method).uri(path).extension(conn);

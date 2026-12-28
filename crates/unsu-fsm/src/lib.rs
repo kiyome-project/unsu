@@ -2,14 +2,21 @@
 //!
 //! # Accepted risks
 //!
-//! - **Restore memory** (rulings M4c-Q9, M4c-Q51). The element pre-pass allocates nothing,
-//!   but an archive within the budget still decodes: at the default (2^22 units) a hostile
-//!   archive of default structs can allocate a few GiB before the store swaps. Phase 1 has no
-//!   ACLs (M4-Q11), so anyone who reaches port 8300 can start a user restore (M4c-2's `0x05`).
-//!   The operator lowers `limits.restore_max_elements`; network ACLs are the defence.
-//! - **Gzip bomb** (ruling M4c-Q9). `state.bin` is inflated whole before the pre-pass, so a
-//!   gzip stream of about 1 MiB can occupy up to `limits.restore_max_bytes` (1 GiB by default)
-//!   in memory. The whole decompressed stream is capped at that plus the small members.
+//! - **Restore memory** (rulings M4c-Q51, M5-Q91). A user's restore may take
+//!   `limits.restore_max_bytes` (1 GiB by default): its decoded records, a fixed charge for each
+//!   object in the store's maps, and the largest record. What the allocator adds to each short
+//!   string is not counted, so millions of tags of one letter took 2.2 times the limit, the most
+//!   that was measured for one decode. Phase 1 has no ACLs (M4-Q11), so anyone who reaches port 8300 can start a
+//!   user restore (M4c-2's `0x05`). The operator lowers `limits.restore_max_bytes`; network ACLs
+//!   are the defence.
+//! - **Restore time** (ruling M5-Q91). The first pass reads up to `limits.restore_max_elements`
+//!   (2^26 by default) and keeps nothing. The slowest archive measured, 0.9 GiB in as many short
+//!   strings, took 5.1 s for it on a thread of its own, on every server and once more for the
+//!   check.
+//! - **Gzip bomb** (rulings M4c-Q9, M5-Q76). `state.bin` is inflated as it is read, twice, and one
+//!   record is held at a time. A gzip stream of about 1 MiB can still cost the time to inflate
+//!   `limits.restore_max_bytes` (1 GiB by default), and with one record of that size twice that
+//!   memory. The whole decompressed stream is capped at that plus the small members.
 //! - **Limits are the caller's.** [`Fsm::restore`] applies its own limits;
 //!   [`Fsm::restore_within`] with [`NO_RESTORE_LIMITS`] applies none, which `unsu-server` uses
 //!   for the node's own snapshots and its leader's (ruling M4c-Q51).

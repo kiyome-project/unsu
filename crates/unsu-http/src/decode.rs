@@ -220,6 +220,8 @@ const DURATIONS: &[&str] = &[
     "DeregisterCriticalServiceAfter",
     "TTL",
 ];
+/// Those of autopilot, where `null` is 0 and each value of a key is read (§9.14, §9.26).
+const AUTOPILOT_DURATIONS: &[&str] = &["LastContactThreshold", "ServerStabilizationTime"];
 /// A list of [`ServicePort`]: the schema does not know its items, and serde would take anything.
 const PORTS: &str = "structs.ServicePorts";
 /// A [`ServiceAI`], which the schema leaves open as well (§9.20).
@@ -261,6 +263,7 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("TxnNodeOp", "Verb", "api.NodeOp"),
     ("TxnServiceOp", "Verb", "api.ServiceOp"),
     ("TxnCheckOp", "Verb", "api.CheckOp"),
+    ("AutopilotConfiguration", "MinQuorum", "uint"),
 ];
 /// A `CheckType`, also as an item of `Checks` (§9.19).
 const CHECK_TYPE: &str = r#"struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; ServiceID string "json:\"ServiceID\""; ServiceIDSnake string "json:\"service_id\""; *structs.Alias }"#;
@@ -796,9 +799,16 @@ impl<'de> Deserializer<'de> for De<'_> {
         })?)
     }
 
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "`De::duration` alone is of one lifetime"
+    )]
     fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_i64(if self.at.path.is_some_and(|word| word.is_duration) {
+        let path = self.at.path;
+        visitor.visit_i64(if path.is_some_and(|word| word.is_duration) {
             self.duration()?
+        } else if path.is_some_and(|word| AUTOPILOT_DURATIONS.contains(&word.text)) {
+            self.counted(|de| de.duration())?
         } else {
             self.counted(|de| de.integer("int"))?
         })
@@ -1038,7 +1048,7 @@ fn known(
             break;
         }
         // http-api.md §9.14: as if absent, but for what came before.
-        if node == Node::Null {
+        if node == Node::Null && !AUTOPILOT_DURATIONS.contains(&key.field) {
             let last = places
                 .get(key.field)
                 .and_then(|(_, last)| last.get(&key.rank));
@@ -1240,14 +1250,15 @@ pub mod fuzzing {
             ..Shape::new("struct { *structs.Alias }")
         };
         // The seeds begin with a digit.
-        match which.wrapping_sub(b'0') % 7 {
+        match which.wrapping_sub(b'0') % 8 {
             0 => drop(decode::<RegisterRequest>(body, &strict)),
             1 => drop(decode::<Vec<RegisterRequest>>(body, &api)),
             2 => drop(decode::<DeregisterRequest>(body, &alias)),
             3 => drop(decode::<Session>(body, &alias)),
             4 => drop(decode::<PreparedQuery>(body, &strict)),
             5 => drop(decode::<CoordinateUpdateRequest>(body, &strict)),
-            _ => crate::routes::txn::fuzz(body),
+            6 => crate::routes::txn::fuzz(body),
+            _ => crate::routes::operator::fuzz(body),
         }
     }
 }
@@ -1908,6 +1919,8 @@ mod tests {
         rows.extend(dropped);
         // Package `api` has its own types for these.
         rows.extend(["KVTxnOp", "TxnNodeOp", "TxnServiceOp", "TxnCheckOp"].map(|op| (op, "Verb")));
+        // Not generated: `routes/operator.rs`.
+        rows.insert(("AutopilotConfiguration", "MinQuorum"));
         // `AI`, whose structs are not generated.
         reached.extend(["AI", "AIMCPServer"]);
         for (owner, _, field) in SPELLINGS {
@@ -2627,7 +2640,7 @@ mod tests {
         for seed in std::fs::read_dir(seeds).unwrap() {
             let mut seed = std::fs::read(seed.unwrap().path()).unwrap();
             // Each as every struct, whole and cut short.
-            for which in 0..7 {
+            for which in 0..8 {
                 seed[0] = which;
                 for end in 0..=seed.len() {
                     fuzzing::body(&seed[..end]);
@@ -2635,6 +2648,6 @@ mod tests {
             }
             count += 1;
         }
-        assert!(count >= 7);
+        assert!(count >= 8);
     }
 }

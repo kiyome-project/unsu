@@ -6,6 +6,7 @@
 mod body;
 mod budget;
 mod conventions;
+mod debug_config;
 mod decode;
 mod guard;
 mod params;
@@ -32,7 +33,7 @@ use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use unsu_config::Config;
-use unsu_server::{REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
+use unsu_server::{Gossip, REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
 
 use crate::budget::Charge;
 
@@ -41,16 +42,18 @@ use crate::budget::Charge;
 pub struct Api {
     server: Server,
     config: Arc<Config>,
+    gossip: Gossip,
     stopping: CancellationToken,
 }
 
 impl Api {
-    /// The API of `server`, which runs with `config`.
+    /// The API of `server`, which runs with `config`, and of its `gossip` pools.
     #[must_use]
-    pub fn new(server: Server, config: Arc<Config>) -> Self {
+    pub fn new(server: Server, config: Arc<Config>, gossip: Gossip) -> Self {
         Self {
             server,
             config,
+            gossip,
             stopping: CancellationToken::new(),
         }
     }
@@ -223,7 +226,7 @@ mod tests {
                 let set = unsu_rpc::Request::KvsApply(Box::new(set));
                 server.call(set, "127.0.0.1:40000".parse()?).await?;
             }
-            let api = Api::new(server, config(&c.dir(1), "", ""));
+            let api = Api::new(server, config(&c.dir(1), "", ""), Gossip::default());
             let app = router(api.clone());
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             let get = async |path: &str| {
@@ -287,7 +290,11 @@ mod tests {
             c.started().await?;
             c.wait_leader(&[1]).await?;
             let server = c.server(1).unwrap();
-            let app = router(Api::new(server.clone(), config(&c.dir(1), "", "")));
+            let app = router(Api::new(
+                server.clone(),
+                config(&c.dir(1), "", ""),
+                Gossip::default(),
+            ));
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             // With `free` KiB of room; gives the status and the text.
             let txn = async |query: &str, ops: &Value, free: usize| {
@@ -421,7 +428,19 @@ mod tests {
             let is_route =
                 |s: &&str| s.starts_with('/') && *s != "/" && !s.contains("__private__axum");
             let paths: Vec<_> = routes.split('"').filter(is_route).collect();
-            for known in ["/v1/kv/{*rest}", "/v1/query", "/v1/status/peers", "/v1/txn"] {
+            for known in [
+                "/v1/agent/host",
+                "/v1/agent/members",
+                "/v1/agent/self",
+                "/v1/internal/service-virtual-ip",
+                "/v1/kv/{*rest}",
+                "/v1/operator/raft/peer",
+                "/v1/operator/raft/transfer-leader",
+                "/v1/query",
+                "/v1/snapshot",
+                "/v1/status/peers",
+                "/v1/txn",
+            ] {
                 assert!(paths.contains(&known), "{known}: {routes}");
             }
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
@@ -429,10 +448,11 @@ mod tests {
                 let config = config(&c.dir(1), "", &format!("http_config {{ {hcl} }}"));
                 let request = Request::builder().method(method).uri(path).extension(conn);
                 let request = request.header("host", "localhost").body(Body::empty());
-                let app = router(Api::new(c.server(1).unwrap(), config));
+                let app = router(Api::new(c.server(1).unwrap(), config, Gossip::default()));
                 let (parts, body) = app.oneshot(request.unwrap()).await.unwrap().into_parts();
                 let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
-                let text = String::from_utf8(body.into()).unwrap();
+                // An archive is no text.
+                let text = String::from_utf8_lossy(&body).into_owned();
                 let allow = parts
                     .headers
                     .get("allow")
@@ -487,14 +507,21 @@ mod tests {
         let c = Cluster::start(&mut sim, 1, &opts);
         sim.client("test", async move {
             c.started().await?;
-            let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
+            let app = router(Api::new(
+                c.server(1).unwrap(),
+                config(&c.dir(1), "", ""),
+                Gossip::default(),
+            ));
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             let free = body_room();
+            // Not `/v1/snapshot`: its body is in no charge, there is one at a time on a server. Nor
+            // `/v1/internal/service-virtual-ip`, which calls nothing.
             for path in [
                 "/v1/catalog/register",
                 "/v1/catalog/deregister",
                 "/v1/coordinate/update",
                 "/v1/kv/a",
+                "/v1/operator/autopilot/configuration",
                 "/v1/query",
                 "/v1/query/x",
                 "/v1/session/create",
@@ -512,6 +539,9 @@ mod tests {
                 let method = if path == "/v1/query" { "POST" } else { "PUT" };
                 if path.starts_with("/v1/query") {
                     body = body.replace("Node", "Name");
+                }
+                if path.starts_with("/v1/operator") {
+                    body = body.replace("Node", "UpgradeVersionTag");
                 }
                 let request = Request::builder()
                     .method(method)

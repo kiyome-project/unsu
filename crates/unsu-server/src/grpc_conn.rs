@@ -10,6 +10,7 @@ use h2::server::SendResponse;
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 use kiyome_rpc::Conn;
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode, utf8_percent_encode};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
@@ -43,6 +44,10 @@ const UNKNOWN: u8 = 2;
 const RESOURCE_EXHAUSTED: u8 = 8;
 const UNIMPLEMENTED: u8 = 12;
 
+/// rpc.md §5.1: what ends each reply.
+const GRPC_STATUS: &str = "grpc-status";
+const GRPC_MESSAGE: &str = "grpc-message";
+
 /// The most `TransferLeader` calls a follower relays at once (ruling M4c-Q147).
 pub(crate) const RELAYS_MAX: usize = 4;
 
@@ -65,27 +70,20 @@ fn grpc_head() -> HeaderMap {
     HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/grpc"))])
 }
 
-/// `grpc-status` and `grpc-message` (`rpc.md` §5.1). A byte that is not visible ASCII or a
-/// space becomes `?`, without percent-encoding, so any text makes a header value (ruling:
-/// M4c-Q146).
+/// What gRPC percent-encodes in a `grpc-message`: all but visible ASCII and the space, and the
+/// percent sign (gRPC over HTTP/2, `Status-Message`).
+const STATUS_MESSAGE: &AsciiSet = &CONTROLS.add(b'%');
+
+/// `grpc-status` and `grpc-message` (`rpc.md` §5.1), any text percent-encoded.
 fn grpc_status(code: u8, message: &str) -> HeaderMap {
-    let clean: String = message
-        .chars()
-        .map(|c| {
-            if c.is_ascii_graphic() || c == ' ' {
-                c
-            } else {
-                '?'
-            }
-        })
-        .collect();
-    let message = HeaderValue::from_str(&clean).unwrap_or(HeaderValue::from_static(""));
+    let message = utf8_percent_encode(message, STATUS_MESSAGE).to_string();
+    let message = HeaderValue::from_str(&message).unwrap_or(HeaderValue::from_static(""));
     HeaderMap::from_iter([
         (
-            HeaderName::from_static("grpc-status"),
+            HeaderName::from_static(GRPC_STATUS),
             HeaderValue::from(u16::from(code)),
         ),
-        (HeaderName::from_static("grpc-message"), message),
+        (HeaderName::from_static(GRPC_MESSAGE), message),
     ])
 }
 
@@ -218,42 +216,55 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
         // ruling: M4c-Q146: status 2, unsu text.
         return refused(UNKNOWN, "malformed TransferLeader request");
     };
-    // ruling: M4c-Q138: held as a write (Q61).
-    let hold = server.0.config.performance.rpc_hold_timeout;
-    let leader = if server.cools_down() {
-        // A transfer often fails because no quorum answers, and such a leader counts as none
-        // (ruling M5-Q38). It refuses the next one at once all the same.
-        Some(Leader::Me)
-    } else {
-        server.await_leader(hold).await
-    };
-    match leader {
-        // ruling: M4c-Q146: status 2 with the rpc.md §9.3 text.
-        None => refused(UNKNOWN, NO_LEADER),
-        Some(Leader::Me) => match server.transfer_leader(Some(&id)).await {
-            Ok(()) => success(),
-            Err(text) => refused(UNKNOWN, &text),
-        },
-        Some(Leader::Other(leader)) => {
-            // ruling: M4c-Q147: refused at once beyond the bound.
-            let Ok(_relay) = Arc::clone(&server.0.grpc_relays).try_acquire_owned() else {
-                // unsu text
-                return refused(UNKNOWN, "too many leadership transfers in flight");
-            };
-            // The leader's own bound (its hold, then the step-down), plus
-            // one `rpc_client_timeout` for the exchange; same config on every server assumed.
-            let deadline = hold
-                .saturating_add(server.transfer_bound())
-                .saturating_add(idle);
-            // Not for a named target as other calls are (ruling M4d-Q118): it writes nothing, and
-            // it is the way out for a leader that lost its group ID (ruling M4d-Q95).
-            match timeout(deadline, relay(server, &leader.addr, message)).await {
-                Ok(Ok(answer)) => answer,
-                // ruling: M4c-Q146: status 2 and the msgpack-RPC prefix of rpc.md §9.4, reused.
-                Ok(Err(e)) => refused(UNKNOWN, &format!("{FORWARDED}{e}")),
-                // ruling: M4c-Q146: as a failed relay, unsu text.
-                Err(_) => refused(UNKNOWN, &format!("{FORWARDED}no reply within the timeout")),
-            }
+    match server.transfer_leadership(Some(&id)).await {
+        Ok(()) => success(),
+        // ruling: M4c-Q146: status 2.
+        Err(text) => refused(UNKNOWN, &text),
+    }
+}
+
+impl Server {
+    /// Moves the leadership to the server with the node ID `id`, or without one to a server that
+    /// the leader picks, as gRPC `TransferLeader` does (`rpc.md` §5.1, §9.14). A follower relays
+    /// to the leader. Dropping the future ends the transfer.
+    ///
+    /// # Errors
+    /// The `grpc-message` that a client on `0x08` reads.
+    pub async fn transfer_leadership(&self, id: Option<&str>) -> Result<(), String> {
+        // ruling: M4c-Q138: held as a write (Q61).
+        let hold = self.0.config.performance.rpc_hold_timeout;
+        let leader = if self.cools_down() {
+            // A transfer often fails because no quorum answers, and such a leader counts as none
+            // (ruling M5-Q38). It refuses the next one at once all the same.
+            Some(Leader::Me)
+        } else {
+            self.await_leader(hold).await
+        };
+        let leader = match leader {
+            // rpc.md §9.3
+            None => return Err(NO_LEADER.to_owned()),
+            Some(Leader::Me) => return self.transfer_leader(id).await,
+            Some(Leader::Other(leader)) => leader,
+        };
+        // ruling: M4c-Q147: refused at once beyond the bound.
+        let Ok(_relay) = Arc::clone(&self.0.grpc_relays).try_acquire_owned() else {
+            // unsu text
+            return Err("too many leadership transfers in flight".to_owned());
+        };
+        // The leader's own bound (its hold, then the step-down), plus
+        // one `rpc_client_timeout` for the exchange; same config on every server assumed.
+        let deadline = hold
+            .saturating_add(self.transfer_bound())
+            .saturating_add(self.0.config.limits.rpc_client_timeout);
+        let message = transfer_message(id.unwrap_or_default());
+        // Not for a named target as other calls are (ruling M4d-Q118): it writes nothing, and
+        // it is the way out for a leader that lost its group ID (ruling M4d-Q95).
+        match timeout(deadline, relay(self, &leader.addr, message)).await {
+            Ok(Ok(answer)) => answer,
+            // ruling: M4c-Q146: the msgpack-RPC prefix of rpc.md §9.4, reused.
+            Ok(Err(e)) => Err(format!("{FORWARDED}{e}")),
+            // ruling: M4c-Q146: as a failed relay, unsu text.
+            Err(_) => Err(format!("{FORWARDED}no reply within the timeout")),
         }
     }
 }
@@ -315,13 +326,32 @@ fn varint(b: &[u8]) -> Option<(usize, &[u8])> {
     None
 }
 
-/// Forwards the client's `message` to the leader at `addr` on a new `0x08` connection with
-/// `:authority` `leader`, and gives back its reply (`rpc.md` §9.14).
+/// The gRPC message of a `TransferLeaderRequest` for `id` (`rpc.md` §5.1, §8.2), what
+/// [`payload`] and [`transfer_id`] read; without the field when `id` is empty.
+fn transfer_message(id: &str) -> Vec<u8> {
+    let mut proto = Vec::new();
+    if !id.is_empty() {
+        proto.push(0x0a);
+        let mut len = id.len();
+        while len > 0x7f {
+            proto.push(0x80 | len.to_le_bytes()[0]);
+            len >>= 7;
+        }
+        proto.push(len.to_le_bytes()[0]);
+        proto.extend_from_slice(id.as_bytes());
+    }
+    let len = u32::try_from(proto.len()).unwrap_or(u32::MAX);
+    [&[0][..], &len.to_be_bytes(), &proto].concat()
+}
+
+/// Sends `message` to the leader at `addr` on a new `0x08` connection with `:authority`
+/// `leader`, and gives back its answer: `Err` with the `grpc-message` unless `grpc-status` is 0
+/// (`rpc.md` §9.14).
 async fn relay(
     server: &Server,
     addr: &str,
     message: Vec<u8>,
-) -> Result<Answer, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Result<(), String>, Box<dyn std::error::Error + Send + Sync>> {
     let io = server.0.forward.dial(addr, RPC_GRPC).await?;
     let (send, conn) = h2::client::handshake(io).await?;
     let _conn = AbortOnDropHandle::new(tokio::spawn(conn));
@@ -333,28 +363,25 @@ async fn relay(
     let (response, mut stream) = send.ready().await?.send_request(request, false)?;
     stream.send_data(Bytes::from(message), true)?;
     let (head, mut body) = response.await?.into_parts();
-    let mut answer = Answer {
-        status: head.status,
-        headers: head.headers,
-        body: Bytes::new(),
-        trailers: None,
-    };
-    if body.is_end_stream() {
-        return Ok(answer);
-    }
-    let mut reply = Vec::new();
+    let mut read = 0;
     while let Some(chunk) = body.data().await {
         let chunk = chunk?;
         body.flow_control().release_capacity(chunk.len())?;
-        reply.extend_from_slice(&chunk);
-        if reply.len() > PREFIX + MAX_MESSAGE {
+        read += chunk.len();
+        if read > PREFIX + MAX_MESSAGE {
             // unsu text
             return Err("the leader's reply is too large".into());
         }
     }
-    answer.body = reply.into();
-    answer.trailers = body.trailers().await?;
-    Ok(answer)
+    // A trailers-only reply has them in its head.
+    let end = body.trailers().await?.unwrap_or(head.headers);
+    // unsu text
+    let status = end.get(GRPC_STATUS).ok_or("no grpc-status in the reply")?;
+    if status == "0" {
+        return Ok(Ok(()));
+    }
+    let text = end.get(GRPC_MESSAGE).map_or(&b""[..], |m| m.as_bytes());
+    Ok(Err(percent_decode(text).decode_utf8_lossy().into_owned()))
 }
 
 #[cfg(test)]
@@ -391,9 +418,21 @@ mod tests {
 
     // req: WIRE-007
     #[test]
+    fn a_relayed_message_reads_back() {
+        for len in [0, 1, 36, 127, 128, 300, 20_000] {
+            let id = "a".repeat(len);
+            let message = transfer_message(&id);
+            assert_eq!(payload(&message).and_then(transfer_id), Some(id), "{len}");
+        }
+        // rpc.md §9.14: an empty request.
+        assert_eq!(transfer_message(""), [0; 5]);
+    }
+
+    // req: WIRE-007
+    #[test]
     fn grpc_message_is_a_header_value() {
         let h = grpc_status(UNKNOWN, "id \u{e9}\n");
         assert_eq!(h["grpc-status"], "2");
-        assert_eq!(h["grpc-message"], "id ??");
+        assert_eq!(h["grpc-message"], "id %C3%A9%0A");
     }
 }
