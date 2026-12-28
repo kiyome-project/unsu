@@ -168,6 +168,7 @@ fn found(line: &Line) -> Found {
     Found::Instances {
         service: label.into(),
         ttl: None,
+        ordered: false,
         nodes: (0..data.count).map(instance).collect(),
     }
 }

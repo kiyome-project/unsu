@@ -21,7 +21,9 @@ use tokio::net::TcpListener;
 use unsu_dns::Dns;
 use unsu_rpc::Request;
 use unsu_server::{Bootstrap, Server, ServerOptions};
-use unsu_structs::{DeregisterRequest, PreparedQueryRequest, RegisterRequest};
+use unsu_structs::{
+    CoordinateUpdateRequest, DeregisterRequest, PreparedQueryRequest, RegisterRequest,
+};
 
 const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
 
@@ -176,6 +178,12 @@ pub async fn register(server: &Server, body: Value) {
 pub async fn deregister(server: &Server, node: &str) {
     let r: DeregisterRequest = serde_json::from_value(json!({"Node": node})).unwrap();
     call(server, Request::CatalogDeregister(Box::new(r))).await;
+}
+
+/// The body of a `PUT /v1/coordinate/update`.
+pub async fn coordinate(server: &Server, body: Value) {
+    let r: CoordinateUpdateRequest = serde_json::from_value(body).unwrap();
+    call(server, Request::CoordinateUpdate(Box::new(r))).await;
 }
 
 /// Creates the prepared query of a `POST /v1/query`.

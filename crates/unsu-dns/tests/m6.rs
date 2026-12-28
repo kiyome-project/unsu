@@ -8,7 +8,7 @@ use common::recording::{Line, all_m6, canon, load_m6};
 use common::support;
 use common::{client, create_query, dns_m6, on_m6, on_three_m6, register};
 use hickory_proto::op::{Message, ResponseCode};
-use hickory_proto::rr::{RData, Record};
+use hickory_proto::rr::{RData, Record, RecordType};
 use serde_json::{Value, json};
 use unsu_dns::Dns;
 use unsu_server::Server;
@@ -617,5 +617,121 @@ fn ttls() {
             }
         }
         assert_eq!((same, kept), (122, 46));
+    });
+}
+
+// req: DNS-001, PQ-001
+#[test]
+fn which_query_wins() {
+    on_m6(async |server| {
+        let marks = [
+            "exact",
+            "longer",
+            "short",
+            "catchall",
+            "regexp",
+            "regexp-other",
+            "session-a",
+        ];
+        for (i, mark) in (1..).zip(marks) {
+            let (node, address) = (format!("m-{mark}"), format!("10.9.12.{i}"));
+            let own = service(&format!("svc-{mark}"));
+            reg(&server, &node, &address, own, Value::Null).await;
+        }
+        let create = async |name: &str, service: &str, template: Value| {
+            let query =
+                json!({"Name": name, "Service": {"Service": service}, "Template": template});
+            create_query(&server, query).await;
+        };
+        let prefix = || json!({"Type": "name_prefix_match"});
+        create("geo-db-main", "svc-exact", json!({})).await;
+        create("geo-db-", "svc-longer", prefix()).await;
+        create("geo-", "svc-short", prefix()).await;
+        create("", "svc-catchall", prefix()).await;
+        let regexp = json!({"Type": "name_prefix_match", "Regexp": "^re-([a-z]+)$"});
+        create("re-", "svc-regexp", regexp).await;
+        create("Mix-", "svc-short", prefix()).await;
+        let dns = dns_m6(&server, "");
+        let mut same = 0;
+        for line in load_m6("f17")
+            .into_iter()
+            .filter(|l| l.case == "precedence")
+        {
+            if line.query.starts_with("geo-db-later.") {
+                create("geo-db-later", "svc-regexp", json!({})).await;
+            }
+            assert_same(&dns, &line).await;
+            same += 1;
+        }
+        assert_eq!(same, 16);
+    });
+}
+
+// req: DNS-004, PQ-001
+#[test]
+fn near_is_the_order_of_the_answers() {
+    on_m6(async |server| {
+        let place = async |node: &str, address: &str, own: Value, x: f64| {
+            reg(&server, node, address, own, Value::Null).await;
+            let coord = json!({"Vec": [x, 0, 0, 0, 0, 0, 0, 0], "Error": 0.1, "Adjustment": 0,
+                "Height": 0.00001});
+            common::coordinate(&server, json!({"Node": node, "Coord": coord})).await;
+        };
+        // The address of the client of the recording.
+        place("near-me", "10.89.222.50", Value::Null, 0.0).await;
+        place("far-end", "10.9.14.99", Value::Null, 1.0).await;
+        for (i, x) in [(1, 0.1), (2, 0.5), (3, 0.9)] {
+            let (node, address) = (format!("line-{}", i - 1), format!("10.9.14.{i}"));
+            place(&node, &address, service("line"), x).await;
+        }
+        for near in ["", "_ip", "far-end", "near-me", "nosuch"] {
+            let name = format!("near-{}", if near.is_empty() { "unset" } else { near });
+            let query = json!({"Name": name, "Service": {"Service": "line", "Near": near}});
+            create_query(&server, query).await;
+        }
+        // They are written in batches.
+        tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+        let dns = dns_m6(&server, "");
+        // The orders of 30 answers, or that there were more than three.
+        let orders = async |request: &[u8], client: &str| {
+            let mut orders = std::collections::BTreeSet::new();
+            for _ in 0..30 {
+                let reply = dns.answer(request, client.parse().unwrap(), false).await;
+                let m = Message::from_vec(&reply.unwrap()).unwrap();
+                let order: Vec<_> = m.answers.iter().map(|r| r.data.to_string()).collect();
+                orders.insert(order.join(" "));
+            }
+            if orders.len() < 4 {
+                json!(orders)
+            } else {
+                json!("more than three")
+            }
+        };
+        let (mut same, mut kept) = (0, 0);
+        for line in load_m6("f17").into_iter().filter(|l| l.case == "near") {
+            let mut want = line.json["orders_in_30"].clone();
+            if line.query.starts_with("near-_ip.") && line.query.contains("ecs=") {
+                // ruling: M6-Q38: a client-subnet option is not read.
+                want = json!(["10.9.14.1 10.9.14.2 10.9.14.3"]);
+                kept += 1;
+            } else {
+                same += 1;
+            }
+            let got = orders(&line.request, "10.89.222.50:5353").await;
+            assert_eq!(got, want, "{}", line.query);
+        }
+        assert_eq!((same, kept), (13, 2));
+        // From other addresses.
+        let by_ip = common::query("near-_ip.query.consul", RecordType::A);
+        for (client, want) in [
+            ("10.9.14.99:53", json!(["10.9.14.3 10.9.14.2 10.9.14.1"])),
+            (
+                "[::ffff:10.9.14.99]:53",
+                json!(["10.9.14.3 10.9.14.2 10.9.14.1"]),
+            ),
+            ("10.9.14.77:53", json!("more than three")),
+        ] {
+            assert_eq!(orders(&by_ip, client).await, want, "{client}");
+        }
     });
 }

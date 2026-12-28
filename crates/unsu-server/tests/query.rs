@@ -507,7 +507,7 @@ fn execute_follows_http_api_7_2() {
             s.failover.datacenters = Some(strings(&["dc9"]));
         });
         assert_eq!(kept(failover).await, all);
-        // ruling: M4c-Q128: `_ip` sorts nothing and refuses nothing.
+        // ruling: M4c-Q128: `_ip` sorts nothing without an address, and refuses nothing.
         assert_eq!(kept(with("ip", |s| s.near = "_ip".into())).await, all);
         // ruling: M4c-Q136: no instance until the mesh and peering phases.
         let mut r = exec_req("plain");

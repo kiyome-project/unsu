@@ -19,10 +19,12 @@ use crate::packet::{Asked, Sections, opt, write};
 #[derive(Debug)]
 pub(crate) enum Found {
     Node(Box<Node>),
-    /// The instances to answer with; none is NXDOMAIN. `ttl` is the query's own.
+    /// The instances to answer with; none is NXDOMAIN. `ttl` is the query's own, and `ordered`
+    /// whether they come in the order that they have (dns.md §27), else in any.
     Instances {
         service: String,
         ttl: Option<u32>,
+        ordered: bool,
         nodes: Vec<CheckServiceNode>,
     },
     Address(IpAddr),
@@ -96,6 +98,7 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
         Found::Instances {
             service,
             ttl,
+            ordered,
             nodes,
         } => {
             // dns.md §13.4; a limit of 0 is none.
@@ -104,7 +107,7 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
                 most = limit;
             }
             let ttl = ttl.map_or_else(|| service_ttl(with.dns, &service), held);
-            reply.instances(&nodes, ttl);
+            reply.instances(&nodes, ttl, ordered);
         }
         Found::Address(ip) => {
             let ttl = seconds(with.dns.node_ttl);
@@ -325,9 +328,11 @@ impl Reply<'_> {
     }
 
     /// The instances of a service or a query (dns.md §4, §5).
-    fn instances(&mut self, nodes: &[CheckServiceNode], ttl: u32) {
+    fn instances(&mut self, nodes: &[CheckServiceNode], ttl: u32, ordered: bool) {
         let mut nodes: Vec<_> = nodes.iter().filter_map(Instance::new).collect();
-        shuffle(self.with.rng, &mut nodes);
+        if !ordered {
+            shuffle(self.with.rng, &mut nodes);
+        }
         match self.kind {
             RecordType::SRV => self.srv(&nodes, ttl),
             // dns.md §5: TXT is answered as A.
@@ -707,6 +712,7 @@ pub(crate) mod tests {
         Found::Instances {
             service: "web".into(),
             ttl: None,
+            ordered: false,
             nodes,
         }
     }
@@ -1096,6 +1102,7 @@ pub(crate) mod tests {
         let of = |service: &str, ttl| Found::Instances {
             service: service.into(),
             ttl,
+            ordered: false,
             nodes: vec![on(node("n", "10.0.0.1"), "", 1)],
         };
         let one = || Found::Node(Box::new(with_meta("n", "10.0.0.1", &[("k", "v")])));

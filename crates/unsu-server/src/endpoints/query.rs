@@ -3,6 +3,7 @@
 //! `PreparedQueries` and report its index; `Execute` and `Explain` answer `Index` 1.
 
 use std::collections::HashSet;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use kiyome_core::Rng;
@@ -161,6 +162,15 @@ fn shuffle<T>(items: &mut [T], rng: &dyn Rng) {
     }
 }
 
+/// The first node with this address.
+// shortcut: looks at every node, an index by address once `_ip` is seen to be slow.
+fn node_with<'a>(s: &'a Data, ip: &str) -> Option<&'a str> {
+    let canonical = |ip: &str| ip.parse::<IpAddr>().ok().map(|ip| ip.to_canonical());
+    let ip = canonical(ip)?;
+    let mut nodes = s.nodes().filter(|n| canonical(&n.address) == Some(ip));
+    nodes.next().map(|n| &*n.node)
+}
+
 /// The instances `q` answers on `s` for `r` (`http-api.md` §7.2, rulings M4c-Q128, Q136),
 /// shuffled with `rng`, sorted by distance from the source and cut at `Limit`. Those past the limit
 /// have their checks not looked at.
@@ -185,11 +195,11 @@ fn instances(
         })
         .collect();
     shuffle(&mut nodes, rng);
-    // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent,
-    // `_ip` sorts nothing.
+    // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent. dns.md
+    // §27: `_ip` is the node with the address of the client.
     let source = match (r.source.node.as_str(), q.near.as_str()) {
         ("", "_agent") => r.agent.node.as_str(),
-        ("", "_ip") => "",
+        ("", "_ip") => node_with(s, &r.source.ip).unwrap_or_default(),
         ("", near) => near,
         (node, _) => node,
     };

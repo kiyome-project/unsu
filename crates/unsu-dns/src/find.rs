@@ -147,6 +147,7 @@ impl Inner {
                 let found = Found::Instances {
                     service: name,
                     ttl: None,
+                    ordered: false,
                     nodes,
                 };
                 return Ok((found, permit));
@@ -217,6 +218,8 @@ impl Inner {
         let found = Found::Instances {
             service: reply.service,
             ttl: ttl.map(|nanos| seconds(Duration::from_nanos(nanos))),
+            // The server shuffles them, before `Near` sorts them (ruling M4c-Q128).
+            ordered: true,
             nodes: reply.nodes.unwrap_or_default(),
         };
         Ok((found, permit))
