@@ -155,7 +155,7 @@ impl Serving {
             let (dns, socket) = (self.dns.clone(), Arc::clone(&socket));
             self.work(async move {
                 let _place = place;
-                if let Some(reply) = dns.answer(&query, canonical(client), false).await {
+                if let Some(reply) = dns.answer(&query, client, false).await {
                     // Without a wait: a full buffer, or a host that cannot be reached, costs this
                     // client its reply and nobody a place.
                     if let Err(e) = socket.try_send_to(&reply, client) {
@@ -197,7 +197,7 @@ impl Serving {
             let serving = self.clone();
             self.work(async move {
                 let _place = place;
-                serving.connection(io, canonical(client)).await;
+                serving.connection(io, client).await;
             });
         }
     }
@@ -239,11 +239,6 @@ async fn read_query(io: &mut (impl AsyncRead + Unpin)) -> Option<Vec<u8>> {
     let mut query = vec![0; len];
     io.read_exact(&mut query).await.ok()?;
     Some(query)
-}
-
-/// A socket on `::` names an IPv4 client by its mapped address.
-fn canonical(client: SocketAddr) -> SocketAddr {
-    SocketAddr::new(client.ip().to_canonical(), client.port())
 }
 
 #[cfg(test)]

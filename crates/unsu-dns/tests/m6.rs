@@ -667,6 +667,27 @@ fn which_query_wins() {
     });
 }
 
+// req: DNS-001, PQ-001
+#[test]
+fn a_regexp_sees_the_name_in_lower_case() {
+    // ruling: M6-Q39
+    on_m6(async |server| {
+        reg(&server, "n", "10.9.12.1", service("web"), Value::Null).await;
+        let regexp = json!({"Type": "name_prefix_match", "Regexp": "^mix-([a-z]+)$"});
+        let query =
+            json!({"Name": "mix-", "Service": {"Service": "${match(1)}"}, "Template": regexp});
+        create_query(&server, query).await;
+        let dns = dns_m6(&server, "");
+        for name in ["mix-web.query.consul", "MiX-wEb.Query.conSUL"] {
+            let request = common::query(name, RecordType::A);
+            let reply = dns.answer(&request, client(), true).await;
+            let m = Message::from_vec(&reply.unwrap()).unwrap();
+            let answers: Vec<_> = m.answers.iter().map(ToString::to_string).collect();
+            assert_eq!(answers, [format!("{name}. 0 IN A 10.9.12.1")]);
+        }
+    });
+}
+
 // req: DNS-004, PQ-001
 #[test]
 fn near_is_the_order_of_the_answers() {

@@ -293,11 +293,13 @@ fn execute(
         },
         source: QuerySource {
             datacenter: datacenter.clone(),
-            ip: client.ip().to_string(),
+            // A socket on `::` names an IPv4 client by its mapped address.
+            ip: client.ip().to_canonical().to_string(),
             ..QuerySource::default()
         },
-        // The state finds it in any case (dns.md §28).
-        query_id_or_name: name.to_owned(),
+        // The state finds it in any case (dns.md §28), but the `Regexp` of a template sees what is
+        // sent, and some resolvers mix the case (ruling: M6-Q39).
+        query_id_or_name: name.to_ascii_lowercase(),
         allow_stale,
         ..PreparedQueryExecuteRequest::default()
     }
@@ -576,10 +578,14 @@ mod tests {
                 ip: "127.0.0.1".into(),
                 ..of("dc7")
             },
-            query_id_or_name: "q".into(),
+            query_id_or_name: "a-query".into(),
             allow_stale: true,
             ..PreparedQueryExecuteRequest::default()
         };
-        assert_eq!(execute(&config, "q", client(), true), want);
+        // On `::` a client with an IPv4 address has a mapped one.
+        for client in ["127.0.0.1:40000", "[::ffff:127.0.0.1]:40000"] {
+            let client = client.parse().unwrap();
+            assert_eq!(execute(&config, "A-Query", client, true), want);
+        }
     }
 }
