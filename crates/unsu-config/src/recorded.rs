@@ -8,15 +8,14 @@ use kiyome_gotypes::duration::format_go;
 use serde_json::{Value, json};
 
 use crate::tree::{Map, Node};
-use crate::{Config, Flags, Source, Sources, config, merged};
+use crate::{Config, Dns, Flags, Source, Sources, config, merged};
 
 /// Recorded fields that say nothing about the file which another field does not say.
-const NOT_READ: [&str; 10] = [
+const NOT_READ: [&str; 9] = [
     // Follow `datacenter`.
     "ACLResolverSettings.Datacenter",
     "PrimaryDatacenter",
     // Follow `ports` and `client_addr`.
-    "DNSAddrs",
     "GRPCAddrs",
     "GRPCTLSAddrs",
     // Follow `tls_min_version`.
@@ -367,6 +366,47 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
         format!("tcp://{}", SocketAddr::new(*ip, port))
     };
     set("HTTPAddrs", c.addresses.http.iter().map(url).collect());
+    let dns = ["tcp", "udp"].into_iter().flat_map(|net| {
+        let port = u16::try_from(c.ports.dns).unwrap();
+        let url = move |ip: &IpAddr| json!(format!("{net}://{}", SocketAddr::new(*ip, port)));
+        c.addresses.dns.iter().map(url)
+    });
+    set("DNSAddrs", dns.collect());
+    let Dns {
+        allow_stale,
+        max_stale,
+        node_ttl,
+        service_ttl,
+        enable_truncate,
+        only_passing,
+        disable_compression,
+        udp_answer_limit,
+        a_record_limit,
+        node_meta_txt,
+        soa,
+    } = &c.dns;
+    set("DNSAllowStale", json!(allow_stale));
+    set("DNSMaxStale", json!(format_go(*max_stale)));
+    set("DNSNodeTTL", json!(format_go(*node_ttl)));
+    let ttls = service_ttl
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(format_go(*v))));
+    set("DNSServiceTTL", ttls.collect());
+    set("DNSEnableTruncate", json!(enable_truncate));
+    set("DNSOnlyPassing", json!(only_passing));
+    set("DNSDisableCompression", json!(disable_compression));
+    set("DNSUDPAnswerLimit", json!(udp_answer_limit));
+    set("DNSARecordLimit", json!(a_record_limit));
+    set("DNSNodeMetaTXT", json!(node_meta_txt));
+    set(
+        "DNSSOA",
+        json!({
+            "Expire": soa.expire,
+            "Minttl": soa.min_ttl,
+            "Refresh": soa.refresh,
+            "Retry": soa.retry,
+        }),
+    );
     set("HTTPPort", json!(c.ports.http));
     set("HTTPSPort", json!(c.ports.https));
     set(
@@ -520,16 +560,23 @@ fn compare(found: &BTreeMap<String, String>, known: BTreeSet<&str>, problems: &m
     }
 }
 
-// req: AGT-001
-#[test]
-fn http_settings_agree_with_the_recorded_server() {
+/// `names` as unsu reads `cfg/server.hcl`, against `golden/server.json`.
+fn agree_with_the_recorded_server(names: &[&str]) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/config");
     // The file has `bootstrap_expect`, which `-bootstrap` excludes.
     let alone = Source::Hcl("bootstrap = false".to_owned());
     let got = load_all(vec![Source::File(dir.join("cfg/server.hcl")), alone]).unwrap();
     let golden = std::fs::read_to_string(dir.join("golden/server.json")).unwrap();
     let golden: Value = serde_json::from_str(&golden).unwrap();
-    for name in [
+    for name in names {
+        assert_eq!(got[*name], golden[*name], "{name}");
+    }
+}
+
+// req: AGT-001
+#[test]
+fn http_settings_agree_with_the_recorded_server() {
+    agree_with_the_recorded_server(&[
         "HTTPAddrs",
         "HTTPPort",
         "HTTPSPort",
@@ -537,9 +584,26 @@ fn http_settings_agree_with_the_recorded_server() {
         "HTTPSHandshakeTimeout",
         "DisableHTTPUnprintableCharFilter",
         "DiscoveryMaxStale",
-    ] {
-        assert_eq!(got[name], golden[name], "{name}");
-    }
+    ]);
+}
+
+// req: DNS-003, DNS-006
+#[test]
+fn dns_defaults_are_the_recorded_ones() {
+    agree_with_the_recorded_server(&[
+        "DNSAllowStale",
+        "DNSMaxStale",
+        "DNSNodeTTL",
+        "DNSServiceTTL",
+        "DNSEnableTruncate",
+        "DNSOnlyPassing",
+        "DNSDisableCompression",
+        "DNSUDPAnswerLimit",
+        "DNSARecordLimit",
+        "DNSNodeMetaTXT",
+        "DNSSOA",
+        "DNSAddrs",
+    ]);
 }
 
 // req: AGT-001

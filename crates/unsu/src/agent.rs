@@ -45,8 +45,6 @@ const UNSUPPORTED: &[&str] = &[
     "check_output_max_size",
     "default-query-time",
     "disable-host-node-id",
-    "dns-port",
-    "domain",
     "enable-local-script-checks",
     "enable-script-checks",
     "grpc-port",
@@ -174,6 +172,12 @@ pub(crate) struct Args {
     /// The port of the HTTPS API, which needs a certificate; off by default
     #[arg(long, value_name = "PORT")]
     https_port: Option<i64>,
+    /// The port of DNS, UDP and TCP; -1 turns it off
+    #[arg(long, value_name = "PORT")]
+    dns_port: Option<i64>,
+    /// The domain that DNS answers for; consul. by default
+    #[arg(long, value_name = "DOMAIN")]
+    domain: Option<String>,
     /// The port of the server RPC
     #[arg(long, value_name = "PORT")]
     server_port: Option<i64>,
@@ -243,6 +247,8 @@ impl Args {
                 server_port: self.server_port,
                 http_port: self.http_port,
                 https_port: self.https_port,
+                dns_port: self.dns_port,
+                domain: self.domain,
                 client: self.client,
                 datacenter: self.datacenter,
                 encrypt: self.encrypt,
@@ -903,6 +909,8 @@ mod tests {
                 |c| c.ports.https.to_string(),
                 "1005",
             ),
+            ("dns-port", "1006", &[], |c| c.ports.dns.to_string(), "1006"),
+            ("domain", "x.", &[], |c| c.domain.clone(), "x."),
             (
                 "serf-lan-bind",
                 "127.0.0.4",
