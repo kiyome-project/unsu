@@ -1065,7 +1065,8 @@ mod tests {
                     peer_name: "peer".into(),
                     create_index: 5,
                     modify_index: 6,
-                    ..Node::default()
+                    // Each field is named, so that a new one has to be thought of here.
+                    partition: "part".into(),
                 };
                 for n in [node, &Node::default(), &full] {
                     same(n, None, None);
