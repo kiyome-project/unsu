@@ -70,7 +70,13 @@ fn any_case_finds_name_and_tag() {
             json!({"Name": "My-Q", "Service": {"Service": "web"}}),
         )
         .await;
-        let dns = dns(&server, "");
+        register(&server, instance("s", "10.0.0.3", "οδοσ", &[])).await;
+        let greek = json!({"Name": "greek", "Service": {"Service": "οδοσ"}});
+        create_query(&server, greek).await;
+        let hcl = "dns_config { service_ttl = { \"ΟΔΟΣ\" = \"9s\" } }";
+        let dns = dns(&server, hcl);
+        // server.md §5.6: `Σ` is `σ`, at the end of a word too. The TTL is found as the service is.
+        assert_eq!(ask(&dns, "greek.query.consul", A).await.answers[0].ttl, 9);
         // dns.md §21
         for (name, want) in [
             ("wEB-1.nODE.CONSUL", vec!["10.0.0.1"]),
