@@ -180,7 +180,10 @@ mod tests {
     use super::*;
     use crate::raft::set_restore_delay;
     use crate::snapshots::tests::set_delay;
-    use crate::support::{Cluster, Opts, archive_with, random, sim, transfer_leader, wait_until};
+    use crate::support::{
+        Cluster, Opts, addr, archive_with, random, sim, snapshot_call, snapshot_header,
+        transfer_leader, wait_until,
+    };
 
     /// The offset of the part a restore stops before, the signal that it stopped, and the
     /// gate it waits for.
@@ -418,13 +421,20 @@ mod tests {
             let e = tokio::time::timeout(soon, task).await??.unwrap_err();
             assert_eq!(e.to_string(), "not the leader");
             let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
-            let s = c.server(c.wait_leader(&others).await?).unwrap();
-            let task = waits(&s);
+            let l = c.wait_leader(&others).await?;
+            let s = c.server(l).unwrap();
+            // On port 8300, where a stop waits for the calls that go on.
+            let task = tokio::spawn(async move {
+                let header = snapshot_header(1, false, "dc1");
+                let called = snapshot_call(&addr(l), &header, Some(&one_key()), true).await;
+                called.unwrap().0.error
+            });
             tokio::time::sleep(soon).await;
             assert!(!task.is_finished());
+            let start = tokio::time::Instant::now();
             s.shutdown().await;
-            let e = task.await?.unwrap_err();
-            assert_eq!(e.to_string(), "not the leader");
+            assert!(start.elapsed() < Duration::from_secs(1));
+            assert!(task.await?.ends_with("not the leader"));
             Ok(())
         });
         sim.run().unwrap();
