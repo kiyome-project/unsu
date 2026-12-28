@@ -12,8 +12,14 @@ publish.workspace = true
 critical-section.workspace = true
 hickory-proto.workspace = true
 kiyome-core.workspace = true
+kiyome-gotypes.workspace = true
+serde.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 unsu-config.workspace = true
+unsu-rpc.workspace = true
+unsu-server.workspace = true
+unsu-state.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
@@ -21,6 +27,26 @@ kiyome-testkit.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 tracing-subscriber.workspace = true
+# What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).
+bytes.workspace = true
+flate2.workspace = true
+h2.workspace = true
+http.workspace = true
+jiff.workspace = true
+kiyome-codec.workspace = true
+kiyome-gossip = { workspace = true, features = ["turmoil"] }
+kiyome-raft.workspace = true
+kiyome-rpc = { workspace = true, features = ["turmoil"] }
+kiyome-snapshot.workspace = true
+rcgen = { workspace = true, features = ["pem"] }
+regex.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-util.workspace = true
+turmoil.workspace = true
+unsu-fsm.workspace = true
+uuid.workspace = true
+yamux.workspace = true
 
 [package.metadata.cargo-machete]
 # hickory-proto's `once_cell` needs it at link time; no code names it (ruling M6-Q4)

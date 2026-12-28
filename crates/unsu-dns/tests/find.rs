@@ -1,0 +1,414 @@
+//! What a query asks the server for, and what its failures become.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+mod common;
+
+use std::path::Path;
+use std::time::Duration;
+
+use common::support::{self, EPOCH, wait_until};
+use common::{Three, ask, client, create_query, data, dns, on_server, on_three, register};
+use hickory_proto::op::ResponseCode::{NXDomain, NoError, Refused, ServFail};
+use hickory_proto::rr::{RData, RecordType};
+use serde_json::{Value, json};
+use tokio::time::{Instant, sleep};
+use unsu_dns::{BadDomain, Dns};
+use unsu_server::Server;
+
+use RecordType::{A, AAAA, NS, PTR, SOA, SRV};
+
+/// An instance of `service` on `node`.
+fn instance(node: &str, address: &str, service: &str, tags: &[&str]) -> Value {
+    let service = json!({"ID": service, "Service": service, "Port": 1, "Tags": tags});
+    json!({"Node": node, "Address": address, "Service": service})
+}
+
+async fn with_web(server: &Server) {
+    register(server, instance("n1", "10.0.0.1", "web", &["v1"])).await;
+    let query = json!({"Name": "q", "Service": {"Service": "web"}});
+    create_query(server, query).await;
+}
+
+/// What [`with_web`] lets find.
+const FOUND: [(&str, RecordType, &str); 4] = [
+    ("n1.node.consul", A, "10.0.0.1"),
+    ("web.service.consul", A, "10.0.0.1"),
+    ("q.query.consul", A, "10.0.0.1"),
+    ("1.0.0.10.in-addr.arpa", PTR, "n1.node.unsu-ref.consul."),
+];
+
+async fn assert_found(dns: &Dns) {
+    for (name, kind, want) in FOUND {
+        assert_eq!(
+            data(dns, name, kind).await,
+            (NoError, vec![want.into()]),
+            "{name}"
+        );
+    }
+}
+
+/// SERVFAIL without a record, and not in the name of the zone (ruling: M6-Q10).
+async fn assert_failed(dns: &Dns, name: &str, kind: RecordType) {
+    let m = ask(dns, name, kind).await;
+    assert_eq!(m.metadata.response_code, ServFail, "{name}");
+    assert!(!m.metadata.authoritative, "{name}");
+    assert_eq!(m.all_sections().count(), 0, "{name}");
+}
+
+// req: DNS-001, DNS-003
+#[test]
+fn any_case_finds_name_and_tag() {
+    on_server(async |server| {
+        register(
+            &server,
+            instance("Web-1", "10.0.0.1", "Web", &["Primary", "ä"]),
+        )
+        .await;
+        register(
+            &server,
+            instance("web-2", "10.0.0.2", "web", &["secondary"]),
+        )
+        .await;
+        register(&server, instance("s", "10.0.0.3", "οδοσ", &[])).await;
+        create_query(
+            &server,
+            json!({"Name": "my-q", "Service": {"Service": "web"}}),
+        )
+        .await;
+        let dns = dns(
+            &server,
+            "dns_config { service_ttl = { \"ΟΔΟΣ\" = \"9s\" } }",
+        );
+        // ruling: M6-Q8
+        for (name, want) in [
+            ("wEB-1.nODE.CONSUL", vec!["10.0.0.1"]),
+            ("WeB.SeRvIcE.CONSUL", vec!["10.0.0.1", "10.0.0.2"]),
+            ("pRIMARY.wEB.service.consul", vec!["10.0.0.1"]),
+            ("_wEB._pRIMARY.service.consul", vec!["10.0.0.1"]),
+            ("ä.web.service.consul", vec!["10.0.0.1"]),
+            ("SECONDARY.web.service.consul", vec!["10.0.0.2"]),
+            ("mY-q.query.consul", vec!["10.0.0.1", "10.0.0.2"]),
+        ] {
+            let want = want.into_iter().map(str::to_owned).collect();
+            assert_eq!(data(&dns, name, A).await, (NoError, want), "{name}");
+        }
+        for name in [
+            "prim.web.service.consul",
+            "primary.secondary.web.service.consul",
+        ] {
+            assert_eq!(data(&dns, name, A).await.0, NXDomain, "{name}");
+        }
+        // server.md §5.6: `Σ` is `σ`, at the end of a word too. The TTL is found as the service is.
+        for name in ["οδοσ.service.consul", "ΟΔΟΣ.service.consul"] {
+            let m = ask(&dns, name, A).await;
+            let ttls: Vec<_> = m.answers.iter().map(|r| r.ttl).collect();
+            assert_eq!(ttls, [9], "{name}");
+        }
+    });
+}
+
+// req: DNS-003
+#[test]
+fn answers_without_a_leader() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.converged().await;
+        t.cut_off();
+        no_leader(&t).await;
+        // ruling: M6-Q9
+        assert_found(&dns(&t.follower, "")).await;
+        let strict = dns(&t.follower, "dns_config { allow_stale = false }");
+        for name in ["n1.node.consul", "web.service.consul", "q.query.consul"] {
+            let start = Instant::now();
+            assert_failed(&strict, name, A).await;
+            let took = start.elapsed();
+            // config.md §5.7
+            assert!(
+                (7_000..7_100).contains(&took.as_millis()),
+                "{name}: {took:?}"
+            );
+        }
+        // ruling: M6-Q14
+        assert_eq!(data(&strict, FOUND[3].0, PTR).await.0, NoError);
+    });
+}
+
+async fn no_leader(t: &Three) {
+    let metrics = t.follower.metrics();
+    let none = || metrics.borrow().current_leader.is_none();
+    wait_until("no leader", none).await.unwrap();
+}
+
+// req: DNS-003
+#[test]
+fn max_stale_asks_the_leader() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.converged().await;
+        // ruling: M6-Q9
+        let bounded = dns(&t.follower, "dns_config { max_stale = \"1s\" }");
+        assert_found(&bounded).await;
+        t.cut_off();
+        register(&t.leader, instance("n1", "10.0.0.9", "web", &["v1"])).await;
+        sleep(Duration::from_secs(5)).await;
+        for (name, kind, _) in &FOUND[..3] {
+            assert_failed(&bounded, name, *kind).await;
+        }
+        // The default bound lets the old value pass.
+        assert_found(&dns(&t.follower, "")).await;
+        t.heal();
+        wait_until("a leader again", || t.follower.leader_addr().is_some())
+            .await
+            .unwrap();
+        for (name, kind, _) in &FOUND[..3] {
+            let got = data(&bounded, name, *kind).await;
+            assert_eq!(got, (NoError, vec!["10.0.0.9".into()]), "{name}");
+        }
+    });
+}
+
+// req: DNS-003
+#[test]
+fn a_follower_that_is_behind_asks_the_leader() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.converged().await;
+        // The leader answers no one but the test, so the follower's state stays the old one.
+        let [leader, follower, third] = t.numbers;
+        support::isolate(follower, &[leader, third]);
+        register(&t.leader, instance("n1", "10.0.0.9", "web", &["v1"])).await;
+        for (hcl, want) in [
+            ("", "10.0.0.1"),
+            ("max_stale = \"1h\"", "10.0.0.1"),
+            ("max_stale = \"1ns\"", "10.0.0.9"),
+            ("allow_stale = false", "10.0.0.9"),
+        ] {
+            let dns = dns(&t.follower, &format!("dns_config {{ {hcl} }}"));
+            for (name, kind, _) in &FOUND[..3] {
+                let got = data(&dns, name, *kind).await;
+                assert_eq!(got, (NoError, vec![want.into()]), "{hcl}: {name}");
+            }
+        }
+    });
+}
+
+// req: DNS-003
+#[test]
+fn an_unknown_age_counts_only_with_a_bound() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.cluster.purge(&t.numbers).await.unwrap();
+        let behind = t.numbers[1];
+        t.cluster.crash(behind);
+        wait_until("the stop", || t.cluster.server(behind).is_none())
+            .await
+            .unwrap();
+        t.cut_off();
+        t.cluster.restart(behind);
+        wait_until("the start", || t.cluster.server(behind).is_some())
+            .await
+            .unwrap();
+        let server = t.cluster.server(behind).unwrap();
+        // ruling: M6-Q9
+        assert_found(&dns(&server, "")).await;
+        assert_failed(
+            &dns(&server, "dns_config { max_stale = \"87599h\" }"),
+            FOUND[0].0,
+            A,
+        )
+        .await;
+    });
+}
+
+// req: DNS-002, DNS-004
+#[test]
+fn a_failed_lookup_is_servfail() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        // Expanded, it takes more than the server gives it (ruling M4c-Q144).
+        let tags = vec!["${name.full}".repeat(100); 20];
+        let query = json!({
+            "Name": "long-",
+            "Template": {"Type": "name_prefix_match"},
+            "Service": {"Service": "web", "Tags": tags},
+        });
+        create_query(&t.leader, query).await;
+        t.converged().await;
+        for hcl in ["", "dns_config { allow_stale = false }"] {
+            let dns = dns(&t.follower, hcl);
+            let name = format!("long-{}.query.consul", "x".repeat(55));
+            assert_failed(&dns, &name, A).await;
+            assert_found(&dns).await;
+        }
+        t.cut_off();
+        no_leader(&t).await;
+        // ruling: M6-Q18
+        let strict = dns(&t.follower, "dns_config { allow_stale = false }");
+        assert_failed(&strict, "consul", NS).await;
+        let m = ask(&strict, "consul", SOA).await;
+        assert!(m.metadata.authoritative);
+        assert_eq!((m.answers.len(), m.all_sections().count()), (1, 1));
+    });
+}
+
+// req: DNS-001, DNS-002
+#[test]
+fn an_unknown_query_is_nxdomain() {
+    on_three(async |t| {
+        // The leader's refusal comes with a prefix. ruling: M6-Q10
+        for (server, hcl) in [
+            (&t.leader, ""),
+            (&t.follower, ""),
+            (&t.follower, "dns_config { allow_stale = false }"),
+        ] {
+            let m = ask(&dns(server, hcl), "nosuch.query.consul", A).await;
+            assert_eq!(m.metadata.response_code, NXDomain, "{hcl}");
+            assert_eq!((m.authorities.len(), m.all_sections().count()), (1, 1));
+        }
+    });
+}
+
+// req: DNS-002
+#[test]
+fn soa_and_ns_ask_for_the_servers_alone() {
+    on_server(async |server| {
+        register(&server, instance("s1", "10.0.0.1", "consul", &[])).await;
+        let mut ill = instance("s2", "10.0.0.2", "consul", &[]);
+        ill["Checks"] = json!([{"CheckID": "c", "Status": "critical"}]);
+        register(&server, ill).await;
+        let mut warning = instance("s3", "10.0.0.3", "consul", &[]);
+        warning["Checks"] = json!([{"CheckID": "c", "Status": "warning"}]);
+        register(&server, warning).await;
+        // ruling: M6-Q18: also with `only_passing`.
+        let dns = dns(&server, "dns_config { only_passing = true }");
+        let set = ["s1.node.unsu-ref.consul.", "s3.node.unsu-ref.consul."];
+        for name in [
+            "consul",
+            "nosuch.node.consul",
+            "x.nosuch.consul",
+            "web.virtual.consul",
+        ] {
+            let want = (NoError, set.map(str::to_owned).to_vec());
+            assert_eq!(data(&dns, name, NS).await, want, "{name}");
+            let m = ask(&dns, name, SOA).await;
+            assert_eq!((m.answers.len(), m.authorities.len()), (1, 2), "{name}");
+            let RData::SOA(soa) = &m.answers[0].data else {
+                panic!("{m}");
+            };
+            let since = i64::from(soa.serial) - EPOCH;
+            assert!((0..120).contains(&since), "{since}");
+        }
+        // The zone of an address is none of ours.
+        for kind in [SOA, NS] {
+            assert_eq!(data(&dns, "in-addr.arpa", kind).await, (NXDomain, vec![]));
+            assert_eq!(data(&dns, "example.com", kind).await, (Refused, vec![]));
+        }
+    });
+}
+
+// req: DNS-001
+#[test]
+fn reverse() {
+    on_server(async |server| {
+        let dns = dns(&server, "");
+        let on = |node: &str, address: &str, own: &str| {
+            let service = json!({"ID": "s", "Service": format!("of-{node}"), "Address": own});
+            json!({"Node": node, "Address": address, "Service": service})
+        };
+        // `a` comes before `b`, and a node before a service. ruling: M6-Q14
+        register(&server, on("b", "10.0.0.1", "10.0.0.3")).await;
+        register(&server, on("a", "10.0.0.1", "10.0.0.3")).await;
+        register(&server, on("c", "10.0.0.2", "10.0.0.1")).await;
+        register(&server, on("d", "fd00::5", "fd00::6")).await;
+        register(&server, on("e", "e.example.com", "")).await;
+        // Neither name can be in an answer (ruling: M6-Q15), so the next one is.
+        let long = "0".repeat(64);
+        register(&server, on(&long, "10.0.0.2", "10.0.0.4")).await;
+        let v6 = |last: char| format!("{last}.{}d.f.ip6.arpa", "0.".repeat(29));
+        let (node_v6, service_v6, no_v6) = (v6('5'), v6('6'), v6('7'));
+        for (name, want) in [
+            ("1.0.0.10.in-addr.arpa", Some("a.node")),
+            ("2.0.0.10.in-addr.arpa", Some("c.node")),
+            ("3.0.0.10.in-addr.arpa", Some("of-a.service")),
+            ("4.0.0.10.in-addr.arpa", None),
+            ("5.0.0.10.in-addr.arpa", None),
+            (&node_v6, Some("d.node")),
+            (&service_v6, Some("of-d.service")),
+            (&no_v6, None),
+        ] {
+            let want = want.map(|name| format!("{name}.unsu-ref.consul."));
+            let code = if want.is_some() { NoError } else { NXDomain };
+            let want = (code, want.into_iter().collect());
+            assert_eq!(data(&dns, name, PTR).await, want, "{name}");
+        }
+        register(&server, on("a", "10.0.0.5", "10.0.0.3")).await;
+        sleep(Duration::from_secs(1)).await;
+        for (name, want) in [
+            ("1.0.0.10.in-addr.arpa", "b"),
+            ("5.0.0.10.in-addr.arpa", "a"),
+        ] {
+            let want = format!("{want}.node.unsu-ref.consul.");
+            assert_eq!(data(&dns, name, PTR).await, (NoError, vec![want]), "{name}");
+        }
+    });
+}
+
+// req: DNS-001
+#[test]
+fn another_datacenter_asks_nobody() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.converged().await;
+        t.cut_off();
+        no_leader(&t).await;
+        // Whoever asks the server waits for a leader. ruling: M6-Q6
+        let dns = dns(&t.follower, "dns_config { allow_stale = false }");
+        let start = Instant::now();
+        for name in [
+            "n1.node.dc1.consul",
+            "web.service.dc1.consul",
+            "web.service.dc1.dc.consul",
+            "q.query.dc1.consul",
+        ] {
+            for kind in [A, AAAA, SRV] {
+                assert_eq!(data(&dns, name, kind).await.0, NXDomain, "{name}");
+            }
+        }
+        assert_eq!(start.elapsed(), Duration::ZERO);
+    });
+}
+
+// req: DNS-003, DNS-004
+#[test]
+fn packets() {
+    on_server(async |server| {
+        register(&server, instance("n1", "10.0.0.1", "web", &[])).await;
+        let packet = |flags: u8| {
+            let header = [0x12, 0x34, flags, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+            [&header[..], b"\x03web\x07service\x06consul\0\0\x21\0\x01"].concat()
+        };
+        let mut sizes = Vec::new();
+        for hcl in ["", "dns_config { disable_compression = true }"] {
+            let dns = dns(&server, hcl);
+            // ruling: M6-Q13
+            assert_eq!(dns.answer(&packet(0x80), client(), false).await, None);
+            let refused = dns.answer(&packet(0x28), client(), false).await.unwrap();
+            assert_eq!(refused[..4], [0x12, 0x34, 0xa8, 4]);
+            let dns = dns.clone();
+            let answer = dns.answer(&packet(1), client(), false).await.unwrap();
+            sizes.push(answer.len());
+        }
+        assert!(sizes[0] + 20 < sizes[1], "{sizes:?}");
+    });
+}
+
+// req: DNS-006
+#[test]
+fn a_domain_that_dns_cannot_serve() {
+    on_server(async |server| {
+        // ruling: M6-Q26
+        let config = support::config(Path::new("/unused"), "", "domain = \".\"");
+        let got = Dns::new(server, config, support::env(1));
+        assert_eq!(got.map(|_| ()).err(), Some(BadDomain));
+    });
+}

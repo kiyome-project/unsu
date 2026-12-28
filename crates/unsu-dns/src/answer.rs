@@ -10,6 +10,7 @@ use hickory_proto::rr::{Name, RData, Record, RecordType};
 use hickory_proto::serialize::binary::BinEncodable;
 use kiyome_core::{Rng, rng::shuffle};
 use unsu_config::Dns;
+use unsu_state::fold;
 use unsu_structs::{CheckServiceNode, HealthCheck, Node, NodeService};
 
 use crate::lookup::{Zone, dns_name};
@@ -467,12 +468,12 @@ fn host_record(owner: &Name, ttl: u32, host: Name) -> Record {
 /// Of the service, else of `*`, else 0 (ruling: M6-Q19).
 fn service_ttl(dns: &Dns, service: &str) -> u32 {
     let ttls = &dns.service_ttl;
-    let ttl = ttls.get(&service.to_lowercase()).or_else(|| ttls.get("*"));
+    let ttl = ttls.get(&fold(service)).or_else(|| ttls.get("*"));
     ttl.copied().map_or(0, seconds)
 }
 
 /// Whole seconds, at most the largest TTL (RFC 2181 §8).
-fn seconds(ttl: Duration) -> u32 {
+pub(crate) fn seconds(ttl: Duration) -> u32 {
     let seconds = u32::try_from(ttl.as_secs()).unwrap_or(u32::MAX);
     seconds.min(i32::MAX.unsigned_abs())
 }
