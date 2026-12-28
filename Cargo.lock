@@ -2988,6 +2988,7 @@ dependencies = [
  "kiyome-rpc",
  "kiyome-snapshot",
  "kiyome-testkit",
+ "nix",
  "proptest",
  "rcgen",
  "regex",
@@ -3005,6 +3006,7 @@ dependencies = [
  "unsu-server",
  "unsu-state",
  "unsu-structs",
+ "unsu-sys",
  "uuid",
  "yamux",
 ]

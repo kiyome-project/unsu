@@ -15,12 +15,14 @@ kiyome-core.workspace = true
 kiyome-gotypes.workspace = true
 serde.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 unsu-config.workspace = true
 unsu-rpc.workspace = true
 unsu-server.workspace = true
 unsu-state.workspace = true
 unsu-structs.workspace = true
+unsu-sys.workspace = true
 
 [dev-dependencies]
 kiyome-testkit.workspace = true
@@ -38,11 +40,12 @@ kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-raft.workspace = true
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-snapshot.workspace = true
+# the limit of open files, in a test
+nix.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 regex.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-tokio-util.workspace = true
 turmoil.workspace = true
 unsu-fsm.workspace = true
 uuid.workspace = true

@@ -15,7 +15,7 @@ const LARGE: u16 = 4096;
 
 /// The largest query. A name may be a chain of pointers, so the time to parse a packet grows with
 /// the square of its size (ruling: M6-Q21).
-const LARGEST_QUERY: usize = 4096;
+pub(crate) const LARGEST_QUERY: usize = 4096;
 
 /// A query to answer: opcode QUERY, one question of class IN.
 #[derive(Debug)]

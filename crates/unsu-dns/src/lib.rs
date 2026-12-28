@@ -4,6 +4,7 @@ mod answer;
 mod find;
 mod lookup;
 mod packet;
+mod serve;
 
 #[cfg(test)]
 extern crate self as unsu_dns; // as `common` names it
@@ -15,3 +16,4 @@ use common::recording;
 
 pub use find::Dns;
 pub use lookup::BadDomain;
+pub use serve::DnsServer;

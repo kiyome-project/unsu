@@ -1,0 +1,326 @@
+//! DNS on sockets, over a server that runs for real (rulings: M6-Q20, Q21, Q28).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)] // test-only crate
+
+mod common;
+
+use std::io;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use common::{dns, on_loopback, query, register};
+use hickory_proto::op::{Message, ResponseCode};
+use hickory_proto::rr::RecordType;
+use nix::sys::resource::{Resource, getrlimit, setrlimit};
+use serde_json::json;
+use tempfile::TempDir;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket};
+use tokio::runtime::Handle;
+use tokio::time::{Instant, sleep, timeout};
+use unsu_dns::DnsServer;
+
+/// The most anything here is waited for.
+const BOUND: Duration = Duration::from_secs(20);
+/// What "at once" is on a busy machine: less than any limit of time.
+const AT_ONCE: Duration = Duration::from_secs(2);
+/// So that lookups wait for a leader, 7 s (config.md §5.7).
+const SLOW: &str = "dns_config { allow_stale = false }";
+
+struct Running {
+    dns: DnsServer,
+    udp: SocketAddr,
+    tcp: SocketAddr,
+    _dir: TempDir,
+}
+
+/// DNS on loopback over a server that leads, with the service `web`, or else over one that never
+/// has a leader.
+async fn start(leads: bool, hcl: &str) -> Running {
+    let (server, dir) = on_loopback(leads).await;
+    if leads {
+        let service = json!({"Service": "web", "Port": 80});
+        let web = json!({"Node": "web-1", "Address": "10.9.0.1", "Service": service});
+        register(&server, web).await;
+    }
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let on = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
+    Running {
+        dns: DnsServer::start(vec![udp], vec![tcp], dns(&server, hcl)),
+        udp: on.0,
+        tcp: on.1,
+        _dir: dir,
+    }
+}
+
+fn web() -> Vec<u8> {
+    query("web.service.consul", RecordType::A)
+}
+
+/// A name that is refused without a lookup.
+fn outside() -> Vec<u8> {
+    query("example.com", RecordType::A)
+}
+
+/// The code and the data of a reply to `query`.
+fn read(reply: &[u8], query: &[u8]) -> (ResponseCode, Vec<String>) {
+    assert_eq!(reply[..2], query[..2], "the ID");
+    let m = Message::from_vec(reply).unwrap();
+    let data = m.answers.iter().map(|r| r.data.to_string()).collect();
+    (m.metadata.response_code, data)
+}
+
+fn found() -> (ResponseCode, Vec<String>) {
+    (ResponseCode::NoError, vec!["10.9.0.1".into()])
+}
+
+fn refused() -> (ResponseCode, Vec<String>) {
+    (ResponseCode::Refused, vec![])
+}
+
+async fn over_udp(to: SocketAddr, query: &[u8]) -> (ResponseCode, Vec<String>) {
+    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    io.send_to(query, to).await.unwrap();
+    let mut reply = [0; 4096];
+    let received = timeout(BOUND, io.recv_from(&mut reply)).await;
+    let (len, from) = received.expect("no reply").unwrap();
+    assert_eq!(from, to);
+    read(&reply[..len], query)
+}
+
+fn framed(query: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(query.len()).unwrap();
+    [&len.to_be_bytes(), query].concat()
+}
+
+/// The next reply on `io`.
+async fn next(io: &mut TcpStream) -> io::Result<Vec<u8>> {
+    let read = async {
+        let mut reply = vec![0; io.read_u16().await?.into()];
+        io.read_exact(&mut reply).await?;
+        Ok(reply)
+    };
+    timeout(BOUND, read).await.expect("no reply")
+}
+
+async fn over_tcp(io: &mut TcpStream, query: &[u8]) -> io::Result<(ResponseCode, Vec<String>)> {
+    io.write_all(&framed(query)).await?;
+    Ok(read(&next(io).await?, query))
+}
+
+async fn connect(to: SocketAddr) -> TcpStream {
+    TcpStream::connect(to).await.unwrap()
+}
+
+// req: DNS-006
+#[tokio::test]
+async fn udp_and_tcp_answer() {
+    let s = start(true, "").await;
+    assert_eq!(over_udp(s.udp, &web()).await, found());
+    let mut io = connect(s.tcp).await;
+    assert_eq!(over_tcp(&mut io, &web()).await.unwrap(), found());
+
+    let two = [web(), outside()];
+    let segment = two.each_ref().map(|q| framed(q)).concat();
+    io.write_all(&segment).await.unwrap();
+    for (query, want) in two.iter().zip([found(), refused()]) {
+        assert_eq!(read(&next(&mut io).await.unwrap(), query), want);
+    }
+
+    io.set_nodelay(true).unwrap();
+    for byte in framed(&web()) {
+        io.write_all(&[byte]).await.unwrap();
+        sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(read(&next(&mut io).await.unwrap(), &web()), found());
+}
+
+// req: DNS-006, SEC-007, ARC-6
+#[tokio::test]
+async fn odd_packets_do_no_harm() {
+    let s = start(true, "").await;
+    let mut reply = web();
+    reply[2] |= 0x80; // QR, RFC 1035 §4.1.1
+    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    for odd in [vec![], web()[..11].to_vec(), reply.clone()] {
+        io.send_to(&odd, s.udp).await.unwrap();
+        // The next answer is not to the one before.
+        io.send_to(&outside(), s.udp).await.unwrap();
+        let mut got = [0; 4096];
+        let received = timeout(BOUND, io.recv(&mut got)).await;
+        let len = received.expect("no reply").unwrap();
+        assert_eq!(read(&got[..len], &outside()), refused());
+        let more = timeout(Duration::from_millis(50), io.recv(&mut got)).await;
+        assert!(more.is_err(), "{odd:?}");
+    }
+    let mut long = web();
+    long.resize(5000, 0);
+    let got = over_udp(s.udp, &long).await;
+    assert_eq!(got, (ResponseCode::FormErr, vec![]));
+
+    let mut io = connect(s.tcp).await;
+    for odd in [&web()[..11], &reply] {
+        io.write_all(&framed(odd)).await.unwrap();
+        assert_eq!(over_tcp(&mut io, &outside()).await.unwrap(), refused());
+    }
+    // A client that closes in the middle.
+    io.write_all(&framed(&web())[..9]).await.unwrap();
+    drop(io);
+    let mut io = connect(s.tcp).await;
+    assert_eq!(over_tcp(&mut io, &web()).await.unwrap(), found());
+    assert_eq!(over_udp(s.udp, &web()).await, found());
+}
+
+// req: DNS-006, SEC-007
+#[tokio::test]
+async fn one_client_has_64_connections() {
+    // ruling: M6-Q21
+    let s = start(true, "").await;
+    let mut open = Vec::new();
+    for _ in 0..64 {
+        let mut io = connect(s.tcp).await;
+        assert_eq!(over_tcp(&mut io, &outside()).await.unwrap(), refused());
+        open.push(io);
+    }
+    let mut one_more = connect(s.tcp).await;
+    assert!(over_tcp(&mut one_more, &outside()).await.is_err());
+    // Another client is not concerned.
+    let other = TcpSocket::new_v4().unwrap();
+    other.bind("127.0.0.2:0".parse().unwrap()).unwrap();
+    let mut other = other.connect(s.tcp).await.unwrap();
+    assert_eq!(over_tcp(&mut other, &outside()).await.unwrap(), refused());
+
+    // A length that no query has closes, and the place is free again.
+    for len in [0_u16, 4097] {
+        let mut io = open.pop().unwrap();
+        io.write_all(&len.to_be_bytes()).await.unwrap();
+        assert!(next(&mut io).await.is_err(), "{len}");
+        let again = async {
+            loop {
+                let mut io = connect(s.tcp).await;
+                if over_tcp(&mut io, &web()).await.is_ok() {
+                    return io;
+                }
+            }
+        };
+        open.push(timeout(BOUND, again).await.unwrap());
+    }
+}
+
+// req: DNS-006, SEC-007, ARC-6
+#[tokio::test]
+async fn a_flood_leaves_tcp_working() {
+    // ruling: M6-Q20
+    let s = start(false, SLOW).await;
+    let tasks = || Handle::current().metrics().num_alive_tasks();
+    let before = tasks();
+    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    for _ in 0..1000 {
+        io.send_to(&web(), s.udp).await.unwrap();
+    }
+    let all_busy = async {
+        while tasks() < before + 16 {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(BOUND, all_busy).await.unwrap();
+    for _ in 0..20 {
+        sleep(Duration::from_millis(5)).await;
+        assert_eq!(tasks(), before + 16);
+    }
+    assert!(tasks() < 40, "{}", tasks());
+    let asked = Instant::now();
+    let mut tcp = connect(s.tcp).await;
+    assert_eq!(over_tcp(&mut tcp, &outside()).await.unwrap(), refused());
+    assert!(asked.elapsed() < AT_ONCE, "{:?}", asked.elapsed());
+}
+
+// req: DNS-006, SEC-007
+#[tokio::test]
+async fn sockets_that_nobody_asks_hold_no_place() {
+    let (server, _dir) = on_loopback(false).await;
+    let mut udp = Vec::new();
+    for _ in 0..20 {
+        udp.push(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    }
+    let to: Vec<_> = udp.iter().map(|u| u.local_addr().unwrap()).collect();
+    let _dns = DnsServer::start(udp, vec![], dns(&server, ""));
+    // The last first: an earlier one would give its place on.
+    for to in to.into_iter().rev() {
+        assert_eq!(over_udp(to, &outside()).await, refused());
+    }
+}
+
+// req: DNS-006, ARC-6
+#[tokio::test]
+async fn an_error_of_a_socket_does_not_end_it() {
+    let (server, _dir) = on_loopback(false).await;
+    // A packet to a port that is closed comes back as an error of the socket.
+    let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let at = client.local_addr().unwrap();
+    drop(client);
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    udp.connect(at).await.unwrap();
+    udp.send(b"x").await.unwrap();
+    let error = async {
+        while udp.take_error().unwrap().is_none() {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(BOUND, error).await.unwrap();
+    udp.send(b"x").await.unwrap();
+    let client = UdpSocket::bind(at).await.unwrap();
+    client.connect(udp.local_addr().unwrap()).await.unwrap();
+
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let to = tcp.local_addr().unwrap();
+    let _dns = DnsServer::start(vec![udp], vec![tcp], dns(&server, ""));
+    client.send(&outside()).await.unwrap();
+    let mut got = [0; 512];
+    let received = timeout(BOUND, client.recv(&mut got)).await;
+    let len = received.expect("no reply").unwrap();
+    assert_eq!(read(&got[..len], &outside()), refused());
+
+    // No file is left for a connection.
+    let io = TcpSocket::new_v4().unwrap();
+    let nofile = Resource::RLIMIT_NOFILE;
+    let (soft, hard) = getrlimit(nofile).unwrap();
+    setrlimit(nofile, 0, hard).unwrap();
+    let mut io = io.connect(to).await.unwrap();
+    sleep(Duration::from_millis(50)).await;
+    setrlimit(nofile, soft, hard).unwrap();
+    assert_eq!(over_tcp(&mut io, &outside()).await.unwrap(), refused());
+}
+
+// req: DNS-006
+#[tokio::test]
+async fn stops() {
+    // ruling: M6-Q28
+    for is_busy in [false, true] {
+        let s = start(false, SLOW).await;
+        let mut idle = connect(s.tcp).await;
+        assert_eq!(over_tcp(&mut idle, &outside()).await.unwrap(), refused());
+        let mut busy = connect(s.tcp).await;
+        let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        if is_busy {
+            let tasks = || Handle::current().metrics().num_alive_tasks();
+            let before = tasks();
+            io.send_to(&web(), s.udp).await.unwrap();
+            busy.write_all(&framed(&web())).await.unwrap();
+            while tasks() < before + 1 {
+                sleep(Duration::from_millis(1)).await;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+        let at = Instant::now();
+        s.dns.shutdown().await;
+        let took = at.elapsed();
+        let grace = Duration::from_secs(1);
+        assert_eq!(took >= grace, is_busy, "{took:?}");
+        assert!(took < grace + Duration::from_millis(500), "{took:?}");
+        assert!(next(&mut idle).await.is_err());
+        assert!(next(&mut busy).await.is_err());
+        UdpSocket::bind(s.udp).await.unwrap();
+        TcpListener::bind(s.tcp).await.unwrap();
+    }
+}

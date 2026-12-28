@@ -10,12 +10,17 @@ use std::path::Path;
 
 use hickory_proto::op::{Message, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
+use kiyome_core::Env;
+use kiyome_rpc::TokioNet;
+use kiyome_testkit::SeqIdGen;
 use regex::Regex;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
 use unsu_dns::Dns;
 use unsu_rpc::Request;
-use unsu_server::Server;
+use unsu_server::{Bootstrap, Server, ServerOptions};
 use unsu_structs::{PreparedQueryRequest, RegisterRequest};
 
 const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
@@ -56,6 +61,27 @@ fn on<T: Future<Output = ()> + 'static>(
 
 pub fn on_server<T: Future<Output = ()> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
     on(1, |c, _| test(c.server(1).unwrap()));
+}
+
+/// A single server on real sockets, as `unsu-http/tests/serve.rs` has it; its data goes with the
+/// directory. If it does not lead, nobody ever does.
+pub async fn on_loopback(leads: bool) -> (Server, TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let rpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = rpc.local_addr().unwrap().port();
+    let hcl = format!("{DC}bind_addr = \"127.0.0.1\"\nports {{ server = {port} }}");
+    let config = support::config(dir.path(), "", &hcl);
+    let mut opts = ServerOptions::from_config(config, &SeqIdGen::default()).unwrap();
+    if leads {
+        opts.bootstrap = Bootstrap::Single;
+    }
+    let env = Env::system().unwrap();
+    let server = Server::start(TokioNet, rpc, opts, env).await.unwrap();
+    if leads {
+        let mut leader = server.leadership();
+        leader.wait_for(Option::is_some).await.unwrap();
+    }
+    (server, dir)
 }
 
 /// Three servers.
@@ -160,13 +186,19 @@ pub fn client() -> SocketAddr {
     "127.0.0.1:40000".parse().unwrap()
 }
 
-/// The answer over TCP to a query of `kind`; its labels may be any text.
-pub async fn ask(dns: &Dns, name: &str, kind: RecordType) -> Message {
+/// The bytes of a query of `kind`, the same each time; its labels may be any text.
+pub fn query(name: &str, kind: RecordType) -> Vec<u8> {
     let mut name = Name::from_labels(name.split('.').map(str::as_bytes)).unwrap();
     name.set_fqdn(true);
     let mut m = Message::query();
+    m.metadata.id = 0x1234;
     m.add_query(Query::query(name, kind));
-    let reply = dns.answer(&m.to_vec().unwrap(), client(), true).await;
+    m.to_vec().unwrap()
+}
+
+/// The answer over TCP to a query of `kind`; its labels may be any text.
+pub async fn ask(dns: &Dns, name: &str, kind: RecordType) -> Message {
+    let reply = dns.answer(&query(name, kind), client(), true).await;
     Message::from_vec(&reply.unwrap()).unwrap()
 }
 

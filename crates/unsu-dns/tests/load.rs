@@ -1,0 +1,104 @@
+//! How fast DNS answers over UDP, and with how much memory. Run it alone, from a release build:
+//! `MEMORY=8g ./dev cargo test --release -p unsu-dns --test load -- --ignored --nocapture`.
+#![allow(clippy::unwrap_used, clippy::print_stdout, clippy::indexing_slicing)] // test-only crate
+
+mod common;
+
+use std::time::Duration;
+
+use common::{dns, on_loopback, query, register};
+use hickory_proto::op::{Message, ResponseCode};
+use hickory_proto::rr::RecordType;
+use serde_json::json;
+use tokio::net::UdpSocket;
+use tokio::task::JoinSet;
+use tokio::time::{Instant, timeout};
+use unsu_dns::DnsServer;
+
+/// Each asks again once it has its answer.
+const CLIENTS: usize = 32;
+const TIME: Duration = Duration::from_secs(5);
+const HUGE: usize = 10_000;
+
+/// A line of `/proc/self/status` (proc(5), Linux).
+fn memory(field: &str) -> String {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find_map(|l| l.strip_prefix(field));
+    line.unwrap().trim().to_owned()
+}
+
+// req: DNS-006
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement"]
+async fn queries_a_second() {
+    let (server, _dir) = on_loopback(true).await;
+    for i in 1..=3 {
+        let service = json!({"Service": "web", "Port": 80, "Tags": ["v1", "primary"]});
+        let web = json!({"Node": format!("web-{i}"), "Address": format!("10.9.0.{i}"), "Service": service});
+        register(&server, web).await;
+    }
+    let mut writes = JoinSet::new();
+    for i in 0..HUGE {
+        let server = server.clone();
+        writes.spawn(async move {
+            let ip = format!("10.1.{}.{}", i / 250, i % 250);
+            let service = json!({"Service": "huge", "Port": 80});
+            let body = json!({"Node": format!("huge-{i}"), "Address": ip, "Service": service});
+            register(&server, body).await;
+        });
+        if writes.len() == 64 {
+            writes.join_next().await.unwrap().unwrap();
+        }
+    }
+    writes.join_all().await;
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let to = udp.local_addr().unwrap();
+    let _dns = DnsServer::start(vec![udp], vec![], dns(&server, ""));
+
+    println!("{CLIENTS} clients, memory before: {}", memory("VmRSS:"));
+    for (name, kind) in [
+        ("web-1.node.consul", RecordType::A),
+        ("web.service.consul", RecordType::SRV),
+        ("primary.web.service.consul", RecordType::A),
+        ("1.0.9.10.in-addr.arpa", RecordType::PTR),
+        ("huge.service.consul", RecordType::A),
+    ] {
+        let end = Instant::now() + TIME;
+        let mut clients = JoinSet::new();
+        for _ in 0..CLIENTS {
+            let query = query(name, kind);
+            clients.spawn(async move {
+                let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                io.connect(to).await.unwrap();
+                let (mut took, mut lost) = (Vec::new(), 0);
+                let mut reply = [0; 4096];
+                while Instant::now() < end {
+                    let at = Instant::now();
+                    io.send(&query).await.unwrap();
+                    match timeout(Duration::from_secs(5), io.recv(&mut reply)).await {
+                        Ok(len) => {
+                            took.push(at.elapsed());
+                            let m = Message::from_vec(&reply[..len.unwrap()]).unwrap();
+                            assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+                            assert_ne!(m.answers.len(), 0);
+                        }
+                        Err(_) => lost += 1,
+                    }
+                }
+                (took, lost)
+            });
+        }
+        let (took, lost): (Vec<_>, Vec<i32>) = clients.join_all().await.into_iter().unzip();
+        let mut took = took.concat();
+        took.sort();
+        println!(
+            "{name} {kind}: {} queries/s, median {:?}, 99th percentile {:?}, lost {}, memory {}, at most {}",
+            took.len() as u64 / TIME.as_secs(),
+            took[took.len() / 2],
+            took[took.len() * 99 / 100],
+            lost.iter().sum::<i32>(),
+            memory("VmRSS:"),
+            memory("VmHWM:"),
+        );
+    }
+}
