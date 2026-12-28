@@ -789,6 +789,7 @@ extern crate self as unsu_server;
 mod autopilot;
 mod bootstrap;
 mod call;
+mod conns;
 mod coordinates;
 mod endpoints;
 mod forward;
@@ -817,6 +818,7 @@ mod support;
 mod tombstone_gc;
 
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
+pub use conns::{Conn, Conns, Full};
 pub use endpoints::autopilot_defaults;
 pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
