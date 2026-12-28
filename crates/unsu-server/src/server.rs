@@ -316,9 +316,8 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
     if !cfg.server {
         return all;
     }
-    let open = |ip: IpAddr| !ip.to_canonical().is_loopback();
     let rpc = &cfg.tls.internal_rpc;
-    if open(cfg.bind_addr) && !(rpc.verify_incoming && rpc.verify_server_hostname) {
+    if is_open(cfg.bind_addr) && !(rpc.verify_incoming && rpc.verify_server_hostname) {
         let who = if rpc.verify_incoming {
             "any host with a certificate of the CA, a client agent's too, can act as a server"
         } else {
@@ -356,7 +355,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         } else {
             continue;
         };
-        if open(ip) {
+        if is_open(ip) {
             // unsu text
             all.push(format!(
                 "the {pool} gossip port listens on {ip} {why}: any host that reaches it can join \
@@ -375,7 +374,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
             cfg.tls.https.verify_incoming,
         ),
     ] {
-        let ips = ips.iter().filter(|ip| port > 0 && open(**ip));
+        let ips = ips.iter().filter(|ip| port > 0 && is_open(**ip));
         let ips: Vec<String> = ips.map(ToString::to_string).collect();
         if ips.is_empty() {
             continue;
@@ -401,6 +400,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
             ips.join(", ")
         ));
     }
+    all.extend(dns_warning(cfg));
     let odd = |e: &&String| !e.is_empty() && (!e.starts_with('/') || e.contains('%'));
     for entry in cfg.http_config.block_endpoints.iter().filter(odd) {
         // unsu text
@@ -422,6 +422,29 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         ));
     }
     all
+}
+
+/// Whether others than this host reach `ip`.
+fn is_open(ip: IpAddr) -> bool {
+    !ip.to_canonical().is_loopback()
+}
+
+/// ruling: M6-Q22
+fn dns_warning(cfg: &Config) -> Option<String> {
+    let ips = cfg.addresses.dns.iter();
+    let ips: Vec<String> = ips
+        .filter(|ip| cfg.ports.dns > 0 && is_open(**ip))
+        .map(ToString::to_string)
+        .collect();
+    // unsu text
+    (!ips.is_empty()).then(|| {
+        format!(
+            "DNS listens on {}: any host that reaches it can look up all nodes and services, and \
+             with a forged address have answers of up to 4096 bytes sent to another host: keep the \
+             port off the internet",
+            ips.join(", ")
+        )
+    })
 }
 
 /// Refuses options the server must not run with, whoever built them.

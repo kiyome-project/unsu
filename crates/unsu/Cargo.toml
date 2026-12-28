@@ -20,6 +20,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 unsu-cli.workspace = true
 unsu-config.workspace = true
+unsu-dns.workspace = true
 unsu-http.workspace = true
 unsu-server.workspace = true
 unsu-sys.workspace = true

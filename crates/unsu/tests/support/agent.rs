@@ -16,8 +16,8 @@ pub struct Agent {
     pub child: Child,
     pub stdout: Arc<Mutex<Vec<u8>>>,
     pub stderr: Arc<Mutex<Vec<u8>>>,
-    /// Of the RPC, the LAN, the WAN and the HTTP API.
-    pub ports: [u16; 4],
+    /// Of the RPC, the LAN, the WAN, the HTTP API and DNS.
+    pub ports: [u16; 5],
 }
 
 impl Drop for Agent {
@@ -34,18 +34,19 @@ pub fn unsu() -> Command {
     cmd
 }
 
-pub fn ports() -> [u16; 4] {
+pub fn ports() -> [u16; 5] {
     std::array::from_fn(|_| port())
 }
 
-/// `unsu agent` with `args`, in which `HTTP_PORT` is the last of `ports`, on loopback `ports`.
-pub fn command(ports: [u16; 4], args: &[&str], tmp: &Path) -> Command {
+/// `unsu agent` with `args`, in which `HTTP_PORT` is that of the HTTP API, on loopback `ports`.
+pub fn command(ports: [u16; 5], args: &[&str], tmp: &Path) -> Command {
     let (mut cmd, http) = (unsu(), ports[3].to_string());
     cmd.args(["-bind=127.0.0.1", "-advertise=127.0.0.1", "-node=n1"])
         .arg(format!("-server-port={}", ports[0]))
         .arg(format!("-serf-lan-port={}", ports[1]))
         .arg(format!("-serf-wan-port={}", ports[2]))
         .arg(format!("-http-port={http}"))
+        .arg(format!("-dns-port={}", ports[4]))
         .args(args.iter().map(|a| a.replace("HTTP_PORT", &http)))
         .env("TMPDIR", tmp)
         .stdin(Stdio::null());
@@ -75,7 +76,7 @@ pub fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
 
 impl Agent {
     /// `unsu agent` with `args` on loopback `ports`.
-    pub fn spawn(ports: [u16; 4], args: &[&str], tmp: &Path) -> Self {
+    pub fn spawn(ports: [u16; 5], args: &[&str], tmp: &Path) -> Self {
         let mut child = command(ports, args, tmp)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -132,5 +133,9 @@ impl Agent {
 
     pub fn http_addr(&self) -> String {
         format!("127.0.0.1:{}", self.ports[3])
+    }
+
+    pub fn dns_addr(&self) -> String {
+        format!("127.0.0.1:{}", self.ports[4])
     }
 }

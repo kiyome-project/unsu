@@ -184,7 +184,7 @@ fn refused<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> String {
         stdout: collect(child.stdout.take().unwrap()),
         stderr: collect(child.stderr.take().unwrap()),
         child,
-        ports: [0; 4],
+        ports: [0; 5],
     };
     let (code, log) = agent.ended();
     assert_eq!(code, Some(1), "{log}");
@@ -625,6 +625,7 @@ fn unknown_flag_is_refused() {
         // -rejoin and -ui.
         assert_eq!(help.matches("no effect yet").count(), 2, "{help}");
         assert!(help.contains("SIGKILL"), "{help}");
+        assert!(help.contains("API and DNS listen on"), "{help}");
     }
 }
 
@@ -679,10 +680,10 @@ fn every_known_agent_flag_is_taken_or_refused_by_name() {
 // req: AGT-001
 #[test]
 fn a_taken_port_ends_the_start() {
-    let keys = ["server", "serf_lan", "serf_wan", "http"];
+    let keys = ["server", "serf_lan", "serf_wan", "http", "dns"];
     for (i, key) in keys.into_iter().enumerate() {
         for tcp in [true, false] {
-            if !key.starts_with("serf") && !tcp {
+            if ["server", "http"].contains(&key) && !tcp {
                 continue; // The RPC port and the API are TCP only.
             }
             // Another port can be taken meanwhile as well: then the line names that one.
@@ -744,7 +745,7 @@ fn dev_agent_serves_http_on_loopback() {
     });
     assert_eq!(agent.started("http"), agent.http_addr());
     assert_eq!(agent.started("https"), "off");
-    assert_eq!(agent.listening(), 4);
+    assert_eq!(agent.listening(), 5);
 }
 
 // req: SEC-005, API-008, AGT-001
@@ -793,8 +794,8 @@ fn http_port_off_opens_nothing() {
     for off in ["-http-port=-1", "-http-port=0"] {
         let tmp = tmp();
         let agent = Agent::start(&["-dev", off], tmp.path());
-        // The RPC, the LAN and the WAN.
-        assert_eq!(agent.listening(), 3, "{off}");
+        // The RPC, the LAN, the WAN and DNS.
+        assert_eq!(agent.listening(), 4, "{off}");
         assert_eq!(agent.started("http"), "off");
     }
 }
@@ -815,6 +816,120 @@ fn both_families_can_be_listed() {
         assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
     }
     assert_eq!(agent.started("http"), addrs.join(","));
+    let addrs = [agent.dns_addr(), format!("[::1]:{}", agent.ports[4])];
+    for addr in &addrs {
+        assert_eq!(code(&dns_udp(addr, &OUTSIDE)), 5, "{addr}");
+        assert_eq!(code(&dns_tcp(addr, &OUTSIDE)), 5, "{addr}");
+    }
+    assert_eq!(agent.started("dns"), addrs.join(","));
+}
+
+/// Labels of a name that is not under the domain: REFUSED, code 5 (RFC 1035 §4.1.1).
+const OUTSIDE: [&str; 2] = ["example", "com"];
+
+/// The code of a reply (RFC 1035 §4.1.1).
+fn code(reply: &[u8]) -> u8 {
+    reply[3] & 0xf
+}
+
+/// A query for the A record of `labels` (RFC 1035 §4.1).
+fn dns_query(labels: &[&str]) -> Vec<u8> {
+    let mut query = vec![0x12, 0x34, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in labels {
+        query.push(u8::try_from(label.len()).unwrap());
+        query.extend(label.as_bytes());
+    }
+    query.extend([0, 0, 1, 0, 1]);
+    query
+}
+
+fn dns_udp(addr: &str, labels: &[&str]) -> Vec<u8> {
+    let to: std::net::SocketAddr = addr.parse().unwrap();
+    let io = std::net::UdpSocket::bind((to.ip(), 0)).unwrap();
+    io.set_read_timeout(Some(BOUND)).unwrap();
+    io.send_to(&dns_query(labels), to).unwrap();
+    let mut reply = [0; 512];
+    let len = io.recv(&mut reply).unwrap();
+    reply[..len].to_vec()
+}
+
+fn dns_tcp(addr: &str, labels: &[&str]) -> Vec<u8> {
+    use std::io::{Read as _, Write as _};
+    let mut io = TcpStream::connect(addr).unwrap();
+    io.set_read_timeout(Some(BOUND)).unwrap();
+    let query = dns_query(labels);
+    let len = u16::try_from(query.len()).unwrap().to_be_bytes();
+    io.write_all(&[&len, query.as_slice()].concat()).unwrap();
+    let mut len = [0; 2];
+    io.read_exact(&mut len).unwrap();
+    let mut reply = vec![0; u16::from_be_bytes(len).into()];
+    io.read_exact(&mut reply).unwrap();
+    reply
+}
+
+// req: DNS-006, AGT-001
+#[test]
+fn dev_agent_serves_dns_on_loopback() {
+    let tmp = tmp();
+    let mut agent = Agent::start(&["-dev"], tmp.path());
+    let labels = ["n1", "node", "consul"];
+    // One answer, 127.0.0.1.
+    let found = |reply: &[u8]| {
+        code(reply) == 0 && reply[7] == 1 && reply.windows(6).any(|w| w == [0, 4, 127, 0, 0, 1])
+    };
+    wait_until("the node over DNS", BOUND, || {
+        found(&dns_udp(&agent.dns_addr(), &labels))
+    });
+    assert!(found(&dns_tcp(&agent.dns_addr(), &labels)));
+    assert_eq!(agent.started("dns"), agent.dns_addr());
+    // An idle connection does not hold up the stop.
+    let _idle = TcpStream::connect(agent.dns_addr()).unwrap();
+    let at = Instant::now();
+    agent.signal(Signal::SIGTERM);
+    assert_eq!(agent.ended().0, Some(1));
+    assert!(at.elapsed() < AT_ONCE, "{:?}", at.elapsed());
+}
+
+// req: DNS-006, AGT-001
+#[test]
+fn dns_port_off_opens_nothing() {
+    // dns.md §17
+    for off in ["-dns-port=-1", "-dns-port=0"] {
+        let tmp = tmp();
+        let agent = Agent::start(&["-dev", off], tmp.path());
+        // The RPC, the LAN, the WAN and the HTTP API.
+        assert_eq!(agent.listening(), 4, "{off}");
+        assert_eq!(agent.started("dns"), "off");
+        // The agent would hold it to its end, another test only for a while.
+        wait_until("the UDP port to be free", BOUND, || {
+            std::net::UdpSocket::bind(("127.0.0.1", agent.ports[4])).is_ok()
+        });
+    }
+}
+
+// req: DNS-006, AGT-001
+#[test]
+fn dns_that_cannot_be_served_refuses_the_start() {
+    let tmp = tmp();
+    let dir = tmp.path().join("data");
+    for (flag, want) in [
+        // ruling: M6-Q26
+        ("-domain=.", "domain must be a DNS name other than the root"),
+        ("-dns-port=70000", "ports.dns: 70000 is not a port"),
+    ] {
+        let args = [&on(&dir)[..], &[flag.to_owned()]].concat();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        // Another port can be taken meanwhile: then the line names that one.
+        let named = (0..20).any(|_| {
+            let mut agent = Agent::spawn(ports(), &args, tmp.path());
+            let (code, log) = agent.ended();
+            assert_eq!(code, Some(1), "{log}");
+            assert!(!dir.join("raft").exists(), "{log}");
+            log.lines()
+                .any(|l| l.contains(" ERROR ") && l.contains(want))
+        });
+        assert!(named, "{flag}");
+    }
 }
 
 // req: AGT-001, SEC-004
@@ -823,11 +938,11 @@ fn a_missing_certificate_refuses_the_start() {
     let tmp = tmp();
     let dir = tmp.path().join("data");
     // All taken: a start that came to one of them would name it.
-    let held: [_; 5] = std::array::from_fn(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
-    let [rpc, lan, wan, http, https] = held.each_ref().map(|l| l.local_addr().unwrap().port());
+    let held: [_; 6] = std::array::from_fn(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    let [rpc, lan, wan, http, dns, https] = held.each_ref().map(|l| l.local_addr().unwrap().port());
     let args = [&on(&dir)[..], &[format!("-https-port={https}")]].concat();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mut agent = Agent::spawn([rpc, lan, wan, http], &args, tmp.path());
+    let mut agent = Agent::spawn([rpc, lan, wan, http, dns], &args, tmp.path());
     let (code, log) = agent.ended();
     assert_eq!(code, Some(1), "{log}");
     // ruling: M5-Q14
@@ -880,7 +995,7 @@ fn https_serves_with_the_configured_certificate() {
     http::ask(&mut io, "/v1/status/leader");
     let got = http::answer(&mut io);
     assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
-    assert_eq!(agent.listening(), 4);
+    assert_eq!(agent.listening(), 5);
     assert_eq!(agent.started("http"), "off");
     assert_eq!(agent.started("https"), agent.http_addr());
     agent.signal(Signal::SIGTERM);

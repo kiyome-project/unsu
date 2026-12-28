@@ -12,9 +12,10 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 |---|---|---|
 | 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
+| 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes. On any other address it can also be used against third parties, see "DNS" below |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
-A config that turns ACLs on (`acl.enabled = true`, or a `default_policy` other than `allow`) stops the agent at the start, so that nobody relies on them. The agent also logs a warning at the start when it opens the API on an address that others can reach, or port 8300 without the two settings below.
+A config that turns ACLs on (`acl.enabled = true`, or a `default_policy` other than `allow`) stops the agent at the start, so that nobody relies on them. The agent also logs a warning at the start when it opens the API or DNS on an address that others can reach, or port 8300 without the two settings below.
 
 Two keys of `http_config` make this less for HTTP and HTTPS:
 
@@ -23,7 +24,7 @@ Two keys of `http_config` make this less for HTTP and HTTPS:
 | `allow_write_http_from = ["192.0.2.0/24", "127.0.0.1/32"]`, or the flag `-allow-write-http-from`, once for each entry | Only these addresses may write (`PUT`, `POST`, `DELETE`), everybody else gets a 403 `Access is restricted`. An entry needs its length: one address is `/32`, or `/128` for IPv6, and `10.1.2.3/8` means all of `10.0.0.0/8`. `0.0.0.0/0` is every IPv4 address and `::/0` every IPv6 address, neither is both; `::ffff:10.0.0.0/104` is read as `10.0.0.0/8`, and one of that form below `/96` is refused. The entries of all files and flags count together | **Everybody who reaches the API still reads all data.** 127.0.0.1 is no exception: list it if programs on the machine write. A transaction that only reads is refused too. Behind a proxy the address of the proxy counts, not that of its client, and `X-Forwarded-For` is not read; behind a published container port it is often an address of the container network |
 | `block_endpoints = ["/v1/query", "/v1/txn"]` | Every known path that begins with an entry gets a 403 `Endpoint is blocked by agent configuration`, from every address and with every method; an unknown one keeps its 404. `/v1/kv/a` blocks `/v1/kv/ab` too, and `""` blocks every route | **It does not protect a key.** A transaction, or `/v1/kv/x%2F..%2Fa`, still reaches the key `a`. An entry with no `/` at its start, in percent encoding (`/v1/kv/%61`) or in another case than the path blocks nothing. The agent warns about the first two at the start. **A `/` at the end counts:** `/v1/txn/` blocks nothing, and `/v1/query/` leaves `/v1/query` open |
 
-Both keys hold only for the server that has them in its config. Set them on every server, since each one passes writes on to the leader. Neither closes port 8300.
+Both keys hold only for the server that has them in its config. Set them on every server, since each one passes writes on to the leader. Neither closes port 8300 or DNS.
 
 **An empty list is as if the key were not set: everybody may write, and nothing is blocked.** Look at the result if a template writes your config: with its variables unset it can leave `[]`, or `[,]` in HCL, which is empty too. In a `.json` file `null` instead of the list, or for all of `http_config`, does the same. `null` *inside* a list is the empty string: in `allow_write_http_from` it stops the start with `invalid cidr: `, in `block_endpoints` it blocks every route.
 
@@ -50,12 +51,13 @@ Do not use these routes as a health check. `self` and `members` wait their turn 
 
 ## Listen addresses
 
-- `client_addr` (or `-client`) is 127.0.0.1 by default. It takes several IP addresses, separated by spaces. `addresses.http` and `addresses.https` override it for one of the two.
+- `client_addr` (or `-client`) is 127.0.0.1 by default. It takes several IP addresses, separated by spaces. It counts for HTTP, HTTPS and DNS; `addresses.http`, `addresses.https` and `addresses.dns` override it for one of the three.
 - `0.0.0.0` is IPv4 only, unlike in Consul. `::` is IPv6 and IPv4.
-- `0.0.0.0` already includes 127.0.0.1, and HTTP and HTTPS need different ports. Otherwise the start ends with `Address already in use`, although no other program has the port.
+- `0.0.0.0` already includes 127.0.0.1, and HTTP, HTTPS and DNS need different ports. Otherwise the start ends with `Address already in use`, although no other program has the port.
 - **A published container port is not loopback for unsu.** With `-p 127.0.0.1:8500:8500` the container runtime takes the connection on the host's loopback address and passes it on to the container's own address. unsu sees only that one, so its protection of reads from web pages with a moved name (DNS rebinding, below) does not work there, although only the host can connect. Keep browsers off such a host, or use HTTPS with client certificates.
 - Unix sockets and `{{ }}` templates are refused at the start. Write the address.
 - `ports.http = -1` turns HTTP off. HTTPS is off until you set `ports.https`.
+- `ports.dns` is 8600, for UDP and TCP together, and `-1` turns both off. A port that another program has ends the start, with `ports.dns` in the text.
 
 ## HTTPS
 
@@ -110,6 +112,72 @@ If none of that is possible, `compat_mode = true` turns all of these checks off,
 A name under `.localhost` and the node name are only as safe as the resolver that answers for them.
 
 So until there are ACLs keep the API on loopback, or behind a firewall that keeps browsers out too, or use HTTPS with `verify_incoming` and turn `ports.http` off.
+
+## DNS
+
+A server answers names under `domain` (`consul.` by default) on port 8600, over UDP and TCP. `<dc>` is the datacenter of the server and may be left out:
+
+| Name | What it finds |
+|---|---|
+| `<node>.node.<dc>.consul` | a node |
+| `<service>.service.<dc>.consul`, `<tag>.<service>.service.<dc>.consul` | the instances of a service that are not critical, or with `only_passing = true` those that pass all their checks |
+| `_<service>._<tag>.service.<dc>.consul`, `_<service>._tcp.service.<dc>.consul` | the same, as RFC 2782 writes it; `_tcp` stands for no tag |
+| `<name>.query.<dc>.consul` | the result of a prepared query |
+| `<hex>.addr.<dc>.consul` | the address that the 8 or 32 hex digits are |
+| `4.3.2.1.in-addr.arpa` and the same below `ip6.arpa` | the node, or else the service, with this address |
+
+The types are A, AAAA, SRV, TXT, ANY, PTR, and SOA and NS for the domain itself.
+
+**Not there yet:** names under `connect` and `ingress`, and those of another datacenter, are `NXDOMAIN`. Those under `virtual` have an empty answer, as unsu has no virtual IPs. The keys `recursors`, `recursor_strategy`, `recursor_timeout`, `use_cache`, `cache_max_age` and `prefer_namespace` have no effect; the log lists such keys at the start.
+
+### Let your resolver ask unsu
+
+unsu does not pass queries on: a name outside of its domain is `REFUSED`, whatever `recursors` says. So do not put unsu into `/etc/resolv.conf`. Let the resolver of the machine or of the network send it only the names under `consul.`, and leave DNS on 127.0.0.1 where that resolver runs on the same machine. The lines below follow the manuals of the two programs and were not tried with unsu yet:
+
+```
+# dnsmasq
+server=/consul/127.0.0.1#8600
+```
+
+```
+# unbound
+server:
+  do-not-query-localhost: no
+  domain-insecure: "consul"
+stub-zone:
+  name: "consul"
+  stub-addr: 127.0.0.1@8600
+```
+
+### Old answers, and no leader
+
+- By default (`dns_config.allow_stale = true`) every server answers from its own data, also **without a leader**, and also after a restart in which it has found none yet. The data can then be old.
+- `max_stale` limits that: an answer that is older, or whose age is not known, is asked for again at the leader. The default of 87600h is as good as no limit.
+- With `allow_stale = false` the leader is asked each time. Without one a lookup waits up to 7 seconds (`performance.rpc_hold_timeout`) and is then `SERVFAIL`. Many programs give up earlier.
+- A lookup that fails is `SERVFAIL`, never "there is no such name". `a DNS lookup failed` in the log is a warning, at most one a minute; the reason is logged at `debug`, since it can hold the name that was asked for.
+- The names of addresses (PTR) always come from the server's own data and can be some seconds old.
+
+### Limits of DNS
+
+- **Answers over UDP are short.** A client that does not offer more (EDNS) gets at most 512 bytes and 3 records (`udp_answer_limit`), others up to 4096 bytes. **Nothing says that records are missing**, unless you set `enable_truncate = true`: clients then ask again over TCP, where an answer has up to 64 KiB. The order changes with each answer, so the clients spread over all instances. `a_record_limit` limits the addresses of a service over TCP too.
+- **16 lookups at a time over UDP, and 16 over TCP**, those of all clients together. The others wait. What is too much over UDP is dropped by the kernel, and the clients ask again. A client that floods UDP can so keep the others from it, but not from TCP, and the other way round. There is no limit for a single client over UDP.
+- **A service with thousands of instances is slow over DNS**, as each lookup reads all of them. With 10 000 instances 32 clients at once got 37 answers a second, each after about a second, while a lookup of a node takes less than a millisecond. Such lookups take the places of the others and wait their turn with the long reads of the API, see "Limits".
+- **TCP connections: 64 for a client address, and 1024 for all together**, but never more than an eighth of the files the agent may open. With `LimitNOFILE=1024` that is 128. The next one is closed at once. The log has a warning, at most one a minute. Sixteen addresses can use up the 1024, and a single host often has a /64 of IPv6 addresses.
+- **A TCP connection has 10 seconds** for its next query, and as many to take an answer, then it is closed. The queries of one connection are answered one after the other. A query longer than 4096 bytes closes it too.
+
+### Keep port 8600 off the internet
+
+**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It passes nothing on, answers no answer, and gives clients without EDNS 512 bytes, but that only makes the attack smaller.
+
+So leave DNS on 127.0.0.1. If other machines need it, name the address of the inner network instead of `0.0.0.0`, and let a firewall pass only those machines:
+
+```hcl
+addresses {
+  dns = "127.0.0.1 192.0.2.10"
+}
+```
+
+Naming the addresses also makes sure that an answer over UDP comes from the address that was asked. On `0.0.0.0` or `::` a machine with several addresses can answer from another one, and most resolvers drop such an answer.
 
 ## Writes that fail
 
@@ -185,7 +253,7 @@ Four risks to know, as long as there are no ACLs:
 - **Large request bodies: 256 MiB for those that are being read**, all clients together. What has arrived of a body counts from 64 KiB on until its request is done. One that does not fit any more gets a 503 and its connection is closed, small bodies go on. Clients that begin large bodies and do not end them can use this up for up to 15 minutes.
 - **Filters:** at most 16 `matches` or `not matches` in one `?filter=`, a compiled size of 68 KiB for each, 16 KiB of text for all together, and 5 seconds to go through one list. Beyond that the read fails with a 500 that says so. Join several expressions into one with `|`, and use `==` where that is enough. `\w`, `\d` and `[0-9A-Za-z_]` are small. `\pL`, all letters, and `.{1,64}`, any 64 characters, are not: one of them takes most of the 68 KiB. Of the 16 KiB each `\pL` takes 1 KiB, and so does each negated class inside brackets, such as `[^\W_]`; write `[[:alnum:]]` instead. Flags without effect are refused too: `(?)`, and one given twice, as in `(?ii)`.
 - **Only two filters run at a time**, those of all clients together, and the others wait their turn. One client that sends slow filters on many connections can make the filtered reads of everybody else wait for minutes; asked through a follower they fail after 14 seconds with `RPC call timed out`. Reads without a filter do not wait for filters.
-- **Long reads wait for each other.** These are `?keys`, `?recurse`, every answer above 64 KiB, and queries whose template has a `Regexp`. A read of 1000 or more nodes, checks or instances with their checks is one too, even if its answer is short, as with `?passing`. So is `/v1/catalog/services` from some 800 instances on. Alone they take seconds at the most. With hundreds of them at once, as when one change wakes many blocking queries on a long list, the last ones wait for minutes, and most get the 503 of "Large answers" above.
+- **Long reads wait for each other.** These are lookups over DNS of services with many instances, `?keys`, `?recurse`, every answer above 64 KiB, and queries whose template has a `Regexp`. A read of 1000 or more nodes, checks or instances with their checks is one too, even if its answer is short, as with `?passing`. So is `/v1/catalog/services` from some 800 instances on. Alone they take seconds at the most. With hundreds of them at once, as when one change wakes many blocking queries on a long list, the last ones wait for minutes, and most get the 503 of "Large answers" above.
 - **Templates of prepared queries:** a `Regexp` has at most 32 groups, 4096 bytes and a compiled size of 68 KiB, and at most four classes of many characters. Such are `\p{L}`, and a negated class inside brackets: `[[:^alpha:]]`, `[^\W_]`. A `\p` in brackets counts twice. Name what you mean instead: `[[:alnum:]]` does not count. One beyond a limit is refused when the query is written. One that comes in a restored snapshot is kept and matches nothing, so its `${match(N)}` are empty. A query with a `Regexp` takes names of up to 253 bytes, any other of up to 1024.
 - **Checks of a service with very many or very long tags: 64 MiB in one request.** Each check of a service keeps a copy of the service's name and tags. A registration or a transaction whose checks would copy more than that is refused as a whole and changes nothing. With 1 MiB of tags that is after some 64 checks: register the rest in further requests.
 - **Names in the catalog: 512 bytes** for the name of a node and for the ID and the name of a service, as each check repeats them, and 4096 bytes for the ID and the name of a check. A registration or a transaction with a longer one is refused and changes nothing. What a restored snapshot has stays, but can only be read and deleted.
@@ -219,7 +287,7 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 ## Starting and stopping a server
 
 - **While a server starts, clients that connect wait, they are not refused.** The API has its port open before the server is ready, and answers when the start is done. After that an ordinary read waits up to 7 seconds for a leader, then fails with `No cluster leader`. A health check or a load balancer that only opens a connection therefore takes a server for ready too early. Let it ask for `/v1/status/leader` with a timeout, and count an empty answer (`""`) as not ready.
-- The API closes first: blocked reads are answered at once, other open requests get 5 s, new connections are refused. A filter that still works on a very long text after that is left without an answer, so that it cannot hold up the stop.
+- The API and DNS close first. DNS gives lookups under way a second. In the API blocked reads are answered at once, other open requests get 5 s, new connections are refused. A filter that still works on a very long text after that is left without an answer, so that it cannot hold up the stop.
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 

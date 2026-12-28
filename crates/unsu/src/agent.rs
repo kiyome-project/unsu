@@ -25,6 +25,7 @@ use tokio::sync::{mpsc, oneshot};
 use tracing::{error, info, warn};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_config::{Config, ConfigError, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_dns::{Dns, DnsServer};
 use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
 
@@ -35,7 +36,8 @@ use crate::say;
 /// (unsu value).
 const DEV_GRACE: Duration = Duration::from_secs(1);
 
-/// The kernel receive buffer asked for a gossip socket (gossip.md §8.7).
+/// The kernel receive buffer asked for a gossip socket (gossip.md §8.7) and for one of DNS (ruling
+/// M6-Q20).
 const UDP_BUFFER: usize = 2 << 20;
 
 /// The agent flags of `fixtures/cli/golden/help-agent.stdout` that unsu does not have.
@@ -159,7 +161,7 @@ pub(crate) struct Args {
     /// The address servers of other datacenters reach this one at
     #[arg(long, value_name = "ADDRESS")]
     advertise_wan: Option<String>,
-    /// The address the HTTP and HTTPS API listens on, or several, separated by spaces
+    /// The address the HTTP and HTTPS API and DNS listen on, or several, separated by spaces
     #[arg(long, value_name = "ADDRESS")]
     client: Option<String>,
     /// Who may write through the HTTP and HTTPS API, as 192.0.2.0/24; everybody by default;
@@ -509,11 +511,25 @@ fn at(key: &str, ip: IpAddr, port: i32) -> anyhow::Result<SocketAddr> {
 
 async fn listen(key: &str, addr: SocketAddr) -> anyhow::Result<TcpListener> {
     let bound = TcpListener::bind(addr).await;
-    bound.map_err(|e| not_bound(key, addr, &e))
+    bound.map_err(|e| not_bound(key, addr, "TCP", &e))
 }
 
-fn not_bound(key: &str, addr: SocketAddr, e: &io::Error) -> anyhow::Error {
-    anyhow!("ports.{key}: cannot listen on {addr} (TCP): {e}")
+fn not_bound(key: &str, addr: SocketAddr, over: &str, e: &io::Error) -> anyhow::Error {
+    anyhow!("ports.{key}: cannot listen on {addr} ({over}): {e}")
+}
+
+/// A UDP socket on `addr` with a large buffer, for IPv6 only if `v6_only`.
+async fn listen_udp(key: &str, addr: SocketAddr, v6_only: bool) -> anyhow::Result<UdpSocket> {
+    let udp = async {
+        let udp = if v6_only {
+            UdpSocket::from_std(unsu_sys::udp_v6_only(addr)?)?
+        } else {
+            UdpSocket::bind(addr).await?
+        };
+        unsu_sys::receive_buffer(&udp, UDP_BUFFER)?;
+        Ok(udp)
+    };
+    udp.await.map_err(|e| not_bound(key, addr, "UDP", &e))
 }
 
 /// Listens on `addr` for IPv6 only, otherwise as `TcpListener::bind` does.
@@ -525,20 +541,27 @@ fn listen_v6_only(addr: SocketAddr) -> io::Result<TcpListener> {
     socket.listen(1024)
 }
 
-/// Listens on `port` of each of `ips`, the addresses of the HTTP or HTTPS API; on none when that is
-/// off, with a port of 0 or below (config.md §5.2).
-async fn listen_api(key: &str, ips: &[IpAddr], port: i32) -> anyhow::Result<Vec<TcpListener>> {
-    let mut bound = Vec::new();
+/// `port` of each of `ips`, the addresses of the HTTP or HTTPS API or of DNS, and whether to listen
+/// there for IPv6 only; none when that is off, with a port of 0 or below (config.md §5.2; dns.md
+/// §17).
+fn client_addrs(key: &str, ips: &[IpAddr], port: i32) -> anyhow::Result<Vec<(SocketAddr, bool)>> {
     if port <= 0 {
-        return Ok(bound);
+        return Ok(Vec::new());
     }
     let ips: Vec<IpAddr> = ips.iter().map(IpAddr::to_canonical).collect();
     // ruling: M5-Q18: `::` takes the IPv4 port too, unless an IPv4 address is there as well.
     let both = ips.iter().any(IpAddr::is_ipv4);
-    for ip in ips {
-        let addr = at(key, ip, port)?;
-        bound.push(if both && ip.is_ipv6() {
-            listen_v6_only(addr).map_err(|e| not_bound(key, addr, &e))?
+    let addrs = ips.into_iter();
+    let addrs = addrs.map(|ip| Ok((at(key, ip, port)?, both && ip.is_ipv6())));
+    addrs.collect()
+}
+
+/// Listens on `port` of each of `ips`, as [`client_addrs`] has them.
+async fn listen_api(key: &str, ips: &[IpAddr], port: i32) -> anyhow::Result<Vec<TcpListener>> {
+    let mut bound = Vec::new();
+    for (addr, v6_only) in client_addrs(key, ips, port)? {
+        bound.push(if v6_only {
+            listen_v6_only(addr).map_err(|e| not_bound(key, addr, "TCP", &e))?
         } else {
             listen(key, addr).await?
         });
@@ -559,14 +582,7 @@ fn addresses(bound: &[TcpListener]) -> String {
 
 /// The sockets of a gossip pool.
 async fn gossip(key: &str, addr: SocketAddr) -> anyhow::Result<(UdpSocket, TcpListener)> {
-    let udp = async {
-        let udp = UdpSocket::bind(addr).await?;
-        unsu_sys::receive_buffer(&udp, UDP_BUFFER)?;
-        Ok::<_, io::Error>(udp)
-    };
-    let udp = udp
-        .await
-        .map_err(|e| anyhow!("ports.{key}: cannot listen on {addr} (UDP): {e}"))?;
+    let udp = listen_udp(key, addr, false).await?;
     Ok((udp, listen(key, addr).await?))
 }
 
@@ -590,13 +606,14 @@ pub(crate) struct Agent {
     config: Arc<Config>,
     node: ServerNode<TokioTransport>,
     http: HttpServer,
+    dns: DnsServer,
     /// Logs the line of the start.
     started: Box<dyn FnOnce() + Send>,
 }
 
 impl Agent {
-    /// Listens on the ports of the server and the API, then starts both. An error leaves nothing
-    /// running.
+    /// Listens on the ports of the server, the API and DNS, then starts all three. An error leaves
+    /// nothing running.
     pub(crate) async fn start(loaded: Loaded, env: Env) -> anyhow::Result<Self> {
         report(&loaded);
         // Each client connection holds a file, and Raft and gossip need some, too.
@@ -607,6 +624,7 @@ impl Agent {
         let dir = config.data_dir.as_deref();
         // Before anything is written or a port is bound.
         let tls = unsu_config::https_tls(&config)?;
+        Dns::check(&config)?;
         let mut opts = NodeOptions::from_config(Arc::clone(&config), &**env.ids())
             .map_err(|e| named(e, dir))?;
         if config.dev {
@@ -630,11 +648,16 @@ impl Agent {
         }
         let http = listen_api("http", &config.addresses.http, ports.http).await?;
         let https = listen_api("https", &config.addresses.https, ports.https).await?;
+        let dns_tcp = listen_api("dns", &config.addresses.dns, ports.dns).await?;
+        let mut dns_udp = Vec::new();
+        for (addr, v6_only) in client_addrs("dns", &config.addresses.dns, ports.dns)? {
+            dns_udp.push(listen_udp("dns", addr, v6_only).await?);
+        }
         let (id, advertise) = (opts.server.node_id, opts.server.rpc_addr.clone());
-        let node = ServerNode::start(TokioNet, listener, sockets, opts, env)
+        let node = ServerNode::start(TokioNet, listener, sockets, opts, env.clone())
             .await
             .map_err(|e| named(e, dir))?;
-        let on = [&http, &https].map(|bound| addresses(bound));
+        let on = [&http, &https, &dns_tcp].map(|bound| addresses(bound));
         let c = Arc::clone(&config);
         let started = Box::new(move || {
             info!(
@@ -649,6 +672,7 @@ impl Agent {
                 serf_wan = %wan.map_or_else(|| "off".to_owned(), |a| a.to_string()),
                 http = %on[0],
                 https = %on[1],
+                dns = %on[2],
                 "unsu server started"
             );
         });
@@ -659,15 +683,18 @@ impl Agent {
         });
         let api = Api::new(node.server().clone(), Arc::clone(&config), node.gossip());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
+        let dns = Dns::new(node.server().clone(), Arc::clone(&config), env)?;
+        let dns = DnsServer::start(dns_udp, dns_tcp, dns);
         Ok(Self {
             config,
             node,
             http,
+            dns,
             started,
         })
     }
 
-    /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the API and the
+    /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the API, DNS and the
     /// server; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
     pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
         // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
@@ -683,10 +710,10 @@ impl Agent {
             }
             _ = fatal.wait_for(Option::is_some) => false,
         };
-        // ruling: M5-Q15: the API first, so that open requests get their answer. The server ends no
-        // blocked read.
+        // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
+        // The server ends no blocked read.
         let stop = async {
-            self.http.shutdown().await;
+            tokio::join!(self.http.shutdown(), self.dns.shutdown());
             self.node.shutdown(leave).await;
         };
         tokio::select! {
@@ -1225,7 +1252,7 @@ mod tests {
     /// A development agent on loopback, with data in `dir`.
     async fn dev(dir: &Path, hcl: &str) -> Agent {
         for _ in 0..20 {
-            let ports = ["server", "serf-lan", "serf-wan", "http"]
+            let ports = ["server", "serf-lan", "serf-wan", "http", "dns"]
                 .map(|name| format!("-{name}-port={}", support::port()));
             let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
             args.extend(["-dev", "-hcl", hcl]);

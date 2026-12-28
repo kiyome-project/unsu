@@ -63,6 +63,14 @@ impl Dns {
         })))
     }
 
+    /// Whether [`Dns::new`] takes `config`, before there is a server.
+    ///
+    /// # Errors
+    /// As [`Dns::new`].
+    pub fn check(config: &Config) -> Result<(), BadDomain> {
+        Zone::new(&config.domain, &config.datacenter).map(drop)
+    }
+
     /// The reply to `packet`, or none (ruling: M6-Q13).
     pub async fn answer(&self, packet: &[u8], client: SocketAddr, tcp: bool) -> Option<Vec<u8>> {
         let asked = match read(packet, tcp) {

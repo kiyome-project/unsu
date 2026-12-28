@@ -29,6 +29,7 @@ kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "
 # workspace crates
 unsu-cli = { path = "crates/unsu-cli" }
 unsu-config = { path = "crates/unsu-config" }
+unsu-dns = { path = "crates/unsu-dns" }
 unsu-fsm = { path = "crates/unsu-fsm" }
 unsu-http = { path = "crates/unsu-http" }
 unsu-rpc = { path = "crates/unsu-rpc" }

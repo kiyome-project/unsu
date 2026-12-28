@@ -2895,6 +2895,7 @@ dependencies = [
  "tracing-subscriber",
  "unsu-cli",
  "unsu-config",
+ "unsu-dns",
  "unsu-http",
  "unsu-rpc",
  "unsu-server",
