@@ -75,7 +75,7 @@ impl Dns {
     pub async fn answer(&self, packet: &[u8], client: SocketAddr, tcp: bool) -> Option<Vec<u8>> {
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
-            Read::Refuse(m) => return encode(&m, true).ok(),
+            Read::Refuse(m) => return encode(&m, true),
             Read::Ignore => return None,
         };
         let (found, permit) = self.0.find(&asked, client).await;
@@ -86,7 +86,7 @@ impl Dns {
             serial: u32::try_from(env.clock().now().as_second()).unwrap_or_default(),
             rng: &**env.rng(),
         };
-        permit.run(|| encode(&answer(&asked, found, &with), !dns.disable_compression).ok())
+        permit.run(|| encode(&answer(&asked, found, &with), !dns.disable_compression))
     }
 }
 

@@ -1,17 +1,20 @@
 //! Bytes to a query, and a message to bytes. No byte that a client sends can end the process, and
 //! none of them is logged.
 
-use hickory_proto::ProtoError;
-use hickory_proto::op::{Edns, Message, OpCode, Query, ResponseCode};
-use hickory_proto::rr::DNSClass;
-use hickory_proto::serialize::binary::{BinEncodable, BinEncoder, NameEncoding};
+use std::collections::HashMap;
+
+use hickory_proto::op::{Edns, Header, HeaderCounts, Message, OpCode, Query, ResponseCode};
+use hickory_proto::rr::{DNSClass, Name, RData, Record};
+use hickory_proto::serialize::binary::BinEncodable;
 use tracing::dispatcher::{Dispatch, with_default};
 
 /// The largest answer over UDP to a client without EDNS (RFC 1035 §4.2.1).
 const SMALL: u16 = 512;
-/// The largest over UDP with it, and the size that the answer's OPT names (dns.md §2; ruling:
-/// M6-Q12).
+/// The largest over UDP with it (ruling: M6-Q30), and the size that the answer's OPT names (dns.md
+/// §13.2).
 const LARGE: u16 = 4096;
+/// What an answer leaves of the client's size (dns.md §13).
+const SPARE: usize = 8;
 
 /// The largest query. A name may be a chain of pointers, so the time to parse a packet grows with
 /// the square of its size (ruling: M6-Q21).
@@ -29,18 +32,25 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    /// Bytes of the largest answer, without compression (ruling: M6-Q11, M6-Q12).
+    /// Bytes of the largest answer (dns.md §13).
     pub(crate) fn room(&self) -> usize {
-        usize::from(if self.tcp {
+        let size = if self.tcp {
             u16::MAX
         } else {
             self.edns.unwrap_or(SMALL).clamp(SMALL, LARGE)
-        })
+        };
+        usize::from(size) - SPARE
     }
 
-    /// Whether `udp_answer_limit` counts (ruling: M6-Q11).
+    /// Bytes of the largest answer of one record, which may leave nothing (dns.md §13.1; ruling:
+    /// M6-Q30).
+    pub(crate) fn room_of_one(&self) -> usize {
+        usize::from(if self.tcp { u16::MAX } else { LARGE })
+    }
+
+    /// Whether the number of answers is limited (dns.md §13).
     pub(crate) fn is_small(&self) -> bool {
-        self.room() == usize::from(SMALL)
+        !self.tcp && self.edns.is_none_or(|size| size <= SMALL)
     }
 }
 
@@ -101,6 +111,9 @@ pub(crate) fn read(packet: &[u8], tcp: bool) -> Read {
     let mut m = refuse(code);
     m.queries.push(query);
     m.edns = edns.map(|_| opt());
+    if let (ResponseCode::BADVERS, Some(edns)) = (code, &mut m.edns) {
+        edns.set_rcode_high(code.high());
+    }
     Read::Refuse(m)
 }
 
@@ -111,15 +124,135 @@ pub(crate) fn opt() -> Edns {
     edns
 }
 
-/// The bytes of a message or of one record; names point back to earlier ones with `compress`.
-pub(crate) fn encode(message: &impl BinEncodable, compress: bool) -> Result<Vec<u8>, ProtoError> {
-    let mut bytes = Vec::new();
-    let mut encoder = BinEncoder::new(&mut bytes);
-    if !compress {
-        encoder.set_name_encoding(NameEncoding::Uncompressed);
+/// The records of an answer, an authority and an additional section.
+pub(crate) type Sections<'a> = [Vec<&'a Record>; 3];
+
+/// The bytes of a message; names point back to earlier ones with `compress`. `None` for more than
+/// a message can have.
+pub(crate) fn encode(m: &Message, compress: bool) -> Option<Vec<u8>> {
+    let sections = [&m.answers, &m.authorities, &m.additionals].map(|s| s.iter().collect());
+    write(m, &sections, compress, usize::from(u16::MAX))
+}
+
+/// The bytes of `m` with these records in place of its own; `None` for more than `most`, and that
+/// without writing them all.
+///
+/// Not hickory-proto's encoder, which looks for an earlier name among the first few alone: the sizes
+/// of dns.md §13 are those of answers that point to any.
+pub(crate) fn write(
+    m: &Message,
+    sections: &Sections<'_>,
+    compress: bool,
+    most: usize,
+) -> Option<Vec<u8>> {
+    let opt = m.edns.as_ref().map(Record::from);
+    let [answers, authorities, additionals] = sections;
+    let len = |records: usize| u16::try_from(records).ok();
+    let counts = HeaderCounts {
+        queries: len(m.queries.len())?,
+        answers: len(answers.len())?,
+        authorities: len(authorities.len())?,
+        additionals: len(additionals.len() + usize::from(opt.is_some()))?,
+    };
+    let metadata = m.metadata;
+    let mut out = Writer {
+        bytes: Header { metadata, counts }.to_bytes().ok()?,
+        names: compress.then(HashMap::new),
+    };
+    for query in &m.queries {
+        out.name(&query.name, false);
+        out.u16(query.query_type.into());
+        out.u16(query.query_class.into());
     }
-    message.emit(&mut encoder)?;
-    Ok(bytes)
+    for record in sections.iter().flatten().copied().chain(&opt) {
+        out.record(record)?;
+        if out.bytes.len() > most {
+            return None;
+        }
+    }
+    (out.bytes.len() <= most).then_some(out.bytes)
+}
+
+struct Writer {
+    bytes: Vec<u8>,
+    /// Where a name begins that a later one can point to; `None` without compression.
+    names: Option<HashMap<Vec<u8>, u16>>,
+}
+
+impl Writer {
+    fn u16(&mut self, n: u16) {
+        self.bytes.extend(n.to_be_bytes());
+    }
+
+    /// RFC 1035 §4.1.4; `whole` for one that points to no other (RFC 2782).
+    fn name(&mut self, name: &Name, whole: bool) {
+        let mut rest = Vec::with_capacity(name.len());
+        for label in name {
+            // A label has 63 bytes at most.
+            rest.push(u8::try_from(label.len()).unwrap_or_default());
+            rest.extend(label);
+        }
+        let mut rest = &rest[..];
+        while let Some(&len) = rest.first() {
+            if let Some(names) = &mut self.names {
+                match names.get(rest) {
+                    Some(at) if !whole => {
+                        let pointer = 0xc000 | *at;
+                        return self.u16(pointer);
+                    }
+                    Some(_) => {}
+                    // A pointer has 14 bits.
+                    None => {
+                        let at = u16::try_from(self.bytes.len()).ok();
+                        if let Some(at) = at.filter(|at| *at < 1 << 14) {
+                            names.insert(rest.to_vec(), at);
+                        }
+                    }
+                }
+            }
+            let (label, after) = rest.split_at(usize::from(len) + 1);
+            self.bytes.extend(label);
+            rest = after;
+        }
+        self.bytes.push(0);
+    }
+
+    /// `None` for data that is too long (RFC 1035 §4.1.3).
+    fn record(&mut self, r: &Record) -> Option<()> {
+        self.name(&r.name, false);
+        self.u16(r.record_type().into());
+        self.u16(r.dns_class.into());
+        self.bytes.extend(r.ttl.to_be_bytes());
+        let at = self.bytes.len();
+        self.u16(0);
+        match &r.data {
+            RData::CNAME(name) => self.name(name, false),
+            RData::NS(name) => self.name(name, false),
+            RData::PTR(name) => self.name(name, false),
+            RData::SRV(srv) => {
+                for n in [srv.priority, srv.weight, srv.port] {
+                    self.u16(n);
+                }
+                self.name(&srv.target, true);
+            }
+            RData::SOA(soa) => {
+                self.name(&soa.mname, false);
+                self.name(&soa.rname, false);
+                self.bytes.extend(soa.serial.to_be_bytes());
+                for n in [soa.refresh, soa.retry, soa.expire] {
+                    self.bytes.extend(n.to_be_bytes());
+                }
+                self.bytes.extend(soa.minimum.to_be_bytes());
+            }
+            // Those have no name.
+            data => self.bytes.extend(data.to_bytes().ok()?),
+        }
+        let len = u16::try_from(self.bytes.len() - at - 2).ok()?;
+        self.bytes
+            .get_mut(at..at + 2)?
+            .copy_from_slice(&len.to_be_bytes());
+        Some(())
+    }
 }
 
 #[cfg(test)]
@@ -315,19 +448,22 @@ mod tests {
             }
         };
         let table = [
-            (None, 512),
-            (Some(0), 512),
-            (Some(100), 512),
-            (Some(512), 512),
-            (Some(1232), 1232),
-            (Some(4096), 4096),
-            (Some(65535), 4096),
+            // dns.md §13
+            (None, 504),
+            (Some(0), 504),
+            (Some(100), 504),
+            (Some(512), 504),
+            (Some(513), 505),
+            (Some(1232), 1224),
+            (Some(4096), 4088),
+            // ruling: M6-Q30
+            (Some(65535), 4088),
         ];
         for (size, room) in table {
             let a = ask(size, false);
-            assert_eq!((a.room(), a.is_small()), (room, room == 512), "{size:?}");
+            assert_eq!((a.room(), a.is_small()), (room, room == 504), "{size:?}");
             let a = ask(size, true);
-            assert_eq!((a.room(), a.is_small()), (65535, false), "{size:?}");
+            assert_eq!((a.room(), a.is_small()), (65527, false), "{size:?}");
             assert_eq!(a.edns.is_some(), size.is_some());
         }
     }

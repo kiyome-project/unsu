@@ -7,14 +7,13 @@ use std::time::Duration;
 use hickory_proto::op::{Message, OpCode, ResponseCode};
 use hickory_proto::rr::rdata::{CNAME, NS, PTR, SOA, SRV, TXT};
 use hickory_proto::rr::{Name, RData, Record, RecordType};
-use hickory_proto::serialize::binary::BinEncodable;
 use kiyome_core::{Rng, rng::shuffle};
 use unsu_config::Dns;
 use unsu_state::fold;
 use unsu_structs::{CheckServiceNode, HealthCheck, Node, NodeService};
 
 use crate::lookup::{Zone, dns_name};
-use crate::packet::{Asked, encode, opt};
+use crate::packet::{Asked, Sections, opt, write};
 
 /// What a lookup found.
 #[derive(Debug)]
@@ -65,14 +64,15 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
     m.queries.push(asked.query.clone());
     m.edns = asked.edns.map(|_| opt());
     let mut reply = Reply {
-        left: asked.room().saturating_sub(size(&m)),
         message: m,
+        pairs: vec![],
+        texts: vec![],
+        beside_soa: false,
         owner: &asked.query.name,
         kind,
-        count: usize::MAX,
-        cut: false,
         with,
     };
+    let mut most = usize::MAX;
     match found {
         Found::Node(node) => reply.node(&node),
         Found::Instances { nodes, .. } if nodes.is_empty() => {
@@ -83,16 +83,10 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
             ttl,
             nodes,
         } => {
-            // ruling: M6-Q11
-            let limits = [
-                (asked.is_small(), with.dns.udp_answer_limit),
-                (kind != RecordType::SRV, with.dns.a_record_limit),
-            ];
-            let limits = limits
-                .iter()
-                .filter(|(counts, limit)| *counts && *limit > 0);
-            if let Some((_, limit)) = limits.min_by_key(|(_, limit)| limit) {
-                reply.count = usize::try_from(*limit).unwrap_or(usize::MAX);
+            // dns.md §13.4; a limit of 0 is none.
+            let limit = usize::try_from(with.dns.a_record_limit).unwrap_or_default();
+            if kind != RecordType::SRV && limit > 0 {
+                most = limit;
             }
             let ttl = ttl.map_or_else(|| service_ttl(with.dns, &service), held);
             reply.instances(&nodes, ttl);
@@ -100,15 +94,15 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
         Found::Address(ip) => {
             let record = address_record(reply.owner, seconds(with.dns.node_ttl), ip);
             if is_of(ip, kind) {
-                reply.add(answers, record, vec![]);
+                reply.add(record, None);
             } else {
-                reply.additional(vec![record]);
+                reply.message.additionals.push(record);
             }
         }
         // ruling: M6-Q19
         Found::Name(name) => {
             let record = Record::from_rdata(reply.owner.clone(), 0, RData::PTR(PTR(name)));
-            reply.add(answers, record, vec![]);
+            reply.add(record, None);
         }
         Found::Servers(nodes) => reply.servers(&nodes.unwrap_or_default()),
         Found::Empty => {}
@@ -116,84 +110,120 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
         Found::Outside => reply.message.metadata.response_code = ResponseCode::Refused,
         Found::Failed => reply.message.metadata.response_code = ResponseCode::ServFail,
     }
-    let mut m = reply.message;
-    // ruling: M6-Q11: an answer that lost all it had does not say that nothing is there.
-    m.metadata.truncation = reply.cut && (with.dns.enable_truncate || m.answers.is_empty());
-    m
+    reply.cut(asked, most)
 }
 
-/// A reply that is being built, and never larger than the client takes.
+/// An answer, and the address of the name it points to.
+type Pair = (Record, Option<Record>);
+
+/// A reply that is being built.
 struct Reply<'a> {
+    /// Without the records of `pairs` and `texts`.
     message: Message,
+    /// The answers, or the servers beside the SOA.
+    pairs: Vec<Pair>,
+    /// The metadata in the additional section.
+    texts: Vec<Record>,
+    /// Whether the pairs belong in the authority section, beside the SOA that is the answer.
+    beside_soa: bool,
     /// The name asked, which owns the answers.
     owner: &'a Name,
     kind: RecordType,
-    /// Bytes that are left, without compression.
-    left: usize,
-    /// The most answers.
-    count: usize,
-    /// Whether an answer was left out.
-    cut: bool,
     with: &'a Answering<'a>,
 }
 
-type Section = fn(&mut Message) -> &mut Vec<Record>;
-
-fn answers(m: &mut Message) -> &mut Vec<Record> {
-    &mut m.answers
-}
-
-fn authorities(m: &mut Message) -> &mut Vec<Record> {
-    &mut m.authorities
-}
+/// The most answers without EDNS, whatever `udp_answer_limit` says (dns.md §13.1).
+const MOST_SMALL: usize = 8;
+/// No answer takes less: a pointer to its name, type, class, TTL, length and one byte.
+const LEAST_BYTES: usize = 13;
 
 impl Reply<'_> {
-    /// Adds a record with those that belong to it, all or none; but the first answer goes without
-    /// what does not fit. `false` once nothing more is to be added (ruling: M6-Q11).
-    fn add(&mut self, section: Section, record: Record, with: Vec<Record>) -> bool {
-        let sizes: Vec<_> = with.iter().map(size).collect();
-        let own = size(&record);
-        let there = self.message.answers.len();
-        let needed = if there == 0 {
-            own
-        } else {
-            own + sizes.iter().sum::<usize>()
-        };
-        if there >= self.count || needed > self.left {
-            self.cut = true;
-            return false;
+    fn add(&mut self, answer: Record, address: Option<Record>) {
+        self.pairs.push((answer, address));
+    }
+
+    /// The message with as many answers as the client takes, `most` of them at most (dns.md §13).
+    fn cut(mut self, asked: &Asked, mut most: usize) -> Message {
+        let dns = self.with.dns;
+        let (answers, room) = (self.pairs.len(), asked.room());
+        if asked.is_small() {
+            // ruling: M6-Q31: 0 is no limit of its own.
+            let limit = usize::try_from(dns.udp_answer_limit).unwrap_or_default();
+            most = most.min(if limit == 0 {
+                MOST_SMALL
+            } else {
+                limit.min(MOST_SMALL)
+            });
         }
-        self.left -= own;
-        section(&mut self.message).push(record);
-        self.fill(with.into_iter().zip(sizes));
-        true
-    }
-
-    /// Additional records in order, up to the first that does not fit (ruling: M6-Q11).
-    fn additional(&mut self, records: Vec<Record>) {
-        self.fill(records.into_iter().map(|r| {
-            let size = size(&r);
-            (r, size)
-        }));
-    }
-
-    fn fill(&mut self, records: impl Iterator<Item = (Record, usize)>) {
-        for (record, size) in records {
-            if size > self.left {
-                return;
+        let counted = answers > most;
+        let compress = !dns.disable_compression;
+        if counted || !self.fits(answers, compress, room) {
+            // ruling: M6-Q30: also beside an answer that is alone, where Consul leaves it.
+            self.texts.clear();
+            let mut seen = HashSet::new();
+            for (_, address) in &mut self.pairs {
+                address.take_if(|a| !seen.insert((a.name.clone(), a.data.clone())));
             }
-            self.left -= size;
-            self.message.additionals.push(record);
+            // The names count in full once there were more answers than the limit.
+            let measured = compress && !(counted && asked.is_small());
+            // An answer that is alone is never dropped. `over` does not fit; a search takes few
+            // looks, however many answers there are.
+            let mut fits = usize::from(!self.beside_soa).min(answers);
+            let mut over = most.min(answers).min(room / LEAST_BYTES) + 1;
+            while over - fits > 1 {
+                let half = fits.midpoint(over);
+                if self.fits(half, measured, room) {
+                    fits = half;
+                } else {
+                    over = half;
+                }
+            }
+            let cut = fits < answers && !self.beside_soa;
+            self.message.metadata.truncation = cut && dns.enable_truncate;
+            if !self.fits(fits, compress, asked.room_of_one()) {
+                // ruling: M6-Q30: larger than any may be, so the client has to ask over TCP.
+                fits = 0;
+                self.message.metadata.truncation = true;
+            }
+            self.pairs.truncate(fits);
         }
+        let (records, addresses): (Vec<_>, Vec<_>) = self.pairs.into_iter().unzip();
+        let mut m = self.message;
+        let section = if self.beside_soa {
+            &mut m.authorities
+        } else {
+            &mut m.answers
+        };
+        section.extend(records);
+        m.additionals.extend(addresses.into_iter().flatten());
+        m.additionals.extend(self.texts);
+        m
     }
 
-    /// The code, and the SOA if it fits (dns.md §6).
+    /// Whether the message has at most `room` bytes with the first `count` pairs.
+    fn fits(&self, count: usize, compress: bool, room: usize) -> bool {
+        let m = &self.message;
+        let pairs = self.pairs.get(..count).unwrap_or_default();
+        #[cfg(test)]
+        tests::SIZED.with(|n| n.set(n.get() + pairs.len()));
+        let mut sections = [&m.answers, &m.authorities, &m.additionals].map(|s| s.iter().collect());
+        let [answers, authorities, additionals]: &mut Sections<'_> = &mut sections;
+        let section = if self.beside_soa {
+            authorities
+        } else {
+            answers
+        };
+        section.extend(pairs.iter().map(|(record, _)| record));
+        additionals.extend(pairs.iter().filter_map(|(_, address)| address.as_ref()));
+        additionals.extend(&self.texts);
+        write(m, &sections, compress, room).is_some()
+    }
+
+    /// The code and the SOA (dns.md §6).
     fn negative(&mut self, code: ResponseCode) {
         self.message.metadata.response_code = code;
         let soa = self.soa();
-        if size(&soa) <= self.left {
-            self.message.authorities.push(soa);
-        }
+        self.message.authorities.push(soa);
     }
 
     /// dns.md §5
@@ -228,29 +258,26 @@ impl Reply<'_> {
             }
             _ => None,
         };
-        let (texts, additional) = match self.kind {
-            RecordType::A | RecordType::AAAA => {
-                (vec![], self.additional_texts(self.owner, ttl, node))
-            }
-            RecordType::TXT => (self.texts(self.owner, ttl, node), vec![]),
-            RecordType::ANY if !hosted => (self.texts(self.owner, ttl, node), vec![]),
-            _ => (vec![], vec![]),
-        };
-        match record {
-            Some(record) => {
-                self.add(answers, record, additional);
-            }
-            None => self.additional(additional),
+        if let Some(record) = record {
+            self.add(record, None);
         }
-        for text in texts {
-            if !self.add(answers, text, vec![]) {
-                break;
+        let dns = self.with.dns;
+        match self.kind {
+            RecordType::A | RecordType::AAAA if dns.node_meta_txt => {
+                self.texts = self.metadata(self.owner, ttl, node);
             }
+            RecordType::ANY if hosted => {}
+            RecordType::TXT | RecordType::ANY => {
+                for text in self.metadata(self.owner, ttl, node) {
+                    self.add(text, None);
+                }
+            }
+            _ => {}
         }
     }
 
     /// The metadata of a node, shuffled (dns.md §8).
-    fn texts(&self, owner: &Name, ttl: u32, node: &Node) -> Vec<Record> {
+    fn metadata(&self, owner: &Name, ttl: u32, node: &Node) -> Vec<Record> {
         let text = |(key, value): (&String, &String)| {
             let text = format!("{key}={value}");
             // One of 64 KiB is left out: no message could carry it.
@@ -260,14 +287,6 @@ impl Reply<'_> {
         let mut texts: Vec<_> = node.meta.iter().flatten().filter_map(text).collect();
         shuffle(self.with.rng, &mut texts);
         texts
-    }
-
-    fn additional_texts(&self, owner: &Name, ttl: u32, node: &Node) -> Vec<Record> {
-        if self.with.dns.node_meta_txt {
-            self.texts(owner, ttl, node)
-        } else {
-            vec![]
-        }
     }
 
     /// The instances of a service or a query (dns.md §4, §5).
@@ -281,7 +300,7 @@ impl Reply<'_> {
             kind if by_address(kind) => self.addresses(&nodes, ttl, kind),
             _ => {}
         }
-        if self.message.answers.is_empty() && !self.cut {
+        if self.pairs.is_empty() {
             self.negative(ResponseCode::NoError);
         }
     }
@@ -293,21 +312,19 @@ impl Reply<'_> {
         for instance in nodes {
             match instance.address() {
                 Some(Address::Ip(ip)) if is_of(ip, kind) && seen.insert(ip) => {
-                    if !self.add(answers, address_record(self.owner, ttl, ip), vec![]) {
-                        return;
-                    }
+                    self.add(address_record(self.owner, ttl, ip), None);
                 }
                 Some(Address::Host(name)) => host = host.or(Some(name)),
                 _ => {}
             }
         }
         if let Some(host) = host.filter(|_| seen.is_empty()) {
-            self.add(answers, host_record(self.owner, ttl, host), vec![]);
+            self.add(host_record(self.owner, ttl, host), None);
         }
     }
 
     fn srv(&mut self, nodes: &[Instance<'_>], ttl: u32) {
-        let (mut seen, mut targets) = (HashSet::new(), HashSet::new());
+        let mut seen = HashSet::new();
         for instance in nodes {
             let Some((target, ip, named)) = instance.target(self.with.zone) else {
                 continue;
@@ -318,30 +335,22 @@ impl Reply<'_> {
             if !seen.insert(data.clone()) {
                 continue;
             }
-            let mut additional = vec![];
-            if let Some(ip) = ip.filter(|_| targets.insert(target.clone())) {
-                additional.push(address_record(&target, ttl, ip));
-                if named {
-                    additional.extend(self.additional_texts(&target, ttl, instance.node));
-                }
+            if named && self.with.dns.node_meta_txt {
+                let texts = self.metadata(&target, ttl, instance.node);
+                self.texts.extend(texts);
             }
-            let record = Record::from_rdata(self.owner.clone(), ttl, data);
-            if !self.add(answers, record, additional) {
-                return;
-            }
+            let address = ip.map(|ip| address_record(&target, ttl, ip));
+            self.add(Record::from_rdata(self.owner.clone(), ttl, data), address);
         }
     }
 
     /// The SOA with the set of servers beside it, or the set (dns.md §5; ruling: M6-Q18).
     fn servers(&mut self, nodes: &[CheckServiceNode]) {
         let ttl = seconds(self.with.dns.node_ttl);
-        let mut section: Section = answers;
         if self.kind == RecordType::SOA {
             let soa = self.soa();
-            if !self.add(answers, soa, vec![]) {
-                return;
-            }
-            section = authorities;
+            self.message.answers.push(soa);
+            self.beside_soa = true;
         }
         let mut nodes: Vec<_> = nodes.iter().filter_map(|n| n.node.as_deref()).collect();
         shuffle(self.with.rng, &mut nodes);
@@ -352,15 +361,13 @@ impl Reply<'_> {
                 continue;
             };
             let glue = match Address::parse(&node.address) {
-                Some(Address::Ip(ip)) => vec![address_record(&name, ttl, ip)],
-                _ => vec![],
+                Some(Address::Ip(ip)) => Some(address_record(&name, ttl, ip)),
+                _ => None,
             };
             let record = Record::from_rdata(zone.domain.clone(), ttl, RData::NS(NS(name)));
-            if !self.add(section, record, glue) {
-                return;
-            }
+            self.add(record, glue);
         }
-        if self.message.answers.is_empty() {
+        if self.pairs.is_empty() && !self.beside_soa {
             self.negative(ResponseCode::NoError);
         }
     }
@@ -508,16 +515,8 @@ fn name_in(zone: &Zone, label: &str, kind: &str) -> Option<Name> {
     Name::from_labels(labels.into_iter().chain(&zone.domain)).ok()
 }
 
-/// The bytes of a message or a record without compression.
-fn size(part: &impl BinEncodable) -> usize {
-    #[cfg(test)]
-    tests::SIZED.with(|n| n.set(n.get() + 1));
-    // What cannot be encoded fits nowhere.
-    encode(part, false).map_or(usize::from(u16::MAX) + 1, |bytes| bytes.len())
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::Cell;
     use std::collections::BTreeMap;
     use std::time::Duration;
@@ -528,16 +527,16 @@ mod tests {
     use unsu_structs::Weights;
 
     use super::*;
-    use crate::packet::{Read, read};
+    use crate::packet::{Read, encode, read};
     use crate::recording::{canon, load};
 
     thread_local! {
-        /// How often [`size`] ran.
+        /// How many answers [`Reply::fits`] looked at.
         pub(super) static SIZED: Cell<usize> = const { Cell::new(0) };
     }
 
     /// The defaults (config.md §5.5).
-    fn dns() -> Dns {
+    pub(crate) fn dns() -> Dns {
         Dns {
             allow_stale: true,
             max_stale: Duration::from_hours(87600),
@@ -608,7 +607,12 @@ mod tests {
             rng,
         };
         let m = answer(asked, found, &with);
-        assert!(encode(&m, false).unwrap().len() <= asked.room());
+        let most = if m.answers.len() > 1 {
+            asked.room()
+        } else {
+            asked.room_of_one()
+        };
+        assert!(encode(&m, true).unwrap().len() <= most);
         let sent = Message::from_vec(&encode(&m, true).unwrap()).unwrap();
         assert_eq!(canon(&sent), canon(&m));
         sent
@@ -727,7 +731,7 @@ mod tests {
             (counts(&m), lines(&m.authorities)),
             ((0, 0), vec![SOA_LINE.into()])
         );
-        // The set is whole, whatever `udp_answer_limit` says, and names each server once.
+        // Each server once.
         let five = (1..=5).map(|i| on(node(&format!("s{i}"), &format!("fd00::{i}")), "", 8300));
         let five: Vec<_> = five.collect();
         let asked = ask("consul", RecordType::NS);
@@ -735,8 +739,8 @@ mod tests {
         assert_eq!(counts(&reply(&over_tcp(asked), twice, &dns())), (5, 5));
         let asked = ask("consul", RecordType::NS);
         let m = reply(&asked, Found::Servers(Some(five)), &dns());
-        assert_eq!(counts(&m), (5, 5));
-        assert!(lines(&m.additionals)[0].starts_with("s1.node.unsu-ref.consul. 0 AAAA fd00::1"));
+        assert_eq!(counts(&m), (3, 3));
+        assert!(m.additionals[0].data.ip_addr().unwrap().is_ipv6());
     }
 
     // req: DNS-003, DNS-004, SEC-007
@@ -776,53 +780,59 @@ mod tests {
                     assert_eq!(get(SRV, None, false, 3), ((3, 3), false));
                 }
             }
-            // ruling: M6-Q11: 0 is no limit.
+            // ruling: M6-Q31: 0 is no limit, but no more than eight go (dns.md §13.1).
             let none = Dns {
                 udp_answer_limit: 0,
                 ..dns()
             };
             let m = reply_with(&ask("big.service.consul", A), big(12), &none, &rng);
-            assert_eq!(counts(&m), (12, 0));
+            assert_eq!(counts(&m), (8, 0));
         }
     }
 
     // req: DNS-004, SEC-007
     #[test]
-    fn size_boundary() {
-        // Two pairs of 30 bytes, the name asked, and twice the target, which is 23 bytes longer
-        // than its node; with the question and the header 76 + 3 * asked + 4 * target.
-        for (label, node_label, size, count) in [(23, 56, 512, 2), (22, 57, 513, 1)] {
-            let nodes = ["a", "b"].map(|c| on(node(&c.repeat(node_label), "10.0.0.1"), "", 1));
+    fn size_boundary_over_tcp() {
+        // dns.md §13.3: 12 and 4 bytes, the name asked, and 16 for each address. The other sizes are
+        // in `replay.rs`.
+        for (label, size, count) in [(6, 65527, 4093), (7, 65512, 4092)] {
             let asked = format!("{}.service.consul", "s".repeat(label));
-            let asked = || ask(&asked, RecordType::SRV);
-            let whole = reply(&over_tcp(asked()), instances(nodes.to_vec()), &dns());
-            assert_eq!(encode(&whole, false).unwrap().len(), size);
-            let m = reply(&asked(), instances(nodes.to_vec()), &dns());
-            assert_eq!(counts(&m), (count, count));
-        }
-    }
-
-    // req: DNS-004, SEC-007
-    #[test]
-    fn large_answers_fit_and_stay_linear() {
-        for n in [5000, 20000] {
-            for (kind, sections) in [(RecordType::SRV, 2), (RecordType::A, 1)] {
-                let asked = over_tcp(ask("big.service.consul", kind));
-                let before = SIZED.get();
-                let m = reply(&asked, big(n), &dns());
-                let records = m.all_sections().count();
-                // The message without records, and the pair that no longer fits.
-                assert!(SIZED.get() - before <= records + 1 + sections, "{kind} {n}");
-                let bytes = encode(&m, false).unwrap().len();
-                assert!(bytes > 65535 - 200, "{kind} {n}: {bytes}");
-                assert_eq!(m.answers.len() * sections, records);
+            for enable_truncate in [false, true] {
+                let dns = Dns {
+                    enable_truncate,
+                    ..dns()
+                };
+                let get = |n| {
+                    let m = reply(&over_tcp(ask(&asked, RecordType::A)), big(n), &dns);
+                    let size = encode(&m, true).unwrap().len();
+                    (m.answers.len(), size, m.metadata.truncation)
+                };
+                assert_eq!(get(4094), (count, size, enable_truncate));
+                assert!(!get(4092).2);
             }
         }
     }
 
-    // req: DNS-002, DNS-004
+    // req: DNS-004, SEC-007
     #[test]
-    fn nothing_fits_sets_tc() {
+    fn large_answers_stay_linear() {
+        for n in [5000, 20000] {
+            for kind in [RecordType::SRV, RecordType::A] {
+                let asked = over_tcp(ask("big.service.consul", kind));
+                let before = SIZED.get();
+                let m = reply(&asked, big(n), &dns());
+                // All of them once, then few times what a message can hold at most.
+                let looked = SIZED.get() - before;
+                assert!(looked < usize::from(n) + 14 * 5041, "{kind} {n}: {looked}");
+                let bytes = encode(&m, true).unwrap().len();
+                assert!(bytes > 65527 - 100, "{kind} {n}: {bytes}");
+            }
+        }
+    }
+
+    // req: DNS-002, DNS-004, SEC-007
+    #[test]
+    fn one_answer_is_never_dropped() {
         let v = "v".repeat(200);
         let metas = [("a", &*v), ("b", &*v), ("c", &*v)];
         let found = || Found::Node(Box::new(with_meta("n", "10.0.0.1", &metas)));
@@ -831,71 +841,64 @@ mod tests {
                 enable_truncate,
                 ..dns()
             };
-            let m = reply(&ask("n.node.consul", RecordType::A), found(), &dns);
-            // What the client did not ask for is no reason to ask again (RFC 2181 §9).
-            assert_eq!((counts(&m), m.metadata.truncation), ((1, 1), false));
-            let m = reply(&ask("n.node.consul", RecordType::AAAA), found(), &dns);
-            assert_eq!((counts(&m), m.metadata.truncation), ((0, 2), false));
-            let m = reply(&ask("n.node.consul", RecordType::TXT), found(), &dns);
-            assert_eq!(
-                (counts(&m), m.metadata.truncation),
-                ((2, 0), enable_truncate)
+            let get = |kind, found| {
+                let m = reply(&ask("n.node.consul", kind), found, &dns);
+                assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+                (counts(&m), m.metadata.truncation)
+            };
+            // ruling: M6-Q30: the metadata goes. dns.md §13.1: that is no reason for TC.
+            assert_eq!(get(RecordType::A, found()), ((1, 0), false));
+            assert_eq!(get(RecordType::AAAA, found()), ((0, 0), false));
+            assert_eq!(get(RecordType::TXT, found()), ((2, 0), enable_truncate));
+            // One of 600 bytes.
+            let long = "v".repeat(560);
+            let one = || with_meta("n", "10.0.0.1", &[("k", &long)]);
+            let found = || Found::Node(Box::new(one()));
+            assert_eq!(get(RecordType::TXT, found()), ((1, 0), false));
+            // An SRV keeps its address.
+            let srv = instances(vec![on(one(), "", 1)]);
+            assert_eq!(get(RecordType::SRV, srv), ((1, 1), false));
+            // ruling: M6-Q30: no answer over UDP is larger than 4096 bytes, so this one needs TCP.
+            let long = "v".repeat(4096);
+            let found = || Found::Node(Box::new(with_meta("n", "10.0.0.1", &[("k", &long)])));
+            assert_eq!(get(RecordType::TXT, found()), ((0, 0), true));
+            let m = reply(
+                &over_tcp(ask("n.node.consul", RecordType::TXT)),
+                found(),
+                &dns,
             );
+            assert_eq!((counts(&m), m.metadata.truncation), ((1, 0), false));
         }
-        let long = "v".repeat(512);
-        let found = || Found::Node(Box::new(with_meta("n", "10.0.0.1", &[("k", &long)])));
-        let asked = ask("n.node.consul", RecordType::TXT);
-        let m = reply(&asked, found(), &dns());
-        assert_eq!((counts(&m), m.metadata.truncation), ((0, 0), true));
-        assert_eq!(m.metadata.response_code, ResponseCode::NoError);
-        let m = reply(&over_tcp(asked), found(), &dns());
-        assert_eq!((counts(&m), m.metadata.truncation), ((1, 0), false));
-        // An SRV keeps its address.
-        let one = on(with_meta("n", "10.0.0.1", &[("k", &long)]), "", 1);
-        let m = reply(
-            &ask("web.service.consul", RecordType::SRV),
-            instances(vec![one]),
-            &dns(),
-        );
-        assert_eq!(
-            lines(&m.additionals),
-            ["n.node.unsu-ref.consul. 0 A 10.0.0.1"]
-        );
-        // Room for the metadata, but not for the address, which comes first (ruling: M6-Q11).
-        let one = on(with_meta(&"n".repeat(63), "fd00::1", &[("k", "v")]), "", 1);
-        let asked = format!("{0}.{0}.service.consul", "s".repeat(63));
-        let m = reply(&ask(&asked, RecordType::SRV), instances(vec![one]), &dns());
-        assert_eq!(counts(&m), (1, 0));
-        assert_eq!(512 - encode(&m, false).unwrap().len(), 106);
-        // Two names of 250 bytes: no answer, and no SOA, which would say that there is none.
-        let long = |end: &str| format!("{}.{end}", [&*"l".repeat(58); 4].join("."));
-        let one = on(node("n", &long("example.com")), "", 1);
-        let asked = ask(&long("service.consul"), RecordType::SRV);
-        let m = reply(&asked, instances(vec![one]), &dns());
-        assert!(m.metadata.truncation);
-        assert_eq!(m.all_sections().count(), 0);
-        // A name and a domain so long that the SOA does not fit: the code stays.
-        let domain = [&*"d".repeat(63); 3].join(".");
-        let zone = Zone::new(&domain, "dc1").unwrap();
+    }
+
+    // req: DNS-002, DNS-004
+    #[test]
+    fn servers_beside_a_soa_are_cut_too() {
+        let zone = Zone::new("consul", "dc1").unwrap();
+        let server = |c: &str| on(node(&c.repeat(63), "10.0.0.1"), "", 8300);
+        let dns = Dns {
+            enable_truncate: true,
+            ..dns()
+        };
         let with = Answering {
-            dns: &dns(),
+            dns: &dns,
             zone: &zone,
             serial: 7,
             rng: &SeededRng::new(1),
         };
-        let m = answer(
-            &ask(&format!("x.{domain}"), RecordType::A),
-            Found::Nothing,
-            &with,
-        );
-        assert_eq!(
-            (m.metadata.response_code, m.metadata.truncation),
-            (ResponseCode::NXDomain, false)
-        );
-        assert_eq!(m.all_sections().count(), 0);
-        let asked = ask(&format!("x.{domain}"), RecordType::SOA);
-        let m = answer(&asked, Found::Servers(Some(servers())), &with);
-        assert_eq!((m.metadata.truncation, m.all_sections().count()), (true, 0));
+        let get = |servers: &[&str]| {
+            let set = servers.iter().map(|c| server(c)).collect();
+            let m = answer(
+                &ask("consul", RecordType::SOA),
+                Found::Servers(Some(set)),
+                &with,
+            );
+            let sizes = (m.answers.len(), m.authorities.len(), m.additionals.len());
+            (sizes, m.metadata.truncation)
+        };
+        assert_eq!(get(&["a", "b", "c"]), ((1, 3, 3), false));
+        // The SOA stays, and says that it is there; so no TC.
+        assert_eq!(get(&["a", "b", "c", "d", "e"]), ((1, 2, 2), false));
     }
 
     // req: DNS-002
@@ -1138,8 +1141,11 @@ mod tests {
                     srv("1 a.node.unsu-ref.consul."),
                     srv("2 a.node.unsu-ref.consul."),
                 ],
+                // dns.md §13.1: each target has its own, until something is cut.
                 vec![
                     "a.node.unsu-ref.consul. 0 A 10.0.0.1",
+                    "a.node.unsu-ref.consul. 0 A 10.0.0.1",
+                    "a.node.unsu-ref.consul. 0 TXT k=v",
                     "a.node.unsu-ref.consul. 0 TXT k=v",
                 ],
             ),

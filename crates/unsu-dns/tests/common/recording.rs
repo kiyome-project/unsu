@@ -38,6 +38,59 @@ pub fn load(name: &str) -> Vec<Recorded> {
     text.lines().map(line).collect()
 }
 
+/// A line of `fixtures/dns/m6/recorded/<name>.jsonl`, as `probe.py` there says.
+pub struct Line {
+    pub agent: String,
+    pub case: String,
+    /// Name, type, `udp` or `tcp`, and a note.
+    pub query: String,
+    pub request: Vec<u8>,
+    /// Absent where none came, and where only its beginning was kept.
+    pub response: Option<Message>,
+    pub json: serde_json::Value,
+}
+
+impl Line {
+    pub fn is_tcp(&self) -> bool {
+        self.query.split(' ').any(|word| word == "tcp")
+    }
+
+    pub fn has_reply(&self) -> bool {
+        self.json.get("error").is_none()
+    }
+
+    /// The number at this key, 0 without it.
+    pub fn count(&self, key: &str) -> u64 {
+        self.json["counts"][key].as_u64().unwrap_or_default()
+    }
+}
+
+/// The lines of a query and its reply.
+pub fn load_m6(name: &str) -> Vec<Line> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/dns/m6/recorded")
+        .join(name)
+        .with_extension("jsonl");
+    let line = |line| {
+        let json: serde_json::Value = serde_json::from_str(line).unwrap();
+        let text = |key: &str| json[key].as_str().unwrap_or_default().to_owned();
+        let request = unhex(json.get("request_hex")?.as_str()?);
+        let response = json["response_hex"]
+            .as_str()
+            .filter(|hex| !hex.ends_with("..."));
+        Some(Line {
+            agent: text("agent"),
+            case: text("case"),
+            query: text("query"),
+            request,
+            response: response.and_then(|hex| Message::from_vec(&unhex(hex)).ok()),
+            json,
+        })
+    };
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines().filter_map(line).collect()
+}
+
 /// What two equal answers have in common: header, question, OPT, and each section sorted, without
 /// the SOA serial.
 pub fn canon(m: &Message) -> Vec<String> {

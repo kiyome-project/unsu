@@ -13,6 +13,8 @@ extern crate self as unsu_dns; // as `common` names it
 mod common;
 #[cfg(test)]
 use common::recording;
+#[cfg(test)]
+mod replay;
 
 pub use find::Dns;
 pub use lookup::BadDomain;
