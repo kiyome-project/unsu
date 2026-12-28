@@ -111,6 +111,28 @@ fn the_other_dns_keys_are_read() {
     );
 }
 
+// req: DNS-003
+#[test]
+fn one_service_with_two_ttls_is_warned_about() {
+    let service_ttl = "{ \"web\" = \"1s\" \"Web\" = \"2s\" \"api\" = \"3s\" }";
+    let loaded = load(&hcl(&format!(
+        "dns_config {{ service_ttl = {service_ttl} }}"
+    )))
+    .unwrap();
+    // unsu text
+    assert_eq!(
+        loaded.warnings,
+        [
+            "dns_config.service_ttl: \"web\" is there more than once, as names have no case: 1s counts"
+        ]
+    );
+    let ttl = |name: &str, secs| (name.to_owned(), Duration::from_secs(secs));
+    assert_eq!(
+        loaded.config.dns.service_ttl,
+        BTreeMap::from([ttl("api", 3), ttl("web", 1)])
+    );
+}
+
 // req: DNS-003, ARC-6
 #[test]
 fn dns_limits_below_zero_are_none() {
@@ -140,7 +162,7 @@ fn dns_addresses() {
     let a = addresses(&format!("{client}addresses {{ dns = \"127.0.0.1 ::1\" }}"));
     assert_eq!((a.dns, a.http), (both.to_vec(), vec![two]));
     // config.md §5.2
-    for hcl in ["", "addresses { dns = \"\" }"] {
+    for hcl in ["", "addresses { dns = \"\" }", "addresses { dns = \"  \" }"] {
         assert_eq!(addresses(&format!("{client}{hcl}")).dns, [two], "{hcl}");
     }
     // config.md §5.2, "listens nowhere". ruling: M5-Q35, only where the API has its own.

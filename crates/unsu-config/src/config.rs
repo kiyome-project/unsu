@@ -173,9 +173,10 @@ pub struct Dns {
     pub only_passing: bool,
     /// `disable_compression`, false.
     pub disable_compression: bool,
-    /// `udp_answer_limit`, 3; 0 is no limit, and so are the negative numbers, which read as 0.
+    /// `udp_answer_limit`, 3; 0 is no limit, and so are the negative numbers, which read as 0
+    /// (ruling M6-Q11).
     pub udp_answer_limit: u32,
-    /// `a_record_limit`, 0; the same.
+    /// `a_record_limit`, 0; the same (ruling M6-Q11).
     pub a_record_limit: u32,
     /// `enable_additional_node_meta_txt`, true.
     pub node_meta_txt: bool,
@@ -612,7 +613,9 @@ fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
     t.str(key).map(|s| addr(key, s)).transpose()
 }
 
-/// `dns_config`, with a warning for each `service_ttl` that no service can have.
+/// `dns_config`, with a warning for each `service_ttl` that no service can have or that takes the
+/// place of another. A negative duration reads as 0, as `session_ttl_min` does (config.md §9.2);
+/// for `max_stale` that means never stale.
 fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
     let mut service_ttl = BTreeMap::new();
     for (name, ttl) in t.str_map("dns_config.service_ttl") {
@@ -626,7 +629,13 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
         } else {
             // As `unsu_state::fold`, with which DNS looks them up: each character alone.
             let lower = name.chars().map(|c| c.to_lowercase().next().unwrap_or(c));
-            service_ttl.insert(lower.collect(), ttl);
+            if service_ttl.insert(lower.collect(), ttl).is_some() {
+                // unsu text
+                warnings.push(format!(
+                    "dns_config.service_ttl: {} is there more than once, as names have no case: {ttl:?} counts",
+                    quote(&name)
+                ));
+            }
         }
     }
     let on = |key: &str, default| t.bool(key).unwrap_or(default);
