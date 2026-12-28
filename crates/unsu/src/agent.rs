@@ -590,6 +590,8 @@ pub(crate) struct Agent {
     config: Arc<Config>,
     node: ServerNode<TokioTransport>,
     http: HttpServer,
+    /// Logs the line of the start.
+    started: Box<dyn FnOnce() + Send>,
 }
 
 impl Agent {
@@ -632,22 +634,24 @@ impl Agent {
         let node = ServerNode::start(TokioNet, listener, sockets, opts, env)
             .await
             .map_err(|e| named(e, dir))?;
-        // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
-        // the operator to this line for the right one (ruling M4d-Q104).
-        info!(
-            version = env!("CARGO_PKG_VERSION"),
-            node_id = %uuid::Uuid::from_u128(id),
-            node_name = config.node_name,
-            datacenter = config.datacenter,
-            data_dir = %dir.unwrap_or(Path::new("")).display(),
-            %advertise,
-            %rpc,
-            serf_lan = %lan,
-            serf_wan = %wan.map_or_else(|| "off".to_owned(), |a| a.to_string()),
-            http = %addresses(&http),
-            https = %addresses(&https),
-            "unsu server started"
-        );
+        let on = [&http, &https].map(|bound| addresses(bound));
+        let c = Arc::clone(&config);
+        let started = Box::new(move || {
+            info!(
+                version = env!("CARGO_PKG_VERSION"),
+                node_id = %uuid::Uuid::from_u128(id),
+                node_name = c.node_name,
+                datacenter = c.datacenter,
+                data_dir = %c.data_dir.as_deref().unwrap_or(Path::new("")).display(),
+                %advertise,
+                %rpc,
+                serf_lan = %lan,
+                serf_wan = %wan.map_or_else(|| "off".to_owned(), |a| a.to_string()),
+                http = %on[0],
+                https = %on[1],
+                "unsu server started"
+            );
+        });
         let plain = http.into_iter().map(|tcp| Listener { tcp, tls: None });
         let secure = https.into_iter().map(|tcp| Listener {
             tcp,
@@ -655,12 +659,21 @@ impl Agent {
         });
         let api = Api::new(node.server().clone(), Arc::clone(&config), node.gossip());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
-        Ok(Self { config, node, http })
+        Ok(Self {
+            config,
+            node,
+            http,
+            started,
+        })
     }
 
     /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the API and the
     /// server; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
     pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
+        // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
+        // the operator to this line for the right one (ruling M4d-Q104). And a signal before this
+        // ends the start without a leave, whatever the config says.
+        (self.started)();
         let mut fatal = self.node.fatal();
         let leave = tokio::select! {
             s = ending(&mut signals) => {
