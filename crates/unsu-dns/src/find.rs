@@ -489,10 +489,12 @@ mod tests {
             held.push(Permit::acquire(true).await);
         }
         // Without any there is nothing to answer.
-        assert!(timeout(LONG, find(1)).await.is_err());
+        let mut both = Box::pin(async { tokio::join!(find(1), find(1)) });
+        assert!(timeout(LONG, &mut both).await.is_err());
+        assert_eq!(names.reads(), 0);
         held.clear();
-        // Both wait for the one that reads.
-        let (a, b) = tokio::join!(find(1), find(1));
+        // The second waited for the first, and finds what that read.
+        let (a, b) = both.await;
         assert_eq!((a.unwrap(), names.reads()), (node_name("n", &zone), 1));
         assert!(b.unwrap().is_some());
 
