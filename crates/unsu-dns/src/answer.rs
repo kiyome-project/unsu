@@ -94,7 +94,7 @@ pub(crate) fn answer(asked: &Asked, found: Found, with: &Answering<'_>) -> Messa
             if let Some((_, limit)) = limits.min_by_key(|(_, limit)| limit) {
                 reply.count = usize::try_from(*limit).unwrap_or(usize::MAX);
             }
-            let ttl = ttl.unwrap_or_else(|| service_ttl(with.dns, &service));
+            let ttl = ttl.map_or_else(|| service_ttl(with.dns, &service), held);
             reply.instances(&nodes, ttl);
         }
         Found::Address(ip) => {
@@ -169,7 +169,7 @@ impl Reply<'_> {
         true
     }
 
-    /// Additional records, as far as they fit.
+    /// Additional records in order, up to the first that does not fit (ruling: M6-Q11).
     fn additional(&mut self, records: Vec<Record>) {
         self.fill(records.into_iter().map(|r| {
             let size = size(&r);
@@ -179,10 +179,11 @@ impl Reply<'_> {
 
     fn fill(&mut self, records: impl Iterator<Item = (Record, usize)>) {
         for (record, size) in records {
-            if size <= self.left {
-                self.left -= size;
-                self.message.additionals.push(record);
+            if size > self.left {
+                return;
             }
+            self.left -= size;
+            self.message.additionals.push(record);
         }
     }
 
@@ -198,6 +199,7 @@ impl Reply<'_> {
     /// dns.md §5
     fn soa(&self) -> Record {
         let (soa, zone) = (self.with.dns.soa, self.with.zone);
+        let ttl = held(soa.min_ttl);
         // Intervals are signed on the wire and in hickory-proto.
         let signed = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
         let data = SOA::new(
@@ -207,9 +209,9 @@ impl Reply<'_> {
             signed(soa.refresh),
             signed(soa.retry),
             signed(soa.expire),
-            soa.min_ttl,
+            ttl,
         );
-        Record::from_rdata(zone.domain.clone(), soa.min_ttl, RData::SOA(data))
+        Record::from_rdata(zone.domain.clone(), ttl, RData::SOA(data))
     }
 
     /// A node by its name (dns.md §4, §5).
@@ -472,10 +474,14 @@ fn service_ttl(dns: &Dns, service: &str) -> u32 {
     ttl.copied().map_or(0, seconds)
 }
 
-/// Whole seconds, at most the largest TTL (RFC 2181 §8).
+/// Whole seconds.
 pub(crate) fn seconds(ttl: Duration) -> u32 {
-    let seconds = u32::try_from(ttl.as_secs()).unwrap_or(u32::MAX);
-    seconds.min(i32::MAX.unsigned_abs())
+    held(u32::try_from(ttl.as_secs()).unwrap_or(u32::MAX))
+}
+
+/// At most the largest TTL: a larger one is read as 0 (RFC 2181 §8).
+fn held(ttl: u32) -> u32 {
+    ttl.min(i32::MAX.unsigned_abs())
 }
 
 /// The name of a node, as one label (ruling: M6-Q15); `None` for one that DNS cannot carry.
@@ -855,6 +861,12 @@ mod tests {
             lines(&m.additionals),
             ["n.node.unsu-ref.consul. 0 A 10.0.0.1"]
         );
+        // Room for the metadata, but not for the address, which comes first (ruling: M6-Q11).
+        let one = on(with_meta(&"n".repeat(63), "fd00::1", &[("k", "v")]), "", 1);
+        let asked = format!("{0}.{0}.service.consul", "s".repeat(63));
+        let m = reply(&ask(&asked, RecordType::SRV), instances(vec![one]), &dns());
+        assert_eq!(counts(&m), (1, 0));
+        assert_eq!(512 - encode(&m, false).unwrap().len(), 106);
         // Two names of 250 bytes: no answer, and no SOA, which would say that there is none.
         let long = |end: &str| format!("{}.{end}", [&*"l".repeat(58); 4].join("."));
         let one = on(node("n", &long("example.com")), "", 1);
@@ -999,6 +1011,21 @@ mod tests {
         // RFC 2181 §8
         let ever = BTreeMap::from([("*".to_owned(), Duration::MAX)]);
         assert_eq!(get(ever, "web"), 2_147_483_647);
+        let dns = Dns {
+            soa: Soa {
+                min_ttl: u32::MAX,
+                ..dns.soa
+            },
+            ..ttl()
+        };
+        let m = reply(&ask("n.consul", A), of("web", Some(u32::MAX)), &dns);
+        assert_eq!(m.answers[0].ttl, 2_147_483_647);
+        let m = reply(&ask("n.consul", A), Found::Nothing, &dns);
+        assert_eq!(m.authorities[0].ttl, 2_147_483_647);
+        let RData::SOA(soa) = &m.authorities[0].data else {
+            panic!("{m}");
+        };
+        assert_eq!(soa.minimum, 2_147_483_647);
         let dns = ttl_of_a_node(Duration::from_millis(1999));
         assert_eq!(reply(&ask("n.consul", A), one(), &dns).answers[0].ttl, 1);
         // The metadata beside an address.
@@ -1026,6 +1053,7 @@ mod tests {
             (w(5, 2), vec![], 5),
             (w(5, 2), vec!["passing", "passing"], 5),
             (w(5, 2), vec!["passing", "warning"], 2),
+            (w(5, 2), vec!["critical"], 5),
             (w(0, 2), vec!["passing"], 0),
             (w(-1, 2), vec!["passing"], 0),
             (w(70000, 2), vec!["passing"], 65535),

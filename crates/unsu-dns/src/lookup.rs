@@ -122,7 +122,7 @@ fn form(labels: &[&[u8]], dc: bool) -> Option<Lookup> {
             None => Some(Lookup::Query(before.join("."))),
         },
         (b"addr", [hex]) => address(hex).map(Lookup::Address),
-        (b"virtual", _) if !dc => Some(Lookup::Virtual),
+        (b"virtual", _) => Some(Lookup::Virtual),
         // `connect` and `ingress` find something once unsu has the mesh.
         _ => None,
     }
@@ -257,6 +257,7 @@ mod tests {
             ("0a09.addr.consul", Unknown),
             ("x.0a090001.addr.consul", Unknown),
             ("web.virtual.consul", Virtual),
+            ("web.virtual.unsu-ref.dc.consul", Virtual),
             // Until the mesh is there.
             ("nat.connect.consul", Unknown),
             ("web.ingress.consul", Unknown),
@@ -282,6 +283,7 @@ mod tests {
             ("9.10.in-addr.arpa", Unknown),
             ("in-addr.arpa", Unknown),
             ("ip6.arpa", Unknown),
+            ("1.0.0.0.9.0.a.0.ip6.arpa", Unknown),
             ("256.0.9.10.in-addr.arpa", Unknown),
             ("x.1.0.9.10.in-addr.arpa", Unknown),
             (&format!("g{}", &nibbles[1..]), Unknown),

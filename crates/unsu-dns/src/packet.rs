@@ -13,6 +13,10 @@ const SMALL: u16 = 512;
 /// M6-Q12).
 const LARGE: u16 = 4096;
 
+/// The largest query. A name may be a chain of pointers, so the time to parse a packet grows with
+/// the square of its size (ruling: M6-Q21).
+const LARGEST_QUERY: usize = 4096;
+
 /// A query to answer: opcode QUERY, one question of class IN.
 #[derive(Debug)]
 pub(crate) struct Asked {
@@ -70,6 +74,9 @@ pub(crate) fn read(packet: &[u8], tcp: bool) -> Read {
     };
     if op != OpCode::Query {
         return Read::Refuse(refuse(ResponseCode::NotImp));
+    }
+    if packet.len() > LARGEST_QUERY {
+        return Read::Refuse(refuse(ResponseCode::FormErr));
     }
     // hickory-proto writes bytes of a bad OPT to the log, at `warn`.
     let message = with_default(&Dispatch::none(), || Message::from_vec(packet));
@@ -257,6 +264,43 @@ mod tests {
         for name in names {
             let p = packet(QUERY, [1, 0, 0, 0], &[name, b"\x00\x01\x00\x01\x00"]);
             assert_eq!(refused(&p).metadata.response_code, ResponseCode::FormErr);
+        }
+    }
+
+    // req: SEC-007
+    #[test]
+    fn a_large_packet_is_not_parsed() {
+        // One name of pointers, each to the one before, and records whose name is its end.
+        let mut chain = packet(QUERY, [1, 1, 0, 0], &[QUESTION, b"\0\0\x0a\0\x01\0\0\0\0"]);
+        chain.extend(16000_u16.to_be_bytes());
+        let mut last = 12;
+        for _ in 0..8000 {
+            let at = u16::try_from(chain.len()).unwrap();
+            chain.extend((0xc000_u16 | last).to_be_bytes());
+            last = at;
+        }
+        while chain.len() < 65000 {
+            chain.extend((0xc000_u16 | last).to_be_bytes());
+            chain.extend(b"\0\x0a\0\x01\0\0\0\0\0\x01-");
+            chain[7] = chain[7].wrapping_add(1);
+            chain[6] += u8::from(chain[7] == 0);
+        }
+        // Good queries of 4096 and 4097 bytes, filled with one record.
+        let filled = |size: usize| {
+            let mut p = packet(QUERY, [1, 1, 0, 0], &[QUESTION, b"\0\0\x0a\0\x01\0\0\0\0"]);
+            let rest = size - p.len() - 2;
+            p.extend(u16::try_from(rest).unwrap().to_be_bytes());
+            p.resize(size, 0);
+            p
+        };
+        for tcp in [false, true] {
+            asked(&filled(4096), tcp);
+            for p in [&chain, &filled(4097)] {
+                let Read::Refuse(m) = read(p, tcp) else {
+                    panic!("{} bytes are read", p.len());
+                };
+                assert_eq!(m.metadata.response_code, ResponseCode::FormErr);
+            }
         }
     }
 
