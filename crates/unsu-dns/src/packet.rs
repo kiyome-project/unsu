@@ -1,0 +1,337 @@
+//! Bytes to a query, and a message to bytes. No byte that a client sends can end the process, and
+//! none of them is logged.
+
+use hickory_proto::ProtoError;
+use hickory_proto::op::{Edns, Message, OpCode, Query, ResponseCode};
+use hickory_proto::rr::DNSClass;
+use hickory_proto::serialize::binary::{BinEncodable as _, BinEncoder, NameEncoding};
+use tracing::dispatcher::{Dispatch, with_default};
+
+/// The largest answer over UDP to a client without EDNS (RFC 1035 §4.2.1).
+const SMALL: u16 = 512;
+/// The largest over UDP with it, and the size that the answer's OPT names (dns.md §2; ruling:
+/// M6-Q12).
+const LARGE: u16 = 4096;
+
+/// A query to answer: opcode QUERY, one question of class IN.
+#[derive(Debug)]
+pub(crate) struct Asked {
+    pub id: u16,
+    pub rd: bool,
+    pub query: Query,
+    /// The size its OPT names; `None` without one.
+    pub edns: Option<u16>,
+    pub tcp: bool,
+}
+
+impl Asked {
+    /// Bytes of the largest answer, without compression (ruling: M6-Q11, M6-Q12).
+    pub(crate) fn room(&self) -> usize {
+        usize::from(if self.tcp {
+            u16::MAX
+        } else {
+            self.edns.unwrap_or(SMALL).clamp(SMALL, LARGE)
+        })
+    }
+
+    /// Whether `udp_answer_limit` counts (ruling: M6-Q11).
+    pub(crate) fn is_small(&self) -> bool {
+        self.room() == usize::from(SMALL)
+    }
+}
+
+/// What a packet is (ruling: M6-Q13).
+#[derive(Debug)]
+pub(crate) enum Read {
+    Asked(Asked),
+    /// The reply to one that is not looked up.
+    Refuse(Message),
+    /// No reply.
+    Ignore,
+}
+
+/// Reads a packet, the header first: a reply never gets one, so two servers cannot answer each
+/// other for ever.
+pub(crate) fn read(packet: &[u8], tcp: bool) -> Read {
+    // RFC 1035 §4.1.1: ID, then QR, opcode (4 bits), AA, TC, RD.
+    let Some(&[id_high, id_low, flags, ..]) = packet.first_chunk::<12>() else {
+        return Read::Ignore;
+    };
+    if flags & 0x80 != 0 {
+        return Read::Ignore;
+    }
+    let id = u16::from_be_bytes([id_high, id_low]);
+    let rd = flags & 1 != 0;
+    let op = OpCode::from_u8(flags >> 3 & 0xf);
+    let refuse = |code| {
+        let mut m = Message::error_msg(id, op, code);
+        m.metadata.recursion_desired = rd;
+        m
+    };
+    if op != OpCode::Query {
+        return Read::Refuse(refuse(ResponseCode::NotImp));
+    }
+    // hickory-proto writes bytes of a bad OPT to the log, at `warn`.
+    let message = with_default(&Dispatch::none(), || Message::from_vec(packet));
+    let Ok((Ok([query]), edns)) = message.map(|m| (<[Query; 1]>::try_from(m.queries), m.edns))
+    else {
+        return Read::Refuse(refuse(ResponseCode::FormErr));
+    };
+    // RFC 6891 §6.1.3
+    let code = if edns.as_ref().is_some_and(|e| e.version() > 0) {
+        ResponseCode::BADVERS
+    } else if query.query_class != DNSClass::IN {
+        ResponseCode::Refused
+    } else {
+        return Read::Asked(Asked {
+            id,
+            rd,
+            query,
+            edns: edns.map(|e| e.max_payload()),
+            tcp,
+        });
+    };
+    let mut m = refuse(code);
+    m.queries.push(query);
+    m.edns = edns.map(|_| opt());
+    Read::Refuse(m)
+}
+
+/// The OPT of every reply to a query that had one (dns.md §2).
+pub(crate) fn opt() -> Edns {
+    let mut edns = Edns::new();
+    edns.set_max_payload(LARGE);
+    edns
+}
+
+/// The bytes of `message`; its names point back to earlier ones with `compress`.
+pub(crate) fn encode(message: &Message, compress: bool) -> Result<Vec<u8>, ProtoError> {
+    let mut bytes = Vec::new();
+    let mut encoder = BinEncoder::new(&mut bytes);
+    if !compress {
+        encoder.set_name_encoding(NameEncoding::Uncompressed);
+    }
+    message.emit(&mut encoder)?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    use hickory_proto::op::MessageType;
+
+    use super::*;
+
+    const QUERY: [u8; 2] = [0x01, 0x00];
+    /// `web.consul A IN`
+    const QUESTION: &[u8] = b"\x03web\x06consul\x00\x00\x01\x00\x01";
+
+    /// The header with ID 0x1234, and what follows it.
+    fn packet(flags: [u8; 2], counts: [u8; 4], rest: &[&[u8]]) -> Vec<u8> {
+        let [qd, an, ns, ar] = counts;
+        let mut p = vec![0x12, 0x34, flags[0], flags[1], 0, qd, 0, an, 0, ns, 0, ar];
+        p.extend(rest.concat());
+        p
+    }
+
+    /// RFC 6891 §6.1.2
+    fn opt_record(size: u16, version: u8, data: &[u8]) -> Vec<u8> {
+        let [high, low] = size.to_be_bytes();
+        let len = u8::try_from(data.len()).unwrap();
+        let mut o = vec![0, 0, 41, high, low, 0, version, 0, 0, 0, len];
+        o.extend(data);
+        o
+    }
+
+    fn asked(packet: &[u8], tcp: bool) -> Asked {
+        match read(packet, tcp) {
+            Read::Asked(a) => a,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn refused(packet: &[u8]) -> Message {
+        match read(packet, false) {
+            Read::Refuse(m) => m,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    // req: DNS-004
+    #[test]
+    fn a_query_is_read() {
+        let a = asked(&packet(QUERY, [1, 0, 0, 0], &[QUESTION]), true);
+        assert_eq!((a.id, a.rd, a.edns, a.tcp), (0x1234, true, None, true));
+        assert_eq!(a.query.to_string(), "web.consul. IN A");
+        assert!(!asked(&packet([0, 0], [1, 0, 0, 0], &[QUESTION]), false).rd);
+        // Records in a query are not looked at: here an A as answer.
+        let record = b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x00\x00\x04\x0a\x00\x00\x01";
+        asked(&packet(QUERY, [1, 1, 0, 0], &[QUESTION, record]), false);
+    }
+
+    // req: SEC-007
+    #[test]
+    fn no_query_no_reply() {
+        let whole = packet(QUERY, [1, 0, 0, 0], &[QUESTION]);
+        let reply = packet([0x81, 0], [1, 0, 0, 0], &[QUESTION]);
+        // An opcode that is refused, but in a reply.
+        let update = packet([0xa8, 0], [0, 0, 0, 0], &[]);
+        for p in [&[], &whole[..11], &reply, &update] {
+            assert!(matches!(read(p, false), Read::Ignore), "{p:?}");
+        }
+    }
+
+    // req: DNS-004, SEC-007
+    #[test]
+    fn refusals() {
+        // ruling: M6-Q13, M6-Q12
+        let chaos = b"\x03web\x06consul\x00\x00\x01\x00\x03";
+        let (opt_0, opt_1) = (opt_record(1232, 0, b""), opt_record(1232, 1, b""));
+        let one = [1, 0, 0, 0];
+        let with_opt = [1, 0, 0, 1];
+        let table = [
+            ("update", packet([0x29, 0], one, &[QUESTION]), 4, false),
+            ("opcode 15", packet([0x79, 0], one, &[QUESTION]), 4, false),
+            ("none", packet(QUERY, [0; 4], &[]), 1, false),
+            (
+                "two",
+                packet(QUERY, [2, 0, 0, 0], &[QUESTION, QUESTION]),
+                1,
+                false,
+            ),
+            ("cut", packet(QUERY, one, &[&QUESTION[..9]]), 1, false),
+            (
+                "two OPT",
+                packet(QUERY, [1, 0, 0, 2], &[QUESTION, &opt_0, &opt_0]),
+                1,
+                false,
+            ),
+            ("chaos", packet(QUERY, one, &[chaos]), 5, false),
+            (
+                "chaos, OPT",
+                packet(QUERY, with_opt, &[chaos, &opt_0]),
+                5,
+                true,
+            ),
+            (
+                "version 1",
+                packet(QUERY, with_opt, &[QUESTION, &opt_1]),
+                16,
+                true,
+            ),
+        ];
+        for (what, p, code, opt) in table {
+            let m = refused(&p);
+            let bytes = encode(&m, true).unwrap();
+            assert!(bytes.len() <= p.len() + 11, "{what}");
+            let m = Message::from_vec(&bytes).unwrap();
+            let md = &m.metadata;
+            assert_eq!(u16::from(md.response_code), code, "{what}");
+            assert_eq!(
+                (md.id, md.message_type, md.recursion_desired),
+                (0x1234, MessageType::Response, true),
+                "{what}"
+            );
+            assert_eq!(u8::from(md.op_code), p[2] >> 3, "{what}");
+            assert!(!md.authoritative && !md.recursion_available, "{what}");
+            assert_eq!(m.all_sections().count(), 0, "{what}");
+            assert_eq!(m.edns.map(|e| (e.max_payload(), e.version())), {
+                opt.then_some((4096, 0))
+            });
+        }
+        let without_rd = packet([0x28, 0], one, &[QUESTION]);
+        assert!(!refused(&without_rd).metadata.recursion_desired);
+    }
+
+    // req: SEC-007
+    #[test]
+    fn compression_loops_end() {
+        let names: [&[u8]; 4] = [
+            b"\xc0\x0c",         // to itself
+            b"\xc0\x0e\xc0\x0c", // two, to each other
+            b"\xc0\x12",         // forward
+            b"\x01a\xc0\x0c",    // to the label before it
+        ];
+        for name in names {
+            let p = packet(QUERY, [1, 0, 0, 0], &[name, b"\x00\x01\x00\x01\x00"]);
+            assert_eq!(refused(&p).metadata.response_code, ResponseCode::FormErr);
+        }
+    }
+
+    // req: DNS-004, SEC-007
+    #[test]
+    fn sizes() {
+        let ask = |size: Option<u16>, tcp| match size {
+            None => asked(&packet(QUERY, [1, 0, 0, 0], &[QUESTION]), tcp),
+            Some(size) => {
+                let opt = opt_record(size, 0, b"");
+                asked(&packet(QUERY, [1, 0, 0, 1], &[QUESTION, &opt]), tcp)
+            }
+        };
+        let table = [
+            (None, 512),
+            (Some(0), 512),
+            (Some(100), 512),
+            (Some(512), 512),
+            (Some(1232), 1232),
+            (Some(4096), 4096),
+            (Some(65535), 4096),
+        ];
+        for (size, room) in table {
+            let a = ask(size, false);
+            assert_eq!((a.room(), a.is_small()), (room, room == 512), "{size:?}");
+            let a = ask(size, true);
+            assert_eq!((a.room(), a.is_small()), (65535, false), "{size:?}");
+            assert_eq!(a.edns.is_some(), size.is_some());
+        }
+    }
+
+    // req: SEC-007
+    #[test]
+    fn a_bad_option_is_not_logged() {
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl Write for Log {
+            fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend(line);
+                Ok(line.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        // An option of 5 bytes, of which one is there.
+        let opt = opt_record(1232, 0, b"\xfd\xe9\x00\x05s");
+        let p = packet(QUERY, [1, 0, 0, 1], &[QUESTION, &opt]);
+        let log = Log::default();
+        let out = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || out.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            Message::from_vec(&p).unwrap();
+            let line = std::mem::take(&mut *log.0.lock().unwrap());
+            assert_ne!(line, b"", "what hickory-proto logs is seen here");
+            read(&p, false);
+            assert_eq!(*log.0.lock().unwrap(), b"");
+        });
+    }
+
+    // req: DNS-003
+    #[test]
+    fn names_are_compressed_on_demand() {
+        let mut m = Message::response(1, OpCode::Query);
+        let query = asked(&packet(QUERY, [1, 0, 0, 0], &[QUESTION]), false).query;
+        m.queries = vec![query.clone(), query];
+        let short = encode(&m, true).unwrap();
+        let long = encode(&m, false).unwrap();
+        // The second name is a pointer of 2 bytes in place of its 12.
+        assert_eq!((short.len(), long.len()), (12 + 16 + 6, 12 + 2 * 16));
+        assert_eq!(
+            Message::from_vec(&short).unwrap().queries,
+            Message::from_vec(&long).unwrap().queries
+        );
+    }
+}

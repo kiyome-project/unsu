@@ -1,0 +1,441 @@
+//! A name to what it asks for.
+
+use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use hickory_proto::rr::Name;
+
+/// A `domain` that DNS cannot serve: the root would make unsu claim every name (ruling: M6-Q26).
+#[derive(Debug, PartialEq, Eq)]
+pub struct BadDomain;
+
+impl fmt::Display for BadDomain {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // unsu text
+        f.write_str("domain must be a DNS name other than the root")
+    }
+}
+
+impl std::error::Error for BadDomain {}
+
+/// What this server answers for.
+#[derive(Debug)]
+pub(crate) struct Zone {
+    /// As configured, with the last dot.
+    pub domain: Name,
+    pub datacenter: String,
+    /// The names in the SOA (dns.md §5).
+    pub mname: Name,
+    pub rname: Name,
+}
+
+impl Zone {
+    pub(crate) fn new(domain: &str, datacenter: &str) -> Result<Self, BadDomain> {
+        let domain = dns_name(domain).ok_or(BadDomain)?;
+        let below = |label: &str| domain.prepend_label(label).map_err(|_| BadDomain);
+        Ok(Self {
+            mname: below("ns")?,
+            rname: below("hostmaster")?,
+            datacenter: datacenter.to_owned(),
+            domain,
+        })
+    }
+}
+
+/// `s` as the name of a host or a domain, with or without the last dot; `None` for anything else,
+/// the root too.
+pub(crate) fn dns_name(s: &str) -> Option<Name> {
+    let known = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    let mut name = Name::from_ascii(s).ok().filter(|_| s.bytes().all(known))?;
+    name.set_fqdn(true);
+    (!name.is_root()).then_some(name)
+}
+
+/// What a name asks for. Names are as they came (ruling: M6-Q8).
+#[derive(Debug, PartialEq)]
+pub(crate) enum Lookup {
+    Node(String),
+    Service {
+        name: String,
+        tag: Option<String>,
+    },
+    Query(String),
+    Address(IpAddr),
+    Reverse(IpAddr),
+    Virtual,
+    /// Under the domain or a reverse zone, and nothing that can be there: NXDOMAIN.
+    Unknown,
+    Outside,
+}
+
+pub(crate) fn lookup(name: &Name, zone: &Zone) -> Lookup {
+    let labels: Vec<&[u8]> = name.iter().collect();
+    let known = |found: Option<Lookup>| found.unwrap_or(Lookup::Unknown);
+    let domain: Vec<_> = zone.domain.iter().collect();
+    if let Some(rest) = below(&labels, &domain) {
+        known(under_domain(rest, zone))
+    } else if let Some(rest) = below(&labels, &[b"in-addr", b"arpa"]) {
+        known(ipv4(rest).map(Lookup::Reverse))
+    } else if let Some(rest) = below(&labels, &[b"ip6", b"arpa"]) {
+        known(ipv6(rest).map(Lookup::Reverse))
+    } else {
+        Lookup::Outside
+    }
+}
+
+/// The labels before `zone`, if the name ends with it.
+fn below<'a, 'b>(labels: &'a [&'b [u8]], zone: &[&[u8]]) -> Option<&'a [&'b [u8]]> {
+    let (rest, end) = labels.split_at_checked(labels.len().checked_sub(zone.len())?)?;
+    let same = |(a, b): (&&[u8], &&[u8])| a.eq_ignore_ascii_case(b);
+    end.iter().zip(zone).all(same).then_some(rest)
+}
+
+/// The name with `<dc>.dc`, with `<dc>`, or with neither; another datacenter leaves its label, which
+/// is no kind (ruling: M6-Q6).
+fn under_domain(labels: &[&[u8]], zone: &Zone) -> Option<Lookup> {
+    let dc = zone.datacenter.as_bytes();
+    below(labels, &[dc, b"dc"])
+        .and_then(|rest| form(rest, true))
+        .or_else(|| below(labels, &[dc]).and_then(|rest| form(rest, false)))
+        .or_else(|| form(labels, false))
+}
+
+/// The forms of dns.md §4 and §10; `dc` if `.dc` stood behind.
+fn form(labels: &[&[u8]], dc: bool) -> Option<Lookup> {
+    let (kind, before) = labels.split_last()?;
+    let before: Vec<&str> = before
+        .iter()
+        .map(|l| std::str::from_utf8(l).ok())
+        .collect::<Option<_>>()?;
+    match (kind.to_ascii_lowercase().as_slice(), before.as_slice()) {
+        (_, []) => None,
+        (b"node", _) => Some(Lookup::Node(before.join("."))),
+        (b"service", _) => match rfc2782(&before)? {
+            Some((name, tag)) => Some(Lookup::Service { name, tag }),
+            None => before.split_last().map(|(name, tag)| Lookup::Service {
+                name: (*name).to_owned(),
+                tag: (!tag.is_empty()).then(|| tag.join(".")),
+            }),
+        },
+        (b"query", _) if !dc => match rfc2782(&before)? {
+            Some((name, tag)) => tag.is_none().then_some(Lookup::Query(name)),
+            None => Some(Lookup::Query(before.join("."))),
+        },
+        (b"addr", [hex]) => address(hex).map(Lookup::Address),
+        (b"virtual", _) if !dc => Some(Lookup::Virtual),
+        // `connect` and `ingress` find something once unsu has the mesh.
+        _ => None,
+    }
+}
+
+/// `_<name>._tcp`, `_<name>._<tag>`: the name and the tag (dns.md §4; ruling: M6-Q7).
+/// `Some(None)` for another form, and `None` for one that finds nothing.
+#[expect(clippy::option_option)]
+fn rfc2782(labels: &[&str]) -> Option<Option<(String, Option<String>)>> {
+    let bare: Option<Vec<_>> = labels.iter().map(|l| l.strip_prefix('_')).collect();
+    match bare.as_deref() {
+        None | Some([_]) => Some(None),
+        Some([name, tag]) if !name.is_empty() && !tag.is_empty() => {
+            let tag = (!tag.eq_ignore_ascii_case("tcp")).then(|| (*tag).to_owned());
+            Some(Some(((*name).to_owned(), tag)))
+        }
+        Some(_) => None,
+    }
+}
+
+/// An address in 8 or 32 hex digits (dns.md §4).
+fn address(hex: &str) -> Option<IpAddr> {
+    // `from_str_radix` takes a sign.
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match hex.len() {
+        8 => Some(Ipv4Addr::from(u32::from_str_radix(hex, 16).ok()?).into()),
+        32 => Some(Ipv6Addr::from(u128::from_str_radix(hex, 16).ok()?).into()),
+        _ => None,
+    }
+}
+
+/// Four decimal labels, the last byte first (RFC 1035 §3.5).
+fn ipv4(labels: &[&[u8]]) -> Option<IpAddr> {
+    let [d, c, b, a] = labels else { return None };
+    let dotted = String::from_utf8([*a, *b, *c, *d].join(&b'.')).ok()?;
+    Some(IpAddr::V4(dotted.parse().ok()?))
+}
+
+/// 32 labels of one hex digit, the last digit first (RFC 3596 §2.5).
+fn ipv6(labels: &[&[u8]]) -> Option<IpAddr> {
+    let digits: Option<String> = labels
+        .iter()
+        .rev()
+        .map(|l| match l {
+            [digit] => Some(char::from(*digit)),
+            _ => None,
+        })
+        .collect();
+    address(&digits?).filter(IpAddr::is_ipv6)
+}
+
+#[cfg(test)]
+#[path = "../tests/common/recording.rs"]
+mod recording;
+
+#[cfg(test)]
+mod tests {
+    use hickory_proto::op::ResponseCode;
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::packet::{Read, read};
+
+    fn zone() -> Zone {
+        Zone::new("consul", "unsu-ref").unwrap()
+    }
+
+    fn look(name: &str) -> Lookup {
+        look_in(name, &zone())
+    }
+
+    fn look_in(name: &str, zone: &Zone) -> Lookup {
+        let labels = name.split('.').filter(|l| !l.is_empty());
+        lookup(&Name::from_labels(labels.map(str::as_bytes)).unwrap(), zone)
+    }
+
+    fn node(name: &str) -> Lookup {
+        Lookup::Node(name.into())
+    }
+    fn service(name: &str) -> Lookup {
+        Lookup::Service {
+            name: name.into(),
+            tag: None,
+        }
+    }
+    fn tagged(tag: &str, name: &str) -> Lookup {
+        Lookup::Service {
+            name: name.into(),
+            tag: Some(tag.into()),
+        }
+    }
+    fn query(name: &str) -> Lookup {
+        Lookup::Query(name.into())
+    }
+
+    // req: DNS-001
+    #[test]
+    fn forms() {
+        use Lookup::{Address, Outside, Reverse, Unknown, Virtual};
+        let v4 = IpAddr::from([10, 9, 0, 1]);
+        let v6: IpAddr = "fd00::5".parse().unwrap();
+        let hex_v6 = format!("fd{}5", "0".repeat(29));
+        let nibbles = format!("5.{}d.f.ip6.arpa", "0.".repeat(29));
+        let table = [
+            // dns.md §3, §4
+            ("web-1.node.consul", node("web-1")),
+            ("web-1.node.unsu-ref.consul", node("web-1")),
+            ("WEB-1.NODE.CONSUL", node("WEB-1")),
+            ("web-1.node.UNSU-REF.consul", node("web-1")),
+            ("web-1.node.otherdc.consul", Unknown),
+            ("web.service.consul", service("web")),
+            ("dual.service.consul.", service("dual")),
+            ("web.service.unsu-ref.consul", service("web")),
+            ("dual.service.dc1.consul", Unknown),
+            ("primary.web.service.consul", tagged("primary", "web")),
+            ("_web._tcp.service.consul", service("web")),
+            ("_web._TCP.service.consul", service("web")),
+            ("_web._udp.service.consul", tagged("udp", "web")),
+            ("_web._primary.service.consul", tagged("primary", "web")),
+            ("_web._primary._tcp.service.consul", Unknown),
+            ("_web._tcp.service.unsu-ref.consul", service("web")),
+            ("web-pq.query.consul", query("web-pq")),
+            ("web-pq.query.unsu-ref.consul", query("web-pq")),
+            ("web-pq.query.otherdc.consul", Unknown),
+            ("_web-pq._tcp.query.consul", query("web-pq")),
+            ("svc-.query.consul", query("svc-")),
+            ("0a090001.addr.consul", Address(v4)),
+            ("0A090001.ADDR.CONSUL", Address(v4)),
+            ("0a090001.addr.unsu-ref.consul", Address(v4)),
+            (&format!("{hex_v6}.addr.consul"), Address(v6)),
+            ("nothex.addr.consul", Unknown),
+            ("+a090001.addr.consul", Unknown),
+            ("0a09.addr.consul", Unknown),
+            ("x.0a090001.addr.consul", Unknown),
+            ("web.virtual.consul", Virtual),
+            // Until the mesh is there.
+            ("nat.connect.consul", Unknown),
+            ("web.ingress.consul", Unknown),
+            // §5, §6
+            ("consul", Unknown),
+            ("unsu-ref.consul", Unknown),
+            ("node.consul", Unknown),
+            ("service.consul", Unknown),
+            ("query.consul", Unknown),
+            ("addr.consul", Unknown),
+            ("virtual.consul", Unknown),
+            ("node.unsu-ref.consul", Unknown),
+            ("web.consul", Unknown),
+            ("x.unknown.consul", Unknown),
+            ("example.com", Outside),
+            ("notconsul", Outside),
+            ("web.service.notconsul", Outside),
+            (".", Outside),
+            // §10
+            ("1.0.9.10.in-addr.arpa", Reverse(v4)),
+            ("1.0.9.10.IN-ADDR.ARPA", Reverse(v4)),
+            (&nibbles, Reverse(v6)),
+            ("9.10.in-addr.arpa", Unknown),
+            ("in-addr.arpa", Unknown),
+            ("ip6.arpa", Unknown),
+            ("256.0.9.10.in-addr.arpa", Unknown),
+            ("x.1.0.9.10.in-addr.arpa", Unknown),
+            (&format!("g{}", &nibbles[1..]), Unknown),
+            (&format!("55{}", &nibbles[1..]), Unknown),
+            ("arpa", Outside),
+            ("web-1.node.unsu-ref.dc.consul", node("web-1")),
+            ("web.service.unsu-ref.dc.consul", service("web")),
+            (
+                "primary.web.service.unsu-ref.dc.consul",
+                tagged("primary", "web"),
+            ),
+            ("0a090001.addr.unsu-ref.dc.consul", Address(v4)),
+            ("web-pq.query.unsu-ref.dc.consul", Unknown),
+            ("web-1.node.otherdc.dc.consul", Unknown),
+            ("web-1.node.dc.consul", Unknown),
+            ("unsu-ref.dc.consul", Unknown),
+            ("web-1.node.unsu-ref.dc", Outside),
+            // ruling: M6-Q7
+            ("a.b.node.consul", node("a.b")),
+            ("t.u.web.service.consul", tagged("t.u", "web")),
+            ("v1.web-pq.query.consul", query("v1.web-pq")),
+            ("_web-pq._v1.query.consul", Unknown),
+            ("_web.service.consul", service("_web")),
+            ("a._web.service.consul", tagged("a", "_web")),
+            ("_a.web.service.consul", tagged("_a", "web")),
+            ("_._tcp.service.consul", Unknown),
+            ("_web._.service.consul", Unknown),
+            ("node.node.consul", node("node")),
+            ("service.node.unsu-ref.consul", node("service")),
+        ];
+        for (name, want) in table {
+            assert_eq!(look(name), want, "{name}");
+        }
+    }
+
+    // req: DNS-001
+    #[test]
+    fn a_name_that_is_no_text_finds_nothing() {
+        for kind in ["node", "service", "query", "addr", "virtual"] {
+            let labels = [b"\xff", kind.as_bytes(), b"consul"];
+            let name = Name::from_labels(labels).unwrap();
+            let got = lookup(&name, &zone());
+            assert_eq!(got, Lookup::Unknown, "{kind}");
+        }
+    }
+
+    // req: DNS-001
+    #[test]
+    fn another_domain_and_datacenter() {
+        // The names of a datacenter called `node` are read as unsu writes them.
+        let zone = Zone::new("Example.org", "node").unwrap();
+        for (name, want) in [
+            ("web-1.node.example.ORG", node("web-1")),
+            ("web-1.node.node.example.org", node("web-1")),
+            ("web.service.node.dc.example.org", service("web")),
+            ("web-1.node.consul", Lookup::Outside),
+            ("org", Lookup::Outside),
+            ("example.org", Lookup::Unknown),
+        ] {
+            assert_eq!(look_in(name, &zone), want, "{name}");
+        }
+    }
+
+    // req: DNS-001, DNS-002
+    #[test]
+    fn the_recordings_agree() {
+        let lines = recording::load("queries");
+        assert_eq!(lines.len(), 180);
+        for r in lines {
+            let Read::Asked(asked) = read(&r.request, false) else {
+                panic!("{}", r.query);
+            };
+            let got = lookup(&asked.query.name, &zone());
+            let code = r.response.metadata.response_code;
+            assert_eq!(
+                got == Lookup::Outside,
+                code == ResponseCode::Refused,
+                "{}",
+                r.query
+            );
+            // SOA and NS are answered for names that are not there (dns.md §5); `connect` waits
+            // for the mesh.
+            let mut query = r.query.split(' ');
+            let (name, kind) = (query.next().unwrap(), query.next().unwrap());
+            if got == Lookup::Unknown
+                && !["SOA", "NS"].contains(&kind)
+                && !name.contains("nat.connect")
+            {
+                assert_eq!(code, ResponseCode::NXDomain, "{}", r.query);
+            }
+        }
+    }
+
+    // req: DNS-001
+    #[test]
+    fn domains() {
+        // ruling: M6-Q26
+        for (domain, name) in [
+            ("consul", "consul."),
+            ("Consul.", "Consul."),
+            ("a-b.c_d.example", "a-b.c_d.example."),
+        ] {
+            let zone = Zone::new(domain, "dc1").unwrap();
+            assert_eq!(zone.domain.to_ascii(), name);
+            assert_eq!(zone.mname.to_ascii(), format!("ns.{name}"));
+            assert_eq!(zone.rname.to_ascii(), format!("hostmaster.{name}"));
+        }
+        let long = "a".repeat(64);
+        // As a name it fits, but not its SOA.
+        let names = vec!["a".repeat(61); 4].join(".");
+        for domain in [
+            "", ".", "..", "a..b", ".a", "a b", "a\\.b", "*.a", "é", &long, &names,
+        ] {
+            let got = Zone::new(domain, "dc1").map(|_| ());
+            assert_eq!(got, Err(BadDomain), "{domain}");
+        }
+        assert_eq!(
+            BadDomain.to_string(),
+            "domain must be a DNS name other than the root"
+        );
+    }
+
+    proptest! {
+        // req: DNS-001, SEC-007, ARC-6
+        #[test]
+        fn any_name_in_any_case(
+            random in prop::collection::vec(prop::collection::vec(any::<u8>(), 1..20), 0..4),
+            known in prop::collection::vec(
+                prop::sample::select(vec![
+                    "node", "service", "query", "addr", "virtual", "unsu-ref", "dc", "_web", "_tcp",
+                    "0a090001", "10", "in-addr", "arpa",
+                ]),
+                0..6,
+            ),
+            domain: bool,
+            upper: u64,
+        ) {
+            let known = known.iter().map(|l| l.as_bytes().to_vec());
+            let mut labels: Vec<_> = random.into_iter().chain(known).collect();
+            if domain {
+                labels.push(b"consul".to_vec());
+            }
+            let as_sent = lookup(&Name::from_labels(labels.clone()).unwrap(), &zone());
+            for (i, b) in labels.iter_mut().flatten().enumerate() {
+                if upper >> (i % 64) & 1 == 1 {
+                    b.make_ascii_uppercase();
+                }
+            }
+            let mixed = lookup(&Name::from_labels(labels).unwrap(), &zone());
+            let fold = |l: &Lookup| format!("{l:?}").to_ascii_lowercase();
+            prop_assert_eq!(fold(&as_sent), fold(&mixed));
+        }
+    }
+}
