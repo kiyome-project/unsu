@@ -2,9 +2,9 @@
 //! and each connection.
 //!
 //! What a flood can take is bounded (rulings: M6-Q20, Q21): 16 lookups at a time for each transport,
-//! so that neither stops the other, and 1024 connections. A lookup ends after 10 s; those of large
-//! services share the permits for long reads, over both transports and with the API. The UDP packets
-//! that wait are in the buffer of the kernel, which drops what is too much.
+//! so that neither stops the other, and 1024 connections. A lookup ends after 10 s. At most 8 of the
+//! 16 have a large reply: these wait for the permits for long reads, over both transports and with
+//! the API. The UDP packets that wait are in the buffer of the kernel, which drops what is too much.
 
 use std::io;
 use std::net::SocketAddr;

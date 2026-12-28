@@ -2,8 +2,14 @@
 //! the sockets keeps that duty while it runs a task: long work on it holds up every connection,
 //! those of Raft and gossip too.
 
+use std::cell::{Cell, OnceCell};
+use std::future::{pending, poll_fn};
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::Poll;
+
 use tokio::runtime::{Handle, RuntimeFlavor};
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, SemaphorePermit};
 
 /// A reply of this many bytes takes long to encode or to decode (unsu value).
 pub const LARGE: usize = 64 << 10;
@@ -83,6 +89,66 @@ impl From<bool> for Kind {
 pub(crate) async fn offload<T>(kind: impl Into<Kind>, work: impl FnOnce() -> T) -> T {
     let (done, _permit) = offload_on(kind, work).await;
     done
+}
+
+tokio::task_local! {
+    /// Of the work under [`with_places`].
+    static PLACES: Places;
+}
+
+struct Places {
+    free: Arc<Semaphore>,
+    own: OnceCell<OwnedSemaphorePermit>,
+    refused: Cell<bool>,
+}
+
+/// Runs `work`, which takes one of `places` before it first waits with a [`LARGE`] reply, and has it
+/// until it ends. With none free it ends there, and there is no result.
+pub async fn with_places<T>(places: Arc<Semaphore>, work: impl Future<Output = T>) -> Option<T> {
+    let places = Places {
+        free: places,
+        own: OnceCell::new(),
+        refused: Cell::new(false),
+    };
+    let work = async {
+        let mut work = pin!(work);
+        poll_fn(|cx| {
+            let done = work.as_mut().poll(cx);
+            if PLACES.with(|p| p.refused.get()) {
+                Poll::Ready(None)
+            } else {
+                done.map(Some)
+            }
+        })
+        .await
+    };
+    PLACES.scope(places, work).await
+}
+
+/// Takes the place of a large reply, under [`with_places`]; before the wait for a permit.
+pub(crate) async fn place() {
+    let refused = PLACES.try_with(|p| {
+        if p.own.get().is_none() {
+            match Arc::clone(&p.free).try_acquire_owned() {
+                // Checked above.
+                Ok(place) => drop(p.own.set(place)),
+                Err(_) => p.refused.set(true),
+            }
+        }
+        p.refused.get()
+    });
+    if refused.unwrap_or(false) {
+        // `with_places` drops this.
+        pending::<()>().await;
+    }
+}
+
+/// [`offload`] of the work on a reply, with a [`place`] if it is `large`.
+pub(crate) async fn offload_reply<T>(large: bool, work: impl FnOnce() -> T) -> T {
+    if large {
+        place().await;
+    }
+    offload(large, work).await
 }
 
 /// As [`offload`], and gives the permit with the result, for work that goes on with it.

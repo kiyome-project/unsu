@@ -38,7 +38,7 @@ use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
-use crate::offload::{Kind, LARGE, offload};
+use crate::offload::{Kind, LARGE, offload, offload_reply, place};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
@@ -743,13 +743,14 @@ impl Server {
             })
             .await?;
         if let Some(few) = few {
-            return offload(large(&few), || encoded(few, &meta)).await;
+            return offload_reply(large(&few), || encoded(few, &meta)).await;
         }
         let kind = if kind == Kind::Short {
             Kind::Long
         } else {
             kind
         };
+        place().await;
         offload(kind, || {
             let snapshot = self.reader().snapshot();
             let (index, _) = watch(&snapshot, &mut WatchSet::new());
@@ -812,7 +813,7 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
 /// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
 async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
     let large = !Room::json(LARGE).takes(&reply);
-    offload(large, move || encode_reply(method, &reply)).await
+    offload_reply(large, move || encode_reply(method, &reply)).await
 }
 
 /// The most bytes of a reply with the instances of a service. Each repeats the data of its node, so a
@@ -828,7 +829,7 @@ async fn encode_list<T: Serialize + Clone, U: Serialize>(
     rows: Option<Vec<Arc<T>>>,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    offload(are_large(rows.as_deref()), || {
+    offload_reply(are_large(rows.as_deref()), || {
         encode_rows(method, rows, copied, reply)
     })
     .await

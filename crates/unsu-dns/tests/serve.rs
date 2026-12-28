@@ -7,7 +7,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use common::{dns, on_loopback, query, register};
+use common::{create_query, dns, on_loopback, query, register};
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::RecordType;
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
@@ -275,18 +275,35 @@ async fn tcp_has_16_lookups_at_a_time() {
 
 // req: DNS-006, SEC-007
 #[tokio::test]
-async fn a_lookup_that_waits_gives_its_place_back() {
+async fn large_lookups_leave_half_of_the_places() {
     // ruling: M6-Q20
     let (server, _dir) = on_loopback(true).await;
     let service = json!({"Service": "large", "Tags": ["x".repeat(100_000)]});
     let body = json!({"Node": "n", "Address": "10.9.0.1", "Service": service});
     register(&server, body).await;
+    let query_of_large = json!({"Name": "q", "Service": {"Service": "large"}});
+    create_query(&server, query_of_large).await;
+    register(&server, json!({"Node": "small", "Address": "10.9.0.1"})).await;
+    // So many are read only once there is a permit.
+    for i in 0..1000 {
+        let service = json!({"Service": "many", "ID": format!("many-{i}")});
+        let body = json!({"Node": "n", "Address": "10.9.0.1", "Service": service});
+        register(&server, body).await;
+    }
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (to_udp, to_tcp) = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
     let _dns = DnsServer::start(vec![udp], vec![tcp], dns(&server, ""));
-    let large = query("large.service.consul", RecordType::A);
-    assert_eq!(over_udp(to_udp, &large).await, found());
+    let node = query("small.node.consul", RecordType::A);
+    let names = [
+        "large.service.consul",
+        "q.query.consul",
+        "many.service.consul",
+    ];
+    let large = names.map(|name| query(name, RecordType::A));
+    for large in &large {
+        assert_eq!(over_udp(to_udp, large).await, found());
+    }
     // As long reads of the API do.
     let mut permits = Vec::new();
     for _ in 0..4 {
@@ -295,34 +312,45 @@ async fn a_lookup_that_waits_gives_its_place_back() {
     tokio::time::pause();
 
     let limit = Duration::from_secs(10);
-    let about = |took: Duration| took >= limit * 9 / 10 && took <= limit * 11 / 10;
-    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    for _ in 0..16 {
-        io.send_to(&large, to_udp).await.unwrap();
-    }
-    let asked = Instant::now();
-    assert_eq!(over_udp(to_udp, &outside()).await, refused());
-    assert!(about(asked.elapsed()), "{:?}", asked.elapsed());
-    for _ in 0..16 {
-        let mut got = [0; 512];
-        let len = io.recv(&mut got).await.unwrap();
-        assert_eq!(read(&got[..len], &large), failed());
-    }
+    for large in &large {
+        let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let start = Instant::now();
+        for _ in 0..8 {
+            io.send_to(large, to_udp).await.unwrap();
+        }
+        // Those over TCP have places of their own.
+        let mut open = waiting(to_tcp, large, 8).await;
+        let asked = Instant::now();
+        let mut tcp = connect(to_tcp).await;
+        for (query, want) in [(&node, found()), (&outside(), refused()), (large, failed())] {
+            assert_eq!(over_udp(to_udp, query).await, want);
+            assert_eq!(over_tcp(&mut tcp, query).await.unwrap(), want);
+        }
+        assert!(asked.elapsed() < AT_ONCE, "{:?}", asked.elapsed());
 
-    let mut open = waiting(to_tcp, &large, 16).await;
-    // Half of the clients go.
-    open.truncate(8);
-    let asked = Instant::now();
-    let mut io = connect(to_tcp).await;
-    assert_eq!(over_tcp(&mut io, &outside()).await.unwrap(), refused());
-    assert!(about(asked.elapsed()), "{:?}", asked.elapsed());
-    for io in &mut open {
-        assert_eq!(read(&next(io).await.unwrap(), &large), failed());
+        // Half of the clients go. The others have their answer after 10 s, and the places are free.
+        open.truncate(4);
+        for _ in 0..8 {
+            let mut got = [0; 512];
+            let len = io.recv(&mut got).await.unwrap();
+            assert_eq!(read(&got[..len], large), failed());
+        }
+        for io in &mut open {
+            assert_eq!(read(&next(io).await.unwrap(), large), failed());
+        }
+        let took = start.elapsed();
+        assert!(
+            took >= limit * 9 / 10 && took <= limit * 11 / 10,
+            "{took:?}"
+        );
     }
 
     drop(permits);
-    assert_eq!(over_udp(to_udp, &large).await, found());
-    assert_eq!(over_tcp(&mut io, &large).await.unwrap(), found());
+    let mut io = connect(to_tcp).await;
+    for large in &large {
+        assert_eq!(over_udp(to_udp, large).await, found());
+        assert_eq!(over_tcp(&mut io, large).await.unwrap(), found());
+    }
 }
 
 // req: DNS-006, SEC-007

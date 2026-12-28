@@ -17,6 +17,8 @@ use unsu_dns::DnsServer;
 
 /// Each asks again once it has its answer.
 const CLIENTS: usize = 32;
+/// The clients of the flood.
+const FLOOD: usize = 64;
 const TIME: Duration = Duration::from_secs(5);
 const HUGE: usize = 10_000;
 
@@ -56,13 +58,27 @@ async fn queries_a_second() {
     let _dns = DnsServer::start(vec![udp], vec![], dns(&server, ""));
 
     println!("{CLIENTS} clients, memory before: {}", memory("VmRSS:"));
-    for (name, kind) in [
-        ("web-1.node.consul", RecordType::A),
-        ("web.service.consul", RecordType::SRV),
-        ("primary.web.service.consul", RecordType::A),
-        ("1.0.9.10.in-addr.arpa", RecordType::PTR),
-        ("huge.service.consul", RecordType::A),
+    for (name, kind, flood) in [
+        ("web-1.node.consul", RecordType::A, 0),
+        ("web.service.consul", RecordType::SRV, 0),
+        ("primary.web.service.consul", RecordType::A, 0),
+        ("1.0.9.10.in-addr.arpa", RecordType::PTR, 0),
+        ("huge.service.consul", RecordType::A, 0),
+        ("web-1.node.consul", RecordType::A, FLOOD),
     ] {
+        // Those that ask for the large service again and again, whatever they are told.
+        let mut flooding = JoinSet::new();
+        for _ in 0..flood {
+            flooding.spawn(async move {
+                let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                io.connect(to).await.unwrap();
+                let (query, mut reply) = (query("huge.service.consul", RecordType::A), [0; 4096]);
+                loop {
+                    io.send(&query).await.unwrap();
+                    let _ = timeout(Duration::from_secs(5), io.recv(&mut reply)).await;
+                }
+            });
+        }
         let end = Instant::now() + TIME;
         let mut clients = JoinSet::new();
         for _ in 0..CLIENTS {
@@ -70,33 +86,41 @@ async fn queries_a_second() {
             clients.spawn(async move {
                 let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
                 io.connect(to).await.unwrap();
-                let (mut took, mut lost) = (Vec::new(), 0);
+                let (mut took, mut lost, mut refused) = (Vec::new(), 0, 0);
                 let mut reply = [0; 4096];
                 while Instant::now() < end {
                     let at = Instant::now();
                     io.send(&query).await.unwrap();
                     match timeout(Duration::from_secs(5), io.recv(&mut reply)).await {
                         Ok(len) => {
-                            took.push(at.elapsed());
                             let m = Message::from_vec(&reply[..len.unwrap()]).unwrap();
-                            assert_eq!(m.metadata.response_code, ResponseCode::NoError);
-                            assert_ne!(m.answers.len(), 0);
+                            match m.metadata.response_code {
+                                ResponseCode::NoError => {
+                                    assert_ne!(m.answers.len(), 0);
+                                    took.push(at.elapsed());
+                                }
+                                // More than 8 lookups of the large service at once.
+                                code => {
+                                    assert_eq!(code, ResponseCode::ServFail);
+                                    refused += 1;
+                                }
+                            }
                         }
                         Err(_) => lost += 1,
                     }
                 }
-                (took, lost)
+                (took, [lost, refused])
             });
         }
-        let (took, lost): (Vec<_>, Vec<i32>) = clients.join_all().await.into_iter().unzip();
+        let (took, not): (Vec<_>, Vec<[i32; 2]>) = clients.join_all().await.into_iter().unzip();
         let mut took = took.concat();
         took.sort();
+        let [lost, refused] = [0, 1].map(|i| not.iter().map(|n| n[i]).sum::<i32>());
         println!(
-            "{name} {kind}: {} queries/s, median {:?}, 99th percentile {:?}, lost {}, memory {}, at most {}",
+            "{name} {kind}, {flood} flooding: {} queries/s, median {:?}, 99th percentile {:?}, lost {lost}, SERVFAIL {refused}, memory {}, at most {}",
             took.len() as u64 / TIME.as_secs(),
             took[took.len() / 2],
             took[took.len() * 99 / 100],
-            lost.iter().sum::<i32>(),
             memory("VmRSS:"),
             memory("VmHWM:"),
         );

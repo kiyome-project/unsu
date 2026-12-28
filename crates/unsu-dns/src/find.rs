@@ -10,10 +10,11 @@ use hickory_proto::rr::{Name, RecordType};
 use kiyome_core::Env;
 use kiyome_gotypes::duration::parse_go_signed;
 use serde::de::DeserializeOwned;
+use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
-use unsu_server::{Permit, Rare, Server};
+use unsu_server::{Permit, Rare, Server, with_places};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::{
     CheckServiceNode, IndexedCheckServiceNodes, IndexedNodeServices, NodeSpecificRequest,
@@ -31,6 +32,10 @@ const MAX_STALE: Duration = Duration::from_hours(87600);
 /// waits behind the long reads of the API, and what waits holds a place (unsu value; ruling:
 /// M6-Q20).
 const LOOKUP_TIME: Duration = Duration::from_secs(10);
+
+/// The lookups with a large reply at a time, once for UDP and once for TCP: half of the places, so
+/// that they leave the others to small names (unsu value; ruling: M6-Q20).
+const LARGE_LOOKUPS: usize = 8;
 
 /// How often the names of addresses are read again at most (ruling: M6-Q14).
 const NAMES_EVERY: Duration = Duration::from_secs(1);
@@ -50,6 +55,8 @@ struct Inner {
     env: Env,
     names: Names,
     failed: Rare,
+    /// The places for large replies, of UDP and of TCP.
+    large: [Arc<Semaphore>; 2],
 }
 
 fn zone(config: &Config) -> Result<Zone, BadDomain> {
@@ -69,6 +76,7 @@ impl Dns {
             env,
             names: Names::default(),
             failed: Rare::default(),
+            large: [(); 2].map(|()| Arc::new(Semaphore::new(LARGE_LOOKUPS))),
         })))
     }
 
@@ -87,7 +95,6 @@ impl Dns {
             Read::Refuse(m) => return encode(&m, true),
             Read::Ignore => return None,
         };
-        let (found, permit) = self.0.find(&asked, client).await;
         let (dns, env) = (&self.0.config.dns, &self.0.env);
         let with = Answering {
             dns,
@@ -95,7 +102,18 @@ impl Dns {
             serial: u32::try_from(env.clock().now().as_second()).unwrap_or_default(),
             rng: &**env.rng(),
         };
-        permit.run(|| encode(&answer(&asked, found, &with), !dns.disable_compression))
+        let reply = |found| encode(&answer(&asked, found, &with), !dns.disable_compression);
+        let work = Box::pin(async {
+            let (found, permit) = self.0.find(&asked, client).await;
+            permit.run(|| reply(found))
+        });
+        let [of_udp, of_tcp] = &self.0.large;
+        let places = Arc::clone(if tcp { of_tcp } else { of_udp });
+        match with_places(places, work).await {
+            Some(reply) => reply,
+            // unsu text
+            None => reply(self.0.failed(&asked, "too many lookups with a large reply")),
+        }
     }
 }
 
@@ -106,8 +124,7 @@ impl Inner {
         if asked.query.query_type == RecordType::AXFR && lookup != Lookup::Outside {
             return (Found::Transfer, Permit::default());
         }
-        let of_servers = matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
-            && self.zone.of(name).is_some();
+        let of_servers = self.is_of_servers(asked);
         let looked = async {
             if of_servers {
                 // dns.md §5
@@ -120,22 +137,29 @@ impl Inner {
         let looked = timeout(LOOKUP_TIME, looked).await;
         // unsu text
         let looked = looked.unwrap_or_else(|_| Err("no answer within 10 s".into()));
-        looked.unwrap_or_else(|problem| {
-            // ruling: M6-Q10. unsu text; the reason can hold the name asked.
-            if let Some(left_out) = self.failed.due() {
-                tracing::warn!(
-                    left_out,
-                    "a DNS lookup failed; the reason is logged at debug"
-                );
-            }
-            tracing::debug!("a DNS lookup failed: {problem}");
-            let found = if of_servers {
-                Found::Servers(None)
-            } else {
-                Found::Failed
-            };
-            (found, Permit::default())
-        })
+        looked.unwrap_or_else(|problem| (self.failed(asked, &problem), Permit::default()))
+    }
+
+    fn is_of_servers(&self, asked: &Asked) -> bool {
+        matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
+            && self.zone.of(&asked.query.name).is_some()
+    }
+
+    /// What a lookup that fails finds.
+    fn failed(&self, asked: &Asked, problem: &str) -> Found {
+        // ruling: M6-Q10. unsu text; the reason can hold the name asked.
+        if let Some(left_out) = self.failed.due() {
+            tracing::warn!(
+                left_out,
+                "a DNS lookup failed; the reason is logged at debug"
+            );
+        }
+        tracing::debug!("a DNS lookup failed: {problem}");
+        if self.is_of_servers(asked) {
+            Found::Servers(None)
+        } else {
+            Found::Failed
+        }
     }
 
     async fn look_up(&self, lookup: Lookup, client: SocketAddr) -> Looked {
