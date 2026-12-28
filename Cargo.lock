@@ -2975,10 +2975,14 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "hickory-proto",
+ "kiyome-core",
+ "kiyome-testkit",
  "proptest",
  "serde_json",
  "tracing",
  "tracing-subscriber",
+ "unsu-config",
+ "unsu-structs",
 ]
 
 [[package]]

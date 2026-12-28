@@ -177,16 +177,13 @@ fn ipv6(labels: &[&[u8]]) -> Option<IpAddr> {
 }
 
 #[cfg(test)]
-#[path = "../tests/common/recording.rs"]
-mod recording;
-
-#[cfg(test)]
 mod tests {
     use hickory_proto::op::ResponseCode;
     use proptest::prelude::*;
 
     use super::*;
     use crate::packet::{Read, read};
+    use crate::recording;
 
     fn zone() -> Zone {
         Zone::new("consul", "unsu-ref").unwrap()

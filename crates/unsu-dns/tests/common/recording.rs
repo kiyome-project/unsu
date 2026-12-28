@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use hickory_proto::op::Message;
+use hickory_proto::rr::{RData, Record};
 
 /// A recorded query and its answer.
 pub struct Recorded {
@@ -35,4 +36,27 @@ pub fn load(name: &str) -> Vec<Recorded> {
         }
     };
     text.lines().map(line).collect()
+}
+
+/// What two equal answers have in common: header, question, OPT, and each section sorted, without
+/// the SOA serial.
+pub fn canon(m: &Message) -> Vec<String> {
+    let mut lines = vec![format!("{:?} {:?} {:?}", m.metadata, m.queries, m.edns)];
+    for (section, records) in [
+        ("answer", &m.answers),
+        ("authority", &m.authorities),
+        ("additional", &m.additionals),
+    ] {
+        let line = |r: &Record| {
+            let mut r = r.clone();
+            if let RData::SOA(soa) = &mut r.data {
+                soa.serial = 0;
+            }
+            format!("{section} {r:?}")
+        };
+        let mut section: Vec<_> = records.iter().map(line).collect();
+        section.sort();
+        lines.extend(section);
+    }
+    lines
 }

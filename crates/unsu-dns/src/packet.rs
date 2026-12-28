@@ -4,7 +4,7 @@
 use hickory_proto::ProtoError;
 use hickory_proto::op::{Edns, Message, OpCode, Query, ResponseCode};
 use hickory_proto::rr::DNSClass;
-use hickory_proto::serialize::binary::{BinEncodable as _, BinEncoder, NameEncoding};
+use hickory_proto::serialize::binary::{BinEncodable, BinEncoder, NameEncoding};
 use tracing::dispatcher::{Dispatch, with_default};
 
 /// The largest answer over UDP to a client without EDNS (RFC 1035 §4.2.1).
@@ -104,8 +104,8 @@ pub(crate) fn opt() -> Edns {
     edns
 }
 
-/// The bytes of `message`; its names point back to earlier ones with `compress`.
-pub(crate) fn encode(message: &Message, compress: bool) -> Result<Vec<u8>, ProtoError> {
+/// The bytes of a message or of one record; names point back to earlier ones with `compress`.
+pub(crate) fn encode(message: &impl BinEncodable, compress: bool) -> Result<Vec<u8>, ProtoError> {
     let mut bytes = Vec::new();
     let mut encoder = BinEncoder::new(&mut bytes);
     if !compress {
