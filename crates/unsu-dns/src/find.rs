@@ -10,7 +10,7 @@ use hickory_proto::rr::{Name, RecordType};
 use kiyome_core::Env;
 use kiyome_gotypes::duration::parse_go_signed;
 use serde::de::DeserializeOwned;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
 use unsu_server::{Permit, Rare, Server};
@@ -26,6 +26,11 @@ use crate::packet::{Asked, Read, encode, read};
 
 /// The default of `max_stale` (config.md §5.5).
 const MAX_STALE: Duration = Duration::from_hours(87600);
+
+/// The time for a lookup: a little more than the wait for a leader (config.md §5.7). A large reply
+/// waits behind the long reads of the API, and what waits holds a place (unsu value; ruling:
+/// M6-Q20).
+const LOOKUP_TIME: Duration = Duration::from_secs(10);
 
 /// How often the names of addresses are read again at most (ruling: M6-Q14).
 const NAMES_EVERY: Duration = Duration::from_secs(1);
@@ -103,13 +108,18 @@ impl Inner {
         }
         let of_servers = matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
             && self.zone.of(name).is_some();
-        let looked = if of_servers {
-            // dns.md §5
-            let servers = self.service("consul", false, client).await;
-            servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
-        } else {
-            self.look_up(lookup, client).await
+        let looked = async {
+            if of_servers {
+                // dns.md §5
+                let servers = self.service("consul", false, client).await;
+                servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
+            } else {
+                self.look_up(lookup, client).await
+            }
         };
+        let looked = timeout(LOOKUP_TIME, looked).await;
+        // unsu text
+        let looked = looked.unwrap_or_else(|_| Err("no answer within 10 s".into()));
         looked.unwrap_or_else(|problem| {
             // ruling: M6-Q10. unsu text; the reason can hold the name asked.
             if let Some(left_out) = self.failed.due() {
@@ -400,7 +410,7 @@ impl Known {
 mod tests {
     use hickory_proto::op::{Message, Query};
     use serde_json::json;
-    use tokio::time::{advance, timeout};
+    use tokio::time::advance;
     use unsu_state::{Restore, Store, write};
     use unsu_structs::{IndexEntry, Node, RegisterRequest};
 

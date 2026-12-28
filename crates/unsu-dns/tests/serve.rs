@@ -18,6 +18,7 @@ use tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket};
 use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep, timeout};
 use unsu_dns::DnsServer;
+use unsu_server::Permit;
 
 /// The most anything here is waited for.
 const BOUND: Duration = Duration::from_secs(20);
@@ -76,6 +77,10 @@ fn found() -> (ResponseCode, Vec<String>) {
 
 fn refused() -> (ResponseCode, Vec<String>) {
     (ResponseCode::Refused, vec![])
+}
+
+fn failed() -> (ResponseCode, Vec<String>) {
+    (ResponseCode::ServFail, vec![])
 }
 
 async fn over_udp(to: SocketAddr, query: &[u8]) -> (ResponseCode, Vec<String>) {
@@ -233,6 +238,91 @@ async fn a_flood_leaves_tcp_working() {
     let mut tcp = connect(s.tcp).await;
     assert_eq!(over_tcp(&mut tcp, &outside()).await.unwrap(), refused());
     assert!(asked.elapsed() < AT_ONCE, "{:?}", asked.elapsed());
+}
+
+/// `n` connections that each wait for the answer to `query`.
+async fn waiting(to: SocketAddr, query: &[u8], n: usize) -> Vec<TcpStream> {
+    let mut open = Vec::new();
+    for _ in 0..n {
+        let mut io = connect(to).await;
+        io.write_all(&framed(query)).await.unwrap();
+        open.push(io);
+    }
+    // Paused time goes on only once nobody has anything to do.
+    for _ in 0..100 {
+        sleep(Duration::from_millis(1)).await;
+    }
+    open
+}
+
+// req: DNS-006, SEC-007
+#[tokio::test(start_paused = true)]
+async fn tcp_has_16_lookups_at_a_time() {
+    // ruling: M6-Q20
+    let s = start(false, SLOW).await;
+    for (lookups, waits) in [(15, false), (16, true)] {
+        let mut open = waiting(s.tcp, &web(), lookups).await;
+        let mut io = connect(s.tcp).await;
+        let asked = Instant::now();
+        assert_eq!(over_tcp(&mut io, &outside()).await.unwrap(), refused());
+        let took = asked.elapsed();
+        assert_eq!(took > Duration::from_secs(5), waits, "{lookups}: {took:?}");
+        for io in &mut open {
+            assert_eq!(read(&next(io).await.unwrap(), &web()), failed());
+        }
+    }
+}
+
+// req: DNS-006, SEC-007
+#[tokio::test]
+async fn a_lookup_that_waits_gives_its_place_back() {
+    // ruling: M6-Q20
+    let (server, _dir) = on_loopback(true).await;
+    let service = json!({"Service": "large", "Tags": ["x".repeat(100_000)]});
+    let body = json!({"Node": "n", "Address": "10.9.0.1", "Service": service});
+    register(&server, body).await;
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (to_udp, to_tcp) = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
+    let _dns = DnsServer::start(vec![udp], vec![tcp], dns(&server, ""));
+    let large = query("large.service.consul", RecordType::A);
+    assert_eq!(over_udp(to_udp, &large).await, found());
+    // As long reads of the API do.
+    let mut permits = Vec::new();
+    for _ in 0..4 {
+        permits.push(Permit::acquire(true).await);
+    }
+    tokio::time::pause();
+
+    let limit = Duration::from_secs(10);
+    let about = |took: Duration| took >= limit * 9 / 10 && took <= limit * 11 / 10;
+    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    for _ in 0..16 {
+        io.send_to(&large, to_udp).await.unwrap();
+    }
+    let asked = Instant::now();
+    assert_eq!(over_udp(to_udp, &outside()).await, refused());
+    assert!(about(asked.elapsed()), "{:?}", asked.elapsed());
+    for _ in 0..16 {
+        let mut got = [0; 512];
+        let len = io.recv(&mut got).await.unwrap();
+        assert_eq!(read(&got[..len], &large), failed());
+    }
+
+    let mut open = waiting(to_tcp, &large, 16).await;
+    // Half of the clients go.
+    open.truncate(8);
+    let asked = Instant::now();
+    let mut io = connect(to_tcp).await;
+    assert_eq!(over_tcp(&mut io, &outside()).await.unwrap(), refused());
+    assert!(about(asked.elapsed()), "{:?}", asked.elapsed());
+    for io in &mut open {
+        assert_eq!(read(&next(io).await.unwrap(), &large), failed());
+    }
+
+    drop(permits);
+    assert_eq!(over_udp(to_udp, &large).await, found());
+    assert_eq!(over_tcp(&mut io, &large).await.unwrap(), found());
 }
 
 // req: DNS-006, SEC-007
