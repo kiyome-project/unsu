@@ -115,18 +115,22 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 
 ## DNS
 
-A server answers names under `domain` (`consul.` by default) on port 8600, over UDP and TCP. `<dc>` is the datacenter of the server and may be left out:
+A server answers names under `domain` (`consul.` by default), and under `alt_domain` if it is set, on port 8600, over UDP and TCP. `<dc>` is the datacenter of the server and may be left out. Capital letters make no difference:
 
 | Name | What it finds |
 |---|---|
 | `<node>.node.<dc>.consul` | a node |
 | `<service>.service.<dc>.consul`, `<tag>.<service>.service.<dc>.consul` | the instances of a service that are not critical, or with `only_passing = true` those that pass all their checks |
 | `_<service>._<tag>.service.<dc>.consul`, `_<service>._tcp.service.<dc>.consul` | the same, as RFC 2782 writes it; `_tcp` stands for no tag |
-| `<name>.query.<dc>.consul` | the result of a prepared query |
+| `<name>.query.<dc>.consul` | the result of a prepared query: the one with this name, else the template with the longest prefix that the name begins with |
 | `<hex>.addr.<dc>.consul` | the address that the 8 or 32 hex digits are |
 | `4.3.2.1.in-addr.arpa` and the same below `ip6.arpa` | the node, or else the service, with this address |
 
-The types are A, AAAA, SRV, TXT, ANY, PTR, and SOA and NS for the domain itself.
+The types are A, AAAA, CNAME, SRV, TXT, ANY, PTR, and SOA and NS for the domain itself.
+
+A node, service or tag whose name has a space or a letter outside ASCII cannot be asked for, nor can a service with a dot in its name. `service_ttl` in `dns_config` gives services a TTL by name; a key with a `*` at its end is for all names that begin so, and the longest that fits counts.
+
+The answers of a prepared query with `Near` have the order of the distance, all others a random one. `Near = "_ip"` measures from the node that has the address of the client. For DNS that is the resolver which asks unsu, not the program behind it.
 
 **Not there yet:** names under `connect` and `ingress`, and those of another datacenter, are `NXDOMAIN`. Those under `virtual` have an empty answer, as unsu has no virtual IPs. The keys `recursors`, `recursor_strategy`, `recursor_timeout`, `use_cache`, `cache_max_age` and `prefer_namespace` have no effect; the log lists such keys at the start.
 
@@ -159,15 +163,33 @@ stub-zone:
 
 ### Limits of DNS
 
-- **Answers over UDP are short.** A client that does not offer more (EDNS) gets at most 512 bytes and 3 records (`udp_answer_limit`), others up to 4096 bytes. **Nothing says that records are missing**, unless you set `enable_truncate = true`: clients then ask again over TCP, where an answer has up to 64 KiB. The order changes with each answer, so the clients spread over all instances. `a_record_limit` limits the addresses of a service over TCP too.
+- **Answers over UDP are short.** A client that does not offer more (EDNS) gets at most 504 bytes and 3 records (`udp_answer_limit`, which counts up to 8), others up to 4096 bytes. An answer of one record is never cut below 4096 bytes. **Nothing says that records are missing**, unless you set `enable_truncate = true`: clients then ask again over TCP, where an answer has up to 64 KiB. The order changes with each answer, so the clients spread over all instances. `a_record_limit` limits the addresses of a service over TCP too.
 - **16 lookups at a time over UDP, and 16 over TCP**, those of all clients together. The others wait. What is too much over UDP is dropped by the kernel, and the clients ask again. A client that floods UDP can so keep the others from it, but not from TCP, and the other way round. There is no limit for a single client over UDP.
 - **A service with thousands of instances is slow over DNS**, as each lookup reads all of them. With 10 000 instances 32 clients at once got 37 answers a second, each after about a second, while a lookup of a node takes less than a millisecond. Such lookups take the places of the others and wait their turn with the long reads of the API, see "Limits".
 - **TCP connections: 64 for a client address, and 1024 for all together**, but never more than an eighth of the files the agent may open. With `LimitNOFILE=1024` that is 128. The next one is closed at once. The log has a warning, at most one a minute. Sixteen addresses can use up the 1024, and a single host often has a /64 of IPv6 addresses.
 - **A TCP connection has 10 seconds** for its next query, and as many to take an answer, then it is closed. The queries of one connection are answered one after the other. A query longer than 4096 bytes closes it too.
 
+### What differs from Consul
+
+unsu follows Consul 2.1.1 here, but for what stands under "Not there yet" and these points:
+
+- **A lookup of an address (PTR) or of the servers (NS) that fails is `SERVFAIL`.** Consul says that there is no such name, or no server, and resolvers remember that.
+- **A server that was restarted and has no leader answers from its data.** Consul fails until there is one.
+- **Over UDP no answer is larger than 4096 bytes**, whatever the client offers. A single record that is larger gives an empty answer that asks for TCP. Metadata of a node is left out as soon as something does not fit; Consul sends it beside a single address in any size.
+- **`udp_answer_limit = 0` leaves up to 8 records**, where Consul sends none.
+- **A node whose name has more than 63 bytes** is `<hex>.addr` in SRV answers, and is left out of NS and PTR answers. Consul does not reply at all, not for the other instances of the service either.
+- **Metadata of more than 255 bytes** comes as several strings of one TXT record. Consul does not reply.
+- **An address that is neither an IP address nor a host name**, such as `10.0.0.1:80`, gives no record. Consul sends it as a name.
+- **A service whose address is a name under `domain`** gives that name alone. Consul adds the address behind it.
+- **Keys of `service_ttl` have no case**, and a negative TTL is 0. In Consul a key with a capital letter counts for no lookup, and a negative TTL becomes 136 years.
+- **An empty `domain`, or one that is no DNS name, refuses the start.**
+- **The client-subnet option of EDNS is ignored**, so it does not change what `Near = "_ip"` means.
+- A query of a type that DNS does not know, for a node that is not there, is `NXDOMAIN`, and the operation NOTIFY is `NOTIMP`.
+- **TCP has other limits**, see above. Consul closes a connection after 128 queries, or after 8 seconds without one.
+
 ### Keep port 8600 off the internet
 
-**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It passes nothing on, answers no answer, and gives clients without EDNS 512 bytes, but that only makes the attack smaller.
+**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It passes nothing on, answers no answer, and gives clients without EDNS 504 bytes unless a single record is larger, but that only makes the attack smaller.
 
 So leave DNS on 127.0.0.1. If other machines need it, name the address of the inner network instead of `0.0.0.0`, and let a firewall pass only those machines:
 
@@ -185,7 +207,7 @@ Naming the addresses also makes sure that an answer over UDP comes from the addr
 
 - To put or delete a key, or to register or remove a node, service or check, again does no harm if nobody else writes the same: the end is the same as after one write.
 - Where others write too, use `?cas=` with the `ModifyIndex` that you read. If the first `PUT` was done, the second answers `false` and changes nothing. Then read the key to see whose value it has.
-- A session that is created again exists twice. Give it a `Name`, and look for that in `/v1/session/list` first. A prepared query with a `Name` cannot exist twice: if the first try was done, the second fails with `aliases an existing query name`.
+- A session that is created again exists twice. Give it a `Name`, and look for that in `/v1/session/list` first. A prepared query with a `Name` cannot exist twice: if the first try was done, the second fails with `aliases an existing query name`. Names that differ only in capital letters are the same.
 - **A transaction** can be sent again if each of its operations that write is a `cas` or a `delete-cas` with the index that you read: if the first try was done, the second changes nothing, and is a 409 if there is a `cas` in it. Without them it writes twice. Asked through a follower it can also end in `RPC call timed out` after the leader has applied it, and the text does not say so.
 - **`DELETE /v1/operator/raft/peer`**, asked through a follower, answers 500 `rpc error making call: the leader changed during the call` if the leader is lost meanwhile and the follower cannot see that the server is out of the Raft configuration. If it can, as when the leader itself was removed, the answer is a 200. After the 500 look at `/v1/operator/raft/configuration` before you try again.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
