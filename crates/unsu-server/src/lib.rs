@@ -416,10 +416,14 @@
 //!   only. So does one that cannot write a snapshot the leader sends; the log is not purged for
 //!   it, so the server starts again once there is space (M4d-Q84).
 //!   After each applied `Restore` every server builds a snapshot, and once that is on disk purges
-//!   its log up to and with that entry (M5-Q94), whatever `raft_trailing_logs` says: restores do
-//!   not add up in the log, and a start does not replay them. The log file does not shrink, but
-//!   uses the space again. With 57 MiB restored six times in a row it had 30 to 98 MiB, and the
-//!   data directory at most 179 MiB. A follower that was away gets the snapshot. What is left:
+//!   its log up to and with that entry (M5-Q94), whatever `raft_trailing_logs` says, and a
+//!   start does not replay them. The leader proposes the next restore only when it has done so for
+//!   the one before, or failed to, and at most 60 s later. So its log holds one or two restores,
+//!   more only after such failures or waits. The log file seldom shrinks, but uses the space again.
+//!   With 57 MiB restored 40 times without a pause it had at most 127 MiB, and the data directory
+//!   at most 259 MiB. A follower that was away gets the snapshot. What is left:
+//!   - A follower whose builds are slower than the leader's can have more restores in its log, as
+//!     nobody waits for it. It purges all of them after its next build.
 //!   - A build that fails, on a full disk say, is tried again only after the next restore or
 //!     `raft_snapshot_threshold` entries (16 384), and none is built while the state is over the
 //!     apply ceiling (M4d-Q77). The log is purged only after one succeeds. Until a snapshot covers
@@ -626,21 +630,21 @@
 //!   decodes twice, for its check and for the apply. All decodes of a server, an install's too, run
 //!   on one lasting thread (M5-Q95), as glibc gives memory that was freed to the same thread again
 //!   but rarely to another. So the process does not grow with the number of restores: with 12 in a
-//!   row it stayed at 3.9 GiB from the second on for the crafted archive, and at 2.0 GiB for 600
-//!   000 small checks (1.0 GiB of state). A save copies no object for the same reason. With a new
-//!   thread for each decode a server of 8 GiB was killed at the 8th. A restore needs twice its
-//!   state on every server, as the old one stays until the new one is in place. Up to four versions
-//!   of the state exist at once (M4d-Q80): the current one, one a build writes, one captured for
-//!   the next build, and one being checked. They share what has not changed between them, which
-//!   after a user restore is nothing. A captured one can stay while the state is over the ceiling,
-//!   and its open staging then keeps up to 4 GiB of disk. The leader also holds the user's archive
-//!   until its last part is proposed, and a relaying follower until it has sent it on. A server
-//!   with less memory than the archive needs is killed by the OOM killer and crash-loops replaying
-//!   the entry; the operator lowers `limits.restore_max_bytes` on every server that can lead.
-//!   Without verified TLS, any host that reaches port 8300 can send a follower an install of about
-//!   20 GiB (the archive's bound of 16 GiB and 3 MiB, plus a staging of 4 GiB; ruling M4c-Q117),
-//!   which it buffers in memory: the unauthenticated Raft of M4c-Q48 is the cause, and TLS with
-//!   `verify_server_hostname` the defence.
+//!   row it stayed at 3.9 GiB from the second on for the crafted archive, and at 2.0 to 3.0 GiB for
+//!   600 000 small checks (1.0 GiB of state). A save copies no object for the same reason. With a
+//!   new thread for each decode a server of 8 GiB was killed at the 8th. A restore needs two to
+//!   three times its state on every server, as the old one stays until the new one is in place. Up
+//!   to four versions of the state exist at once (M4d-Q80): the current one, one a build writes,
+//!   one captured for the next build, and one being checked. They share what has not changed
+//!   between them, which after a user restore is nothing. A captured one can stay while the state
+//!   is over the ceiling, and its open staging then keeps up to 4 GiB of disk. The leader also
+//!   holds the user's archive until its last part is proposed, and a relaying follower until it has
+//!   sent it on. A server with less memory than the archive needs is killed by the OOM killer and
+//!   crash-loops replaying the entry; the operator lowers `limits.restore_max_bytes` on every
+//!   server that can lead. Without verified TLS, any host that reaches port 8300 can send a
+//!   follower an install of about 20 GiB (the archive's bound of 16 GiB and 3 MiB, plus a staging
+//!   of 4 GiB; ruling M4c-Q117), which it buffers in memory: the unauthenticated Raft of M4c-Q48 is
+//!   the cause, and TLS with `verify_server_hostname` the defence.
 //! - **One snapshot operation per server** (rulings M4c-Q37, Q102). A `0x05` client that keeps
 //!   its connection open holds the server's one snapshot slot, sending a byte at least every
 //!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile. So does
@@ -652,7 +656,9 @@
 //!   until its apply ends, past the deadline of its answer (ruling M4c-Q123), so a leader that
 //!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
 //!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
-//!   server restarts.
+//!   server restarts. A restore that waits for the snapshot of the one before (M5-Q94) keeps it for
+//!   up to 60 s longer. A caller of [`Server::restore_snapshot`] that goes away ends that wait; a
+//!   client on port 8300 cannot be seen to go.
 //! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44, Q47; WIRE-006). The
 //!   leader adds every LAN member that claims to be an unsu server (`role=consul`, the local
 //!   `dc`, an `unsu` tag, a free node ID, a `port` and no other Raft group) as a learner,
