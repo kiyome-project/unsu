@@ -3421,6 +3421,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "turmoil",
+ "unsu-api",
  "unsu-config",
  "unsu-fsm",
  "unsu-rpc",

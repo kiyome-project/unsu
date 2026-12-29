@@ -224,7 +224,7 @@ impl Client {
         let mut secrets = Vec::new();
         if let Some(path) = &unix {
             builder = builder.unix_socket(path.as_path());
-        } else if let Some(proxy) = proxy(&base, &|name| std::env::var(name).ok())? {
+        } else if let Some(proxy) = proxy(&base, &|name| std::env::var_os(name))? {
             secrets = proxy.secrets;
             let used = Proxy::all(proxy.url.clone());
             builder = builder.proxy(used.map_err(|e| Error::Settings(chain(&e)))?);

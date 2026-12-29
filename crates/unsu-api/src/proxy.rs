@@ -1,6 +1,7 @@
 //! The proxy variables (cli.md §3.5): `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, in small letters
 //! too, but not `ALL_PROXY`, which reqwest would read by itself.
 
+use std::ffi::OsString;
 use std::net::{IpAddr, Ipv6Addr};
 
 use hyper_util::client::proxy::matcher::Matcher;
@@ -20,7 +21,7 @@ pub(crate) struct Found {
 /// The proxy for `url`, if one is set for it. `env` gives a variable.
 pub(crate) fn proxy(
     url: &Url,
-    env: &dyn Fn(&str) -> Option<String>,
+    env: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Option<Found>, Error> {
     let host = url.host_str().unwrap_or_default();
     let ip = host.trim_matches(['[', ']']).parse::<IpAddr>();
@@ -29,7 +30,11 @@ pub(crate) fn proxy(
         return Ok(None);
     }
     let set = |large: &str, small: &str| {
-        let given = |name| env(name).filter(|v| !v.is_empty());
+        let given = |name| {
+            // What is no UTF-8 becomes U+FFFD, which nothing below can read.
+            let value = env(name)?.to_string_lossy().into_owned();
+            Some(value).filter(|v| !v.is_empty())
+        };
         // In a CGI script it is a header of whoever called it: he would get the token.
         let foreign = large == "HTTP_PROXY" && env("REQUEST_METHOD").is_some();
         let large = given(large).filter(|_| !foreign);
@@ -66,10 +71,12 @@ pub(crate) fn proxy(
         format!("http://{typed}")
     };
     match Url::parse(&typed) {
-        Ok(proxy) if matches!(proxy.scheme(), "http" | "https") => Ok(Some(Found {
-            secrets: secrets(&typed, &proxy),
-            url: proxy,
-        })),
+        Ok(proxy) if matches!(proxy.scheme(), "http" | "https") && !typed.contains('\u{fffd}') => {
+            Ok(Some(Found {
+                secrets: secrets(&typed, &proxy),
+                url: proxy,
+            }))
+        }
         // Without the value: it may hold a password.
         _ => Err(Error::Settings(format!(
             "{large} is not the address of an HTTP proxy"
@@ -166,12 +173,14 @@ fn secrets(typed: &str, proxy: &Url) -> Vec<Secret> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStringExt as _;
+
     use super::*;
 
     fn ask(url: &str, set: &[(&str, &str)]) -> Result<Option<String>, Error> {
         let env = |name: &str| {
             let found = set.iter().find(|(n, _)| *n == name);
-            found.map(|(_, v)| (*v).to_owned())
+            found.map(|(_, v)| OsString::from(v))
         };
         let found = proxy(&Url::parse(url).expect(url), &env)?;
         Ok(found.map(|p| p.url.to_string()))
@@ -334,6 +343,26 @@ mod tests {
             e.to_string(),
             "NO_PROXY holds an entry that cannot be read: h\\x1b"
         );
+    }
+
+    // req: CLI-002, SEC-004
+    #[test]
+    fn a_variable_that_is_no_text_counts_as_set() {
+        let url = Url::parse("http://192.0.2.1/").expect("a URL");
+        let ask = |bad: &str, value: &[u8]| {
+            let env = |name: &str| match name {
+                _ if name == bad => Some(OsString::from_vec(value.to_vec())),
+                "HTTP_PROXY" => Some("http://p:1".into()),
+                _ => None,
+            };
+            proxy(&url, &env).err().map(|e| e.to_string())
+        };
+        let list = "NO_PROXY holds an entry that cannot be read: \u{fffd}";
+        assert_eq!(ask("NO_PROXY", b"x.test,\xff").as_deref(), Some(list));
+        assert_eq!(ask("NO_PROXY", b"\xff,192.0.2.1"), None);
+        let no = Some("HTTP_PROXY is not the address of an HTTP proxy".to_owned());
+        assert_eq!(ask("HTTP_PROXY", b"http://user:\xff@p:1"), no);
+        assert_eq!(ask("HTTP_PROXY", b"http://\xff:1"), no);
     }
 
     // req: CLI-002, SEC-004

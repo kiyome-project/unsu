@@ -64,7 +64,7 @@ fn was_proposed(text: &str) -> bool {
         "raft apply failed: ",
         "apply failed: ",
     ];
-    const OPEN: [&str; 9] = [
+    const OPEN: [&str; 12] = [
         "No cluster leader",
         // `http-api.md` §9.11
         "leadership transfer in progress",
@@ -74,16 +74,24 @@ fn was_proposed(text: &str) -> bool {
         "no commit within ",
         "the restore was proposed ",
         "internal error: ",
+        // applied, with an answer that this method never gives
+        "unexpected apply answer: ",
         // `CallError` of kiyome-rpc: the leader may have it
         "RPC call timed out",
+        "stream closed before the reply",
+        "RPC header: ",
         "RPC reply: ",
         "reply Seq ",
     ];
+    // yamux below kiyome-rpc, and `MAY_APPLY` of unsu-server
+    const ENDS: [&str; 2] = [": connection is closed", "; the restore may still apply"];
     let mut text = text;
     while let Some(rest) = BEFORE.iter().find_map(|b| text.strip_prefix(b)) {
         text = rest;
     }
-    OPEN.iter().any(|open| text.starts_with(open)) || text.contains(" (os error ")
+    OPEN.iter().any(|open| text.starts_with(open))
+        || ENDS.iter().any(|end| text.ends_with(end))
+        || text.contains(" (os error ")
 }
 
 /// The error of an operation of the system as Go writes it (cli.md §4.1): without its number.
@@ -170,8 +178,12 @@ pub(crate) fn why(e: &reqwest::Error, peer: &str, host: &str, reading: bool) -> 
         let dial = peer.rsplit_once(' ').map_or(peer, |(dial, _)| dial);
         format!("{dial}: lookup {host}: {}", lookup(&chain(e)))
     } else if e.is_timeout() {
-        // `Client::call` looks at the other times.
-        format!("{peer}: no connection in time")
+        if unsent {
+            format!("{peer}: no connection in time")
+        } else {
+            // The system gave up a connection that stood.
+            "no answer in time".to_owned()
+        }
     } else if find(io::ErrorKind::UnexpectedEof)
         || all
             .iter()
@@ -200,7 +212,11 @@ pub(crate) fn why(e: &reqwest::Error, peer: &str, host: &str, reading: bool) -> 
 fn lookup(text: &str) -> &str {
     let why = text.strip_prefix("failed to lookup address information: ");
     match why.unwrap_or(text) {
-        "Name or service not known" | "No address associated with hostname" => "no such host",
+        // glibc, then musl
+        "Name or service not known"
+        | "No address associated with hostname"
+        | "Name does not resolve"
+        | "Name has no usable address" => "no such host",
         why => why,
     }
 }
@@ -231,6 +247,11 @@ fn tls_text(e: &rustls::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    use tokio::io::ReadBuf;
+
     use super::*;
 
     // req: CLI-002 (ruling M7-Q12)
@@ -284,8 +305,33 @@ mod tests {
                 "rpc error making call: Connection reset by peer (os error 104)",
                 true,
             ),
+            // `CallError::Io` of kiyome-rpc 0.17.0, `client.rs`: `value`; the request was out
+            (
+                "rpc error making call: stream closed before the reply",
+                true,
+            ),
+            // yamux 0.14.1, `connection/stream.rs`: `write_zero_err`
+            ("rpc error making call: 5a1b/3: connection is closed", true),
+            // `CallError::Header`, `Read` and `Seq`
+            ("rpc error making call: RPC header: x", true),
+            ("rpc error making call: RPC reply: x", true),
+            ("rpc error making call: reply Seq 1 to call Seq 2", true),
+            // `MAY_APPLY` of unsu-server, `snapshot_conn.rs`
+            (
+                "rpc error making call: no reply within the timeout; the restore may still apply",
+                true,
+            ),
+            // unsu-server, `endpoints/mod.rs`: `unexpected`; it was applied
+            ("unexpected apply answer: Nothing", true),
+            // Not sent: `dial` and `Session::open` of kiyome-rpc
+            ("rpc error making call: dial timed out", false),
+            ("rpc error making call: RPC session closed", false),
             // refused
             ("", false),
+            (
+                "raft apply failed: invalid session \"; the restore may still apply\"",
+                false,
+            ),
             ("raft apply failed: invalid session \"x\"", false),
             (
                 "raft apply failed: invalid session \"No cluster leader\"",
@@ -312,6 +358,8 @@ mod tests {
                 system("No address associated with hostname"),
                 "no such host",
             ),
+            (system("Name does not resolve"), "no such host"),
+            (system("Name has no usable address"), "no such host"),
             (
                 system("Temporary failure in name resolution"),
                 "Temporary failure in name resolution",
@@ -320,6 +368,33 @@ mod tests {
         ] {
             assert_eq!(lookup(&e), want);
         }
+    }
+
+    struct Died;
+
+    impl tokio::io::AsyncRead for Died {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
+        }
+    }
+
+    // req: CLI-002
+    #[tokio::test]
+    async fn a_connection_that_died_is_no_connection_that_did_not_come() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("a port");
+        let url = format!("http://{}", listener.local_addr().expect("its address"));
+        // As the system ends a connection whose other side is gone.
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(Died));
+        let sent = reqwest::Client::new().put(url).body(body).send().await;
+        let e = sent.expect_err("no answer");
+        assert!(e.is_timeout(), "{e:?}");
+        let want = (false, "no answer in time".to_owned());
+        assert_eq!(why(&e, "dial tcp 192.0.2.1:1", "192.0.2.1", false), want);
     }
 
     // req: CLI-002 (ruling M7-Q14)

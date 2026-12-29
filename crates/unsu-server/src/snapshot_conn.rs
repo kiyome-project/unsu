@@ -1113,6 +1113,7 @@ mod tests {
             let leader = stays.then_some(leader);
             let e = sent.await.unwrap().unwrap_err();
             assert_eq!(e, format!("{FORWARDED}{text}"));
+            assert_eq!(crate::may_have_been_done(&e), read == whole);
             drop(leader);
         }
     }

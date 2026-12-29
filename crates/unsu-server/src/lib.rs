@@ -817,6 +817,13 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
+/// Whether the command line takes `text`, the 500 of a write, for one that may have been done.
+#[cfg(test)]
+fn may_have_been_done(text: &str) -> bool {
+    let body = text.to_owned();
+    unsu_api::Error::Status { code: 500, body }.may_have_been_done()
+}
+
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 pub use conns::{Conn, Conns, Full};
 pub use endpoints::autopilot_defaults;
