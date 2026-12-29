@@ -261,6 +261,29 @@ fn members_catalog_and_info() {
     assert!(all.contains("\n\tversion = 2.1.1\n"), "{all}");
 }
 
+// req: CLI-001, CLI-003, WIRE-008 (gossip.md §2.1, `ports.serf_wan = -1`)
+#[test]
+fn members_without_a_wan_pool() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Agent::start(&["-dev", "-serf-wan-port=-1"], tmp.path());
+    let addr = agent.http_addr();
+    let url = format!("http://{addr}/v1/agent/members?wan=1");
+    let answer = HttpTransport::default().send("GET", &url, &BTreeMap::new(), None);
+    let answer = answer.unwrap();
+    assert_eq!(
+        (answer.status, answer.body.trim_ascii_end()),
+        (200, &b"null"[..])
+    );
+    let none = (Some(2), String::new(), String::new());
+    assert_eq!(unsu(&addr, &["members", "-wan"]), none);
+    let (code, out, err) = unsu(&addr, &["members", "-detailed"]);
+    assert_eq!((code, &*err), (Some(0), ""));
+    assert!(
+        out.contains(",port=") && !out.contains("wan_join_port"),
+        "{out}"
+    );
+}
+
 // req: CLI-001, CLI-003 (cli.md §6.3, §6.6 and §6.7)
 #[test]
 fn operator_and_services() {

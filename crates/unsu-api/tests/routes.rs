@@ -583,7 +583,7 @@ async fn a_cut_snapshot_is_an_error() {
             .snapshot_save(&any, &mut Vec::new())
             .await
             .expect_err("cut");
-        assert!(matches!(e, Error::Lost(_)), "{e:?}");
+        assert!(matches!(e, Error::File(_)), "{e:?}");
         assert!(e.to_string().ends_with(": unexpected EOF"), "{e}");
     }
     let e = c.snapshot_save(&any, &mut Vec::new()).await;

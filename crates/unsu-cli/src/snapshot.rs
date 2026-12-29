@@ -376,7 +376,7 @@ async fn fill(client: &Client, query: &Query, file: &File) -> Result<u64, Stop> 
     let index = client.snapshot_save(query, to).await;
     let index = index.map_err(|e| match e {
         // cli.md §6.8
-        Error::Lost(_) | Error::File(_) => writing(e),
+        Error::File(_) => writing(e),
         _ => Stop::Failed(format!("Error saving snapshot: {e}")),
     })?;
     let file = file.try_clone().map_err(writing_io)?;

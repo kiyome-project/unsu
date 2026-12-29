@@ -60,8 +60,8 @@ impl Client {
     /// them: whether they are a whole archive has to be read there.
     ///
     /// # Errors
-    /// Any of [`Error`]. [`Error::File`] if `to` does not take the bytes. After an error `to` may
-    /// hold a part of a snapshot.
+    /// Any of [`Error`]. [`Error::File`] once the server has said yes: `to` does not take the bytes,
+    /// or not all of them come. Then `to` may hold a part of a snapshot.
     pub async fn snapshot_save(
         &self,
         query: &Query,
@@ -74,9 +74,11 @@ impl Client {
         let index =
             index.ok_or_else(|| Error::Decode(format!("{}: no X-Consul-Index", answer.what())))?;
         let failed = |e: io::Error| Error::File(os_text(&e));
+        let cut = |e: Error| Error::File(e.to_string());
         loop {
             let next = timeout(SILENCE, answer.chunk()).await;
-            let Some(bytes) = next.map_err(silent)?? else {
+            let next = next.map_err(silent).and_then(|next| next);
+            let Some(bytes) = next.map_err(cut)? else {
                 break;
             };
             to.write_all(&bytes).await.map_err(failed)?;

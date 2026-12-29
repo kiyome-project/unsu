@@ -35,7 +35,7 @@ pub enum Error {
     /// The server says yes with a body that cannot be read.
     #[error("{0}")]
     Decode(String),
-    /// Reading or writing on this side failed.
+    /// Reading or writing a file on this side failed, or what came for it is not whole.
     #[error("{0}")]
     File(String),
 }
