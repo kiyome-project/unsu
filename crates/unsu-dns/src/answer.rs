@@ -1241,7 +1241,7 @@ pub(crate) mod tests {
     // req: DNS-002
     #[test]
     fn duplicates_and_host_names() {
-        use RecordType::{A, AAAA, ANY, SRV};
+        use RecordType::{A, AAAA, ANY, MX, SRV};
         let v4 = || on(node("a", "10.0.0.1"), "", 1);
         let same = || on(node("b", "10.0.0.2"), "10.0.0.1", 1);
         let v6 = || on(node("c", "fd00::1"), "", 1);
@@ -1273,6 +1273,8 @@ pub(crate) mod tests {
                 vec![],
             ),
             (ANY, vec![host(), host()], cname(), vec![]),
+            // dns.md §6: a type without data, also where there is a host name
+            (MX, vec![host()], vec![], vec![]),
             (A, vec![bad(), own_bad(), nobody()], vec![], vec![]),
             (SRV, vec![bad(), own_bad(), nobody()], vec![], vec![]),
             (

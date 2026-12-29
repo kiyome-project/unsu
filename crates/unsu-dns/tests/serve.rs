@@ -145,6 +145,23 @@ async fn udp_and_tcp_answer() {
 
 // req: DNS-006
 #[tokio::test]
+async fn a_socket_without_a_packet_is_no_error() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(file.reopen().unwrap())
+        .finish();
+    let _log = tracing::subscriber::set_default(subscriber);
+    let s = start(false, "").await;
+    // After each packet the socket is asked once more, and has none.
+    for _ in 0..2 {
+        assert_eq!(over_udp(s.udp, &outside()).await, refused());
+    }
+    let log = std::fs::read_to_string(file.path()).unwrap();
+    assert!(!log.contains("DNS cannot receive"), "{log}");
+}
+
+// req: DNS-006
+#[tokio::test]
 async fn the_reply_comes_from_the_address_asked() {
     // ruling: M6-Q24
     let (server, _dir) = on_loopback(false).await;

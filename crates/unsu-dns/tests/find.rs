@@ -148,8 +148,12 @@ fn max_stale_asks_the_leader() {
         for (name, kind, _) in &FOUND[..3] {
             assert_failed(&bounded, name, *kind).await;
         }
-        // The default bound lets the old value pass.
-        assert_found(&dns(&t.follower, "")).await;
+        // The default bound lets the old value pass, and so does one that is not reached: without a
+        // leader, the age is known from the last contact.
+        no_leader(&t).await;
+        for hcl in ["", "dns_config { max_stale = \"1h\" }"] {
+            assert_found(&dns(&t.follower, hcl)).await;
+        }
         t.heal();
         wait_until("a leader again", || t.follower.leader_addr().is_some())
             .await
@@ -467,6 +471,7 @@ fn a_domain_that_dns_cannot_serve() {
     on_server(async |server| {
         // ruling: M6-Q26
         let config = support::config(Path::new("/unused"), "", "domain = \".\"");
+        assert_eq!(Dns::check(&config), Err(BadDomain("domain")));
         let got = Dns::new(server, config, support::env(1));
         assert_eq!(got.map(|_| ()).err(), Some(BadDomain("domain")));
     });
