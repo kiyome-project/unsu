@@ -383,6 +383,26 @@ async fn a_forged_answer_is_not_waited_out() {
 
 // req: DNSS-003, SEC-007
 #[tokio::test]
+async fn over_tcp_the_first_message_counts() {
+    let (server, _dir) = server().await;
+    let bad = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let two = Recursor::start(2).await;
+    let list = [bad.local_addr().unwrap(), two.addr];
+    let dns = dns(&server, &recursors(&list, ""));
+    let _bad = tokio::spawn(async move {
+        let mut io = bad.accept().await.unwrap().0;
+        // Empty ones, without an end.
+        while io.write_all(&[0; 512]).await.is_ok() {}
+    });
+    let start = Instant::now();
+    let m = common::data(&dns, "ok.test", RecordType::A).await;
+    assert_eq!(m, found("10.60.0.2"));
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
+}
+
+// req: DNSS-003, SEC-007
+#[tokio::test]
 async fn ports_and_ids_differ() {
     // ruling: REC-Q5
     let (server, _dir) = server().await;
@@ -420,7 +440,7 @@ async fn calm(before: usize) {
 // req: DNSS-003, SEC-007
 #[tokio::test]
 async fn a_loop_ends() {
-    // ruling: REC-Q6
+    // ruling: REC-Q6: also if the resolver asks once more after a failure.
     let (server, _dir) = server().await;
     let mut sockets = Vec::new();
     for _ in 0..2 {
@@ -443,7 +463,10 @@ async fn a_loop_ends() {
                 }
                 // As a resolver does: a socket and an ID of its own, and no answer in time.
                 query[0] ^= 0xff;
-                asked.spawn(async move { over_udp(udp, &query).await });
+                asked.spawn(async move {
+                    over_udp(udp, &query).await;
+                    over_udp(udp, &query).await
+                });
             }
         });
     }
@@ -457,7 +480,8 @@ async fn a_loop_ends() {
     while counted.try_recv().is_ok() {
         packets += 1;
     }
-    assert!((2..=8).contains(&packets), "{packets}");
+    // One for each recursor.
+    assert_eq!(packets, 2);
 }
 
 // req: DNSS-003, SEC-007
@@ -656,23 +680,32 @@ async fn the_log_has_no_names() {
     let one = Recursor::start(1).await;
     let time = "recursor_timeout = \"50ms\"";
     let dns = dns(&server, &recursors(&[one.addr], time));
-    for name in [
-        "slow.secret.test",
-        "slow.secret.test",
-        "servfail.secret.test",
-    ] {
+    for name in ["slow.secret.test", "slow.b.secret.test"] {
+        common::data(&dns, name, RecordType::A).await;
+    }
+    // Each recursor has its line, also one that answers with a failure.
+    let two = Recursor::start(2).await;
+    let list = [two.addr, one.addr];
+    let dns = common::dns(&server, &recursors(&list, time));
+    for name in ["refused.secret.test", "servfail.secret.test"] {
         common::data(&dns, name, RecordType::A).await;
     }
     let log = std::fs::read_to_string(file.path()).unwrap();
     let (debug, above): (Vec<_>, Vec<_>) = log.lines().partition(|l| l.contains(" DEBUG "));
     assert!(!above.iter().any(|l| l.contains("secret")), "{above:?}");
     let named = debug.iter().filter(|l| l.contains("secret"));
-    assert_eq!(named.count(), 3, "{debug:?}");
+    assert_eq!(named.count(), 2 + 2 * 2, "{debug:?}");
     // Once a minute.
-    let text = format!("recursor {} did not answer: ", one.addr);
-    let warned: Vec<_> = above.iter().filter(|l| l.contains(&text)).collect();
-    assert_eq!(warned.len(), 1, "{above:?}");
-    assert!(warned[0].contains(" WARN "), "{warned:?}");
+    let warned: Vec<_> = above.iter().filter(|l| l.contains("recursor ")).collect();
+    let texts = [
+        format!("recursor {} did not answer: nothing within 50ms", one.addr),
+        format!("recursor {} answered: Query Refused", two.addr),
+        format!("recursor {} answered: Query Refused", one.addr),
+    ];
+    assert_eq!(warned.len(), 3, "{above:?}");
+    for (line, text) in warned.iter().zip(texts) {
+        assert!(line.contains(" WARN ") && line.contains(&text), "{line}");
+    }
 }
 
 // req: DNSS-003, DNS-006

@@ -16,7 +16,7 @@ use kiyome_core::{Env, rng::shuffle};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::OnceCell;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use tracing::{debug, warn};
 use unsu_config::{Config, RECURSION_TIME, RecursorStrategy};
 use unsu_server::{Conns, Rare};
@@ -27,6 +27,13 @@ use crate::packet::{Asked, encode, question_bytes, udp_size};
 /// thirty-second of the files that may be open, as each has one socket at most; half of them for one
 /// client (unsu value; ruling: REC-Q3).
 const PLACES: u64 = 128;
+
+/// How long an equal question fails after one that did (unsu value; RFC 9520 §3.2; ruling: REC-Q6).
+/// So a resolver that sends everything back and asks again after a failure ends its own circle.
+const FAILED_FOR: Duration = Duration::from_secs(5);
+
+/// The most failures that are kept; others are not (unsu value).
+const FAILED: usize = 1024;
 
 /// The bytes before the question (RFC 1035 §4.1.1).
 const HEADER: usize = 12;
@@ -82,7 +89,7 @@ pub(crate) enum Verdict {
     /// It ends the search.
     Answer,
     /// The next recursor is asked.
-    Failure,
+    Failure(ResponseCode),
     /// It may be forged: the wait goes on.
     Ignored,
 }
@@ -104,7 +111,7 @@ pub(crate) fn accept(question: &Question, id: u16, packet: &[u8]) -> Verdict {
         (1, _) if !begins_with(rest, &question.query) => Verdict::Ignored,
         (1, true) => Verdict::Answer,
         // Some resolvers leave the question out of a FORMERR.
-        (0 | 1, false) => Verdict::Failure,
+        (0 | 1, false) => Verdict::Failure(ResponseCode::from_low(more & 0xf)),
         _ => Verdict::Ignored,
     }
 }
@@ -186,9 +193,18 @@ pub(crate) enum NoAnswer {
 /// A search under way: the answer, or `None` if every recursor failed.
 type Search = OnceCell<Option<Arc<[u8]>>>;
 
+#[derive(Default)]
+struct Searches {
+    /// Never more than there are places.
+    under_way: HashMap<Question, Weak<Search>>,
+    /// Those that failed, and when.
+    failed: HashMap<Question, Instant>,
+}
+
 /// The recursors, and who waits for them.
 pub(crate) struct Recursion {
-    recursors: Vec<SocketAddr>,
+    /// With the warning of each.
+    recursors: Vec<(SocketAddr, Rare)>,
     strategy: RecursorStrategy,
     /// For each recursor.
     time: Duration,
@@ -198,9 +214,7 @@ pub(crate) struct Recursion {
     /// Of UDP and of TCP.
     places: [Conns; 2],
     all_places: u64,
-    /// Never more than there are places.
-    searches: Mutex<HashMap<Question, Weak<Search>>>,
-    slow: Rare,
+    searches: Mutex<Searches>,
 }
 
 impl Recursion {
@@ -208,7 +222,11 @@ impl Recursion {
     pub(crate) fn new(config: &Config, env: Env) -> Option<Self> {
         let dns = &config.dns;
         (!dns.recursors.is_empty()).then(|| Self {
-            recursors: dns.recursors.clone(),
+            recursors: dns
+                .recursors
+                .iter()
+                .map(|r| (*r, Rare::default()))
+                .collect(),
             strategy: dns.recursor_strategy,
             time: dns.recursor_timeout,
             is_open: config.compat_mode,
@@ -217,7 +235,6 @@ impl Recursion {
             // The system does not refuse this; 1024 is its usual limit.
             all_places: (unsu_sys::open_files().unwrap_or(1024) / 32).clamp(2, PLACES),
             searches: Mutex::default(),
-            slow: Rare::default(),
         })
     }
 
@@ -237,26 +254,45 @@ impl Recursion {
         let of_client = u32::try_from(self.all_places / 2).unwrap_or(u32::MAX);
         let place = places.take(client, of_client, self.all_places);
         let _place = place.map_err(|_| NoAnswer::NoPlace)?;
-        let search = self.search(question);
+        let search = self.search(question)?;
         // If the client that asks goes, the next one that waits asks. The limit is within: else a
         // query that comes back in a circle would begin a search of its own when the first ends.
         let answer = search.get_or_init(async || {
             let answer = timeout(RECURSION_TIME, self.ask_all(question)).await;
-            answer.ok().flatten()
+            let answer = answer.ok().flatten();
+            if answer.is_none() {
+                self.keep(question);
+            }
+            answer
         });
         answer.await.clone().ok_or(NoAnswer::Failed)
     }
 
-    /// That of an equal question, or a new one.
-    fn search(&self, question: &Question) -> Arc<Search> {
+    /// That of an equal question, or a new one, unless an equal one has just failed.
+    fn search(&self, question: &Question) -> Result<Arc<Search>, NoAnswer> {
         let mut searches = self.searches.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(search) = searches.get(question).and_then(Weak::upgrade) {
-            return search;
+        let failed = searches.failed.get(question);
+        if failed.is_some_and(|at| at.elapsed() < FAILED_FOR) {
+            return Err(NoAnswer::Failed);
         }
-        searches.retain(|_, search| search.strong_count() > 0);
+        let under_way = &mut searches.under_way;
+        if let Some(search) = under_way.get(question).and_then(Weak::upgrade) {
+            return Ok(search);
+        }
+        under_way.retain(|_, search| search.strong_count() > 0);
         let search = Arc::default();
-        searches.insert(question.clone(), Arc::downgrade(&search));
-        search
+        under_way.insert(question.clone(), Arc::downgrade(&search));
+        Ok(search)
+    }
+
+    /// `question` has failed.
+    fn keep(&self, question: &Question) {
+        let mut searches = self.searches.lock().unwrap_or_else(PoisonError::into_inner);
+        let failed = &mut searches.failed;
+        failed.retain(|_, at| at.elapsed() < FAILED_FOR);
+        if failed.len() < FAILED {
+            failed.insert(question.clone(), Instant::now());
+        }
     }
 
     /// One try each (dns.md §19); who failed is not remembered (ruling: REC-Q9).
@@ -265,38 +301,35 @@ impl Recursion {
         if self.strategy == RecursorStrategy::Random {
             shuffle(&**self.env.rng(), &mut recursors);
         }
-        for recursor in recursors {
+        for (recursor, warning) in recursors {
             // ruling: REC-Q12: names only at debug. unsu text
             let problem = match timeout(self.time, self.exchange(recursor, question)).await {
-                Ok(Ok(Some(answer))) => return Some(answer.into()),
-                Ok(Ok(None)) => {
-                    debug!(query = %question.query, "recursor {recursor} answered with a failure");
-                    continue;
-                }
-                Ok(Err(e)) => e.to_string(),
-                Err(_) => format!("nothing within {:?}", self.time),
+                Ok(Ok(Ok(answer))) => return Some(answer.into()),
+                Ok(Ok(Err(code))) => format!("answered: {code}"),
+                Ok(Err(e)) => format!("did not answer: {e}"),
+                Err(_) => format!("did not answer: nothing within {:?}", self.time),
             };
-            if let Some(left_out) = self.slow.due() {
-                warn!(left_out, "recursor {recursor} did not answer: {problem}");
+            if let Some(left_out) = warning.due() {
+                warn!(left_out, "recursor {recursor} {problem}");
             }
-            debug!(query = %question.query, "recursor {recursor} did not answer: {problem}");
+            debug!(query = %question.query, "recursor {recursor} {problem}");
         }
         None
     }
 
-    /// The answer of `recursor`, or `None` if it tells of a failure.
+    /// The answer of `recursor`, or its code if that tells of a failure.
     async fn exchange(
         &self,
         recursor: SocketAddr,
         question: &Question,
-    ) -> io::Result<Option<Vec<u8>>> {
+    ) -> io::Result<Result<Vec<u8>, ResponseCode>> {
         // ruling: REC-Q5: from the system, as `env.rng()` is not for secrets.
         let [.., i1, i0] = self.env.ids().generate().into_bytes();
         let id = u16::from_be_bytes([i1, i0]);
         let query = question.packet(id).ok_or(io::ErrorKind::InvalidInput)?;
         let judge = |packet: &[u8]| match accept(question, id, packet) {
-            Verdict::Answer => Some(Some(packet.to_vec())),
-            Verdict::Failure => Some(None),
+            Verdict::Answer => Some(Ok(packet.to_vec())),
+            Verdict::Failure(code) => Some(Err(code)),
             Verdict::Ignored => None,
         };
         if question.tcp {
@@ -305,13 +338,11 @@ impl Recursion {
             let len = u16::try_from(query.len()).map_err(io::Error::other)?;
             io.write_all(&[&len.to_be_bytes(), &query[..]].concat())
                 .await?;
-            loop {
-                let mut packet = vec![0; io.read_u16().await?.into()];
-                io.read_exact(&mut packet).await?;
-                if let Some(end) = judge(&packet) {
-                    return Ok(end);
-                }
-            }
+            let mut packet = vec![0; io.read_u16().await?.into()];
+            io.read_exact(&mut packet).await?;
+            // Nobody else can write there, so it is not forged: the recursor is at fault. unsu text
+            let end = judge(&packet);
+            return end.ok_or_else(|| io::Error::other("not an answer to the question"));
         }
         let any: IpAddr = match recursor {
             SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
@@ -348,7 +379,7 @@ fn is_inner(ip: IpAddr) -> bool {
 mod tests {
     use hickory_proto::op::OpCode;
     use hickory_proto::rr::rdata::{A, AAAA, CNAME};
-    use tokio::time::{Instant, sleep};
+    use tokio::time::sleep;
 
     use super::*;
 
@@ -376,7 +407,8 @@ mod tests {
     // req: DNSS-003, SEC-007, ARC-6
     #[test]
     fn only_the_answer_to_the_question_counts() {
-        use Verdict::{Answer, Failure, Ignored};
+        use ResponseCode as Code;
+        use Verdict::{Answer, Failure as Fails, Ignored};
         const RIGHT: &[u8] = b"\x02ok\x04test\0\0\x41\0\x01";
         let question = Question::of(&asked("ok.test.", 65, None, false)).unwrap();
         let one = [1, 0, 0, 0];
@@ -394,12 +426,19 @@ mod tests {
                 b"\x02oK\x04TEst\0\0\x41\0\x01",
                 Answer,
             ),
-            ("SERVFAIL", ID, 0x8182, one, RIGHT, Failure),
-            ("REFUSED", ID, 0x8185, one, RIGHT, Failure),
-            ("NOTIMP", ID, 0x8184, one, RIGHT, Failure),
-            ("FORMERR", ID, 0x8181, one, RIGHT, Failure),
-            ("FORMERR alone", ID, 0x8181, none, b"", Failure),
-            ("SERVFAIL alone", ID, 0x8182, none, b"", Failure),
+            ("SERVFAIL", ID, 0x8182, one, RIGHT, Fails(Code::ServFail)),
+            ("REFUSED", ID, 0x8185, one, RIGHT, Fails(Code::Refused)),
+            ("NOTIMP", ID, 0x8184, one, RIGHT, Fails(Code::NotImp)),
+            ("FORMERR", ID, 0x8181, one, RIGHT, Fails(Code::FormErr)),
+            ("FORMERR alone", ID, 0x8181, none, b"", Fails(Code::FormErr)),
+            (
+                "SERVFAIL alone",
+                ID,
+                0x8182,
+                none,
+                b"",
+                Fails(Code::ServFail),
+            ),
             ("a query", ID, 0x0100, one, RIGHT, Ignored),
             ("another ID", ID + 1, 0x8180, one, RIGHT, Ignored),
             ("another ID, FORMERR", ID + 1, 0x8181, none, b"", Ignored),
@@ -584,12 +623,75 @@ mod tests {
         // ruling: REC-Q6
         let of = |name| Question::of(&asked(name, 1, None, false)).unwrap();
         let recursion = recursion("");
-        let under_way = recursion.search(&of("a.test."));
+        let under_way = recursion.search(&of("a.test.")).unwrap();
         for name in ["b.test.", "c.test.", "d.test."] {
-            recursion.search(&of(name));
+            recursion.search(&of(name)).unwrap();
         }
-        assert_eq!(recursion.searches.lock().unwrap().len(), 2);
-        assert!(Arc::ptr_eq(&under_way, &recursion.search(&of("A.test."))));
+        assert_eq!(recursion.searches.lock().unwrap().under_way.len(), 2);
+        let same = recursion.search(&of("A.test.")).unwrap();
+        assert!(Arc::ptr_eq(&under_way, &same));
+    }
+
+    // req: DNSS-003, SEC-007
+    #[tokio::test(start_paused = true)]
+    async fn a_failure_is_kept_for_a_while() {
+        // ruling: REC-Q6
+        let recursor = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let recursion = with(&format!(
+            "recursors = [\"{}\"]",
+            recursor.local_addr().unwrap()
+        ));
+        let question = Question::of(&asked("a.test.", 1, None, false)).unwrap();
+        let client = Ipv4Addr::LOCALHOST.into();
+        let start = Instant::now();
+        assert_eq!(
+            recursion.ask(&question, client).await,
+            Err(NoAnswer::Failed)
+        );
+        let mut packet = [0; 512];
+        assert!(recursor.try_recv(&mut packet).is_ok());
+        for after in [0, 4999] {
+            let failed = Instant::now();
+            sleep(Duration::from_millis(after)).await;
+            assert_eq!(
+                recursion.ask(&question, client).await,
+                Err(NoAnswer::Failed)
+            );
+            assert_eq!(failed.elapsed().as_millis(), u128::from(after));
+            assert!(recursor.try_recv(&mut packet).is_err());
+        }
+        assert_eq!(start.elapsed().as_millis(), 2000 + 4999);
+        sleep(Duration::from_millis(1)).await;
+        let answers = async {
+            let (len, from) = recursor.recv_from(&mut packet).await.unwrap();
+            packet[2] |= 0x80;
+            recursor.send_to(&packet[..len], from).await.unwrap();
+        };
+        let (answer, ()) = tokio::join!(recursion.ask(&question, client), answers);
+        assert!(answer.is_ok());
+        // An answer is not kept.
+        assert!(
+            recursion
+                .search(&question)
+                .is_ok_and(|search| search.get().is_none())
+        );
+    }
+
+    // req: DNSS-003, SEC-007
+    #[tokio::test(start_paused = true)]
+    async fn not_all_failures_are_kept() {
+        // ruling: REC-Q6
+        let recursion = recursion("");
+        let of = |i| Question::of(&asked(&format!("n{i}.test."), 1, None, false)).unwrap();
+        for i in 0..=1024 {
+            recursion.keep(&of(i));
+        }
+        assert!(recursion.search(&of(1023)).is_err());
+        assert!(recursion.search(&of(1024)).is_ok());
+        sleep(Duration::from_secs(5)).await;
+        recursion.keep(&of(1024));
+        assert!(recursion.search(&of(1024)).is_err());
+        assert_eq!(recursion.searches.lock().unwrap().failed.len(), 1);
     }
 
     // req: DNSS-003, SEC-007
