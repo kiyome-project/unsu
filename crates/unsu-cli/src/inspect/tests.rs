@@ -386,6 +386,11 @@ fn memory_has_a_bound() {
     two.extend_from_within(state(&[], 0).len()..);
     two.extend(kv("k", 500_000).repeat(140));
     assert_eq!(counted(&two, None), Ok(142));
+    // The largest record, right behind the header, and more than the reader takes at once behind it.
+    let mut largest = state(&[4, 0xc6, 3, 0xff, 0xff, 0xfb], 64);
+    largest.truncate(state(&[], 0).len() + 1 + (64 << 20));
+    largest.extend(kv("k", 500_000).repeat(280));
+    assert_eq!(counted(&largest, None), Ok(281));
     // Records that are whole add up to more.
     let many = kv("k", 900_000).repeat(80);
     assert_eq!(counted(&state(&many, 0), None), Ok(80));

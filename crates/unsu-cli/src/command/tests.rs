@@ -282,7 +282,9 @@ fn exit_codes() {
             assert!(!err.contains("Usage"), "{err}");
         } else {
             assert_eq!(first(&err), first(&golden(&format!("{case}.stderr"))));
-            assert!(err.contains("Usage: unsu kv probe"), "{err}");
+            let usage = err.split_once('\n').map(|(_, usage)| usage);
+            let usage = usage.unwrap_or_default();
+            assert!(usage.starts_with("Usage: unsu kv probe"), "{err}");
         }
     }
     let (exit, _, err) = run_with(PROBES, &["kv", "probe", "-name"], &[]);

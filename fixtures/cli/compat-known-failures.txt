@@ -1,29 +1,46 @@
-# Cases in which unsu may differ from Consul, read by `cargo xtask fixtures compat-cli`: `CASE # reason`,
-# CASE as in golden/. A difference that is not here fails the job, and so does a line that nothing differs
-# for. A case that is missing is always a failure, listed or not. Of `help-*` and usage only the exit code,
-# the stream and the names of the flags are compared (M7-Q36). The help of commands of later phases is not
-# listed: compat-cli knows them (M7-Q6).
+# What may differ from Consul in the output of unsu, read by `cargo xtask fixtures compat-cli`:
+# `CASE.stdout # reason`, or `.stderr` or `.code`, CASE as in golden/; the other parts of the case have to
+# agree. A difference that is not here fails the job, and so does a line that nothing differs for. A case
+# that is missing, or ran another command, is always a failure. Of `help-*` and usage only the exit code,
+# the stream and the names of the flags and commands are compared, if there are any (M7-Q36). The help of
+# commands of later phases is not listed: compat-cli knows them (M7-Q6).
 
-catalog-nodes-detailed # the servers get `TaggedAddresses` and `consul-network-segment` with anti-entropy in Phase 2
-help-agent # flags that unsu does not have yet are not in its help
-kv-import-empty-list # a `[WARN]` on stderr says that nothing was imported
-members-detailed # unsu has no build revision of Consul, and its servers have the tags `unsu` and `unsu_group` (M4d-Q94)
-validate-bad-syntax # the text of a syntax error is unsu's own; it names the line and the column
-validate-wrong-format # the text of a syntax error is unsu's own; it names the line and the column
-version # names unsu and the version of Consul that it is compatible with (M7-Q29)
-version-json # no build revision or date of Consul, and the field `UnsuVersion` more (M7-Q29)
+catalog-nodes-detailed.stdout # the servers get `TaggedAddresses` and `consul-network-segment` with anti-entropy in Phase 2
+help-agent.stdout # flags that unsu does not have yet are not in its help
+help-version-flag.stdout # names unsu and the version of Consul that it is compatible with (M7-Q29)
+kv-import-empty-list.stderr # a `[WARN]` on stderr says that nothing was imported
+members-detailed.stdout # unsu has no build revision of Consul, and its servers have the tags `unsu` and `unsu_group` (M4d-Q94)
+validate-bad-syntax.stderr # the text of a syntax error is unsu's own; it names the line and the column
+validate-wrong-format.stderr # the text of a syntax error is unsu's own; it names the line and the column
+version-json.stdout # no build revision or date of Consul, and the field `UnsuVersion` more (M7-Q29)
+version.stdout # names unsu and the version of Consul that it is compatible with (M7-Q29)
 
-help-lock # not built yet
-lock-child-fails # not built yet
-lock-child-fails-exit-code # not built yet
-lock-child-ok # not built yet
-lock-child-output # not built yet
-lock-held-key # not built yet
-lock-name # not built yet
-lock-no-args # not built yet
-lock-no-child # not built yet
-lock-semaphore # not built yet
-lock-semaphore-zero # not built yet
-lock-timeout # not built yet
-lock-timeout-verbose # not built yet
-lock-unquoted-words # not built yet
+help-lock.code # not built yet
+help-lock.stdout # not built yet
+help-lock.stderr # not built yet
+lock-child-fails.code # not built yet
+lock-child-fails.stderr # not built yet
+lock-child-fails-exit-code.code # not built yet
+lock-child-fails-exit-code.stderr # not built yet
+lock-child-ok.code # not built yet
+lock-child-ok.stdout # not built yet
+lock-child-ok.stderr # not built yet
+lock-child-output.code # not built yet
+lock-child-output.stdout # not built yet
+lock-child-output.stderr # not built yet
+lock-held-key.stdout # not built yet
+lock-name.code # not built yet
+lock-name.stdout # not built yet
+lock-name.stderr # not built yet
+lock-no-args.stderr # not built yet
+lock-no-child.stderr # not built yet
+lock-semaphore.code # not built yet
+lock-semaphore.stdout # not built yet
+lock-semaphore.stderr # not built yet
+lock-semaphore-zero.stderr # not built yet
+lock-timeout.stderr # not built yet
+lock-timeout-verbose.stdout # not built yet
+lock-timeout-verbose.stderr # not built yet
+lock-unquoted-words.code # not built yet
+lock-unquoted-words.stdout # not built yet
+lock-unquoted-words.stderr # not built yet

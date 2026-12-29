@@ -15,7 +15,12 @@
 #   CLUSTER    "running": this script neither starts nor stops a cluster
 #   VALIDATE   what `podman run` gets for the `validate` cases: options, image and program
 #   ONLY       a regular expression: only the cases with such a name
+# With one of them OUTDIR has to be given: golden/ is what Consul says, whole.
 set -uo pipefail
+if [ -z "${1:-}" ] && [ -n "${CONTAINER:-}${PROGRAM:-}${ADDR:-}${CLUSTER:-}${VALIDATE:-}${ONLY:-}" ]; then
+    echo "record.sh: CONTAINER, PROGRAM, ADDR, CLUSTER, VALIDATE and ONLY need an OUTDIR" >&2
+    exit 1
+fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/fixtures/cli
 OUT=${1:-$HERE/golden}

@@ -15,14 +15,14 @@ use crate::compat::{MISSING, check_list, exit_code, read_list};
 #[derive(Debug, Parser)]
 #[command(name = "xtask fixtures compat-cli")]
 struct Args {
-    /// The recordings of Consul: `CASE.stdout`, `CASE.stderr` and `CASE.code`, as
+    /// The recordings of Consul: `CASE.cmd`, `CASE.stdout`, `CASE.stderr` and `CASE.code`, as
     /// `fixtures/cli/record.sh` writes them.
     #[arg(long)]
     recorded: PathBuf,
     /// The output of unsu, in files of the same names.
     #[arg(long)]
     actual: PathBuf,
-    /// The known failures: `CASE # reason` on a line.
+    /// The known failures: `CASE.stdout # reason`, or `.stderr` or `.code`, on a line.
     #[arg(long)]
     known: PathBuf,
     /// How many of the cases that do not wait must agree.
@@ -69,6 +69,19 @@ const NOT_COMPARED: [&str; 8] = [
     "upgrade-version-tag",
 ];
 
+/// What unsu says before the usage when it does not know the command, where Consul says nothing.
+// ruling: M7-Q5
+const UNKNOWN: [(&str, &str); 5] = [
+    ("help-license", "unknown command: license\n"),
+    ("help-namespace", "unknown command: namespace\n"),
+    ("help-partition", "unknown command: partition\n"),
+    ("help-unknown", "unknown command: bogus\n"),
+    (
+        "usage-kv-unknown",
+        "unknown command (it is not shown, as it may be a secret)\n",
+    ),
+];
+
 /// Runs the command. Returns the exit code of the process.
 pub fn run(
     args: impl IntoIterator<Item = OsString>,
@@ -87,29 +100,38 @@ fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
         "no recordings in {}",
         args.recorded.display()
     );
-    let mut found = Vec::new();
+    // What no line on the list excuses, and what one can.
+    let (mut wrong, mut found) = (Vec::new(), Vec::new());
     let (mut agree, mut waiting) = (0, 0);
     for name in &recorded {
         let want = Case::read(&args.recorded, name)?;
         let want = want.with_context(|| format!("the recording {name} is not whole"))?;
         let got = Case::read(&args.actual, name)?;
         let word = name.strip_prefix("help-").filter(|w| WAITING.contains(w));
-        let differences = match (got, word) {
-            (None, _) => vec![MISSING.to_owned()],
-            (Some(got), Some(word)) => got.waits(word),
-            (Some(got), None) => want.differences(&got, name),
+        waiting += usize::from(word.is_some());
+        let what = match (&got, word) {
+            (None, _) => MISSING,
+            (Some(got), _) if got.cmd != want.cmd => "not the command that was recorded",
+            (Some(got), Some(word)) if !got.waits(word) => {
+                "it should wait for a later phase, with exit code 1 and a text that says so"
+            }
+            (Some(_), Some(_)) => continue,
+            (Some(got), None) => {
+                let differences = want.differences(got, name);
+                agree += usize::from(differences.is_empty());
+                let named = differences.into_iter();
+                found.extend(named.map(|(part, what)| (format!("{name}.{part}"), what)));
+                continue;
+            }
         };
-        if word.is_some() {
-            waiting += 1;
-        } else if differences.is_empty() {
-            agree += 1;
-        }
-        found.extend(differences.into_iter().map(|what| (name.clone(), what)));
+        wrong.push((name, what));
     }
-    let new = actual.difference(&recorded);
-    found.extend(new.map(|name| (name.clone(), "not recorded".to_owned())));
+    wrong.extend(actual.difference(&recorded).map(|n| (n, "not recorded")));
+    for (name, what) in &wrong {
+        writeln!(out, "{name}: {what}")?;
+    }
 
-    let mut ok = check_list(&list, &found, |_| true, out)?;
+    let mut ok = check_list(&list, &found, |_| true, out)? && wrong.is_empty();
     let total = recorded.len() - waiting;
     if agree * 100 < total * args.least {
         ok = false;
@@ -133,6 +155,7 @@ fn cases(dir: &Path) -> Result<BTreeSet<String>> {
 
 /// What a command did.
 struct Case {
+    cmd: String,
     code: String,
     stdout: String,
     stderr: String,
@@ -149,61 +172,78 @@ impl Case {
                 Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
             }
         };
-        let (code, stdout, stderr) = (read("code")?, read("stdout")?, read("stderr")?);
-        Ok(code
-            .zip(stdout)
-            .zip(stderr)
-            .map(|((code, stdout), stderr)| Self {
-                code: code.trim().to_owned(),
-                stdout,
-                stderr,
-            }))
+        let parts = (
+            read("cmd")?,
+            read("code")?,
+            read("stdout")?,
+            read("stderr")?,
+        );
+        let (Some(cmd), Some(code), Some(stdout), Some(stderr)) = parts else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            cmd,
+            code: code.trim().to_owned(),
+            stdout,
+            stderr,
+        }))
     }
 
-    /// What is wrong if this is not `unsu WORD` of a later phase.
-    fn waits(&self, word: &str) -> Vec<String> {
+    /// Whether this is `unsu WORD` of a later phase.
+    fn waits(&self, word: &str) -> bool {
         let text = format!("unsu {word} is not supported yet: it needs ");
-        if self.code == "1" && self.stdout.is_empty() && self.stderr.starts_with(&text) {
-            Vec::new()
-        } else {
-            vec![
-                "it should wait for a later phase, with exit code 1 and a text that says so"
-                    .to_owned(),
-            ]
-        }
+        self.code == "1" && self.stdout.is_empty() && self.stderr.starts_with(&text)
     }
 
-    /// How `got` differs. Help is unsu's own text (CLI-004): of it the code, the stream and the names
-    /// of the flags count, also of the usage behind an error; of all else every byte (ruling M7-Q36).
-    fn differences(&self, got: &Self, name: &str) -> Vec<String> {
+    /// The parts in which `got` differs, and how. Help is unsu's own text (CLI-004): of it the code, the
+    /// stream and the names of the flags and commands count, also of the usage behind an error; of all
+    /// else, and of help without such names, every byte (ruling M7-Q36).
+    fn differences(&self, got: &Self, name: &str) -> Vec<(&'static str, String)> {
         let mut found = Vec::new();
         if self.code != got.code {
-            found.push(format!("code: expected {}, got {}", self.code, got.code));
+            let what = format!("expected {}, got {}", self.code, got.code);
+            found.push(("code", what));
         }
         let help = name.starts_with("help-") || name.starts_with("usage-");
         for (stream, want, got) in [
             ("stdout", &self.stdout, &got.stdout),
             ("stderr", &self.stderr, &got.stderr),
         ] {
-            let what = if !help {
-                text_that_differs(want, got)
-            } else if want.is_empty() == got.is_empty() {
-                flags_that_differ(want, got)
+            let what = if help {
+                help_that_differs(name, want, got)
             } else {
-                let is = |text: &str| if text.is_empty() { "nothing" } else { "a text" };
-                Some(format!("expected {}, got {}", is(want), is(got)))
+                text_that_differs(want, got)
             };
-            found.extend(what.map(|what| format!("{stream}: {what}")));
+            found.extend(what.map(|what| (stream, what)));
         }
         found
     }
 }
 
+fn help_that_differs(name: &str, want: &str, got: &str) -> Option<String> {
+    if !commands(want).is_empty() {
+        let unknown = UNKNOWN.iter().find(|(case, _)| *case == name);
+        usage_that_differs(unknown.map_or("", |(_, text)| text), want, got)
+    } else if !flags(want).is_empty() {
+        names_that_differ(want, got)
+    } else {
+        line_that_differs(want, got)
+    }
+}
+
 fn text_that_differs(want: &str, got: &str) -> Option<String> {
     let error = want.find("\nUsage:\n").and_then(|at| want.get(..=at));
-    match error.and_then(|error| got.strip_prefix(error)) {
-        Some(usage) => flags_that_differ(want, usage),
+    match error {
+        Some(error) => usage_that_differs(error, want, got),
         None => line_that_differs(want, got),
+    }
+}
+
+/// `got` has to be `before`, every byte of it, and then the usage with the names in `want`.
+fn usage_that_differs(before: &str, want: &str, got: &str) -> Option<String> {
+    match got.strip_prefix(before) {
+        Some(usage) if usage.starts_with("Usage: ") => names_that_differ(want, usage),
+        _ => line_that_differs(&format!("{before}Usage: "), got),
     }
 }
 
@@ -226,16 +266,44 @@ fn line_that_differs(want: &str, got: &str) -> Option<String> {
     }
 }
 
-fn flags_that_differ(want: &str, got: &str) -> Option<String> {
-    let (want, got) = (flags(want), flags(got));
-    let names = |names: Vec<&&str>, which: &str| {
-        let names: Vec<_> = names.into_iter().map(|name| format!("-{name}")).collect();
+/// The flags and commands that only one of two help texts describes.
+fn names_that_differ(want: &str, got: &str) -> Option<String> {
+    let names = |help: &str| -> BTreeSet<String> {
+        let flags = flags(help).into_iter().map(|name| format!("-{name}"));
+        flags
+            .chain(commands(help).into_iter().map(str::to_owned))
+            .collect()
+    };
+    let (want, got) = (names(want), names(got));
+    let differ = |names: Vec<&str>, which: &str| {
         (!names.is_empty()).then(|| format!("{which} {}", names.join(", ")))
     };
-    let less = names(want.difference(&got).collect(), "without");
-    let more = names(got.difference(&want).collect(), "with");
-    let all: Vec<_> = less.into_iter().chain(more).collect();
+    let less = want.difference(&got).map(String::as_str).collect();
+    let more = got.difference(&want).map(String::as_str).collect();
+    let all = [differ(less, "without"), differ(more, "with")];
+    let all: Vec<_> = all.into_iter().flatten().collect();
     (!all.is_empty()).then(|| all.join(", "))
+}
+
+/// The commands that a help text lists: a line each below a heading, and in that of unsu also those
+/// that wait, on one line.
+fn commands(help: &str) -> BTreeSet<&str> {
+    let mut names = BTreeSet::new();
+    let mut listed = false;
+    for line in help.lines() {
+        if let Some(waiting) = line.strip_prefix("Not supported yet: ") {
+            names.extend(waiting.split(", "));
+        }
+        if listed && line.starts_with(' ') {
+            names.extend(line.split_whitespace().next());
+        } else {
+            listed = matches!(
+                line,
+                "Available commands are:" | "Subcommands:" | "Commands:"
+            );
+        }
+    }
+    names
 }
 
 /// The flags that a help text describes: `  -name` in that of Consul, where a line of prose stands
@@ -271,7 +339,12 @@ mod tests {
             let side = dir.join(side);
             std::fs::create_dir(&side).unwrap();
             for (name, code, stdout, stderr) in cases {
-                for (what, text) in [("code", code), ("stdout", stdout), ("stderr", stderr)] {
+                for (what, text) in [
+                    ("cmd", &"consul x\n"),
+                    ("code", code),
+                    ("stdout", stdout),
+                    ("stderr", stderr),
+                ] {
                     std::fs::write(side.join(format!("{name}.{what}")), text).unwrap();
                 }
             }
@@ -307,33 +380,136 @@ mod tests {
     // req: CLI-003
     #[test]
     fn every_difference_needs_a_line_with_a_reason() {
-        for (got, what) in [
-            (("kv-get", "1", "a\nb\n", ""), "code: expected 0, got 1"),
+        for (got, part, what) in [
+            (("kv-get", "1", "a\nb\n", ""), "code", "expected 0, got 1"),
             (
                 ("kv-get", "0", "a\nc\n", ""),
-                "stdout: line 2: expected \"b\\n\", got \"c\\n\"",
+                "stdout",
+                "line 2: expected \"b\\n\", got \"c\\n\"",
             ),
             (
                 ("kv-get", "0", "a\nb", ""),
-                "stdout: line 2: expected \"b\\n\", got \"b\"",
+                "stdout",
+                "line 2: expected \"b\\n\", got \"b\"",
             ),
             (
                 ("kv-get", "0", "a\nb\n", "x"),
-                "stderr: line 1: expected the end, got \"x\"",
+                "stderr",
+                "line 1: expected the end, got \"x\"",
             ),
         ] {
             let last = "0 of 1 cases agree, 0 wait for later phases\n";
             let (code, out) = compare(&[KV], &[got], "", "0");
-            assert_eq!((code, out), (1, format!("kv-get: {what}\n{last}")));
-            let (code, out) = compare(&[KV], &[got], "kv-get # why\n", "0");
-            assert_eq!((code, out), (0, format!("kv-get: {what} (known)\n{last}")));
-            let (code, out) = compare(&[KV], &[got], "kv-get\n", "0");
+            assert_eq!((code, out), (1, format!("kv-get.{part}: {what}\n{last}")));
+            let (code, out) = compare(&[KV], &[got], &format!("kv-get.{part} # why\n"), "0");
+            assert_eq!(
+                (code, out),
+                (0, format!("kv-get.{part}: {what} (known)\n{last}"))
+            );
+            let (code, out) = compare(&[KV], &[got], &format!("kv-get.{part}\n"), "0");
             assert_eq!(code, 1);
-            assert!(out.contains("kv-get: no reason on the list\n"), "{out}");
+            assert!(
+                out.contains(&format!("kv-get.{part}: no reason on the list\n")),
+                "{out}"
+            );
         }
-        let (code, out) = compare(&[KV], &[KV], "kv-get # why\n", "0");
+        let (code, out) = compare(&[KV], &[KV], "kv-get.stdout # why\n", "0");
         assert_eq!(code, 1);
         assert!(out.contains("on the list, but nothing differs"), "{out}");
+    }
+
+    // req: CLI-003
+    #[test]
+    fn a_line_excuses_one_part_of_a_case() {
+        let got = [("kv-get", "1", "a\nc\n", "")];
+        for known in ["kv-get.stdout # why\n", "kv-get # why\n"] {
+            let (code, out) = compare(&[KV], &got, known, "0");
+            assert_eq!(code, 1);
+            assert!(out.contains("kv-get.code: expected 0, got 1\n"), "{out}");
+        }
+        let both = "kv-get.stdout # why\nkv-get.code # why\n";
+        assert_eq!(compare(&[KV], &got, both, "0").0, 0);
+    }
+
+    // req: CLI-003
+    #[test]
+    fn nothing_excuses_that_another_command_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        for (side, cmd) in [("recorded", "consul kv get a\n"), ("actual", "consul kv\n")] {
+            let side = dir.join(side);
+            std::fs::create_dir(&side).unwrap();
+            for (what, text) in [("cmd", cmd), ("code", "0"), ("stdout", ""), ("stderr", "")] {
+                std::fs::write(side.join(format!("kv-get.{what}")), text).unwrap();
+            }
+        }
+        let args = Args {
+            recorded: dir.join("recorded"),
+            actual: dir.join("actual"),
+            known: dir.join("known"),
+            least: 0,
+        };
+        for known in ["", "kv-get.cmd # why\n", "kv-get # why\n"] {
+            std::fs::write(&args.known, known).unwrap();
+            let mut out = Vec::new();
+            assert!(!compat(&args, &mut out).unwrap());
+            let out = String::from_utf8(out).unwrap();
+            let want = "kv-get: not the command that was recorded\n";
+            assert!(out.starts_with(want), "{out}");
+            assert!(out.contains("0 of 1 cases agree"), "{out}");
+        }
+    }
+
+    // req: CLI-001 (ruling M7-Q5)
+    #[test]
+    fn of_help_the_commands_count() {
+        let theirs = "Usage: consul\n\n  Words:\n\n      $ consul put\n\nSubcommands:\n    get    x\n    \
+                      decode    y\n";
+        let ours = "Usage: unsu\n\nCommands:\n  get  Words\n\nNot supported yet: decode\n\nMore\n";
+        let unknown = "unknown command: bogus\n";
+        for (name, got, want) in [
+            ("help-top", ours.to_owned(), ""),
+            ("help-top", ours.replace("decode", "decode, a"), "with a\n"),
+            (
+                "help-top",
+                ours.replace("  get", "  put"),
+                "without get, with put\n",
+            ),
+            ("help-top", String::new(), "line 1: expected \"Usage: "),
+            (
+                "help-top",
+                format!("panic\n{ours}"),
+                "line 1: expected \"Usage: ",
+            ),
+            ("help-unknown", format!("{unknown}{ours}"), ""),
+            (
+                "help-unknown",
+                ours.to_owned(),
+                "line 1: expected \"unknown command: bogus\\n\"",
+            ),
+            (
+                "help-unknown",
+                format!("{unknown}panic\n{ours}"),
+                "line 2: expected \"Usage: ",
+            ),
+        ] {
+            let recorded = [(name, "127", "", theirs)];
+            let (code, out) = compare(&recorded, &[(name, "127", "", &got)], "", "0");
+            assert_eq!(code == 0, want.is_empty(), "{out}");
+            let want = format!("{name}.stderr: {want}");
+            assert!(code == 0 || out.starts_with(&want), "{want}: {out}");
+        }
+    }
+
+    // req: CLI-003: `consul --version` is no help.
+    #[test]
+    fn help_without_names_is_compared_as_text() {
+        let recorded = [("help-version-flag", "0", "Consul v2.1.1\n", "")];
+        let actual = [("help-version-flag", "0", "unsu\n", "")];
+        let (code, out) = compare(&recorded, &actual, "", "0");
+        assert_eq!(code, 1);
+        let want = "help-version-flag.stdout: line 1: expected \"Consul v2.1.1\\n\", got ";
+        assert!(out.starts_with(want), "{out}");
     }
 
     // req: CLI-001, CLI-004
@@ -355,7 +531,7 @@ mod tests {
         let differs = |got: Output<'_>, what: &str| {
             let (code, out) = compare(&[("help-kv-get", "0", theirs, "")], &[got], "", "0");
             assert_eq!(code, 1);
-            assert!(out.starts_with(&format!("help-kv-get: {what}\n")), "{out}");
+            assert!(out.starts_with(&format!("help-kv-get.{what}\n")), "{out}");
         };
         let other = ours.replace("ca-file", "ca-fil");
         differs(
@@ -365,7 +541,7 @@ mod tests {
         differs(("help-kv-get", "1", ours, ""), "code: expected 0, got 1");
         differs(
             ("help-kv-get", "0", "", ours),
-            "stdout: expected a text, got nothing",
+            "stdout: without -ca-file, -stale",
         );
     }
 
@@ -375,11 +551,18 @@ mod tests {
         let theirs = "no flag -x\nUsage:\n  -wan\n    \tWords\n";
         let recorded = [("members-x", "1", "", theirs)];
         for (ours, want) in [
-            ("no flag -x\nWords\n\nUsage: unsu\n      --wan  x\n", ""),
-            ("no flag -x\nUsage:\n", "members-x: stderr: without -wan\n"),
+            ("no flag -x\nUsage: unsu\n      --wan  x\n", ""),
+            (
+                "no flag -x\npanic\nUsage: unsu\n      --wan  x\n",
+                "members-x.stderr: line 2: expected \"Usage: ",
+            ),
+            (
+                "no flag -x\nUsage: unsu\n",
+                "members-x.stderr: without -wan\n",
+            ),
             (
                 "no flag -y\n      --wan  x\n",
-                "members-x: stderr: line 1: expected \"no flag -x\\n\", got \"no flag -y\\n\"\n",
+                "members-x.stderr: line 1: expected \"no flag -x\\n\", got \"no flag -y\\n\"\n",
             ),
         ] {
             let (code, out) = compare(&recorded, &[("members-x", "1", "", ours)], "", "0");
@@ -394,7 +577,7 @@ mod tests {
         let (code, out) = compare(&[KV, ("kv-put", "0", "", "")], &[KV], "kv-put # why\n", "0");
         assert_eq!(code, 1);
         assert!(out.starts_with("kv-put: missing in the replay\n"), "{out}");
-        let (code, out) = compare(&[KV], &[KV, ("new", "0", "", "")], "", "0");
+        let (code, out) = compare(&[KV], &[KV, ("new", "0", "", "")], "new # why\n", "0");
         assert_eq!(code, 1);
         assert!(out.starts_with("new: not recorded\n"), "{out}");
         let (code, out) = compare(&[], &[KV], "", "0");
@@ -439,7 +622,7 @@ mod tests {
         let known: Vec<_> = names
             .iter()
             .take(3)
-            .map(|name| format!("{name} # why\n"))
+            .map(|name| format!("{name}.stdout # why\n"))
             .collect();
         let known = known.concat();
         assert_eq!(compare(&cases(0), &cases(3), &known, "85").0, 0);

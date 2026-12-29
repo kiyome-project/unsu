@@ -34,14 +34,15 @@
 #               them empty and `down -v` leaves the files there.
 #               One test run per `up`: the unsu leader names a Go server once per term, so a
 #               rerun needs `down -v`, then `up -d`.
-#   compat      `compat-api` (fixtures/api/compat.sh) and `compat-dns` (fixtures/dns/compat.sh): three
-#               `unsu agent -server` as server-1 to server-3 with the addresses, node IDs and server.hcl of
-#               `reference`, and a Consul 2.1.1 client agent as client-1, a member that nobody asks. The
+#   compat      `compat-api` (fixtures/api/compat.sh), `compat-dns` (fixtures/dns/compat.sh) and `compat-cli`
+#               (fixtures/cli/compat.sh): three `unsu agent -server` as server-1 to server-3 with the
+#               addresses, node IDs and server.hcl of `reference`, and a Consul 2.1.1 client agent as
+#               client-1, a member that only `compat-cli` asks. The
 #               binary is mounted from target/compat/bin, and the files in target/compat/conf add to
 #               server.hcl; each server keeps its data and its log in target/compat/server-N/.
 #               Isolation: as `reference`, on an internal network of the same addresses, and no port is
-#               published. Each compat.sh gives it a compose project of its own, `unsu-compat` or
-#               `unsu-compat-dns`, so that its `down -v` leaves the volumes and networks of the other
+#               published. Each compat.sh gives it a compose project of its own, `unsu-compat`,
+#               `unsu-compat-dns` or `unsu-compat-cli`, so that its `down -v` leaves the volumes and networks of the other
 #               profiles alone. Never up twice, nor beside `reference`: the addresses are the same.
 
 name: unsu

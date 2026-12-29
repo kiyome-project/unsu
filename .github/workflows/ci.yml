@@ -217,7 +217,7 @@ jobs:
           path: |
             target/compat/cli/
             target/compat/cli-server/
-            target/compat/logs/
+            target/compat/cli-logs/
 
   # Isolated job (CR-4, CR-7): the only place the BUSL reference tree is fetched.
   # No secrets beyond the read-only token, nothing is uploaded, and the scanner prints

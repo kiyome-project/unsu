@@ -352,7 +352,8 @@ fn kind_at(file: &File, offset: usize) -> Option<u8> {
     whole.ok()?.1
 }
 
-/// Ends the input in a record that is larger than [`RECORD`], before the reader takes yet more memory.
+/// Ends the input when two times [`RECORD`] were read without a whole record. The reader takes more at
+/// once than the record that it is at, and its buffer may have doubled once more by then.
 struct Bounded<'a> {
     input: &'a mut dyn Read,
     /// The bytes since the last record that was whole.
@@ -395,6 +396,7 @@ fn count(state: &mut dyn Read, keys: Option<&Keys>) -> Result<Counts, Fault> {
     };
     let mut records = RecordReader::new(input);
     let index = StateBin::read_header(&mut records).map_err(fault)?;
+    since.set(0);
     let mut header = Vec::new();
     let written = StateBin::write_header(&mut header, index);
     written.map_err(|e| Fault::Other(e.to_string()))?;

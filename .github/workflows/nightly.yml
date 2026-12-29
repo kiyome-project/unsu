@@ -195,7 +195,7 @@ jobs:
           path: |
             target/compat/cli/
             target/compat/cli-server/
-            target/compat/logs/
+            target/compat/cli-logs/
 
   # Every target for 600 s; `ci` runs them for 60 s on each pull request.
   fuzz:

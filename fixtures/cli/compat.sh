@@ -5,7 +5,7 @@
 # The agent is asked as in the recording, so `services` and `info` are compared too. Then a fresh cluster
 # gets the commands that a server answers as well (ruling M7-Q37), and these must give the same files. Not
 # `members -wan`, as only a server knows members there.
-# What may differ is in compat-known-failures.txt. The output, and the agents' logs in logs/, stay in
+# What may differ is in compat-known-failures.txt. The output, and the agents' logs in cli-logs/, stay in
 # target/compat/. Never beside the profile `reference`, nor beside fixtures/api/compat.sh and
 # fixtures/dns/compat.sh: the addresses are the same.
 set -eu
@@ -27,9 +27,9 @@ trap down EXIT
 trap 'exit 130' INT TERM
 
 keep_logs() {
-    mkdir -p "$OUT/logs/$name"
-    for i in 1 2 3; do cp "$OUT/server-$i/log" "$OUT/logs/$name/server-$i"; done
-    podman logs "${PROJECT}_compat-client_1" >"$OUT/logs/$name/client-1" 2>&1
+    mkdir -p "$OUT/cli-logs/$name"
+    for i in 1 2 3; do cp "$OUT/server-$i/log" "$OUT/cli-logs/$name/server-$i"; done
+    podman logs "${PROJECT}_compat-client_1" >"$OUT/cli-logs/$name/client-1" 2>&1
 }
 fail() {
     echo "compat.sh: $name: $1" >&2
@@ -40,22 +40,23 @@ fail() {
 run() {
     name=$1
     down
-    ./dev compose -p "$PROJECT" --profile compat up -d >>"$OUT/logs/compose" 2>&1 || fail "no cluster"
+    ./dev compose -p "$PROJECT" --profile compat up -d >>"$OUT/cli-logs/compose" 2>&1 || fail "no cluster"
     on_server sh -s <devenv/reference/ready.sh || fail "the cluster is not ready"
     # The client writes its addresses into the catalog up to some seconds after its health check is there.
     # shellcheck disable=SC2016
     on_server sh -c 'for i in $(seq 60); do curl -sf "$1" | grep -q lan_ipv4 && exit; sleep 1; done; exit 1' \
         sh "http://$SERVER:8500/v1/catalog/node/client-1" || fail "the client is not in the catalog as a whole"
+    # --foreground: else Ctrl-C does not reach record.sh.
     CLUSTER=running CONTAINER="${PROJECT}_compat-server-1_1" PROGRAM=/opt/unsu/unsu ADDR="http://$2:8500" ONLY=$3 \
         VALIDATE="-v $PWD/$OUT/bin:/opt/unsu:ro,z $IMAGE /opt/unsu/unsu" \
-        timeout 900 fixtures/cli/record.sh "$PWD/$OUT/$1" >>"$OUT/logs/record" 2>&1 || fail "the cases did not end"
+        timeout --foreground 900 fixtures/cli/record.sh "$PWD/$OUT/$1" >>"$OUT/cli-logs/record" 2>&1 || fail "the cases did not end"
     # Each cluster has a random one.
     sed -i 's/unsu_group=[0-9a-f]*/unsu_group=<id>/' "$OUT/$1/members-detailed.stdout"
     keep_logs
 }
 
-rm -rf "$OUT/cli" "$OUT/cli-server" "$OUT/logs" "$OUT/conf"
-mkdir -p "$OUT/logs" "$OUT/conf"
+rm -rf "$OUT/cli" "$OUT/cli-server" "$OUT/cli-logs" "$OUT/conf"
+mkdir -p "$OUT/cli-logs" "$OUT/conf"
 ./dev sh -c "cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu $OUT/bin/unsu"
 run cli "$AGENT" .
 run cli-server "$SERVER" '^(members($|-[^w])|catalog-(datacenters|nodes|services($|-tags|-node|-unknown))|kv|autopilot|raft)'

@@ -388,7 +388,8 @@ pub fn parse(
     });
     given.map_err(|e| {
         if e.use_stderr() {
-            let help = cmd.render_help().to_string();
+            // The usage follows the error at once, as with Consul.
+            let help = cmd.about(None::<&str>).render_help().to_string();
             io.err(&format!(
                 "{}\n{}",
                 why(&flag_error_text(&e)),
