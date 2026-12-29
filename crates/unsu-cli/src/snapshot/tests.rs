@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::sync::mpsc::{Receiver, channel};
@@ -92,6 +93,15 @@ fn tar_of(name: &str) -> Vec<u8> {
     tar
 }
 
+/// The reference's snapshot with `more` behind the end of its tar.
+fn with_tail(more: &[u8]) -> Vec<u8> {
+    let mut tar = Vec::new();
+    let read = flate2::read::GzDecoder::new(&*reference()).read_to_end(&mut tar);
+    read.expect("gzip");
+    tar.extend(more);
+    gzip(&tar)
+}
+
 /// Snapshots that are none, and what `verify` says.
 pub(crate) fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
     let good = reference();
@@ -125,6 +135,17 @@ pub(crate) fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
             "with a byte more",
             [&*good, b"x"].concat(),
             "there are bytes behind the end of the snapshot",
+        ),
+        // `http-api.md` §9.26
+        (
+            "padded",
+            with_tail(&[0; 4608]),
+            "4608 unread uncompressed bytes remain",
+        ),
+        (
+            "junk behind the tar",
+            with_tail(&[b'x'; 800]),
+            "800 unread uncompressed bytes remain",
         ),
         (
             "gzip of something else",
@@ -213,6 +234,71 @@ fn two_saves_to_one_file() {
     assert!(err.contains("does another save run?"), "{err}");
     assert_eq!(fs::read(&file).expect("there"), b"old");
     assert_eq!(fs::read(&part).expect("there"), b"of another save");
+}
+
+// req: SNAP-001: the first save is not disturbed, and a part of a dead one is no obstacle.
+#[test]
+fn a_part_that_a_save_holds() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join("a.snap");
+    let part = dir.path().join("a.snap.unverified");
+    fs::write(&part, "of another save").expect("written");
+    let (address, requests) = serving(200, reference());
+    let save = || unsu(&["snapshot", "save", &address, text(&file)]);
+    let held = File::open(&part).expect("there");
+    held.try_lock().expect("a lock");
+    let want = format!(
+        "Error writing unverified snapshot file: another save holds {}: wait for its end\n",
+        text(&part)
+    );
+    assert_eq!(save(), (Exit::Error, String::new(), want));
+    assert_eq!(fs::read(&part).expect("there"), b"of another save");
+    assert_eq!(lines(&requests), [""; 0]);
+    drop(held);
+    assert_eq!(save().0, Exit::Ok);
+    assert_eq!(names(dir.path()), ["a.snap"]);
+}
+
+// req: SNAP-001
+#[test]
+fn what_cannot_be_replaced_says_why() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let at = |name: &str| dir.path().join(name);
+    let (address, requests) = serving(200, reference());
+    let save = |file: &Path| unsu(&["snapshot", "save", &address, text(file)]);
+    fs::create_dir_all(at("a.snap.unverified/x")).expect("a directory");
+    let (exit, _, err) = save(&at("a.snap"));
+    let want = format!(
+        "remove {}: is a directory\n",
+        text(&at("a.snap.unverified"))
+    );
+    assert!(exit == Exit::Error && err.ends_with(&want), "{err}");
+    symlink(at("a.snap.unverified"), at("daily")).expect("a link");
+    let (exit, _, err) = save(&at("daily"));
+    assert!(
+        exit == Exit::Error && err.ends_with(": file exists\n"),
+        "{err}"
+    );
+    let link = fs::symlink_metadata(at("daily")).expect("there");
+    assert!(link.is_symlink());
+    assert_eq!(lines(&requests), [""; 0]);
+}
+
+// req: SNAP-001: 8 GiB do not fit into the octal digits.
+#[test]
+fn sizes_in_a_tar() {
+    let large = [&[0x80, 0, 0, 0][..], &(9_u64 << 30).to_be_bytes()].concat();
+    for (field, want) in [
+        (&b"00000000012\0"[..], Some(10)),
+        (b"         12 ", Some(10)),
+        (&large, Some(9 << 30)),
+        (b"\0\0\0\0\0\0\0\0\0\0\0\0", None),
+        (b"0000000009x\0", None),
+        (b"\xff", None),
+        (b"", None),
+    ] {
+        assert_eq!(tar_size(field), want, "{field:?}");
+    }
 }
 
 // req: SNAP-001, SEC-004 (`fixtures/cli/more/f14-save.txt`; ruling M7-Q24)

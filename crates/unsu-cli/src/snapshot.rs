@@ -2,8 +2,8 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead as _, BufReader, Read, Seek as _, Write};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, BufRead as _, BufReader, Read, Seek as _};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
@@ -78,15 +78,22 @@ impl Run for Restore {
             ))
         })?;
         let query = self.connection.query();
-        let sent = client.snapshot_restore(file, len, &query);
-        sent.await.map_err(|e| {
-            let mut text = format!("Error restoring snapshot: {e}");
-            if e.may_have_been_done() {
-                // ruling: M7-Q26. unsu text
-                text += "\nThe restore may still be applied: look before you try again.";
+        // ruling: M7-Q26. unsu text
+        let failed = |why: &dyn Display, maybe_done| {
+            let maybe = if maybe_done {
+                "\nThe restore may still be applied: look before you try again."
+            } else {
+                ""
+            };
+            Stop::Failed(format!("Error restoring snapshot: {why}{maybe}"))
+        };
+        let signalled = signalled().map_err(|e| failed(&os_text(&e), false))?;
+        tokio::select! {
+            sent = client.snapshot_restore(file, len, &query) => {
+                sent.map_err(|e| failed(&e, e.may_have_been_done()))?;
             }
-            Stop::Failed(text)
-        })?;
+            () = signalled => return Err(failed(&STOPPED, true)),
+        }
         // unsu text: the second one
         io.written("Restored snapshot", "The restore was done.");
         Ok(Exit::Ok)
@@ -199,10 +206,11 @@ fn renaming(path: &Path, why: &str) -> Stop {
     Stop::Failed(why)
 }
 
-/// Refuses a `path` that a file cannot or must not replace: for root, a rename over `/dev/null` works.
+/// Refuses a `path` that a file cannot or must not replace: for root, a rename over `/dev/null` works,
+/// and one over a link to a directory takes the directory away from all that use the link.
 fn refuse_taken(path: &Path) -> Result<(), Stop> {
     match fs::symlink_metadata(path) {
-        Ok(there) if there.is_dir() => Err(renaming(path, "file exists")),
+        Ok(_) if path.is_dir() => Err(renaming(path, "file exists")),
         Ok(there) if !there.is_file() && !there.is_symlink() => Err(renaming(path, NOT_REGULAR)),
         _ => Ok(()),
     }
@@ -217,25 +225,79 @@ fn writing_io(e: io::Error) -> Stop {
     writing(os_text(&e))
 }
 
-/// `FILE.unverified`, as long as it is not renamed: dropping it removes the file.
+/// `FILE.unverified`, as long as it is not renamed: dropping it removes the file. Its lock says that a
+/// save runs, and the kernel lets it go with the process.
 struct Part {
     path: PathBuf,
     file: File,
 }
 
 impl Part {
-    fn new(path: PathBuf) -> Result<Self, Stop> {
-        // An old one, also a link. If it cannot go, `create_new` says so.
-        let _ = fs::remove_file(&path);
-        let mut options = OpenOptions::new();
-        let options = options.read(true).write(true).create_new(true).mode(0o600);
-        let file = options
-            .open(&path)
-            .map_err(|e| writing(format!("open {}: {}", path.display(), os_text(&e))))?;
-        Ok(Self { path, file })
+    fn new(path: &Path) -> Result<Self, Stop> {
+        let failed = |what: &str, e: &io::Error| {
+            writing(format!("{what} {}: {}", path.display(), os_text(e)))
+        };
+        // Whoever has the lock of the file under the name may remove it. The name can lead to another
+        // file until the lock is there: then all begins again.
+        for _ in 0..100 {
+            let mut options = OpenOptions::new();
+            options.read(true).write(true);
+            // Only what is there is removed: another save may have come since.
+            if let Ok(old) = fs::symlink_metadata(path) {
+                let held = if old.is_file() {
+                    let file = match options.open(path) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                        // It may be that of a running save of another user.
+                        file => file.map_err(|e| failed("open", &e))?,
+                    };
+                    let held = Self::locked(path, file)?;
+                    if !held.is_there() {
+                        continue;
+                    }
+                    Some(held)
+                } else {
+                    None
+                };
+                match fs::remove_file(path) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                        return Err(failed("remove", &e));
+                    }
+                    _ => drop(held),
+                }
+            }
+            let file = match options.create_new(true).mode(0o600).open(path) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                file => file.map_err(|e| failed("open", &e))?,
+            };
+            let part = Self::locked(path, file)?;
+            if part.is_there() {
+                return Ok(part);
+            }
+        }
+        // unsu text
+        Err(writing(format!(
+            "{} is another file each time",
+            path.display()
+        )))
     }
 
-    /// Whether the name still leads to this file: another save to the same FILE replaces it.
+    /// `file` with its lock, which another save must not have.
+    fn locked(path: &Path, file: File) -> Result<Self, Stop> {
+        match file.try_lock() {
+            // unsu text
+            Err(TryLockError::WouldBlock) => Err(writing(format!(
+                "another save holds {}: wait for its end",
+                path.display()
+            ))),
+            // A file system without locks: `is_there` still finds another save at the end.
+            Ok(()) | Err(TryLockError::Error(_)) => Ok(Self {
+                path: path.to_owned(),
+                file,
+            }),
+        }
+    }
+
+    /// Whether the name still leads to this file.
     fn is_there(&self) -> bool {
         let id = |m: fs::Metadata| (m.dev(), m.ino());
         let there = fs::symlink_metadata(&self.path).map(id).ok();
@@ -254,9 +316,8 @@ impl Drop for Part {
 /// Saves to `path` and gives the index (ruling M7-Q24). After an error `path` is as it was.
 async fn save(client: &Client, query: &Query, path: &Path) -> Result<u64, Stop> {
     // They would end the process and leave the part behind.
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(writing_io)?;
-    let mut terminate = signal(SignalKind::terminate()).map_err(writing_io)?;
-    let part = Part::new(unverified(path))?;
+    let signalled = signalled().map_err(writing_io)?;
+    let part = Part::new(&unverified(path))?;
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
     let dir = dir.unwrap_or(Path::new("."));
     // Before the work: without it nobody can say that the new name is on the disk.
@@ -264,8 +325,9 @@ async fn save(client: &Client, query: &Query, path: &Path) -> Result<u64, Stop> 
         File::open(dir).map_err(|e| writing(format!("open {}: {}", dir.display(), os_text(&e))))?;
     let index = tokio::select! {
         index = fill(client, query, &part.file) => index?,
-        _ = interrupt.recv() => return Err(stopped()),
-        _ = terminate.recv() => return Err(stopped()),
+        () = signalled => {
+            return Err(Stop::Failed(format!("Error saving snapshot: {STOPPED}")));
+        }
     };
     if !part.is_there() {
         // unsu text
@@ -294,8 +356,18 @@ fn renamed(path: &Path, synced: io::Result<()>) -> Result<(), Stop> {
 }
 
 // unsu text
-fn stopped() -> Stop {
-    Stop::Failed("Error saving snapshot: stopped by a signal".to_owned())
+const STOPPED: &str = "stopped by a signal";
+
+/// Waits for SIGINT or SIGTERM. From this call on they do not end the process.
+fn signalled() -> io::Result<impl Future<Output = ()>> {
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
 }
 
 /// Fills `file` with a snapshot, and gives its index when it is on the disk and whole.
@@ -385,18 +457,15 @@ pub(crate) fn read<T>(
     // It stops at the end of the tar: the checksum of gzip comes behind that.
     file.rewind().map_err(|e| os_text(&e))?;
     let mut gzip = flate2::bufread::GzDecoder::new(BufReader::new(file));
-    let mut tail = Tail::default();
     // Room for the other two members, and for what a tar has around them.
     let most = limits.state_bin.saturating_add(4 << 20);
-    io::copy(&mut gzip.by_ref().take(most), &mut tail).map_err(|e| eof(&e))?;
-    if tail.all == most {
+    let mut tar = gzip.by_ref().take(most);
+    let unread = behind_tar(&mut tar).map_err(|e| eof(&e))?;
+    if tar.limit() == 0 {
         // unsu text
         return Err(format!("it is larger than the limit of {most} bytes"));
     }
-    // shortcut: only zeros behind the end are seen, until kiyome-snapshot checks the end of a stream.
-    let end = tail.data.next_multiple_of(512).saturating_add(1024);
-    if tail.all > end {
-        let unread = tail.all.saturating_sub(end);
+    if unread > 0 {
         return Err(format!("{unread} unread uncompressed bytes remain"));
     }
     let behind = gzip.into_inner().fill_buf().map(|rest| !rest.is_empty());
@@ -407,27 +476,32 @@ pub(crate) fn read<T>(
     Ok(whole)
 }
 
-/// Counts the bytes that are written to it.
-#[derive(Default)]
-struct Tail {
-    all: u64,
-    /// As far as the last one that is not zero.
-    data: u64,
+/// Reads `tar`, which [`read_archive_streamed`] took, to its end: the bytes behind its two empty blocks,
+/// which no server takes.
+fn behind_tar(mut tar: impl Read) -> io::Result<u64> {
+    let filled = |block: &[u8]| block.iter().any(|&b| b != 0);
+    let mut block = Vec::new();
+    while tar.by_ref().take(512).read_to_end(&mut block)? > 0 && filled(&block) {
+        let size = tar_size(block.get(124..136).unwrap_or_default());
+        let padded = size.and_then(|size| size.checked_next_multiple_of(512));
+        let padded = padded.ok_or(io::ErrorKind::InvalidData)?;
+        io::copy(&mut tar.by_ref().take(padded), &mut io::sink())?;
+        block.clear();
+    }
+    block.clear();
+    let second = tar.by_ref().take(512).read_to_end(&mut block)?;
+    let rest = io::copy(&mut tar, &mut io::sink())?;
+    let second = if filled(&block) { second } else { 0 };
+    Ok(rest.saturating_add(u64::try_from(second).unwrap_or(u64::MAX)))
 }
 
-impl Write for Tail {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let len = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-        if let Some(at) = bytes.iter().rposition(|&b| b != 0) {
-            self.data = self.all.saturating_add(len(at)).saturating_add(1);
-        }
-        self.all = self.all.saturating_add(len(bytes.len()));
-        Ok(bytes.len())
+/// The size in the header of a member: octal digits, or from 8 GiB on a number behind a set bit.
+fn tar_size(field: &[u8]) -> Option<u64> {
+    if field.first()? & 0x80 != 0 {
+        return Some(u64::from_be_bytes(*field.last_chunk()?));
     }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    let digits = std::str::from_utf8(field).ok()?;
+    u64::from_str_radix(digits.trim_matches(['\0', ' ']), 8).ok()
 }
 
 /// `e`, or Go's words for an early end. The tar reader has only a text for that.

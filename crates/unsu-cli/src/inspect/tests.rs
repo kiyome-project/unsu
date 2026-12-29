@@ -271,7 +271,7 @@ fn a_damaged_file_shows_nothing() {
 
 // req: SNAP-001 (`fixtures/cli/more/f15-inspect.txt`)
 #[test]
-fn members_that_miss_and_blocks_too_many() {
+fn members_that_miss() {
     let mut tar = Vec::new();
     let read = flate2::read::GzDecoder::new(&*reference()).read_to_end(&mut tar);
     read.expect("gzip");
@@ -294,10 +294,6 @@ fn members_that_miss_and_blocks_too_many() {
         (
             [&tar[..sums], &[0; 1024]].concat(),
             format!("{integrity}file missing for \"meta.json\""),
-        ),
-        (
-            [&*tar, &[0; 4608]].concat(),
-            "4608 unread uncompressed bytes remain".to_owned(),
         ),
     ] {
         let (exit, out, err) = inspected(&gzip(&tar), &[]);

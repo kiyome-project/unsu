@@ -401,7 +401,8 @@ unsu snapshot restore /var/backups/unsu/today.snap
 
 - **Look at the exit code.** 0 means that the file is whole, that its checksums are right and that it is on the disk under its name. After any other code the file is the old one, byte for byte, or not there if there was none; the reason is on standard error. There are three exceptions: code 141, when nobody read the output (see "Exit codes"); `The snapshot was saved.`, when it could not be written; and `Error syncing the directory`, when a crash may undo the last step.
 - The snapshot is written to `FILE.unverified` beside `FILE`, which needs the room for both, and takes its name only at the end. After an error, Ctrl-C or a SIGTERM the part is removed. After `kill -9`, a SIGHUP or a crash it can stay: **a file that ends in `.unverified` is no backup.** The next save to the same `FILE` removes it.
-- The file belongs to the user who runs the command and has the rights 0600, whatever the old one had. A link in the place of `FILE` is replaced, not followed. Two saves to the same `FILE` at once do no harm: at worst one of them ends with an error.
+- The file belongs to the user who runs the command and has the rights 0600, whatever the old one had. A link in the place of `FILE` is replaced, not followed. While one save to a `FILE` runs, a second one is refused at once, with exit code 1, and does not disturb it. This goes by a lock on `FILE.unverified`. On a file system without locks, as some network ones are, the second one takes the place of the first, which then ends with an error; `FILE` stays whole there too, but saves that overlap all the time never make a backup.
+- A `FILE` that is a directory or a link to one is refused. The directory of `FILE` must be readable too, not only writable, as it is synced at the end.
 - A cron job, with a file for each day of the week:
 
   ```
@@ -419,9 +420,9 @@ unsu snapshot restore /var/backups/unsu/today.snap
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **The file is checked first**, and one that is cut, damaged or padded with zeros at the end of its tar is not sent: `Nothing was sent to the server.`
+- **The file is checked first**, and one that is cut, damaged or followed by more bytes, as by a tar program that pads its archives, is not sent: `Nothing was sent to the server.`
 - **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
-- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, after Ctrl-C too, once all of the file has arrived. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
+- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, once all of the file has arrived. So Ctrl-C and SIGTERM end `unsu` with exit code 1 and `The restore may still be applied`. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
 - An upload that breaks off changes nothing. In an answer of the server `may still apply` means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
 - **A large restore can hold up other writes for some seconds.** Those that wait too long fail with `no commit within the propose timeout`.
 - **Every server writes a snapshot right after a restore**, and then removes the restore from its log. A server that was away meanwhile gets that snapshot. **The next restore waits for that**, for a minute at most, and its answer comes that much later: ten restores of 57 MiB without a pause took 18.5 s, of which some 7 s were waiting.

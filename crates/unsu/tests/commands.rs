@@ -416,6 +416,30 @@ fn save_then_restore() {
     assert!(all.bytes().eq(ok(&one, &["kv", "export"]).bytes()) && all.contains("big/19"));
     assert!(!all.contains("only/two"));
 
+    // req: SNAP-001: saves that overlap all the time still give backups.
+    fs::write(&file, "old").unwrap();
+    let twelve: Vec<_> = (0..12)
+        .map(|_| {
+            let mut cmd = sh(&one, "exec \"$0\" snapshot save \"$1\"", &file);
+            let save = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            save.unwrap()
+        })
+        .collect();
+    let mut done = 0;
+    for save in twelve {
+        let out = save.wait_with_output().unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        if out.status.success() {
+            done += 1;
+        } else {
+            assert!(err.contains(": another save holds "), "{err}");
+        }
+    }
+    assert!(done > 0);
+    ok(&one, &["snapshot", "inspect", path]);
+    assert_eq!(file_names(&dir), ["a.snap"]);
+
     ok(
         &one,
         &["snapshot", "save", "-append-filename=version,dc", path],
@@ -465,6 +489,32 @@ fn a_signal_ends_a_save_without_a_trace() {
         assert_eq!(out.stderr, b"Error saving snapshot: stopped by a signal\n");
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(file_names(tmp.path()), ["a.snap"]);
+    }
+}
+
+// req: SNAP-002, CLI-004: whoever presses Ctrl-C learns that it may be done.
+#[test]
+fn a_signal_in_a_restore_says_what_may_be() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/snapshot/consul-2.1.1/snapshot.snap"
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    for signal in [Signal::SIGINT, Signal::SIGTERM] {
+        let script = "exec \"$0\" snapshot restore \"$1\"";
+        let mut cmd = sh(&addr, script, Path::new(file));
+        let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+        let child = child.unwrap();
+        // It reads the beginning, and never answers.
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.read_exact(&mut [0; 4]).unwrap();
+        kill(Pid::from_raw(child.id().try_into().unwrap()), signal).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!((out.status.code(), &*out.stdout), (Some(1), &b""[..]));
+        let want = "Error restoring snapshot: stopped by a signal\n\
+                    The restore may still be applied: look before you try again.\n";
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), want);
     }
 }
 
