@@ -685,6 +685,12 @@ fn recursor(s: &str) -> Result<SocketAddr, &'static str> {
     if addr.ip().is_unspecified() || addr.ip().is_multicast() || is_broadcast {
         return Err("is not the address of one host");
     }
+    if let SocketAddr::V6(v6) = addr
+        && v6.ip().is_unicast_link_local()
+        && v6.scope_id() == 0
+    {
+        return Err("needs the number of its interface, as in [fe80::1%2]:53");
+    }
     Ok(addr)
 }
 

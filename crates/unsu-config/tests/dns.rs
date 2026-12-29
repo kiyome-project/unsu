@@ -299,10 +299,14 @@ fn bad_recursors_are_refused() {
         "ff02::1",
         "255.255.255.255",
         "::ffff:255.255.255.255",
+        "fe80::1",
+        "[febf::1]:54",
     ] {
         let text = err(&hcl(&recursors(&format!("\"192.0.2.1\", \"{bad}\""))));
         let start = format!("Invalid recursor address: \"{bad}\"");
         assert!(text.starts_with(&start), "{text}");
+        let is_link_local = bad.contains("fe");
+        assert_eq!(text.contains("[fe80::1%2]:53"), is_link_local, "{text}");
     }
     // unsu text
     assert_eq!(
