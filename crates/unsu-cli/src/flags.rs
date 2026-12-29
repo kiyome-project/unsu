@@ -361,6 +361,17 @@ mod tests {
         }
     }
 
+    // req: SEC-004
+    #[test]
+    fn a_command_that_is_none_is_not_repeated() {
+        let cmd = clap::Command::new("probe").subcommand(clap::Command::new("on"));
+        let e = cmd.try_get_matches_from(["probe", "c2Vj"]).unwrap_err();
+        assert_eq!(
+            flag_error_text(&e),
+            "unknown command (it is not shown, as it may be a secret)"
+        );
+    }
+
     // req: CLI-002
     #[test]
     fn bad_values_name_their_flag() {
