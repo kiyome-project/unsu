@@ -258,11 +258,14 @@ fn commands_that_wait_say_so() {
     let mut all = Vec::new();
     waiting(TREE, &[], &mut all);
     let names: Vec<_> = all.iter().map(|w| w.join(" ")).collect();
-    // The table of the plan (`docs/superpowers/plans/2026-12-29-m7-cli.md`).
+    // The table of the plan (`docs/superpowers/plans/2026-12-29-m7-cli.md`), then what comes with M7
+    // itself: each goes away with its command.
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
-        resource,operator feature,operator usage,operator utilization,snapshot decode"
+        resource,operator feature,operator usage,operator utilization,snapshot decode,\
+        kv,lock,services register,services deregister,snapshot save,snapshot restore,\
+        snapshot inspect,operator raft,operator autopilot"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -292,32 +295,12 @@ fn commands_that_wait_say_so() {
         top.contains("  version ") && !top.contains("  acl "),
         "{top}"
     );
+    // A group in which nothing works yet promises nothing.
+    assert!(
+        top.contains(", operator, ") && !top.contains("  operator "),
+        "{top}"
+    );
 }
-
-/// The words of the golden files whose command is not here or lacks a flag. A task that adds one
-/// takes it from this list.
-const NOT_YET: &[&str] = &[
-    "kv",
-    "kv delete",
-    "kv export",
-    "kv get",
-    "kv import",
-    "kv put",
-    "lock",
-    "operator autopilot",
-    "operator autopilot get-config",
-    "operator autopilot set-config",
-    "operator autopilot state",
-    "operator raft",
-    "operator raft list-peers",
-    "operator raft remove-peer",
-    "operator raft transfer-leader",
-    "services deregister",
-    "services register",
-    "snapshot inspect",
-    "snapshot restore",
-    "snapshot save",
-];
 
 /// Not shown in the help, and refused (rulings M7-Q7 and Q8).
 const ENTERPRISE: &[&str] = &[
@@ -384,10 +367,8 @@ fn every_flag_is_there() {
             missing.insert(words.join(" "));
         }
     }
-    assert_eq!(
-        missing.iter().map(String::as_str).collect::<Vec<_>>(),
-        NOT_YET
-    );
+    // What waits counts as there: `commands_that_wait_say_so` has the list.
+    assert_eq!(missing, BTreeSet::new());
 }
 
 // req: CLI-002 (cli.md §3.3, `fixtures/cli/more/f4-settings.txt`; ruling M7-Q9)

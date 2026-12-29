@@ -53,6 +53,8 @@ const ACLS: &str = "ACLs";
 const CLIENTS: &str = "client agents and their routes";
 const CONNECT: &str = "Connect";
 const ENTRIES: &str = "config entries";
+/// Of the commands that come with the next steps of M7.
+const LATER: &str = "a later version of unsu";
 const PEERING: &str = "cluster peering";
 const RECORDING: &str = "a recording of its flags and output";
 
@@ -85,7 +87,9 @@ const TREE: &[Entry] = &[
     waits("join", CLIENTS),
     waits("keygen", CLIENTS),
     waits("keyring", CLIENTS),
+    waits("kv", LATER),
     waits("leave", CLIENTS),
+    waits("lock", LATER),
     waits("login", ACLS),
     waits("logout", ACLS),
     waits("maint", CLIENTS),
@@ -99,7 +103,9 @@ const TREE: &[Entry] = &[
         "operator",
         "Look after the servers as a whole",
         Node::Group(&[
+            waits("autopilot", LATER),
             waits("feature", RECORDING),
+            waits("raft", LATER),
             waits("usage", RECORDING),
             waits("utilization", RECORDING),
         ]),
@@ -112,15 +118,22 @@ const TREE: &[Entry] = &[
         "services",
         "Work with the services of an agent",
         Node::Group(&[
+            waits("deregister", LATER),
             waits("export", PEERING),
             waits("exported-services", PEERING),
             waits("imported-services", PEERING),
+            waits("register", LATER),
         ]),
     ),
     (
         "snapshot",
         "Save, restore and look into the state of the servers",
-        Node::Group(&[waits("decode", RECORDING)]),
+        Node::Group(&[
+            waits("decode", RECORDING),
+            waits("inspect", LATER),
+            waits("restore", LATER),
+            waits("save", LATER),
+        ]),
     ),
     waits("tls", "the certificate helpers"),
     waits("troubleshoot", CONNECT),
@@ -236,6 +249,9 @@ fn usage(path: &str, entries: &[Entry]) -> String {
     for (name, about, node) in entries {
         match node {
             Node::Waits(_) => waiting.push(*name),
+            Node::Group(inner) if inner.iter().all(|e| matches!(e.2, Node::Waits(_))) => {
+                waiting.push(*name);
+            }
             _ => rows.push(vec![format!("  {name}"), (*about).to_owned()]),
         }
     }

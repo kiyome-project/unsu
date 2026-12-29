@@ -213,8 +213,7 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 | Command | State |
 |---|---|
 | `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `validate`, `version` | work |
-| `kv`, `lock`, `services register`, `services deregister`, `snapshot save`, `restore` and `inspect`, `operator raft`, `operator autopilot` | not there yet: `unknown command`. Use the HTTP API; for backups see "Backup and restore" below |
-| the other commands of Consul, such as `acl`, `join`, `leave`, `keygen` or `monitor` | end with exit code 1 and what they wait for: `unsu keygen is not supported yet: it needs client agents and their routes` |
+| all other commands of Consul, such as `kv`, `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
 
 So no command changes data yet, and `unsu` cannot make a gossip key: `openssl rand -base64 32` does.
 
