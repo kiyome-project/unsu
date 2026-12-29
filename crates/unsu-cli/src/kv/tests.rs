@@ -14,7 +14,7 @@ use crate::command::tests::{Ran, asked, talk};
 const MAYBE: &str = "The write may have been done: read before you write again.\n";
 
 #[expect(clippy::unnecessary_wraps, reason = "as `talk` takes it")]
-fn ok(text: &str) -> Option<(u16, String)> {
+pub(crate) fn ok(text: &str) -> Option<(u16, String)> {
     Some((200, text.to_owned()))
 }
 
@@ -112,7 +112,7 @@ const DIFFER: &[(&str, &str, &str)] = &[
 ];
 
 /// A recorded command line as words: quoted ones are JSON strings.
-fn words(line: &str) -> Vec<OsString> {
+pub(crate) fn words(line: &str) -> Vec<OsString> {
     let (mut words, mut rest) = (Vec::new(), line);
     while !rest.is_empty() {
         let end = if rest.starts_with('"') {
@@ -142,7 +142,7 @@ fn decoded(text: &str) -> String {
 }
 
 /// The bytes of a Python text without its quotes.
-fn python(text: &str) -> Vec<u8> {
+pub(crate) fn python(text: &str) -> Vec<u8> {
     let (mut bytes, mut rest) = (Vec::new(), text);
     while let Some(c) = rest.chars().next() {
         let (byte, len) = if let Some(hex) = rest.strip_prefix("\\x") {
@@ -686,7 +686,7 @@ fn a_404_without_an_index() {
 }
 
 /// Standard output that takes nothing.
-struct Broken(io::ErrorKind);
+pub(crate) struct Broken(pub(crate) io::ErrorKind);
 
 impl Write for Broken {
     fn write(&mut self, _: &[u8]) -> io::Result<usize> {

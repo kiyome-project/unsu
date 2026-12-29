@@ -249,3 +249,16 @@ fn members_catalog_and_info() {
     );
     assert!(all.contains("\n\tversion = 2.1.1\n"), "{all}");
 }
+
+// req: CLI-003 (ruling M7-Q19)
+#[test]
+fn services() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Agent::start(&["-dev"], tmp.path());
+    let (code, out, err) = unsu(&agent.http_addr(), &["services", "register", "-name=web"]);
+    assert_eq!((code, &*out), (Some(1), ""));
+    assert!(
+        err.contains("unsu servers do not take services of an agent yet"),
+        "{err}"
+    );
+}

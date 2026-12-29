@@ -14,6 +14,7 @@ use crate::info::Info;
 use crate::io::{Exit, Io, Stop};
 use crate::kv;
 use crate::members::Members;
+use crate::services;
 use crate::table::columns;
 use crate::validate::Validate;
 use crate::version::Version;
@@ -146,11 +147,19 @@ const TREE: &[Entry] = &[
         "services",
         "Work with the services of an agent",
         Node::Group(&[
-            waits("deregister", LATER),
+            (
+                "deregister",
+                "Take services from an agent",
+                leaf::<services::Deregister>(),
+            ),
             waits("export", PEERING),
             waits("exported-services", PEERING),
             waits("imported-services", PEERING),
-            waits("register", LATER),
+            (
+                "register",
+                "Register services with an agent",
+                leaf::<services::Register>(),
+            ),
         ]),
     ),
     (

@@ -324,7 +324,7 @@ fn commands_that_wait_say_so() {
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
         resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        lock,services register,services deregister,snapshot save,snapshot restore,\
+        lock,snapshot save,snapshot restore,\
         snapshot inspect,operator raft,operator autopilot"
         .split(',')
         .collect();

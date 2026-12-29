@@ -258,6 +258,7 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 | Command | State |
 |---|---|
 | `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `validate`, `version` | work |
+| `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
 | all other commands of Consul, such as `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
 
 `unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
@@ -309,6 +310,13 @@ A flag counts over its variable, and an empty one counts as not given.
 **`cannot write to standard output`** does not mean that nothing has changed: a full disk under the output stops the text, not the write. If it was done, the next line is `The write was done.` or, for `kv import`, the number of entries.
 
 More is under "Writes that fail" below.
+
+### Services
+
+`unsu services` does what that of `consul` does, but for this:
+
+- `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, those before it stay; they are on standard output.
+- A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
 
 ### Exit codes
 

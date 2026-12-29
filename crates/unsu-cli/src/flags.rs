@@ -107,6 +107,15 @@ pub fn go_uint(value: &str) -> Result<u64, String> {
     number.ok_or_else(|| "parse error".to_owned())
 }
 
+/// A number that may be below 0.
+///
+/// # Errors
+///
+/// As [`go_uint`].
+pub fn go_int(value: &str) -> Result<i64, String> {
+    value.parse().map_err(|_| "parse error".to_owned())
+}
+
 /// The flags whose value is a secret.
 const SECRET_FLAGS: [&str; 2] = ["encrypt", "token"];
 

@@ -7,7 +7,6 @@ use clap::ArgAction;
 use kiyome_http::gojson::{ERR_EMPTY, ERR_EOF, Node, decode, fold_eq, older, value_unmarshal};
 use serde::Serialize;
 use serde::de::IgnoredAny;
-use serde_json::ser::PrettyFormatter;
 use unsu_api::{Client, KvDelete, KvPut, check_key, escape, os_text};
 use unsu_structs::go::Bytes;
 use unsu_structs::{DirEntry, base64, unprintable};
@@ -15,7 +14,7 @@ use unsu_structs::{DirEntry, base64, unprintable};
 use crate::command::Run;
 use crate::flags::{go_bool, go_uint};
 use crate::global::{Connection, Env, enterprise};
-use crate::io::{DONE, Exit, Io, Stop};
+use crate::io::{DONE, Exit, Io, Stop, go_json};
 
 /// The flags of all these commands.
 #[derive(clap::Args)]
@@ -455,12 +454,12 @@ impl Run for Import {
             let count = |done| format!("{done} of {all} entries were imported");
             let name = one_line(&key);
             let stopped = || format!("stopped at {name}: {}", count(done));
-            let what = format!("Error! Failed writing data for key {name}");
+            let what = format!("Error! Failed writing data for key {name}: ");
             match client.kv_put(&key, entry.value, how).await {
                 // It goes on although nobody reads this (ruling M7-Q15).
                 Ok(true) => io.written(&format!("Imported: {}", escape(&key)), &count(done + 1)),
                 Ok(false) => {
-                    let why = format!("{what}: {REFUSED}\n{}", stopped());
+                    let why = format!("{what}{REFUSED}\n{}", stopped());
                     return Err(Stop::Failed(why));
                 }
                 Err(e) => return Err(Stop::write_and(&what, &e, &stopped())),
@@ -560,23 +559,7 @@ fn exported(found: &[DirEntry]) -> Result<Vec<u8>, Stop> {
         flags: entry.flags,
         value: entry.value.clone().unwrap_or_default(),
     });
-    let mut out = Vec::new();
-    let format = PrettyFormatter::with_indent(b"\t");
-    let mut json = serde_json::Serializer::with_formatter(&mut out, format);
-    serde::Serializer::collect_seq(&mut json, lines).map_err(unwritable)?;
-    out.push(b'\n');
-    // `fixtures/cli/more/f17-export.txt`. These stand in the keys only.
-    let mut out = String::from_utf8_lossy(&out).into_owned();
-    for (c, escaped) in [
-        ('<', "\\u003c"),
-        ('>', "\\u003e"),
-        ('&', "\\u0026"),
-        ('\u{2028}', "\\u2028"),
-        ('\u{2029}', "\\u2029"),
-    ] {
-        out = out.replace(c, escaped);
-    }
-    Ok(out.into_bytes())
+    go_json(&lines.collect::<Vec<_>>(), b"\t")
 }
 
 /// What `kv import` writes for one key.
@@ -675,4 +658,4 @@ fn read_entry(fields: Vec<(String, Node)>, prefix: &str) -> Result<Entry, Stop> 
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

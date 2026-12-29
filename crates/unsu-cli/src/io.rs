@@ -4,6 +4,8 @@
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
+use serde::Serialize;
+use serde_json::ser::PrettyFormatter;
 use unsu_api::{Error, escape, os_text};
 
 /// How `unsu` ends (cli.md §4, ruling M7-Q5).
@@ -46,13 +48,14 @@ impl Stop {
     /// The end of a write that failed with `e`: `what` was to be done.
     #[must_use]
     pub fn write(what: &str, e: &Error) -> Self {
-        Self::write_and(what, e, "")
+        Self::write_and(&format!("{what}: "), e, "")
     }
 
-    /// [`write`](Self::write) with a line of the command's own behind the error.
+    /// [`write`](Self::write) with a line of the command's own behind the error, and what stands
+    /// between `what` and the error at the end of `what`.
     #[must_use]
     pub fn write_and(what: &str, e: &Error, more: &str) -> Self {
-        let mut text = format!("{what}: {e}");
+        let mut text = format!("{what}{e}");
         // ruling: M7-Q12. unsu text
         let maybe = if e.may_have_been_done() {
             "The write may have been done: read before you write again."
@@ -65,6 +68,32 @@ impl Stop {
         }
         Self::Failed(text)
     }
+}
+
+/// `value` as Go indents JSON (`fixtures/cli/more/f17-export.txt`), with a newline behind it.
+///
+/// # Errors
+/// What serde says.
+pub(crate) fn go_json(value: &impl Serialize, indent: &[u8]) -> Result<Vec<u8>, Stop> {
+    let mut out = Vec::new();
+    let format = PrettyFormatter::with_indent(indent);
+    let mut json = serde_json::Serializer::with_formatter(&mut out, format);
+    let written = value.serialize(&mut json);
+    // unsu text
+    written.map_err(|e| Stop::Failed(format!("the JSON cannot be written: {e}")))?;
+    out.push(b'\n');
+    // These stand in strings only.
+    let mut out = String::from_utf8_lossy(&out).into_owned();
+    for (c, escaped) in [
+        ('<', "\\u003c"),
+        ('>', "\\u003e"),
+        ('&', "\\u0026"),
+        ('\u{2028}', "\\u2028"),
+        ('\u{2029}', "\\u2029"),
+    ] {
+        out = out.replace(c, escaped);
+    }
+    Ok(out.into_bytes())
 }
 
 /// For [`Io::written`]. unsu text

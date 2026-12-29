@@ -82,7 +82,7 @@ impl Run for Validate {
 }
 
 /// cli.md §6.10: as the agent says it, but for a file that the system refuses.
-fn why(e: &ConfigError) -> String {
+pub(crate) fn why(e: &ConfigError) -> String {
     match e {
         ConfigError::Read { path, error } if error.raw_os_error().is_some() => {
             let (path, error) = (path.display(), os_text(error));

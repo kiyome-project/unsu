@@ -12,7 +12,7 @@ use crate::tree::{Map, Node};
 /// The value a key takes. `Any` is a key with no stated type. The type names
 /// in errors beyond `string`, `int` and `bool` (config.md §2) are unsu text.
 #[derive(Clone, Copy)]
-enum Ty {
+pub(crate) enum Ty {
     Any,
     Bool,
     Int,
@@ -389,7 +389,7 @@ fn no_block(path: &str, node: &Node) -> ConfigError {
     }
 }
 
-fn check_type(path: &str, ty: Ty, node: &mut Node) -> Result<(), ConfigError> {
+pub(crate) fn check_type(path: &str, ty: Ty, node: &mut Node) -> Result<(), ConfigError> {
     unwrap(
         node,
         match ty {
