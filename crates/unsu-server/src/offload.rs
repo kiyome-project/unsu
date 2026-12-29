@@ -102,7 +102,8 @@ struct Places {
     refused: Cell<bool>,
 }
 
-/// Runs `work`, which takes one of `places` before its first long work, and has it until it ends. With none free it ends there, and there is no result.
+/// Runs `work`, which takes one of `places` before its first long work, and has it until it ends.
+/// With none free it ends there, and there is no result.
 pub async fn with_places<T>(places: Arc<Semaphore>, work: impl Future<Output = T>) -> Option<T> {
     let places = Places {
         free: places,

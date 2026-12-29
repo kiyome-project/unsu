@@ -334,6 +334,11 @@ async fn large_lookups_leave_half_of_the_places() {
             assert_eq!(over_tcp(&mut tcp, query).await.unwrap(), want);
         }
         assert!(asked.elapsed() < AT_ONCE, "{:?}", asked.elapsed());
+        // The first 8 of each still wait, those over TCP beside those over UDP.
+        for io in &open {
+            let got = io.try_read(&mut [0; 2]);
+            assert_eq!(got.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        }
 
         // Half of the clients go. The others have their answer after 10 s, and the places are free.
         open.truncate(4);
