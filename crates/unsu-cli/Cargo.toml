@@ -12,6 +12,8 @@ publish.workspace = true
 clap.workspace = true
 # `snapshot save` reads the end of the gzip stream, which kiyome-snapshot does not
 flate2.workspace = true
+# `snapshot inspect -kvdetails` reads the key of a record
+kiyome-codec.workspace = true
 # `kv import` reads JSON with the errors of Go
 kiyome-http.workspace = true
 # `snapshot` looks into an archive before it is kept or sent

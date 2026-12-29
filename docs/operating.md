@@ -257,9 +257,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
-| all other commands of Consul, such as `lock`, `snapshot inspect`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
+| all other commands of Consul, such as `lock`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
 
 `unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
 
@@ -410,6 +410,7 @@ unsu snapshot restore /var/backups/unsu/today.snap
 
   Cron sends a mail when there is an error, as errors are on standard error. Have something look at the age of the newest file as well: a job that does not run sends no mail.
 - `-append-filename=version,dc` puts the version of the leader and the datacenter into the name: `a.snap` becomes `a-2.1.1-dc1.snap`. Other words have no effect, but for a warning.
+- **`unsu snapshot inspect FILE` shows what a backup holds**: the number and the size of the records of each type, without a server. A damaged file is an error and shows nothing. `-kvdetails` adds the size of the KV data by the first two parts of the keys, `-kvdepth=1` by the first one; `-kvfilter=app/` shows only keys that begin so. `-format=json` is for programs. The output has the names of keys, but no values. It refuses a state of more than 16 GiB, a record of more than 64 MiB, and more names of keys than fit into 64 MiB: use a smaller `-kvdepth` then.
 - **Copy it to another machine.** One on the disk of a server is gone with that server. Try a restore on a test cluster from time to time: right checksums do not say that it holds what you need.
 - **It must be done within 900 seconds**, or the connection is closed. A compressed snapshot of 1 GiB needs 1.2 MB/s for that, one of 4 GiB, the largest that a server takes back, 4.8 MB/s. It ends earlier if the client reads nothing for 60 s (`limits.rpc_client_timeout`).
 - **Keep the file as you keep a private key**: it holds the one of the Connect CA, if the cluster has one, and all values of the KV store.
@@ -418,7 +419,7 @@ unsu snapshot restore /var/backups/unsu/today.snap
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **The file is checked first**, and one that is cut or damaged is not sent: `Nothing was sent to the server.`
+- **The file is checked first**, and one that is cut, damaged or padded with zeros at the end of its tar is not sent: `Nothing was sent to the server.`
 - **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
 - **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, after Ctrl-C too, once all of the file has arrived. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
 - An upload that breaks off changes nothing. In an answer of the server `may still apply` means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.

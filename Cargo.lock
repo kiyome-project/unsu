@@ -3140,6 +3140,7 @@ dependencies = [
  "kiyome-core",
  "kiyome-gossip",
  "kiyome-rpc",
+ "kiyome-snapshot",
  "kiyome-xtask",
  "nix",
  "predicates",
@@ -3213,6 +3214,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "flate2",
+ "kiyome-codec",
  "kiyome-http",
  "kiyome-snapshot",
  "percent-encoding",

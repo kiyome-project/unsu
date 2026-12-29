@@ -29,6 +29,8 @@ uuid.workspace = true
 [dev-dependencies]
 assert_cmd.workspace = true
 kiyome-codec.workspace = true
+# large snapshots for `snapshot inspect`
+kiyome-snapshot.workspace = true
 kiyome-xtask.workspace = true
 nix = { workspace = true, features = ["fs", "signal"] }
 predicates.workspace = true

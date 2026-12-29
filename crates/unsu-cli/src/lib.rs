@@ -8,6 +8,7 @@ pub mod command;
 pub mod flags;
 pub mod global;
 mod info;
+mod inspect;
 pub mod io;
 mod kv;
 mod members;

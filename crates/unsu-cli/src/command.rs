@@ -11,6 +11,7 @@ use crate::catalog;
 use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
 use crate::info::Info;
+use crate::inspect::Inspect;
 use crate::io::{Exit, Io, Stop};
 use crate::kv;
 use crate::members::Members;
@@ -209,7 +210,11 @@ const TREE: &[Entry] = &[
         "Save, restore and look into the state of the servers",
         Node::Group(&[
             waits("decode", RECORDING),
-            waits("inspect", LATER),
+            (
+                "inspect",
+                "Show what a saved state holds, and how much of it",
+                leaf::<Inspect>(),
+            ),
             (
                 "restore",
                 "Replace the state of the servers by a saved one",

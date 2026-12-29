@@ -405,6 +405,11 @@ fn save_then_restore() {
     assert!(fs::read(&file).unwrap().iter().eq(&saved));
     assert_eq!(file_names(&dir), ["a.snap"]);
 
+    // req: SNAP-003: a snapshot of unsu
+    let info = ok(&two, &["snapshot", "inspect", "-kvdetails", path]);
+    assert!(info.contains("\n KVS "), "{info}");
+    assert!(info.contains("\n big/19 "), "{info}");
+
     let restored = "Restored snapshot\n";
     assert_eq!(ok(&two, &["snapshot", "restore", path]), restored);
     let all = ok(&two, &["kv", "export"]);
@@ -460,5 +465,69 @@ fn a_signal_ends_a_save_without_a_trace() {
         assert_eq!(out.stderr, b"Error saving snapshot: stopped by a signal\n");
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(file_names(tmp.path()), ["a.snap"]);
+    }
+}
+
+// req: SNAP-003, SEC-004 (ruling M7-Q27)
+#[test]
+#[ignore = "a measurement"]
+fn inspect_of_a_large_snapshot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("a.snap");
+    let meta = kiyome_snapshot::SnapshotMeta {
+        version: 1,
+        id: "2-55-1".into(),
+        index: 55,
+        term: 2,
+        peers: Vec::new(),
+        configuration: kiyome_snapshot::Configuration { servers: vec![] },
+        configuration_index: 1,
+        size: 0,
+    };
+    let mut head = Vec::new();
+    kiyome_snapshot::StateBin::write_header(&mut head, 55).unwrap();
+    let mut small = b"\x02\x82\xa3Key\xa3a/b\xa5Value\xc5\x03\xd5".to_vec();
+    small.resize(1000, b'x');
+    let small = small.repeat(1000);
+    let zeros = vec![0; 1_000_000];
+    // 200 MB of records; then one that says it has 4 GiB, and 500 MB behind it.
+    let one = b"\x02\xc6\xff\xff\xff\xff".to_vec();
+    for (head, piece, times, megabytes, want) in [
+        (
+            head.clone(),
+            &small,
+            200,
+            64,
+            "KVS        200000      190.7MB",
+        ),
+        (
+            [head, one].concat(),
+            &zeros,
+            500,
+            256,
+            "a record is larger than",
+        ),
+    ] {
+        let len = u64::try_from(head.len() + times * piece.len()).unwrap();
+        let out = std::io::BufWriter::new(fs::File::create(&file).unwrap());
+        kiyome_snapshot::write_archive_with(out, &meta, len, 0, |out| {
+            out.write_all(&head)?;
+            (0..times).try_for_each(|_| out.write_all(piece))
+        })
+        .unwrap();
+        let script = format!(
+            "ulimit -d {}; exec \"$0\" snapshot inspect -kvdetails \"$1\"",
+            megabytes * 1024
+        );
+        let at = std::time::Instant::now();
+        let out = sh("127.0.0.1:1", &script, &file).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        let text = String::from_utf8_lossy(&text);
+        assert!(text.contains(want), "{text}");
+        println!(
+            "{want}: {:?}, {} bytes",
+            at.elapsed(),
+            fs::metadata(&file).unwrap().len()
+        );
     }
 }

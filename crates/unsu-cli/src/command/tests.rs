@@ -333,7 +333,7 @@ fn commands_that_wait_say_so() {
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
         resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        lock,snapshot inspect"
+        lock"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -431,6 +431,14 @@ fn the_help_says_more_than_one_line() {
         (
             &["snapshot", "save", "-h"],
             &["its checksums are right", "holds all values of the KV"],
+        ),
+        (
+            &["snapshot", "inspect", "-h"],
+            &[
+                "No server is asked",
+                "names of keys",
+                "as far as the second `/`",
+            ],
         ),
         (
             &["snapshot", "restore", "-h"],

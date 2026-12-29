@@ -1,4 +1,3 @@
-use std::io::Write as _;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::sync::mpsc::{Receiver, channel};
@@ -9,7 +8,7 @@ use crate::command::tests::{golden, request, unsu};
 use crate::kv::tests::Broken;
 
 /// The reference's own snapshot.
-fn reference() -> Vec<u8> {
+pub(crate) fn reference() -> Vec<u8> {
     let path = "/../../fixtures/snapshot/consul-2.1.1/snapshot.snap";
     fs::read(format!("{}{path}", env!("CARGO_MANIFEST_DIR"))).expect("the snapshot")
 }
@@ -60,18 +59,18 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-fn text(path: &Path) -> &str {
+pub(crate) fn text(path: &Path) -> &str {
     path.to_str().expect("UTF-8")
 }
 
-fn gzip(tar: &[u8]) -> Vec<u8> {
+pub(crate) fn gzip(tar: &[u8]) -> Vec<u8> {
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gzip.write_all(tar).expect("packed");
     gzip.finish().expect("packed")
 }
 
 /// The reference's snapshot with one digit of the checksum of `state.bin` changed.
-fn wrong_sum() -> Vec<u8> {
+pub(crate) fn wrong_sum() -> Vec<u8> {
     let mut tar = Vec::new();
     let read = flate2::read::GzDecoder::new(&*reference()).read_to_end(&mut tar);
     read.expect("gzip");
@@ -94,7 +93,7 @@ fn tar_of(name: &str) -> Vec<u8> {
 }
 
 /// Snapshots that are none, and what `verify` says.
-fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
+pub(crate) fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
     let good = reference();
     let end = good.len();
     let state = "failed to read snapshot file: failed to read or write snapshot data: \

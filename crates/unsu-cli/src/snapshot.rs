@@ -3,12 +3,12 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead as _, BufReader, Read as _, Seek as _};
+use std::io::{self, BufRead as _, BufReader, Read, Seek as _, Write};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
-use kiyome_snapshot::{ArchiveError, Limits, read_archive_streamed};
+use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, read_archive_streamed};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use unsu_api::{Client, Error, Query, os_text};
@@ -70,17 +70,7 @@ impl Run for Restore {
     async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
         let client = self.connection.client(env, io)?;
         let path = one_file(self.arguments)?;
-        let failed = |why: &str| {
-            let path = path.display();
-            Stop::Failed(format!("Error opening snapshot file: open {path}: {why}"))
-        };
-        let failed_io = |e: io::Error| failed(&os_text(&e));
-        // First, as the opening of a pipe waits for its writer.
-        if !fs::metadata(&path).map_err(failed_io)?.is_file() {
-            return Err(failed(NOT_REGULAR));
-        }
-        let file = File::open(&path).map_err(failed_io)?;
-        let len = file.metadata().map_err(failed_io)?.len();
+        let (file, len) = open(&path)?;
         // ruling: M7-Q26. unsu text: Consul sends it, and the server refuses it.
         verify(&file).map_err(|why| {
             Stop::Failed(format!(
@@ -106,8 +96,24 @@ impl Run for Restore {
 // unsu text
 const NOT_REGULAR: &str = "not a regular file";
 
+/// The snapshot at `path`, and its length.
+pub(crate) fn open(path: &Path) -> Result<(File, u64), Stop> {
+    let failed = |why: &str| {
+        let path = path.display();
+        Stop::Failed(format!("Error opening snapshot file: open {path}: {why}"))
+    };
+    let failed_io = |e: io::Error| failed(&os_text(&e));
+    // First, as the opening of a pipe waits for its writer.
+    if !fs::metadata(path).map_err(failed_io)?.is_file() {
+        return Err(failed(NOT_REGULAR));
+    }
+    let file = File::open(path).map_err(failed_io)?;
+    let len = file.metadata().map_err(failed_io)?.len();
+    Ok((file, len))
+}
+
 /// The one argument. An empty one, as of `"$X"` without an `X`, names no file.
-fn one_file(arguments: Vec<OsString>) -> Result<PathBuf, Stop> {
+pub(crate) fn one_file(arguments: Vec<OsString>) -> Result<PathBuf, Stop> {
     let given = arguments.len();
     if given > 1 {
         let why = format!("Too many arguments (expected 1, got {given})");
@@ -317,10 +323,24 @@ async fn fill(client: &Client, query: &Query, file: &File) -> Result<u64, Stop> 
     Ok(index)
 }
 
-/// Whether `file` is a whole archive with right checksums and nothing behind it, or why not, in the
-/// words of Consul where they are recorded (cli.md §6.8, `http-api.md` §7.5 and §9.26). It keeps
-/// nothing in memory.
-fn verify(mut file: &File) -> Result<(), String> {
+/// Whether `file` is a whole archive, see [`read`].
+fn verify(file: &File) -> Result<(), String> {
+    // Whoever takes the snapshot has a limit for its size.
+    let limits = Limits {
+        state_bin: u64::MAX,
+        ..Limits::DEFAULT
+    };
+    read(file, limits, |_| ()).map(drop)
+}
+
+/// The `meta.json` of `file`, and what `state` made of its `state.bin`, if `file` is a whole archive with
+/// right checksums, nothing behind it and no more than `limits`. Else why not, in the words of Consul
+/// where they are recorded (cli.md §6.8, `http-api.md` §7.5 and §9.26). It keeps nothing in memory.
+pub(crate) fn read<T>(
+    mut file: &File,
+    limits: Limits,
+    state: impl FnOnce(&mut dyn Read) -> T,
+) -> Result<(SnapshotMeta, T), String> {
     let unpack = |why: &str| format!("failed to decompress snapshot: {why}");
     let mut head = Vec::new();
     let read = file
@@ -334,17 +354,14 @@ fn verify(mut file: &File) -> Result<(), String> {
         _ => return Err(unpack("gzip: invalid header")),
     }
     file.rewind().map_err(|e| os_text(&e))?;
-    // Whoever takes the snapshot has a limit for its size.
-    let limits = Limits {
-        state_bin: u64::MAX,
-        ..Limits::DEFAULT
-    };
     let mut in_state = false;
-    let read = read_archive_streamed(file, limits, |state| {
-        in_state = io::copy(state, &mut io::sink()).is_err();
-        Ok::<_, ArchiveError>(())
+    let whole = read_archive_streamed(file, limits, |input| {
+        let done = state(input);
+        // An input that failed once fails again.
+        in_state = io::copy(input, &mut io::sink()).is_err();
+        Ok::<_, ArchiveError>(done)
     });
-    read.map_err(|e| {
+    let whole = whole.map_err(|e| {
         let why = match e {
             ArchiveError::Gzip(e) | ArchiveError::Tar(e) if in_state => {
                 format!("failed to read or write snapshot data: {}", eof(&e))
@@ -355,7 +372,10 @@ fn verify(mut file: &File) -> Result<(), String> {
                 cut @ "unexpected EOF" => format!("failed reading snapshot: {cut}"),
                 _ => "failed reading snapshot: archive/tar: invalid tar header".to_owned(),
             },
-            ArchiveError::Checksum(member) => {
+            ArchiveError::Missing("SHA256SUMS") => "failed checking integrity of snapshot: \
+                 file missing for \"meta.json\""
+                .to_owned(),
+            ArchiveError::Checksum(member) | ArchiveError::Missing(member) => {
                 format!("failed checking integrity of snapshot: hash check failed for \"{member}\"")
             }
             other => other.to_string(),
@@ -365,13 +385,49 @@ fn verify(mut file: &File) -> Result<(), String> {
     // It stops at the end of the tar: the checksum of gzip comes behind that.
     file.rewind().map_err(|e| os_text(&e))?;
     let mut gzip = flate2::bufread::GzDecoder::new(BufReader::new(file));
-    io::copy(&mut gzip, &mut io::sink()).map_err(|e| eof(&e))?;
+    let mut tail = Tail::default();
+    // Room for the other two members, and for what a tar has around them.
+    let most = limits.state_bin.saturating_add(4 << 20);
+    io::copy(&mut gzip.by_ref().take(most), &mut tail).map_err(|e| eof(&e))?;
+    if tail.all == most {
+        // unsu text
+        return Err(format!("it is larger than the limit of {most} bytes"));
+    }
+    // shortcut: only zeros behind the end are seen, until kiyome-snapshot checks the end of a stream.
+    let end = tail.data.next_multiple_of(512).saturating_add(1024);
+    if tail.all > end {
+        let unread = tail.all.saturating_sub(end);
+        return Err(format!("{unread} unread uncompressed bytes remain"));
+    }
     let behind = gzip.into_inner().fill_buf().map(|rest| !rest.is_empty());
     if behind.map_err(|e| os_text(&e))? {
         // unsu text
         return Err("there are bytes behind the end of the snapshot".to_owned());
     }
-    Ok(())
+    Ok(whole)
+}
+
+/// Counts the bytes that are written to it.
+#[derive(Default)]
+struct Tail {
+    all: u64,
+    /// As far as the last one that is not zero.
+    data: u64,
+}
+
+impl Write for Tail {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let len = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+        if let Some(at) = bytes.iter().rposition(|&b| b != 0) {
+            self.data = self.all.saturating_add(len(at)).saturating_add(1);
+        }
+        self.all = self.all.saturating_add(len(bytes.len()));
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// `e`, or Go's words for an early end. The tar reader has only a text for that.
@@ -386,4 +442,4 @@ fn eof(e: &io::Error) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
