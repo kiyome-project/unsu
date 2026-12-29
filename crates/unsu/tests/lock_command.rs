@@ -694,6 +694,37 @@ fn a_deaf_command_in_a_group_of_its_own_is_killed() {
     });
 }
 
+// req: LOCK-001: what a process has left behind in its group is found by the group.
+#[test]
+fn one_whose_parent_has_ended_is_killed() {
+    let place = Place::new();
+    let late = place.file("late.sh");
+    fs::write(
+        &late,
+        "trap '' TERM\necho $$ > \"$0.pid\"\nwhile :; do sleep 0.1; done\n",
+    )
+    .unwrap();
+    let work = place.file("work.sh");
+    let text = "trap 'sh \"$1\" & exit' TERM\necho $$ > \"$2\"\nwhile :; do sleep 0.1; done\n";
+    fs::write(&work, text).unwrap();
+    let args = [
+        "-shell=false",
+        "w",
+        "timeout",
+        "3600",
+        "sh",
+        "F/work.sh",
+        "F/late.sh",
+        "F/pid",
+    ];
+    let (child, unsu, ..) = place.started(&args);
+    kill(unsu, Signal::SIGTERM).unwrap();
+    assert_eq!(ended(child).0, Some(0));
+    let late = fs::read_to_string(place.file("late.sh.pid")).unwrap();
+    let late = Pid::from_raw(late.trim().parse().unwrap());
+    assert_eq!(kill(late, None), Err(Errno::ESRCH));
+}
+
 // req: LOCK-001 (ruling M7-Q33): the script that calls `unsu lock` is in the same group.
 #[test]
 fn the_caller_goes_on() {
