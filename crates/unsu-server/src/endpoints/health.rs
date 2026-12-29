@@ -19,7 +19,7 @@ use super::catalog::{instances, listed, node_meta_matches, watch_service};
 use super::filter::compile;
 use super::{Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_rows, many};
 use crate::Server;
-use crate::offload::{Kind, LARGE};
+use crate::offload::{Kind, LARGE, needs_place};
 
 /// Whether an instance with `check` passes `HealthFilterType`, for all that this check says (ruling
 /// M4c-Q127): 1 drops one with a critical check, 2 keeps one whose checks all pass, any other value
@@ -72,11 +72,19 @@ impl Instance {
     }
 }
 
+/// From so many instances on, a lookup of DNS takes its place before it reads them: to read them for
+/// each one that is refused took all processors (unsu value). Not so for HTTP and RPC, where a short
+/// answer, as with a tag, would then wait for all long reads.
+// ruling: M6-Q20
+const MANY_FOR_DNS: usize = 200;
+
 /// Whether the service `name` has [`many`] instances and checks of theirs, those of a node once for
 /// each instance. The instances alone come first: they are counted for each refused lookup of DNS too.
 pub(super) fn many_checked(s: &Data, name: &str) -> bool {
-    many(s.service_nodes(name))
-        || many(s.service_nodes(name).flat_map(|(node, service)| {
+    let instances = || s.service_nodes(name);
+    (needs_place() && instances().nth(MANY_FOR_DNS - 1).is_some())
+        || many(instances())
+        || many(instances().flat_map(|(node, service)| {
             let checks = |of| s.bound_checks(&node.node, of).map(drop);
             std::iter::once(())
                 .chain(checks(""))
@@ -234,7 +242,46 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use tokio::sync::Semaphore;
+    use unsu_state::Store;
+    use unsu_structs::RegisterRequest;
+
+    use super::super::MANY;
     use super::*;
+    use crate::offload::with_places;
+
+    // req: DNS-006, ARC-3
+    #[tokio::test]
+    async fn a_service_is_many_from_200_instances_on_for_dns() {
+        // ruling: M6-Q20
+        for (n, http, dns) in [
+            (199, false, false),
+            (200, false, true),
+            (MANY - 1, false, true),
+            (MANY, true, true),
+        ] {
+            let mut store = Store::new();
+            let mut w = unsu_state::write(&mut store, 1).unwrap();
+            for i in 0..n {
+                let registration = RegisterRequest {
+                    node: format!("n{i}"),
+                    address: "10.0.0.1".into(),
+                    service: Some(Box::new(NodeService {
+                        service: "web".into(),
+                        ..NodeService::default()
+                    })),
+                    ..RegisterRequest::default()
+                };
+                w.ensure_registration(&registration).unwrap();
+            }
+            w.commit();
+            let s = store.snapshot();
+            assert_eq!(many_checked(&s, "web"), http, "{n}");
+            let places = Arc::new(Semaphore::new(1));
+            let of_dns = with_places(places, async { many_checked(&s, "web") }).await;
+            assert_eq!(of_dns, Some(dns), "{n}");
+        }
+    }
 
     // req: CAT-003
     #[test]

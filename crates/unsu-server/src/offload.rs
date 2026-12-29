@@ -125,6 +125,11 @@ pub async fn with_places<T>(places: Arc<Semaphore>, work: impl Future<Output = T
     PLACES.scope(places, work).await
 }
 
+/// Whether this runs under [`with_places`], so that long work needs a place.
+pub(crate) fn needs_place() -> bool {
+    PLACES.try_with(|_| ()).is_ok()
+}
+
 /// Takes the place for long work, under [`with_places`]. Whoever waits for the long work of others
 /// asks for it too.
 pub(crate) async fn place() {
