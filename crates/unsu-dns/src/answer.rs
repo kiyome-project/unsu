@@ -174,10 +174,13 @@ impl Reply<'_> {
         self.pairs.push((answer, address));
     }
 
-    /// The message with as many answers as the client takes, `most` of them at most (dns.md §13).
+    /// The message with as many answers as the client takes, `most` of them at most, whatever its
+    /// transport (dns.md §13).
     fn cut(mut self, asked: &Asked, mut most: usize) -> Message {
         let dns = self.with.dns;
         let (answers, room) = (self.pairs.len(), asked.room());
+        // dns.md §29: only what is cut from these sets TC (ruling: M6-Q40).
+        let left = answers.min(most);
         if asked.is_small() {
             // ruling: M6-Q31: 0 is no limit of its own.
             let limit = usize::try_from(dns.udp_answer_limit).unwrap_or_default();
@@ -210,7 +213,7 @@ impl Reply<'_> {
                     over = half;
                 }
             }
-            let cut = fits < answers && !self.beside_soa;
+            let cut = fits < left && !self.beside_soa;
             self.message.metadata.truncation = cut && dns.enable_truncate;
             if !self.fits(fits, compress, asked.room_of_one()) {
                 // ruling: M6-Q30: larger than any may be, so the client has to ask over TCP.
@@ -897,9 +900,10 @@ pub(crate) mod tests {
                     assert_eq!(get(SRV, None, false, 20), ((srv, srv), cut));
                     assert_eq!(get(SRV, Some(512), false, 20).0, (srv, srv));
                     for kind in [A, ANY, TXT] {
-                        assert_eq!(get(kind, None, false, 20), ((a, 0), cut));
-                        assert_eq!(get(kind, Some(4096), false, 20), ((6, 0), cut));
-                        assert_eq!(get(kind, None, true, 20), ((6, 0), cut));
+                        // dns.md §29: what `a_record_limit` leaves out does not set TC.
+                        assert_eq!(get(kind, None, false, 20), ((a, 0), cut && a < 6));
+                        assert_eq!(get(kind, Some(4096), false, 20), ((6, 0), false));
+                        assert_eq!(get(kind, None, true, 20), ((6, 0), false));
                         assert_eq!(get(kind, None, false, 3), ((3, 0), false));
                     }
                     assert_eq!(get(SRV, Some(4096), false, 20), ((20, 20), false));
@@ -929,13 +933,21 @@ pub(crate) mod tests {
                     enable_truncate,
                     ..dns()
                 };
-                let get = |n| {
+                let limited = |n, a_record_limit| {
+                    let dns = Dns {
+                        a_record_limit,
+                        ..dns.clone()
+                    };
                     let m = reply(&over_tcp(ask(&asked, RecordType::A)), big(n), &dns);
                     let size = encode(&m, true).unwrap().len();
                     (m.answers.len(), size, m.metadata.truncation)
                 };
+                let get = |n| limited(n, 0);
                 assert_eq!(get(4094), (count, size, enable_truncate));
                 assert!(!get(4092).2);
+                // ruling: M6-Q40: the size cuts what `a_record_limit` has left.
+                assert_eq!(limited(4200, 4094), (count, size, enable_truncate));
+                assert!(!limited(4200, 4092).2);
             }
         }
     }
