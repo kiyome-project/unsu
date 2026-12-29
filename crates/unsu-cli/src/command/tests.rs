@@ -50,6 +50,12 @@ const PROBES: &[Entry] = &[(
     Node::Group(&[("probe", "Reads a key", leaf::<Probe>())]),
 )];
 
+/// The exit code, standard output and standard error of `unsu ARGS`.
+pub(crate) fn unsu(args: &[&str]) -> (Exit, String, String) {
+    let (exit, out, err) = run_with(TREE, args, &[]);
+    (exit.expect("not `agent`"), out, err)
+}
+
 type Vars<'a> = &'a [(&'a str, &'a str)];
 
 /// The exit code, standard output and standard error of a command line.
@@ -76,7 +82,7 @@ fn run_with(
     run_os(tree, args.iter().map(OsString::from).collect(), vars)
 }
 
-fn golden(name: &str) -> String {
+pub(crate) fn golden(name: &str) -> String {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/golden");
     fs::read_to_string(format!("{dir}/{name}")).expect(name)
 }
@@ -284,8 +290,6 @@ const NOT_YET: &[&str] = &[
     "snapshot inspect",
     "snapshot restore",
     "snapshot save",
-    "validate",
-    "version",
 ];
 
 /// Taken to refuse them, but not shown in the help (ruling M7-Q7).

@@ -12,6 +12,7 @@ publish.workspace = true
 clap.workspace = true
 tokio.workspace = true
 unsu-api.workspace = true
+unsu-config.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

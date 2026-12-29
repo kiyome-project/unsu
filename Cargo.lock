@@ -3215,6 +3215,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unsu-api",
+ "unsu-config",
 ]
 
 [[package]]

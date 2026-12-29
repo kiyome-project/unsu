@@ -8,6 +8,7 @@ pub mod flags;
 pub mod global;
 pub mod io;
 pub mod table;
+mod validate;
 mod version;
 
 pub use command::run;

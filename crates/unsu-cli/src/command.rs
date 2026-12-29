@@ -10,6 +10,7 @@ use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
 use crate::io::{Exit, Io, Stop};
 use crate::table::columns;
+use crate::validate::Validate;
 use crate::version::Version;
 
 /// A command, with its flags and arguments as its fields.
@@ -99,6 +100,11 @@ const TREE: &[Entry] = &[
     ),
     waits("tls", "the certificate helpers"),
     waits("troubleshoot", CONNECT),
+    (
+        "validate",
+        "Check the files of a config without starting an agent",
+        leaf::<Validate>(),
+    ),
     (
         "version",
         "Print the unsu and Consul compatibility versions",
@@ -264,4 +270,4 @@ fn start<T: Run>(given: &ArgMatches, env: Env<'_>, io: &mut Io<'_>) -> Result<Ex
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
