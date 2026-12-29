@@ -14,7 +14,7 @@ use std::time::Duration;
 use clap::ArgAction;
 use nix::sys::signal::Signal;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, interval, timeout};
 use tokio_util::sync::CancellationToken;
 use unsu_api::{Client, Held, LockError, LockFailure, LockOptions, Lost, acquire, os_text};
 use unsu_structs::go::duration::parse_go_signed;
@@ -37,6 +37,8 @@ use crate::io::{Exit, Io, Stop};
                   started get SIGTERM, and SIGKILL 5 s later. So do they when unsu gets SIGINT, \
                   SIGTERM or SIGHUP; a second signal kills at once. Ctrl-Z has no effect. Never send \
                   SIGSTOP to unsu alone: COMMAND would go on without its lock.\n\n\
+                  A COMMAND that asks for something at the terminal needs -pass-stdin; without it, it \
+                  is ended.\n\n\
                   A COMMAND that fails is exit code 0 without -child-exit-code. -stale has no effect."
 )]
 #[expect(clippy::struct_excessive_bools, reason = "flags")]
@@ -62,8 +64,7 @@ pub(crate) struct Lock {
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
     child_exit_code: bool,
-    /// Give standard input to COMMAND, which reads nothing otherwise. Then the signals reach only
-    /// COMMAND itself, not what it started
+    /// Give standard input and the terminal to COMMAND, which reads nothing otherwise
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
     pass_stdin: bool,
@@ -86,6 +87,9 @@ fn duration(value: &str) -> Result<i64, String> {
 
 // cli.md §6.5.4 and §6.5.6
 const SHUTDOWN: &str = "Shutdown triggered during lock acquisition";
+// unsu text
+const ASKED: &str = "the command was ended: it asked for something at the terminal, which needs \
+                     -pass-stdin";
 const TIMED_OUT: &str = "Shutdown triggered or timeout during lock acquisition";
 
 impl Run for Lock {
@@ -278,6 +282,12 @@ impl Lock {
         let Some(argv) = argv(words, shell) else {
             return Ok(self.not_started(io, "exec: no command"));
         };
+        // Nobody would end the command if `unsu lock` is killed.
+        if !watched.is_there() {
+            // unsu text
+            let why = "the guard of the child has ended, so the command was not started";
+            return Err(Stop::Failed(why.to_owned()));
+        }
         let mut child = match watched.run(&argv, self.pass_stdin) {
             Ok(child) => child,
             Err(e) => {
@@ -285,6 +295,7 @@ impl Lock {
                 return Ok(self.not_started(io, &start_error(&program, &e)));
             }
         };
+        let mut looks = interval(Duration::from_millis(500));
         let ending = loop {
             tokio::select! {
                 biased;
@@ -296,17 +307,20 @@ impl Lock {
                     signal => break Some(Ending::Signal(signal)),
                 },
                 _ = child.wait() => break None,
+                _ = looks.tick(), if !self.pass_stdin => if child.is_refused_the_terminal() {
+                    break Some(Ending::Asked);
+                },
             }
         };
         if let Some(ending) = ending {
-            watched.ending();
-            let ended = self.end(ending, &mut child, held, signals, io).await;
-            // The guard does it then, as it is dropped.
-            ended.map_err(cannot_end)?;
+            watched.ending(&mut child);
+            self.end(ending, &mut child, watched, held, signals, io)
+                .await?;
         } else {
+            // Before anything is written, which can take long: the ID of the child is free now.
+            watched.dismiss();
             self.say(io, "Child terminated, releasing lock");
         }
-        watched.dismiss();
         let status = child.wait().await.map_err(cannot_end)?;
         if status.success() {
             return Ok(Exit::Ok);
@@ -320,10 +334,12 @@ impl Lock {
         &self,
         ending: Ending,
         child: &mut Child,
+        watched: Watched,
         held: &Held<'_>,
         signals: &mut Signals,
         io: &mut Io<'_>,
-    ) -> io::Result<()> {
+    ) -> Result<(), Stop> {
+        let is_asked = matches!(ending, Ending::Asked);
         let (what, over, lost) = match ending {
             Ending::Lost(lost) => {
                 let why = lost.why.clone();
@@ -336,6 +352,10 @@ impl Lock {
                 let what = "Shutdown triggered, killing child";
                 (what, held.give_up(what), None)
             }
+            Ending::Asked => {
+                let what = "Child asked at the terminal, killing it";
+                (what, held.give_up(what), None)
+            }
         };
         let over = async {
             tokio::select! {
@@ -344,21 +364,41 @@ impl Lock {
                 _ = signals.end() => {}
             }
         };
-        let is_killed = child.end(over).await?;
+        // If this fails the guard is dropped, and does it.
+        let ended = child.end(over).await.map_err(cannot_end)?;
+        if ended.left.is_empty() {
+            watched.dismiss();
+        }
         // cli.md §6.5.5
         self.say(io, what);
         self.say(io, &format!("Terminating child pid {}", child.pid));
-        if is_killed {
+        if ended.is_killed {
             self.say(io, "Child did not exit after grace period of 5s");
             self.say(io, &format!("Killing child pid {}", child.pid));
         } else {
             self.say(io, "Child terminated");
+        }
+        if !ended.left.is_empty() {
+            let left: Vec<_> = ended.left.iter().map(ToString::to_string).collect();
+            let lost = if lost.is_some() {
+                "The lock was lost, but "
+            } else {
+                ""
+            };
+            // unsu text
+            return Err(Stop::Failed(format!(
+                "{lost}the command could not be ended: still running: {}",
+                left.join(", ")
+            )));
         }
         if let Some(why) = lost {
             // unsu text (ruling M7-Q32: not only with -verbose)
             io.err(&format!(
                 "The lock was lost, so the command was ended: {why}"
             ));
+        }
+        if is_asked {
+            return Err(Stop::Failed(ASKED.to_owned()));
         }
         Ok(())
     }
@@ -381,6 +421,8 @@ impl Lock {
 enum Ending {
     Lost(Lost),
     Signal(Signal),
+    /// The terminal has stopped it.
+    Asked,
 }
 
 /// The signals that end the wait or the child, and SIGTSTP, so that Ctrl-Z does not stop the renewals.
@@ -390,6 +432,8 @@ struct Signals(Vec<(Signal, tokio::signal::unix::Signal)>);
 impl Signals {
     /// One that is ignored stays so: `nohup` and a shell script with `&` do that.
     fn new() -> io::Result<Self> {
+        // If the caller ignores it, the kernel keeps no exit code of a child.
+        let _ = signal(SignalKind::child())?;
         let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
         let ignored = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
         let ignored = ignored.and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok());

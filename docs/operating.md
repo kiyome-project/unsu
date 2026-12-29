@@ -334,22 +334,23 @@ More is under "Writes that fail" below.
 **What it promises:** as long as the lock can be shown to be held, the command runs, and before somebody else can have the lock, it is ended:
 
 - `unsu lock` renews its session every 5 s, and the lock counts as held for 15 s from the sending of the last renewal that succeeded. If none succeeds, the command gets SIGTERM after 10 s and SIGKILL after 15 s, even if the agent just does not answer. If the lock is lost at once, as when somebody ends its session, it is SIGTERM at once and SIGKILL 5 s later. A line on standard error says so.
-- These signals, and SIGINT, SIGTERM and SIGHUP to `unsu lock`, go to the command and all that it started. A second signal to `unsu lock` kills at once.
+- These signals, and SIGINT, SIGTERM and SIGHUP to `unsu lock`, go to the command and all that it started, also in process groups of their own, as `timeout` and `set -m` make them. A second signal to `unsu lock` kills at once.
 - If `unsu lock` itself is killed, with SIGKILL or for want of memory, a second process, `unsu lock-guard`, ends the command in the same way. The lock is free up to 45 s later.
 
 **What it does not promise:**
 
 - **The work itself is not protected.** A command has up to 5 s after the loss, and a request that it sent before can arrive later still. Where that does harm, the target has to check too, for instance by `?cas=`.
-- Work that the command hands on gets no signal: to a service with `systemctl start`, to a container, or to a process group of its own with `setsid`. Neither do processes that it leaves in the background when it ends in order: they go on without the lock.
-- With `-pass-stdin` the command stays in the process group of the terminal, and the signals reach only the command itself. With a shell between, write `exec`: `'exec prog'`. A command that asks for something at the terminal, as `ssh` and `sudo` do for a password, needs `-pass-stdin`; without it it is stopped and waits for ever, with the lock.
+- Work that the command hands on gets no signal: to a service with `systemctl start`, to a container, or to a process that has left it for good, such as a daemon or one started with `setsid -f`. Neither do processes that it leaves in the background when it ends in order: they go on without the lock.
+- **A command that runs as another user, as through `sudo`, may get no signal** if `unsu lock` does not run as root. It goes on after a loss then. `unsu lock` names the processes that are still running on standard error and ends with 1.
+- A command that asks for something at the terminal, as `ssh` and `sudo` do for a password, needs `-pass-stdin`. Without it `unsu lock` ends the command, gives the lock back, says why and ends with 1. It does not notice this if the command has a process group of its own, as in `timeout 60 ssh ...`: that waits, with the lock, until `timeout` ends it.
 - If the host was suspended for longer than the lock lasts, the command can run for up to 0.25 s after it wakes up, until `unsu` sees it.
-- **Never send SIGSTOP to `unsu lock` alone**: nothing renews the lock then, and nothing ends the command. Ctrl-Z has no effect for this reason. The same holds if somebody kills both `unsu` processes with SIGKILL, as `pkill -9 unsu` does.
+- **Never send SIGSTOP to `unsu lock` alone**: nothing renews the lock then, and nothing ends the command. Ctrl-Z has no effect for this reason. The same holds if somebody kills both `unsu` processes with SIGKILL, as `pkill -9 -f unsu` does.
 - **Use `-n=1` and a larger `-n` never at the same prefix.** Nor different numbers: the second one is refused, but `-n=1` can take the lock in the same moment in which a semaphore begins.
 - **Before `snapshot restore`, end what runs under a lock.** The servers forget the locks and their times of protection then, and somebody else can enter at once.
 - **Do not touch the keys below the prefix by hand.** If somebody deletes those of a semaphore, others can enter at once, while the command still has its 5 s.
 - **A semaphore that `consul lock` shares can hold one too many** when the agent of a holder dies: Consul gives the place to the next one at once, though the command of the dead holder's machine may still run for some seconds. With `unsu lock` alone, or with a lock (`-n=1`), this does not happen.
 
-**The exit code is 0 even if the command failed, or if the lock was lost.** In a script use `-child-exit-code`: then a command that failed, or that the loss ended by a signal, is 2. It is 1 if there was no lock (as after `-timeout`), or if the lock could not be given back. A signal during the wait is 0 too, though the command never ran. So let the command itself write down that it is done if that matters.
+**The exit code is 0 even if the command failed, or if the lock was lost.** In a script use `-child-exit-code`: then a command that failed, or that the loss ended by a signal, is 2. It is 1 if there was no lock (as after `-timeout`), if the lock could not be given back, or if the command could not be ended or asked at the terminal without `-pass-stdin`. A signal during the wait is 0 too, though the command never ran. So let the command itself write down that it is done if that matters.
 
 ### Exit codes
 
@@ -390,7 +391,7 @@ It does not say either that other users can read a file with secrets in it: the 
 - `members -wan` shows only the server that is asked: the servers of a datacenter do not join over the WAN port yet, which comes with WAN federation. Those of Consul find each other there, and each shows them all.
 - `lock` ends its command when the agent does not answer, and not only when it answers that the lock is lost. Consul lets it run on, and somebody else can have the lock meanwhile.
 - **After the crash of a holder a place in a semaphore is free 15 s later** than with Consul, some 45 s after the crash if the session has to run out. A lock takes as long with both.
-- `lock` sends its signals to the whole process group of the command, and SIGHUP too. Consul ends only the first process, which is the shell, and with SIGHUP none. The command has a process group of its own, but for `-pass-stdin`.
+- `lock` sends its signals to the command and all that it started, and SIGHUP too. Consul ends only the first process, which is the shell, and with SIGHUP none. The command has a process group of its own, but for `-pass-stdin`. So a command that asks at the terminal needs `-pass-stdin`, which Consul does not ask for.
 - `lock` leaves no session behind after `-timeout`, and `-timeout` also counts for an agent that does not answer. The session is called `unsu lock at '<prefix>'`, without the words of the command: every reader of the sessions sees the name, and a password can be among them.
 - `version -format=json` has Consul's version in `Version`, for the tools that compare it, and its own in `UnsuVersion`.
 - `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does. Consul takes them.

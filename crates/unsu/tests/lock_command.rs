@@ -15,9 +15,9 @@ mod support;
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufRead as _, Read as _, Write};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::process::ExitStatusExt as _;
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
@@ -606,6 +606,225 @@ fn a_closed_pipe_does_not_free_the_lock() {
     assert_eq!(child.wait().unwrap().code(), Some(141));
     assert_eq!(ended(other.unwrap()).0, Some(0));
     assert!(place.file("done").exists() && place.file("other").exists());
+}
+
+/// Commands that leave the group in which `unsu lock` starts them.
+const LEAVERS: [&[&str]; 4] = [
+    &["timeout 3600 sh -c 'echo $$ > F/pid; exec sleep 100'"],
+    &["timeout 3600 sh -c 'echo $$ > F/pid; exec sleep 100'; true"],
+    &[
+        "-shell=false",
+        "bash",
+        "-c",
+        "set -m; sh -c 'echo $$ > F/pid; exec sleep 100' & wait",
+    ],
+    &[
+        "-shell=false",
+        "timeout",
+        "3600",
+        "sh",
+        "-c",
+        "echo $$ > F/pid; exec sleep 100",
+    ],
+];
+
+// req: LOCK-001 (ruling M7-Q33): `timeout` and `set -m` make process groups of their own.
+#[test]
+fn a_group_of_its_own_does_not_save_a_command() {
+    let place = Place::new();
+    let mut n = 0;
+    for command in LEAVERS {
+        for how in ["loss", "TERM", "KILL"] {
+            for flags in [&[][..], &["-pass-stdin"]] {
+                n += 1;
+                let prefix = format!("g{n}");
+                let (options, words) = command.split_at(usize::from(command.len() > 1));
+                let args = [flags, options, &[&*prefix], words].concat();
+                let (child, unsu, pid, _) = place.started(&args);
+                match how {
+                    "loss" => {
+                        let sessions = place.sessions();
+                        let name = format!("unsu lock at '{prefix}'");
+                        let mine = sessions.iter().find(|s| s["Name"] == *name).unwrap();
+                        let id = mine["ID"].as_str().unwrap();
+                        place.put(&format!("/v1/session/destroy/{id}"));
+                    }
+                    "TERM" => kill(unsu, Signal::SIGTERM).unwrap(),
+                    _ => kill(unsu, Signal::SIGKILL).unwrap(),
+                }
+                wait_until(&format!("the end of {args:?} by {how}"), 3 * S, || {
+                    kill(pid, None) == Err(Errno::ESRCH)
+                });
+                let (code, _, err) = ended(child);
+                assert_eq!(code, (how != "KILL").then_some(0), "{args:?} {how}");
+                assert_eq!(
+                    err.contains("so the command was ended"),
+                    how == "loss",
+                    "{err}"
+                );
+            }
+        }
+    }
+}
+
+// req: LOCK-001: what comes after the first signal ends too, and one that hears no SIGTERM.
+#[test]
+fn a_deaf_command_in_a_group_of_its_own_is_killed() {
+    let place = Place::new();
+    let script = "trap 'timeout 3600 sh -c \"trap : TERM; echo \\$\\$ > F/late; while :; do sleep 0.1; done\" & wait; wait' TERM; \
+                  echo $$ > F/pid; while :; do sleep 0.1; done";
+    let (child, unsu, ..) = place.started(&["w", script]);
+    let began = Instant::now();
+    kill(unsu, Signal::SIGTERM).unwrap();
+    assert_eq!(ended(child).0, Some(0));
+    assert!(began.elapsed() >= 9 * S / 2, "{:?}", began.elapsed());
+    let late = fs::read_to_string(place.file("late")).unwrap();
+    let late = Pid::from_raw(late.trim().parse().unwrap());
+    assert_eq!(kill(late, None), Err(Errno::ESRCH));
+    // The first process is gone, and `unsu lock` too, in the time of grace.
+    let script = "timeout 3600 sh -c 'trap : TERM; echo $$ > F/pid; while :; do sleep 0.1; done'";
+    let (mut child, unsu, pid, _) = place.started(&["w2", script]);
+    kill(unsu, Signal::SIGTERM).unwrap();
+    std::thread::sleep(S);
+    assert_eq!(kill(pid, None), Ok(()));
+    kill(unsu, Signal::SIGKILL).unwrap();
+    child.wait().unwrap();
+    wait_until("the end of the child", S, || {
+        kill(pid, None) == Err(Errno::ESRCH)
+    });
+}
+
+// req: LOCK-001 (ruling M7-Q33): the script that calls `unsu lock` is in the same group.
+#[test]
+fn the_caller_goes_on() {
+    let place = Place::new();
+    for signal in [Signal::SIGTERM, Signal::SIGKILL] {
+        let _ = fs::remove_file(place.file("pid"));
+        let lock = place.lock(&["-pass-stdin", "w", "echo $$ > F/pid; exec sleep 100"]);
+        let mut caller = Command::new("sh");
+        caller.args(["-c", "\"$0\" \"$@\" & echo $!; wait $!; sleep 1; echo on"]);
+        caller.arg(lock.get_program()).args(lock.get_args());
+        caller
+            .env("CONSUL_HTTP_ADDR", &place.addr)
+            .env_remove("SHELL");
+        caller.stdout(Stdio::piped()).process_group(0);
+        let mut caller = caller.spawn().unwrap();
+        let mut out = io::BufReader::new(caller.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        wait_until("the child", BOUND, || {
+            fs::read_to_string(place.file("pid")).is_ok_and(|t| t.ends_with('\n'))
+        });
+        kill(Pid::from_raw(line.trim().parse().unwrap()), signal).unwrap();
+        let mut rest = String::new();
+        out.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "on\n");
+        assert_eq!(caller.wait().unwrap().code(), Some(0));
+    }
+}
+
+/// The guard that `unsu` has started.
+fn guard_of(unsu: Pid) -> Pid {
+    let ids = fs::read_to_string(format!("/proc/{unsu}/task/{unsu}/children")).unwrap();
+    let mut ids = ids.split_whitespace().map(|id| id.parse().unwrap());
+    let is_guard = |id: &i32| {
+        let line = fs::read(format!("/proc/{id}/cmdline")).unwrap_or_default();
+        line == b"unsu\0lock-guard\0"
+    };
+    Pid::from_raw(ids.find(is_guard).expect("a guard by its name"))
+}
+
+// req: LOCK-001: without a guard nobody would end the command if `unsu lock` is killed.
+#[test]
+fn no_command_without_a_guard() {
+    let place = Place::new();
+    let (holder, holding, ..) = place.started(&["w", "echo $$ > F/pid; exec sleep 100"]);
+    let child = place.lock(&["w", "touch F/ran"]).spawn().unwrap();
+    wait_until("its session", BOUND, || place.sessions().len() == 2);
+    kill(
+        guard_of(Pid::from_raw(child.id().try_into().unwrap())),
+        Signal::SIGKILL,
+    )
+    .unwrap();
+    kill(holding, Signal::SIGTERM).unwrap();
+    ended(holder);
+    let err = "the guard of the child has ended, so the command was not started\n";
+    assert_eq!(ended(child), (Some(1), String::new(), err.to_owned()));
+    assert!(!place.file("ran").exists());
+    place.assert_clean();
+}
+
+// req: LOCK-001: the ID of a child that has ended can be that of a stranger.
+#[test]
+fn the_guard_goes_before_anything_is_written() {
+    let place = Place::new();
+    let (reader, mut pipe) = io::pipe().unwrap();
+    let mut lock = place.lock(&["-verbose", "w", "echo $$ > F/pid; sleep 1"]);
+    let _ = fs::remove_file(place.file("pid"));
+    let mut child = lock.stdout(pipe.try_clone().unwrap()).spawn().unwrap();
+    let unsu = Pid::from_raw(child.id().try_into().unwrap());
+    wait_until("the child", BOUND, || place.file("pid").exists());
+    let guard = guard_of(unsu);
+    // Nobody reads: the next line of `unsu lock` does not get through.
+    let full = std::thread::spawn(move || pipe.write_all(&vec![b'x'; 1 << 20]));
+    wait_until("the end of the guard", BOUND, || {
+        kill(guard, None) == Err(Errno::ESRCH)
+    });
+    kill(unsu, Signal::SIGKILL).unwrap();
+    child.wait().unwrap();
+    drop(reader);
+    assert!(full.join().unwrap().is_err());
+}
+
+// req: LOCK-001 (cli.md §6.5.7)
+#[test]
+fn a_caller_that_ignores_sigchld() {
+    let place = Place::new();
+    for (args, code) in [
+        (&["w", "true"][..], 0),
+        (&["-child-exit-code", "w", "exit 3"], 2),
+    ] {
+        let lock = place.lock(args);
+        // A shell cannot ignore it for its children.
+        let out = Command::new("python3")
+            .args(["-Ic", "import os, signal, sys; signal.signal(signal.SIGCHLD, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])"])
+            .arg(lock.get_program())
+            .args(lock.get_args())
+            .env("CONSUL_HTTP_ADDR", &place.addr)
+            .env_remove("SHELL")
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(code), "{err}");
+    }
+}
+
+// req: LOCK-001 (ruling M7-Q33): one that asks at the terminal is not of its group, and is stopped.
+#[test]
+fn a_command_that_asks_at_the_terminal() {
+    let place = Place::new();
+    let in_terminal = |args: &str| {
+        let unsu = assert_cmd::cargo::cargo_bin("unsu");
+        let line = format!("{} lock {args}; echo code $?", unsu.display());
+        let out = Command::new("script")
+            .args(["-qec", &line, "/dev/null"])
+            .env("CONSUL_HTTP_ADDR", &place.addr)
+            .env("SHELL", "/bin/sh")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().replace('\r', "")
+    };
+    let asked = "the command was ended: it asked for something at the terminal, which needs -pass-stdin\ncode 1\n";
+    let began = Instant::now();
+    assert_eq!(in_terminal("w 'stty -echo </dev/tty'"), asked);
+    assert_eq!(in_terminal("w 'stty -echo </dev/tty; sleep 100'"), asked);
+    assert!(began.elapsed() < 6 * S, "{:?}", began.elapsed());
+    place.assert_clean();
+    assert_eq!(
+        in_terminal("-pass-stdin w 'stty -echo </dev/tty; echo ok'"),
+        "ok\ncode 0\n"
+    );
 }
 
 // req: LOCK-001: a guard ends its group, so it does not run in that of its caller.

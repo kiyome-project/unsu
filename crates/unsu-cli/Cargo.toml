@@ -18,8 +18,8 @@ kiyome-codec.workspace = true
 kiyome-http.workspace = true
 # `snapshot` looks into an archive before it is kept or sent
 kiyome-snapshot.workspace = true
-# `lock` sends signals to its child
-nix = { workspace = true, features = ["signal"] }
+# `lock` sends signals to its child, and sees when the terminal stops it
+nix = { workspace = true, features = ["process", "signal"] }
 # `members -status`
 regex.workspace = true
 serde.workspace = true

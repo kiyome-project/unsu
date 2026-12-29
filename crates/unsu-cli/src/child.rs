@@ -2,8 +2,8 @@
 //!
 //! **If `unsu lock` is killed** (SIGKILL, the OOM killer) nobody renews the lock, but the child would
 //! go on. So a second process, the [`Guard`], waits at a pipe. The kernel closes it with `unsu lock`,
-//! however that ends, and then the guard ends the child and all that is in its group. The group is
-//! that of the guard, so there is no moment in which it does not know whom to end.
+//! however that ends, and then the guard ends the child and all that it started ([`Tree`]). The child
+//! is in the group of the guard, so there is no moment in which it does not know whom to end.
 //! `PR_SET_PDEATHSIG` would reach the child only, not what a shell started, and needs `unsafe`.
 
 use std::ffi::OsString;
@@ -14,7 +14,8 @@ use std::time::Duration;
 use std::{fs, process};
 
 use nix::sys::signal::{Signal, kill};
-use nix::unistd::{Pid, getpgrp, getpid};
+use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
+use nix::unistd::{Pid, getpgid, getpgrp, getpid, getppid};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::{sleep, timeout};
 
@@ -24,7 +25,7 @@ use crate::io::{Exit, Io, Stop};
 
 /// From SIGTERM to SIGKILL. cli.md §6.5.5
 pub(crate) const GRACE: Duration = Duration::from_secs(5);
-/// Between two looks whether a group is empty.
+/// Between two looks whether anybody is left.
 const LOOK: Duration = Duration::from_millis(50);
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
@@ -37,13 +38,130 @@ pub(crate) fn argv(words: Vec<OsString>, shell: Option<OsString>) -> Option<Vec<
     argv.first().is_some_and(|w| !w.is_empty()).then_some(argv)
 }
 
+/// A process that is alive. Another one with the same ID has another `start`.
+struct Process {
+    id: i32,
+    start: u64,
+    parent: i32,
+    group: i32,
+}
+
+impl Process {
+    fn read(id: i32) -> Option<Self> {
+        // `ID (NAME) STATE PARENT GROUP …`, and a NAME can hold anything.
+        let stat = fs::read(format!("/proc/{id}/stat")).ok()?;
+        let stat = String::from_utf8_lossy(&stat);
+        let mut fields = stat.rsplit(") ").next()?.split(' ');
+        if matches!(fields.next()?, "Z" | "X") {
+            return None;
+        }
+        Some(Self {
+            id,
+            parent: fields.next()?.parse().ok()?,
+            group: fields.next()?.parse().ok()?,
+            start: fields.nth(16)?.parse().ok()?,
+        })
+    }
+
+    fn all() -> Vec<Self> {
+        let names = fs::read_dir("/proc").into_iter().flatten().flatten();
+        let ids = names.filter_map(|e| e.file_name().to_str()?.parse().ok());
+        ids.filter_map(Self::read).collect()
+    }
+}
+
+/// The child, what it started, and the process groups of these: `timeout` and `set -m` make their own.
+/// Whoever left all of them, as a daemon does, is not found.
+struct Tree {
+    /// It counts for nobody; its group does.
+    guard: i32,
+    /// The group of `unsu lock`, in which its caller can be: never signalled as a whole.
+    caller: i32,
+    found: Vec<Process>,
+    /// Those with somebody in them at the last look, so their IDs are not those of others.
+    groups: Vec<i32>,
+}
+
+impl Tree {
+    fn new(guard: Pid, caller: Pid) -> Self {
+        Self {
+            guard: guard.as_raw(),
+            caller: caller.as_raw(),
+            found: Vec::new(),
+            groups: vec![guard.as_raw()],
+        }
+    }
+
+    /// Looks who is there now; whether anybody is.
+    fn look(&mut self) -> bool {
+        let old = std::mem::take(&mut self.found);
+        let mut rest = Process::all();
+        rest.retain(|p| p.id != self.guard);
+        self.groups
+            .retain(|g| *g == self.guard || rest.iter().any(|p| p.group == *g));
+        let is_old = |p: &Process| old.iter().any(|o| (o.id, o.start) == (p.id, p.start));
+        let (mut new, mut rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_old);
+        loop {
+            for p in &new {
+                // To signal the group 1 would be to signal everybody.
+                if p.group > 1 && p.group != self.caller && !self.groups.contains(&p.group) {
+                    self.groups.push(p.group);
+                }
+            }
+            let is_of_them = |p: &Process| {
+                self.groups.contains(&p.group) || new.iter().any(|n| n.id == p.parent)
+            };
+            let (more, others) = rest.into_iter().partition(is_of_them);
+            rest = others;
+            self.found.append(&mut new);
+            new = more;
+            if new.is_empty() {
+                return !self.found.is_empty();
+            }
+        }
+    }
+
+    /// Looks, and sends `signal` to all of them.
+    fn send(&mut self, signal: Signal) {
+        self.look();
+        // The guard hears no other signal, but this one would end it before its work is done.
+        let spared = (signal == Signal::SIGKILL).then_some(self.guard);
+        let groups = self.groups.iter().filter(|g| Some(**g) != spared);
+        let groups: Vec<_> = groups.copied().collect();
+        let alone = self.found.iter().filter(|p| !groups.contains(&p.group));
+        for target in groups.iter().map(|g| -g).chain(alone.map(|p| p.id)) {
+            // It may have ended.
+            let _ = kill(Pid::from_raw(target), signal);
+        }
+    }
+
+    /// Kills them, and those that they start meanwhile. Not for ever: one that hangs in the kernel, or
+    /// belongs to another user, stays.
+    async fn kill(&mut self) {
+        for _ in 0..20 {
+            self.send(Signal::SIGKILL);
+            sleep(LOOK).await;
+            if !self.look() {
+                return;
+            }
+        }
+    }
+}
+
 /// A child that runs, or ran.
 pub(crate) struct Child {
     process: tokio::process::Child,
     /// Its ID.
     pub(crate) pid: Pid,
-    /// The ID of its group, which is that of the guard. None if it is in the group of the terminal.
-    group: Option<Pid>,
+    tree: Tree,
+}
+
+/// How [`Child::end`] went.
+pub(crate) struct Ended {
+    /// Whether SIGKILL was needed.
+    pub(crate) is_killed: bool,
+    /// Who is still there.
+    pub(crate) left: Vec<i32>,
 }
 
 impl Child {
@@ -52,24 +170,37 @@ impl Child {
         self.process.wait().await
     }
 
-    /// Sends `signal` to it and its group.
-    pub(crate) fn send(&self, signal: Signal) {
-        let target = self.group.map_or(self.pid, all_of);
-        // It may have ended.
-        let _ = kill(target, signal);
+    /// Sends `signal` to it and all that it started.
+    pub(crate) fn send(&mut self, signal: Signal) {
+        self.tree.send(signal);
     }
 
-    /// Sends SIGTERM, and SIGKILL when `over` ends before the child and its whole group; whether it
-    /// came to that.
-    pub(crate) async fn end(&mut self, over: impl Future<Output = ()>) -> io::Result<bool> {
+    /// Whether the kernel has stopped it, as only the group of the terminal may read from that or change
+    /// it.
+    pub(crate) fn is_refused_the_terminal(&self) -> bool {
+        let flags = WaitPidFlag::WSTOPPED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+        let status = waitid(Id::Pid(self.pid), flags);
+        matches!(
+            status,
+            Ok(WaitStatus::Stopped(_, Signal::SIGTTIN | Signal::SIGTTOU))
+        )
+    }
+
+    /// Sends SIGTERM, and SIGKILL when `over` ends before all of them.
+    pub(crate) async fn end(&mut self, over: impl Future<Output = ()>) -> io::Result<Ended> {
         self.send(Signal::SIGTERM);
         // One that is stopped would not see it.
         self.send(Signal::SIGCONT);
-        let group = self.group;
+        let (process, tree) = (&mut self.process, &mut self.tree);
         let ended = async {
-            self.process.wait().await?;
-            empty(group).await;
-            Ok::<_, io::Error>(false)
+            loop {
+                // Always both: a group that is empty at a look is forgotten.
+                let is_there = tree.look();
+                if process.try_wait()?.is_some() && !is_there {
+                    return Ok::<_, io::Error>(false);
+                }
+                sleep(LOOK).await;
+            }
         };
         let is_killed = tokio::select! {
             biased;
@@ -77,40 +208,16 @@ impl Child {
             () = over => true,
         };
         if is_killed {
-            self.send(Signal::SIGKILL);
-            self.process.wait().await?;
-            // Not for ever: one that hangs in the kernel can do no more work.
-            let _ = timeout(Duration::from_secs(1), empty(group)).await;
+            self.tree.kill().await;
         }
-        Ok(is_killed)
+        let mut left: Vec<_> = self.tree.found.iter().map(|p| p.id).collect();
+        // With `hidepid` it may not be seen there.
+        let pid = self.pid.as_raw();
+        if self.process.try_wait()?.is_none() && !left.contains(&pid) {
+            left.push(pid);
+        }
+        Ok(Ended { is_killed, left })
     }
-}
-
-/// The group `group`, as `kill` wants it.
-fn all_of(group: Pid) -> Pid {
-    Pid::from_raw(-group.as_raw())
-}
-
-/// Until nobody but the guard is left in its group.
-async fn empty(group: Option<Pid>) {
-    while group.is_some_and(is_used) {
-        sleep(LOOK).await;
-    }
-}
-
-/// Whether anybody but its first process is in `group`, and alive.
-fn is_used(group: Pid) -> bool {
-    let processes = fs::read_dir("/proc").into_iter().flatten().flatten();
-    let ids = processes.filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok());
-    let mut others = ids.filter(|id| *id != group.as_raw());
-    others.any(|id| {
-        // Some end meanwhile. `ID (NAME) STATE PARENT GROUP …`, and a NAME can hold anything.
-        let stat = fs::read(format!("/proc/{id}/stat")).unwrap_or_default();
-        let stat = String::from_utf8_lossy(&stat);
-        let mut fields = stat.rsplit(") ").next().unwrap_or_default().split(' ');
-        let is_dead = matches!(fields.next(), None | Some("" | "Z" | "X"));
-        !is_dead && fields.nth(1) == Some(&*group.to_string())
-    })
 }
 
 /// Ends the child if `unsu lock` cannot. Dropped without [`Watched::dismiss`] it does so too.
@@ -124,6 +231,7 @@ impl Watched {
     pub(crate) fn start() -> io::Result<Self> {
         // This program, even if its file was replaced meanwhile.
         let mut guard = process::Command::new("/proc/self/exe")
+            .arg0("unsu")
             .arg("lock-guard")
             // Not the directory of the caller, who may want to unmount it, nor a pipe that somebody
             // reads to its end.
@@ -140,37 +248,45 @@ impl Watched {
         Ok(Self { guard, id })
     }
 
+    /// Whether the guard is still there.
+    pub(crate) fn is_there(&mut self) -> bool {
+        matches!(self.guard.try_wait(), Ok(None))
+    }
+
     /// Starts `argv`. With `stdin` it has standard input and stays in the group of the terminal, as
     /// only that may read from it; else it has none, and is in the group of the guard.
     pub(crate) fn run(&mut self, argv: &[OsString], stdin: bool) -> io::Result<Child> {
         let (program, words) = argv.split_first().ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = tokio::process::Command::new(program);
         command.args(words).env("CONSUL_LOCK_HELD", "true");
-        let group = (!stdin).then_some(self.id);
-        if let Some(group) = group {
-            command.stdin(Stdio::null()).process_group(group.as_raw());
+        if !stdin {
+            command.stdin(Stdio::null()).process_group(self.id.as_raw());
         }
         let process = command.spawn()?;
         let pid = id_of(process.id())?;
-        if stdin {
-            self.tell(&pid.to_string());
-        }
-        Ok(Child {
-            process,
-            pid,
-            group,
-        })
+        let mut tree = Tree::new(self.id, getpgrp());
+        tree.found.extend(Process::read(pid.as_raw()));
+        self.tell(&tree);
+        Ok(Child { process, pid, tree })
     }
 
-    fn tell(&mut self, line: &str) {
+    fn tell(&mut self, tree: &Tree) {
+        let lines = tree.found.iter().map(|p| format!("{} {}\n", p.id, p.start));
+        self.write(&lines.collect::<String>());
+    }
+
+    fn write(&mut self, lines: &str) {
         let pipe = self.guard.stdin.as_mut();
         // Without a guard there is still `unsu lock` itself.
-        let _ = pipe.map(|pipe| writeln!(pipe, "{line}"));
+        let _ = pipe.map(|pipe| pipe.write_all(lines.as_bytes()));
     }
 
     /// The child has its time of grace from now on: it gets no second one.
-    pub(crate) fn ending(&mut self) {
-        self.tell(ENDING);
+    pub(crate) fn ending(&mut self, child: &mut Child) {
+        // The first process may end before those that it started: nobody would find them then.
+        child.tree.look();
+        self.tell(&child.tree);
+        self.write(ENDING);
     }
 
     /// The child has ended. What it left in the background goes on.
@@ -180,7 +296,7 @@ impl Watched {
     }
 }
 
-const ENDING: &str = "ending";
+const ENDING: &str = "ending\n";
 
 fn id_of(id: Option<u32>) -> io::Result<Pid> {
     let id = id.and_then(|id| i32::try_from(id).ok());
@@ -203,8 +319,9 @@ impl Run for Guard {
         if !self.arguments.is_empty() || getpgrp() != getpid() {
             return Err(failed());
         }
-        // It gets the signals to the child too. A `pkill unsu` means `unsu lock`, which ends the child
-        // and then this one.
+        let caller = getpgid(Some(getppid())).unwrap_or(getppid());
+        // It gets the signals to the child too. A `pkill -f unsu` means `unsu lock`, which ends the
+        // child and then this one.
         let kinds = [
             SignalKind::interrupt(),
             SignalKind::terminate(),
@@ -220,14 +337,21 @@ impl Run for Guard {
         let mut told = String::new();
         io.stdin.read_to_string(&mut told).map_err(|_| failed())?;
 
-        let child = told.lines().find_map(|l| l.parse().ok());
-        let child = id_of(child).ok();
-        let target = child.unwrap_or_else(|| all_of(getpid()));
-        if !told.lines().any(|l| l == ENDING) {
-            let _ = kill(target, Signal::SIGTERM);
-            let _ = kill(target, Signal::SIGCONT);
+        let mut tree = Tree::new(getpid(), caller);
+        tree.found.extend(told.lines().filter_map(|l| {
+            let (id, start) = l.split_once(' ')?;
+            Some(Process {
+                id: id.parse().ok()?,
+                start: start.parse().ok()?,
+                parent: 0,
+                group: 0,
+            })
+        }));
+        if !told.ends_with(ENDING) {
+            tree.send(Signal::SIGTERM);
+            tree.send(Signal::SIGCONT);
             let gone = async {
-                while child.map_or_else(|| is_used(getpid()), |c| kill(c, None).is_ok()) {
+                while tree.look() {
                     sleep(LOOK).await;
                 }
             };
@@ -235,8 +359,7 @@ impl Run for Guard {
                 return Ok(Exit::Ok);
             }
         }
-        // This one too, if the child is in its group.
-        let _ = kill(target, Signal::SIGKILL);
+        tree.kill().await;
         Ok(Exit::Ok)
     }
 }
@@ -259,6 +382,7 @@ mod tests {
         let guard = process::Command::new("cat")
             .process_group(0)
             .stdin(Stdio::piped())
+            .stdout(Stdio::null())
             .spawn()
             .expect("a guard");
         let id = id_of(Some(guard.id())).expect("an ID");
@@ -344,16 +468,18 @@ mod tests {
             sleep(Duration::from_millis(200)).await;
             let began = Instant::now();
             let killed = child.end(sleep(Duration::from_secs(1))).await;
-            assert_eq!(killed.expect("its end"), is_killed, "{script}");
+            let killed = killed.expect("its end");
+            assert_eq!(killed.is_killed, is_killed, "{script}");
+            assert!(killed.left.is_empty(), "{script}");
             assert!(began.elapsed() < Duration::from_millis(1_900), "{script}");
-            assert!(!is_used(watched.id), "{script}");
+            assert!(!child.tree.look(), "{script}");
             // It keeps its status.
             let status = child.wait().await.expect("its end");
             assert!(status.signal().is_some(), "{script}");
         }
     }
 
-    // req: LOCK-001 (ruling M7-Q33): only itself, as the group is that of the terminal.
+    // req: LOCK-001 (ruling M7-Q33): the group is that of the terminal.
     #[tokio::test]
     async fn a_child_with_standard_input_stays_in_the_group() {
         let mut child = watched()
@@ -362,7 +488,7 @@ mod tests {
         let group = |pid| nix::unistd::getpgid(pid).expect("a group");
         assert_eq!(group(Some(child.pid)), group(None));
         let killed = child.end(sleep(GRACE)).await;
-        assert!(!killed.expect("its end"));
+        assert!(!killed.expect("its end").is_killed);
     }
 
     // req: LOCK-001. `crates/unsu/tests/lock_command.rs` has what it does.
