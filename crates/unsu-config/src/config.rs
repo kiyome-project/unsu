@@ -602,6 +602,23 @@ fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
     T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
 }
 
+/// `fixtures/cli/more/f16-validate.txt`
+const TWO_SERVERS: &str = "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance. See https://developer.hashicorp.com/docs/internals/consensus.html#deployment-table";
+/// config.md §9.8 (`fail-short-key.log`); not observed for an expect of 1.
+const BOOTSTRAP_IS_SET: &str = "bootstrap = true: do not enable unless necessary";
+
+/// What there is to say about how the cluster begins: by a server that `is_alone` with `bootstrap`,
+/// or by as many as are expected, 0 when the config does not say. Never by both.
+fn bootstrap_warnings(is_alone: bool, expected: u32) -> Vec<String> {
+    let waits = format!("bootstrap_expect > 0: expecting {expected} servers");
+    match expected {
+        0 if is_alone => vec![BOOTSTRAP_IS_SET.to_owned()],
+        0 => Vec::new(),
+        2 => vec![TWO_SERVERS.to_owned(), waits],
+        _ => vec![waits],
+    }
+}
+
 fn bad_port(path: &str, n: i64) -> ConfigError {
     // cli.md §6.10
     ConfigError::BadValue(format!("{path}: invalid port: {n}"))
@@ -1194,22 +1211,10 @@ pub(crate) fn build(
             quote(&node_name)
         ));
     }
-    if bootstrap_expect == 2 {
-        // `f16-validate`
-        warnings.push(
-            "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance. See https://developer.hashicorp.com/docs/internals/consensus.html#deployment-table"
-                .to_owned(),
-        );
-    }
-    if bootstrap_expect > 0 {
-        warnings.push(format!(
-            "bootstrap_expect > 0: expecting {bootstrap_expect} servers"
-        ));
-    }
-    // config.md §9.8 (`fail-short-key.log`); not observed for an expect of 1.
-    if bootstrap && !from_expect {
-        warnings.push("bootstrap = true: do not enable unless necessary".to_owned());
-    }
+    warnings.extend(bootstrap_warnings(
+        bootstrap && !from_expect,
+        bootstrap_expect,
+    ));
     let ui_old = t.bool("ui");
     if ui_old.is_some() {
         // golden `validate-uidir.stderr`

@@ -143,13 +143,35 @@ fn expect_one_is_bootstrap_mode() {
         "{:?}",
         loaded.warnings
     );
-    let loaded = load(&server_hcl("bootstrap_expect = 2")).unwrap();
-    // `fixtures/cli/more/f16-validate.txt`
-    assert!(loaded.warnings[0].starts_with("bootstrap_expect = 2: A cluster with 2 servers"));
-    assert_eq!(
-        loaded.warnings[1],
-        "bootstrap_expect > 0: expecting 2 servers"
-    );
+}
+
+// req: AGT-001
+#[test]
+fn the_begin_of_a_cluster_is_warned_about() {
+    // `fixtures/cli/more/f16-validate.txt`, `fixtures/config/golden/fail-short-key.log`
+    let two = "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance. See https://developer.hashicorp.com/docs/internals/consensus.html#deployment-table";
+    for (fragment, want) in [
+        ("", &[][..]),
+        (
+            "bootstrap = true",
+            &["bootstrap = true: do not enable unless necessary"],
+        ),
+        (
+            "bootstrap_expect = 2",
+            &[two, "bootstrap_expect > 0: expecting 2 servers"],
+        ),
+        (
+            "bootstrap_expect = 3",
+            &["bootstrap_expect > 0: expecting 3 servers"],
+        ),
+    ] {
+        let hcl = format!("node_name = \"a\"\n{fragment}");
+        assert_eq!(
+            load(&server_hcl(&hcl)).unwrap().warnings,
+            want,
+            "{fragment}"
+        );
+    }
 }
 
 // req: RFT-006
