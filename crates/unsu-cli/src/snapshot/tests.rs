@@ -1,6 +1,7 @@
 use std::io::Write as _;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
@@ -257,6 +258,66 @@ fn a_part_that_a_save_holds() {
     drop(held);
     assert_eq!(save().0, Exit::Ok);
     assert_eq!(names(dir.path()), ["a.snap"]);
+}
+
+// req: SNAP-001: one save at a time has the part, however they meet.
+#[test]
+fn only_one_holds_the_part() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let path = dir.path().join("a.snap.unverified");
+    let holders = AtomicUsize::new(0);
+    let taken = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..500 {
+                    match Part::new(&path) {
+                        Ok(part) => {
+                            assert_eq!(holders.fetch_add(1, SeqCst), 0);
+                            assert!(part.is_there());
+                            taken.fetch_add(1, SeqCst);
+                            assert_eq!(holders.fetch_sub(1, SeqCst), 1);
+                        }
+                        Err(Stop::Failed(why)) => {
+                            let known = ["another save holds", "is another file each time"];
+                            assert!(known.iter().any(|k| why.contains(k)), "{why}");
+                        }
+                        Err(Stop::ClosedPipe) => panic!("no pipe"),
+                    }
+                }
+            });
+        }
+    });
+    assert!(taken.into_inner() > 0);
+    assert_eq!(names(dir.path()), [""; 0]);
+}
+
+// req: SNAP-001, SEC-004
+#[test]
+fn what_is_behind_the_tar() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let path = dir.path().join("a.snap");
+    let mut tar = Vec::new();
+    let unpacked = flate2::read::GzDecoder::new(&*reference()).read_to_end(&mut tar);
+    unpacked.expect("gzip");
+    let limits = Limits {
+        state_bin: 22490,
+        ..Limits::DEFAULT
+    };
+    let read_of = |tar: &[u8]| {
+        fs::write(&path, gzip(tar)).expect("written");
+        let file = File::open(&path).expect("there");
+        read(&file, limits, |_| ()).map(drop)
+    };
+    assert_eq!(read_of(&tar), Ok(()));
+    // Without its empty blocks a server takes it too.
+    assert_eq!(read_of(&tar[..tar.len() - 1024]), Ok(()));
+    let second = [&tar[..tar.len() - 512], &[b'x'; 512], &[0; 88]].concat();
+    let want = "600 unread uncompressed bytes remain";
+    assert_eq!(read_of(&second), Err(want.to_owned()));
+    tar.resize(5 << 20, 0);
+    let want = "it is larger than the limit of 4216794 bytes";
+    assert_eq!(read_of(&tar), Err(want.to_owned()));
 }
 
 // req: SNAP-001
