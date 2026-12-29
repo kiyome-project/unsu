@@ -49,8 +49,9 @@ fail() {
 }
 coordinates() { on_server curl -s "$API/v1/coordinate/nodes" | grep -o '"Node":' | wc -l; }
 
-rm -rf "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
-mkdir -p "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
+# conf/ stays empty: fixtures/dns/compat.sh puts the dns_config of a variant there.
+rm -rf "$OUT/recorded" "$OUT/scenarios" "$OUT/logs" "$OUT/conf"
+mkdir -p "$OUT/recorded" "$OUT/scenarios" "$OUT/logs" "$OUT/conf"
 ./dev sh -c "cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu $OUT/bin/unsu"
 lost=
 for name in "$@"; do

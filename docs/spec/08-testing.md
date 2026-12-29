@@ -49,7 +49,7 @@ Same gates as ronin (COV-1…COV-8), with these crate lists:
 | Suite | Method |
 |---|---|
 | `compat-api` | Scenario corpus (`fixtures/api/scenarios/*.toml`) replayed against Consul 2.1.1 and unsu with `cargo xtask fixtures record`, normalised (UUIDs, timestamps, indexes, addresses, node IDs mapped symbolically) and compared with `cargo xtask fixtures compat` against a list of known failures, each with its reason. Same recorder as ronin. |
-| `compat-dns` | Query corpus (all lookup forms × record types × config variants) against both; set comparison plus χ² over answer ordering. |
+| `compat-dns` | Query corpus (all lookup forms × record types × config variants) recorded from Consul 2.1.1 and asked of a cluster of unsu servers (`fixtures/dns/compat.sh`); compared as sets, and by the orders seen in 60 repeats, with `cargo xtask fixtures compat-dns` against a list of known failures, each with its reason. χ² over answer ordering is a unit test of `unsu-dns`. |
 | `compat-sdk` | Go `api` package tests, Terraform provider acceptance tests, consul-template and envconsul integration tests against unsu (CR-5). |
 | `compat-cli` | Golden output for every command/flag combination in `fixtures/cli/`. |
 | `compat-config` | Corpus of agent config files (docs examples, Helm chart output, generated) → `unsu validate` and `/v1/agent/self` config view compared. |
