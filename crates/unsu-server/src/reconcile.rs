@@ -129,6 +129,8 @@ pub(crate) struct Reconciler {
     /// Whether a member named another group for too short a time to count (ruling M4d-Q97), so
     /// that the next full reconcile comes after [`LOOK_AGAIN`].
     unsettled: AtomicBool,
+    /// The last restore when this began: the nodes of a later one are not reaped.
+    restore: u64,
     /// Every entry proposed, for the unit tests.
     #[cfg(test)]
     proposed: Mutex<Vec<Vec<u8>>>,
@@ -137,6 +139,7 @@ pub(crate) struct Reconciler {
 impl Reconciler {
     pub(crate) fn new(server: Server, lan: Arc<dyn Members>) -> Self {
         Self {
+            restore: *server.restores().borrow(),
             server,
             lan,
             warned: Mutex::default(),
@@ -152,20 +155,39 @@ impl Reconciler {
     /// at a member of another group again, and each LAN event as it comes (`server.md` §4 step 5),
     /// until `stop`. Each handler is awaited before the next, so membership changes are made one
     /// at a time (ruling M4d-Q34). Lost events are logged; the next reconcile repairs them.
+    ///
+    /// Right after a restore (`restored`) the first full reconcile comes after a whole interval, and
+    /// one that is asked for before reaps nothing: the agents of the restored nodes may still be
+    /// about to join (ruling M8-Q15).
     pub(crate) async fn run(
         self,
+        restored: bool,
         stop: CancellationToken,
         mut events: broadcast::Receiver<GossipEvent>,
         clock: Arc<dyn Clock>,
         state: Arc<LeaderState>,
     ) {
+        let wait = if restored {
+            RECONCILE_INTERVAL
+        } else {
+            Duration::ZERO
+        };
+        let reaps_from = clock.monotonic().saturating_add(wait);
         stop.run_until_cancelled(async move {
+            let mut skip = restored;
             loop {
                 // Read before the pass, which adds no server while it holds.
                 let open = self.server.group_open();
-                self.reconcile_all().await;
-                state.reconciles.fetch_add(1, Ordering::SeqCst);
-                let mut tick = clock.sleep(RECONCILE_INTERVAL);
+                if !std::mem::take(&mut skip) {
+                    self.reconcile_all(clock.monotonic() >= reaps_from).await;
+                    state.reconciles.fetch_add(1, Ordering::SeqCst);
+                }
+                let left = reaps_from.saturating_sub(clock.monotonic());
+                let mut tick = clock.sleep(if left.is_zero() {
+                    RECONCILE_INTERVAL
+                } else {
+                    left
+                });
                 let mut named = pin!(self.named());
                 let mut sooner = false;
                 loop {
@@ -217,9 +239,9 @@ impl Reconciler {
         }
     }
 
-    /// `server.md` §5.5: every LAN member by its status, then every node with a `serfHealth`
-    /// check that is no member is deregistered as reaped.
-    pub(crate) async fn reconcile_all(&self) {
+    /// `server.md` §5.5: every LAN member by its status, then, if it `reaps`, every node with a
+    /// `serfHealth` check that is no member is deregistered as reaped.
+    pub(crate) async fn reconcile_all(&self, reaps: bool) {
         let members = self.lan.members();
         let groups = self.server.groups(&members);
         let mut full = false;
@@ -241,6 +263,9 @@ impl Reconciler {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(name, ..)| names.contains(name.as_str()));
+        if !reaps {
+            return;
+        }
         // server.md §5.6: a catalog node is one with a member of its name in another spelling; the
         // pool's own members are told apart by their exact names.
         let nodes: BTreeSet<String> = names.iter().map(|n| node_key(n)).collect();
@@ -258,11 +283,14 @@ impl Reconciler {
         // autopilot's (server.md §9.6 (2)).
         for node in gone {
             // The members were read before the writes above, and before a transfer that began since.
+            // Behind a restore that this term's subsystems have yet to end for, no node is gone.
             let back = |_: &Data| {
-                self.lan
-                    .members()
-                    .iter()
-                    .any(|m| folds_equal(&m.name, &node) && m.status == MemberStatus::Alive)
+                *self.server.restores().borrow() != self.restore
+                    || self
+                        .lan
+                        .members()
+                        .iter()
+                        .any(|m| folds_equal(&m.name, &node) && m.status == MemberStatus::Alive)
             };
             if let Err(e) = self.deregister(&node, "reaped", back).await {
                 error!(member = ?logged(&node), error = ?logged(&e), "failed to reconcile member");
@@ -1219,8 +1247,8 @@ mod tests {
             })
         ));
         let logs = with_reconciler(bad.to_vec(), async move |r, s| {
-            r.reconcile_all().await;
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
+            r.reconcile_all(true).await;
             let snap = s.reader().snapshot();
             for m in &bad {
                 assert!(snap.node(&m.name).is_some(), "{}", m.name);
@@ -1421,7 +1449,7 @@ mod tests {
                 r.warn_once(m, MOVE, "a", || {});
             }
             assert_eq!(r.bindings.lock().unwrap().len(), 2);
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             // `z` is no member any more; `x`, still listed, keeps both.
             let bound: Vec<String> = r.bindings.lock().unwrap().keys().cloned().collect();
             assert_eq!(bound, ["x"]);
@@ -1677,7 +1705,7 @@ mod tests {
             r.handle(&at_old(MemberStatus::Alive), false).await;
             // A full reconcile registers it at its new address; a voter is not moved.
             *lan.0.lock().unwrap() = vec![moved.clone()];
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert_eq!(addr_of(&s, id).as_ref(), Some(&voters[0].addr));
             let node = || s.reader().snapshot().node("x").cloned();
             let before = node().unwrap();
@@ -1727,8 +1755,8 @@ mod tests {
             let big = crate::support::archive_with(5, &[("k".into(), vec![b'x'; 9000])]);
             s.restore(big).await.unwrap();
             let nodes = || s.reader().snapshot().nodes().count();
-            r.reconcile_all().await;
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
+            r.reconcile_all(true).await;
             r.handle(&r.lan.members()[0], false).await;
             assert_eq!(nodes(), 0);
             let delete = KVSRequest {
@@ -1743,7 +1771,7 @@ mod tests {
                 .await
                 .unwrap();
             // It did not give up.
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert_eq!(nodes(), 3);
         });
         let failed = |l: &&String| l.contains("failed to reconcile member");
@@ -1796,16 +1824,16 @@ mod tests {
                 for ip in [7, 9] {
                     let new = old + 1;
                     *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     assert_eq!(registered(&s), Some(old), "{what}");
                     // The state gives the name to no other node ID while `serfHealth` passes
                     // (server.md §5.6), so the old node goes first: reaped as no member, which keeps
                     // its Raft entry.
                     lan.0.lock().unwrap().clear();
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     assert_eq!((registered(&s), addr_of(&s, old).is_some()), (None, true));
                     *lan.0.lock().unwrap() = vec![x(alive, new, ip)];
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     serve(new).await;
                     let added = addr_of(&s, new);
                     intact(new, "before");
@@ -1832,7 +1860,7 @@ mod tests {
             // The new ID registers while the removal of the old one commits and a transfer
             // then holds back the deregistration.
             *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             *lan.0.lock().unwrap() = vec![x(left, old, 7)];
             let leave = x(left, old, 7);
             tokio::join!(r.handle(&leave, false), async {
@@ -1862,11 +1890,11 @@ mod tests {
             let r = Reconciler::new(s.clone(), lan.clone());
             r.handle(&c1, false).await;
             s.0.transfers.send_modify(|t| t.running = true);
-            tokio::join!(r.reconcile_all(), comes_back(&lan, &c1, &s));
+            tokio::join!(r.reconcile_all(true), comes_back(&lan, &c1, &s));
             assert!(s.reader().snapshot().node("c1").is_some());
             // Without it, the next reconcile reaps it.
             lan.0.lock().unwrap().clear();
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert!(s.reader().snapshot().node("c1").is_none());
         });
     }
@@ -1891,12 +1919,12 @@ mod tests {
             assert!(before.is_some());
             // The first look, at the names of all members.
             *lan.0.lock().unwrap() = vec![respelled.clone()];
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             kept("reconcile");
             // The second look, at a node that was gone at the first.
             lan.0.lock().unwrap().clear();
             s.0.transfers.send_modify(|t| t.running = true);
-            tokio::join!(r.reconcile_all(), comes_back(&lan, &respelled, &s));
+            tokio::join!(r.reconcile_all(true), comes_back(&lan, &respelled, &s));
             kept("second look");
             // Late events of the old spelling, also while another member has it.
             let mut other = member("c1", MemberStatus::Alive, &[]);
@@ -1915,11 +1943,11 @@ mod tests {
             }
             // A failed member is not gone: only its check turns.
             *lan.0.lock().unwrap() = vec![member("C1", MemberStatus::Failed, &[])];
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert!(s.reader().snapshot().node("c1").is_some());
             // Without a member of the name in any spelling it goes.
             lan.0.lock().unwrap().clear();
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert!(s.reader().snapshot().node("C1").is_none());
         });
     }
@@ -1963,7 +1991,7 @@ mod tests {
                 .await
                 .unwrap();
             assert!(serf_check(&s.reader().snapshot(), "ghost").is_some());
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert!(s.reader().snapshot().node("ghost").is_none());
         });
     }
@@ -1974,7 +2002,7 @@ mod tests {
         // ruling: M4d-Q111
         let c1 = member("c1", MemberStatus::Alive, &[]);
         with_reconciler(vec![c1], async move |r, s| {
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             let respelled = RegisterRequest {
                 node: "c1".into(),
                 skip_node_update: true,
@@ -1991,7 +2019,7 @@ mod tests {
             let spelled = || serf_check(&s.reader().snapshot(), "c1").map(|c| c.check_id.clone());
             assert_eq!(spelled().as_deref(), Some("SERFHEALTH"));
             for _ in 0..3 {
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(spelled().as_deref(), Some(SERF_CHECK));
             }
             assert_eq!(registers(&r).len(), 2);
@@ -2135,7 +2163,7 @@ mod tests {
             async move |r, s| {
                 node_with_session(&s, "c1", &uuid_text(7)).await;
                 for _ in 0..5 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
                 }
                 let written = registers(&r);
@@ -2176,7 +2204,7 @@ mod tests {
                 let head = meta(1 << 20) - (1 << 20);
                 assert_eq!(meta(MAX_ENTRY - head), MAX_ENTRY);
                 put(&s, &node).await;
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "c1").unwrap().1, 7);
             },
         );
@@ -2191,7 +2219,7 @@ mod tests {
             vec![client("c1", MemberStatus::Alive, 8)],
             async move |r, s| {
                 node_with_session(&s, "c1", &uuid_text(7)).await;
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
                 let snap = s.reader().snapshot();
                 assert_eq!(snap.node_sessions("c1").count(), 0);
@@ -2219,7 +2247,7 @@ mod tests {
                 // The next leader.
                 let r = Reconciler::new(s.clone(), Arc::new(Fake::from(vec![c1])));
                 for _ in 0..5 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
                 }
                 let skips: Vec<_> = registers(&r).into_iter().map(|e| e.unwrap()).collect();
@@ -2238,7 +2266,7 @@ mod tests {
         let logs = with_reconciler(members, async move |r, s| {
             node_with_session(&s, "n1", &uuid_text(7)).await;
             for _ in 0..5 {
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 7)));
             }
             assert_eq!(holder(&s, "n1"), "n1-session");
@@ -2253,7 +2281,7 @@ mod tests {
             node_with_session(&s, "c1", &id).await;
             let before = s.reader().snapshot().node("c1").cloned();
             for _ in 0..5 {
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
             }
             assert_eq!(registers(&r), []);
             assert_eq!(s.reader().snapshot().node("c1").cloned(), before);
@@ -2284,16 +2312,16 @@ mod tests {
             with_reconciler(members, async move |first, s| {
                 let status = |name| entry_of(&s, name).map(|(_, _, status)| status);
                 // A new member, which does not keep the others out.
-                first.reconcile_all().await;
+                first.reconcile_all(true).await;
                 assert_eq!(status("c1").as_deref(), Some(PASSING));
                 assert_eq!(status("c2").as_deref(), Some(PASSING));
                 let failed = vec![failed, c2];
                 let r = Reconciler::new(s.clone(), Arc::new(Fake::from(failed)));
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(status("c1").as_deref(), Some(CRITICAL));
 
                 node_with_session(&s, "c1", id).await;
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(status("c1").as_deref(), Some(CRITICAL));
                 assert_eq!(s.reader().snapshot().node_sessions("c1").count(), 0);
                 assert_eq!(holder(&s, "c1"), "");
@@ -2331,7 +2359,7 @@ mod tests {
                 members.sort_by(|a, b| a.name.cmp(&b.name));
                 let r = Reconciler::new(s.clone(), Arc::new(Fake::from(members)));
                 for _ in 0..5 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     assert_eq!(entry_of(&s, "n1"), Some(passing(new, 8)));
                 }
                 // The critical check and the registration, once.
@@ -2381,7 +2409,7 @@ mod tests {
                 let lan = Arc::new(Fake::from(vec![client("n1", alive, 7), twin.clone()]));
                 let r = Reconciler::new(s.clone(), lan.clone());
                 for _ in 0..5 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 7)));
                     assert_eq!(holder(&s, "n1"), "n1-session");
                 }
@@ -2393,7 +2421,7 @@ mod tests {
                 for status in [failed, alive] {
                     *lan.0.lock().unwrap() = vec![client("n1", status, 7), twin.clone()];
                     for _ in 0..5 {
-                        r.reconcile_all().await;
+                        r.reconcile_all(true).await;
                         assert_eq!(entry_of(&s, other), Some(passing(other, 7)));
                     }
                 }
@@ -2438,7 +2466,7 @@ mod tests {
             node_with_session(&s, "n1", &uuid_text(7)).await;
             node_with_session(&s, "n3", &uuid_text(8)).await;
             for _ in 0..5 {
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 7)));
                 assert_eq!(entry_of(&s, "n3"), Some(passing("n3", 8)));
             }
@@ -2477,7 +2505,7 @@ mod tests {
                 } else {
                     tokio::join!(r.handle(&c1, false), put(&s, &new));
                 }
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
                 let node = s.reader().snapshot().node("c1").cloned().unwrap();
                 let got = (node.meta.clone(), node.tagged_addresses.clone());
@@ -2515,7 +2543,7 @@ mod tests {
             let lan = Arc::new(Fake::from(vec![c1]));
             let r = Reconciler::new(s.clone(), lan.clone());
             let lane = s.0.lane.write().await;
-            tokio::join!(r.reconcile_all(), async {
+            tokio::join!(r.reconcile_all(true), async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 *lan.0.lock().unwrap() = vec![client("c1", failed, 7)];
                 drop(lane);
@@ -2574,7 +2602,7 @@ mod tests {
                     async {
                         match event {
                             Some((m, reaped)) => r.handle(&m, reaped).await,
-                            None => r.reconcile_all().await,
+                            None => r.reconcile_all(true).await,
                         }
                     },
                     async {
@@ -2615,7 +2643,7 @@ mod tests {
             let r = Reconciler::new(s.clone(), lan.clone());
             for written in [50, 50] {
                 lan.1.store(0, Ordering::SeqCst);
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(registers(&r).len(), written);
                 assert_eq!(lan.1.load(Ordering::SeqCst), 1);
             }
@@ -2669,13 +2697,13 @@ mod tests {
                 for (name, id) in catalog {
                     node_with_session(&s, name, &uuid_text(id)).await;
                 }
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 let written = registers(&r).len();
                 for _ in 0..5 {
                     for (name, id) in members {
                         assert_eq!(entry_of(&s, name), Some(passing(name, id)));
                     }
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                 }
                 assert_eq!(registers(&r).len(), written);
             });
@@ -2692,7 +2720,7 @@ mod tests {
             node_with_session(&s, "n1", &uuid_text(7)).await;
             node_with_session(&s, "n3", &uuid_text(8)).await;
             for _ in 0..5 {
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 8)));
                 assert_eq!(entry_of(&s, "n3"), None);
             }
@@ -2712,7 +2740,7 @@ mod tests {
             for (status, writes) in [(alive, 2), (failed, 3), (alive, 4), (failed, 5)] {
                 *lan.0.lock().unwrap() = vec![client("c1", status, 8)];
                 for _ in 0..3 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     // The old member's failure comes late.
                     if status == alive {
                         r.handle(&client("c1", failed, 7), false).await;
@@ -2754,7 +2782,7 @@ mod tests {
     fn names_from_catalog_writes_are_logged_escaped() {
         let logs = with_reconciler(vec![], async move |r, s| {
             node_with_session(&s, "a\nforged", &uuid_text(7)).await;
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert_eq!(s.reader().snapshot().nodes().count(), 0);
             let go = member("g\nforged", MemberStatus::Alive, &[("role", "consul")]);
             r.handle(&go, false).await;
@@ -2830,8 +2858,8 @@ mod tests {
         assert_eq!(group(Some(&"0".repeat(32))), GroupTag::Unset);
         assert_eq!(group(Some(&"72".repeat(16))), GroupTag::Id(THEIRS));
         let logs = with_reconciler(bad.to_vec(), async move |r, s| {
-            r.reconcile_all().await;
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
+            r.reconcile_all(true).await;
             let snap = s.reader().snapshot();
             for m in &bad {
                 assert!(
@@ -2867,7 +2895,7 @@ mod tests {
             r.handle(&grouped("moved", 7, 7, None), false).await;
             let written = r.proposed.lock().unwrap().len();
             for _ in 0..2 {
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
             }
             assert_eq!(addr_of(&s, 0x101), None);
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
@@ -2907,13 +2935,13 @@ mod tests {
                 node_with_session(&s, "s2", &uuid_text(7)).await;
                 let theirs = "72".repeat(16);
                 let (_, r) = over(&s, vec![grouped("s2", id, 7, Some(&theirs))]);
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 // Its tag has to last.
                 assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
                 assert_eq!(holder(&s, "s2"), "s2-session");
                 clock.advance(LASTS);
                 for _ in 0..5 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     clock.advance(RECONCILE_INTERVAL);
                 }
                 // The node stays that of the server that is gone.
@@ -2939,7 +2967,7 @@ mod tests {
             for _ in 0..3 {
                 *lan.0.lock().unwrap() = shows(&theirs);
                 for _ in 0..4 {
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                     clock.advance(second);
                 }
                 *lan.0.lock().unwrap() = shows(&own);
@@ -2977,7 +3005,7 @@ mod tests {
             };
             let (lan, r) = over(&s, shows(&own));
             let lane = s.0.lane.write().await;
-            tokio::join!(r.reconcile_all(), async {
+            tokio::join!(r.reconcile_all(true), async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 *lan.0.lock().unwrap() = shows(&theirs);
                 // The health loop looks.
@@ -3005,17 +3033,17 @@ mod tests {
                     members.reverse();
                 }
                 let (_, r) = over(&s, members);
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 // For a moment the stranger still holds the node, as another live member would.
                 assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
                 clock.advance(LASTS);
-                r.reconcile_all().await;
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
+                r.reconcile_all(true).await;
                 assert_eq!(entry_of(&s, "s2"), Some(passing("S2", 8)));
                 let written = registers(&r).len();
                 for _ in 0..5 {
                     clock.advance(RECONCILE_INTERVAL);
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                 }
                 assert_eq!(entry_of(&s, "s2"), Some(passing("S2", 8)));
                 assert_eq!(registers(&r).len(), written, "they take turns");
@@ -3039,13 +3067,13 @@ mod tests {
                     members.reverse();
                 }
                 let (_, r) = over(&s, members);
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 clock.advance(LASTS);
-                r.reconcile_all().await;
+                r.reconcile_all(true).await;
                 let written = registers(&r).len();
                 for _ in 0..5 {
                     clock.advance(RECONCILE_INTERVAL);
-                    r.reconcile_all().await;
+                    r.reconcile_all(true).await;
                 }
                 assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
                 assert_eq!(entry_of(&s, "old"), None);
@@ -3116,8 +3144,8 @@ mod tests {
         let zeros = "0".repeat(32);
         let outside = grouped("x", 0x101, 11, Some(&zeros));
         let test = async |r: Reconciler, s: Server| {
-            r.reconcile_all().await;
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
+            r.reconcile_all(true).await;
             assert_eq!(addr_of(&s, 0x101), None);
             assert!(s.reader().snapshot().node("x").is_none());
             // A member of this group is one like any other.
@@ -3147,7 +3175,7 @@ mod tests {
             grouped("joins", 0x102, 12, None),
         ];
         let logs = unnamed(members, async move |r, s| {
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert_eq!(addr_of(&s, 0x101), None);
             // One without a tag is joining.
             assert!(addr_of(&s, 0x102).is_some());
@@ -3161,7 +3189,7 @@ mod tests {
             assert_eq!(snap.node("y").unwrap().address, "192.0.2.8");
             // Once the leader has the ID, one of its own group is added.
             s.propose_group(THEIRS).await.unwrap();
-            r.reconcile_all().await;
+            r.reconcile_all(true).await;
             assert!(addr_of(&s, 0x101).is_some());
         });
         let lines = logs.lines();
@@ -3196,7 +3224,7 @@ mod tests {
             let r = Reconciler::new(s.clone(), lan);
             let running = [
                 tokio::spawn(naming),
-                tokio::spawn(r.run(stop.clone(), rx, clock, Arc::clone(&state))),
+                tokio::spawn(r.run(false, stop.clone(), rx, clock, Arc::clone(&state))),
             ];
             tokio::time::sleep(Duration::from_millis(7500)).await;
             assert!(s.group_open());
@@ -3222,5 +3250,62 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    // req: RFT-004, SNAP-001
+    #[test]
+    fn a_reconcile_soon_after_a_restore_reaps_nothing() {
+        // ruling: M8-Q15
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            s.propose_group(s.group().unwrap_or(OURS)).await?;
+            let r = Reconciler::new(s.clone(), Arc::new(Fake::from(vec![])));
+            let there = {
+                let s = s.clone();
+                move || s.reader().snapshot().node("old").is_some()
+            };
+            r.handle(&member("old", MemberStatus::Alive, &[]), false)
+                .await;
+            assert!(there());
+            let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
+            let (stop, state) = (CancellationToken::new(), Arc::new(LeaderState::default()));
+            let passes = || state.reconciles.load(Ordering::SeqCst);
+            let (_events, rx) = broadcast::channel(8);
+            let running = tokio::spawn(r.run(true, stop.clone(), rx, clock, Arc::clone(&state)));
+            tokio::time::sleep(Duration::from_secs(40)).await;
+            assert_eq!(passes(), 0);
+            s.0.reconcile_kick.notify_one();
+            // It does not put off the one that reaps, 60 s after the start.
+            tokio::time::sleep(Duration::from_secs(19)).await;
+            assert_eq!((passes(), there()), (1, true));
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!((passes(), there()), (2, false));
+            stop.cancel();
+            running.await?;
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, SNAP-001
+    #[test]
+    fn a_reconcile_that_a_restore_overtakes_reaps_nothing() {
+        // ruling: M8-Q15
+        with_reconciler(vec![], async move |r, s| {
+            let archive = crate::support::archive_with(5, &[("k".into(), vec![b'x'])]);
+            s.restore(archive).await.unwrap();
+            r.handle(&member("old", MemberStatus::Alive, &[]), false)
+                .await;
+            r.reconcile_all(true).await;
+            assert!(s.reader().snapshot().node("old").is_some());
+            // The one of the establishment after the restore does.
+            let (_, next) = over(&s, vec![]);
+            next.reconcile_all(true).await;
+            assert!(s.reader().snapshot().node("old").is_none());
+        });
     }
 }

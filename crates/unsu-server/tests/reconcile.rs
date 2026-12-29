@@ -20,18 +20,19 @@ use kiyome_rpc::CallError;
 use serde_json::Value;
 use support::{
     Cluster, NodeOpts, Result, SERF_LAN, addr, capture, enc, env, heal, host, ip_addr, isolate,
-    node_uuid, rpc, sim, transfer_leader, wait_until, within,
+    node_uuid, rpc, sim, snapshot_call, snapshot_header, transfer_leader, wait_until, within,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 use tracing::Level;
 use unsu_server::{GossipEvent, MemberView, gossip_options};
 use unsu_state::KvRead as _;
 use unsu_structs::{
-    DCSpecificRequest, DeregisterRequest, HealthCheck, NodeService, RaftConfigurationResponse,
-    RaftRemovePeerRequest, RaftServer, RegisterRequest, Session, SessionRequest,
+    DCSpecificRequest, DeregisterRequest, DirEntry, HealthCheck, KVSRequest, NodeService,
+    RaftConfigurationResponse, RaftRemovePeerRequest, RaftServer, RegisterRequest, Session,
+    SessionRequest,
 };
 
 /// `GET /v1/agent/members` of a 2.1.1 client and server, LAN pool (`gossip.md` §4).
@@ -1143,4 +1144,195 @@ fn the_address_is_corrected_after_the_cleanup() {
     tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
     // By the leader itself, not by another that added it again.
     assert_eq!(logs.count(Level::INFO, CORRECTED), 1);
+}
+
+/// Registers node `name` with a passing `serfHealth`, as the leader wrote it for a member, and a
+/// session on it for each behaviour, which holds the key `<name>/<behaviour>`.
+async fn as_a_member(l: usize, name: &str, id: String, address: String) -> Result {
+    let node = enc(&RegisterRequest {
+        node: name.into(),
+        id,
+        address,
+        check: Some(Box::new(HealthCheck {
+            check_id: "serfHealth".into(), // server.md §10
+            status: "passing".into(),
+            ..HealthCheck::default()
+        })),
+        ..RegisterRequest::default()
+    });
+    rpc(&addr(l), "Catalog.Register", &node).await?;
+    for behavior in ["release", "delete"] {
+        let create = enc(&SessionRequest {
+            op: "create".into(),
+            session: Session {
+                node: name.into(),
+                behavior: behavior.into(),
+                node_checks: Some(vec!["serfHealth".into()]),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        });
+        let id = rpc(&addr(l), "Session.Apply", &create).await?;
+        let lock = enc(&KVSRequest {
+            op: "lock".into(),
+            dir_ent: DirEntry {
+                key: format!("{name}/{behavior}"),
+                session: kiyome_codec::from_slice(&id).unwrap(),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        });
+        let locked = rpc(&addr(l), "KVS.Apply", &lock).await?;
+        assert!(kiyome_codec::from_slice::<bool>(&locked).unwrap());
+    }
+    Ok(())
+}
+
+/// What host `i` has of [`as_a_member`]: whether the node is there, its sessions, and of its keys
+/// how many there are and how many are held.
+fn left_of(c: &Cluster, i: usize, name: &str) -> (bool, usize, usize, usize) {
+    let s = state(c, i);
+    let keys = ["release", "delete"].map(|b| s.kv_get(&format!("{name}/{b}")).0);
+    let keys: Vec<_> = keys.into_iter().flatten().collect();
+    (
+        s.node(name).is_some(),
+        s.node_sessions(name).count(),
+        keys.len(),
+        keys.iter().filter(|e| !e.session.is_empty()).count(),
+    )
+}
+
+/// All of it, and what is left when the node was reaped (`server.md` §5.5 S3).
+const WHOLE: (bool, usize, usize, usize) = (true, 2, 2, 2);
+const REAPED: (bool, usize, usize, usize) = (false, 0, 1, 0);
+
+/// `rpc.md` §6: `Op` 0 saves, 1 restores.
+async fn save(l: usize) -> Result<Vec<u8>> {
+    let header = snapshot_header(0, false, "dc1");
+    let (reply, archive) = snapshot_call(&addr(l), &header, None, false).await?;
+    assert_eq!(reply.error, "");
+    Ok(archive)
+}
+
+/// When the restore was done.
+async fn restore(l: usize, archive: &[u8]) -> Result<Instant> {
+    let header = snapshot_header(1, false, "dc1");
+    let (reply, _) = snapshot_call(&addr(l), &header, Some(archive), true).await?;
+    assert_eq!(reply.error, "");
+    Ok(Instant::now())
+}
+
+/// A leader, and the archive of a state in which `old` and `c1` were members. In the state itself
+/// they are reaped, as nobody of that name has joined.
+async fn with_an_archive(c: &Cluster, c1: &Agent) -> Result<(usize, Vec<u8>)> {
+    c.started().await?;
+    let l = established(c, &c.all()).await?;
+    next_tick(c, l).await?;
+    let id = |n| node_uuid(n).to_string();
+    as_a_member(l, "old", id(100), "192.0.2.9".into()).await?;
+    as_a_member(l, "c1", id(101), c1.ip()).await?;
+    let archive = save(l).await?;
+    next_tick(c, l).await?;
+    for name in ["old", "c1"] {
+        assert_eq!(left_of(c, l, name), REAPED, "{name}");
+    }
+    Ok((l, archive))
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+// req: WIRE-001, SNAP-001
+#[test]
+fn a_restore_gives_the_agents_time_to_join() -> Result {
+    // ruling: M8-Q15
+    let mut sim = sim(400);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        let (l, archive) = with_an_archive(&c, &c1).await?;
+        // Not at the running tick, which would come 30 s after the restore.
+        tokio::time::sleep(30 * SECOND).await;
+        let at = restore(l, &archive).await?;
+        sleep_until(at + 40 * SECOND).await;
+        for name in ["old", "c1"] {
+            assert_eq!(left_of(&c, l, name), WHOLE, "{name}");
+        }
+        c1.join().await?;
+        sleep_until(at + 59 * SECOND).await;
+        assert_eq!(left_of(&c, l, "old"), WHOLE);
+        sleep_until(at + 62 * SECOND).await;
+        assert_eq!(left_of(&c, l, "old"), REAPED);
+        assert_eq!(left_of(&c, l, "c1"), WHOLE);
+        assert_eq!(serf_health(&c, l, "c1").unwrap().status, "passing");
+        // From then on each minute, as before.
+        next_tick(&c, l).await?;
+        assert_eq!(left_of(&c, l, "c1"), WHOLE);
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: WIRE-001, SNAP-001
+#[test]
+fn a_second_restore_gives_the_whole_time_again() -> Result {
+    // ruling: M8-Q15
+    let mut sim = sim(400);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        let (l, archive) = with_an_archive(&c, &c1).await?;
+        let first = restore(l, &archive).await?;
+        sleep_until(first + 40 * SECOND).await;
+        let second = restore(l, &archive).await?;
+        sleep_until(second + 59 * SECOND).await;
+        assert_eq!(left_of(&c, l, "old"), WHOLE);
+        sleep_until(second + 62 * SECOND).await;
+        assert_eq!(left_of(&c, l, "old"), REAPED);
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: WIRE-001, SNAP-001
+#[test]
+fn a_member_that_fails_after_a_restore_is_marked() -> Result {
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        let l = with_c1(&c, &mut c1).await?;
+        let archive = save(l).await?;
+        let at = restore(l, &archive).await?;
+        sleep_until(at + 5 * SECOND).await;
+        assert_eq!(serf_health(&c, l, "c1").unwrap().status, "passing");
+        isolate_agent("c1", 3);
+        within(10 * SECOND, "serfHealth critical", || {
+            serf_health(&c, l, "c1").is_some_and(|h| h.status == "critical")
+        })
+        .await
+    });
+    sim.run()
+}
+
+// req: WIRE-001, RFT-004, SNAP-001
+#[test]
+fn a_new_leader_after_a_restore_reconciles_at_once() -> Result {
+    // ruling: M8-Q15; server.md §5.5 R2
+    let mut sim = sim(300);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        let (l, archive) = with_an_archive(&c, &c1).await?;
+        let at = restore(l, &archive).await?;
+        transfer_leader(l).await?;
+        let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+        let new = c.wait_leader(&others).await?;
+        within(3 * SECOND, "the foreign node is reaped", || {
+            left_of(&c, new, "old") == REAPED
+        })
+        .await?;
+        assert!(at.elapsed() < 50 * SECOND, "{:?}", at.elapsed());
+        Ok(())
+    });
+    sim.run()
 }
