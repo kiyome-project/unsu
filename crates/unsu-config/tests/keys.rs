@@ -74,7 +74,7 @@ fn wrong_type_names_the_path() {
 fn a_key_counts_in_any_case() {
     // ruling: M4d-Q121, config.md §3.1, "Upper and lower case of names".
     let loaded = load(&hcl(
-        "Verify_Incoming = true\nTLS {\n  Internal_RPC {\n    Key_File = \"/k\"\n  }\n}",
+        "Verify_Incoming = true\nTLS {\n  Internal_RPC {\n    Cert_File = \"/c\"\n    Key_File = \"/k\"\n  }\n}",
     ))
     .unwrap();
     let acl = err(&hcl("ACL {\n  Enabled = true\n}"));

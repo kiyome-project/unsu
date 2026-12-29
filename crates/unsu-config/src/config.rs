@@ -1058,8 +1058,8 @@ pub(crate) fn build(
         grpc: t.num("ports.grpc", -1)?,
         grpc_tls: t.num("ports.grpc_tls", 8503)?,
     };
-    if server && ports.serf_lan < 0 {
-        // A server cannot run without its LAN pool. unsu text
+    if server && ports.serf_lan <= 0 {
+        // A server cannot run without its LAN pool, whose port the others must know. unsu text
         return Err(bad_port("ports.serf_lan", ports.serf_lan.into()));
     }
 

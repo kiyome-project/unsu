@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, ReadBuf, copy, sink};
 use tokio::time::{Instant, Sleep, sleep_until};
 
 /// For a request's header, from its first byte; for the first one from the accept (http-api.md
@@ -286,6 +286,15 @@ impl<S> Timed<S> {
     fn is_writing(&self) -> bool {
         self.exchange.state().write_by.is_some()
     }
+
+    /// Reads on without the timers and throws it away, until the client ends or `max` bytes came.
+    pub(super) async fn discard(&mut self, max: u64)
+    where
+        S: AsyncRead + Unpin,
+    {
+        // An error is the client's end as well.
+        let _ = copy(&mut (&mut self.io).take(max), &mut sink()).await;
+    }
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for Timed<S> {
@@ -367,7 +376,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
 mod tests {
     use axum::body::Body;
     use axum::http::Request;
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
+    use tokio::io::{AsyncWriteExt as _, DuplexStream};
     use tokio::time::{sleep, timeout};
     use tower::ServiceExt as _;
 

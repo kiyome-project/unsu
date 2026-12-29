@@ -123,7 +123,7 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
     config::check_recursors(&config)?;
     checks::check_listeners(&config)?;
     checks::check_acls(&config)?;
-    tls::check_https(&config)?;
+    tls::check_pairs(&config)?;
     checks::check_data_dir(&config)?;
     let (rpc, https) = (
         &config.tls.internal_rpc.key_file,

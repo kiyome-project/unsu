@@ -1256,7 +1256,7 @@ fn two_listeners_on_one_port_are_refused() {
         // Off, or any free port.
         "ports { http = 0 https = 0 dns = 0 }",
         "ports { http = -1 https = -1 dns = -1 serf_wan = -1 }",
-        "ports { serf_lan = 0 serf_wan = 0 }",
+        "ports { serf_wan = 0 }",
         "client_addr = \":: 0.0.0.0\"",
         // It depends on the system, so the start tells.
         "ports { dns = 8500 }\naddresses { dns = \"::\" }",
@@ -1281,8 +1281,11 @@ fn a_port_out_of_range_is_refused() {
     let largest = load(&server_hcl("ports { http = 65535 }")).unwrap();
     assert_eq!(largest.config.ports.http, 65535);
     // A server cannot run without its LAN pool. unsu text
-    let want = "ports.serf_lan: invalid port: -1";
-    assert_eq!(err(&server_hcl("ports { serf_lan = -1 }")), want);
+    for port in [-1, 0] {
+        let want = format!("ports.serf_lan: invalid port: {port}");
+        let hcl = format!("ports {{ serf_lan = {port} }}");
+        assert_eq!(err(&server_hcl(&hcl)), want);
+    }
     // Not opened yet, so a config that has it starts.
     load(&server_hcl("ports { grpc = 70000 grpc_tls = 70000 }")).unwrap();
 }
