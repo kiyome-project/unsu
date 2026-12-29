@@ -7,11 +7,12 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
-use common::recursor::{Recursor, SHORT, open_files, recursors};
+use common::recording::{canon, load_m6};
+use common::recursor::{self, Recursor, SHORT, open_files, recursors};
 use common::{dns, on_loopback, query, register, support};
 use hickory_proto::op::{Edns, Message, ResponseCode};
 use hickory_proto::rr::rdata::opt::EdnsOption;
-use hickory_proto::rr::{DNSClass, RecordType};
+use hickory_proto::rr::{DNSClass, Record, RecordType};
 use kiyome_core::Env;
 use nix::sys::resource::{Resource, getrlimit};
 use serde_json::json;
@@ -34,6 +35,13 @@ async fn server() -> (Server, TempDir) {
     let web = json!({"Node": "web-1", "Address": "10.9.0.1"});
     register(&server, web).await;
     (server, dir)
+}
+
+/// A node, with a service of its name that has no address of its own.
+async fn node(server: &Server, name: &str, address: &str) {
+    let service = json!({"Service": name, "Port": 80});
+    let body = json!({"Node": name, "Address": address, "Service": service});
+    register(server, body).await;
 }
 
 /// `dns` on a port of its own, for UDP and TCP.
@@ -235,7 +243,13 @@ async fn waiting_for_a_recursor_holds_no_lookup() {
     let slow = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut open = Vec::new();
     for i in 0..40 {
-        let query = a(&format!("slow.n{i}.test"));
+        // Also those who wait for the address behind a host name.
+        let query = if i % 2 == 0 {
+            a(&format!("slow.n{i}.test"))
+        } else {
+            node(&server, &format!("h-{i}"), &format!("slow.h{i}.test")).await;
+            a(&format!("h-{i}.node.consul"))
+        };
         slow.send_to(&query, udp).await.unwrap();
         open.push(waiting(tcp, &query).await);
     }
@@ -247,9 +261,9 @@ async fn waiting_for_a_recursor_holds_no_lookup() {
     // Before the first of them has waited long enough.
     timeout(Duration::from_secs(1), all).await.unwrap();
     let start = Instant::now();
-    let node = a("web-1.node.consul");
-    assert_eq!(data(&over_udp(udp, &node).await), found("10.9.0.1"));
-    assert_eq!(data(&over_tcp(tcp, &node).await), found("10.9.0.1"));
+    let web = a("web-1.node.consul");
+    assert_eq!(data(&over_udp(udp, &web).await), found("10.9.0.1"));
+    assert_eq!(data(&over_tcp(tcp, &web).await), found("10.9.0.1"));
     let took = start.elapsed();
     assert!(took < Duration::from_millis(200), "{took:?}");
     assert_failed(&receive(&slow).await);
@@ -685,4 +699,290 @@ async fn a_stop_does_not_wait_for_recursors() {
     dns.shutdown().await;
     let took = start.elapsed();
     assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+/// The records of a section in their order: owner, TTL and data.
+fn records(of: &[Record]) -> Vec<String> {
+    let line = |r: &Record| format!("{} {} {}", r.name, r.ttl, r.data);
+    of.iter().map(line).collect()
+}
+
+const HOSTS: &str = "
+    node_ttl = \"5s\"
+    service_ttl = { \"*\" = \"10s\" }
+";
+
+// req: DNSS-003, DNS-003
+#[tokio::test]
+async fn host_names_are_followed() {
+    let (server, _dir) = server().await;
+    let one = Recursor::start(1).await;
+    for does in ["ok", "alias", "nx", "full", "long"] {
+        node(&server, does, &format!("{does}.host.test")).await;
+    }
+    node(&server, "ours", "web-1.node.consul").await;
+    let ttl = json!({"Name": "pq", "Service": {"Service": "alias"}, "DNS": {"TTL": "20s"}});
+    common::create_query(&server, ttl).await;
+    let dns = dns(&server, &recursors(&[one.addr], HOSTS));
+    let ask = async |name: &str, kind, tcp| {
+        let before = one.got().len();
+        let reply = dns.answer(&query(name, kind), common::client(), tcp).await;
+        let m = Message::from_vec(&reply.unwrap()).unwrap();
+        (m, one.got().split_off(before))
+    };
+    let (a, srv, udp, tcp) = (RecordType::A, RecordType::SRV, false, true);
+    let alias = |owner: &str, own, first, last| {
+        vec![
+            format!("{owner} {own} alias.host.test."),
+            format!("alias.host.test. {first} ok.alias.test."),
+            format!("ok.alias.test. {last} 10.60.0.1"),
+        ]
+    };
+    // dns.md §19; ruling: REC-Q10 for the prepared query.
+    for (name, kind, want) in [
+        (
+            "alias.node.consul",
+            a,
+            alias("alias.node.consul.", 5, 88, 77),
+        ),
+        (
+            "alias.node.consul",
+            RecordType::AAAA,
+            alias("alias.node.consul.", 5, 88, 77),
+        ),
+        (
+            "alias.service.consul",
+            RecordType::ANY,
+            alias("alias.service.consul.", 10, 10, 10),
+        ),
+        ("pq.query.consul", a, alias("pq.query.consul.", 20, 20, 20)),
+        (
+            "nx.node.consul",
+            a,
+            vec!["nx.node.consul. 5 nx.host.test.".into()],
+        ),
+    ] {
+        for tcp in [udp, tcp] {
+            let (m, got) = ask(name, kind, tcp).await;
+            assert_eq!(records(&m.answers), want, "{name} {kind}");
+            let flags = (m.metadata.authoritative, m.metadata.recursion_available);
+            assert_eq!((flags, m.metadata.truncation), ((true, true), false));
+            assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+            let got = &got[..];
+            assert_eq!((got.len(), got[0].tcp), (1, tcp), "{name}");
+            assert_eq!(got[0].query.queries[0].query_type, a);
+        }
+    }
+    let (m, _) = ask("alias.service.consul", srv, udp).await;
+    assert_eq!(
+        records(&m.answers),
+        ["alias.service.consul. 10 1 1 80 alias.host.test."]
+    );
+    assert_eq!(records(&m.additionals), alias("", 0, 10, 10)[1..]);
+
+    // The first does not fit beside the CNAME, the second not into the packet of the recursor.
+    for (name, count) in [("full", 28), ("long", 40)] {
+        let node = format!("{name}.node.consul");
+        let (m, _) = ask(&node, a, udp).await;
+        assert_eq!(
+            (m.answers.len(), m.metadata.truncation),
+            (1, true),
+            "{name}"
+        );
+        let (m, _) = ask(&node, a, tcp).await;
+        assert_eq!((m.answers.len(), m.metadata.truncation), (1 + count, false));
+        // Beside SRV it is only left out.
+        let (m, _) = ask(&format!("{name}.service.consul"), srv, udp).await;
+        assert_eq!((m.answers.len(), m.additionals.len()), (1, 0), "{name}");
+    }
+
+    // Nobody is asked.
+    for (name, kind) in [
+        ("ok.service.consul", RecordType::CNAME),
+        ("ok.node.consul", RecordType::TXT),
+        ("ours.node.consul", a),
+        ("ours.service.consul", srv),
+    ] {
+        let (m, got) = ask(name, kind, udp).await;
+        assert_eq!(m.additionals.len(), 0, "{name}");
+        assert!(m.answers.len() < 2 && got.is_empty(), "{name} {kind}");
+    }
+    let stranger = "203.0.113.9:4000".parse().unwrap();
+    let before = one.got().len();
+    let reply = dns.answer(&query("ok.node.consul", a), stranger, udp).await;
+    let m = Message::from_vec(&reply.unwrap()).unwrap();
+    assert_eq!(records(&m.answers), ["ok.node.consul. 5 ok.host.test."]);
+    assert!(!m.metadata.recursion_available);
+    assert_eq!(one.got().len(), before);
+}
+
+// req: DNSS-003, DNS-004
+#[tokio::test]
+async fn a_chain_fits_or_stays_out() {
+    let (server, _dir) = server().await;
+    let one = Recursor::start(1).await;
+    // 504 bytes with all 28 addresses, as much as a client without EDNS gets (dns.md §13), and 505.
+    node(&server, "x", "full.a.test").await;
+    node(&server, "y", "full.ab.test").await;
+    node(&server, "z", "some.host.test").await;
+    for (more, name, count) in [
+        ("", "x", 1 + 28),
+        ("", "y", 1),
+        ("", "z", 1 + 20),
+        ("disable_compression = true", "z", 1),
+    ] {
+        let dns = dns(&server, &recursors(&[one.addr], more));
+        let query = a(&format!("{name}.node.consul"));
+        let reply = dns.answer(&query, common::client(), false).await.unwrap();
+        let m = Message::from_vec(&reply).unwrap();
+        let got = (m.answers.len(), m.metadata.truncation);
+        assert_eq!(got, (count, count == 1), "{name} {more}");
+        assert_eq!(reply.len() == 504, name == "x");
+    }
+}
+
+// req: DNSS-003, SEC-007
+#[tokio::test]
+async fn no_more_than_eight_host_names_are_followed() {
+    // ruling: REC-Q10
+    let (server, _dir) = server().await;
+    let one = Recursor::start(1).await;
+    let service = json!({"Service": "far", "Port": 80});
+    for i in 0..10 {
+        let host = format!("alias.n{i}.test");
+        let body = json!({"Node": format!("far-{i}"), "Address": host, "Service": service});
+        register(&server, body).await;
+    }
+    let dns = dns(&server, &recursors(&[one.addr], ""));
+    let m = common::ask(&dns, "far.service.consul", RecordType::SRV).await;
+    assert_eq!(m.answers.len(), 10);
+    assert_eq!(one.got().len(), 8);
+    // The address that they share stands there once.
+    assert_eq!(m.additionals.len(), 8 + 1);
+    let mut names: Vec<_> = one.got().iter().map(recursor::Got::name).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 8);
+}
+
+/// Lines that differ on purpose: unsu does not follow a host name under its own domain (ruling:
+/// M6-Q36).
+const KEPT: [&str; 5] = [
+    "h-consul.node.consul A",
+    "h-consul.node.consul AAAA",
+    "h-consul.node.consul ANY",
+    "s-consul.service.consul A",
+    "s-consul.service.consul SRV",
+];
+
+// req: DNSS-003, DNS-003, DNS-004
+#[tokio::test(flavor = "multi_thread")]
+async fn the_recording_of_recursors() {
+    open_files(4096);
+    let (server, _dir) = common::on_loopback_m6().await;
+    // `f9()` in `probe.py`. Each agent had host names of its own there; here all have those of `seq`.
+    node(&server, "web-1", "10.9.0.1").await;
+    for (name, host) in [
+        ("ok", "ok.node-seq.test"),
+        ("alias", "alias.node-seq.test"),
+        ("half", "half.node-seq.test"),
+        ("nx", "nx.node-seq.test"),
+        ("servfail", "servfail.node-seq.test"),
+        ("slow", "slow.node-seq.test"),
+        ("back", "back.node-seq.test"),
+        ("consul", "web-1.node.consul"),
+        ("gone", "nosuch.node.consul"),
+    ] {
+        let service =
+            json!({"ID": format!("s-{name}"), "Service": format!("s-{name}"), "Port": 80});
+        let body = json!({"Node": format!("h-{name}"), "Address": host, "Service": service});
+        register(&server, body).await;
+    }
+    // Nobody reads there.
+    let (dead, _tcp) = recursor::both().await;
+    let mut agents = JoinSet::new();
+    for agent in ["seq", "fast", "port", "dead", "flag", "none"] {
+        let two = Recursor::start(2).await;
+        let one = match agent {
+            // `resolver()` in `probe.py` has only UDP on the other port.
+            "port" => Recursor::without_tcp(1).await,
+            _ => Recursor::start(1).await,
+        };
+        let dead = dead.local_addr().unwrap();
+        // `run.sh`
+        let hcl = match agent {
+            "fast" => recursors(&[one.addr, two.addr], "recursor_timeout = \"500ms\""),
+            "port" => recursors(&[one.addr], ""),
+            "dead" => recursors(&[dead, two.addr], ""),
+            "flag" => recursors(&[two.addr, one.addr], ""),
+            "none" => String::new(),
+            _ => recursors(&[one.addr, two.addr], ""),
+        };
+        let dns = common::dns_m6(&server, &hcl);
+        agents.spawn(async move {
+            let _recursors = (one, two);
+            replay(agent, dns).await
+        });
+    }
+    let (mut same, mut kept) = (0, 0);
+    while let Some(counts) = agents.join_next().await {
+        let counts = counts.unwrap();
+        same += counts[0];
+        kept += counts[1];
+    }
+    assert_eq!((same, kept), (492, 30));
+}
+
+/// The lines of `agent`: how many are equal, and how many are not on purpose.
+async fn replay(agent: &str, dns: Dns) -> [usize; 2] {
+    let mut lines = load_m6("f9");
+    lines.retain(|l| l.agent == agent && l.case == "recurse");
+    assert_eq!(lines.len(), 87);
+    let mut kept = 0;
+    let mut wrong = Vec::new();
+    // Together, as many wait; fewer than the places for one client.
+    let mut lines = lines.into_iter();
+    loop {
+        let mut asked = JoinSet::new();
+        for line in lines.by_ref().take(40) {
+            let dns = dns.clone();
+            asked.spawn(async move {
+                let start = Instant::now();
+                let reply = dns
+                    .answer(&line.request, common::client(), line.is_tcp())
+                    .await;
+                (line, reply.unwrap(), start.elapsed())
+            });
+        }
+        if asked.is_empty() {
+            break;
+        }
+        for (line, reply, took) in asked.join_all().await {
+            let query = format!("{agent} {}", line.query);
+            let got = canon(&Message::from_vec(&reply).unwrap());
+            let host = format!("node-{agent}.test");
+            let want = canon(line.response.as_ref().unwrap());
+            let want: Vec<_> = want
+                .iter()
+                .map(|l| l.replace(&host, "node-seq.test"))
+                .collect();
+            let is_kept = KEPT.iter().any(|k| line.query == format!("{k} udp"));
+            kept += usize::from(is_kept);
+            if (got == want) == is_kept {
+                wrong.push(format!("{query}:\n  {got:?}\n  {want:?}"));
+            }
+            // How long Consul waited: each recursor has its time.
+            let recorded = line.json["seconds"].as_f64().unwrap();
+            if took.as_secs_f64() < recorded - 0.1 {
+                wrong.push(format!("{query}: after {took:?}, not {recorded} s"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    [87 - kept, kept]
 }

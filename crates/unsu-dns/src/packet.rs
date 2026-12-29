@@ -23,7 +23,7 @@ pub(crate) const LARGEST_QUERY: usize = 4096;
 pub(crate) const LARGEST_UDP_QUERY: usize = 1232;
 
 /// A query to answer: opcode QUERY and one question, of whatever class (dns.md §14).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(crate) struct Asked {
     pub id: u16,

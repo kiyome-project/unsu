@@ -42,6 +42,15 @@ impl Recursor {
     /// Its answers have `me` in them.
     pub async fn start(me: u8) -> Self {
         let (udp, tcp) = both().await;
+        Self::on(me, udp, Some(tcp))
+    }
+
+    /// The same, but it refuses connections.
+    pub async fn without_tcp(me: u8) -> Self {
+        Self::on(me, UdpSocket::bind("127.0.0.1:0").await.unwrap(), None)
+    }
+
+    fn on(me: u8, udp: UdpSocket, tcp: Option<TcpListener>) -> Self {
         let addr = udp.local_addr().unwrap();
         let got = Arc::<Mutex<Vec<Got>>>::default();
         let mut tasks = JoinSet::new();
@@ -58,7 +67,7 @@ impl Recursor {
         let keep = Arc::clone(&got);
         tasks.spawn(async move {
             let mut open = JoinSet::new();
-            loop {
+            while let Some(tcp) = &tcp {
                 let (io, from) = tcp.accept().await.unwrap();
                 open.spawn(connection(me, io, from, Arc::clone(&keep)));
             }
@@ -77,7 +86,7 @@ impl Recursor {
 }
 
 /// Sockets on one port.
-async fn both() -> (UdpSocket, TcpListener) {
+pub async fn both() -> (UdpSocket, TcpListener) {
     for _ in 0..20 {
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         if let Ok(tcp) = TcpListener::bind(udp.local_addr().unwrap()).await {
@@ -144,6 +153,12 @@ fn answer(
             ("alias", _) => vec![cname("ok.alias.test."), a(name("ok.alias.test."))],
             ("half", _) => vec![cname("ok.half.test.")],
             ("back", _) => vec![cname("web-1.node.consul.")],
+            // Not in `probe.py`. 512 bytes hold the first only with names that are pointers.
+            ("some", _) => vec![a(asked.name.clone()); 20],
+            // 512 bytes hold the first, but not beside another record, and not
+            // the second.
+            ("full", _) => vec![a(asked.name.clone()); 28],
+            ("long", _) => vec![a(asked.name.clone()); 40],
             (_, RecordType::A | RecordType::ANY) => vec![a(asked.name.clone())],
             (_, RecordType::AAAA) => {
                 let ip = AAAA::new(0xfd00, 0, 0, 0, 0, 0, 0, me.into());

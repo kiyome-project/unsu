@@ -10,8 +10,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use hickory_proto::op::{Edns, Message, Query};
-use hickory_proto::rr::{DNSClass, RecordType};
+use hickory_proto::op::{Edns, Message, Query, ResponseCode};
+use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use kiyome_core::{Env, rng::shuffle};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpStream, UdpSocket};
@@ -137,6 +137,41 @@ pub(crate) fn relay(asked: &Asked, reply: &[u8]) -> Vec<u8> {
     }
     let records = rest.get(question.len()..).unwrap_or_default();
     [&id, &[flags, more], &counts[..], &question, records].concat()
+}
+
+/// The most CNAMEs of a chain that go into an answer (unsu value).
+const LINKS: usize = 8;
+/// The longest answer that is read as a whole, as the time for it grows with the square of its size
+/// (ruling: REC-Q10).
+const LONGEST: usize = 4096;
+
+/// The records of `reply` from `target` on: CNAMEs, then addresses; and whether it was cut short, and
+/// then none (ruling: REC-Q10).
+pub(crate) fn chain(reply: &[u8], target: &Name) -> (Vec<Record>, bool) {
+    let reply = Some(reply).filter(|reply| reply.len() <= LONGEST);
+    let Some(m) = reply.and_then(|reply| Message::from_vec(reply).ok()) else {
+        return (Vec::new(), false);
+    };
+    let is_cut = m.metadata.truncation;
+    if is_cut || m.metadata.response_code != ResponseCode::NoError {
+        return (Vec::new(), is_cut);
+    }
+    let mut left = m.answers;
+    left.retain(|r| r.dns_class == DNSClass::IN);
+    let (mut chain, mut name) = (Vec::new(), target.clone());
+    // Each record counts once, so a circle ends.
+    while chain.len() < LINKS {
+        let next = left.iter().enumerate().find_map(|(i, r)| match &r.data {
+            RData::CNAME(to) if r.name == name => Some((i, to.0.clone())),
+            _ => None,
+        });
+        let Some((i, to)) = next else { break };
+        chain.push(left.remove(i));
+        name = to;
+    }
+    left.retain(|r| r.name == name && matches!(r.data, RData::A(_)));
+    chain.append(&mut left);
+    (chain, is_cut)
 }
 
 /// Why there is no answer.
@@ -311,7 +346,8 @@ fn is_inner(ip: IpAddr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use hickory_proto::rr::Name;
+    use hickory_proto::op::OpCode;
+    use hickory_proto::rr::rdata::{A, AAAA, CNAME};
     use tokio::time::{Instant, sleep};
 
     use super::*;
@@ -323,7 +359,7 @@ mod tests {
             id: 0xabcd,
             rd: true,
             cd: false,
-            query: Query::query(Name::from_ascii(name).unwrap(), RecordType::from(kind)),
+            query: Query::query(self::name(name), RecordType::from(kind)),
             edns,
             dnssec_ok: false,
             tcp,
@@ -461,6 +497,76 @@ mod tests {
             }
             assert!(got == want, "{what}: {:?}", &got[..want.len().min(40)]);
         }
+    }
+
+    fn name(of: &str) -> Name {
+        Name::from_ascii(of).unwrap()
+    }
+
+    fn cname(of: &str, to: &str) -> Record {
+        Record::from_rdata(name(of), 88, RData::CNAME(CNAME(name(to))))
+    }
+
+    fn a(of: &str, last: u8) -> Record {
+        Record::from_rdata(name(of), 77, RData::A(A::new(10, 60, 0, last)))
+    }
+
+    fn reply(answers: Vec<Record>) -> Message {
+        let mut m = Message::response(ID, OpCode::Query);
+        m.answers = answers;
+        m
+    }
+
+    // req: DNSS-003, SEC-007, SEC-009
+    #[test]
+    fn a_chain_is_short() {
+        let of = |m: &Message, target: &str| chain(&m.to_vec().unwrap(), &name(target));
+        let recorded = crate::common::recording::load_m6("f9");
+        // dns.md §19
+        for (does, records) in [("ok", 1), ("alias", 2), ("half", 1), ("back", 1), ("nx", 0)] {
+            let query = format!("{does}.seq.test A udp");
+            let line = recorded.iter().find(|l| l.query == query).unwrap();
+            let m = line.response.as_ref().unwrap();
+            let got = of(m, &format!("{does}.seq.test."));
+            assert_eq!(got, (m.answers.clone(), false), "{does}");
+            assert_eq!(got.0.len(), records, "{does}");
+        }
+        // ruling: REC-Q10
+        let mut links: Vec<_> = (0..9)
+            .map(|i| cname(&format!("n{i}.test."), &format!("n{}.test.", i + 1)))
+            .collect();
+        links.push(a("n9.test.", 1));
+        // In any order, as nothing demands one.
+        let m = reply(links.iter().rev().cloned().collect());
+        assert_eq!(of(&m, "n0.test."), (links[..8].to_vec(), false));
+        assert_eq!(of(&m, "n1.test."), (links[1..].to_vec(), false));
+        let round = vec![cname("a.test.", "b.test."), cname("b.test.", "a.test.")];
+        assert_eq!(of(&reply(round.clone()), "a.test."), (round, false));
+
+        let ip = AAAA::new(0xfd00, 0, 0, 0, 0, 0, 0, 1);
+        let mut other_class = a("a.test.", 3);
+        other_class.dns_class = DNSClass::CH;
+        let m = reply(vec![
+            a("other.test.", 1),
+            Record::from_rdata(name("a.test."), 77, RData::AAAA(ip)),
+            other_class,
+            a("A.tesT.", 2),
+        ]);
+        assert_eq!(of(&m, "a.test."), (vec![a("A.tesT.", 2)], false));
+
+        let mut m = reply(vec![a("a.test.", 1)]);
+        let mut bytes = m.to_vec().unwrap();
+        m.metadata.truncation = true;
+        assert_eq!(of(&m, "a.test."), (vec![], true));
+        m.metadata.truncation = false;
+        m.metadata.response_code = ResponseCode::NXDomain;
+        assert_eq!(of(&m, "a.test."), (vec![], false));
+        // What follows the message is not looked at, but it counts.
+        bytes.resize(4096, 0);
+        assert_eq!(chain(&bytes, &name("a.test.")).0.len(), 1);
+        bytes.push(0);
+        assert_eq!(chain(&bytes, &name("a.test.")), (vec![], false));
+        assert_eq!(chain(&bytes[..20], &name("a.test.")), (vec![], false));
     }
 
     fn recursion(more: &str) -> Recursion {

@@ -6,12 +6,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use hickory_proto::op::{Message, ResponseCode};
-use hickory_proto::rr::{Name, RecordType};
+use hickory_proto::op::{Message, Query, ResponseCode};
+use hickory_proto::rr::{Name, RData, RecordType};
 use kiyome_core::Env;
 use kiyome_gotypes::duration::parse_go_signed;
 use serde::de::DeserializeOwned;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
@@ -25,7 +26,7 @@ use unsu_structs::{
 use crate::answer::{Answering, Found, answer, seconds};
 use crate::lookup::{BadDomain, Lookup, Zone, lookup};
 use crate::packet::{Asked, Read, encode, read};
-use crate::recurse::{NoAnswer, Question, Recursion, relay};
+use crate::recurse::{NoAnswer, Question, Recursion, chain, relay};
 
 /// The default of `max_stale` (config.md §5.5).
 const MAX_STALE: Duration = Duration::from_hours(87600);
@@ -60,7 +61,7 @@ struct Inner {
     /// The places for long work, of UDP and of TCP.
     long: [Arc<Semaphore>; 2],
     /// `None` without `recursors`.
-    recursion: Option<Recursion>,
+    recursion: Option<Arc<Recursion>>,
 }
 
 fn zone(config: &Config) -> Result<Zone, BadDomain> {
@@ -76,7 +77,7 @@ impl Dns {
         Ok(Self(Arc::new(Inner {
             server,
             zone: zone(&config)?,
-            recursion: Recursion::new(&config, env.clone()),
+            recursion: Recursion::new(&config, env.clone()).map(Arc::new),
             config,
             env,
             names: Names::default(),
@@ -129,28 +130,47 @@ impl Dns {
             serial: u32::try_from(env.clock().now().as_second()).unwrap_or_default(),
             rng: &**env.rng(),
         };
+        // dns.md §19: a CNAME is followed for all other types that have one in their answer.
+        let follows = recursion.filter(|_| asked.query.query_type != RecordType::CNAME);
         let bytes = |mut m: Message| {
             // dns.md §19: in every reply.
             m.metadata.recursion_available = recursion.is_some();
             encode(&m, !dns.disable_compression)
         };
-        let reply = |found| bytes(answer(&asked, found, &with));
+        let reply = |found| {
+            let of_node = matches!(found, Found::Node(_));
+            let m = answer(&asked, found, &with);
+            let hosts = follows.map(|_| self.0.hosts(&m)).unwrap_or_default();
+            if let (Some(recursion), false) = (follows, hosts.is_empty()) {
+                let ttl = m.answers.first().filter(|_| !of_node).map(|r| r.ttl);
+                return Next::Follow(recursion, Box::new(m), hosts, ttl);
+            }
+            Next::Done(bytes(m))
+        };
         let work = Box::pin(async {
             let (found, permit) = self.0.find(&asked, client).await;
             match &outgoing {
-                Some(outgoing) if matches!(found, Found::Outside | Found::Nothing) => Err(outgoing),
-                _ => Ok(permit.run(|| reply(found))),
+                Some(outgoing) if matches!(found, Found::Outside | Found::Nothing) => {
+                    Next::Relay(outgoing)
+                }
+                _ => permit.run(|| reply(found)),
             }
         });
         let [of_udp, of_tcp] = &self.0.long;
         let places = Arc::clone(if tcp { of_tcp } else { of_udp });
         let (recursion, question) = match with_places(places, work).await {
-            Some(Ok(reply)) => return (reply, false),
-            Some(Err(outgoing)) => outgoing,
-            // unsu text
+            Some(Next::Done(reply)) => return (reply, false),
+            Some(Next::Follow(recursion, mut m, hosts, ttl)) => {
+                drop(place);
+                let follow = self.follow(recursion, &mut m, &asked, hosts, ttl, client.ip());
+                Box::pin(follow).await;
+                return (bytes(*m), false);
+            }
+            Some(Next::Relay(outgoing)) => outgoing,
             None => {
+                // unsu text
                 let failed = self.0.failed(&asked, "too many lookups with long work");
-                return (reply(failed), true);
+                return (bytes(answer(&asked, failed, &with)), true);
             }
         };
         drop(place);
@@ -158,10 +178,7 @@ impl Dns {
         match Box::pin(recursion.ask(question, client.ip())).await {
             Ok(answer) => (Some(relay(&asked, &answer)), false),
             Err(why) => {
-                if why == NoAnswer::NoPlace {
-                    // unsu text
-                    self.0.failed(&asked, "too many queries wait for recursors");
-                }
+                self.0.log_no_place(&asked, why);
                 // dns.md §19: without AA, unlike a lookup that fails.
                 let mut m = answer(&asked, Found::Outside, &with);
                 m.metadata.response_code = ResponseCode::ServFail;
@@ -169,6 +186,80 @@ impl Dns {
             }
         }
     }
+
+    /// Puts what the recursors know of `hosts` into `m` (dns.md §19): after a CNAME, or beside SRV,
+    /// with the TTL `ttl` unless they keep their own. One that they do not know stands alone (ruling:
+    /// REC-Q10).
+    async fn follow(
+        &self,
+        recursion: &Arc<Recursion>,
+        m: &mut Message,
+        asked: &Asked,
+        hosts: Vec<Name>,
+        ttl: Option<u32>,
+        client: IpAddr,
+    ) {
+        let mut chains = JoinSet::new();
+        for host in hosts {
+            let (recursion, mut asked) = (Arc::clone(recursion), asked.clone());
+            asked.query = Query::query(host, RecordType::A);
+            asked.dnssec_ok = false;
+            chains.spawn(async move {
+                let question = Question::of(&asked).ok_or(NoAnswer::Failed)?;
+                let answer = recursion.ask(&question, client).await?;
+                // It tells of an answer that is longer than was asked for.
+                Ok(chain(&relay(&asked, &answer), &asked.query.name))
+            });
+        }
+        let is_srv = asked.query.query_type == RecordType::SRV;
+        let compress = !self.0.config.dns.disable_compression;
+        while let Some(chain) = chains.join_next().await {
+            let (mut chain, mut is_cut) = match chain {
+                Ok(Ok(chain)) => chain,
+                Ok(Err(why)) => {
+                    self.0.log_no_place(asked, why);
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            let section = if is_srv {
+                &mut m.additionals
+            } else {
+                &mut m.answers
+            };
+            let before = section.len();
+            if let Some(ttl) = ttl {
+                for record in &mut chain {
+                    record.ttl = ttl;
+                }
+            }
+            chain.retain(|r| !section.contains(r));
+            section.append(&mut chain);
+            if encode(m, compress).is_none_or(|bytes| bytes.len() > asked.room()) {
+                let section = if is_srv {
+                    &mut m.additionals
+                } else {
+                    &mut m.answers
+                };
+                section.truncate(before);
+                is_cut = true;
+            }
+            m.metadata.truncation |= is_cut && !is_srv;
+        }
+    }
+}
+
+/// The most host names of an answer that are followed (unsu value; ruling: REC-Q10).
+const HOSTS: usize = 8;
+
+/// What comes after a lookup.
+enum Next<'a> {
+    /// The reply.
+    Done(Option<Vec<u8>>),
+    /// The question goes to the recursors.
+    Relay(&'a (&'a Arc<Recursion>, Question)),
+    /// The host names in the reply go there, and what is found gets this TTL.
+    Follow(&'a Arc<Recursion>, Box<Message>, Vec<Name>, Option<u32>),
 }
 
 impl Inner {
@@ -197,6 +288,29 @@ impl Inner {
     fn is_of_servers(&self, asked: &Asked) -> bool {
         matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
             && self.zone.of(&asked.query.name).is_some()
+    }
+
+    /// The host names in the answers of `m` that may be followed: none under a domain of unsu's own.
+    fn hosts(&self, m: &Message) -> Vec<Name> {
+        let mut hosts = Vec::new();
+        for record in &m.answers {
+            let host = match &record.data {
+                RData::CNAME(to) => &to.0,
+                RData::SRV(to) => &to.target,
+                _ => continue,
+            };
+            if hosts.len() < HOSTS && self.zone.of(host).is_none() && !hosts.contains(host) {
+                hosts.push(host.clone());
+            }
+        }
+        hosts
+    }
+
+    fn log_no_place(&self, asked: &Asked, why: NoAnswer) {
+        if why == NoAnswer::NoPlace {
+            // unsu text
+            self.failed(asked, "too many queries wait for recursors");
+        }
     }
 
     /// What a lookup that fails finds.

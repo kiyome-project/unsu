@@ -1,11 +1,11 @@
 //! What the targets of `fuzz/fuzz_targets/` run: `dns_query.rs` all that a packet passes but the lookup
 //! in the state, and `dns_reply.rs` all that one from a recursor passes.
-#![allow(clippy::unwrap_used)] // no part of the product
+#![allow(clippy::unwrap_used, clippy::panic)] // no part of the product
 
 use std::sync::LazyLock;
 
 use hickory_proto::op::Message;
-use hickory_proto::rr::RecordType;
+use hickory_proto::rr::{Name, RData, RecordType};
 use hickory_proto::serialize::binary::BinDecoder;
 use kiyome_core::Rng;
 use unsu_config::{Dns, Source, Sources, load};
@@ -14,7 +14,7 @@ use unsu_structs::{CheckServiceNode, Node, NodeService};
 use crate::answer::{Answering, Found, answer};
 use crate::lookup::{Lookup, Zone, dns_name, lookup};
 use crate::packet::{Read, encode, question, read};
-use crate::recurse::{Question, Verdict, accept, relay};
+use crate::recurse::{Question, Verdict, accept, chain, relay};
 
 /// The defaults, three of `fixtures/dns/variants/`, and what those leave out.
 static CONFIGS: LazyLock<[Dns; 5]> = LazyLock::new(|| {
@@ -268,6 +268,28 @@ pub fn reply(data: &[u8]) {
         assert!(got.len() <= 512 && decoder.is_empty());
         assert_eq!(got.get(2).unwrap() & 2, 2, "TC");
     }
+    follows(&got, &asked.query.name);
+}
+
+/// What `reply` says of a host name hangs together.
+fn follows(reply: &[u8], host: &Name) {
+    let (records, is_cut) = chain(reply, host);
+    assert!(records.is_empty() || !is_cut);
+    let (mut name, mut links, mut has_address) = (host.clone(), 0, false);
+    for record in records {
+        assert_eq!(record.name, name);
+        match record.data {
+            RData::CNAME(to) => {
+                assert!(!has_address);
+                name = to.0;
+                links += 1;
+            }
+            RData::A(_) => has_address = true,
+            data => panic!("{data}"),
+        }
+    }
+    // ruling: REC-Q10
+    assert!(links <= 8);
 }
 
 #[cfg(test)]
