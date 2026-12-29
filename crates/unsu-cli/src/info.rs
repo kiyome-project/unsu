@@ -23,6 +23,11 @@ impl Run for Info {
         let client = self.short.client(env, io)?;
         let agent = client.agent_self().await;
         let agent = agent.map_err(|e| Stop::Failed(format!("Error querying agent: {e}")))?;
+        if agent.stats.is_empty() {
+            // unsu text: whatever answered is no agent.
+            let why = "Error querying agent: the answer has no figures";
+            return Err(Stop::Failed(why.to_owned()));
+        }
         let mut text = String::new();
         for (section, figures) in &agent.stats {
             let _ = writeln!(text, "{}:", escape(section));
@@ -62,6 +67,11 @@ mod tests {
         let odd = json!({"Stats": {"a": {"b": "\u{1b}\n"}}});
         let (got, _) = asked(&["info"], 200, &odd.to_string());
         assert_eq!(got.1, "a:\n\tb = \\x1b\\n\n");
+        for body in ["{}", "{\"Stats\": null}", "{\"Stats\": {}}"] {
+            let (got, _) = asked(&["info"], 200, body);
+            let want = "Error querying agent: the answer has no figures\n";
+            assert_eq!(got, (Exit::Error, String::new(), want.to_owned()));
+        }
         let (got, _) = asked(&["info"], 403, "no");
         let want = "Error querying agent: Unexpected response code: 403 (no)\n";
         assert_eq!(got, (Exit::Error, String::new(), want.to_owned()));

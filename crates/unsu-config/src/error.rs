@@ -4,15 +4,24 @@
 use std::net::IpAddr;
 use std::path::PathBuf;
 
+/// A key with escapes for the characters that would begin a line or a column of their own. Whoever
+/// prints a text escapes all others, but cannot know that these are not its own.
+fn in_line(key: &str) -> String {
+    key.replace('\n', "\\n").replace('\t', "\\t")
+}
+
 /// Why a config could not be loaded. No variant carries a secret value.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
     /// A key that is not known, as a dotted path (config.md §2, §9.2).
-    #[error("invalid config key {0}")]
+    #[error("invalid config key {}", in_line(.0))]
     UnknownKey(String),
     /// A value of the wrong type (config.md §2).
-    #[error("'{path}' expected type '{want}', got unconvertible type '{got}'")]
+    #[error(
+        "'{}' expected type '{want}', got unconvertible type '{got}'",
+        in_line(path)
+    )]
     WrongType {
         /// Dotted path of the key.
         path: String,

@@ -1,5 +1,6 @@
 //! `unsu validate` (cli.md §6.10; ruling M7-Q28).
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::ArgAction;
@@ -25,7 +26,7 @@ pub(crate) struct Validate {
     /// All files of the config: they are checked together, those of a directory in the order of
     /// their names
     #[arg(value_name = "FILE_OR_DIRECTORY")]
-    paths: Vec<PathBuf>,
+    paths: Vec<OsString>,
 }
 
 impl Run for Validate {
@@ -40,7 +41,13 @@ impl Run for Validate {
             let why = "Must specify at least one config file or directory";
             return Err(Stop::Failed(why.to_owned()));
         }
-        let source = |path: PathBuf| {
+        if self.paths.iter().any(|path| path.is_empty()) {
+            // unsu text
+            let why = "an argument is empty: name a config file or directory";
+            return Err(Stop::Failed(why.to_owned()));
+        }
+        let source = |path: OsString| {
+            let path = PathBuf::from(path);
             if path.is_dir() {
                 Source::Dir(path)
             } else {
@@ -120,7 +127,14 @@ mod tests {
         ) {
             self.seen += 1;
             let differs = self.differ.iter().any(|(n, _)| *n == name);
-            if (got == want) == differs {
+            // The texts may differ, but not these, unless that is the reason.
+            let known = [LATER, DEPRECATED];
+            let excused = self
+                .differ
+                .iter()
+                .any(|(n, why)| *n == name && known.contains(why));
+            let same = (&got.0, &got.1) == (&want.0, &want.1);
+            if (got == want) == differs || !(same || excused) {
                 self.wrong
                     .push(format!("{name}\n   got {got:?}\n  want {want:?}"));
             }
@@ -282,6 +296,33 @@ mod tests {
             assert_eq!((exit, &*out), (Exit::Error, ""));
             assert!(err.starts_with("Config validation failed: "), "{err}");
             assert!(!err.contains("c2Vj"), "{err}");
+        }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_key_writes_no_line_of_its_own() {
+        let dir = tempfile::tempdir().expect("a directory");
+        for text in [
+            r#"{"bad\nConfiguration is valid!": 1}"#,
+            r#"{"ports": {"bad\n\tConfiguration is valid!": 1}}"#,
+            r#"{"node_meta": {"bad\nConfiguration is valid!": {}}}"#,
+            r#"{"tagged_addresses": {"bad\nConfiguration is valid!": "x"}}"#,
+            r#"{"service": {"name": "a", "bad\nConfiguration is valid!": 1}}"#,
+        ] {
+            let (exit, out, err) = unsu(&["validate", &write(dir.path(), "a.json", text)]);
+            assert_eq!((exit, &*out), (Exit::Error, ""), "{text}");
+            let line = |l: &str| l.trim_start().starts_with("Configuration");
+            assert!(!err.lines().any(line), "{err}");
+        }
+    }
+
+    // req: CLI-001
+    #[test]
+    fn an_empty_path() {
+        let want = "an argument is empty: name a config file or directory\n";
+        for args in [&["validate", ""][..], &["validate", "/nofile", ""]] {
+            assert_eq!(unsu(args), (Exit::Error, String::new(), want.to_owned()));
         }
     }
 

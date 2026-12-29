@@ -4,8 +4,12 @@ use std::iter::repeat_n;
 
 use unsu_api::escape;
 
-/// `rows` in columns, each as wide as its widest cell and two blanks more; a row ends behind its last
-/// cell. Control characters stand as escapes, as names and tags come from the network and a terminal
+/// The widest cell that the other rows line up with. A server takes a name of 1 MiB (`http-api.md` §4),
+/// which would make every row of a table as long.
+const WIDEST: usize = 256;
+
+/// `rows` in columns, each as wide as its widest cell up to [`WIDEST`] and two blanks more; a row ends
+/// behind its last cell. Control characters stand as escapes, as names and tags come from the network and a terminal
 /// obeys them.
 #[must_use]
 pub fn columns(rows: &[Vec<String>]) -> String {
@@ -17,7 +21,10 @@ pub fn columns(rows: &[Vec<String>]) -> String {
     for row in &rows {
         widths.resize(widths.len().max(row.len()), 0);
         for (width, cell) in widths.iter_mut().zip(row) {
-            *width = cell.chars().count().max(*width);
+            let wide = cell.chars().count();
+            if wide <= WIDEST {
+                *width = wide.max(*width);
+            }
         }
     }
     let mut text = String::new();
@@ -73,9 +80,12 @@ mod tests {
         ];
         assert_eq!(columns(&odd), "\\x1b[2J  ä    \na        bcd  e\none\n");
         assert_eq!(columns(&[]), "");
-        // `http-api.md` §4: a server takes a node name of 1 MiB.
+        // `http-api.md` §4: a server takes a node name of 1 MiB. It must not pad the other rows.
         let long = "x".repeat(70_000);
         let text = columns(&[row(&[&long, "a"]), row(&["b", "c"])]);
-        assert_eq!(text, format!("{long}  a\nb{}  c\n", " ".repeat(69_999)));
+        assert_eq!(text, format!("{long}  a\nb  c\n"));
+        let wide = "x".repeat(256);
+        let text = columns(&[row(&[&wide, "a"]), row(&["b", "c"])]);
+        assert_eq!(text, format!("{wide}  a\nb{}  c\n", " ".repeat(255)));
     }
 }

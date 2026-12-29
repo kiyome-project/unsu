@@ -302,6 +302,31 @@ fn commands_that_wait_say_so() {
     );
 }
 
+// req: CLI-001
+#[test]
+fn an_empty_argument_has_no_words_of_the_parser() {
+    fn leaves(tree: &'static [Entry], before: &[&'static str], all: &mut Vec<Vec<&'static str>>) {
+        for (name, _, node) in tree {
+            let words = [before, &[*name]].concat();
+            match node {
+                Node::Leaf(..) => all.push(words),
+                Node::Group(tree) => leaves(tree, &words, all),
+                Node::Waits(_) | Node::Agent => {}
+            }
+        }
+    }
+    let mut all = Vec::new();
+    leaves(TREE, &[], &mut all);
+    assert!(all.len() > 6, "{all:?}");
+    for words in all {
+        // Nothing is asked.
+        let vars = [("CONSUL_HTTP_ADDR", "ftp://x")];
+        let (exit, _, err) = run_with(TREE, &[&*words, &[""]].concat(), &vars);
+        assert_eq!(exit, Some(Exit::Error), "{words:?}");
+        assert!(!err.contains("a value is required"), "{words:?}: {err}");
+    }
+}
+
 /// Not shown in the help, and refused (rulings M7-Q7 and Q8).
 const ENTERPRISE: &[&str] = &[
     "disable-upgrade-migration",

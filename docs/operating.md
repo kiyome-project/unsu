@@ -276,7 +276,9 @@ It does not say either that other users can read a file with secrets in it: the 
 - Output that cannot be written, as on a full disk, is exit code 1. Consul ends with 0.
 - Control characters in names, tags and error texts are shown as escapes, such as `\x1b`, so that nobody can steer your terminal with the name of a node.
 - `version -format=json` has Consul's version in `Version`, for the tools that compare it, and its own in `UnsuVersion`.
-- `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does.
+- `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does. Consul takes them.
+- `validate` names only the first problem of a config, Consul names several at once.
+- `members -status` takes the regular expressions of [Rust's `regex`](https://docs.rs/regex/latest/regex/#syntax). They are those of Go but for a few forms, such as `\Q…\E`, which are refused.
 
 ## Writes that fail
 

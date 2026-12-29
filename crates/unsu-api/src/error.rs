@@ -64,7 +64,7 @@ fn was_proposed(text: &str) -> bool {
         "raft apply failed: ",
         "apply failed: ",
     ];
-    const OPEN: [&str; 12] = [
+    const OPEN: [&str; 14] = [
         "No cluster leader",
         // `http-api.md` §9.11
         "leadership transfer in progress",
@@ -74,6 +74,9 @@ fn was_proposed(text: &str) -> bool {
         "no commit within ",
         "the restore was proposed ",
         "internal error: ",
+        // the same two for a restore on the leader itself
+        "the server halted: ",
+        "raft: ",
         // applied, with an answer that this method never gives
         "unexpected apply answer: ",
         // `CallError` of kiyome-rpc: the leader may have it
@@ -119,7 +122,9 @@ pub fn escape(text: &str) -> String {
             c if c.is_control() => {
                 let _ = write!(out, "\\x{:02x}", u32::from(c));
             }
-            '\u{200b}'..='\u{200f}'
+            '\u{061c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{2029}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{2069}'
             | '\u{feff}' => {
@@ -330,6 +335,9 @@ mod tests {
             ),
             // unsu-server, `endpoints/mod.rs`: `unexpected`; it was applied
             ("unexpected apply answer: Nothing", true),
+            // `ProposeError::Halted` and `Raft` of a restore on the leader itself
+            ("the server halted: x", true),
+            ("raft: x", true),
             // Not sent: `dial` and `Session::open` of kiyome-rpc
             ("rpc error making call: dial timed out", false),
             ("rpc error making call: RPC session closed", false),
@@ -412,7 +420,9 @@ mod tests {
             "a\\x1b[2J\\n\\t\\x00\\x7f\\x9bä\"'\\"
         );
         // What turns text round or hides it, so a name shows another one.
-        for c in "\u{200b}\u{200f}\u{202a}\u{202e}\u{2060}\u{2069}\u{feff}".chars() {
+        for c in "\u{61c}\u{2028}\u{2029}\u{200b}\u{200f}\u{202a}\u{202e}\u{2060}\u{2069}\u{feff}"
+            .chars()
+        {
             assert_eq!(
                 escape(&format!("a{c}")),
                 format!("a\\u{:04x}", u32::from(c))

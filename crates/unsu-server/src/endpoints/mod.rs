@@ -1288,6 +1288,9 @@ mod tests {
             (failed(RAFT_APPLY_FAILED, NO_LEADER).text, true),
             (failed(RAFT_APPLY_FAILED, ProposeError::Timeout).text, true),
             (unexpected(&Applied::None).text, true),
+            // as `/v1/snapshot` gives them for a restore on the leader itself
+            (ProposeError::Halted(String::new()).to_string(), true),
+            (ProposeError::Raft(String::new()).to_string(), true),
             (prefixed(CallError::Timeout).text, true),
             (prefixed(CallError::Seq { sent: 1, got: 2 }).text, true),
             (prefixed(io("stream closed before the reply")).text, true),
