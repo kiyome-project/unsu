@@ -1,8 +1,9 @@
 //! Names of others: a query goes to the recursors one after the other, and what the first of them
 //! answers goes to the client as it came (dns.md §19).
 //!
-//! No answer is kept (ruling: REC-Q8), only failures for a while (ruling: REC-Q6). What waits for a recursor holds a place of its own and none of
-//! the lookups' (ruling: REC-Q3), so a dead recursor stops recursion alone.
+//! No answer is kept (ruling: REC-Q8), only failures for a while (ruling: REC-Q6). What waits for a
+//! recursor holds a place of its own and none of the lookups' (ruling: REC-Q3), so a dead recursor
+//! stops recursion alone.
 
 use std::collections::HashMap;
 use std::io;

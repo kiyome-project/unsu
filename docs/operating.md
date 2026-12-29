@@ -190,7 +190,7 @@ A port below 1024 needs the capability `CAP_NET_BIND_SERVICE`. Know what that me
 
 **Who may have names passed on:** clients with an address of an inner network, which are loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7` and `fe80::/10`. All others get the answers of an unsu without `recursors`: `REFUSED`, and for a host name the CNAME alone. **Machines with public addresses are among those others, which is common with IPv6.** `compat_mode = true` lets everybody in, as Consul does. It also turns off the checks against web pages, see "Web browsers". unsu is then an open resolver, which others find within hours and use for attacks, so set it only behind a firewall.
 
-**Three settings that had no effect before stop the start now:** a host name in `recursors`, a `recursor_timeout` of 0 or less, and a `recursor_strategy` other than `sequential` and `random`. So do port 0 and an address that is no host's, such as `0.0.0.0`, or a link-local one without its interface.
+**Three settings that had no effect before stop the start now:** a host name in `recursors`, a `recursor_timeout` of 0 or less, and a `recursor_strategy` other than `sequential` and `random`. So do port 0 and an address that is no host's, such as `0.0.0.0`, or a link-local one without its interface. `unsu validate` finds all of them, and one of unsu's own addresses if the config names it.
 
 ### Old answers, and no leader
 
@@ -306,10 +306,15 @@ A flag counts over its variable, and an empty one counts as not given.
 
 **`Configuration is valid!` does not mean that the server starts.** Only the start finds:
 
-- two listeners on one port, a port out of range, a `data_dir` that is a file, and one that cannot be created: Consul's `validate` finds these four
-- ACLs that are turned on, which stop the start, and a config without `server = true`, as there are no client agents yet
-- HTTPS without `cert_file` and `key_file`, or with files that cannot be read
+- a config without `server = true`, as there are no client agents yet
+- certificate files that are missing or cannot be read, and `verify_incoming`, `verify_outgoing` or `verify_server_hostname` without them
+- an `encrypt` key of a wrong length, a `node_id` that is no UUID, a `domain` that is no DNS name, and an unknown `log_level`
+- several private addresses, or none, with neither `bind_addr` nor `advertise_addr` set
 - an address that the machine does not have, or a port that another program holds
+- a listener on `::` beside one on an IPv4 address with the same port, as it depends on the system whether both can run
+- a `data_dir` that is not there yet and that the agent has no right to make, or one whose files it cannot use
+
+It only looks: a `data_dir` that is missing is not made, and no port is opened. Run it as the user of the agent, as another one may not get to the `data_dir`.
 
 It does not say either that other users can read a file with secrets in it: the agent logs that at its start.
 
@@ -346,6 +351,8 @@ Four things are different from Consul for a program that writes:
 - **A transaction keeps every field of a service.** Consul drops `Ports`, `AI` and `Connect` there without a word. unsu stores them and checks them as `/v1/catalog/register` does, so it can refuse one that Consul takes.
 - **A body that is sent in chunks closes its connection.** The answer has `Connection: close`, and the next request needs a new connection, on HTTPS with a new handshake. Let a program that writes often send a `Content-Length`.
 - **A key that is there twice, with an object or a list as the second value, is a 400.** Consul merges the two.
+
+**A KV key with a blank in front or behind is refused**, as Consul does: a 500 on `/v1/kv`, for reading and deleting too, and a 400 in a transaction, `invalid key name, leading/trailing spaces are not allowed`. unsu stored such keys before. They stay in the data, in backups and in restores. Find them with `GET /v1/kv/?keys`, and read or delete them as a prefix, where `%20` is the blank: `GET /v1/kv/trail%20?recurse`, `DELETE /v1/kv/trail%20?recurse`. **That takes every key that begins so**, so look with `?keys` first.
 
 ## Backup and restore
 
