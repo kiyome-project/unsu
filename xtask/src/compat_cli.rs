@@ -176,7 +176,7 @@ impl Case {
     }
 
     /// How `got` differs. Help is unsu's own text (CLI-004): of it the code, the stream and the names
-    /// of the flags count, of all else every byte.
+    /// of the flags count, also of the usage behind an error; of all else every byte (ruling M7-Q36).
     fn differences(&self, got: &Self, name: &str) -> Vec<String> {
         let mut found = Vec::new();
         if self.code != got.code {
@@ -188,7 +188,7 @@ impl Case {
             ("stderr", &self.stderr, &got.stderr),
         ] {
             let what = if !help {
-                line_that_differs(want, got)
+                text_that_differs(want, got)
             } else if want.is_empty() == got.is_empty() {
                 flags_that_differ(want, got)
             } else {
@@ -198,6 +198,14 @@ impl Case {
             found.extend(what.map(|what| format!("{stream}: {what}")));
         }
         found
+    }
+}
+
+fn text_that_differs(want: &str, got: &str) -> Option<String> {
+    let error = want.find("\nUsage:\n").and_then(|at| want.get(..=at));
+    match error.and_then(|error| got.strip_prefix(error)) {
+        Some(usage) => flags_that_differ(want, usage),
+        None => line_that_differs(want, got),
     }
 }
 
@@ -365,6 +373,25 @@ mod tests {
             ("help-kv-get", "0", "", ours),
             "stdout: expected a text, got nothing",
         );
+    }
+
+    // req: CLI-003, CLI-004 (golden file `members-bad-flag.stderr`)
+    #[test]
+    fn of_usage_behind_an_error_the_flags_count() {
+        let theirs = "no flag -x\nUsage:\n  -wan\n    \tWords\n";
+        let recorded = [("members-x", "1", "", theirs)];
+        for (ours, want) in [
+            ("no flag -x\nWords\n\nUsage: unsu\n      --wan  x\n", ""),
+            ("no flag -x\nUsage:\n", "members-x: stderr: without -wan\n"),
+            (
+                "no flag -y\n      --wan  x\n",
+                "members-x: stderr: line 1: expected \"no flag -x\\n\", got \"no flag -y\\n\"\n",
+            ),
+        ] {
+            let (code, out) = compare(&recorded, &[("members-x", "1", "", ours)], "", "0");
+            assert_eq!(code == 0, want.is_empty(), "{out}");
+            assert!(out.starts_with(want), "{out}");
+        }
     }
 
     // req: CLI-003

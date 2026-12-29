@@ -1,0 +1,28 @@
+# Cases in which unsu may differ from Consul, read by `cargo xtask fixtures compat-cli`: `CASE # reason`,
+# CASE as in golden/. A difference that is not here fails the job, and so does a line that nothing differs
+# for. A case that is missing is always a failure, listed or not. Of `help-*` and usage only the exit code,
+# the stream and the names of the flags are compared (M7-Q36). The help of commands of later phases is not
+# listed: compat-cli knows them (M7-Q6).
+
+catalog-nodes-detailed # the servers get `TaggedAddresses` and `consul-network-segment` with anti-entropy in Phase 2
+help-agent # flags that unsu does not have yet are not in its help
+members-detailed # unsu has no build revision of Consul, and its servers have the tags `unsu` and `unsu_group` (M4d-Q94)
+validate-bad-syntax # the text of a syntax error is unsu's own; it names the line and the column
+validate-wrong-format # the text of a syntax error is unsu's own; it names the line and the column
+version # names unsu and the version of Consul that it is compatible with (M7-Q29)
+version-json # no build revision or date of Consul, and the field `UnsuVersion` more (M7-Q29)
+
+help-lock # not built yet
+lock-child-fails # not built yet
+lock-child-fails-exit-code # not built yet
+lock-child-ok # not built yet
+lock-child-output # not built yet
+lock-held-key # not built yet
+lock-name # not built yet
+lock-no-args # not built yet
+lock-no-child # not built yet
+lock-semaphore # not built yet
+lock-semaphore-zero # not built yet
+lock-timeout # not built yet
+lock-timeout-verbose # not built yet
+lock-unquoted-words # not built yet
