@@ -204,7 +204,7 @@ addresses {
 }
 ```
 
-On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was asked, as most resolvers drop any other.
+On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was asked, as most resolvers drop any other. Only a link-local IPv6 address (`fe80::`) answers no client that asks from another kind of address.
 
 ## Writes that fail
 

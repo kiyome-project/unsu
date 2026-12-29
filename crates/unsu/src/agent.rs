@@ -535,6 +535,19 @@ async fn listen_udp(key: &str, addr: SocketAddr, v6_only: bool) -> anyhow::Resul
     udp.await.map_err(|e| not_bound(key, addr, "UDP", &e))
 }
 
+/// [`listen_udp`] for DNS. On all addresses a reply has to come from the one that was asked, so each
+/// packet says which: from here on, as some come before DNS starts (ruling: M6-Q24).
+async fn listen_dns(addr: SocketAddr, v6_only: bool) -> anyhow::Result<UdpSocket> {
+    let udp = listen_udp("dns", addr, v6_only).await?;
+    if addr.ip().is_unspecified()
+        && let Err(e) = unsu_sys::local_addresses(&udp)
+    {
+        // unsu text
+        warn!(%addr, "DNS replies over UDP may leave from another address than the one asked: {e}");
+    }
+    Ok(udp)
+}
+
 /// Listens on `addr` for IPv6 only, otherwise as `TcpListener::bind` does.
 fn listen_v6_only(addr: SocketAddr) -> io::Result<TcpListener> {
     let socket = TcpSocket::new_v6()?;
@@ -654,7 +667,7 @@ impl Agent {
         let dns_tcp = listen_api("dns", &config.addresses.dns, ports.dns).await?;
         let mut dns_udp = Vec::new();
         for (addr, v6_only) in client_addrs("dns", &config.addresses.dns, ports.dns)? {
-            dns_udp.push(listen_udp("dns", addr, v6_only).await?);
+            dns_udp.push(listen_dns(addr, v6_only).await?);
         }
         let (id, advertise) = (opts.server.node_id, opts.server.rpc_addr.clone());
         let node = ServerNode::start(TokioNet, listener, sockets, opts, env.clone())
@@ -770,6 +783,20 @@ mod tests {
 
     fn config(args: &[&str]) -> Config {
         load(&sources(args)).unwrap().config
+    }
+
+    // req: DNS-006
+    #[tokio::test]
+    async fn a_packet_that_waits_for_dns_to_start_has_its_address() {
+        // ruling: M6-Q24
+        let addr = "0.0.0.0:0".parse().unwrap();
+        let udp = listen_dns(addr, false).await.unwrap();
+        let port = udp.local_addr().unwrap().port();
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client.send_to(b"query", ("127.0.0.2", port)).await.unwrap();
+        udp.readable().await.unwrap();
+        let (_, _, asked) = unsu_sys::receive_at(&udp, &mut [0; 8]).unwrap();
+        assert_eq!(asked, Some([127, 0, 0, 2].into()));
     }
 
     // req: CLI-002

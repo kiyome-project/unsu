@@ -63,7 +63,9 @@ struct Serving {
 }
 
 impl DnsServer {
-    /// Answers on all sockets with `dns`.
+    /// Answers on all sockets with `dns`. A UDP socket on all addresses needs
+    /// [`unsu_sys::local_addresses`] first: else the system picks the source of a reply, and a client
+    /// that asked another address drops it (ruling: M6-Q24).
     ///
     /// # Panics
     /// Outside of a tokio runtime.
@@ -140,12 +142,6 @@ impl Serving {
     async fn packets(self, socket: Arc<UdpSocket>) {
         // One byte more than a query may have, which tells that it is longer.
         let mut packet = [0; LARGEST_UDP_QUERY + 1];
-        // On all addresses a reply names the one that was asked as its source: the system picks
-        // another one, and the client drops what comes from there (ruling: M6-Q24).
-        let on_all = socket.local_addr().is_ok_and(|a| a.ip().is_unspecified());
-        if on_all && let Err(e) = unsu_sys::local_addresses(&socket) {
-            self.failed(socket.local_addr(), e).await;
-        }
         loop {
             // The place comes first, so that what waits is in the kernel (ruling: M6-Q20); but a
             // socket that nobody asks holds none.

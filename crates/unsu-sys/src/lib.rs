@@ -148,7 +148,8 @@ fn info_v6(ip: Ipv6Addr) -> in6_pktinfo {
     }
 }
 
-/// The local address in a control message, if a packet can come from there.
+/// The local address in a control message, if a packet can come from there. The broadcast address of
+/// a network passes for one on an IPv6 socket, where nothing tells: a reply from there fails.
 fn local(message: &ControlMessageOwned) -> Option<IpAddr> {
     let ip: IpAddr = match message {
         // Not `ipi_addr`, which is that of the packet and can be a broadcast (ip(7)).

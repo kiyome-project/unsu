@@ -45,6 +45,7 @@ async fn start(leads: bool, hcl: &str) -> Running {
     }
     // On all addresses, where a reply has to name its source; other tests have one address.
     let udp = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    unsu_sys::local_addresses(&udp).unwrap();
     let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = udp.local_addr().unwrap().port();
     let on = (([127, 0, 0, 1], port).into(), tcp.local_addr().unwrap());
@@ -156,6 +157,7 @@ async fn the_reply_comes_from_the_address_asked() {
             assert!(on.starts_with('['));
             continue;
         };
+        unsu_sys::local_addresses(&udp).unwrap();
         let port = udp.local_addr().unwrap().port();
         let _dns = DnsServer::start(vec![udp], vec![], dns(&server, ""));
         for asked in addresses {

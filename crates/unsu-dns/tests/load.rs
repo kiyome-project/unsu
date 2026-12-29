@@ -55,6 +55,7 @@ async fn queries_a_second() {
     writes.join_all().await;
     // The slower way, as a reply has to name its source.
     let udp = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    unsu_sys::local_addresses(&udp).unwrap();
     let to = ("127.0.0.1", udp.local_addr().unwrap().port());
     let _dns = DnsServer::start(vec![udp], vec![], dns(&server, ""));
 
