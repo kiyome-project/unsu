@@ -277,15 +277,20 @@ fn proxy_is_whole(body: &Value) -> Result<(), ConfigError> {
     )))
 }
 
+fn members(path: &str, mut node: Node) -> Result<Map, ConfigError> {
+    check_type(path, Ty::Obj, &mut node)?;
+    Ok(match node {
+        Node::Map(map) => map,
+        _ => Map::new(),
+    })
+}
+
 fn object(
     path: &str,
-    mut node: Node,
+    node: Node,
     fields: &'static [Field],
 ) -> Result<Object<String, Value>, ConfigError> {
-    check_type(path, Ty::Obj, &mut node)?;
-    let Node::Map(map) = node else {
-        return Ok(Object::new());
-    };
+    let map = members(path, node)?;
     let mut out = Object::new();
     for (key, node) in map {
         let plain = key.replace('_', "").to_lowercase();
@@ -328,13 +333,8 @@ fn value(path: &str, mut node: Node, shape: &'static Shape) -> Result<Option<Val
             json!(items.collect::<Result<Vec<_>, _>>()?)
         }
         Named(_) | Lists => {
-            check_type(path, Ty::Obj, &mut node)?;
-            let map = match node {
-                Node::Map(map) => map,
-                _ => Map::new(),
-            };
             let mut out = Object::new();
-            for (name, mut node) in map {
+            for (name, mut node) in members(path, node)? {
                 let path = format!("{path}.{name}");
                 let value = if let Named(fields) = shape {
                     Value::Object(object(&path, node, fields)?)

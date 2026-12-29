@@ -322,6 +322,14 @@ fn what_would_be_lost_is_refused() {
             r#"{"name":"a","tagged_addresses":{"lan":{"prot":1}}}"#,
             "service.tagged_addresses.lan.prot",
         ),
+        (
+            r#"{"name":"a","kind":"connect-proxy","socket_path":"/s"}"#,
+            "Error: service \"a\": 1 error occurred:\n\t* Proxy.DestinationServiceName must be",
+        ),
+        (
+            r#"{"name":"a","kind":"connect-proxy","port":0,"proxy":{"destination_service_name":"b"}}"#,
+            "1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n",
+        ),
         (r#"{"name":"a","bad\nError":1}"#, "service.bad\\nError"),
         (
             r#"{"name":"a","check":{"header":{"X":"1"}}}"#,
