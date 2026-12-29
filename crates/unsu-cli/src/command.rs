@@ -14,6 +14,7 @@ use crate::info::Info;
 use crate::io::{Exit, Io, Stop};
 use crate::kv;
 use crate::members::Members;
+use crate::operator;
 use crate::services;
 use crate::table::columns;
 use crate::validate::Validate;
@@ -132,9 +133,49 @@ const TREE: &[Entry] = &[
         "operator",
         "Look after the servers as a whole",
         Node::Group(&[
-            waits("autopilot", LATER),
+            (
+                "autopilot",
+                "Look at the health of the servers, and set when dead ones go",
+                Node::Group(&[
+                    (
+                        "get-config",
+                        "Show the configuration of autopilot",
+                        leaf::<operator::GetConfig>(),
+                    ),
+                    (
+                        "set-config",
+                        "Change the configuration of autopilot",
+                        leaf::<operator::SetConfig>(),
+                    ),
+                    (
+                        "state",
+                        "Show how healthy each server is",
+                        leaf::<operator::State>(),
+                    ),
+                ]),
+            ),
             waits("feature", RECORDING),
-            waits("raft", LATER),
+            (
+                "raft",
+                "Look at the servers of the Raft group, and change them",
+                Node::Group(&[
+                    (
+                        "list-peers",
+                        "Show the servers and which one leads",
+                        leaf::<operator::ListPeers>(),
+                    ),
+                    (
+                        "remove-peer",
+                        "Take a dead server out of the group",
+                        leaf::<operator::RemovePeer>(),
+                    ),
+                    (
+                        "transfer-leader",
+                        "Let another server lead",
+                        leaf::<operator::TransferLeader>(),
+                    ),
+                ]),
+            ),
             waits("usage", RECORDING),
             waits("utilization", RECORDING),
         ]),

@@ -325,7 +325,7 @@ fn commands_that_wait_say_so() {
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
         resource,operator feature,operator usage,operator utilization,snapshot decode,\
         lock,snapshot save,snapshot restore,\
-        snapshot inspect,operator raft,operator autopilot"
+        snapshot inspect"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -357,7 +357,7 @@ fn commands_that_wait_say_so() {
     );
     // A group in which nothing works yet promises nothing.
     assert!(
-        top.contains(", operator, ") && !top.contains("  operator "),
+        top.contains(", snapshot, ") && !top.contains("  snapshot "),
         "{top}"
     );
 }
@@ -427,6 +427,41 @@ fn the_help_says_more_than_one_line() {
             assert!(out.contains(want), "{out}");
         }
     }
+}
+
+// req: CLI-001: a text of the server that sends somebody to a command.
+#[test]
+fn texts_name_real_commands() {
+    fn read(dir: &std::path::Path, all: &mut String) {
+        for entry in fs::read_dir(dir).expect("a directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                read(&path, all);
+            } else {
+                all.push_str(&fs::read_to_string(&path).expect("a text"));
+            }
+        }
+    }
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let mut all = fs::read_to_string(root.join("docs/operating.md")).expect("a text");
+    for name in ["unsu", "unsu-cli", "unsu-http", "unsu-server"] {
+        read(&root.join("crates").join(name).join("src"), &mut all);
+    }
+    let pattern = regex::Regex::new(r"operator (raft|autopilot) ([a-z]+-?[a-z]*)").expect("one");
+    let mut names = BTreeSet::new();
+    for found in pattern.captures_iter(&all) {
+        let (exit, out, err) = unsu(&["operator", &found[1], &found[2], "-h"]);
+        // Prose, such as "`operator raft` and"
+        if out.is_empty() && ["and", "or"].contains(&&found[2]) {
+            continue;
+        }
+        assert_eq!((exit, &*err), (Exit::Ok, ""), "{}", &found[0]);
+        names.insert(found[2].to_owned());
+    }
+    assert!(
+        names.contains("list-peers") && names.contains("remove-peer"),
+        "{names:?}"
+    );
 }
 
 /// Not shown in the help, and refused (rulings M7-Q7 and Q8).

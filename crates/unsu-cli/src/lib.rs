@@ -11,6 +11,7 @@ mod info;
 pub mod io;
 mod kv;
 mod members;
+mod operator;
 mod services;
 pub mod table;
 mod validate;

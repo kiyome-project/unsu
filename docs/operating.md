@@ -257,9 +257,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
-| all other commands of Consul, such as `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
+| all other commands of Consul, such as `lock`, `snapshot save`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
 
 `unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
 
@@ -311,12 +311,16 @@ A flag counts over its variable, and an empty one counts as not given.
 
 More is under "Writes that fail" below.
 
-### Services
+### Services and operator
 
-`unsu services` does what that of `consul` does, but for this:
+`unsu services` and `unsu operator` do what those of `consul` do, but for this:
 
 - `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, those before it stay; they are on standard output.
 - A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
+- `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
+- An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
+- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
+- After a lost answer to `remove-peer` or `transfer-leader`, look at `unsu operator raft list-peers` before you try again.
 
 ### Exit codes
 

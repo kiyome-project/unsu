@@ -250,12 +250,69 @@ fn members_catalog_and_info() {
     assert!(all.contains("\n\tversion = 2.1.1\n"), "{all}");
 }
 
-// req: CLI-003 (ruling M7-Q19)
+// req: CLI-001, CLI-003 (cli.md §6.3, §6.6 and §6.7)
 #[test]
-fn services() {
+fn operator_and_services() {
     let tmp = tempfile::tempdir().unwrap();
     let agent = Agent::start(&["-dev"], tmp.path());
-    let (code, out, err) = unsu(&agent.http_addr(), &["services", "register", "-name=web"]);
+    let addr = agent.http_addr();
+    let run = |line: &str| unsu(&addr, &line.split(' ').collect::<Vec<_>>());
+    let ok = |line: &str| {
+        let (code, out, err) = run(line);
+        assert_eq!((code, &*err), (Some(0), ""), "{line}: {out}");
+        out
+    };
+    let cli = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/golden");
+    let golden = |name: &str| fs::read_to_string(format!("{cli}/{name}")).unwrap();
+    wait_until("the leader and its health", BOUND, || {
+        run("operator autopilot state")
+            .1
+            .starts_with("Healthy:                      true\n")
+    });
+
+    let config = "operator autopilot get-config";
+    assert_eq!(ok(config), golden("autopilot-get-config.stdout"));
+    let line = golden("autopilot-set-config.cmd");
+    let line = line.trim().strip_prefix("consul ").unwrap();
+    assert_eq!(ok(line), "Configuration updated!\n");
+    assert_eq!(ok(config), golden("autopilot-get-config-after.stdout"));
+    assert_eq!(
+        ok("operator autopilot set-config -min-quorum=1"),
+        "Configuration updated!\n"
+    );
+    let after = golden("autopilot-get-config-after.stdout");
+    assert_eq!(ok(config), after.replace("MinQuorum = 2", "MinQuorum = 1"));
+
+    let state = ok("operator autopilot state");
+    assert!(state.contains("\n      Name:            n1\n"), "{state}");
+    let state: serde_json::Value =
+        serde_json::from_str(&ok("operator autopilot state -format=json")).unwrap();
+    let id = state["Leader"].as_str().unwrap();
+    let peers = ok("operator raft list-peers");
+    let row = peers.lines().nth(1).unwrap();
+    assert!(
+        row.contains(id) && row.contains("  leader  true ") && row.ends_with("  -"),
+        "{row}"
+    );
+    for case in [
+        "raft-transfer-leader-unknown",
+        "raft-remove-peer-unknown-id",
+        "raft-remove-peer-unknown-address",
+    ] {
+        let line = golden(&format!("{case}.cmd"));
+        let (code, out, err) = run(line.trim().strip_prefix("consul ").unwrap());
+        // `normalise.py`: once for each server that sent it on
+        let plain = |text: &str| text.replace("rpc error making call: ", "");
+        assert_eq!((code, &*out), (Some(1), ""), "{case}");
+        assert_eq!(
+            plain(&err),
+            plain(&golden(&format!("{case}.stderr"))),
+            "{case}"
+        );
+    }
+
+    // ruling: M7-Q19
+    let (code, out, err) = run("services register -name=web");
     assert_eq!((code, &*out), (Some(1), ""));
     assert!(
         err.contains("unsu servers do not take services of an agent yet"),
