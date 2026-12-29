@@ -212,14 +212,16 @@ impl Client {
         let mut dialed = base.clone();
         let mut peer = "dial tcp ";
         let mut through_proxy = false;
+        let mut secrets = Vec::new();
         if let Some(path) = &unix {
             builder = builder.unix_socket(path.as_path());
         } else if let Some(proxy) = proxy(&base, &|name| std::env::var(name).ok())? {
-            let used = Proxy::all(proxy.clone());
+            secrets = proxy.secrets;
+            let used = Proxy::all(proxy.url.clone());
             builder = builder.proxy(used.map_err(|e| Error::Settings(chain(&e)))?);
             // cli.md §3.5: `fixtures/cli/more/f5-proxies.txt`
             peer = "proxyconnect tcp: dial tcp ";
-            dialed = proxy;
+            dialed = proxy.url;
             through_proxy = true;
         }
         let tls = base.scheme() == "https" || dialed.scheme() == "https";
@@ -229,7 +231,6 @@ impl Client {
         // So the server closes first, and a long import does not use up the ports of this side.
         headers.insert(CONNECTION, HeaderValue::from_static("close"));
         let given = |s: Option<Secret>| s.filter(|s| !s.expose().is_empty());
-        let mut secrets = Vec::new();
         if let Some(token) = given(s.token) {
             let mut value = HeaderValue::from_bytes(token.expose().as_bytes()).map_err(|_| {
                 Error::Settings("the token holds a character that cannot be sent".to_owned())
@@ -284,6 +285,8 @@ impl Client {
             secrets.extend(encoded.map(Secret::new));
             secrets.extend((!password.is_empty()).then(|| Secret::new(password)));
         }
+        // One can be a part of another.
+        secrets.sort_by_key(|s| std::cmp::Reverse(s.expose().len()));
         Ok(Self {
             http,
             base,

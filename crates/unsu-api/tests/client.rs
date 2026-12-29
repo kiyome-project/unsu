@@ -903,3 +903,53 @@ fn http_goes_through_a_proxy() {
         assert_eq!(proxy.seen().len(), 1);
     }
 }
+
+// req: CLI-002, SEC-004
+#[test]
+fn no_text_shows_the_credentials_of_a_proxy() {
+    let agent = || ("UNSU_TEST_ADDRESS", "http://192.0.2.1:8500".to_owned());
+    // The proxy sends back what it got, and the password as it is typed, encoded and decoded.
+    for status in [407, 504, 307] {
+        let proxy = Server::start(move |seen: &Seen, _| {
+            let got = seen.header("proxy-authorization").expect("credentials");
+            let text = format!("{got} p|ss%2Dto-hide p%7Css%2Dto-hide p|ss-to-hide");
+            let to = format!("Location: http://x/{text}\r\n");
+            Act::Close(answer(status, &to, text.as_bytes()))
+        });
+        let via = format!("http://us%65r:p|ss%2Dto-hide@{}", proxy.addr);
+        let got = child(&[agent(), ("HTTP_PROXY", via)]);
+        assert!(got.contains(&status.to_string()), "{got}");
+        assert_eq!(got.matches("<redacted>").count(), 4, "{got}");
+        assert_eq!(proxy.seen().len(), 1);
+
+        // Without a password the name is the secret.
+        let proxy = Server::start(move |seen: &Seen, _| {
+            let got = seen.header("proxy-authorization").expect("credentials");
+            Act::Close(answer(407, "", format!("{got} name-to-hide").as_bytes()))
+        });
+        let via = format!("http://name-to-hide@{}", proxy.addr);
+        assert_eq!(
+            child(&[agent(), ("HTTP_PROXY", via)]),
+            "unsent Unexpected response code: 407 (Basic <redacted> <redacted>)"
+        );
+    }
+    // `child` looks for the password in all that the process prints.
+    let (_held, nobody) = nobody();
+    for (via, want) in [
+        (
+            format!("http://user:pass-to-hide@{nobody}"),
+            "connection refused",
+        ),
+        (
+            "http://user:pass-to-hide@p:x".to_owned(),
+            "HTTP_PROXY is not the address of an HTTP proxy",
+        ),
+        (
+            "http://user:pass/to-hide@p:1".to_owned(),
+            "HTTP_PROXY is not the address of an HTTP proxy",
+        ),
+    ] {
+        let got = child(&[agent(), ("HTTP_PROXY", via)]);
+        assert!(got.starts_with("unsent ") && got.contains(want), "{got}");
+    }
+}
