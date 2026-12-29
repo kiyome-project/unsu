@@ -307,6 +307,7 @@ fn options(limit: u32) -> LockOptions {
         name: None,
         timeout: None,
         monitor_retry: 3,
+        grace: GRACE,
         datacenter: None,
     }
 }
@@ -337,7 +338,7 @@ async fn lose(limit: u32, retry: u32, fault: Fault, on: &'static str) -> (Durati
     let mut held = take(&agent, limit).await.unwrap();
     held.monitor_retry = retry;
     // Into the time after the first renewal.
-    assert!(timeout(6 * S, held.lost(GRACE)).await.is_err());
+    assert!(timeout(6 * S, held.lost()).await.is_err());
     agent.script(move |line| {
         if line.starts_with(on) {
             fault
@@ -345,7 +346,7 @@ async fn lose(limit: u32, retry: u32, fault: Fault, on: &'static str) -> (Durati
             Fault::None
         }
     });
-    let (_, end) = timeout(60 * S, held.lost(GRACE)).await.expect("not lost");
+    let (_, end) = timeout(60 * S, held.lost()).await.expect("not lost");
     let sent = held.clock.sent;
     assert!(end <= sent + TTL);
     (agent.now().saturating_sub(sent), end.saturating_sub(sent))
@@ -385,7 +386,7 @@ async fn a_slow_renewal_counts_from_its_sending() {
             Fault::None
         }
     });
-    assert!(timeout(7 * S + S / 2, held.lost(GRACE)).await.is_err());
+    assert!(timeout(7 * S + S / 2, held.lost()).await.is_err());
     assert_took(agent.now().saturating_sub(held.clock.sent), 2 * S + S / 2);
 }
 
@@ -405,7 +406,7 @@ async fn a_renewal_that_hangs_leaves_time_for_another() {
             Fault::None
         }
     });
-    let lost = timeout(120 * S, held.lost(GRACE)).await;
+    let lost = timeout(120 * S, held.lost()).await;
     assert!(lost.is_err(), "{lost:?}");
 }
 
@@ -418,7 +419,7 @@ async fn the_watch_survives_as_many_failures_as_it_may() {
             let agent = Sim::sound(&world);
             let mut held = take(&agent, limit).await.unwrap();
             held.monitor_retry = retry;
-            assert!(timeout(6 * S, held.lost(GRACE)).await.is_err());
+            assert!(timeout(6 * S, held.lost()).await.is_err());
             // An outage that is a little shorter.
             let end = agent.now() + S * retry;
             let clock = agent.clone();
@@ -429,7 +430,7 @@ async fn the_watch_survives_as_many_failures_as_it_may() {
                     Fault::None
                 }
             });
-            assert!(timeout(30 * S, held.lost(GRACE)).await.is_err());
+            assert!(timeout(30 * S, held.lost()).await.is_err());
             // One without an end.
             let since = agent.now();
             agent.script(|line| {
@@ -439,7 +440,7 @@ async fn the_watch_survives_as_many_failures_as_it_may() {
                     Fault::None
                 }
             });
-            let (why, end) = timeout(60 * S, held.lost(GRACE)).await.expect("not lost");
+            let (why, end) = timeout(60 * S, held.lost()).await.expect("not lost");
             assert_eq!(
                 why,
                 "failed to read lock: Unexpected response code: 500 (broken)"
@@ -490,9 +491,9 @@ async fn what_somebody_does_to_the_keys_is_seen_at_once() {
         let world = Arc::<World>::default();
         let agent = Sim::sound(&world);
         let mut held = take(&agent, limit).await.unwrap();
-        assert!(timeout(7 * S, held.lost(GRACE)).await.is_err());
+        assert!(timeout(7 * S, held.lost()).await.is_err());
         world.with(what);
-        let lost = timeout(S / 2, held.lost(GRACE)).await;
+        let lost = timeout(S / 2, held.lost()).await;
         assert_eq!(lost.is_ok(), is_lost, "{i}");
     }
 }
@@ -512,10 +513,10 @@ async fn a_host_that_has_slept_has_lost_its_lock() {
         }
     });
     let until_renewal = 5 * S + S / 10;
-    assert!(timeout(until_renewal, held.lost(GRACE)).await.is_err());
+    assert!(timeout(until_renewal, held.lost()).await.is_err());
     agent.slept.fetch_add(3_600_000, SeqCst);
     let woke = Instant::now();
-    let (why, end) = timeout(S, held.lost(GRACE)).await.expect("not lost");
+    let (why, end) = timeout(S, held.lost()).await.expect("not lost");
     assert!(
         why.ends_with("the host slept or the process was stopped"),
         "{why}"
@@ -530,7 +531,7 @@ async fn a_host_that_has_slept_has_lost_its_lock() {
         slept.fetch_add(20_000, SeqCst);
     });
     let began = Instant::now();
-    held.lost(GRACE).await;
+    held.lost().await;
     assert_took(began.elapsed(), 2 * S);
 }
 
@@ -733,7 +734,7 @@ async fn an_answer_that_is_lost_while_it_takes_the_lock() {
                 });
                 let mut held = take(&agent, limit).await.expect("held");
                 assert_eq!(world.with(|s| s.sessions.len()), 1);
-                assert!(timeout(20 * S, held.lost(GRACE)).await.is_err());
+                assert!(timeout(20 * S, held.lost()).await.is_err());
                 assert!(held.release().await.unwrap());
                 assert_clean(&world);
             }
@@ -1050,7 +1051,7 @@ async fn work(world: Arc<World>, limit: u32, seed: u64, at_work: Arc<AtomicU64>)
             "seed {seed}: {others} at work already"
         );
         let works = Duration::from_millis(dice.roll(20_000));
-        if let Ok((_, end)) = timeout(works, held.lost(GRACE)).await {
+        if let Ok((_, end)) = timeout(works, held.lost()).await {
             // As long as it may.
             until(|| agent.now(), end).await;
         }
@@ -1122,6 +1123,66 @@ async fn a_release_leaves_a_key_that_became_of_another_use() {
     }
 }
 
+// req: LOCK-001 (ruling M7-Q31)
+#[tokio::test(start_paused = true)]
+async fn a_release_leaves_a_value_that_it_does_not_understand() {
+    for value in [r#"{"Limit":3,"Holders":{"x":true}}"#, "junk"] {
+        let world = Arc::<World>::default();
+        let held = take(&Sim::sound(&world), 2).await.unwrap();
+        let how = KvPut {
+            flags: SEMAPHORE_FLAGS,
+            ..KvPut::default()
+        };
+        world.with(|s| assert!(s.put("p/.lock", value.as_bytes(), &how).unwrap()));
+        assert!(!held.release().await.unwrap());
+        world.with(|s| {
+            let stays = s.keys["p/.lock"].value.as_ref().unwrap();
+            assert_eq!(stays.0, value.as_bytes());
+        });
+    }
+}
+
+// req: LOCK-001 (ruling M7-Q32)
+#[tokio::test(start_paused = true)]
+async fn a_renewal_at_the_last_moment_is_enough() {
+    let world = Arc::default();
+    let first = take(&Sim::sound(&world), 1).await.unwrap();
+    tokio::spawn(async move {
+        sleep(8 * S).await;
+        first.release().await.unwrap();
+    });
+    let began = Instant::now();
+    let agent = Sim::new(&world, move |line| {
+        if !line.starts_with("renew") {
+            Fault::None
+        } else if began.elapsed() < 8 * S {
+            Fault::Hangs
+        } else {
+            Fault::Slow(S / 2)
+        }
+    });
+    let held = take(&agent, 1).await.unwrap();
+    assert!(agent.now().saturating_sub(held.clock.sent) <= S + S / 10);
+}
+
+// req: LOCK-001 (ruling M7-Q32)
+#[tokio::test(start_paused = true)]
+async fn the_time_of_grace_leaves_room_for_renewals() {
+    let world = Arc::default();
+    let agent = Sim::sound(&world);
+    let with = |grace| LockOptions {
+        grace,
+        ..options(1)
+    };
+    let token = CancellationToken::new;
+    let e = Hold::acquire(agent.clone(), &with(8 * S), token()).await;
+    assert_eq!(e.err().unwrap().failure, LockFailure::Options);
+    assert_eq!(agent.lines(), Vec::<String>::new());
+    let held = Hold::acquire(agent, &with(MAX_GRACE), token()).await;
+    let lost = timeout(120 * S, held.unwrap().lost()).await;
+    assert!(lost.is_err(), "{lost:?}");
+}
+
 // req: LOCK-001 (cli.md §6.5.3; http-api.md §3.4.1)
 #[tokio::test(start_paused = true)]
 async fn a_wait_does_not_ask_all_the_time() {
@@ -1137,7 +1198,7 @@ async fn a_wait_does_not_ask_all_the_time() {
             ..options(limit)
         };
         let waits = Hold::acquire(agent.clone(), &o, CancellationToken::new());
-        let mut others = held.iter_mut().map(|h| h.lost(GRACE));
+        let mut others = held.iter_mut().map(Hold::lost);
         let e = tokio::select! {
             e = waits => e.err().unwrap(),
             _ = others.next().unwrap() => panic!("lost"),
@@ -1179,13 +1240,13 @@ async fn a_watch_that_hangs_counts_as_failed() {
     let mut held = take(&agent, 1).await.unwrap();
     held.monitor_retry = 0;
     // Its first read has an index to wait on then.
-    assert!(timeout(S, held.lost(GRACE)).await.is_err());
+    assert!(timeout(S, held.lost()).await.is_err());
     agent.script(|line| match line {
         "read p/.lock" => Fault::Hangs,
         _ => Fault::None,
     });
     let since = agent.now();
-    held.lost(GRACE).await;
+    held.lost().await;
     // The wait of 5 s, what the server may add to it, and 3 s
     let limit = Duration::from_millis(8_312);
     assert_took(agent.now().saturating_sub(since), limit);

@@ -47,6 +47,7 @@ fn options(prefix: &str, limit: u32) -> LockOptions {
         name: Some("mine".to_owned()),
         timeout: None,
         monitor_retry: 3,
+        grace: GRACE,
         datacenter: None,
     }
 }
@@ -176,7 +177,7 @@ async fn it_writes_what_consul_writes() {
         let mut held = held.unwrap();
         let id = held.session().to_owned();
         // Long enough for one renewal, which the recording leaves out.
-        let lost = timeout(6 * S, held.lost(GRACE)).await;
+        let lost = timeout(6 * S, held.lost()).await;
         assert!(lost.is_err(), "{lost:?}");
         assert!(held.release().await.unwrap());
         let mut writes = lines.lock().unwrap().clone();
@@ -429,11 +430,11 @@ async fn a_lock_that_is_lost_leaves_a_time_of_grace() {
     let path = format!("/v1/session/destroy/{}", held.session());
     send(&addr, "PUT", &path, b"");
     let since = Instant::now();
-    let lost = held.lost(2 * S).await;
+    let lost = held.lost().await;
     assert!(since.elapsed() < S, "{lost:?}");
     lost.deadline().await;
     let took = since.elapsed();
-    assert!(took > S * 19 / 10 && took < 4 * S, "{took:?}");
+    assert!(took > S * 49 / 10 && took < 7 * S, "{took:?}");
     let _ = held.release().await;
 }
 
@@ -525,7 +526,7 @@ async fn holders_never_overlap_while_leaders_die() {
                     }
                 };
                 let end = tokio::select! {
-                    end = held.lost(GRACE) => Some(end),
+                    end = held.lost() => Some(end),
                     () = works => None,
                 };
                 if let Some(end) = end {

@@ -41,6 +41,8 @@ const SHORT: Duration = Duration::from_secs(3);
 const STEP: Duration = Duration::from_secs(10);
 /// Between two tries. cli.md §6.5.4
 const PAUSE: Duration = Duration::from_secs(1);
+/// The longest [`LockOptions::grace`]: one renewal that hangs must still leave time for a second one.
+const MAX_GRACE: Duration = Duration::from_secs(7);
 /// How long a read waits for the lock to be free. cli.md §6.5.3
 const WAIT: Duration = Duration::from_secs(15);
 /// How long a read waits for the lock to be lost: a connection that died is found out by then.
@@ -61,6 +63,9 @@ pub struct LockOptions {
     pub timeout: Option<Duration>,
     /// How many reads may fail in a row while it is held, one second apart, before it counts as lost.
     pub monitor_retry: u32,
+    /// The time that what works under the lock needs to end. [`Held::lost`] leaves so much of it, if
+    /// the lock is not lost at once. 7 s at most.
+    pub grace: Duration,
     /// The datacenter; that of the agent if there is none.
     pub datacenter: Option<String>,
 }
@@ -226,6 +231,10 @@ impl Place {
         if o.limit == 0 {
             // cli.md §6.5
             return Err(options("Lock holder limit must be positive"));
+        }
+        if o.grace > MAX_GRACE {
+            // unsu text
+            return Err(options("the time of grace is longer than 7 s"));
         }
         // cli.md §6.5.1, "Prefix"
         let prefix = o.prefix.strip_prefix('/').unwrap_or(&o.prefix);
@@ -430,8 +439,9 @@ impl Place {
         }
         match all.iter().find(|e| e.key == lock) {
             // A holder whose session has ended may still be at work: see `is_over`.
+            // Nor is a value deleted that is not understood.
             Some(e)
-                if self.is_semaphore() && self.holders(Some(e)).is_ok_and(|h| !h.is_empty()) =>
+                if self.is_semaphore() && !self.holders(Some(e)).is_ok_and(|h| h.is_empty()) =>
             {
                 Ok(false)
             }
@@ -662,6 +672,7 @@ struct Hold<A> {
     place: Place,
     clock: Clock,
     monitor_retry: u32,
+    grace: Duration,
     /// What the watch waits on, and how many of its reads have failed in a row.
     index: u64,
     failed: u32,
@@ -702,6 +713,7 @@ impl<A: Agent> Hold<A> {
                 failed: None,
             },
             monitor_retry: o.monitor_retry,
+            grace: o.grace,
             index: 0,
             failed: 0,
             wrote: false,
@@ -737,7 +749,7 @@ impl<A: Agent> Hold<A> {
         let fresh = self.clock.sent.saturating_add(RENEW);
         if self.agent.now() > fresh
             && (self.clock.renew(&self.agent, &self.place.id).await
-                || self.agent.now() > fresh + SHORT)
+                || self.agent.now() > self.clock.sent.saturating_add(RENEW + SHORT))
         {
             return Err(LockError::failed("the session cannot be renewed"));
         }
@@ -790,7 +802,7 @@ impl<A: Agent> Hold<A> {
     }
 
     /// Why the lock is lost, and until when nobody else can have it.
-    async fn lost(&mut self, grace: Duration) -> (String, Duration) {
+    async fn lost(&mut self) -> (String, Duration) {
         let id = &self.place.id;
         let watch = Self::watch(
             &self.agent,
@@ -801,11 +813,16 @@ impl<A: Agent> Hold<A> {
         );
         let why = tokio::select! {
             biased;
-            why = self.clock.keep(&self.agent, id, TTL.saturating_sub(grace)) => why,
+            why = self.clock.keep(&self.agent, id, TTL.saturating_sub(self.grace)) => why,
             why = watch => why,
         };
+        (why, self.end())
+    }
+
+    /// The end of a time of grace that begins now.
+    fn end(&self) -> Duration {
         let end = self.clock.sent.saturating_add(TTL);
-        (why, end.min(self.agent.now().saturating_add(grace)))
+        end.min(self.agent.now().saturating_add(self.grace))
     }
 
     /// Gives the keys back and ends the session, which frees the lock in any case.
@@ -866,6 +883,8 @@ impl Lost {
 /// Waits for the lock and takes it. A write that is under way is waited for, 10 s at most, before
 /// `stop` or the timeout counts.
 ///
+/// Dropped before its end it leaves session and keys behind, for some 45 s: use `stop`.
+///
 /// # Errors
 /// The lock is not held, and the session is gone, unless [`LockError::left`] says otherwise. That
 /// takes some 20 s at most if the agent does not answer.
@@ -888,19 +907,27 @@ impl Held<'_> {
         &self.0.place.id
     }
 
-    /// Resolves when the lock is lost, or `grace` before the time ends for which it can be shown to
-    /// be held. It has to be polled all the time while the lock is held; it may be dropped and called
+    /// Resolves when the lock is lost, or [`LockOptions::grace`] before the time ends for which it can
+    /// be shown to be held. It has to be polled all the time while the lock is held; it may be dropped and called
     /// again.
-    pub async fn lost(&mut self, grace: Duration) -> Lost {
-        let (why, end) = self.0.lost(grace).await;
+    pub async fn lost(&mut self) -> Lost {
+        let (why, end) = self.0.lost().await;
+        Lost { why, end }
+    }
+
+    /// The end of the time of grace if the lock is given up now for the reason `why`: nothing needs to
+    /// renew it until then.
+    #[must_use]
+    pub fn give_up(&self, why: &str) -> Lost {
+        let (why, end) = (why.to_owned(), self.0.end());
         Lost { why, end }
     }
 
     /// Gives the lock back. `false`: somebody else uses its keys, so they stay.
     ///
     /// # Errors
-    /// The agent refused or did not answer. The lock is free all the same, unless
-    /// [`LockError::left`] says otherwise.
+    /// The agent refused or did not answer. If the session is gone all the same the lock is free, but
+    /// nobody gets it for 15 s (server.md §6.3); [`LockError::left`] says so if it is not.
     pub async fn release(self) -> Result<bool, LockError> {
         self.0.release().await
     }
