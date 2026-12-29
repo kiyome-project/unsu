@@ -364,7 +364,8 @@ async fn large_lookups_leave_half_of_the_places() {
     drop(permits);
     for _ in 0..12 {
         let len = io.recv(&mut got).await.unwrap();
-        assert_eq!(read(&got[..len], &reverse), found());
+        let name = vec!["n.node.unsu-ref.consul.".to_owned()];
+        assert_eq!(read(&got[..len], &reverse), (ResponseCode::NoError, name));
     }
 
     let mut io = connect(to_tcp).await;
