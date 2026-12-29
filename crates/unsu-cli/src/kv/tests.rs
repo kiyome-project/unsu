@@ -638,6 +638,15 @@ fn import_checks_all_first() {
     let (ran, _) = kv(&["import", "[],[]"], b"", vec![]);
     let want = "Cannot unmarshal data: invalid character ',' after top-level value\n";
     assert_eq!(ran.err, want);
+    let (ran, _) = kv(&["import", "nope"], b"", vec![]);
+    assert!(
+        ran.err
+            .starts_with("Cannot unmarshal data: invalid character "),
+        "{}",
+        ran.err
+    );
+    let (ran, _) = kv(&["put"], b"", vec![]);
+    assert_eq!(ran.err, "Error! Missing KEY argument\n");
 }
 
 // req: CLI-003 (ruling M7-Q20)
