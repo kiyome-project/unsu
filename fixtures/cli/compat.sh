@@ -64,7 +64,10 @@ failed=
     --known fixtures/cli/compat-known-failures.txt --least 85 || failed="$failed (comparison)"
 [ -n "$(ls "$OUT/cli-server")" ] || failed="$failed (no second pass)"
 for file in "$OUT"/cli-server/*; do
-    diff -u --label "asked of the agent" --label "asked of a server" "$OUT/cli/${file##*/}" "$file" ||
+    # An error has this prefix unless the server that is asked leads, which is a matter of chance.
+    sed -i 's/rpc error making call: //' "$file"
+    sed 's/rpc error making call: //' "$OUT/cli/${file##*/}" |
+        diff -u --label "asked of the agent" --label "asked of a server" - "$file" ||
         failed="$failed ${file##*/}"
 done
 [ -z "$failed" ] || { echo "compat.sh: failed:$failed" >&2; exit 1; }
