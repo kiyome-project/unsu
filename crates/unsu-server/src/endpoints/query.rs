@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use kiyome_core::Rng;
+use kiyome_core::{Rng, rng::shuffle};
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
@@ -153,15 +153,6 @@ fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, check: &HealthCheck) -> 
     !ill || ignored.contains(&fold(&check.check_id))
 }
 
-/// Shuffles `items` with `rng` (Fisher–Yates; ruling M4c-Q128).
-fn shuffle<T>(items: &mut [T], rng: &dyn Rng) {
-    for i in (1..items.len()).rev() {
-        let bound = u64::try_from(i + 1).unwrap_or(u64::MAX);
-        let j = kiyome_core::rng::below(rng, bound).unwrap_or(0);
-        items.swap(i, usize::try_from(j).unwrap_or(i));
-    }
-}
-
 /// The first node with this address.
 // shortcut: looks at every node, an index by address once `_ip` is seen to be slow.
 fn node_with<'a>(s: &'a Data, ip: &str) -> Option<&'a str> {
@@ -194,7 +185,8 @@ fn instances(
                 && tags.matches(svc)
         })
         .collect();
-    shuffle(&mut nodes, rng);
+    // ruling: M4c-Q128
+    shuffle(rng, &mut nodes);
     // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent. dns.md
     // §27: `_ip` is the node with the address of the client.
     let source = match (r.source.node.as_str(), q.near.as_str()) {
@@ -373,8 +365,6 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use kiyome_testkit::SeededRng;
-
     use super::super::MANY;
     use super::*;
 
@@ -444,23 +434,6 @@ mod tests {
         want.push("!t4095".into());
         assert!(!WantedTags::new(&want).matches(&service));
         assert!(!WantedTags::new(&["T0".to_owned()]).matches(&service));
-    }
-
-    // req: ARC-7
-    #[test]
-    fn shuffle_permutes_with_the_rng() {
-        let mut seen = std::collections::BTreeSet::new();
-        for seed in 0..16 {
-            let mut items = [1, 2, 3, 4];
-            shuffle(&mut items, &SeededRng::new(seed));
-            let mut sorted = items;
-            sorted.sort_unstable();
-            assert_eq!(sorted, [1, 2, 3, 4]);
-            seen.insert(items);
-        }
-        assert!(seen.len() > 1, "{seen:?}");
-        let mut empty: [u8; 0] = [];
-        shuffle(&mut empty, &SeededRng::new(0));
     }
 
     // req: PQ-001, ARC-3
