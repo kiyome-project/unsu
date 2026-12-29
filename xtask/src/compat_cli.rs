@@ -411,6 +411,21 @@ mod tests {
         assert!(error.to_string().ends_with("kv-get.code"), "{error}");
     }
 
+    // req: CLI-003
+    #[test]
+    fn a_recording_without_all_its_files_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("kv-get.code"), "0").unwrap();
+        let args = Args {
+            recorded: dir.path().into(),
+            actual: dir.path().into(),
+            known: "/dev/null".into(),
+            least: 0,
+        };
+        let error = compat(&args, &mut Vec::new()).unwrap_err();
+        assert_eq!(error.to_string(), "the recording kv-get is not whole");
+    }
+
     // req: CLI-003 (ruling M7-Q36)
     #[test]
     fn enough_cases_have_to_agree() {
