@@ -46,8 +46,8 @@ use serde::de::{
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use unsu_rpc::BODY_MAX_ELEMENTS;
-use unsu_structs::ServicePort;
 use unsu_structs::go::Opaque;
+use unsu_structs::{ServicePort, base64};
 
 use crate::conventions::text;
 
@@ -420,50 +420,6 @@ pub(crate) fn duration(sent: String) -> Result<i64, String> {
             problem
         }
     })
-}
-
-/// The bytes of `text`, the standard base64 with padding and line breaks anywhere, or the byte
-/// where it stops being that (http-api.md §9.21).
-fn base64(text: &str) -> Result<Vec<u8>, usize> {
-    let bytes = text.bytes().enumerate();
-    let mut rest = bytes.filter(|(_, b)| !matches!(b, b'\r' | b'\n'));
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    loop {
-        let (mut group, mut begin) = (0, 0);
-        for place in 0..4 {
-            let Some((at, byte)) = rest.next() else {
-                return if place == 0 { Ok(out) } else { Err(begin) };
-            };
-            if place == 0 {
-                begin = at;
-            }
-            let bits = match byte {
-                b'A'..=b'Z' => byte - b'A',
-                b'a'..=b'z' => byte - b'a' + 26,
-                b'0'..=b'9' => byte - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                b'=' if place > 1 => {
-                    if place == 2 {
-                        match rest.next() {
-                            Some((_, b'=')) => {}
-                            Some((at, _)) => return Err(at - 1),
-                            None => return Err(text.len()),
-                        }
-                    }
-                    if let Some((at, _)) = rest.next() {
-                        return Err(at);
-                    }
-                    let group: u32 = group << (6 * (4 - place));
-                    out.extend(group.to_be_bytes().into_iter().skip(1).take(place - 1));
-                    return Ok(out);
-                }
-                _ => return Err(at),
-            };
-            group = group << 6 | u32::from(bits);
-        }
-        out.extend(group.to_be_bytes().into_iter().skip(1));
-    }
 }
 
 /// A text for the client.
@@ -955,7 +911,7 @@ impl<'de> Deserializer<'de> for De<'_> {
     /// The bytes themselves, with the errors of Go's base64.
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         visitor.visit_byte_buf(self.counted(|de| {
-            base64(&de.base64_text()?)
+            base64(de.base64_text()?.as_bytes())
                 .map_err(|at| Error(format!("illegal base64 data at input byte {at}")))
         })?)
     }
@@ -2485,42 +2441,6 @@ mod tests {
         assert_eq!(get("5").unwrap_err(), text);
         let list = read::<Vec<Bytes>>(r#"[null,"dg=="]"#, &shape).unwrap();
         assert_eq!(list, [Bytes(vec![]), Bytes(b"v".to_vec())]);
-    }
-
-    // req: API-003, TXN-001
-    #[test]
-    fn base64_is_read_as_recorded() {
-        // http-api.md §9.21, log `w8`
-        let log = include_str!("../../../fixtures/api/server-agent/logs/w8-1.txt");
-        let text = |s: &str| {
-            s.replace("\\n", "\n")
-                .replace("\\r", "\r")
-                .replace("\\x00", "\0")
-        };
-        let (mut good, mut bad) = (0, 0);
-        for line in log.lines().skip(1) {
-            let (sent, answer) = line.trim_start().split_once("': ").unwrap();
-            let sent = text(&sent[1..]);
-            let got = base64(&sent);
-            if let Some(stored) = answer.strip_prefix("200 stored b'") {
-                let mut stored = text(stored.trim_end_matches('\'')).into_bytes();
-                if stored == br"\xfb\xff" {
-                    stored = vec![0xfb, 0xff];
-                }
-                assert_eq!(got, Ok(stored), "{sent:?}");
-                good += 1;
-            } else {
-                let (_, at) = answer.rsplit_once("at input byte ").unwrap();
-                let at = at.trim_end_matches('\'').parse().unwrap();
-                assert_eq!(got, Err(at), "{sent:?}");
-                bad += 1;
-            }
-        }
-        assert_eq!((good, bad), (10, 28));
-        assert_eq!(base64(""), Ok(vec![]));
-        let all = (0..=255).collect::<Vec<u8>>();
-        let shown = serde_json::to_value(Bytes(all.clone())).unwrap();
-        assert_eq!(base64(shown.as_str().unwrap()), Ok(all));
     }
 
     // req: API-003
