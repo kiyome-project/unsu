@@ -541,7 +541,8 @@ fn half_pair_is_refused() {
             "tls {{\n  {block} {{\n    ca_file = \"{}\"\n    {keys}\n  }}\n}}",
             ca.display()
         );
-        let e = rpc_tls(&config(&hcl)).unwrap_err().to_string();
+        // So that `validate` finds it.
+        let e = load(&server_hcl(&hcl)).unwrap_err().to_string();
         assert_eq!(
             e, "tls.internal_rpc: cert_file and key_file must be set together",
             "{hcl}"

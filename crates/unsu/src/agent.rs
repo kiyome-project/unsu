@@ -1216,8 +1216,11 @@ mod tests {
             0o644,
         );
         let (tls_open, tls_own) = (file("open.pem", "", 0o644), file("own.pem", "", 0o600));
-        let tls =
-            |key: &str| format!("tls {{\n  internal_rpc {{\n    key_file = \"{key}\"\n  }}\n}}");
+        let tls = |key: &str| {
+            format!(
+                "tls {{\n  internal_rpc {{\n    cert_file = \"/c\"\n    key_file = \"{key}\"\n  }}\n}}"
+            )
+        };
         let (tls_open_hcl, tls_own_hcl) = (tls(&tls_open), tls(&tls_own));
         let sub = sub.display().to_string();
         let line = "command line";

@@ -309,6 +309,7 @@ A flag counts over its variable, and an empty one counts as not given.
 - a config without `server = true`, as there are no client agents yet
 - certificate files that are missing or cannot be read, and `verify_incoming`, `verify_outgoing` or `verify_server_hostname` without them
 - an `encrypt` key of a wrong length, a `node_id` that is no UUID, a `domain` that is no DNS name, and an unknown `log_level`
+- a `retry_join` with `provider=`, as unsu has no cloud auto-join
 - several private addresses, or none, with neither `bind_addr` nor `advertise_addr` set
 - an address that the machine does not have, or a port that another program holds
 - a listener on `::` beside one on an IPv4 address with the same port, as it depends on the system whether both can run

@@ -412,26 +412,21 @@ fn options_refuse_what_they_cannot_use() {
 fn tls_verify_flags_without_material_refuse_start() {
     // ruling: M4c-Q47: fail closed rather than serve plain Raft.
     let tmp = tempfile::tempdir().unwrap();
-    for (block, text) in [
-        (
-            "verify_incoming = true",
-            "tls.internal_rpc.verify_incoming is set without cert_file and key_file",
-        ),
-        (
-            "verify_server_hostname = true\n    cert_file = \"/nonexistent/cert.pem\"",
-            "tls.internal_rpc.verify_server_hostname is set without key_file",
-        ),
+    // Half a pair is refused with the config; set in code, it is named.
+    for (key, cert_file, key_file, text) in [
+        ("incoming", None, None, "cert_file and key_file"),
+        ("server_hostname", Some("/nonexistent"), None, "key_file"),
         // ruling: M4c-Q47 (amended).
-        (
-            "verify_outgoing = true\n    key_file = \"/nonexistent/key.pem\"",
-            "tls.internal_rpc.verify_outgoing is set without cert_file",
-        ),
+        ("outgoing", None, Some("/nonexistent"), "cert_file"),
     ] {
-        let hcl = format!("tls {{\n  internal_rpc {{\n    {block}\n  }}\n}}");
-        let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
-        let e = r.unwrap_err();
+        let hcl = format!("tls {{\n  internal_rpc {{\n    verify_{key} = true\n  }}\n}}");
+        let mut cfg = (*config(tmp.path(), "", &hcl)).clone();
+        cfg.tls.internal_rpc.cert_file = cert_file.map(Into::into);
+        cfg.tls.internal_rpc.key_file = key_file.map(Into::into);
+        let e = ServerOptions::from_config(Arc::new(cfg), &SeqIdGen::default()).unwrap_err();
         assert!(matches!(e, StartError::TlsMaterial(_)), "{e:?}");
-        assert!(e.to_string().starts_with(text), "{e}");
+        let text = format!("tls.internal_rpc.verify_{key} is set without {text}");
+        assert!(e.to_string().starts_with(&text), "{e}");
     }
 }
 

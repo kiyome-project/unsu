@@ -104,12 +104,13 @@ pub fn https_tls(c: &Config) -> Result<Option<Arc<ServerConfig>>, ConfigError> {
     Ok(Some(Arc::new(server)))
 }
 
-/// Refuses the HTTPS port without `cert_file` and `key_file`, before a file is read.
-pub(crate) fn check_https(c: &Config) -> Result<(), ConfigError> {
+/// Refuses the HTTPS port without `cert_file` and `key_file`, and one of the two alone for the RPC
+/// port, before a file is read.
+pub(crate) fn check_pairs(c: &Config) -> Result<(), ConfigError> {
     if c.ports.https > 0 && pair("tls.https", &c.tls.https)?.is_none() {
         return Err(no_https_pair());
     }
-    Ok(())
+    pair("tls.internal_rpc", &c.tls.internal_rpc).map(drop)
 }
 
 fn no_https_pair() -> ConfigError {
