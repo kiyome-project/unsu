@@ -15,6 +15,11 @@ IMAGE=$(sed -n 's/^IMAGE=//p' fixtures/dns/record.sh)
 PROJECT=unsu-compat-dns
 on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
 down() { ./dev compose -p "$PROJECT" --profile compat down -v >/dev/null 2>&1 || true; }
+# Else `down` would take away the cluster of another run.
+[ -z "$(podman ps -q --filter "name=^${PROJECT}_")" ] || {
+    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile compat down -v\`" >&2
+    exit 1
+}
 trap down EXIT
 trap 'exit 130' INT TERM
 
@@ -40,10 +45,11 @@ start() {
     sleep 2 # as record.sh; a PTR answer may be a second old
 }
 # Asks the queries of $1.txt $2 times and normalises the answers in mode $3 into $4.jsonl. The comparison
-# names what is missing when this fails.
+# names what is missing when this fails. A server that is silent costs 3 s for each query, hence the timeout:
+# the job has to end by itself, with logs.
 ask() {
     # shellcheck disable=SC2016 # expanded in the container
-    podman run --rm --network "${PROJECT}_ref" -v "$PWD/fixtures/dns:/d:ro,z" "$IMAGE" sh -c \
+    podman run --rm --timeout 600 --network "${PROJECT}_ref" -v "$PWD/fixtures/dns:/d:ro,z" "$IMAGE" sh -c \
         'python -I /d/query.py "$1" 8600 "/d/$2.txt" "$3" | python -I /d/normalise.py "$4"' \
         ask "$SERVER" "$1" "$2" "$3" >"$OUT/recorded/$4.jsonl" || lost="$lost $4"
 }
@@ -57,7 +63,12 @@ start ""
 ask queries 1 recorded queries
 ask shuffle 60 ordering ordering
 # 60 repeats miss one of 6 orders about once in 2000 runs, so a difference is asked again before it counts.
-cmp -s "$OUT/recorded/ordering.jsonl" fixtures/dns/recorded/ordering.jsonl || ask shuffle 60 ordering ordering
+# The first answers stay in logs/. After a failure nothing is asked again: the run fails anyway.
+if [ -z "$lost" ] && ! cmp -s "$OUT/recorded/ordering.jsonl" fixtures/dns/recorded/ordering.jsonl; then
+    echo "compat.sh: ordering differs, so it is asked again; the first answers are in $OUT/logs/ordering-first.jsonl" >&2
+    cp "$OUT/recorded/ordering.jsonl" "$OUT/logs/ordering-first.jsonl"
+    ask shuffle 60 ordering ordering
+fi
 keep_logs
 for file in fixtures/dns/variants/*.hcl; do
     name=variant-$(basename "$file" .hcl)

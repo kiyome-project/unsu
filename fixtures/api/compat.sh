@@ -18,6 +18,11 @@ PROJECT=unsu-compat
 # Runs a command in the container of server-1, whose localhost:8500 is unsu.
 on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
 down() { ./dev compose -p "$PROJECT" --profile compat down -v >/dev/null 2>&1 || true; }
+# Else `down` would take away the cluster of another run.
+[ -z "$(podman ps -q --filter "name=^${PROJECT}_")" ] || {
+    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile compat down -v\`" >&2
+    exit 1
+}
 trap down EXIT
 trap 'exit 130' INT TERM
 
