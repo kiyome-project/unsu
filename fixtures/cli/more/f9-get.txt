@@ -1,0 +1,429 @@
+## kv get raw: stdout as bytes
+b'\xff\x00\x1b[31m\n\n'
+
+## kv get -detailed raw: stdout as bytes
+b'CreateIndex      <n>\nFlags            0\nKey              raw\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            \xff\x00\x1b[31m\n\n'
+
+## kv get -recurse raw: stdout as bytes
+b'raw:\xff\x00\x1b[31m\n\n'
+
+## kv get -base64 raw: stdout as bytes
+b'/wAbWzMxbQo=\n'
+
+## kv get -base64 -detailed raw: stdout as bytes
+b'CreateIndex      <n>\nFlags            0\nKey              raw\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            /wAbWzMxbQo=\n'
+
+## kv get -base64 -recurse raw: stdout as bytes
+b'raw:/wAbWzMxbQo=\n'
+
+## get: consul kv get -keys d/
+exit 0
+stdout: d/a/
+stdout: d/b
+stdout: d/c/
+
+## get: requests
+GET /v1/kv/d/?keys=&separator=%2F -> 200 ["d/a/","d/b","d/c/"]
+
+## get: consul kv get -keys d
+exit 0
+stdout: d
+stdout: d/
+stdout: da
+
+## get: requests
+GET /v1/kv/d?keys=&separator=%2F -> 200 ["d","d/","da"]
+
+## get: consul kv get -keys -separator=/ d/
+exit 0
+stdout: d/a/
+stdout: d/b
+stdout: d/c/
+
+## get: requests
+GET /v1/kv/d/?keys=&separator=%2F -> 200 ["d/a/","d/b","d/c/"]
+
+## get: consul kv get -keys -separator=/ d
+exit 0
+stdout: d
+stdout: d/
+stdout: da
+
+## get: requests
+GET /v1/kv/d?keys=&separator=%2F -> 200 ["d","d/","da"]
+
+## get: consul kv get -keys -separator= d/
+exit 0
+stdout: d/a/x
+stdout: d/a/y
+stdout: d/b
+stdout: d/c/z
+
+## get: requests
+GET /v1/kv/d/?keys= -> 200 ["d/a/x","d/a/y","d/b","d/c/z"]
+
+## get: consul kv get -keys -separator=a ""
+exit 0
+stdout: d
+stdout: d/a
+stdout: d/b
+stdout: d/c/z
+stdout: da
+stdout: ra
+
+## get: requests
+GET /v1/kv/?keys=&separator=a -> 200 ["d","d/a","d/b","d/c/z","da","ra"]
+
+## get: consul kv get -keys ""
+exit 0
+stdout: d
+stdout: d/
+stdout: da
+stdout: raw
+
+## get: requests
+GET /v1/kv/?keys=&separator=%2F -> 200 ["d","d/","da","raw"]
+
+## get: consul kv get -keys
+exit 0
+stdout: d
+stdout: d/
+stdout: da
+stdout: raw
+
+## get: requests
+GET /v1/kv/?keys=&separator=%2F -> 200 ["d","d/","da","raw"]
+
+## get: consul kv get -keys nokey
+exit 0
+
+## get: requests
+GET /v1/kv/nokey?keys=&separator=%2F -> 404
+
+## get: consul kv get -separator=/ d
+exit 0
+stdout: 6
+
+## get: requests
+GET /v1/kv/d -> 200 d flags=0 value='6' session=None
+
+## get: consul kv get -recurse d/
+exit 0
+stdout: d/a/x:1
+stdout: d/a/y:2
+stdout: d/b:
+stdout: d/c/z:3
+
+## get: requests
+GET /v1/kv/d/?recurse= -> 200 d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None
+
+## get: consul kv get -recurse ""
+exit 0
+stdout: d:6
+stdout: d/a/x:1
+stdout: d/a/y:2
+stdout: d/b:
+stdout: d/c/z:3
+stdout: da:5
+stdout: raw:\xff\x00\x1b[31m
+stdout: 
+
+## get: requests
+GET /v1/kv/?recurse= -> 200 d flags=0 value='6' session=None | d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None | da flags=0 value='5' session=None | raw flags=0 value='ÿ\x00\x1b[31m\n' session=None
+
+## get: consul kv get -recurse
+exit 0
+stdout: d:6
+stdout: d/a/x:1
+stdout: d/a/y:2
+stdout: d/b:
+stdout: d/c/z:3
+stdout: da:5
+stdout: raw:\xff\x00\x1b[31m
+stdout: 
+
+## get: requests
+GET /v1/kv/?recurse= -> 200 d flags=0 value='6' session=None | d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None | da flags=0 value='5' session=None | raw flags=0 value='ÿ\x00\x1b[31m\n' session=None
+
+## get: consul kv get -recurse nokey
+exit 0
+
+## get: requests
+GET /v1/kv/nokey?recurse= -> 404
+
+## get: consul kv get -recurse -keys d/
+exit 0
+stdout: d/a/x
+stdout: d/a/y
+stdout: d/b
+stdout: d/c/z
+
+## get: requests
+GET /v1/kv/d/?recurse= -> 200 d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None
+
+## get: consul kv get -detailed d/b
+exit 0
+stdout: CreateIndex      <n>
+stdout: Flags            0
+stdout: Key              d/b
+stdout: LockIndex        0
+stdout: ModifyIndex      <n>
+stdout: Session          -
+stdout: Value
+
+## get: requests
+GET /v1/kv/d/b -> 200 d/b flags=0 value=None session=None
+
+## get: consul kv get -detailed d/c/z
+exit 0
+stdout: CreateIndex      <n>
+stdout: Flags            7
+stdout: Key              d/c/z
+stdout: LockIndex        0
+stdout: ModifyIndex      <n>
+stdout: Session          -
+stdout: Value            3
+
+## get: requests
+GET /v1/kv/d/c/z -> 200 d/c/z flags=7 value='3' session=None
+
+## get: consul kv get -recurse -detailed d/a
+exit 0
+stdout: CreateIndex      <n>
+stdout: Flags            0
+stdout: Key              d/a/x
+stdout: LockIndex        0
+stdout: ModifyIndex      <n>
+stdout: Session          -
+stdout: Value            1
+stdout: 
+stdout: CreateIndex      <n>
+stdout: Flags            0
+stdout: Key              d/a/y
+stdout: LockIndex        0
+stdout: ModifyIndex      <n>
+stdout: Session          -
+stdout: Value            2
+
+## get: requests
+GET /v1/kv/d/a?recurse= -> 200 d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None
+
+## get: consul kv get -keys -detailed d/
+exit 0
+stdout: d/a/
+stdout: d/b
+stdout: d/c/
+
+## get: requests
+GET /v1/kv/d/?keys=&separator=%2F -> 200 ["d/a/","d/b","d/c/"]
+
+## get: consul kv get ""
+exit 1
+stderr: Error! Missing KEY argument
+
+## get: requests
+
+
+## get: consul kv get
+exit 1
+stderr: Error! Missing KEY argument
+
+## get: requests
+
+
+## get: consul kv get d da
+exit 1
+stderr: Too many arguments (expected 1, got 2)
+
+## get: requests
+
+
+## get: consul kv get d/
+exit 1
+stderr: Error! No key exists at: d/
+
+## get: requests
+GET /v1/kv/d/ -> 404
+
+## get: consul kv get /d
+exit 0
+stdout: 6
+
+## get: requests
+GET /v1/kv/d -> 200 d flags=0 value='6' session=None
+
+## get: consul kv get -base64 d/b
+exit 0
+stdout: 
+
+## get: requests
+GET /v1/kv/d/b -> 200 d/b flags=0 value=None session=None
+
+## a held key: consul kv get -detailed held
+exit 0
+stdout: CreateIndex      <n>
+stdout: Flags            0
+stdout: Key              held
+stdout: LockIndex        1
+stdout: ModifyIndex      <n>
+stdout: Session          <id-1>
+stdout: Value            v
+
+## a held key: requests
+GET /v1/kv/held -> 200 held flags=0 value='v' session=<id-1>
+
+## export: consul kv export d/
+exit 0
+stdout: [
+stdout: 	{
+stdout: 		"key": "d/a/x",
+stdout: 		"flags": 0,
+stdout: 		"value": "MQ=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/a/y",
+stdout: 		"flags": 0,
+stdout: 		"value": "Mg=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/b",
+stdout: 		"flags": 0,
+stdout: 		"value": ""
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/c/z",
+stdout: 		"flags": 7,
+stdout: 		"value": "Mw=="
+stdout: 	}
+stdout: ]
+
+## export: requests
+GET /v1/kv/d/?recurse= -> 200 d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None
+
+## export: consul kv export d
+exit 0
+stdout: [
+stdout: 	{
+stdout: 		"key": "d",
+stdout: 		"flags": 0,
+stdout: 		"value": "Ng=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/a/x",
+stdout: 		"flags": 0,
+stdout: 		"value": "MQ=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/a/y",
+stdout: 		"flags": 0,
+stdout: 		"value": "Mg=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/b",
+stdout: 		"flags": 0,
+stdout: 		"value": ""
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/c/z",
+stdout: 		"flags": 7,
+stdout: 		"value": "Mw=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "da",
+stdout: 		"flags": 0,
+stdout: 		"value": "NQ=="
+stdout: 	}
+stdout: ]
+
+## export: requests
+GET /v1/kv/d?recurse= -> 200 d flags=0 value='6' session=None | d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None | da flags=0 value='5' session=None
+
+## export: consul kv export ""
+exit 0
+stdout: [
+stdout: 	{
+stdout: 		"key": "d",
+stdout: 		"flags": 0,
+stdout: 		"value": "Ng=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/a/x",
+stdout: 		"flags": 0,
+stdout: 		"value": "MQ=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/a/y",
+stdout: 		"flags": 0,
+stdout: 		"value": "Mg=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/b",
+stdout: 		"flags": 0,
+stdout: 		"value": ""
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/c/z",
+stdout: 		"flags": 7,
+stdout: 		"value": "Mw=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "da",
+stdout: 		"flags": 0,
+stdout: 		"value": "NQ=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "held",
+stdout: 		"flags": 0,
+stdout: 		"value": "dg=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "raw",
+stdout: 		"flags": 0,
+stdout: 		"value": "/wAbWzMxbQo="
+stdout: 	}
+stdout: ]
+
+## export: requests
+GET /v1/kv/?recurse= -> 200 d flags=0 value='6' session=None | d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None | da flags=0 value='5' session=None | held flags=0 value='v' session=<id-1> | raw flags=0 value='ÿ\x00\x1b[31m\n' session=None
+
+## export: consul kv export nokey
+exit 0
+stdout: []
+
+## export: requests
+GET /v1/kv/nokey?recurse= -> 404
+
+## export: consul kv export /d/
+exit 0
+stdout: [
+stdout: 	{
+stdout: 		"key": "d/a/x",
+stdout: 		"flags": 0,
+stdout: 		"value": "MQ=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/a/y",
+stdout: 		"flags": 0,
+stdout: 		"value": "Mg=="
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/b",
+stdout: 		"flags": 0,
+stdout: 		"value": ""
+stdout: 	},
+stdout: 	{
+stdout: 		"key": "d/c/z",
+stdout: 		"flags": 7,
+stdout: 		"value": "Mw=="
+stdout: 	}
+stdout: ]
+
+## export: requests
+GET /v1/kv/d/?recurse= -> 200 d/a/x flags=0 value='1' session=None | d/a/y flags=0 value='2' session=None | d/b flags=0 value=None session=None | d/c/z flags=7 value='3' session=None
+
+## export: consul kv export d/ raw
+exit 1
+stderr: Too many arguments (expected 1, got 2)
+
+## export: requests
+

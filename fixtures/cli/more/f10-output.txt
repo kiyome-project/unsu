@@ -1,0 +1,17 @@
+## closed and full
+kv export, one byte read: exit -13 (negative: ended by that signal), stderr ''
+kv export, nothing read: exit -13 (negative: ended by that signal), stderr ''
+kv get, nothing read: exit -13 (negative: ended by that signal), stderr ''
+kv get -recurse, one byte read: exit -13 (negative: ended by that signal), stderr ''
+members, nothing read: exit -13 (negative: ended by that signal), stderr ''
+kv put, nothing read: exit -13 (negative: ended by that signal), stderr ''
+after kv put: ['big/', 'one']
+kv import of 300 entries, nothing read: exit -13 (negative: ended by that signal), stderr ''
+after kv import: the first key only
+lock -verbose, nothing read: exit -13 (negative: ended by that signal), stderr ''
+the child of lock: ran False, ended False; sessions left 0, keys left None
+kv export big/ into a full disk: exit 0, stderr ''
+kv get big/000 into a full disk: exit 0, stderr ''
+members into a full disk: exit 0, stderr ''
+version into a full disk: exit 0, stderr ''
+-h into a full disk: exit 0, stderr ''

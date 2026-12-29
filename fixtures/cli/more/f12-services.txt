@@ -1,0 +1,426 @@
+## -kind and -socket: consul services register -name=a -kind=connect-proxy -socket=/s.sock
+exit 1
+stderr: Error registering service "a": Unexpected response code: 400 (Validation failed: 1 error occurred:
+stderr: 	* Proxy.DestinationServiceName must be non-empty for Connect proxy services)
+
+## -kind and -socket: requests
+PUT /v1/agent/service/register body='{"Kind":"connect-proxy","Name":"a","SocketPath":"/s.sock","Check":null,"Checks":null}\n' -> 400 Validation failed: 1 error occurred:
+	* Proxy.DestinationServiceName must be non-empty for Connect proxy services
+
+## -kind and -socket: /v1/agent/services
+none
+
+## an unknown -kind: consul services register -name=a -kind=nothing
+exit 0
+stdout: Registered service: a
+
+## an unknown -kind: requests
+PUT /v1/agent/service/register body='{"Kind":"nothing","Name":"a","Check":null,"Checks":null}\n' -> 200
+
+## an unknown -kind: /v1/agent/services
+{"Kind": "nothing", "ID": "a", "Service": "a", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## -kind=mesh-gateway: consul services register -name=a -kind=mesh-gateway -port=443
+exit 0
+stdout: Registered service: a
+
+## -kind=mesh-gateway: requests
+PUT /v1/agent/service/register body='{"Kind":"mesh-gateway","Name":"a","Port":443,"Check":null,"Checks":null}\n' -> 200
+
+## -kind=mesh-gateway: /v1/agent/services
+{"Kind": "mesh-gateway", "ID": "a", "Service": "a", "Tags": [], "Meta": {}, "Port": 443, "Address": "", "Weights": {"Passing": 1, "Warning": 1}, "Proxy": {"MeshGateway": {}, "Expose": {}}}
+
+## -socket: consul services register -name=a -socket=/s.sock
+exit 0
+stdout: Registered service: a
+
+## -socket: requests
+PUT /v1/agent/service/register body='{"Name":"a","SocketPath":"/s.sock","Check":null,"Checks":null}\n' -> 200
+
+## -socket: /v1/agent/services
+{"ID": "a", "Service": "a", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "SocketPath": "/s.sock", "Weights": {"Passing": 1, "Warning": 1}}
+
+## -socket and -port: consul services register -name=a -socket=/s.sock -port=1
+exit 0
+stdout: Registered service: a
+
+## -socket and -port: requests
+PUT /v1/agent/service/register body='{"Name":"a","Port":1,"SocketPath":"/s.sock","Check":null,"Checks":null}\n' -> 200
+
+## -socket and -port: /v1/agent/services
+{"ID": "a", "Service": "a", "Tags": [], "Meta": {}, "Port": 1, "Address": "", "SocketPath": "/s.sock", "Weights": {"Passing": 1, "Warning": 1}}
+
+## -tagged-address: consul services register -name=a -port=80 -tagged-address=lan=10.0.0.1:81 -tagged-address=wan=1.2.3.4 "-tagged-address=v6=[::1]:9"
+exit 1
+stderr: Invalid Tagged address: address 1.2.3.4: missing port in address
+
+## -tagged-address: requests
+
+
+## -tagged-address: /v1/agent/services
+none
+
+## -tagged-address=lan: consul services register -name=a -tagged-address=lan
+exit 1
+stderr: invalid value "lan" for flag -tagged-address: Missing "=" value in argument: lan
+stderr: (usage, not kept)
+
+## -tagged-address=lan: requests
+
+
+## -tagged-address=lan: /v1/agent/services
+none
+
+## -tagged-address=lan=: consul services register -name=a -tagged-address=lan=
+exit 1
+stderr: Invalid Tagged address: missing port in address
+
+## -tagged-address=lan=: requests
+
+
+## -tagged-address=lan=: /v1/agent/services
+none
+
+## -tagged-address==1.2.3.4:5: consul services register -name=a -tagged-address==1.2.3.4:5
+exit 0
+stdout: Registered service: a
+
+## -tagged-address==1.2.3.4:5: requests
+PUT /v1/agent/service/register body='{"Name":"a","TaggedAddresses":{"":{"Address":"1.2.3.4","Port":5}},"Check":null,"Checks":null}\n' -> 200
+
+## -tagged-address==1.2.3.4:5: /v1/agent/services
+{"ID": "a", "Service": "a", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "TaggedAddresses": {"": {"Address": "1.2.3.4", "Port": 5}}, "Weights": {"Passing": 1, "Warning": 1}}
+
+## -tagged-address=lan=1.2.3.4:x: consul services register -name=a -tagged-address=lan=1.2.3.4:x
+exit 1
+stderr: Invalid Tagged address: strconv.Atoi: parsing "x": invalid syntax
+
+## -tagged-address=lan=1.2.3.4:x: requests
+
+
+## -tagged-address=lan=1.2.3.4:x: /v1/agent/services
+none
+
+## -tagged-address=lan=::1: consul services register -name=a -tagged-address=lan=::1
+exit 1
+stderr: Invalid Tagged address: address ::1: too many colons in address
+
+## -tagged-address=lan=::1: requests
+
+
+## -tagged-address=lan=::1: /v1/agent/services
+none
+
+## -meta without =: consul services register -name=a -meta=x
+exit 1
+stderr: invalid value "x" for flag -meta: Missing "=" value in argument: x
+stderr: (usage, not kept)
+
+## -meta without =: requests
+
+
+## -meta without =: /v1/agent/services
+none
+
+## the same -meta twice, = in the value: consul services register -name=a -meta=k=1 -meta=k=2=3
+exit 0
+stdout: Registered service: a
+
+## the same -meta twice, = in the value: requests
+PUT /v1/agent/service/register body='{"Name":"a","Meta":{"k":"2=3"},"Check":null,"Checks":null}\n' -> 200
+
+## the same -meta twice, = in the value: /v1/agent/services
+{"ID": "a", "Service": "a", "Tags": [], "Meta": {"k": "2=3"}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## -tag with a comma, twice: consul services register -name=a "-tag=a,b" -tag=c
+exit 0
+stdout: Registered service: a
+
+## -tag with a comma, twice: requests
+PUT /v1/agent/service/register body='{"Name":"a","Tags":["a,b","c"],"Check":null,"Checks":null}\n' -> 200
+
+## -tag with a comma, twice: /v1/agent/services
+{"ID": "a", "Service": "a", "Tags": ["a,b", "c"], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## a port out of range: consul services register -name=a -port=70000
+exit 0
+stdout: Registered service: a
+
+## a port out of range: requests
+PUT /v1/agent/service/register body='{"Name":"a","Port":70000,"Check":null,"Checks":null}\n' -> 200
+
+## a port out of range: /v1/agent/services
+{"ID": "a", "Service": "a", "Tags": [], "Meta": {}, "Port": 70000, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## flags and a file: consul services register -name=flag /tmp/w/one.hcl
+exit 1
+stderr: Service registration requires arguments or -id, not both.
+
+## flags and a file: requests
+
+
+## flags and a file: /v1/agent/services
+none
+
+## HCL with checks and more: consul services register /tmp/w/full.hcl
+exit 0
+stdout: Registered service: web
+
+## HCL with checks and more: requests
+PUT /v1/agent/service/register body='{"ID":"web-1","Name":"web","Tags":["b","a"],"Port":80,"Address":"10.0.0.1","TaggedAddresses":{"lan":{"Address":"10.0.0.2","Port":81}},"EnableTagOverride":true,"Meta":{"k":"v"},"Weights":{"Passing":5,"Warning":2},"Check":null,"Checks":[{"CheckID":"t","Interval":"10s","Timeout":"1s","TCP":"127.0.0.1:1"},{"TTL":"10s","Status":"passing"}]}\n' -> 200
+
+## HCL with checks and more: /v1/agent/services
+{"ID": "web-1", "Service": "web", "Tags": ["b", "a"], "Meta": {"k": "v"}, "Port": 80, "Address": "10.0.0.1", "TaggedAddresses": {"lan": {"Address": "10.0.0.2", "Port": 81}, "lan_ipv4": {"Address": "10.0.0.1", "Port": 80}, "wan_ipv4": {"Address": "10.0.0.1", "Port": 80}}, "Weights": {"Passing": 5, "Warning": 2}}
+
+## two services in a file: consul services register /tmp/w/two.hcl
+exit 0
+stdout: Registered service: s1
+stdout: Registered service: s2
+
+## two services in a file: requests
+PUT /v1/agent/service/register body='{"Name":"s1","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"Name":"s2","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+
+## two services in a file: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## service and services in one file: consul services register /tmp/w/mix.json
+exit 0
+stdout: Registered service: s1
+stdout: Registered service: s2
+stdout: Registered service: s0
+
+## service and services in one file: requests
+PUT /v1/agent/service/register body='{"Name":"s1","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"Name":"s2","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"Name":"s0","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+
+## service and services in one file: /v1/agent/services
+{"ID": "s0", "Service": "s0", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## two files: consul services register /tmp/w/two.hcl /tmp/w/three.json
+exit 0
+stdout: Registered service: s1
+stdout: Registered service: s2
+stdout: Registered service: s3
+
+## two files: requests
+PUT /v1/agent/service/register body='{"Name":"s1","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"Name":"s2","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"Name":"s3","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+
+## two files: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s3", "Service": "s3", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## two files, the second does not parse: consul services register /tmp/w/two.hcl /tmp/w/bad.hcl
+exit 1
+stderr: Error: failed to parse /tmp/w/bad.hcl: At 1:19: object expected closing RBRACE got: EOF
+
+## two files, the second does not parse: requests
+
+
+## two files, the second does not parse: /v1/agent/services
+none
+
+## two files, the second has a wrong duration: consul services register /tmp/w/two.hcl /tmp/w/refused.json /tmp/w/four.json
+exit 1
+stderr: Error: 1 error occurred:
+stderr: 	* check[].ttl: invalid duration: "x": time: invalid duration "x"
+stderr: 
+stderr: 
+
+## two files, the second has a wrong duration: requests
+
+
+## two files, the second has a wrong duration: /v1/agent/services
+none
+
+## two files, the second does not pass the checks: consul services register /tmp/w/two.hcl /tmp/w/refused2.json /tmp/w/four.json
+exit 1
+stderr: Error: service "s9": 2 errors occurred:
+stderr: 	* Port or SocketPath must be set for a connect-proxy
+stderr: 	* Proxy.DestinationServiceName must be non-empty for Connect proxy services
+stderr: 
+stderr: 
+
+## two files, the second does not pass the checks: requests
+
+
+## two files, the second does not pass the checks: /v1/agent/services
+none
+
+## a file with other keys: consul services register /tmp/w/other.hcl
+exit 0
+stdout: Registered service: s1
+
+## a file with other keys: requests
+PUT /v1/agent/service/register body='{"Name":"s1","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+
+## a file with other keys: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## a file with unknown keys: consul services register /tmp/w/unknown.hcl
+exit 1
+stderr: Error: failed to parse /tmp/w/unknown.hcl: 1 error occurred:
+stderr: 	* invalid config key service.bogus
+stderr: 
+stderr: 
+
+## a file with unknown keys: requests
+
+
+## a file with unknown keys: /v1/agent/services
+none
+
+## a file without a service: consul services register /tmp/w/none.hcl
+exit 0
+
+## a file without a service: requests
+
+
+## a file without a service: /v1/agent/services
+none
+
+## an empty file: consul services register /tmp/w/empty.json
+exit 0
+
+## an empty file: requests
+
+
+## an empty file: /v1/agent/services
+none
+
+## a service without a name: consul services register /tmp/w/noname.json
+exit 1
+stderr: Error registering service "": Unexpected response code: 400 (Missing service name)
+
+## a service without a name: requests
+PUT /v1/agent/service/register body='{"ID":"x","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 400 Missing service name
+
+## a service without a name: /v1/agent/services
+none
+
+## three files, the agent refuses the second: consul services register /tmp/w/two.hcl /tmp/w/noname.json /tmp/w/four.json
+exit 1
+stdout: Registered service: s1
+stdout: Registered service: s2
+stderr: Error registering service "": Unexpected response code: 400 (Missing service name)
+
+## three files, the agent refuses the second: requests
+PUT /v1/agent/service/register body='{"Name":"s1","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"Name":"s2","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+PUT /v1/agent/service/register body='{"ID":"x","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 400 Missing service name
+
+## three files, the agent refuses the second: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## a directory: consul services register /tmp/w/dir
+exit 0
+stdout: Registered service: in-a
+
+## a directory: requests
+PUT /v1/agent/service/register body='{"Name":"in-a","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+
+## a directory: /v1/agent/services
+{"ID": "in-a", "Service": "in-a", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## stdin: consul services register -
+exit 1
+stderr: Error: config: Open failed on -. open -: no such file or directory
+
+## stdin: requests
+
+
+## stdin: /v1/agent/services
+none
+
+## a name without an extension: consul services register /tmp/w/noext
+exit 1
+stderr: Error: file /tmp/w/noext has unknown extension; must be .hcl or .json, or config format must be set
+
+## a name without an extension: requests
+
+
+## a name without an extension: /v1/agent/services
+none
+
+## a token in the file: consul services register /tmp/w/token.hcl
+exit 0
+stdout: Registered service: s1
+
+## a token in the file: requests
+PUT /v1/agent/service/register body='{"Name":"s1","Weights":{"Passing":1,"Warning":1},"Check":null,"Checks":null}\n' -> 200
+
+## a token in the file: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## deregister: -id and a file: consul services deregister -id=x /tmp/w/two.hcl
+exit 1
+stderr: Service deregistration requires arguments or -id, not both.
+
+## deregister: -id and a file: requests
+
+
+## deregister: -id and a file: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s3", "Service": "s3", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "web-1", "Service": "web", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## deregister: a file with a name alone: consul services deregister /tmp/w/two.hcl
+exit 0
+stdout: Deregistered service: s1
+stdout: Deregistered service: s2
+
+## deregister: a file with a name alone: requests
+PUT /v1/agent/service/deregister/s1 -> 200
+PUT /v1/agent/service/deregister/s2 -> 200
+
+## deregister: a file with a name alone: /v1/agent/services
+{"ID": "s3", "Service": "s3", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "web-1", "Service": "web", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## deregister: a file with an id: consul services deregister /tmp/w/full.hcl
+exit 0
+stdout: Deregistered service: web-1
+
+## deregister: a file with an id: requests
+PUT /v1/agent/service/deregister/web-1 -> 200
+
+## deregister: a file with an id: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s3", "Service": "s3", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## deregister: two files: consul services deregister /tmp/w/two.hcl /tmp/w/three.json
+exit 0
+stdout: Deregistered service: s1
+stdout: Deregistered service: s2
+stdout: Deregistered service: s3
+
+## deregister: two files: requests
+PUT /v1/agent/service/deregister/s1 -> 200
+PUT /v1/agent/service/deregister/s2 -> 200
+PUT /v1/agent/service/deregister/s3 -> 200
+
+## deregister: two files: /v1/agent/services
+{"ID": "web-1", "Service": "web", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+
+## deregister: a word that is no file: consul services deregister web
+exit 1
+stderr: Error: config: Open failed on web. open web: no such file or directory
+
+## deregister: a word that is no file: requests
+
+
+## deregister: a word that is no file: /v1/agent/services
+{"ID": "s1", "Service": "s1", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s2", "Service": "s2", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "s3", "Service": "s3", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}
+{"ID": "web-1", "Service": "web", "Tags": [], "Meta": {}, "Port": 0, "Address": "", "Weights": {"Passing": 1, "Warning": 1}}

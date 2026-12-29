@@ -1,0 +1,574 @@
+## no scheme, CONSUL_HTTP_SSL=None, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+
+## no scheme, CONSUL_HTTP_SSL=None, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## no scheme, CONSUL_HTTP_SSL=None, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## no scheme, CONSUL_HTTP_SSL=None, server A: consul kv get k
+exit 0
+stdout: v
+
+## no scheme, CONSUL_HTTP_SSL=None, server A: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no scheme, CONSUL_HTTP_SSL=true, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL='true'
+
+## no scheme, CONSUL_HTTP_SSL=true, server T: consul kv get k
+exit 0
+stdout: v
+
+## no scheme, CONSUL_HTTP_SSL=true, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no scheme, CONSUL_HTTP_SSL=true, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_SSL='true'
+
+## no scheme, CONSUL_HTTP_SSL=true, server A: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## no scheme, CONSUL_HTTP_SSL=false, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL='false'
+
+## no scheme, CONSUL_HTTP_SSL=false, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## no scheme, CONSUL_HTTP_SSL=false, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_SSL='false'
+
+## no scheme, CONSUL_HTTP_SSL=false, server A: consul kv get k
+exit 0
+stdout: v
+
+## no scheme, CONSUL_HTTP_SSL=false, server A: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no scheme, CONSUL_HTTP_SSL=1, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL='1'
+
+## no scheme, CONSUL_HTTP_SSL=1, server T: consul kv get k
+exit 0
+stdout: v
+
+## no scheme, CONSUL_HTTP_SSL=1, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no scheme, CONSUL_HTTP_SSL=0, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL='0'
+
+## no scheme, CONSUL_HTTP_SSL=0, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## no scheme, CONSUL_HTTP_SSL=T, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL='T'
+
+## no scheme, CONSUL_HTTP_SSL=T, server T: consul kv get k
+exit 0
+stdout: v
+
+## no scheme, CONSUL_HTTP_SSL=T, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no scheme, CONSUL_HTTP_SSL=yes, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL='yes'
+
+## no scheme, CONSUL_HTTP_SSL=yes, server T: consul kv get k
+exit 0
+stdout: v
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL, using HTTPS: error="strconv.ParseBool: parsing \"yes\": invalid syntax"
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL, using HTTPS: error="strconv.ParseBool: parsing \"yes\": invalid syntax"
+
+## no scheme, CONSUL_HTTP_SSL=yes, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no scheme, CONSUL_HTTP_SSL=, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='127.0.0.1:<T>'
+CONSUL_HTTP_SSL=''
+
+## no scheme, CONSUL_HTTP_SSL=, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## http://, CONSUL_HTTP_SSL=None, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+
+## http://, CONSUL_HTTP_SSL=None, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## http://, CONSUL_HTTP_SSL=None, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>'
+
+## http://, CONSUL_HTTP_SSL=None, server A: consul kv get k
+exit 0
+stdout: v
+
+## http://, CONSUL_HTTP_SSL=None, server A: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## http://, CONSUL_HTTP_SSL=true, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='true'
+
+## http://, CONSUL_HTTP_SSL=true, server T: consul kv get k
+exit 0
+stdout: v
+
+## http://, CONSUL_HTTP_SSL=true, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## http://, CONSUL_HTTP_SSL=true, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>'
+CONSUL_HTTP_SSL='true'
+
+## http://, CONSUL_HTTP_SSL=true, server A: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## http://, CONSUL_HTTP_SSL=false, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='false'
+
+## http://, CONSUL_HTTP_SSL=false, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## http://, CONSUL_HTTP_SSL=false, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>'
+CONSUL_HTTP_SSL='false'
+
+## http://, CONSUL_HTTP_SSL=false, server A: consul kv get k
+exit 0
+stdout: v
+
+## http://, CONSUL_HTTP_SSL=false, server A: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## http://, CONSUL_HTTP_SSL=1, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='1'
+
+## http://, CONSUL_HTTP_SSL=1, server T: consul kv get k
+exit 0
+stdout: v
+
+## http://, CONSUL_HTTP_SSL=1, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## http://, CONSUL_HTTP_SSL=0, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='0'
+
+## http://, CONSUL_HTTP_SSL=0, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## http://, CONSUL_HTTP_SSL=T, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='T'
+
+## http://, CONSUL_HTTP_SSL=T, server T: consul kv get k
+exit 0
+stdout: v
+
+## http://, CONSUL_HTTP_SSL=T, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## http://, CONSUL_HTTP_SSL=yes, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='yes'
+
+## http://, CONSUL_HTTP_SSL=yes, server T: consul kv get k
+exit 0
+stdout: v
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL, using HTTPS: error="strconv.ParseBool: parsing \"yes\": invalid syntax"
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL, using HTTPS: error="strconv.ParseBool: parsing \"yes\": invalid syntax"
+
+## http://, CONSUL_HTTP_SSL=yes, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## http://, CONSUL_HTTP_SSL=, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='http://127.0.0.1:<T>'
+CONSUL_HTTP_SSL=''
+
+## http://, CONSUL_HTTP_SSL=, server T: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<T>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<T>: <read or write>: connection reset by peer
+
+## https://, CONSUL_HTTP_SSL=None, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## https://, CONSUL_HTTP_SSL=None, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=None, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=None, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https://, CONSUL_HTTP_SSL=None, server A: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## https://, CONSUL_HTTP_SSL=true, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='true'
+
+## https://, CONSUL_HTTP_SSL=true, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=true, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=true, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+CONSUL_HTTP_SSL='true'
+
+## https://, CONSUL_HTTP_SSL=true, server A: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## https://, CONSUL_HTTP_SSL=false, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='false'
+
+## https://, CONSUL_HTTP_SSL=false, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=false, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=false, server A: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+CONSUL_HTTP_SSL='false'
+
+## https://, CONSUL_HTTP_SSL=false, server A: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## https://, CONSUL_HTTP_SSL=1, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='1'
+
+## https://, CONSUL_HTTP_SSL=1, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=1, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=0, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='0'
+
+## https://, CONSUL_HTTP_SSL=0, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=0, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=T, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='T'
+
+## https://, CONSUL_HTTP_SSL=T, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=T, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=yes, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL='yes'
+
+## https://, CONSUL_HTTP_SSL=yes, server T: consul kv get k
+exit 0
+stdout: v
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL, using HTTPS: error="strconv.ParseBool: parsing \"yes\": invalid syntax"
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL, using HTTPS: error="strconv.ParseBool: parsing \"yes\": invalid syntax"
+
+## https://, CONSUL_HTTP_SSL=yes, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## https://, CONSUL_HTTP_SSL=, server T: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL=''
+
+## https://, CONSUL_HTTP_SSL=, server T: consul kv get k
+exit 0
+stdout: v
+
+## https://, CONSUL_HTTP_SSL=, server T: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## no CA: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=false: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL_VERIFY='false'
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=false: consul kv get k
+exit 0
+stdout: v
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=false: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=0: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL_VERIFY='0'
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=0: consul kv get k
+exit 0
+stdout: v
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=0: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=true: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL_VERIFY='true'
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=true: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=no: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL_VERIFY='no'
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=no: consul kv get k
+exit 1
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL_VERIFY, TLS certificate verification remains enabled: error="strconv.ParseBool: parsing \"no\": invalid syntax"
+stderr: <time> [WARN]  consul-api: could not parse CONSUL_HTTP_SSL_VERIFY, TLS certificate verification remains enabled: error="strconv.ParseBool: parsing \"no\": invalid syntax"
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_HTTP_SSL_VERIFY=''
+
+## no CA, CONSUL_HTTP_SSL_VERIFY=: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## another CA: environment
+CONSUL_CACERT='/tmp/w/tls2/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## another CA: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## -ca-file over the variable: environment
+CONSUL_CACERT='/tmp/w/tls2/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## -ca-file over the variable: consul kv get -ca-file=/tmp/w/tls/consul-agent-ca.pem k
+exit 0
+stdout: v
+
+## -ca-file over the variable: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## -ca-path: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## -ca-path: consul kv get -ca-path=/tmp/w/capath k
+exit 0
+stdout: v
+
+## -ca-path: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_CAPATH: environment
+CONSUL_CAPATH='/tmp/w/capath'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## CONSUL_CAPATH: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_CAPATH: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## an empty directory: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## an empty directory: consul kv get -ca-path=/tmp/w/tls-empty k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## both, only the directory is right: environment
+CONSUL_CACERT='/tmp/w/tls2/consul-agent-ca.pem'
+CONSUL_CAPATH='/tmp/w/capath'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## both, only the directory is right: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## a CA file that is not there: environment
+CONSUL_CACERT='/nofile'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## a CA file that is not there: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Error loading CA File: open /nofile: no such file or directory
+
+## a CA file that is not there, plain http: environment
+CONSUL_CACERT='/nofile'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## a CA file that is not there, plain http: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Error loading CA File: open /nofile: no such file or directory
+
+## a CA file that is no PEM: environment
+CONSUL_CACERT='/tmp/w/junk.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+
+## a CA file that is no PEM: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Error loading CA File: Couldn't parse PEM in: /tmp/w/junk.pem
+
+## CONSUL_TLS_SERVER_NAME that fits: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_TLS_SERVER_NAME='server.dc1.consul'
+
+## CONSUL_TLS_SERVER_NAME that fits: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_TLS_SERVER_NAME that fits: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_TLS_SERVER_NAME that does not: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_TLS_SERVER_NAME='x.test'
+
+## CONSUL_TLS_SERVER_NAME that does not: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<T>/v1/kv/k": tls: failed to verify certificate: x509: certificate is valid for server.dc1.consul, localhost, not x.test
+
+## -tls-server-name over the variable: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<T>'
+CONSUL_TLS_SERVER_NAME='x.test'
+
+## -tls-server-name over the variable: consul kv get -tls-server-name=localhost k
+exit 0
+stdout: v
+
+## -tls-server-name over the variable: T got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## client certificate wanted, none given: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<M>'
+
+## client certificate wanted, none given: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<M>/v1/kv/k": remote error: tls: certificate required
+
+## client certificate from the variables: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_CLIENT_CERT='/tmp/w/tls/dc1-client-consul-0.pem'
+CONSUL_CLIENT_KEY='/tmp/w/tls/dc1-client-consul-0-key.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<M>'
+
+## client certificate from the variables: consul kv get k
+exit 0
+stdout: v
+
+## client certificate from the variables: M got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## client certificate from the flags: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<M>'
+
+## client certificate from the flags: consul kv get -client-cert=/tmp/w/tls/dc1-client-consul-0.pem -client-key=/tmp/w/tls/dc1-client-consul-0-key.pem k
+exit 0
+stdout: v
+
+## client certificate from the flags: M got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## client certificate without its key: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_CLIENT_CERT='/tmp/w/tls/dc1-client-consul-0.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<M>'
+
+## client certificate without its key: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: both client cert and client key must be provided
+
+## a key without its certificate: environment
+CONSUL_CACERT='/tmp/w/tls/consul-agent-ca.pem'
+CONSUL_CLIENT_KEY='/tmp/w/tls/dc1-client-consul-0-key.pem'
+CONSUL_HTTP_ADDR='https://127.0.0.1:<M>'
+
+## a key without its certificate: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: both client cert and client key must be provided

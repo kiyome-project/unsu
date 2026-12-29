@@ -1,0 +1,129 @@
+## delete: consul kv delete -recurse a
+exit 0
+stdout: Success! Deleted keys with prefix: a
+
+## delete: requests
+DELETE /v1/kv/a?recurse= -> 200 true
+
+## what is left
+["c"]
+
+## delete: consul kv delete -recurse a/
+exit 0
+stdout: Success! Deleted keys with prefix: a/
+
+## delete: requests
+DELETE /v1/kv/a/?recurse= -> 200 true
+
+## what is left
+["a", "ab", "c"]
+
+## delete: consul kv delete -recurse /a
+exit 0
+stdout: Success! Deleted keys with prefix: a
+
+## delete: requests
+DELETE /v1/kv/a?recurse= -> 200 true
+
+## what is left
+["c"]
+
+## delete: consul kv delete -recurse ""
+exit 0
+stdout: Success! Deleted keys with prefix: 
+
+## delete: requests
+DELETE /v1/kv/?recurse= -> 200 true
+
+## what is left
+[]
+
+## delete: consul kv delete -recurse
+exit 0
+stdout: Success! Deleted keys with prefix: 
+
+## delete: requests
+DELETE /v1/kv/?recurse= -> 200 true
+
+## what is left
+[]
+
+## delete: consul kv delete ""
+exit 1
+stderr: Error! Missing KEY argument
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete
+exit 1
+stderr: Error! Missing KEY argument
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete -recurse -cas -modify-index=1 a
+exit 1
+stderr: Cannot specify both -cas and -recurse!
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete -cas a
+exit 1
+stderr: Cannot delete a key that does not exist. Provide a -modify-index greater than than 0.
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete -modify-index=1 a
+exit 1
+stderr: Cannot specify -modify-index without -cas!
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete -cas -modify-index=0 a
+exit 1
+stderr: Cannot delete a key that does not exist. Provide a -modify-index greater than than 0.
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete a c
+exit 1
+stderr: Too many arguments (expected 1, got 2)
+
+## delete: requests
+
+
+## what is left
+["a", "a/b", "ab", "c"]
+
+## delete: consul kv delete -recurse /
+exit 0
+stdout: Success! Deleted keys with prefix: 
+
+## delete: requests
+DELETE /v1/kv/?recurse= -> 200 true
+
+## what is left
+[]

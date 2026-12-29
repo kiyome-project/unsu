@@ -1,0 +1,174 @@
+## run: consul kv get -namespace=x k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 400 (Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/kv/k?ns=x -> 400 Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature
+
+## run: consul kv get -partition=x k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/kv/k?partition=x -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+
+## run: consul kv get -namespace=default -partition=default k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 400 (Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/kv/k?ns=default&partition=default -> 400 Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature
+
+## run: consul kv get -namespace= -partition= k
+exit 0
+stdout: v
+
+## run: requests
+GET /v1/kv/k -> 200 k flags=0 value='v' session=None
+
+## run: consul kv put -namespace=x k2 v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 400 (Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature)
+
+## run: requests
+PUT /v1/kv/k2?ns=x body='v' -> 400 Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature
+
+## run: consul kv put -partition=x k2 v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+
+## run: requests
+PUT /v1/kv/k2?partition=x body='v' -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+
+## run: consul catalog nodes -namespace=x
+exit 1
+stderr: flag provided but not defined: -namespace
+stderr: (usage, not kept)
+
+## run: requests
+
+
+## run: consul catalog nodes -partition=x
+exit 1
+stderr: Error listing nodes: Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/catalog/nodes?partition=x -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+
+## run: consul catalog services -namespace=x
+exit 1
+stderr: Error listing services: Unexpected response code: 400 (Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/catalog/services?ns=x -> 400 Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature
+
+## run: consul services register -namespace=x -name=s
+exit 1
+stderr: Error registering service "s": Unexpected response code: 400 (Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature)
+
+## run: requests
+PUT /v1/agent/service/register?ns=x body='{"Name":"s","Check":null,"Checks":null}\n' -> 400 Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature
+
+## run: consul services register -partition=x -name=s
+exit 1
+stderr: Error registering service "s": Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+
+## run: requests
+PUT /v1/agent/service/register?partition=x body='{"Name":"s","Check":null,"Checks":null}\n' -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+
+## run: consul lock -namespace=x l true
+exit 1
+stderr: flag provided but not defined: -namespace
+stderr: (usage, not kept)
+
+## run: requests
+
+
+## run: consul lock -partition=x l true
+exit 1
+stderr: flag provided but not defined: -partition
+stderr: (usage, not kept)
+
+## run: requests
+
+
+## run: consul members -partition=x
+exit 1
+stderr: Error retrieving members: Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/agent/members?partition=x&segment=_all -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+
+## run: consul members -partition=default
+exit 1
+stderr: Error retrieving members: Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+
+## run: requests
+GET /v1/agent/members?partition=default&segment=_all -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+
+## run: consul members -segment=x
+exit 1
+stderr: Error retrieving members: Unexpected response code: 500 (Network segments are not supported in this version of Consul)
+
+## run: requests
+GET /v1/agent/members?segment=x -> 500 Network segments are not supported in this version of Consul
+
+## run: consul members -segment=_all
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: s1    127.0.0.11:8301  alive   server  2.1.1  2         m7  default    <all>
+
+## run: requests
+GET /v1/agent/members?segment=_all -> 200 (a list of 1)
+
+## run: consul members -segment=
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: s1    127.0.0.11:8301  alive   server  2.1.1  2         m7  default    <default>
+
+## run: requests
+GET /v1/agent/members?segment= -> 200 (a list of 1)
+
+## run: consul operator autopilot set-config -disable-upgrade-migration=true -redundancy-zone-tag=zone -upgrade-version-tag=v
+exit 0
+stdout: Configuration updated!
+
+## run: requests
+GET /v1/operator/autopilot/configuration -> 200 {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}
+PUT /v1/operator/autopilot/configuration?cas=<n> body='{"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"zone","DisableUpgradeMigration":true,"UpgradeVersionTag":"v","CreateIndex":<n>,"ModifyIndex":<n>}\n' -> 200 true
+
+## run: consul operator autopilot get-config
+exit 0
+stdout: CleanupDeadServers = true
+stdout: LastContactThreshold = 200ms
+stdout: MaxTrailingLogs = 250
+stdout: MinQuorum = 0
+stdout: ServerStabilizationTime = 10s
+stdout: RedundancyZoneTag = "zone"
+stdout: DisableUpgradeMigration = true
+stdout: UpgradeVersionTag = "v"
+
+## run: requests
+GET /v1/operator/autopilot/configuration -> 200 {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"zone","DisableUpgradeMigration":true,"UpgradeVersionTag":"v","CreateIndex":<n>,"ModifyIndex":<n>}
+
+## run: consul operator autopilot set-config -disable-upgrade-migration=false -redundancy-zone-tag= -upgrade-version-tag=
+exit 0
+stdout: Configuration updated!
+
+## run: requests
+GET /v1/operator/autopilot/configuration -> 200 {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"zone","DisableUpgradeMigration":true,"UpgradeVersionTag":"v","CreateIndex":<n>,"ModifyIndex":<n>}
+PUT /v1/operator/autopilot/configuration?cas=<n> body='{"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}\n' -> 200 true
+
+## run: consul operator autopilot get-config
+exit 0
+stdout: CleanupDeadServers = true
+stdout: LastContactThreshold = 200ms
+stdout: MaxTrailingLogs = 250
+stdout: MinQuorum = 0
+stdout: ServerStabilizationTime = 10s
+stdout: RedundancyZoneTag = ""
+stdout: DisableUpgradeMigration = false
+stdout: UpgradeVersionTag = ""
+
+## run: requests
+GET /v1/operator/autopilot/configuration -> 200 {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}

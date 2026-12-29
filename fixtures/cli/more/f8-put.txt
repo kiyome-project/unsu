@@ -1,0 +1,226 @@
+## acquire: consul kv put -acquire -session=<id-1> lock v
+exit 0
+stdout: Success! Lock acquired on: lock
+
+## acquire: requests
+PUT /v1/kv/lock?acquire=<id-1> body='v' -> 200 true
+
+## acquire again, the same session: consul kv put -acquire -session=<id-1> lock v2
+exit 0
+stdout: Success! Lock acquired on: lock
+
+## acquire again, the same session: requests
+PUT /v1/kv/lock?acquire=<id-1> body='v2' -> 200 true
+
+## acquire, held by another: consul kv put -acquire -session=<id-2> lock v3
+exit 1
+stderr: Error! Did not acquire lock
+
+## acquire, held by another: requests
+PUT /v1/kv/lock?acquire=<id-2> body='v3' -> 200 false
+
+## a plain put on a held key: consul kv put lock v4
+exit 0
+stdout: Success! Data written to: lock
+
+## a plain put on a held key: requests
+PUT /v1/kv/lock body='v4' -> 200 true
+
+## release by another: consul kv put -release -session=<id-2> lock v5
+exit 1
+stderr: Error! Did not release lock
+
+## release by another: requests
+PUT /v1/kv/lock?release=<id-2> body='v5' -> 200 false
+
+## release: consul kv put -release -session=<id-1> lock v6
+exit 0
+stdout: Success! Lock released on: lock
+
+## release: requests
+PUT /v1/kv/lock?release=<id-1> body='v6' -> 200 true
+
+## release again: consul kv put -release -session=<id-1> lock v7
+exit 1
+stderr: Error! Did not release lock
+
+## release again: requests
+PUT /v1/kv/lock?release=<id-1> body='v7' -> 200 false
+
+## acquire, a session that is not there: consul kv put -acquire -session=<id-3> lock v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 500 (raft apply failed: invalid session "<id-3>")
+
+## acquire, a session that is not there: requests
+PUT /v1/kv/lock?acquire=<id-3> body='v' -> 500 raft apply failed: invalid session "<id-3>"
+
+## acquire, a session that is no UUID: consul kv put -acquire -session=x lock v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 500 (raft apply failed: invalid session "x")
+
+## acquire, a session that is no UUID: requests
+PUT /v1/kv/lock?acquire=x body='v' -> 500 raft apply failed: invalid session "x"
+
+## acquire without a session: consul kv put -acquire lock v
+exit 1
+stderr: Error! Missing -session (required with -acquire and -release)
+
+## acquire without a session: requests
+
+
+## release without a session: consul kv put -release lock v
+exit 1
+stderr: Error! Missing -session (required with -acquire and -release)
+
+## release without a session: requests
+
+
+## a session alone: consul kv put -session=<id-1> alone v
+exit 0
+stdout: Success! Data written to: alone
+
+## a session alone: requests
+PUT /v1/kv/alone body='v' -> 200 true
+
+## acquire and release: consul kv put -acquire -release -session=<id-1> both v
+exit 0
+stdout: Success! Lock acquired on: both
+
+## acquire and release: requests
+PUT /v1/kv/both?acquire=<id-1> body='v' -> 200 true
+
+## acquire and cas: consul kv put -acquire -cas -modify-index=0 -session=<id-1> both v
+exit 1
+stderr: Error! Did not write to both: CAS performed with index=0 and key already exists.
+
+## acquire and cas: requests
+PUT /v1/kv/both?cas=0 body='v' -> 200 false
+
+## a modify-index without cas: consul kv put -modify-index=1 both v
+exit 0
+stdout: Success! Data written to: both
+
+## a modify-index without cas: requests
+PUT /v1/kv/both body='v' -> 200 true
+
+## flags of 64 bits: consul kv put -flags=18446744073709551615 flags v
+exit 0
+stdout: Success! Data written to: flags
+
+## flags of 64 bits: requests
+PUT /v1/kv/flags?flags=18446744073709551615 body='v' -> 200 true
+
+## flags that are negative: consul kv put -flags=-1 flags v
+exit 1
+stderr: invalid value "-1" for flag -flags: parse error
+stderr: (usage, not kept)
+
+## flags that are negative: requests
+
+
+## base64: consul kv put -base64 b64 "AP/+Cg=="
+exit 0
+stdout: Success! Data written to: b64
+
+## base64: requests
+PUT /v1/kv/b64 body='\x00ÿþ\n' -> 200 true
+
+## base64 without its end: consul kv put -base64 b64 "AP/+Cg"
+exit 0
+stdout: Success! Data written to: b64
+stderr: Error! Cannot base 64 decode data: illegal base64 data at input byte 4
+
+## base64 without its end: requests
+PUT /v1/kv/b64 body='\x00ÿþ' -> 200 true
+
+## base64 that is none: consul kv put -base64 b64 "%%%"
+exit 0
+stdout: Success! Data written to: b64
+stderr: Error! Cannot base 64 decode data: illegal base64 data at input byte 0
+
+## base64 that is none: requests
+PUT /v1/kv/b64 -> 200 true
+
+## base64 from stdin with a newline: consul kv put -base64 b64in -
+exit 0
+stdout: Success! Data written to: b64in
+
+## base64 from stdin with a newline: requests
+PUT /v1/kv/b64in body='val' -> 200 true
+
+## three arguments: consul kv put a b c
+exit 1
+stderr: Error! Too many arguments (expected 1 or 2, got 3)
+
+## three arguments: requests
+
+
+## a flag after the key: consul kv put after -flags=3
+exit 0
+stdout: Success! Data written to: after
+
+## a flag after the key: requests
+PUT /v1/kv/after body='-flags=3' -> 200 true
+
+## no stdin: consul kv put none -
+exit 0
+stdout: Success! Data written to: none
+
+## no stdin: requests
+PUT /v1/kv/none -> 200 true
+
+## @ and a file that is not there: consul kv put none "@/nofile"
+exit 1
+stderr: Error! Failed to read file: open /nofile: no such file or directory
+
+## @ and a file that is not there: requests
+
+
+## @ alone: consul kv put at "@"
+exit 1
+stderr: Error! Failed to read file: open : no such file or directory
+
+## @ alone: requests
+
+
+## a value that begins with a dash: consul kv put dash -x
+exit 0
+stdout: Success! Data written to: dash
+
+## a value that begins with a dash: requests
+PUT /v1/kv/dash body='-x' -> 200 true
+
+## a value that begins with a backslash and @: consul kv put at "\\@x"
+exit 0
+stdout: Success! Data written to: at
+
+## a value that begins with a backslash and @: requests
+PUT /v1/kv/at body='\\@x' -> 200 true
+
+## a value that is no UTF-8: consul kv put bytes "(the bytes ff fe)"
+exit 0
+stdout: Success! Data written to: bytes
+
+## a value that is no UTF-8: requests
+PUT /v1/kv/bytes body='ÿþ' -> 200 true
+
+## 524288 bytes: consul kv put big "@/tmp/w/big"
+exit 0
+stdout: Success! Data written to: big
+
+## 524289 bytes: consul kv put big "@/tmp/w/big"
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 413 (Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.)
+
+## the store
+{"LockIndex": 0, "Key": "after", "Flags": 0, "Value": "-flags=3", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "alone", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "at", "Flags": 0, "Value": "\\@x", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "b64", "Flags": 0, "Value": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "b64in", "Flags": 0, "Value": "val", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "both", "Flags": 0, "Value": "v", "Session": "<id-1>", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "bytes", "Flags": 0, "Value": "\u00ff\u00fe", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "dash", "Flags": 0, "Value": "-x", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "flags", "Flags": 18446744073709551615, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "lock", "Flags": 0, "Value": "v6", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 0, "Key": "none", "Flags": 0, "Value": null, "CreateIndex": <n>, "ModifyIndex": <n>}

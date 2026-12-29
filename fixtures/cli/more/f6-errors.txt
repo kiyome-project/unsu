@@ -1,0 +1,1705 @@
+## refused: consul members
+exit 1
+stderr: Error retrieving members: Get "http://127.0.0.1:<A>/v1/agent/members?segment=_all": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul members
+exit 1
+stderr: Error retrieving members: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul members
+exit 1
+stderr: Error retrieving members: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul members
+exit 1
+stderr: Error retrieving members: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul members
+exit 1
+stderr: Error retrieving members: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul members
+exit 1
+stderr: Error retrieving members: EOF
+
+## empty: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul members
+exit 2
+
+## null: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul members
+exit 1
+stderr: Error retrieving members: Get "http://127.0.0.1:<A>/v1/agent/members?segment=_all": EOF
+
+## closed: A got
+GET /v1/agent/members?segment=_all {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul info
+exit 1
+stderr: Error querying agent: Get "http://127.0.0.1:<A>/v1/agent/self": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul info
+exit 1
+stderr: Error querying agent: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul info
+exit 1
+stderr: Error querying agent: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul info
+exit 1
+stderr: Error querying agent: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul info
+exit 1
+stderr: Error querying agent: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul info
+exit 1
+stderr: Error querying agent: EOF
+
+## empty: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul info
+exit 1
+stderr: Agent response did not contain 'Stats' key: map[]
+
+## null: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul info
+exit 1
+stderr: Error querying agent: Get "http://127.0.0.1:<A>/v1/agent/self": EOF
+
+## closed: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: Get "http://127.0.0.1:<A>/v1/catalog/datacenters": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: EOF
+
+## empty: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul catalog datacenters
+exit 0
+
+## null: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul catalog datacenters
+exit 1
+stderr: Error listing datacenters: Get "http://127.0.0.1:<A>/v1/catalog/datacenters": EOF
+
+## closed: A got
+GET /v1/catalog/datacenters {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul catalog nodes
+exit 1
+stderr: Error listing nodes: Get "http://127.0.0.1:<A>/v1/catalog/nodes": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul catalog nodes
+exit 1
+stderr: Error listing nodes: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul catalog nodes
+exit 1
+stderr: Error listing nodes: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul catalog nodes
+exit 1
+stderr: Error listing nodes: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul catalog nodes
+exit 1
+stderr: Error listing nodes: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul catalog nodes
+exit 1
+stderr: Error listing nodes: EOF
+
+## empty: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul catalog nodes
+exit 0
+stderr: No nodes match the given query - try expanding your search.
+
+## null: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul catalog nodes
+exit 1
+stderr: Error listing nodes: Get "http://127.0.0.1:<A>/v1/catalog/nodes": EOF
+
+## closed: A got
+GET /v1/catalog/nodes {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul catalog services
+exit 1
+stderr: Error listing services: Get "http://127.0.0.1:<A>/v1/catalog/services": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul catalog services
+exit 1
+stderr: Error listing services: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul catalog services
+exit 1
+stderr: Error listing services: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul catalog services
+exit 1
+stderr: Error listing services: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul catalog services
+exit 1
+stderr: Error listing services: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul catalog services
+exit 1
+stderr: Error listing services: EOF
+
+## empty: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul catalog services
+exit 0
+stderr: No services match the given query - try expanding your search.
+
+## null: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul catalog services
+exit 1
+stderr: Error listing services: Get "http://127.0.0.1:<A>/v1/catalog/services": EOF
+
+## closed: A got
+GET /v1/catalog/services {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: Get "http://127.0.0.1:<A>/v1/catalog/node/x": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: EOF
+
+## empty: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul catalog services -node=x
+exit 0
+stderr: No services match the given query - try expanding your search.
+
+## null: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul catalog services -node=x
+exit 1
+stderr: Error listing services for node: Get "http://127.0.0.1:<A>/v1/catalog/node/x": EOF
+
+## closed: A got
+GET /v1/catalog/node/x {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul services register -name=x
+exit 1
+stderr: Error registering service "x": Put "http://127.0.0.1:<A>/v1/agent/service/register": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul services register -name=x
+exit 1
+stderr: Error registering service "x": Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## 403: consul services register -name=x
+exit 1
+stderr: Error registering service "x": Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## 404: consul services register -name=x
+exit 1
+stderr: Error registering service "x": Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## no JSON: consul services register -name=x
+exit 0
+stdout: Registered service: x
+
+## no JSON: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## empty: consul services register -name=x
+exit 0
+stdout: Registered service: x
+
+## empty: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## null: consul services register -name=x
+exit 0
+stdout: Registered service: x
+
+## null: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## closed: consul services register -name=x
+exit 1
+stderr: Error registering service "x": Put "http://127.0.0.1:<A>/v1/agent/service/register": EOF
+
+## closed: A got
+PUT /v1/agent/service/register {"Content-Type": "application/json; charset=utf-8"} body='{"Name":"x","Check":null,"Checks":null}\n'
+
+## refused: consul services deregister -id=x
+exit 1
+stderr: Error deregistering service "": Put "http://127.0.0.1:<A>/v1/agent/service/deregister/x": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul services deregister -id=x
+exit 1
+stderr: Error deregistering service "": Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul services deregister -id=x
+exit 1
+stderr: Error deregistering service "": Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul services deregister -id=x
+exit 1
+stderr: Error deregistering service "": Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul services deregister -id=x
+exit 0
+stdout: Deregistered service: x
+
+## no JSON: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul services deregister -id=x
+exit 0
+stdout: Deregistered service: x
+
+## empty: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul services deregister -id=x
+exit 0
+stdout: Deregistered service: x
+
+## null: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul services deregister -id=x
+exit 1
+stderr: Error deregistering service "": Put "http://127.0.0.1:<A>/v1/agent/service/deregister/x": EOF
+
+## closed: A got
+PUT /v1/agent/service/deregister/x {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv get k
+exit 1
+stderr: Error! No key exists at: k
+
+## 404: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv get k
+exit 1
+stderr: Error querying Consul agent: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv get k
+exit 1
+stderr: Error querying Consul agent: EOF
+
+## empty: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv get k
+exit 1
+stderr: Error! No key exists at: k
+
+## null: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k": EOF
+
+## closed: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv get -recurse k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k?recurse=": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv get -recurse k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv get -recurse k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv get -recurse k
+exit 0
+
+## 404: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv get -recurse k
+exit 1
+stderr: Error querying Consul agent: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv get -recurse k
+exit 1
+stderr: Error querying Consul agent: EOF
+
+## empty: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv get -recurse k
+exit 0
+
+## null: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv get -recurse k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k?recurse=": EOF
+
+## closed: A got
+GET /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv get -keys k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k?keys=&separator=%2F": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv get -keys k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv get -keys k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv get -keys k
+exit 0
+
+## 404: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv get -keys k
+exit 1
+stderr: Error querying Consul agent: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv get -keys k
+exit 1
+stderr: Error querying Consul agent: EOF
+
+## empty: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv get -keys k
+exit 0
+
+## null: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv get -keys k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k?keys=&separator=%2F": EOF
+
+## closed: A got
+GET /v1/kv/k?keys=&separator=%2F {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Put "http://127.0.0.1:<A>/v1/kv/k": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## 403: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## 404: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## no JSON: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## no JSON: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## empty: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## empty: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## null: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## null: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## closed: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Put "http://127.0.0.1:<A>/v1/kv/k": EOF
+
+## closed: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream"} body='v'
+
+## refused: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: Put "http://127.0.0.1:<A>/v1/kv/k?cas=0": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## 403: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## 404: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## no JSON: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: CAS performed with index=0 and key already exists.
+
+## no JSON: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## empty: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: CAS performed with index=0 and key already exists.
+
+## empty: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## null: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: CAS performed with index=0 and key already exists.
+
+## null: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## closed: consul kv put -cas k v
+exit 1
+stderr: Error! Did not write to k: Put "http://127.0.0.1:<A>/v1/kv/k?cas=0": EOF
+
+## closed: A got
+PUT /v1/kv/k?cas=0 {"Content-Type": "application/octet-stream"} body='v'
+
+## refused: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Failed writing data: Put "http://127.0.0.1:<A>/v1/kv/k?acquire=s": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## 403: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## 404: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## no JSON: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Did not acquire lock
+
+## no JSON: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## empty: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Did not acquire lock
+
+## empty: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## null: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Did not acquire lock
+
+## null: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## closed: consul kv put -acquire -session=s k v
+exit 1
+stderr: Error! Failed writing data: Put "http://127.0.0.1:<A>/v1/kv/k?acquire=s": EOF
+
+## closed: A got
+PUT /v1/kv/k?acquire=s {"Content-Type": "application/octet-stream"} body='v'
+
+## refused: consul kv delete k
+exit 1
+stderr: Error deleting key k: Delete "http://127.0.0.1:<A>/v1/kv/k": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv delete k
+exit 1
+stderr: Error deleting key k: Unexpected response code: 500 (boom)
+
+## 500: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv delete k
+exit 1
+stderr: Error deleting key k: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv delete k
+exit 1
+stderr: Error deleting key k: Unexpected response code: 404 ()
+
+## 404: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv delete k
+exit 0
+stdout: Success! Deleted key: k
+
+## no JSON: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv delete k
+exit 0
+stdout: Success! Deleted key: k
+
+## empty: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv delete k
+exit 0
+stdout: Success! Deleted key: k
+
+## null: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv delete k
+exit 1
+stderr: Error deleting key k: Delete "http://127.0.0.1:<A>/v1/kv/k": EOF
+
+## closed: A got
+DELETE /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv delete -recurse k
+exit 1
+stderr: Error! Did not delete prefix k: Delete "http://127.0.0.1:<A>/v1/kv/k?recurse=": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv delete -recurse k
+exit 1
+stderr: Error! Did not delete prefix k: Unexpected response code: 500 (boom)
+
+## 500: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv delete -recurse k
+exit 1
+stderr: Error! Did not delete prefix k: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv delete -recurse k
+exit 1
+stderr: Error! Did not delete prefix k: Unexpected response code: 404 ()
+
+## 404: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv delete -recurse k
+exit 0
+stdout: Success! Deleted keys with prefix: k
+
+## no JSON: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv delete -recurse k
+exit 0
+stdout: Success! Deleted keys with prefix: k
+
+## empty: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv delete -recurse k
+exit 0
+stdout: Success! Deleted keys with prefix: k
+
+## null: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv delete -recurse k
+exit 1
+stderr: Error! Did not delete prefix k: Delete "http://127.0.0.1:<A>/v1/kv/k?recurse=": EOF
+
+## closed: A got
+DELETE /v1/kv/k?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: Delete "http://127.0.0.1:<A>/v1/kv/k?cas=<n>": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: Unexpected response code: 500 (boom)
+
+## 500: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: Unexpected response code: 404 ()
+
+## 404: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: CAS failed
+
+## no JSON: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: CAS failed
+
+## empty: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: CAS failed
+
+## null: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv delete -cas -modify-index=1 k
+exit 1
+stderr: Error! Did not delete key k: Delete "http://127.0.0.1:<A>/v1/kv/k?cas=<n>": EOF
+
+## closed: A got
+DELETE /v1/kv/k?cas=<n> {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv export
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/?recurse=": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv export
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul kv export
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul kv export
+exit 0
+stdout: []
+
+## 404: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul kv export
+exit 1
+stderr: Error querying Consul agent: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul kv export
+exit 1
+stderr: Error querying Consul agent: EOF
+
+## empty: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul kv export
+exit 0
+stdout: []
+
+## null: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul kv export
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/?recurse=": EOF
+
+## closed: A got
+GET /v1/kv/?recurse= {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 1
+stderr: Error! Failed writing data for key a: Put "http://127.0.0.1:<A>/v1/kv/a": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 1
+stderr: Error! Failed writing data for key a: Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## 403: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 1
+stderr: Error! Failed writing data for key a: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## 404: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 1
+stderr: Error! Failed writing data for key a: Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## no JSON: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 0
+stdout: Imported: a
+
+## no JSON: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## empty: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 0
+stdout: Imported: a
+
+## empty: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## null: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 0
+stdout: Imported: a
+
+## null: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## closed: consul kv import "[{\"key\":\"a\",\"flags\":0,\"value\":\"\"}]"
+exit 1
+stderr: Error! Failed writing data for key a: Put "http://127.0.0.1:<A>/v1/kv/a": EOF
+
+## closed: A got
+PUT /v1/kv/a {"Content-Type": "application/octet-stream"}
+
+## refused: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/agent/self": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul lock l true
+exit 1
+stderr: Error querying Consul agent: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul lock l true
+exit 1
+stderr: Error querying Consul agent: EOF
+
+## empty: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul lock l true
+exit 2
+stderr: panic: interface conversion: interface {} is nil, not string
+stderr: (a stack trace, not kept)
+
+## null: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/agent/self": EOF
+
+## closed: A got
+GET /v1/agent/self {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Get "http://127.0.0.1:<A>/v1/operator/raft/configuration": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: EOF
+
+## empty: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator raft list-peers
+exit 0
+stdout: Node  ID  Address  State  Voter  RaftProtocol  Commit Index  Trails Leader By
+
+## null: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Get "http://127.0.0.1:<A>/v1/operator/raft/configuration": EOF
+
+## closed: A got
+GET /v1/operator/raft/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator raft remove-peer -id=x
+exit 1
+stderr: Error removing peer: Delete "http://127.0.0.1:<A>/v1/operator/raft/peer?id=x": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator raft remove-peer -id=x
+exit 1
+stderr: Error removing peer: Unexpected response code: 500 (boom)
+
+## 500: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator raft remove-peer -id=x
+exit 1
+stderr: Error removing peer: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator raft remove-peer -id=x
+exit 1
+stderr: Error removing peer: Unexpected response code: 404 ()
+
+## 404: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator raft remove-peer -id=x
+exit 0
+stdout: Removed peer with id "x"
+
+## no JSON: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator raft remove-peer -id=x
+exit 0
+stdout: Removed peer with id "x"
+
+## empty: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator raft remove-peer -id=x
+exit 0
+stdout: Removed peer with id "x"
+
+## null: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator raft remove-peer -id=x
+exit 1
+stderr: Error removing peer: Delete "http://127.0.0.1:<A>/v1/operator/raft/peer?id=x": EOF
+
+## closed: A got
+DELETE /v1/operator/raft/peer?id=x {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator raft remove-peer -address=x
+exit 1
+stderr: Error removing peer: Delete "http://127.0.0.1:<A>/v1/operator/raft/peer?address=x": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator raft remove-peer -address=x
+exit 1
+stderr: Error removing peer: Unexpected response code: 500 (boom)
+
+## 500: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator raft remove-peer -address=x
+exit 1
+stderr: Error removing peer: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator raft remove-peer -address=x
+exit 1
+stderr: Error removing peer: Unexpected response code: 404 ()
+
+## 404: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator raft remove-peer -address=x
+exit 0
+stdout: Removed peer with address "x"
+
+## no JSON: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator raft remove-peer -address=x
+exit 0
+stdout: Removed peer with address "x"
+
+## empty: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator raft remove-peer -address=x
+exit 0
+stdout: Removed peer with address "x"
+
+## null: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator raft remove-peer -address=x
+exit 1
+stderr: Error removing peer: Delete "http://127.0.0.1:<A>/v1/operator/raft/peer?address=x": EOF
+
+## closed: A got
+DELETE /v1/operator/raft/peer?address=x {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership Post "http://127.0.0.1:<A>/v1/operator/raft/transfer-leader": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership Unexpected response code: 500 (boom)
+
+## 500: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership Unexpected response code: 404 ()
+
+## 404: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership invalid character '<' looking for beginning of value
+
+## no JSON: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership EOF
+
+## empty: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership
+
+## null: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator raft transfer-leader
+exit 1
+stderr: Error transfering leadership: Failed to transfer leadership Post "http://127.0.0.1:<A>/v1/operator/raft/transfer-leader": EOF
+
+## closed: A got
+POST /v1/operator/raft/transfer-leader {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: Get "http://127.0.0.1:<A>/v1/operator/autopilot/configuration": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: EOF
+
+## empty: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator autopilot get-config
+exit 0
+stdout: CleanupDeadServers = false
+stdout: LastContactThreshold = 0s
+stdout: MaxTrailingLogs = 0
+stdout: MinQuorum = 0
+stdout: ServerStabilizationTime = 0s
+stdout: RedundancyZoneTag = ""
+stdout: DisableUpgradeMigration = false
+stdout: UpgradeVersionTag = ""
+
+## null: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: Get "http://127.0.0.1:<A>/v1/operator/autopilot/configuration": EOF
+
+## closed: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: Get "http://127.0.0.1:<A>/v1/operator/autopilot/configuration": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: EOF
+
+## empty: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator autopilot set-config
+exit 2
+stderr: panic: runtime error: invalid memory address or nil pointer dereference
+stderr: (a stack trace, not kept)
+
+## null: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator autopilot set-config
+exit 1
+stderr: Error querying Autopilot configuration: Get "http://127.0.0.1:<A>/v1/operator/autopilot/configuration": EOF
+
+## closed: A got
+GET /v1/operator/autopilot/configuration {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: Get "http://127.0.0.1:<A>/v1/operator/autopilot/state": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: invalid character '<' looking for beginning of value
+
+## no JSON: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: EOF
+
+## empty: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul operator autopilot state
+exit 0
+stdout: Healthy:                      false
+stdout: Failure Tolerance:            0
+stdout: Optimistic Failure Tolerance: 0
+stdout: Leader:                       
+stdout: Voters:
+stdout: Servers:
+stdout: 
+
+## null: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: Get "http://127.0.0.1:<A>/v1/operator/autopilot/state": EOF
+
+## closed: A got
+GET /v1/operator/autopilot/state {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Get "http://127.0.0.1:<A>/v1/snapshot": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Unexpected response code: 500 (boom)
+
+## 500: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## 403: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## 404: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Unexpected response code: 404 ()
+
+## 404: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## no JSON: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error verifying snapshot file: failed to decompress snapshot: unexpected EOF
+
+## no JSON: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## empty: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error verifying snapshot file: failed to decompress snapshot: EOF
+
+## empty: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## null: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error verifying snapshot file: failed to decompress snapshot: unexpected EOF
+
+## null: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## closed: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Get "http://127.0.0.1:<A>/v1/snapshot": EOF
+
+## closed: A got
+GET /v1/snapshot {"Content-Type": "application/json; charset=utf-8"}
+
+## refused: consul snapshot restore /tmp/w/any
+exit 1
+stderr: Error restoring snapshot: Put "http://127.0.0.1:<A>/v1/snapshot": dial tcp 127.0.0.1:<A>: connect: connection refused
+
+## 500: consul snapshot restore /tmp/w/any
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 500 (boom)
+
+## 500: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## 403: consul snapshot restore /tmp/w/any
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 403 (Permission denied)
+
+## 403: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## 404: consul snapshot restore /tmp/w/any
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 404 ()
+
+## 404: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## no JSON: consul snapshot restore /tmp/w/any
+exit 0
+stdout: Restored snapshot
+
+## no JSON: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## empty: consul snapshot restore /tmp/w/any
+exit 0
+stdout: Restored snapshot
+
+## empty: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## null: consul snapshot restore /tmp/w/any
+exit 0
+stdout: Restored snapshot
+
+## null: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## closed: consul snapshot restore /tmp/w/any
+exit 1
+stderr: Error restoring snapshot: Put "http://127.0.0.1:<A>/v1/snapshot": EOF
+
+## closed: A got
+PUT /v1/snapshot {"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"}
+
+## another CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## another CA: consul members
+exit 1
+stderr: Error retrieving members: Get "https://127.0.0.1:<A>/v1/agent/members?segment=_all": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## https to a plain port: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https to a plain port: consul members
+exit 1
+stderr: Error retrieving members: Get "https://127.0.0.1:<A>/v1/agent/members?segment=_all": http: server gave HTTP response to HTTPS client
+
+## http to a TLS port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## http to a TLS port: consul members
+exit 1
+stderr: Error retrieving members: Get "http://127.0.0.1:<A>/v1/agent/members?segment=_all": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<A>: <read or write>: connection reset by peer
+
+## another CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## another CA: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## https to a plain port: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https to a plain port: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## http to a TLS port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## http to a TLS port: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<A>: <read or write>: connection reset by peer
+
+## another CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## another CA: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Put "https://127.0.0.1:<A>/v1/kv/k": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## https to a plain port: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https to a plain port: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Put "https://127.0.0.1:<A>/v1/kv/k": http: server gave HTTP response to HTTPS client
+
+## http to a TLS port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## http to a TLS port: consul kv put k v
+exit 1
+stderr: Error! Failed writing data: Put "http://127.0.0.1:<A>/v1/kv/k": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<A>: <read or write>: connection reset by peer
+
+## another CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## another CA: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Get "https://127.0.0.1:<A>/v1/snapshot": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## https to a plain port: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https to a plain port: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Get "https://127.0.0.1:<A>/v1/snapshot": http: server gave HTTP response to HTTPS client
+
+## http to a TLS port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## http to a TLS port: consul snapshot save /tmp/w/s.snap
+exit 1
+stderr: Error saving snapshot: Get "http://127.0.0.1:<A>/v1/snapshot": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<A>: <read or write>: connection reset by peer
+
+## another CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## another CA: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Get "https://127.0.0.1:<A>/v1/operator/raft/configuration": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## https to a plain port: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https to a plain port: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Get "https://127.0.0.1:<A>/v1/operator/raft/configuration": http: server gave HTTP response to HTTPS client
+
+## http to a TLS port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## http to a TLS port: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Get "http://127.0.0.1:<A>/v1/operator/raft/configuration": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<A>: <read or write>: connection reset by peer
+
+## another CA: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## another CA: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/agent/self": tls: failed to verify certificate: x509: certificate signed by unknown authority
+
+## https to a plain port: environment
+CONSUL_HTTP_ADDR='https://127.0.0.1:<A>'
+
+## https to a plain port: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Get "https://127.0.0.1:<A>/v1/agent/self": http: server gave HTTP response to HTTPS client
+
+## http to a TLS port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## http to a TLS port: consul lock l true
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>/v1/agent/self": <read or write> tcp 127.0.0.1:<port>->127.0.0.1:<A>: <read or write>: connection reset by peer
+
+## 500 with 9000 bytes and control characters in the body: stderr
+9074 bytes, the end b'xxxxxxxxxx\x1b[31mred\x00end)\n'
+
+## no answer for 100 s
+members: still waiting
+info: still waiting
+catalog datacenters: still waiting
+catalog nodes: still waiting
+catalog services: still waiting
+catalog services -node=x: still waiting
+services register -name=x: still waiting
+services deregister -id=x: still waiting
+kv get k: still waiting
+kv get -recurse k: still waiting
+kv get -keys k: still waiting
+kv put k v: still waiting
+kv put -cas k v: still waiting
+kv put -acquire -session=s k v: still waiting
+kv delete k: still waiting
+kv delete -recurse k: still waiting
+kv delete -cas -modify-index=1 k: still waiting
+kv export: still waiting
+kv import [{"key":"a","flags":0,"value":""}]: still waiting
+lock l true: still waiting
+operator raft list-peers: still waiting
+operator raft remove-peer -id=x: still waiting
+operator raft remove-peer -address=x: still waiting
+operator raft transfer-leader: still waiting
+operator autopilot get-config: still waiting
+operator autopilot set-config: still waiting
+operator autopilot state: still waiting
+snapshot save /tmp/w/s.snap: still waiting
+snapshot restore /tmp/w/any: still waiting

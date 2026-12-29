@@ -1,0 +1,279 @@
+## a new file: consul snapshot save /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## a new file: requests
+GET /v1/snapshot -> 200 (a snapshot)
+
+## a new file: files
+a.snap 0o600 file a snapshot
+
+## -stale: consul snapshot save -stale /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -stale: requests
+GET /v1/snapshot?stale= -> 200 (a snapshot)
+
+## -stale: files
+a.snap 0o600 file a snapshot
+
+## over a file with mode 0640: consul snapshot save /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## over a file with mode 0640: files
+a.snap 0o600 file a snapshot
+
+## over a file that is read-only: consul snapshot save /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## over a file that is read-only: files
+a.snap 0o600 file a snapshot
+
+## an old .unverified: consul snapshot save /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## an old .unverified: files
+a.snap 0o600 file a snapshot
+
+## over a link: consul snapshot save /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## over a link: files
+a.snap 0o600 file a snapshot
+t 0o644 file 6 bytes, no snapshot
+
+## .unverified is a link: consul snapshot save /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## .unverified is a link: files
+a.snap 0o600 file a snapshot
+t 0o644 file 6 bytes, no snapshot
+
+## a directory that is not there: consul snapshot save /tmp/w/snap/no/a.snap
+exit 1
+stderr: Error writing unverified snapshot file: open /tmp/w/snap/no/a.snap.unverified.tmp<n>: no such file or directory
+
+## a directory that is not there: files
+nothing
+
+## two arguments: consul snapshot save /tmp/w/snap/a.snap /tmp/w/snap/b.snap
+exit 1
+stderr: Too many arguments (expected 1, got 2)
+
+## two arguments: files
+nothing
+
+## -append-filename=version,dc on a: consul snapshot save "-append-filename=version,dc" /tmp/w/snap/a
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,dc on a: files
+a-2.1.1-m7 0o600 file a snapshot
+
+## -append-filename=version,dc on a.b.snap: consul snapshot save "-append-filename=version,dc" /tmp/w/snap/a.b.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,dc on a.b.snap: files
+a.b-2.1.1-m7.snap 0o600 file a snapshot
+
+## -append-filename=version,dc on a.snap: consul snapshot save "-append-filename=version,dc" /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,dc on a.snap: files
+a-2.1.1-m7.snap 0o600 file a snapshot
+
+## -append-filename=version,dc on .snap: consul snapshot save "-append-filename=version,dc" /tmp/w/snap/.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,dc on .snap: files
+-2.1.1-m7.snap 0o600 file a snapshot
+
+## -append-filename=version,dc on a.: consul snapshot save "-append-filename=version,dc" /tmp/w/snap/a.
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,dc on a.: files
+a-2.1.1-m7. 0o600 file a snapshot
+
+## -append-filename=dc: consul snapshot save -append-filename=dc /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=dc: requests
+GET /v1/agent/self -> 200 (not kept)
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=dc: files
+a-m7.snap 0o600 file a snapshot
+
+## -append-filename=dc,version: consul snapshot save "-append-filename=dc,version" /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=dc,version: requests
+GET /v1/operator/autopilot/health -> 200 ({"Healthy":true,"FailureTolerance":0,"Servers":[{"ID":"<id-1>","Name":"s1","Address":"127.0.0.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":)
+GET /v1/agent/self -> 200 (not kept)
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=dc,version: files
+a-2.1.1-m7.snap 0o600 file a snapshot
+
+## -append-filename=version,version: consul snapshot save "-append-filename=version,version" /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,version: requests
+GET /v1/operator/autopilot/health -> 200 ({"Healthy":true,"FailureTolerance":0,"Servers":[{"ID":"<id-1>","Name":"s1","Address":"127.0.0.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":)
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=version,version: files
+a-2.1.1.snap 0o600 file a snapshot
+
+## -append-filename=node: consul snapshot save -append-filename=node /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=node: requests
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=node: files
+a.snap 0o600 file a snapshot
+
+## -append-filename=status: consul snapshot save -append-filename=status /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=status: requests
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=status: files
+a.snap 0o600 file a snapshot
+
+## -append-filename=version,dc,node,status: consul snapshot save "-append-filename=version,dc,node,status" /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version,dc,node,status: requests
+GET /v1/operator/autopilot/health -> 200 ({"Healthy":true,"FailureTolerance":0,"Servers":[{"ID":"<id-1>","Name":"s1","Address":"127.0.0.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":)
+GET /v1/agent/self -> 200 (not kept)
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=version,dc,node,status: files
+a-2.1.1-m7.snap 0o600 file a snapshot
+
+## -append-filename=bogus: consul snapshot save -append-filename=bogus /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=bogus: requests
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=bogus: files
+a.snap 0o600 file a snapshot
+
+## -append-filename=: consul snapshot save -append-filename= /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=: requests
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=: files
+a.snap 0o600 file a snapshot
+
+## -append-filename=version, dc: consul snapshot save "-append-filename=version, dc" /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=version, dc: requests
+GET /v1/operator/autopilot/health -> 200 ({"Healthy":true,"FailureTolerance":0,"Servers":[{"ID":"<id-1>","Name":"s1","Address":"127.0.0.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":)
+GET /v1/snapshot -> 200 (a snapshot)
+
+## -append-filename=version, dc: files
+a-2.1.1.snap 0o600 file a snapshot
+
+## -append-filename=node over -stale: consul snapshot save "-append-filename=node,status" -stale /tmp/w/snap/a.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>
+
+## -append-filename=node over -stale: requests
+GET /v1/snapshot?stale= -> 200 (a snapshot)
+
+## -append-filename=node over -stale: files
+a.snap 0o600 file a snapshot
+
+## cut in the middle, the length said, a file is there: consul snapshot save /tmp/w/snap/a.snap
+exit 1
+stderr: Error writing unverified snapshot file: unexpected EOF
+
+## cut in the middle, the length said, a file is there: files
+a.snap 0o644 file 3 bytes, no snapshot
+
+## half a file, whole by its length, a file is there: consul snapshot save /tmp/w/snap/a.snap
+exit 1
+stderr: Error verifying snapshot file: failed to read snapshot file: failed to read or write snapshot data: unexpected EOF
+
+## half a file, whole by its length, a file is there: files
+a.snap 0o644 file 3 bytes, no snapshot
+
+## an empty answer, a file is there: consul snapshot save /tmp/w/snap/a.snap
+exit 1
+stderr: Error verifying snapshot file: failed to decompress snapshot: EOF
+
+## an empty answer, a file is there: files
+a.snap 0o644 file 3 bytes, no snapshot
+
+## a wrong checksum, a file is there: consul snapshot save /tmp/w/snap/a.snap
+exit 1
+stderr: Error verifying snapshot file: failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"
+
+## a wrong checksum, a file is there: files
+a.snap 0o644 file 3 bytes, no snapshot
+
+## 500, a file is there: consul snapshot save /tmp/w/snap/a.snap
+exit 1
+stderr: Error saving snapshot: Unexpected response code: 500 (boom)
+
+## 500, a file is there: files
+a.snap 0o644 file 3 bytes, no snapshot
+
+## restore: a snapshot cut in the middle: consul snapshot restore /tmp/w/r.snap
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 500 (failed to read snapshot file: failed to read or write snapshot data: unexpected EOF)
+
+## restore: a snapshot cut in the middle: requests
+PUT /v1/snapshot the whole file -> 500 failed to read snapshot file: failed to read or write snapshot data: unexpected EOF
+
+## restore: no snapshot: consul snapshot restore /tmp/w/r.snap
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 500 (failed to decompress snapshot: unexpected EOF)
+
+## restore: no snapshot: requests
+PUT /v1/snapshot the whole file -> 500 failed to decompress snapshot: unexpected EOF
+
+## restore: an empty file: consul snapshot restore /tmp/w/r.snap
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 500 (failed to decompress snapshot: EOF)
+
+## restore: an empty file: requests
+PUT /v1/snapshot the whole file -> 500 failed to decompress snapshot: EOF
+
+## restore: a wrong checksum: consul snapshot restore /tmp/w/r.snap
+exit 1
+stderr: Error restoring snapshot: Unexpected response code: 500 (failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin")
+
+## restore: a wrong checksum: requests
+PUT /v1/snapshot the whole file -> 500 failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"
+
+## restore -stale: consul snapshot restore -stale /tmp/w/r.snap
+exit 0
+stdout: Restored snapshot

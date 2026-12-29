@@ -1,0 +1,510 @@
+## address from the variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## address from the variable: consul kv get k
+exit 0
+stdout: v
+
+## address from the variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## flag over variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## flag over variable: consul kv get "-http-addr=127.0.0.1:<B>" k
+exit 0
+stdout: v
+
+## flag over variable: B got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## empty flag: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## empty flag: consul kv get -http-addr= k
+exit 0
+stdout: v
+
+## empty flag: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## no address: environment
+CONSUL_HTTP_ADDR=''
+
+## no address: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://localhost:8500/v1/kv/k": dial tcp [::1]:8500: connect: connection refused
+
+## datacenter and stale: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## datacenter and stale: consul kv get -datacenter=dc9 -stale k
+exit 0
+stdout: v
+
+## datacenter and stale: A got
+GET /v1/kv/k?dc=dc9&stale= {"Content-Type": "application/json; charset=utf-8"}
+
+## token: -token: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## token: -token: consul kv get -token=flag k
+exit 0
+stdout: v
+
+## token: -token: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "flag"}
+
+## token: variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='var'
+
+## token: variable: consul kv get k
+exit 0
+stdout: v
+
+## token: variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "var"}
+
+## token: -token-file: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## token: -token-file: consul kv get -token-file=/tmp/w/t1 k
+exit 0
+stdout: v
+
+## token: -token-file: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "file1"}
+
+## token: file variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN_FILE='/tmp/w/t2'
+
+## token: file variable: consul kv get k
+exit 0
+stdout: v
+
+## token: file variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "file2"}
+
+## token: -token and variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='var'
+
+## token: -token and variable: consul kv get -token=flag k
+exit 0
+stdout: v
+
+## token: -token and variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "flag"}
+
+## token: -token and -token-file: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## token: -token and -token-file: consul kv get -token=flag -token-file=/tmp/w/t1 k
+exit 0
+stdout: v
+
+## token: -token and -token-file: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "file1"}
+
+## token: variable and file variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='var'
+CONSUL_HTTP_TOKEN_FILE='/tmp/w/t2'
+
+## token: variable and file variable: consul kv get k
+exit 0
+stdout: v
+
+## token: variable and file variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "file2"}
+
+## token: -token and file variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN_FILE='/tmp/w/t2'
+
+## token: -token and file variable: consul kv get -token=flag k
+exit 0
+stdout: v
+
+## token: -token and file variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "flag"}
+
+## token: -token-file and variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='var'
+
+## token: -token-file and variable: consul kv get -token-file=/tmp/w/t1 k
+exit 0
+stdout: v
+
+## token: -token-file and variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "file1"}
+
+## token: -token-file and file variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN_FILE='/tmp/w/t2'
+
+## token: -token-file and file variable: consul kv get -token-file=/tmp/w/t1 k
+exit 0
+stdout: v
+
+## token: -token-file and file variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "file1"}
+
+## token: empty -token and variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='var'
+
+## token: empty -token and variable: consul kv get -token= k
+exit 0
+stdout: v
+
+## token: empty -token and variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "var"}
+
+## token: empty variables: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN=''
+CONSUL_HTTP_TOKEN_FILE=''
+
+## token: empty variables: consul kv get k
+exit 0
+stdout: v
+
+## token: empty variables: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## token: empty file: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## token: empty file: consul kv get -token-file=/tmp/w/t0 k
+exit 0
+stdout: v
+
+## token: empty file: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## token: empty file and variable: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='var'
+
+## token: empty file and variable: consul kv get -token-file=/tmp/w/t0 k
+exit 0
+stdout: v
+
+## token: empty file and variable: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "var"}
+
+## token: file that is not there: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## token: file that is not there: consul kv get -token-file=/nofile k
+exit 1
+stderr: Error connecting to Consul agent: Error loading token file /nofile : open /nofile: no such file or directory
+
+## token: file variable that is not there: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN_FILE='/nofile'
+
+## token: file variable that is not there: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Error loading token file /nofile : open /nofile: no such file or directory
+
+## token: file variable that is not there, and -token: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN_FILE='/nofile'
+
+## token: file variable that is not there, and -token: consul kv get -token=flag k
+exit 0
+stdout: v
+
+## token: file variable that is not there, and -token: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "flag"}
+
+## CONSUL_HTTP_AUTH=user:pass: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH='user:pass'
+
+## CONSUL_HTTP_AUTH=user:pass: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_HTTP_AUTH=user:pass: A got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjpwYXNz", "Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_HTTP_AUTH=user: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH='user'
+
+## CONSUL_HTTP_AUTH=user: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_HTTP_AUTH=user: A got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjo=", "Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_HTTP_AUTH=:: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH=':'
+
+## CONSUL_HTTP_AUTH=:: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_HTTP_AUTH=:: A got
+GET /v1/kv/k {"Authorization": "Basic Og==", "Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_HTTP_AUTH=: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH=''
+
+## CONSUL_HTTP_AUTH=: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_HTTP_AUTH=: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_HTTP_AUTH=user:pa:ss: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH='user:pa:ss'
+
+## CONSUL_HTTP_AUTH=user:pa:ss: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_HTTP_AUTH=user:pa:ss: A got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjpwYTpzcw==", "Content-Type": "application/json; charset=utf-8"}
+
+## a user in the address: environment
+CONSUL_HTTP_ADDR='http://user:pass@127.0.0.1:<A>'
+
+## a user in the address: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://user:pass%40127.0.0.1:<A>/v1/kv/k": dial tcp: lookup user:pass@127.0.0.1: no such host
+
+## address http://127.0.0.1:<A>: environment
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>'
+
+## address http://127.0.0.1:<A>: consul kv get k
+exit 0
+stdout: v
+
+## address http://127.0.0.1:<A>: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## address http://127.0.0.1:<A>/: environment
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>/'
+
+## address http://127.0.0.1:<A>/: consul kv get k
+exit 0
+stdout: v
+
+## address http://127.0.0.1:<A>/: A got
+GET /kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## address http://127.0.0.1:<A>/base: environment
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>/base'
+
+## address http://127.0.0.1:<A>/base: consul kv get k
+exit 0
+stdout: v
+
+## address http://127.0.0.1:<A>/base: A got
+GET /base/v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## address http://127.0.0.1:<A>/base/: environment
+CONSUL_HTTP_ADDR='http://127.0.0.1:<A>/base/'
+
+## address http://127.0.0.1:<A>/base/: consul kv get k
+exit 0
+stdout: v
+
+## address http://127.0.0.1:<A>/base/: A got
+GET /base//v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## address 127.0.0.1:<A>/base: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>/base'
+
+## address 127.0.0.1:<A>/base: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<A>%2Fbase/v1/kv/k": dial tcp: lookup 127.0.0.1:<A>/base: no such host
+
+## address HTTP://127.0.0.1:<A>: environment
+CONSUL_HTTP_ADDR='HTTP://127.0.0.1:<A>'
+
+## address HTTP://127.0.0.1:<A>: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Unknown protocol scheme: HTTP
+
+## address localhost:<A>: environment
+CONSUL_HTTP_ADDR='localhost:<A>'
+
+## address localhost:<A>: consul kv get k
+exit 0
+stdout: v
+
+## address localhost:<A>: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## address :<A>: environment
+CONSUL_HTTP_ADDR=':<A>'
+
+## address :<A>: consul kv get k
+exit 0
+stdout: v
+
+## address :<A>: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## address 127.0.0.1: environment
+CONSUL_HTTP_ADDR='127.0.0.1'
+
+## address 127.0.0.1: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1/v1/kv/k": dial tcp 127.0.0.1:80: connect: connection refused
+
+## address tcp://127.0.0.1:<A>: environment
+CONSUL_HTTP_ADDR='tcp://127.0.0.1:<A>'
+
+## address tcp://127.0.0.1:<A>: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Unknown protocol scheme: tcp
+
+## address ftp://127.0.0.1:<A>: environment
+CONSUL_HTTP_ADDR='ftp://127.0.0.1:<A>'
+
+## address ftp://127.0.0.1:<A>: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Unknown protocol scheme: ftp
+
+## address ://127.0.0.1:<A>: environment
+CONSUL_HTTP_ADDR='://127.0.0.1:<A>'
+
+## address ://127.0.0.1:<A>: consul kv get k
+exit 1
+stderr: Error connecting to Consul agent: Unknown protocol scheme: 
+
+## address [::1]:<A>: environment
+CONSUL_HTTP_ADDR='[::1]:<A>'
+
+## address [::1]:<A>: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://[::1]:<A>/v1/kv/k": dial tcp [::1]:<A>: connect: connection refused
+
+## address  127.0.0.1:<A>: environment
+CONSUL_HTTP_ADDR=' 127.0.0.1:<A>'
+
+## address  127.0.0.1:<A>: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://%20127.0.0.1:<A>/v1/kv/k": dial tcp: lookup  127.0.0.1: no such host
+
+## address nosuch.test:8500: environment
+CONSUL_HTTP_ADDR='nosuch.test:8500'
+
+## address nosuch.test:8500: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://nosuch.test:8500/v1/kv/k": dial tcp: lookup nosuch.test on <resolver>: no such host
+
+## address unix:///tmp/w/http.sock: environment
+CONSUL_HTTP_ADDR='unix:///tmp/w/http.sock'
+
+## address unix:///tmp/w/http.sock: consul kv get k
+exit 0
+stdout: v
+
+## address unix:///tmp/w/http.sock: the socket got
+GET /v1/kv/k {"Connection": "close", "Content-Type": "application/json; charset=utf-8"}
+
+## address unix:///nosuch: environment
+CONSUL_HTTP_ADDR='unix:///nosuch'
+
+## address unix:///nosuch: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://localhost/v1/kv/k": dial unix /nosuch: connect: no such file or directory
+
+## address /tmp/w/http.sock: environment
+CONSUL_HTTP_ADDR='/tmp/w/http.sock'
+
+## address /tmp/w/http.sock: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://localhost/v1/kv/k": dial tcp [::1]:80: connect: connection refused
+
+## CONSUL_GRPC_ADDR: environment
+CONSUL_GRPC_ADDR='127.0.0.1:1'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## CONSUL_GRPC_ADDR: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_GRPC_ADDR: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_GRPC_CACERT: environment
+CONSUL_GRPC_CACERT='/nofile'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## CONSUL_GRPC_CACERT: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_GRPC_CACERT: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_GRPC_CAPATH: environment
+CONSUL_GRPC_CAPATH='/nofile'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## CONSUL_GRPC_CAPATH: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_GRPC_CAPATH: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_NAMESPACE: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_NAMESPACE='ns1'
+
+## CONSUL_NAMESPACE: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_NAMESPACE: A got
+GET /v1/kv/k?ns=ns1 {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_PARTITION: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_PARTITION='p1'
+
+## CONSUL_PARTITION: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_PARTITION: A got
+GET /v1/kv/k?partition=p1 {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_DATACENTER: environment
+CONSUL_DATACENTER='dc9'
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+
+## CONSUL_DATACENTER: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_DATACENTER: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
+
+## CONSUL_STALE: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_STALE='true'
+
+## CONSUL_STALE: consul kv get k
+exit 0
+stdout: v
+
+## CONSUL_STALE: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8"}
