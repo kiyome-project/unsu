@@ -9,6 +9,7 @@
 )] // test-only
 
 use kiyome_state::WatchSet;
+use proptest::prelude::*;
 use unsu_state::{
     EXPANSION_GROWTH_MAX, Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey,
     Write, write,
@@ -820,6 +821,62 @@ fn a_template_is_found_in_any_case() {
     assert_eq!(snap.resolve_query("mix\u{e9}"), Ok(None));
 }
 
+/// The template for `name`, by a look at every query.
+fn by_walk(snap: &Snapshot, name: &str) -> Option<String> {
+    let begins = |q: &&std::sync::Arc<PreparedQuery>| {
+        let start = name.as_bytes().get(..q.name.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(q.name.as_bytes()))
+    };
+    let templates = snap
+        .prepared_queries()
+        .filter(|q| !q.template.r#type.is_empty());
+    // Of names of one length the first by ID.
+    let longest = templates.filter(begins).min_by_key(|q| {
+        let len = q.name.len();
+        (std::cmp::Reverse(len), q.id.clone())
+    });
+    longest.map(|q| q.id.clone())
+}
+
+proptest! {
+    // req: PQ-001
+    #[test]
+    fn a_template_is_found_as_by_a_look_at_every_query(
+        // As from a snapshot of before: names twice, in two cases, and without a name.
+        stored in proptest::collection::vec(("[aAbé-]{0,3}", any::<bool>()), 0..12),
+        // Those that a write replaces and deletes.
+        renamed in proptest::collection::vec((0..12u8, "[aAbé-]{0,3}", any::<bool>()), 0..4),
+        deleted in proptest::collection::vec(0..12u8, 0..3),
+        names in proptest::collection::vec("[aAbBé-]{0,6}", 1..8),
+    ) {
+        let of = |n: u8, name: &str, is_template: bool| {
+            let q = query(n, name, "web");
+            if is_template { template(q, "") } else { q }
+        };
+        let mut r = Restore::new();
+        for (n, (name, is_template)) in (0..).zip(&stored) {
+            r.prepared_query(of(n, name, *is_template));
+        }
+        let mut store = Store::new();
+        r.install(&mut store, 1).unwrap();
+        // One that is refused changes nothing.
+        let writes = renamed
+            .iter()
+            .map(|(n, name, is_template)| ("update", of(*n, name, *is_template)))
+            .chain(deleted.iter().map(|n| ("delete", query(*n, "", ""))));
+        for (index, (op, q)) in (2..).zip(writes) {
+            let _ = run(&mut store, index, op, q);
+        }
+        let snap = store.snapshot();
+        for name in &names {
+            let found = snap.query_template_for(name).map(|q| q.id.clone());
+            prop_assert_eq!(found, by_walk(&snap, name), "{}", name);
+        }
+        // The name of no query, not even of a template without one.
+        prop_assert!(snap.prepared_query("").is_none());
+    }
+}
+
 fn strs(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| (*s).to_owned()).collect()
 }
@@ -935,17 +992,18 @@ fn resolve_query_tries_id_then_static_name_then_template() {
     assert_eq!(snap.resolve_query("geo-x-y").unwrap().unwrap().id, id(1));
 
     // ruling: M5-Q69: only an expansion compiles a regexp.
+    let by_regexp = |snap: &Snapshot, name: &str| snap.query_for(name).is_some_and(|(_, by)| by);
     for (name, compiles) in [
         ("geo-db-v2", true),
         ("geo-", true),
         ("geo-web-v1", false),
         ("nope", false),
     ] {
-        assert_eq!(snap.resolves_by_regexp(name), compiles, "{name}");
+        assert_eq!(by_regexp(&snap, name), compiles, "{name}");
     }
     let all = template(query(3, "", "${match(1)}"), "^(.*)$");
     let snap = run(&mut store, 4, "update", all).unwrap();
-    assert!(snap.resolves_by_regexp("nope") && !snap.resolves_by_regexp(&id(1)));
+    assert!(by_regexp(&snap, "nope") && !by_regexp(&snap, &id(1)));
 }
 
 // req: PQ-001

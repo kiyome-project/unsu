@@ -303,7 +303,11 @@ impl Server {
     ) -> Result<(T, QueryMeta), ErrorReply> {
         let name = name_checked(&r.query_id_or_name)?;
         // A template written just now may still be compiled as short work: that does no harm.
-        let long = self.reader().snapshot().resolves_by_regexp(name);
+        let long = self
+            .reader()
+            .snapshot()
+            .query_for(name)
+            .is_some_and(|(_, by_regexp)| by_regexp);
         let (answer, meta) = self
             .read_until(0, r.max_query_time, long, |s, _| {
                 // http-api.md §7.2; ruling: M4c-Q134.

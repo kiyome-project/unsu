@@ -68,7 +68,7 @@ pub struct Data {
     pub(crate) coordinates: OrdMap<Key, Arc<Coordinate>>,
     /// Prepared queries by ID.
     pub(crate) queries: OrdMap<String, Arc<PreparedQuery>>,
-    /// `(name in lower case, query ID)` of every query with a name.
+    /// `(name in lower case, query ID)` of every query with a name, and of a template without one.
     pub(crate) queries_by_name: OrdSet<(String, String)>,
     /// `(session ID, query ID)` of every query bound to a session.
     pub(crate) queries_by_session: OrdSet<(String, String)>,

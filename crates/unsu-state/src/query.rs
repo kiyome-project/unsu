@@ -348,7 +348,9 @@ impl Data {
     /// The query with this ID, or else the one with this name in any case.
     #[must_use]
     pub fn prepared_query(&self, id_or_name: &str) -> Option<&Arc<PreparedQuery>> {
-        (self.queries.get(id_or_name)).or_else(|| self.queries_with_name(id_or_name).next())
+        let named = || self.queries_with_name(id_or_name).next();
+        // The empty name is that of a template for all names, and finds nothing by itself.
+        (self.queries.get(id_or_name)).or_else(|| named().filter(|q| !q.name.is_empty()))
     }
 
     /// The queries whose name differs from `name` in ASCII case at most (`http-api.md` §7.2), by ID.
@@ -379,7 +381,7 @@ impl Data {
             self.queries_by_session
                 .remove(&(old.session.clone(), id.clone()));
         }
-        if !query.name.is_empty() {
+        if !query.name.is_empty() || is_template(&query) {
             self.queries_by_name
                 .insert((query.name.to_ascii_lowercase(), id.clone()));
         }
@@ -401,15 +403,12 @@ impl Data {
     // Without regard to ASCII case, and the `Regexp` plays no part (`dns.md` §27): a name that does
     // not match it expands with empty captures (§7.2). The caller tries a static name first.
     // ruling: M6-Q37: of two names of one length, which only a snapshot can bring, the first by ID.
-    // shortcut: a scan of all queries, not an index; index the templates by name when a cluster
-    // with thousands of queries shows it.
     #[must_use]
     pub fn query_template_for(&self, name: &str) -> Option<&Arc<PreparedQuery>> {
-        self.queries
-            .values()
-            .filter(|q| is_template(q) && after_prefix(name, &q.name).is_some())
-            .rev()
-            .max_by_key(|q| q.name.len())
+        let prefixes = (0..=name.len()).rev().filter_map(|len| name.get(..len));
+        prefixes
+            .flat_map(|prefix| self.queries_with_name(prefix))
+            .find(|q| is_template(q))
     }
 
     /// The query `id_or_name` names, as `PreparedQuery.Execute` and `Explain` run it (ruling
@@ -427,14 +426,15 @@ impl Data {
         found.map(|q| expand_query(q, id_or_name)).transpose()
     }
 
-    /// Whether [`resolve_query`](Self::resolve_query) compiles a `Regexp` for `id_or_name`: that
-    /// can take some 16 ms.
+    /// The query that [`resolve_query`](Self::resolve_query) copies for `id_or_name`, as stored, and
+    /// whether it compiles a `Regexp` for that, which can take some 16 ms.
     #[must_use]
-    pub fn resolves_by_regexp(&self, id_or_name: &str) -> bool {
-        !self.queries.contains_key(id_or_name)
-            && self
-                .query_named(id_or_name)
-                .is_some_and(|q| is_template(q) && !q.template.regexp.is_empty())
+    pub fn query_for(&self, id_or_name: &str) -> Option<(&Arc<PreparedQuery>, bool)> {
+        if let Some(q) = self.queries.get(id_or_name) {
+            return Some((q, false));
+        }
+        let q = self.query_named(id_or_name)?;
+        Some((q, is_template(q) && !q.template.regexp.is_empty()))
     }
 
     /// The static query `name`, else the template for it.
@@ -605,12 +605,7 @@ impl Data {
             if by_name || (q.name != q.id && data.queries.contains_key(&q.name)) {
                 return Err(StateError::QueryNameAliases(q.name.clone()));
             }
-        } else if is_template(q)
-            && data
-                .queries
-                .values()
-                .any(|o| o.id != q.id && o.name.is_empty() && is_template(o))
-        {
+        } else if is_template(q) && data.queries_with_name("").any(|o| o.id != q.id) {
             return Err(StateError::QueryTemplateEmptyName);
         }
         Ok(())
