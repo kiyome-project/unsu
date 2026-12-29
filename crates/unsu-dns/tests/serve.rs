@@ -4,7 +4,7 @@
 mod common;
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use common::{create_query, dns, on_loopback, query, register};
@@ -43,9 +43,11 @@ async fn start(leads: bool, hcl: &str) -> Running {
         let web = json!({"Node": "web-1", "Address": "10.9.0.1", "Service": service});
         register(&server, web).await;
     }
-    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    // On all addresses, where a reply has to name its source; other tests have one address.
+    let udp = UdpSocket::bind("0.0.0.0:0").await.unwrap();
     let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let on = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
+    let port = udp.local_addr().unwrap().port();
+    let on = (([127, 0, 0, 1], port).into(), tcp.local_addr().unwrap());
     Running {
         dns: DnsServer::start(vec![udp], vec![tcp], dns(&server, hcl)),
         udp: on.0,
@@ -138,6 +140,51 @@ async fn udp_and_tcp_answer() {
         sleep(Duration::from_millis(1)).await;
     }
     assert_eq!(read(&next(&mut io).await.unwrap(), &web()), found());
+}
+
+// req: DNS-006
+#[tokio::test]
+async fn the_reply_comes_from_the_address_asked() {
+    // ruling: M6-Q24
+    let (server, _dir) = on_loopback(false).await;
+    for (on, addresses) in [
+        ("0.0.0.0:0", &["127.0.0.1", "127.0.0.2"][..]),
+        ("[::]:0", &["::1", "127.0.0.1", "127.0.0.2"]),
+    ] {
+        let Ok(udp) = UdpSocket::bind(on).await else {
+            // This host may have no IPv6.
+            assert!(on.starts_with('['));
+            continue;
+        };
+        let port = udp.local_addr().unwrap().port();
+        let _dns = DnsServer::start(vec![udp], vec![], dns(&server, ""));
+        for asked in addresses {
+            let asked: IpAddr = asked.parse().unwrap();
+            let own = if asked.is_ipv6() {
+                "[::1]:0"
+            } else {
+                "127.0.0.3:0"
+            };
+            let io = UdpSocket::bind(own).await.unwrap();
+            // It takes packets from this address alone.
+            io.connect((asked, port)).await.unwrap();
+            io.send(&outside()).await.unwrap();
+            let mut got = [0; 4096];
+            let received = timeout(AT_ONCE, io.recv(&mut got)).await;
+            let len = received.expect("no reply").unwrap();
+            assert_eq!(read(&got[..len], &outside()), refused(), "{on} {asked}");
+        }
+        if on.starts_with('0') {
+            // To all hosts: a reply cannot come from there.
+            let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            io.set_broadcast(true).unwrap();
+            let all = ("127.255.255.255", port);
+            io.send_to(&outside(), all).await.unwrap();
+            let received = timeout(AT_ONCE, io.recv_from(&mut [0; 512])).await;
+            let (_, from) = received.expect("no reply").unwrap();
+            assert_eq!(from, ([127, 0, 0, 1], port).into());
+        }
+    }
 }
 
 // req: DNS-006, SEC-007, ARC-6

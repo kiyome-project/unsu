@@ -204,7 +204,7 @@ addresses {
 }
 ```
 
-Naming the addresses also makes sure that an answer over UDP comes from the address that was asked. On `0.0.0.0` or `::` a machine with several addresses can answer from another one, and most resolvers drop such an answer.
+On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was asked, as most resolvers drop any other.
 
 ## Writes that fail
 

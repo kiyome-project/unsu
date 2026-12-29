@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, Interest};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::Semaphore;
 use tokio::time::{sleep, timeout};
@@ -140,12 +140,20 @@ impl Serving {
     async fn packets(self, socket: Arc<UdpSocket>) {
         // One byte more than a query may have, which tells that it is longer.
         let mut packet = [0; LARGEST_UDP_QUERY + 1];
+        // On all addresses a reply names the one that was asked as its source: the system picks
+        // another one, and the client drops what comes from there (ruling: M6-Q24).
+        let on_all = socket.local_addr().is_ok_and(|a| a.ip().is_unspecified());
+        if on_all && let Err(e) = unsu_sys::local_addresses(&socket) {
+            self.failed(socket.local_addr(), e).await;
+        }
         loop {
             // The place comes first, so that what waits is in the kernel (ruling: M6-Q20); but a
             // socket that nobody asks holds none.
             let ready = socket.readable().await;
             let place = Arc::clone(&self.udp).acquire_owned().await;
-            let (len, client) = match ready.and_then(|()| socket.try_recv_from(&mut packet)) {
+            let receive = || unsu_sys::receive_at(&socket, &mut packet);
+            let receive = || socket.try_io(Interest::READABLE, receive);
+            let (len, client, asked) = match ready.and_then(|()| receive()) {
                 Ok(received) => received,
                 // As after a packet with a bad checksum.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
@@ -162,7 +170,8 @@ impl Serving {
                 if let Some(reply) = dns.answer(&query, client, false).await {
                     // Without a wait: a full buffer, or a host that cannot be reached, costs this
                     // client its reply and nobody a place.
-                    if let Err(e) = socket.try_send_to(&reply, client) {
+                    let send = || unsu_sys::send_from(&socket, &reply, client, asked);
+                    if let Err(e) = socket.try_io(Interest::WRITABLE, send) {
                         debug!(%client, "a DNS reply was not sent: {e}");
                     }
                 }
