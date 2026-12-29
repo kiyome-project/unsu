@@ -43,6 +43,7 @@ run() {
     ./dev compose -p "$PROJECT" --profile compat up -d >>"$OUT/logs/compose" 2>&1 || fail "no cluster"
     on_server sh -s <devenv/reference/ready.sh || fail "the cluster is not ready"
     # The client writes its addresses into the catalog up to some seconds after its health check is there.
+    # shellcheck disable=SC2016
     on_server sh -c 'for i in $(seq 60); do curl -sf "$1" | grep -q lan_ipv4 && exit; sleep 1; done; exit 1' \
         sh "http://$SERVER:8500/v1/catalog/node/client-1" || fail "the client is not in the catalog as a whole"
     CLUSTER=running CONTAINER="${PROJECT}_compat-server-1_1" PROGRAM=/opt/unsu/unsu ADDR="http://$2:8500" ONLY=$3 \
