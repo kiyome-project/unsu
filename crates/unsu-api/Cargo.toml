@@ -10,3 +10,26 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# the kinds of its errors: whether a request was sent
+hyper.workspace = true
+# `NO_PROXY`
+hyper-util = { workspace = true, features = ["client-proxy"] }
+kiyome-gotypes.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+# the reason of a TLS failure
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+unsu-structs.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rcgen = { workspace = true, features = ["pem"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
