@@ -589,7 +589,7 @@ pub(crate) mod tests {
 
     use hickory_proto::op::Query;
     use kiyome_testkit::SeededRng;
-    use unsu_config::Soa;
+    use unsu_config::{RecursorStrategy, Soa};
     use unsu_structs::Weights;
 
     use super::*;
@@ -620,6 +620,9 @@ pub(crate) mod tests {
                 retry: 600,
                 min_ttl: 0,
             },
+            recursors: Vec::new(),
+            recursor_strategy: RecursorStrategy::Sequential,
+            recursor_timeout: Duration::from_secs(2),
         }
     }
 

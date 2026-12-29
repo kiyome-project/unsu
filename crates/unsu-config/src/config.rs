@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -183,6 +183,32 @@ pub struct Dns {
     pub node_meta_txt: bool,
     /// `soa`.
     pub soa: Soa,
+    /// `recursors`, in their order; none: no recursion.
+    pub recursors: Vec<SocketAddr>,
+    /// `recursor_strategy`, `sequential`.
+    pub recursor_strategy: RecursorStrategy,
+    /// `recursor_timeout`, 2 s, for each of them.
+    pub recursor_timeout: Duration,
+}
+
+/// `dns_config.recursor_strategy` (config.md §5.5): with which of `recursors` a search begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecursorStrategy {
+    /// `sequential`: with the first, each time.
+    Sequential,
+    /// `random`.
+    Random,
+}
+
+impl RecursorStrategy {
+    /// As in the config.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sequential => "sequential",
+            Self::Random => "random",
+        }
+    }
 }
 
 /// `dns_config.soa` (config.md §5.5), in seconds.
@@ -624,9 +650,67 @@ fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
     t.str(key).map(|s| addr(key, s)).transpose()
 }
 
-/// `dns_config`, with a warning for each `service_ttl` that no service can have or that takes the
-/// place of another. A negative duration reads as 0, as `session_ttl_min` does (config.md §9.2);
-/// for `max_stale` that means never stale.
+/// The most time for all recursors of a query together (unsu value; ruling: REC-Q4).
+const RECURSION_TIME: Duration = Duration::from_secs(10);
+
+/// `recursors`, each once (ruling: REC-Q11).
+fn recursors(t: &Tree) -> Result<Vec<SocketAddr>, ConfigError> {
+    let mut all = Vec::new();
+    for s in t.strings("recursors") {
+        let addr = recursor(&s).map_err(|why| {
+            // dns.md §19 for the beginning, the rest is unsu text
+            ConfigError::Invalid(format!("Invalid recursor address: {} {why}", quote(&s)))
+        })?;
+        if !all.contains(&addr) {
+            all.push(addr);
+        }
+    }
+    Ok(all)
+}
+
+/// One of `recursors`, with port 53 if `s` has none, or what is wrong with it.
+fn recursor(s: &str) -> Result<SocketAddr, &'static str> {
+    let bare = s.strip_prefix('[').and_then(|s| s.strip_suffix(']'));
+    let ip = match bare {
+        Some(v6) => v6.parse().ok().map(IpAddr::V6),
+        None => s.parse().ok(),
+    };
+    let addr = s.parse().ok().or_else(|| Some(SocketAddr::new(ip?, 53)));
+    let mut addr: SocketAddr = addr.ok_or("is no IP address, with or without a port")?;
+    addr.set_ip(addr.ip().to_canonical());
+    if addr.port() == 0 {
+        return Err("has port 0");
+    }
+    if addr.ip().is_unspecified() || addr.ip().is_multicast() {
+        return Err("is not the address of one host");
+    }
+    Ok(addr)
+}
+
+/// Refuses a recursor that is the DNS of this agent, which would ask itself (ruling: REC-Q6).
+pub(crate) fn check_recursors(c: &Config) -> Result<(), ConfigError> {
+    let on: Vec<IpAddr> = c.addresses.dns.iter().map(IpAddr::to_canonical).collect();
+    let is_host = |ip: IpAddr| {
+        let hosts = [Some(c.bind_addr), c.advertise_addr];
+        ip.is_loopback() || hosts.into_iter().flatten().any(|h| h.to_canonical() == ip)
+    };
+    let is_own = |r: &&SocketAddr| {
+        i32::from(r.port()) == c.ports.dns
+            && (on.contains(&r.ip()) || on.iter().any(IpAddr::is_unspecified) && is_host(r.ip()))
+    };
+    match c.dns.recursors.iter().find(is_own) {
+        // unsu text, but for the beginning
+        Some(own) => Err(ConfigError::Invalid(format!(
+            "Invalid recursor address: {own} is the DNS of this agent, which would ask itself"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// `dns_config` and `recursors`, with a warning for recursors that take longer than unsu waits, and
+/// for each `service_ttl` that no service can have or that takes the place of another. A negative
+/// duration reads as 0, as `session_ttl_min` does (config.md §9.2); for `max_stale` that means
+/// never stale. `recursor_timeout` has to be positive.
 fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
     let mut service_ttl = BTreeMap::new();
     for (name, ttl) in t.str_map("dns_config.service_ttl") {
@@ -649,6 +733,28 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
             }
         }
     }
+    let recursors = recursors(t)?;
+    let recursor_strategy = match t.str("dns_config.recursor_strategy") {
+        None | Some("sequential") => RecursorStrategy::Sequential,
+        Some("random") => RecursorStrategy::Random,
+        // unsu text
+        Some(other) => {
+            return Err(ConfigError::Invalid(format!(
+                "dns_config.recursor_strategy must be one of 'sequential' or 'random', got {}",
+                quote(other)
+            )));
+        }
+    };
+    let recursor_timeout =
+        t.positive_dur_or("dns_config.recursor_timeout", Duration::from_secs(2))?;
+    let number = u32::try_from(recursors.len()).unwrap_or(u32::MAX);
+    if recursor_timeout.saturating_mul(number) > RECURSION_TIME {
+        // unsu text
+        warnings.push(format!(
+            "dns_config.recursor_timeout: {recursor_timeout:?} for each of {number} recursors is \
+             more than {RECURSION_TIME:?}, after which a query fails: the last ones may never be asked"
+        ));
+    }
     let on = |key: &str, default| t.bool(key).unwrap_or(default);
     // config.md §5.5; `fixtures/config/golden/server.json` where it states no default.
     Ok(Dns {
@@ -668,6 +774,9 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
             retry: t.num("dns_config.soa.retry", 600)?,
             min_ttl: t.num("dns_config.soa.min_ttl", 0)?,
         },
+        recursors,
+        recursor_strategy,
+        recursor_timeout,
     })
 }
 

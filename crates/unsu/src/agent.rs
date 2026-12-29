@@ -64,7 +64,6 @@ const UNSUPPORTED: &[&str] = &[
     "primary-gateway",
     "protocol",
     "read-replica",
-    "recursor",
     "retry-interval-wan",
     "retry-join-wan",
     "retry-max-wan",
@@ -183,6 +182,10 @@ pub(crate) struct Args {
     /// A second domain that DNS answers for
     #[arg(long, value_name = "NAME")]
     alt_domain: Option<String>,
+    /// The address of a DNS server for names outside of the domain, with port 53 or `ip:port`;
+    /// repeatable
+    #[arg(long, value_name = "ADDRESS")]
+    recursor: Vec<String>,
     /// The port of the server RPC
     #[arg(long, value_name = "PORT")]
     server_port: Option<i64>,
@@ -237,6 +240,7 @@ impl Args {
                 bootstrap_expect: self.bootstrap_expect,
                 allow_write_http_from: self.allow_write_http_from,
                 retry_join: self.retry_join,
+                recursors: self.recursor,
                 retry_interval: self.retry_interval,
                 retry_max: self.retry_max,
                 data_dir: self.data_dir,
@@ -1045,6 +1049,13 @@ mod tests {
             ),
             ("ui", on, &[], |c| c.ui.to_string(), on),
             ("log-level", "warn", &[], |c| c.log_level.clone(), "warn"),
+            (
+                "recursor",
+                "192.0.2.4",
+                &[],
+                |c| format!("{:?}", c.dns.recursors),
+                "[192.0.2.4:53]",
+            ),
         ];
         for (name, value, needs, shown, want) in rows {
             let spaced = if *value == on {
@@ -1111,7 +1122,10 @@ mod tests {
             "-retry-join=y",
             "-allow-write-http-from",
             "::1/128",
+            "-recursor=192.0.2.1",
             "-ui=false",
+            "-recursor",
+            "192.0.2.2",
         ]);
         assert_eq!(
             format!("{:?}", given.sources),
@@ -1123,6 +1137,22 @@ mod tests {
         assert_eq!(given.flags.retry_join, ["x", "y"]);
         let writers = ["10.0.0.0/8", "::1/128"];
         assert_eq!(given.flags.allow_write_http_from, writers);
+        assert_eq!(given.flags.recursors, ["192.0.2.1", "192.0.2.2"]);
+    }
+
+    // req: DNSS-003, CLI-002
+    #[test]
+    fn recursors_of_the_command_line_come_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.hcl");
+        fs::write(&file, "recursors = [\"192.0.2.3\"]").unwrap();
+        let file = format!("-config-file={}", file.display());
+        let flags = ["-recursor=192.0.2.1", "-recursor=192.0.2.2"];
+        let args = [&["-data-dir=/x", &file][..], &flags].concat();
+        let got = config(&args).dns.recursors.into_iter().map(|r| r.ip());
+        // dns.md §19
+        let want: [IpAddr; 3] = [1, 2, 3].map(|n| [192, 0, 2, n].into());
+        assert_eq!(got.collect::<Vec<_>>(), want);
     }
 
     // req: AGT-001, SEC-004

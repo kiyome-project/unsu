@@ -4,11 +4,11 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use common::{err, hcl, server_hcl};
-use unsu_config::{Dns, Soa, Source, load};
+use unsu_config::{Dns, RecursorStrategy, Soa, Source, load, resolve_advertise};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -215,10 +215,9 @@ fn dns_flags() {
 fn keys_without_effect() {
     // ruling: M6-Q25
     let loaded = load(&hcl(
-        "recursors = [\"192.0.2.1\"]\nalt_domain = \"alt\"\ndomain = \"d\"\n\
+        "alt_domain = \"alt\"\ndomain = \"d\"\n\
          ports { dns = 8601 }\naddresses { dns = \"127.0.0.1\" }\n\
-         dns_config {\n  recursor_strategy = \"random\"\n  recursor_timeout = \"1s\"\n  \
-         use_cache = true\n  cache_max_age = \"1s\"\n  prefer_namespace = true\n  \
+         dns_config {\n  use_cache = true\n  cache_max_age = \"1s\"\n  prefer_namespace = true\n  \
          allow_stale = true\n  max_stale = \"1s\"\n  node_ttl = \"1s\"\n  \
          service_ttl = { \"we*\" = \"1s\", \"*sub\" = \"4s\", \"*\" = \"2s\" }\n  enable_truncate = true\n  \
          only_passing = true\n  disable_compression = true\n  udp_answer_limit = 1\n  \
@@ -231,10 +230,7 @@ fn keys_without_effect() {
         [
             "dns_config.cache_max_age",
             "dns_config.prefer_namespace",
-            "dns_config.recursor_strategy",
-            "dns_config.recursor_timeout",
             "dns_config.use_cache",
-            "recursors",
         ]
     );
     // ruling: M6-Q35. unsu text
@@ -248,4 +244,143 @@ fn keys_without_effect() {
         ("we*".into(), Duration::from_secs(1)),
     ]);
     assert_eq!(loaded.config.dns.service_ttl, ttl);
+}
+
+fn recursors(list: &str) -> String {
+    format!("recursors = [{list}]\n")
+}
+
+// req: DNSS-003
+#[test]
+fn recursors_and_their_defaults() {
+    let d = dns("");
+    // config.md §5.5
+    let default = (vec![], RecursorStrategy::Sequential, Duration::from_secs(2));
+    assert_eq!(
+        (d.recursors, d.recursor_strategy, d.recursor_timeout),
+        default
+    );
+
+    let list = "\"192.0.2.1\", \"192.0.2.2:5300\", \"2001:db8::1\", \"[2001:db8::2]:54\", \
+                \"[2001:db8::3]\", \"192.0.2.1:53\", \"::ffff:192.0.2.1\"";
+    let keys = "dns_config { recursor_strategy = \"random\" recursor_timeout = \"500ms\" }";
+    let loaded = load(&hcl(&(recursors(list) + keys))).unwrap();
+    assert_eq!((loaded.ignored, loaded.warnings), (vec![], vec![]));
+    let d = loaded.config.dns;
+    // dns.md §19 for another port; ruling: REC-Q11
+    let want = [
+        "192.0.2.1:53",
+        "192.0.2.2:5300",
+        "[2001:db8::1]:53",
+        "[2001:db8::2]:54",
+        "[2001:db8::3]:53",
+    ];
+    let want: Vec<SocketAddr> = want.iter().map(|a| a.parse().unwrap()).collect();
+    assert_eq!(d.recursors, want);
+    assert_eq!(d.recursor_strategy, RecursorStrategy::Random);
+    assert_eq!(d.recursor_timeout, Duration::from_millis(500));
+}
+
+// req: DNSS-003
+#[test]
+fn bad_recursors_are_refused() {
+    // dns.md §19; ruling: REC-Q11
+    for bad in [
+        "resolver.test",
+        "resolver.test:53",
+        "",
+        "192.0.2.1:0",
+        "192.0.2.1:99999",
+        "[192.0.2.1]",
+        "0.0.0.0",
+        "[::]:53",
+        "::ffff:0.0.0.0",
+        "224.0.0.1",
+        "ff02::1",
+    ] {
+        let text = err(&hcl(&recursors(&format!("\"192.0.2.1\", \"{bad}\""))));
+        let start = format!("Invalid recursor address: \"{bad}\"");
+        assert!(text.starts_with(&start), "{text}");
+    }
+    // unsu text
+    assert_eq!(
+        err(&hcl("dns_config { recursor_strategy = \"other\" }")),
+        "dns_config.recursor_strategy must be one of 'sequential' or 'random', got \"other\""
+    );
+    for time in ["0s", "-1s"] {
+        assert_eq!(
+            err(&hcl(&format!(
+                "dns_config {{ recursor_timeout = \"{time}\" }}"
+            ))),
+            format!("dns_config.recursor_timeout: duration must be positive: \"{time}\"")
+        );
+    }
+}
+
+// req: DNSS-003, SEC-007
+#[test]
+fn an_agent_is_not_its_own_recursor() {
+    // ruling: REC-Q6
+    let any = "addresses { dns = \"0.0.0.0\" }\nbind_addr = \"192.0.2.7\"\n\
+               advertise_addr = \"198.51.100.7\"";
+    let any6 = "addresses { dns = \"::\" }";
+    let own = "addresses { dns = \"192.0.2.7\" }";
+    let off = &format!("{any}\nports {{ dns = -1 }}");
+    let other = &format!("{any}\nports {{ dns = 53 }}");
+    for (hcl, recursor, is_own) in [
+        ("", "127.0.0.1:8600", true),
+        ("", "[::ffff:127.0.0.1]:8600", true),
+        ("", "127.0.0.1:8601", false),
+        ("", "127.0.0.2:8600", false),
+        (own, "192.0.2.7:8600", true),
+        (own, "127.0.0.1:8600", false),
+        (any, "127.0.0.2:8600", true),
+        (any, "192.0.2.7:8600", true),
+        (any, "198.51.100.7:8600", true),
+        (any, "192.0.2.8:8600", false),
+        (any, "192.0.2.7", false),
+        (any6, "[::1]:8600", true),
+        (any6, "127.0.0.1:8600", true),
+        (other, "192.0.2.7", true),
+        (off, "127.0.0.1:8600", false),
+        (off, "192.0.2.7:8600", false),
+    ] {
+        // Another one before it does not hide it.
+        let list = recursors(&format!("\"192.0.2.99\", \"{recursor}\""));
+        let got = load(&server_hcl(&(list + hcl)));
+        let got = got.map(drop).map_err(|e| e.to_string());
+        let what = format!("{hcl}: {recursor}: {got:?}");
+        assert_eq!(got.is_err(), is_own, "{what}");
+        if let Err(text) = got {
+            assert!(text.starts_with("Invalid recursor address: "), "{what}");
+        }
+    }
+
+    // The address that the agent finds by itself, too.
+    let hcl = recursors("\"10.89.250.60:8600\"") + any6 + "\nbind_addr = \"0.0.0.0\"";
+    let mut config = load(&server_hcl(&hcl)).unwrap().config;
+    let text = resolve_advertise(&mut config, &[Ipv4Addr::new(10, 89, 250, 60)]);
+    let text = text.unwrap_err().to_string();
+    assert!(text.starts_with("Invalid recursor address: "), "{text}");
+}
+
+// req: DNSS-003
+#[test]
+fn recursors_that_take_too_long_are_warned_about() {
+    // ruling: REC-Q4, 10 s for all
+    let three = "\"192.0.2.1\", \"192.0.2.2\", \"192.0.2.3\"";
+    for (list, timeout, warns) in [
+        (three, "3333ms", false),
+        ("\"192.0.2.1\"", "10s", false),
+        (three, "3334ms", true),
+        ("\"192.0.2.1\"", "2562047h", true),
+        // Nobody is asked.
+        ("", "11s", false),
+    ] {
+        let timeout = format!("dns_config {{ recursor_timeout = \"{timeout}\" }}");
+        let warnings = load(&hcl(&(recursors(list) + &timeout))).unwrap().warnings;
+        assert_eq!(warnings.len(), usize::from(warns), "{warnings:?}");
+        let text = "dns_config.recursor_timeout: ";
+        assert!(warnings.iter().all(|w| w.starts_with(text)), "{warnings:?}");
+    }
 }
