@@ -218,7 +218,8 @@ impl Reply<'_> {
                 self.message.metadata.truncation = true;
             }
             if !self.fits(fits, compress, room) {
-                // RFC 2181 §9: a SOA or an address that belongs to no answer goes without TC.
+                // ruling: M6-Q39, as RFC 2181 §9: a SOA or an address that belongs to no answer goes
+                // without TC.
                 self.message.authorities.clear();
                 self.message.additionals.clear();
             }

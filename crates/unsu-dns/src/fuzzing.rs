@@ -152,6 +152,9 @@ pub fn query(data: &[u8]) {
     let is_reply = packet.get(2).is_some_and(|flags| flags & 0x80 != 0);
     let gets_none = is_reply || packet.len() < 12;
     assert_eq!(matches!(read, Read::Ignore), gets_none, "{read:?}");
+    // The figures stand here again: a limit that the code loses must not be lost here too.
+    // ruling: M6-Q30
+    let largest = if tcp { 65_535 } else { 4096 };
     let (m, compress, room) = match read {
         Read::Ignore => return,
         // What every client takes (RFC 1035 §4.2.1), less 8 bytes (dns.md §13).
@@ -174,10 +177,19 @@ pub fn query(data: &[u8]) {
                     .iter()
                     .all(|r| r.record_type() != RecordType::TXT);
             let room = if is_alone {
-                asked.room_of_one()
+                largest
+            } else if tcp {
+                largest - 8
             } else {
-                asked.room()
+                usize::from(asked.edns.unwrap_or(512).clamp(512, 4096)) - 8
             };
+            assert_eq!(m.queries, [asked.query]);
+            // ruling: M6-Q32
+            let checking_disabled = packet.get(3).is_some_and(|flags| flags & 0x10 != 0);
+            assert_eq!(m.metadata.checking_disabled, checking_disabled, "CD");
+            // ruling: M6-Q39
+            let may_be_cut = dns.enable_truncate || m.answers.is_empty();
+            assert!(may_be_cut || !m.metadata.truncation, "TC: {m:?}");
             (m, !dns.disable_compression, room)
         }
     };
@@ -188,6 +200,9 @@ pub fn query(data: &[u8]) {
         bytes.len()
     );
     assert_eq!(bytes.get(..2), packet.get(..2), "the ID");
+    // RFC 1035 §4.1.1: QR, and RD as in the query.
+    let flags = |of: &[u8]| of.get(2).map(|flags| flags & 0x81);
+    assert_eq!(flags(&bytes), flags(packet).map(|f| f | 0x80), "QR, RD");
     assert_eq!(Message::from_vec(&bytes).unwrap(), m);
 }
 

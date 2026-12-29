@@ -130,12 +130,18 @@ jobs:
             target=$(basename "$file" .rs)
             # New inputs go to the first directory.
             mkdir -p "fuzz/corpus/$target" "fuzz/seeds/$target"
-            set -- -max_total_time=60
+            # An input that takes 10 s is a finding too.
+            set -- -max_total_time=60 -timeout=10
             [ ! -f "fuzz/$target.dict" ] || set -- "$@" "-dict=$PWD/fuzz/$target.dict"
             cargo "+$KIYOME_NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$target" \
               "$PWD/fuzz/corpus/$target" "$PWD/fuzz/seeds/$target" -- "$@" || failed=1
           done
           exit $failed
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts/
 
   # API-001: scenarios against a cluster of unsu servers; `nightly` runs all of them.
   compat-api:
