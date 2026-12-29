@@ -4,7 +4,7 @@
 use std::fs::{self, Permissions};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::os::unix::fs::PermissionsExt as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -541,14 +541,14 @@ async fn listen_udp(key: &str, addr: SocketAddr, v6_only: bool) -> anyhow::Resul
 async fn listen_dns(addr: SocketAddr, v6_only: bool) -> anyhow::Result<UdpSocket> {
     let udp = listen_udp("dns", addr, v6_only).await?;
     if addr.ip().is_unspecified() {
-        ask_for_addresses(&udp, addr);
+        ask_for_addresses(udp.as_fd(), addr);
     }
     Ok(udp)
 }
 
 /// Without the addresses DNS runs all the same.
-fn ask_for_addresses(udp: &impl AsFd, addr: SocketAddr) {
-    if let Err(e) = unsu_sys::local_addresses(udp) {
+fn ask_for_addresses(udp: BorrowedFd<'_>, addr: SocketAddr) {
+    if let Err(e) = unsu_sys::local_addresses(&udp) {
         // unsu text
         warn!(%addr, "DNS replies over UDP may leave from another address than the one asked: {e}");
     }
@@ -811,10 +811,11 @@ mod tests {
         // No socket of IP, so the system refuses.
         let (socket, _other) = std::os::unix::net::UnixDatagram::pair().unwrap();
         let addr = "0.0.0.0:8600".parse().unwrap();
-        let log = Log::of("info", || ask_for_addresses(&socket, addr));
+        let log = Log::of("info", || ask_for_addresses(socket.as_fd(), addr));
         let text = "may leave from another address than the one asked";
-        assert!(log.contains(" WARN ") && log.contains(text), "{log}");
-        assert!(log.contains("0.0.0.0:8600"), "{log}");
+        for part in [" WARN ", text, "0.0.0.0:8600"] {
+            assert!(log.contains(part), "{log}");
+        }
     }
 
     // req: CLI-002
