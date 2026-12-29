@@ -88,7 +88,7 @@ pub(crate) fn golden(name: &str) -> String {
 }
 
 /// A server on loopback; its address and the requests.
-fn server(answer: fn(&str) -> String) -> (String, Receiver<String>) {
+fn server(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("its address").to_string();
     let (tx, rx) = channel();
@@ -100,11 +100,25 @@ fn server(answer: fn(&str) -> String) -> (String, Receiver<String>) {
                 head.push(byte[0]);
             }
             let head = String::from_utf8(head).expect("UTF-8");
-            let _ = stream.write_all(answer(&head).as_bytes());
+            let answer = answer(&head);
+            // First, so the request is there when the answer is.
             let _ = tx.send(head);
+            let _ = stream.write_all(answer.as_bytes());
         }
     });
     (address, rx)
+}
+
+/// What `unsu ARGS` gives when the agent answers with `status` and `body`, and the first line of its
+/// request.
+pub(crate) fn asked(args: &[&str], status: u16, body: &str) -> ((Exit, String, String), String) {
+    let len = body.len();
+    let answer = format!("HTTP/1.1 {status} X\r\nContent-Length: {len}\r\n\r\n{body}");
+    let (address, requests) = server(move |_| answer.clone());
+    let (exit, out, err) = run_with(TREE, args, &[("CONSUL_HTTP_ADDR", &address)]);
+    let head = requests.try_recv().unwrap_or_default();
+    let line = head.lines().next().unwrap_or_default();
+    ((exit.expect("not `agent`"), out, err), line.to_owned())
 }
 
 const FOUND: &str = "[{\"Key\":\"k\",\"Value\":\"dg==\",\"Flags\":0,\"LockIndex\":0,\
@@ -283,11 +297,6 @@ fn commands_that_wait_say_so() {
 /// The words of the golden files whose command is not here or lacks a flag. A task that adds one
 /// takes it from this list.
 const NOT_YET: &[&str] = &[
-    "catalog",
-    "catalog datacenters",
-    "catalog nodes",
-    "catalog services",
-    "info",
     "kv",
     "kv delete",
     "kv export",
@@ -295,7 +304,6 @@ const NOT_YET: &[&str] = &[
     "kv import",
     "kv put",
     "lock",
-    "members",
     "operator autopilot",
     "operator autopilot get-config",
     "operator autopilot set-config",

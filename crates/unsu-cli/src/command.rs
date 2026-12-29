@@ -7,9 +7,12 @@ use std::fmt::Write as _;
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
+use crate::catalog;
 use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
+use crate::info::Info;
 use crate::io::{Exit, Io, Stop};
+use crate::members::Members;
 use crate::table::columns;
 use crate::validate::Validate;
 use crate::version::Version;
@@ -58,12 +61,26 @@ const RECORDING: &str = "a recording of its flags and output";
 const TREE: &[Entry] = &[
     waits("acl", ACLS),
     ("agent", "Run a server", Node::Agent),
+    (
+        "catalog",
+        "Show what is registered in a datacenter",
+        Node::Group(&[
+            (
+                "datacenters",
+                "Show the datacenters that the servers know",
+                leaf::<catalog::Datacenters>(),
+            ),
+            ("nodes", "Show the nodes", leaf::<catalog::Nodes>()),
+            ("services", "Show the services", leaf::<catalog::Services>()),
+        ]),
+    ),
     waits("config", ENTRIES),
     waits("connect", CONNECT),
     waits("debug", CLIENTS),
     waits("event", CLIENTS),
     waits("exec", CLIENTS),
     waits("force-leave", CLIENTS),
+    ("info", "Show the figures of an agent", leaf::<Info>()),
     waits("intention", CONNECT),
     waits("join", CLIENTS),
     waits("keygen", CLIENTS),
@@ -72,6 +89,11 @@ const TREE: &[Entry] = &[
     waits("login", ACLS),
     waits("logout", ACLS),
     waits("maint", CLIENTS),
+    (
+        "members",
+        "Show the agents that an agent knows by gossip",
+        leaf::<Members>(),
+    ),
     waits("monitor", CLIENTS),
     (
         "operator",

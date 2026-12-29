@@ -10,11 +10,15 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+# `members -status`
+regex.workspace = true
 tokio.workspace = true
 unsu-api.workspace = true
 unsu-config.workspace = true
+unsu-structs.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]
