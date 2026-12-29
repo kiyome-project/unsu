@@ -217,6 +217,11 @@ impl Reply<'_> {
                 fits = 0;
                 self.message.metadata.truncation = true;
             }
+            if fits == 0 && self.message.answers.is_empty() && !self.fits(0, compress, room) {
+                // RFC 2181 §9: a SOA or an address that is no answer goes without TC.
+                self.message.authorities.clear();
+                self.message.additionals.clear();
+            }
             self.pairs.truncate(fits);
         }
         let (records, addresses): (Vec<_>, Vec<_>) = self.pairs.into_iter().unzip();
@@ -1440,6 +1445,50 @@ pub(crate) mod tests {
                 ["1.0.0.10.in-addr.arpa. 0 PTR n.consul."]
             );
         }
+    }
+
+    // req: DNS-002, SEC-007
+    #[test]
+    fn what_is_no_answer_fits_or_goes() {
+        let label = "d".repeat(63);
+        // With it the name asked has 255 bytes, the most there are (RFC 1035 §3.1).
+        let domain = format!("{label}.{label}.{label}.{}", "d".repeat(47));
+        let zone = Zone::new(&domain, "", "dc1").unwrap();
+        let dns = Dns {
+            disable_compression: true,
+            enable_truncate: true,
+            ..dns()
+        };
+        let asked = || ask(&format!("0a000001.addr.{domain}"), RecordType::AAAA);
+        let reply = |asked: Asked, found| {
+            let with = Answering {
+                dns: &dns,
+                zone: &zone,
+                serial: 7,
+                rng: &SeededRng::new(1),
+            };
+            let m = answer(&asked, found, &with);
+            assert!(encode(&m, false).unwrap().len() <= asked.room());
+            let md = m.metadata;
+            let others = m.authorities.len() + m.additionals.len();
+            (md.response_code, md.truncation, m.answers.len(), others)
+        };
+        let address = || Found::Address([10, 0, 0, 1].into());
+        let none = ResponseCode::NXDomain;
+        assert_eq!(reply(asked(), Found::Nothing), (none, false, 0, 0));
+        assert_eq!(
+            reply(asked(), address()),
+            (ResponseCode::NoError, false, 0, 0)
+        );
+        // Where there is room, they stay.
+        assert_eq!(
+            reply(over_tcp(asked()), Found::Nothing),
+            (none, false, 0, 1)
+        );
+        assert_eq!(
+            reply(over_tcp(asked()), address()),
+            (ResponseCode::NoError, false, 0, 1)
+        );
     }
 
     // req: DNS-002, SEC-007
