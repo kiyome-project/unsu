@@ -66,3 +66,13 @@ fn fixtures_compat_dns_is_a_command_of_unsu() {
         .code(1)
         .stderr(predicate::str::contains("reading /nope"));
 }
+
+// req: DNS-001
+#[test]
+fn other_fixtures_commands_go_to_kiyome_xtask() {
+    let mut cmd = xtask();
+    cmd.args(["fixtures", "record", "--help"]);
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("--target"));
+}

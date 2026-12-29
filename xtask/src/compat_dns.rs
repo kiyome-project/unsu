@@ -73,23 +73,18 @@ fn answer(line: &Value) -> &Value {
     line.get("decoded").unwrap_or(line)
 }
 
-/// The lines of all `*.jsonl` in `dir` by their `FILE/QUERY`.
+/// The lines of all files in `dir` by their `FILE/QUERY`.
 fn load(dir: &Path) -> Result<BTreeMap<String, Value>> {
     let mut lines = BTreeMap::new();
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = entry?.path();
-        if path
-            .extension()
-            .is_none_or(|extension| extension != "jsonl")
-        {
-            continue;
-        }
         let file = path.file_stem().unwrap_or_default().to_string_lossy();
         for line in std::fs::read_to_string(&path)?.lines() {
-            let line: Value = serde_json::from_str(line)
-                .with_context(|| format!("reading {}", path.display()))?;
+            let line = serde_json::from_str::<Value>(line).unwrap_or_default();
             let query = line.get("query").and_then(Value::as_str);
-            let name = format!("{file}/{}", query.context("a line without `query`")?);
+            let query =
+                query.with_context(|| format!("no query in a line of {}", path.display()))?;
+            let name = format!("{file}/{query}");
             ensure!(!lines.contains_key(&name), "{name} stands twice");
             lines.insert(name, line);
         }
@@ -213,6 +208,15 @@ mod tests {
         );
         assert_eq!(code, 1);
         assert!(out.contains("twice"), "{out}");
+    }
+
+    // req: DNS-001
+    #[test]
+    fn a_line_that_is_no_answer_names_its_file() {
+        let line = json!(["cut"]);
+        let (code, out) = compare("queries.jsonl", &[vec![line], vec![]], "");
+        assert_eq!(code, 1);
+        assert!(out.contains("queries.jsonl"), "{out}");
     }
 
     // req: DNS-004
