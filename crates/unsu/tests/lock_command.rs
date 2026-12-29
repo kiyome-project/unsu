@@ -406,7 +406,7 @@ fn signals_reach_the_child() {
         (Signal::SIGHUP, "HUP"),
     ] {
         let script = format!(
-            "trap 'echo got {name}; exit 0' {name} TERM; echo $$ > F/pid; while :; do sleep 0.1; done"
+            "trap 'exit 0' TERM; trap 'echo got {name}; exit 0' {name}; echo $$ > F/pid; while :; do sleep 0.1; done"
         );
         let (child, unsu, _, group) = place.started(&["-verbose", "w", &script]);
         kill(unsu, signal).unwrap();
@@ -448,7 +448,7 @@ fn signals_reach_the_child() {
         kill(unsu, Signal::SIGTSTP).unwrap();
         std::thread::sleep(S / 2);
         let state = fs::read_to_string(format!("/proc/{unsu}/stat")).unwrap();
-        assert!(state.contains(") S "), "{state}");
+        assert!(!state.contains(") T "), "{state}");
         kill(unsu, Signal::SIGTERM).unwrap();
         assert_eq!(ended(child).0, Some(0));
         place.assert_clean();

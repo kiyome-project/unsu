@@ -491,6 +491,20 @@ mod tests {
         assert!(!killed.expect("its end").is_killed);
     }
 
+    // req: LOCK-001: nobody says that a command was ended if it was not.
+    #[tokio::test]
+    async fn one_that_cannot_be_ended_is_named() {
+        let mut child = watched()
+            .run(&os(&["sleep", "100"]), true)
+            .expect("a child");
+        // As with `hidepid`, where /proc does not show those of others.
+        child.tree.found.clear();
+        let ended = child.end(async {}).await.expect("a look");
+        assert!(ended.is_killed);
+        assert_eq!(ended.left, vec![child.pid.as_raw()]);
+        child.process.kill().await.expect("its end");
+    }
+
     // req: LOCK-001. `crates/unsu/tests/lock_command.rs` has what it does.
     #[test]
     fn a_guard_takes_no_words() {
