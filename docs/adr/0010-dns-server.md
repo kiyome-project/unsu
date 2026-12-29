@@ -41,6 +41,14 @@ builder over a fixed catalog snapshot of `fixtures/dns/setup.sh`, compared with 
   the production `unsu-dns` crate.
 - Fuzz targets cover the lookup-form parser and the hickory parsing path (DNSS-004).
 
+## Amendment, 2026-12-29 (M6)
+
+`hickory-proto` no longer parses and encodes the messages. `packet.rs` in `unsu-dns` reads the question and the
+records itself, since bad packets have to be answered as Consul does (`dns.md` §14), and has an encoder of its own,
+since the cut of an answer needs its size at each step and more than 64 names to point to (`dns.md` §13). Of
+hickory remain the types, the reading of a name, the header and the data of some records. The fuzz target
+`dns_query` covers both parts.
+
 ## Alternatives considered
 
 - `hickory-server`: authority model does not fit computed answers; more code to bend than to write.
