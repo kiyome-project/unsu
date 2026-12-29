@@ -1,0 +1,406 @@
+## other flags, no session: before
+{"LockIndex": 0, "Key": "there1/.lock", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## other flags, no session: consul lock -verbose -n=1 -timeout=2s there1 "sleep 0.5"
+exit 1
+stdout: Setting up lock at path: there1/.lock
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: Existing key does not match lock use
+
+## other flags, no session: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'there1\'","TTL":"15s"}\n' -> 200 {"ID":"<id-1>"}
+GET /v1/kv/there1/.lock?wait=2000ms -> 200 there1/.lock flags=0 value='v' session=None
+
+## other flags, no session: after
+{"LockIndex": 0, "Key": "there1/.lock", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## other flags, held by a session: before
+{"LockIndex": 1, "Key": "there2/.lock", "Flags": 0, "Value": "v", "Session": "<id-2>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## other flags, held by a session: consul lock -verbose -n=1 -timeout=2s there2 "sleep 0.5"
+exit 1
+stdout: Setting up lock at path: there2/.lock
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: Existing key does not match lock use
+
+## other flags, held by a session: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'there2\'","TTL":"15s"}\n' -> 200 {"ID":"<id-3>"}
+GET /v1/kv/there2/.lock?wait=2000ms -> 200 there2/.lock flags=0 value='v' session=<id-2>
+
+## other flags, held by a session: after
+{"LockIndex": 1, "Key": "there2/.lock", "Flags": 0, "Value": "v", "Session": "<id-2>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## the flags, no session, a value: before
+{"LockIndex": 0, "Key": "there3/.lock", "Flags": 3304740253564472344, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## the flags, no session, a value: consul lock -verbose -n=1 -timeout=2s there3 "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: there3/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## the flags, no session, a value: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'there3\'","TTL":"15s"}\n' -> 200 {"ID":"<id-4>"}
+GET /v1/kv/there3/.lock?wait=2000ms -> 200 there3/.lock flags=3304740253564472344 value='v' session=None
+PUT /v1/kv/there3/.lock?acquire=<id-4>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/there3/.lock?consistent= -> 200 there3/.lock flags=3304740253564472344 value=None session=<id-4>
+GET /v1/kv/there3/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/there3/.lock?flags=3304740253564472344&release=<id-4> -> 200 true
+GET /v1/kv/there3/.lock -> 200 there3/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/there3/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-4> -> 200 true
+
+## the flags, no session, a value: after
+no keys
+
+## the flags, held by a session of somebody else: before
+{"LockIndex": 1, "Key": "there4/.lock", "Flags": 3304740253564472344, "Value": "v", "Session": "<id-5>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## the flags, held by a session of somebody else: consul lock -verbose -n=1 -timeout=2s there4 "sleep 0.5"
+exit 1
+stdout: Setting up lock at path: there4/.lock
+stdout: Attempting lock acquisition
+stderr: Shutdown triggered or timeout during lock acquisition
+
+## the flags, held by a session of somebody else: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'there4\'","TTL":"15s"}\n' -> 200 {"ID":"<id-6>"}
+GET /v1/kv/there4/.lock?wait=2000ms -> 200 there4/.lock flags=3304740253564472344 value='v' session=<id-5>
+GET /v1/kv/there4/.lock?index=<n>&wait=<rest>ms -> 200 there4/.lock flags=3304740253564472344 value='v' session=<id-5>
+
+## the flags, held by a session of somebody else: after
+{"LockIndex": 1, "Key": "there4/.lock", "Flags": 3304740253564472344, "Value": "v", "Session": "<id-5>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## the semaphore's flags: before
+{"LockIndex": 0, "Key": "there5/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":2,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## the semaphore's flags: consul lock -verbose -n=1 -timeout=2s there5 "sleep 0.5"
+exit 1
+stdout: Setting up lock at path: there5/.lock
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: Existing key does not match lock use
+
+## the semaphore's flags: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'there5\'","TTL":"15s"}\n' -> 200 {"ID":"<id-7>"}
+GET /v1/kv/there5/.lock?wait=2000ms -> 200 there5/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+
+## the semaphore's flags: after
+{"LockIndex": 0, "Key": "there5/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":2,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## another key below the prefix: before
+{"LockIndex": 0, "Key": "there6/other", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## another key below the prefix: consul lock -verbose -n=1 -timeout=2s there6 "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: there6/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## another key below the prefix: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'there6\'","TTL":"15s"}\n' -> 200 {"ID":"<id-8>"}
+GET /v1/kv/there6/.lock?wait=2000ms -> 404
+PUT /v1/kv/there6/.lock?acquire=<id-8>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/there6/.lock?consistent= -> 200 there6/.lock flags=3304740253564472344 value=None session=<id-8>
+GET /v1/kv/there6/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/there6/.lock?flags=3304740253564472344&release=<id-8> -> 200 true
+GET /v1/kv/there6/.lock -> 200 there6/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/there6/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-8> -> 200 true
+
+## another key below the prefix: after
+{"LockIndex": 0, "Key": "there6/other", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with other flags: before
+{"LockIndex": 0, "Key": "there7/.lock", "Flags": 0, "Value": "{"Limit":2,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with other flags: consul lock -verbose -n=2 -timeout=2s there7 "sleep 0.5"
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: there7
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: Existing key does not match semaphore use
+
+## semaphore: .lock with other flags: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there7\'","TTL":"15s"}\n' -> 200 {"ID":"<id-9>"}
+PUT /v1/kv/there7/<id-9>?acquire=<id-9>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there7?recurse=&wait=2000ms -> 200 there7/.lock flags=0 value='{"Limit":2,"Holders":{}}' session=None | there7/<id-9> flags=16210313421097356768 value=None session=<id-9>
+
+## semaphore: .lock with other flags: after
+{"LockIndex": 0, "Key": "there7/.lock", "Flags": 0, "Value": "{"Limit":2,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 1, "Key": "there7/<id-9>", "Flags": 16210313421097356768, "Value": null, "Session": "<id-9>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with the flags of a lock: before
+{"LockIndex": 0, "Key": "there8/.lock", "Flags": 3304740253564472344, "Value": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with the flags of a lock: consul lock -verbose -n=2 -timeout=2s there8 "sleep 0.5"
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: there8
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: Existing key does not match semaphore use
+
+## semaphore: .lock with the flags of a lock: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there8\'","TTL":"15s"}\n' -> 200 {"ID":"<id-10>"}
+PUT /v1/kv/there8/<id-10>?acquire=<id-10>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there8?recurse=&wait=2000ms -> 200 there8/.lock flags=3304740253564472344 value=None session=None | there8/<id-10> flags=16210313421097356768 value=None session=<id-10>
+
+## semaphore: .lock with the flags of a lock: after
+{"LockIndex": 0, "Key": "there8/.lock", "Flags": 3304740253564472344, "Value": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 1, "Key": "there8/<id-10>", "Flags": 16210313421097356768, "Value": null, "Session": "<id-10>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock without holders: before
+{"LockIndex": 0, "Key": "there9/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":2,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock without holders: consul lock -verbose -n=2 -timeout=2s there9 "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: there9
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## semaphore: .lock without holders: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there9\'","TTL":"15s"}\n' -> 200 {"ID":"<id-11>"}
+PUT /v1/kv/there9/<id-11>?acquire=<id-11>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there9?recurse=&wait=2000ms -> 200 there9/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None | there9/<id-11> flags=16210313421097356768 value=None session=<id-11>
+PUT /v1/kv/there9/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-11>":true}}' -> 200 true
+-- while held
+GET /v1/kv/there9?consistent=&recurse= -> 200 there9/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-11>":true}}' session=None | there9/<id-11> flags=16210313421097356768 value=None session=<id-11>
+GET /v1/kv/there9?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/there9/.lock -> 200 there9/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-11>":true}}' session=None
+PUT /v1/kv/there9/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/there9/<id-11> -> 200 true
+GET /v1/kv/there9?recurse= -> 200 there9/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/there9/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-11> -> 200 true
+
+## semaphore: .lock without holders: after
+no keys
+
+## semaphore: .lock with Holders null: before
+{"LockIndex": 0, "Key": "there10/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":2,"Holders":null}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with Holders null: consul lock -verbose -n=2 -timeout=2s there10 "sleep 0.5"
+exit 2
+stdout: Setting up semaphore (limit 2) at prefix: there10
+stdout: Attempting lock acquisition
+stderr: panic: assignment to entry in nil map
+stderr: (a stack trace, not kept)
+
+## semaphore: .lock with Holders null: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there10\'","TTL":"15s"}\n' -> 200 {"ID":"<id-12>"}
+PUT /v1/kv/there10/<id-12>?acquire=<id-12>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there10?recurse=&wait=2000ms -> 200 there10/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":null}' session=None | there10/<id-12> flags=16210313421097356768 value=None session=<id-12>
+
+## semaphore: .lock with Holders null: after
+{"LockIndex": 0, "Key": "there10/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":2,"Holders":null}", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 1, "Key": "there10/<id-12>", "Flags": 16210313421097356768, "Value": null, "Session": "<id-12>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock is empty: before
+{"LockIndex": 0, "Key": "there11/.lock", "Flags": 16210313421097356768, "Value": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock is empty: consul lock -verbose -n=2 -timeout=2s there11 "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: there11
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## semaphore: .lock is empty: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there11\'","TTL":"15s"}\n' -> 200 {"ID":"<id-13>"}
+PUT /v1/kv/there11/<id-13>?acquire=<id-13>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there11?recurse=&wait=2000ms -> 200 there11/.lock flags=16210313421097356768 value=None session=None | there11/<id-13> flags=16210313421097356768 value=None session=<id-13>
+PUT /v1/kv/there11/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-13>":true}}' -> 200 true
+-- while held
+GET /v1/kv/there11?consistent=&recurse= -> 200 there11/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-13>":true}}' session=None | there11/<id-13> flags=16210313421097356768 value=None session=<id-13>
+GET /v1/kv/there11?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/there11/.lock -> 200 there11/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-13>":true}}' session=None
+PUT /v1/kv/there11/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/there11/<id-13> -> 200 true
+GET /v1/kv/there11?recurse= -> 200 there11/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/there11/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-13> -> 200 true
+
+## semaphore: .lock is empty: after
+no keys
+
+## semaphore: .lock is no JSON: before
+{"LockIndex": 0, "Key": "there12/.lock", "Flags": 16210313421097356768, "Value": "junk", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock is no JSON: consul lock -verbose -n=2 -timeout=2s there12 "sleep 0.5"
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: there12
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: lock decoding failed: invalid character 'j' looking for beginning of value
+
+## semaphore: .lock is no JSON: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there12\'","TTL":"15s"}\n' -> 200 {"ID":"<id-14>"}
+PUT /v1/kv/there12/<id-14>?acquire=<id-14>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there12?recurse=&wait=2000ms -> 200 there12/.lock flags=16210313421097356768 value='junk' session=None | there12/<id-14> flags=16210313421097356768 value=None session=<id-14>
+
+## semaphore: .lock is no JSON: after
+{"LockIndex": 0, "Key": "there12/.lock", "Flags": 16210313421097356768, "Value": "junk", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 1, "Key": "there12/<id-14>", "Flags": 16210313421097356768, "Value": null, "Session": "<id-14>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with another limit and no holders: before
+{"LockIndex": 0, "Key": "there13/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":3,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with another limit and no holders: consul lock -verbose -n=2 -timeout=2s there13 "sleep 0.5"
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: there13
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: semaphore limit conflict (lock: 3, local: 2)
+
+## semaphore: .lock with another limit and no holders: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there13\'","TTL":"15s"}\n' -> 200 {"ID":"<id-15>"}
+PUT /v1/kv/there13/<id-15>?acquire=<id-15>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there13?recurse=&wait=2000ms -> 200 there13/.lock flags=16210313421097356768 value='{"Limit":3,"Holders":{}}' session=None | there13/<id-15> flags=16210313421097356768 value=None session=<id-15>
+
+## semaphore: .lock with another limit and no holders: after
+{"LockIndex": 0, "Key": "there13/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":3,"Holders":{}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+{"LockIndex": 1, "Key": "there13/<id-15>", "Flags": 16210313421097356768, "Value": null, "Session": "<id-15>", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with two holders that have no key: before
+{"LockIndex": 0, "Key": "there14/.lock", "Flags": 16210313421097356768, "Value": "{"Limit":2,"Holders":{"<id-16>":true,"<id-17>":true}}", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with two holders that have no key: consul lock -verbose -n=2 -timeout=2s there14 "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: there14
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## semaphore: .lock with two holders that have no key: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there14\'","TTL":"15s"}\n' -> 200 {"ID":"<id-18>"}
+PUT /v1/kv/there14/<id-18>?acquire=<id-18>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there14?recurse=&wait=2000ms -> 200 there14/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-16>":true,"<id-17>":true}}' session=None | there14/<id-18> flags=16210313421097356768 value=None session=<id-18>
+PUT /v1/kv/there14/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-18>":true}}' -> 200 true
+-- while held
+GET /v1/kv/there14?consistent=&recurse= -> 200 there14/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-18>":true}}' session=None | there14/<id-18> flags=16210313421097356768 value=None session=<id-18>
+GET /v1/kv/there14?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/there14/.lock -> 200 there14/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-18>":true}}' session=None
+PUT /v1/kv/there14/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/there14/<id-18> -> 200 true
+GET /v1/kv/there14?recurse= -> 200 there14/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/there14/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-18> -> 200 true
+
+## semaphore: .lock with two holders that have no key: after
+no keys
+
+## semaphore: .lock with more fields and spaces: before
+{"LockIndex": 0, "Key": "there15/.lock", "Flags": 16210313421097356768, "Value": "{ "Holders": {}, "Limit": 2, "Extra": 1 }", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: .lock with more fields and spaces: consul lock -verbose -n=2 -timeout=2s there15 "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: there15
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## semaphore: .lock with more fields and spaces: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there15\'","TTL":"15s"}\n' -> 200 {"ID":"<id-19>"}
+PUT /v1/kv/there15/<id-19>?acquire=<id-19>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there15?recurse=&wait=2000ms -> 200 there15/.lock flags=16210313421097356768 value='{ "Holders": {}, "Limit": 2, "Extra": 1 }' session=None | there15/<id-19> flags=16210313421097356768 value=None session=<id-19>
+PUT /v1/kv/there15/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-19>":true}}' -> 200 true
+-- while held
+GET /v1/kv/there15?consistent=&recurse= -> 200 there15/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-19>":true}}' session=None | there15/<id-19> flags=16210313421097356768 value=None session=<id-19>
+GET /v1/kv/there15?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/there15/.lock -> 200 there15/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-19>":true}}' session=None
+PUT /v1/kv/there15/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/there15/<id-19> -> 200 true
+GET /v1/kv/there15?recurse= -> 200 there15/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/there15/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-19> -> 200 true
+
+## semaphore: .lock with more fields and spaces: after
+no keys
+
+## semaphore: another key below the prefix, other flags: before
+{"LockIndex": 0, "Key": "there16/other", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: another key below the prefix, other flags: consul lock -verbose -n=2 -timeout=2s there16 "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: there16
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## semaphore: another key below the prefix, other flags: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there16\'","TTL":"15s"}\n' -> 200 {"ID":"<id-20>"}
+PUT /v1/kv/there16/<id-20>?acquire=<id-20>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there16?recurse=&wait=2000ms -> 200 there16/<id-20> flags=16210313421097356768 value=None session=<id-20> | there16/other flags=0 value='v' session=None
+PUT /v1/kv/there16/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-20>":true}}' -> 200 true
+-- while held
+GET /v1/kv/there16?consistent=&recurse= -> 200 there16/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-20>":true}}' session=None | there16/<id-20> flags=16210313421097356768 value=None session=<id-20> | there16/other flags=0 value='v' session=None
+GET /v1/kv/there16?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/there16/.lock -> 200 there16/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-20>":true}}' session=None
+PUT /v1/kv/there16/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/there16/<id-20> -> 200 true
+GET /v1/kv/there16?recurse= -> 200 there16/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None | there16/other flags=0 value='v' session=None
+DELETE /v1/kv/there16/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-20> -> 200 true
+
+## semaphore: another key below the prefix, other flags: after
+{"LockIndex": 0, "Key": "there16/other", "Flags": 0, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: a key with the flags and no session: before
+{"LockIndex": 0, "Key": "there17/other", "Flags": 16210313421097356768, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## semaphore: a key with the flags and no session: consul lock -verbose -n=2 -timeout=2s there17 "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: there17
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## semaphore: a key with the flags and no session: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'there17\'","TTL":"15s"}\n' -> 200 {"ID":"<id-21>"}
+PUT /v1/kv/there17/<id-21>?acquire=<id-21>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/there17?recurse=&wait=2000ms -> 200 there17/<id-21> flags=16210313421097356768 value=None session=<id-21> | there17/other flags=16210313421097356768 value='v' session=None
+PUT /v1/kv/there17/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-21>":true}}' -> 200 true
+-- while held
+GET /v1/kv/there17?consistent=&recurse= -> 200 there17/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-21>":true}}' session=None | there17/<id-21> flags=16210313421097356768 value=None session=<id-21> | there17/other flags=16210313421097356768 value='v' session=None
+GET /v1/kv/there17?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/there17/.lock -> 200 there17/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-21>":true}}' session=None
+PUT /v1/kv/there17/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/there17/<id-21> -> 200 true
+GET /v1/kv/there17?recurse= -> 200 there17/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None | there17/other flags=16210313421097356768 value='v' session=None
+DELETE /v1/kv/there17/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-21> -> 200 true
+
+## semaphore: a key with the flags and no session: after
+{"LockIndex": 0, "Key": "there17/other", "Flags": 16210313421097356768, "Value": "v", "CreateIndex": <n>, "ModifyIndex": <n>}

@@ -1,0 +1,290 @@
+## agent killed, the child ends: consul lock -verbose -shell=false o00 python3 /h/child.py log /tmp/child-33 term
+exit 1
+stdout: Setting up lock at path: o00/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o00/.lock?flags=3304740253564472344&release=<id-1>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent killed, the child ends: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent killed, the child ignores SIGTERM: consul lock -verbose -shell=false o01 python3 /h/child.py log /tmp/child-34
+exit 1
+stdout: Setting up lock at path: o01/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child did not exit after grace period of 5s
+stdout: Killing child pid <pid>
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o01/.lock?flags=3304740253564472344&release=<id-2>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent killed, the child ignores SIGTERM: signals to the child, and what became of it
+SIGTERM gone
+
+## agent killed, -monitor-retry=0: consul lock -verbose -shell=false -monitor-retry=0 o02 python3 /h/child.py log /tmp/child-35 term
+exit 1
+stdout: Setting up lock at path: o02/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o02/.lock?flags=3304740253564472344&release=<id-3>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent killed, -monitor-retry=0: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent killed, -monitor-retry=10: consul lock -verbose -shell=false -monitor-retry=10 o03 python3 /h/child.py log /tmp/child-36 term
+exit 1
+stdout: Setting up lock at path: o03/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o03/.lock?flags=3304740253564472344&release=<id-4>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent killed, -monitor-retry=10: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent killed, -n=2: consul lock -verbose -shell=false -n=2 o04 python3 /h/child.py log /tmp/child-37 term
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: o04
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: Get "http://127.0.0.11:8500/v1/kv/o04/.lock": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent killed, -n=2: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent killed, -child-exit-code: consul lock -verbose -shell=false -child-exit-code o05 python3 /h/child.py log /tmp/child-38 term
+exit 1
+stdout: Setting up lock at path: o05/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o05/.lock?flags=3304740253564472344&release=<id-5>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent killed, -child-exit-code: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent stopped by SIGTERM, the child ends: consul lock -verbose -shell=false o00 python3 /h/child.py log /tmp/child-51 term
+exit 1
+stdout: Setting up lock at path: o00/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o00/.lock?flags=3304740253564472344&release=<id-6>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent stopped by SIGTERM, the child ends: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent stopped by SIGTERM, the child ignores SIGTERM: consul lock -verbose -shell=false o01 python3 /h/child.py log /tmp/child-52
+exit 1
+stdout: Setting up lock at path: o01/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child did not exit after grace period of 5s
+stdout: Killing child pid <pid>
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o01/.lock?flags=3304740253564472344&release=<id-7>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent stopped by SIGTERM, the child ignores SIGTERM: signals to the child, and what became of it
+SIGTERM gone
+
+## agent stopped by SIGTERM, -monitor-retry=0: consul lock -verbose -shell=false -monitor-retry=0 o02 python3 /h/child.py log /tmp/child-53 term
+exit 1
+stdout: Setting up lock at path: o02/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o02/.lock?flags=3304740253564472344&release=<id-8>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent stopped by SIGTERM, -monitor-retry=0: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent stopped by SIGTERM, -monitor-retry=10: consul lock -verbose -shell=false -monitor-retry=10 o03 python3 /h/child.py log /tmp/child-54 term
+exit 1
+stdout: Setting up lock at path: o03/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o03/.lock?flags=3304740253564472344&release=<id-9>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent stopped by SIGTERM, -monitor-retry=10: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent stopped by SIGTERM, -n=2: consul lock -verbose -shell=false -n=2 o04 python3 /h/child.py log /tmp/child-55 term
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: o04
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: Get "http://127.0.0.11:8500/v1/kv/o04/.lock": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent stopped by SIGTERM, -n=2: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent stopped by SIGTERM, -child-exit-code: consul lock -verbose -shell=false -child-exit-code o05 python3 /h/child.py log /tmp/child-56 term
+exit 1
+stdout: Setting up lock at path: o05/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Put "http://127.0.0.11:8500/v1/kv/o05/.lock?flags=3304740253564472344&release=<id-10>": dial tcp 127.0.0.11:8500: connect: connection refused
+
+## agent stopped by SIGTERM, -child-exit-code: signals to the child, and what became of it
+ended at its first signal, gone
+
+## agent frozen (SIGSTOP), the child ends: consul lock -verbose -shell=false o00 python3 /h/child.py log /tmp/child-69 term
+exit (none: still running 100 s later, when the recording ended it)
+stdout: Setting up lock at path: o00/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## agent frozen (SIGSTOP), the child ends: signals to the child, and what became of it
+still running with its lock
+
+## agent frozen (SIGSTOP), the child ignores SIGTERM: consul lock -verbose -shell=false o01 python3 /h/child.py log /tmp/child-70
+exit (none: still running 100 s later, when the recording ended it)
+stdout: Setting up lock at path: o01/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## agent frozen (SIGSTOP), the child ignores SIGTERM: signals to the child, and what became of it
+still running with its lock
+
+## agent frozen (SIGSTOP), -monitor-retry=0: consul lock -verbose -shell=false -monitor-retry=0 o02 python3 /h/child.py log /tmp/child-71 term
+exit (none: still running 100 s later, when the recording ended it)
+stdout: Setting up lock at path: o02/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## agent frozen (SIGSTOP), -monitor-retry=0: signals to the child, and what became of it
+still running with its lock
+
+## agent frozen (SIGSTOP), -monitor-retry=10: consul lock -verbose -shell=false -monitor-retry=10 o03 python3 /h/child.py log /tmp/child-72 term
+exit (none: still running 100 s later, when the recording ended it)
+stdout: Setting up lock at path: o03/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## agent frozen (SIGSTOP), -monitor-retry=10: signals to the child, and what became of it
+still running with its lock
+
+## agent frozen (SIGSTOP), -n=2: consul lock -verbose -shell=false -n=2 o04 python3 /h/child.py log /tmp/child-73 term
+exit (none: still running 100 s later, when the recording ended it)
+stdout: Setting up semaphore (limit 2) at prefix: o04
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## agent frozen (SIGSTOP), -n=2: signals to the child, and what became of it
+still running with its lock
+
+## agent frozen (SIGSTOP), -child-exit-code: consul lock -verbose -shell=false -child-exit-code o05 python3 /h/child.py log /tmp/child-74 term
+exit (none: still running 100 s later, when the recording ended it)
+stdout: Setting up lock at path: o05/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## agent frozen (SIGSTOP), -child-exit-code: signals to the child, and what became of it
+still running with its lock
+
+## client agent, its server killed, the child ends: consul lock -verbose -shell=false o00 python3 /h/child.py log /tmp/child-87 term
+exit 1
+stdout: Setting up lock at path: o00/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Unexpected response code: 500 (rpc error getting client: failed to get conn: dial tcp 127.0.0.31:0->127.0.0.11:8300: connect: connection refused)
+
+## client agent, its server killed, the child ends: signals to the child, and what became of it
+ended at its first signal, gone
+
+## client agent, its server killed, the child ignores SIGTERM: consul lock -verbose -shell=false o01 python3 /h/child.py log /tmp/child-88
+exit 1
+stdout: Setting up lock at path: o01/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child did not exit after grace period of 5s
+stdout: Killing child pid <pid>
+stderr: Lock release failed: failed to release lock: Unexpected response code: 500 (No known Consul servers)
+
+## client agent, its server killed, the child ignores SIGTERM: signals to the child, and what became of it
+SIGTERM gone
+
+## client agent, its server killed, -monitor-retry=0: consul lock -verbose -shell=false -monitor-retry=0 o02 python3 /h/child.py log /tmp/child-89 term
+exit 1
+stdout: Setting up lock at path: o02/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Unexpected response code: 500 (rpc error getting client: failed to get conn: dial tcp 127.0.0.31:0->127.0.0.11:8300: connect: connection refused)
+
+## client agent, its server killed, -monitor-retry=0: signals to the child, and what became of it
+ended at its first signal, gone
+
+## client agent, its server killed, -monitor-retry=10: consul lock -verbose -shell=false -monitor-retry=10 o03 python3 /h/child.py log /tmp/child-90 term
+exit 1
+stdout: Setting up lock at path: o03/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Unexpected response code: 500 (No known Consul servers)
+
+## client agent, its server killed, -monitor-retry=10: signals to the child, and what became of it
+ended at its first signal, gone
+
+## client agent, its server killed, -n=2: consul lock -verbose -shell=false -n=2 o04 python3 /h/child.py log /tmp/child-91 term
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: o04
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: Unexpected response code: 500 (rpc error getting client: failed to get conn: dial tcp 127.0.0.31:0->127.0.0.11:8300: connect: connection refused)
+
+## client agent, its server killed, -n=2: signals to the child, and what became of it
+ended at its first signal, gone
+
+## client agent, its server killed, -child-exit-code: consul lock -verbose -shell=false -child-exit-code o05 python3 /h/child.py log /tmp/child-92 term
+exit 1
+stdout: Setting up lock at path: o05/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stderr: Lock release failed: failed to release lock: Unexpected response code: 500 (rpc error getting client: failed to get conn: dial tcp 127.0.0.31:0->127.0.0.11:8300: connect: connection refused)
+
+## client agent, its server killed, -child-exit-code: signals to the child, and what became of it
+ended at its first signal, gone

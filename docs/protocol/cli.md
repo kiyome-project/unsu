@@ -1,6 +1,6 @@
 # CLI core: commands, flags, environment, golden output (CLI-001 to CLI-003)
 
-Status: Phase 1 M2, 2026-12-21. Task 4 of the M2 protocol plan. Covers the OSS command list (CLI-001), the global HTTP flags and environment variables (CLI-002) and the golden output of the CLI core commands (CLI-003). Everything below is recorded against the pinned reference image or quoted from a public docs page named in section 1; gaps are marked *open*.
+Status: Phase 1 M2, 2026-12-21. Task 4 of the M2 protocol plan. Covers the OSS command list (CLI-001), the global HTTP flags and environment variables (CLI-002) and the golden output of the CLI core commands (CLI-003). Everything below is recorded against the pinned reference image or quoted from a public docs page named in section 1; gaps are marked *open*. M7 (2026-12-29) added `lock` in detail (section 6.5) from the recordings of section 2.1.
 
 ## 1. Sources (CR-1)
 
@@ -10,6 +10,7 @@ Status: Phase 1 M2, 2026-12-21. Task 4 of the M2 protocol plan. Covers the OSS c
 | Public docs, read 2026-12-21: `.../consul/commands/` pages `lock`, `members`, `catalog/nodes`, `catalog/services`, `catalog/datacenters`, `services/register`, `services/deregister`, `kv/get`, `kv/put`, `kv/delete`, `kv/export`, `kv/import`, `operator/raft`, `operator/autopilot`, `snapshot/save`, `snapshot/restore`, `snapshot/inspect`, `info`, `version`, `validate` | public docs | Command descriptions, usage lines, documented flags, documented exit codes (sections 5 and 6) |
 | `consul <command> -h` output of the pinned image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04` (black box), recorded as `fixtures/cli/golden/help-*` | observed | Command and subcommand lists, flag names, flag defaults, HTTP flag to environment variable mapping |
 | Runs of the same image's `consul` binary against the `reference` compose profile (section 2), recorded in `fixtures/cli/golden/` by `fixtures/cli/record.sh` | observed | Every output, error text and exit code in sections 4 to 6 |
+| Runs of the same binary in one container with agents of its own (section 2.1), recorded in `fixtures/cli/more/` by `fixtures/cli/record-more.sh` | observed | HTTP requests, session and key contents, signals, times, settings and edge cases |
 | `fixtures/snapshot/consul-2.1.1/snapshot.snap` (Task 5, `docs/protocol/snapshot.md`) and its `inspect.txt` and `inspect.json` | observed | Input of the `snapshot inspect` cases; the recordings here are byte-identical to Task 5's files |
 | `docs/protocol/licenses.md`; `fixtures/feature-delta/consul-2.1.1.txt` | project | Licence rules; the plain command list was cross-checked against it |
 
@@ -33,6 +34,19 @@ Per case NAME the recorder writes in `fixtures/cli/golden/`:
 Determinism: the whole recording was made twice, each time from a freshly created cluster, and `diff -r` of the two directories is empty (three earlier runs, made before the last three `help-license`, `help-namespace` and `help-partition` cases were added, were also identical). A consumer compares its own output to a golden file after applying the same normalisation (section 7).
 
 `info` and `version` are recorded but differ by design (OQ-03, `docs/spec/12-decisions.md`): `unsu` reports compat version 2.1.1 and its own version separately, and its revision, build date and Go runtime lines cannot equal the reference's. Their golden files fix the format, not the values.
+
+### 2.1 The second recording: `record-more.sh`
+
+`fixtures/cli/record-more.sh OUTDIR` records what one run of a command against a healthy cluster does not show. It uses nothing of the `reference` cluster. One container on an `--internal` network holds the `consul` binary of the pinned image, agents on loopback addresses (`s1` at 127.0.0.11 is a server alone, `c1` at 127.0.0.31 a client, more for some cases) and the scripts `more.py` (`lock`) and `more_f4.py` (the rest). Most commands run through a logging proxy, one for each process, so every HTTP request is seen.
+
+`fixtures/cli/more/CASE.txt` holds blocks with a title line `## what: command`. The next line is the exit code (`-N`: ended by signal N), then come the lines of `stdout` and `stderr`. A block `requests` has one line for each request: method, path, body, status and answer; a key-value answer is shown as `key flags=… value=… session=…`. Four things in it are not in the order of time or are left out:
+
+- `GET /v1/agent/self`, which each `lock` sends first, stands without its answer.
+- The reads that watch a held lock and the renewals of the session stand together under `-- while held`; what follows stands under `-- at the end`. For a lock that waited, its last read and its write to `.lock` are therefore under `-- at the end`. A blocking read that repeats stands once, `(once or more)`; `(xN)` counts equal lines.
+- `PUT /v1/session/destroy` stands last. In truth it overlaps the clean-up of the key.
+- Session IDs are `<id-1>`, `<id-2>` … in the order in which a file shows them, changing numbers are `<n>`, `<rest>`, `<port>`, `<pid>`, `<time>`. A usage text is replaced by `(usage, not kept)`, the stack trace of a crash by `(a stack trace, not kept)`.
+
+`times.json` holds seconds, one list for each measurement. Two runs from nothing give the same `.txt` files (`diff -r -x times.json` is empty). The seconds differ; the texts below give the range over both runs. Only the files of the first run are committed.
 
 ## 3. Global HTTP flags and environment variables (CLI-002)
 
@@ -255,7 +269,138 @@ Usage (docs): `consul lock [options] prefix child...`. A lock, or with `-n` grea
 | second locker with `-timeout=2s` while another holds `locks/held` | | `Shutdown triggered or timeout during lock acquisition` | 1 |
 | the same with `-verbose` | `Setting up lock at path: locks/held/.lock`, `Attempting lock acquisition` | same | 1 |
 
-Observations: without `-child-exit-code` a failing child is reported on stderr but the exit code is 0. The key of a lock is `<prefix>/.lock`. While held, `kv get -recurse locks/held` shows `locks/held/.lock:` with an empty value (`lock-held-key`). The `locks/split` case shows that the child words are not passed to the child verbatim: `sh -c 'echo hi; exit 3'` printed an empty line, as if the words were joined and split again without shell quoting. The exact rule is *open*; the `-shell` form avoids it. The session name given by `-name`, the `-pass-stdin` and `CONSUL_LOCK_HELD` behaviour and the semaphore keys while held were not recorded (*open*).
+Without `-child-exit-code` a failing child is reported on stderr but the exit code is 0. The rest of this section is from `fixtures/cli/more/f1-*`, `f2-*` and `f3-*`. The lock is the client's own convention: the agent sees plain key-value and session requests. Two programs exclude each other only if they agree on everything in 6.5.1 and 6.5.2.
+
+#### 6.5.1 A lock (`-n=1`, the default)
+
+| What | Value |
+|---|---|
+| Key | `<prefix>/.lock` |
+| `Flags` | `3304740253564472344` (0x2ddccbc058a50c18), in the query of the `acquire` and of the `release` |
+| Value | empty (`null` in the API); the requests have no body |
+| `Session` | the session of the holder |
+| Session, as created | `{"Name":"Consul lock for '<child words>' at '<prefix>'","TTL":"15s"}` and a newline |
+| Session, as stored | `LockDelay` 15 s, `Behavior` `release`, `TTL` `15s`, `NodeChecks` `["serfHealth"]`, `ServiceChecks` `null` |
+
+The words of the child stand in the name joined by one blank each, without quotes (`f1-names`), so a password among them can be read by everyone who may list sessions. `-name=X` is the whole name; an empty `-name=` is the default name. While another one waits there is only its session beside the key: it writes nothing (`f1-lock`).
+
+Prefix (`f1-names`): one leading `/` is cut, in the key and in the name. `p`, `p/` and `p//` all give `p/.lock`; the name of the session shows the prefix as typed. An empty prefix gives the key `.lock`. The path is percent-encoded (`p%2F?#` is sent as `p%252F%3F%23`).
+
+The key is there already (`f1-existing`):
+
+| `<prefix>/.lock` before | Result |
+|---|---|
+| other flags, with or without a session (the flags of a semaphore too) | exit 1, `Lock acquisition failed: Existing key does not match lock use`; the key stays as it was |
+| the flags of a lock, no session, any value | taken; the value is gone, the key is deleted at the end |
+| the flags of a lock, a session of somebody else | waits |
+| other keys below the prefix | not looked at, they stay |
+
+#### 6.5.2 A semaphore (`-n` above 1)
+
+| Key | `Flags` | Value | Session |
+|---|---|---|---|
+| `<prefix>/<session id>`, one for each that holds **or waits** | `16210313421097356768` (0xe0f69a2baa414de0) | empty | that session |
+| `<prefix>/.lock`, one | the same | `{"Limit":2,"Holders":{"<session id>":true,"<session id>":true}}` | none |
+
+The JSON has no blank and no newline, `Limit` stands first, and the holders are in the order of their IDs (six pairs of six). The session is created with `{"Behavior":"delete","Name":"…","TTL":"15s"}` and a newline. It has the same name rule, and the same `LockDelay` and checks as that of a lock.
+
+- When the last holder leaves, `.lock` is first written with `{"Limit":2,"Holders":{}}`, then deleted.
+- A third one with `-n=2` writes its own key and waits. It comes in when a holder takes itself out of `Holders`.
+- One with another `-n` ends at once, exit 1, `Lock acquisition failed: semaphore limit conflict (lock: 2, local: 3)`, also when `Holders` is empty. It has written its own key by then and leaves key and session behind; they go when the TTL ends.
+- `-n=1` at the prefix of a semaphore: `Lock acquisition failed: Existing key does not match lock use`. `-n=2` at the prefix of a lock: `Lock acquisition failed: Existing key does not match semaphore use`, again with its own key left behind.
+- The list is read with `?recurse` on the prefix as typed, so with prefix `ren` the keys below `ren1/` are in the answer too. They have no effect.
+- `p//` works, but each read of the list goes through a 307. An empty prefix is refused: exit 1, `Lock setup failed: missing prefix`.
+
+What stands in `.lock` before (flags of a semaphore, `f1-existing`):
+
+| Value | Result |
+|---|---|
+| empty | taken as a new one |
+| other order of the fields, blanks, more fields | read; the next write has the form above, without the other fields |
+| holders without a key of their own below the prefix | dropped by the next one that comes in |
+| no JSON | exit 1, `Lock acquisition failed: lock decoding failed: invalid character 'j' looking for beginning of value` |
+| `"Holders":null` | the program crashes, exit 2 |
+
+Other keys below the prefix are not looked at, not even one with the flags and without a session. They do not keep `.lock` from being deleted.
+
+#### 6.5.3 The requests in order
+
+`LF` and `SF` are the two flags numbers, `S` the own session, `P` the prefix.
+
+| Step | Lock | Semaphore |
+|---|---|---|
+| start | `GET /v1/agent/self`, `PUT /v1/session/create` | the same, then `PUT /v1/kv/P/S?acquire=S&flags=SF` |
+| look | `GET /v1/kv/P/.lock?wait=15000ms` | `GET /v1/kv/P?recurse=&wait=15000ms` |
+| somebody else holds it | the same with `&index=N`, again and again | the same with `&index=N` |
+| take | `PUT /v1/kv/P/.lock?acquire=S&flags=LF`, no body | `PUT /v1/kv/P/.lock?cas=N&flags=SF` with the JSON; `cas=0` if there is no `.lock` |
+| watch, while the child runs | `GET /v1/kv/P/.lock?consistent=`, then with `&index=N` again and again | `GET /v1/kv/P?consistent=&recurse=`, then with `&index=N` |
+| renew | `PUT /v1/session/renew/S` | the same |
+| release | `PUT /v1/kv/P/.lock?flags=LF&release=S` | `GET /v1/kv/P/.lock`, `PUT /v1/kv/P/.lock?cas=N&flags=SF` without itself, `DELETE /v1/kv/P/S` |
+| clean up | `GET /v1/kv/P/.lock`, `DELETE /v1/kv/P/.lock?cas=N` | `GET /v1/kv/P?recurse=`; `DELETE /v1/kv/P/.lock?cas=N` if nobody has a key there any more |
+| end | `PUT /v1/session/destroy/S` | the same |
+
+- `Cleanup succeeded` or, if somebody else has come in or waits, `Cleanup aborted, lock in use` (both only with `-verbose`, both exit 0).
+- The session is renewed 7.6 s after the start and then every 7.5 s (15.2, 22.7, 30.3 s), also while it waits (`f2-wait`).
+- If `acquire` answers `false`, because the lock delay of a dead holder still runs, it reads with `?wait=` and tries again, about every 5 s (`f1-dead`).
+- After a holder that was killed with SIGKILL, the next one had finished its (empty) child after 44.4 s for a lock and 27.7 s for a semaphore: the TTL runs out late, and for a lock the 15 s of lock delay come on top. A semaphore has no such delay, since its own key is deleted and not released.
+
+#### 6.5.4 `-timeout`, `-monitor-retry`
+
+- `-timeout=D` is sent as `wait` and bounds the wait for a lock that is held: exit 1 after D and up to 1.1 s more, `Shutdown triggered or timeout during lock acquisition`. The session is not destroyed: it stays until its TTL ends. 0, the default, waits for ever with reads of 15 s. `-try=D` does the same.
+- `-timeout` does **not** bound an agent that takes the connection and does not answer: with `-timeout=2s` the command still ran after 40 s (`f2-fail`).
+- `-timeout=-1s`: exit 1, `Timeout must be positive`. `-timeout=5`: `invalid value "5" for flag -timeout: parse error`. `-monitor-retry=-1`: `Number for 'monitor-retry' must be >= 0`.
+- An error while it waits ends it at once, whatever `-monitor-retry` says: exit 1, `Lock acquisition failed: failed to read lock: Unexpected response code: 500 (…)`. An error of the first request: `Error querying Consul agent: …`.
+- `-monitor-retry=N` counts only while the child runs: after a read that fails (a status 500 or a refused connection) come N more, one second apart, and then the lock counts as lost. A failure of 1.5 s is survived with the default 3 and not with 0 (`f3-errors`).
+
+#### 6.5.5 The lock is lost, the agent is gone
+
+Lost at once are: the session destroyed; the key deleted; the key released by somebody else; for a semaphore also its own key deleted, `.lock` deleted, or itself taken out of `Holders` (`f3-lost`). A key that somebody only overwrites, with the session still on it, is not lost.
+
+The child gets SIGTERM, and SIGKILL if it is still there 5 s later. Then the release and the clean-up run as usual. Only `-verbose` says so, on stdout: `Lock lost, killing child`, `Terminating child pid N`, then `Child terminated` or `Child did not exit after grace period of 5s` and `Killing child pid N`. A child that died by a signal gives `Error running handler: signal: killed` on stderr. **The exit code is 0**, with `-child-exit-code` too as long as the child ended with 0.
+
+Seconds from the event, over both runs (`times.json`; `f3-outage` has three rounds in each):
+
+| Event | SIGTERM to the child | Exit of `consul lock` |
+|---|---|---|
+| lost as above | 0.01 to 0.09 | 0, exit within 0.5 s (5.2 s if the child ignores SIGTERM) |
+| the agent is killed | 3.0; with `-monitor-retry=0`: 0.0, with 10: 10.0 | 1, together with the child |
+| the agent is stopped with SIGTERM | 3.0 to 4.1; with 0: 0.0, with 10: 10.0 | 1 |
+| a client agent stays, the only server is killed | 3.0 to 3.5; with 0: 0.06 to 0.4, with 10: 10.2 to 10.4 | 1 |
+| every answer is a 500 | 3.1; with 0: 0.05, with 5: 5.1 | 1 |
+| the agent does not answer (SIGSTOP) | **none within 100 s**, whatever `-monitor-retry` says | still running |
+
+SIGKILL to a child that ignores SIGTERM followed 5.0 s after the SIGTERM in each round. The exit code 1 comes from the release that fails, on stderr: `Lock release failed: failed to release lock: Put "http://…/v1/kv/P/.lock?flags=…&release=…": dial tcp …: connect: connection refused` (without `failed to release lock: ` for a semaphore), or `… Unexpected response code: 500 (…)`.
+
+**Two holders at once are possible** (`f3-two`). The holder's client agent was frozen while the cluster went on. A second `consul lock` at a server had the lock 21 to 22 s later, the second place of a semaphore after 8.9 s, and 20 s after that both children still ran. When the agent answered again the first child got its SIGTERM within 0.01 s.
+
+#### 6.5.6 Signals to `consul lock`
+
+| Signal | While the child runs | While it waits for the lock |
+|---|---|---|
+| SIGINT, SIGTERM | the child gets the same signal and a SIGTERM at once, SIGKILL after 5 s; then release and clean-up; exit 0 | nothing until the lock is its own; then it is given back at once without a start of the child; stderr `Shutdown triggered during lock acquisition`, exit 0 |
+| a second SIGINT | goes to the child too; does not shorten the 5 s | not recorded |
+| SIGHUP | ends `consul lock` itself (by the signal, no text). **The child goes on**, key and session stay until the TTL ends | ends it at once |
+
+With `-verbose` the first line is `Shutdown triggered, killing child`. The signals go to the direct child only. With the default shell and the words `prog; true` that is the shell: it died, the program under it went on without the lock (`f3-signals`, *a shell between*). `exec prog` or `-shell=false` reaches the program. The child is in the process group of `consul lock`, so Ctrl-C in a terminal reaches all of them.
+
+#### 6.5.7 The child
+
+- `-shell` is true by default (`f3-child`). The words are joined by one blank and run as `$SHELL -c "<joined>"`, with `/bin/sh` if `SHELL` is not set or empty. So `a b` as one word arrives as two, `$HOME` is replaced, an empty word disappears, and `;` starts a second command. This explains `lock-unquoted-words`: `sh -c echo hi; exit 3`. `-shell` on the command line changes nothing; the earlier sentence here, that it avoids this, was wrong.
+- `-shell=false`: the words reach the program as they are.
+- Everything after the prefix belongs to the child, flags too (`w prog -n=2`); `--` is not cut.
+- The environment is that of `consul lock` with `CONSUL_LOCK_HELD=true` added. `CONSUL_HTTP_TOKEN` is therefore passed on; the value of `-token` is not.
+- Standard input is empty unless `-pass-stdin` is given. Output and errors of the child go to those of `consul lock`.
+
+| Child | stderr | Exit, exit with `-child-exit-code` |
+|---|---|---|
+| ends with 3 | `Error running handler: exit status 3` | 0, 2 |
+| dies by a signal | `Error running handler: signal: killed` (`terminated`) | 0, 2 |
+| not found, with the shell | the shell's text, `Error running handler: exit status 127` | 0, 2 |
+| not found, `-shell=false` | `Error starting handler: exec: "nosuch": executable file not found in $PATH`; with a path `Error starting handler: fork/exec /nosuch: no such file or directory` | 0, 2 |
+| `""` | nothing; with `-shell=false` `Error starting handler: exec: no command` | 0, not recorded |
+| `SHELL=/nosuch` | `Error starting handler: fork/exec /nosuch: no such file or directory` | 0, not recorded |
+
+Open: a holder whose agent stays while the cluster has no leader for some seconds; signals to the child when `consul lock` runs in a terminal; SIGQUIT (left out on purpose: it makes the program print about itself).
 
 ### 6.6 operator autopilot
 
@@ -344,7 +489,7 @@ The golden files sort table rows (`members*`, `catalog nodes*`, `catalog service
 
 1. Environment variable effects (precedence, `CONSUL_HTTP_AUTH`, `CONSUL_HTTP_SSL_VERIFY`, `CONSUL_GRPC_ADDR`, `CONSUL_NAMESPACE` on OSS) are documented, not recorded; `CONSUL_GRPC_CACERT` is named by the spec (CLI-002) but by neither the commands page nor any `-h` text, so its meaning is open; autocomplete not probed.
 2. Exit code 2 for `members -wan` on a client agent and for an empty `-status` match: cause unknown.
-3. `lock`: how child words are joined or split; `-name`, `-pass-stdin`, `CONSUL_LOCK_HELD`, `-monitor-retry` and semaphore keys while held.
+3. `lock`: the three points at the end of section 6.5.
 4. `kv`: `put -acquire/-release/-session`, `get -keys -separator` semantics, `import @file`.
 5. `snapshot save -append-filename` values `node` and `status`.
 6. `info` on a server (raft and `serf_wan` sections).

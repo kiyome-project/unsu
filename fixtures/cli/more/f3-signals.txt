@@ -1,0 +1,289 @@
+## SIGINT: consul lock -verbose -shell=false i1 python3 /h/child.py log /tmp/child-11 term
+exit 0
+stdout: Setting up lock at path: i1/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup succeeded
+
+## SIGINT: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-11 term\' at \'i1\'","TTL":"15s"}\n' -> 200 {"ID":"<id-1>"}
+GET /v1/kv/i1/.lock?wait=15000ms -> 404
+PUT /v1/kv/i1/.lock?acquire=<id-1>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i1/.lock?consistent= -> 200 i1/.lock flags=3304740253564472344 value=None session=<id-1>
+GET /v1/kv/i1/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/i1/.lock?flags=3304740253564472344&release=<id-1> -> 200 true
+GET /v1/kv/i1/.lock -> 200 i1/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/i1/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-1> -> 200 true
+
+## SIGINT: signals to the child, and what became of it
+ended at its first signal, gone
+
+## SIGTERM: consul lock -verbose -shell=false i2 python3 /h/child.py log /tmp/child-12 term
+exit 0
+stdout: Setting up lock at path: i2/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup succeeded
+
+## SIGTERM: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-12 term\' at \'i2\'","TTL":"15s"}\n' -> 200 {"ID":"<id-2>"}
+GET /v1/kv/i2/.lock?wait=15000ms -> 404
+PUT /v1/kv/i2/.lock?acquire=<id-2>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i2/.lock?consistent= -> 200 i2/.lock flags=3304740253564472344 value=None session=<id-2>
+GET /v1/kv/i2/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/i2/.lock?flags=3304740253564472344&release=<id-2> -> 200 true
+GET /v1/kv/i2/.lock -> 200 i2/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/i2/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-2> -> 200 true
+
+## SIGTERM: signals to the child, and what became of it
+ended at its first signal, gone
+
+## SIGHUP: consul lock -verbose -shell=false i3 python3 /h/child.py log /tmp/child-13 term
+exit -1
+stdout: Setting up lock at path: i3/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+
+## SIGHUP: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-13 term\' at \'i3\'","TTL":"15s"}\n' -> 200 {"ID":"<id-3>"}
+GET /v1/kv/i3/.lock?wait=15000ms -> 404
+PUT /v1/kv/i3/.lock?acquire=<id-3>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i3/.lock?consistent= -> 200 i3/.lock flags=3304740253564472344 value=None session=<id-3>
+GET /v1/kv/i3/.lock?consistent=&index=<n> -> (no answer)
+
+## SIGHUP: signals to the child, and what became of it
+still running after the end of consul lock
+
+## SIGINT, the child ignores SIGTERM: consul lock -verbose -shell=false i4 python3 /h/child.py log /tmp/child-14
+exit 0
+stdout: Setting up lock at path: i4/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child did not exit after grace period of 5s
+stdout: Killing child pid <pid>
+stdout: Cleanup succeeded
+stderr: Error running handler: signal: killed
+
+## SIGINT, the child ignores SIGTERM: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-14\' at \'i4\'","TTL":"15s"}\n' -> 200 {"ID":"<id-4>"}
+GET /v1/kv/i4/.lock?wait=15000ms -> 404
+PUT /v1/kv/i4/.lock?acquire=<id-4>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i4/.lock?consistent= -> 200 i4/.lock flags=3304740253564472344 value=None session=<id-4>
+GET /v1/kv/i4/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/i4/.lock?flags=3304740253564472344&release=<id-4> -> 200 true
+GET /v1/kv/i4/.lock -> 200 i4/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/i4/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-4> -> 200 true
+
+## SIGINT, the child ignores SIGTERM: signals to the child, and what became of it
+SIGINT SIGTERM gone
+
+## SIGINT twice, the child ignores SIGTERM: consul lock -verbose -shell=false i5 python3 /h/child.py log /tmp/child-15
+exit 0
+stdout: Setting up lock at path: i5/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child did not exit after grace period of 5s
+stdout: Killing child pid <pid>
+stdout: Cleanup succeeded
+stderr: Error running handler: signal: killed
+
+## SIGINT twice, the child ignores SIGTERM: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-15\' at \'i5\'","TTL":"15s"}\n' -> 200 {"ID":"<id-5>"}
+GET /v1/kv/i5/.lock?wait=15000ms -> 404
+PUT /v1/kv/i5/.lock?acquire=<id-5>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i5/.lock?consistent= -> 200 i5/.lock flags=3304740253564472344 value=None session=<id-5>
+GET /v1/kv/i5/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/i5/.lock?flags=3304740253564472344&release=<id-5> -> 200 true
+GET /v1/kv/i5/.lock -> 200 i5/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/i5/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-5> -> 200 true
+
+## SIGINT twice, the child ignores SIGTERM: signals to the child, and what became of it
+SIGINT SIGTERM gone
+
+## SIGTERM, the child ignores SIGTERM: consul lock -verbose -shell=false i7 python3 /h/child.py log /tmp/child-16
+exit 0
+stdout: Setting up lock at path: i7/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child did not exit after grace period of 5s
+stdout: Killing child pid <pid>
+stdout: Cleanup succeeded
+stderr: Error running handler: signal: killed
+
+## SIGTERM, the child ignores SIGTERM: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-16\' at \'i7\'","TTL":"15s"}\n' -> 200 {"ID":"<id-6>"}
+GET /v1/kv/i7/.lock?wait=15000ms -> 404
+PUT /v1/kv/i7/.lock?acquire=<id-6>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i7/.lock?consistent= -> 200 i7/.lock flags=3304740253564472344 value=None session=<id-6>
+GET /v1/kv/i7/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/i7/.lock?flags=3304740253564472344&release=<id-6> -> 200 true
+GET /v1/kv/i7/.lock -> 200 i7/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/i7/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-6> -> 200 true
+
+## SIGTERM, the child ignores SIGTERM: signals to the child, and what became of it
+SIGTERM gone
+
+## SIGTERM, -child-exit-code: consul lock -verbose -shell=false -child-exit-code i6 python3 /h/child.py log /tmp/child-17 term
+exit 0
+stdout: Setting up lock at path: i6/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup succeeded
+
+## SIGTERM, -child-exit-code: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'python3 /h/child.py log /tmp/child-17 term\' at \'i6\'","TTL":"15s"}\n' -> 200 {"ID":"<id-7>"}
+GET /v1/kv/i6/.lock?wait=15000ms -> 404
+PUT /v1/kv/i6/.lock?acquire=<id-7>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/i6/.lock?consistent= -> 200 i6/.lock flags=3304740253564472344 value=None session=<id-7>
+GET /v1/kv/i6/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/i6/.lock?flags=3304740253564472344&release=<id-7> -> 200 true
+GET /v1/kv/i6/.lock -> 200 i6/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/i6/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-7> -> 200 true
+
+## SIGTERM, -child-exit-code: signals to the child, and what became of it
+ended at its first signal, gone
+
+## SIGINT while it waits: consul lock -verbose waitSIGINT0 true
+exit 0
+stdout: Setting up lock at path: waitSIGINT0/.lock
+stdout: Attempting lock acquisition
+stdout: Cleanup succeeded
+stderr: Shutdown triggered during lock acquisition
+
+## SIGINT while it waits: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'waitSIGINT0\'","TTL":"15s"}\n' -> 200 {"ID":"<id-9>"}
+GET /v1/kv/waitSIGINT0/.lock?wait=15000ms -> 200 waitSIGINT0/.lock flags=3304740253564472344 value=None session=<id-8>
+GET /v1/kv/waitSIGINT0/.lock?index=<n>&wait=15000ms -> 200 waitSIGINT0/.lock flags=3304740253564472344 value=None session=None
+-- while held
+PUT /v1/session/renew/<id-9> -> 200 [{"ID":"<id-9>","Name":"Consul lock for 'true' at 'waitSIGINT0'","Node":"s1","LockDelay":15000000000,"Behavior":"release","TTL":"15s","NodeChecks":["serfHealth"],"ServiceChecks":null,"CreateIndex":<n>,"ModifyIndex":<n>}]
+-- at the end
+PUT /v1/kv/waitSIGINT0/.lock?acquire=<id-9>&flags=3304740253564472344 -> 200 true
+PUT /v1/kv/waitSIGINT0/.lock?flags=3304740253564472344&release=<id-9> -> 200 true
+GET /v1/kv/waitSIGINT0/.lock -> 200 waitSIGINT0/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/waitSIGINT0/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-9> -> 200 true
+
+## SIGTERM while it waits: consul lock -verbose waitSIGTERM0 true
+exit 0
+stdout: Setting up lock at path: waitSIGTERM0/.lock
+stdout: Attempting lock acquisition
+stdout: Cleanup succeeded
+stderr: Shutdown triggered during lock acquisition
+
+## SIGTERM while it waits: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'waitSIGTERM0\'","TTL":"15s"}\n' -> 200 {"ID":"<id-11>"}
+GET /v1/kv/waitSIGTERM0/.lock?wait=15000ms -> 200 waitSIGTERM0/.lock flags=3304740253564472344 value=None session=<id-10>
+GET /v1/kv/waitSIGTERM0/.lock?index=<n>&wait=15000ms -> 200 waitSIGTERM0/.lock flags=3304740253564472344 value=None session=None
+-- while held
+PUT /v1/session/renew/<id-11> -> 200 [{"ID":"<id-11>","Name":"Consul lock for 'true' at 'waitSIGTERM0'","Node":"s1","LockDelay":15000000000,"Behavior":"release","TTL":"15s","NodeChecks":["serfHealth"],"ServiceChecks":null,"CreateIndex":<n>,"ModifyIndex":<n>}]
+-- at the end
+PUT /v1/kv/waitSIGTERM0/.lock?acquire=<id-11>&flags=3304740253564472344 -> 200 true
+PUT /v1/kv/waitSIGTERM0/.lock?flags=3304740253564472344&release=<id-11> -> 200 true
+GET /v1/kv/waitSIGTERM0/.lock -> 200 waitSIGTERM0/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/waitSIGTERM0/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-11> -> 200 true
+
+## SIGHUP while it waits: consul lock -verbose waitSIGHUP0 true
+exit -1
+stdout: Setting up lock at path: waitSIGHUP0/.lock
+stdout: Attempting lock acquisition
+
+## SIGHUP while it waits: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'waitSIGHUP0\'","TTL":"15s"}\n' -> 200 {"ID":"<id-13>"}
+GET /v1/kv/waitSIGHUP0/.lock?wait=15000ms -> 200 waitSIGHUP0/.lock flags=3304740253564472344 value=None session=<id-12>
+GET /v1/kv/waitSIGHUP0/.lock?index=<n>&wait=15000ms -> 200 waitSIGHUP0/.lock flags=3304740253564472344 value=None session=None
+
+## SIGINT while it waits (semaphore): consul lock -verbose -n=2 waitSIGINT1 true
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: waitSIGINT1
+stdout: Attempting lock acquisition
+stdout: Cleanup aborted, lock in use
+stderr: Shutdown triggered during lock acquisition
+
+## SIGINT while it waits (semaphore): requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'true\' at \'waitSIGINT1\'","TTL":"15s"}\n' -> 200 {"ID":"<id-16>"}
+PUT /v1/kv/waitSIGINT1/<id-16>?acquire=<id-16>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/waitSIGINT1?recurse=&wait=15000ms -> 200 waitSIGINT1/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-14>":true,"<id-15>":true}}' session=None | waitSIGINT1/<id-14> flags=16210313421097356768 value=None session=<id-14> | waitSIGINT1/<id-15> flags=16210313421097356768 value=None session=<id-15> | waitSIGINT1/<id-16> flags=16210313421097356768 value=None session=<id-16>
+GET /v1/kv/waitSIGINT1?index=<n>&recurse=&wait=15000ms -> 200 waitSIGINT1/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-15>":true}}' session=None | waitSIGINT1/<id-14> flags=16210313421097356768 value=None session=<id-14> | waitSIGINT1/<id-15> flags=16210313421097356768 value=None session=<id-15> | waitSIGINT1/<id-16> flags=16210313421097356768 value=None session=<id-16>
+PUT /v1/kv/waitSIGINT1/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-15>":true,"<id-16>":true}}' -> 200 true
+GET /v1/kv/waitSIGINT1/.lock -> 200 waitSIGINT1/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-15>":true,"<id-16>":true}}' session=None
+PUT /v1/kv/waitSIGINT1/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-15>":true}}' -> 200 true
+DELETE /v1/kv/waitSIGINT1/<id-16> -> 200 true
+GET /v1/kv/waitSIGINT1?recurse= -> 200 waitSIGINT1/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-15>":true}}' session=None | waitSIGINT1/<id-15> flags=16210313421097356768 value=None session=<id-15>
+-- at the end
+PUT /v1/session/destroy/<id-16> -> 200 true
+
+## SIGTERM, a shell between: consul lock -verbose shell "python3 /h/child.py log /tmp/child-18 term; true"
+exit 0
+stdout: Setting up lock at path: shell/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup succeeded
+stderr: Error running handler: signal: terminated
+
+## SIGTERM, a shell between: signals to the child, and what became of it
+still running after the end of consul lock
+
+## SIGTERM, a shell that says exec: consul lock -verbose shell "exec python3 /h/child.py log /tmp/child-19 term"
+exit 0
+stdout: Setting up lock at path: shell/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Shutdown triggered, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup succeeded
+
+## SIGTERM, a shell that says exec: signals to the child, and what became of it
+SIGTERM gone
+
+## at the end (SIGHUP leaves key and session)
+{"LockIndex": 1, "Key": "i3/.lock", "Flags": 3304740253564472344, "Value": null, "Session": "<id-3>", "CreateIndex": <n>, "ModifyIndex": <n>}

@@ -1,0 +1,47 @@
+## a lock: 20 s after the second child began
+the first child is still running, signals to it: none; the second child is running
+
+## a lock: the agent answers again, the first: consul lock -verbose -shell=false two python3 /h/child.py log /tmp/child-29 term
+exit 0
+stdout: Setting up lock at path: two/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup aborted, lock in use
+
+## a lock: the agent answers again, the first: signals to the child, and what became of it
+ended at its first signal, gone
+
+## a lock: the second: consul lock -verbose -shell=false two python3 /h/child.py log /tmp/child-30 term
+exit 0
+stdout: Setting up lock at path: two/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## a semaphore: 20 s after the second child began
+the first child is still running, signals to it: none; the second child is running
+
+## a semaphore: the agent answers again, the first: consul lock -verbose -shell=false -n=2 two python3 /h/child.py log /tmp/child-31 term
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: two
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Lock lost, killing child
+stdout: Terminating child pid <pid>
+stdout: Child terminated
+stdout: Cleanup aborted, lock in use
+
+## a semaphore: the agent answers again, the first: signals to the child, and what became of it
+ended at its first signal, gone
+
+## a semaphore: the second: consul lock -verbose -shell=false -n=2 two python3 /h/child.py log /tmp/child-32 term
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: two
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup aborted, lock in use
