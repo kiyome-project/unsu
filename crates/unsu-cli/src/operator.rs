@@ -276,7 +276,7 @@ impl Run for SetConfig {
             .await;
         // unsu text
         if !done.map_err(|e| Stop::write("Error setting Autopilot configuration", &e))? {
-            // ruling: M7-Q22. On standard output, as recorded.
+            // cli.md §6.6: on standard output
             let why = "Configuration could not be atomically updated, please try again";
             // Without this text a lost output would look like that of a write that was done.
             let told = io.out(format!("{why}\n").as_bytes());

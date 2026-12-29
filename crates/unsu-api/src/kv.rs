@@ -33,7 +33,7 @@ pub struct KvDelete {
     pub dc: Option<String>,
 }
 
-/// `get`, `delete` and `export` cut one slash in front (ruling M7-Q18).
+/// `get`, `delete` and `export` cut one slash in front (cli.md §6.4).
 fn cut(key: &str) -> &str {
     key.strip_prefix('/').unwrap_or(key)
 }
