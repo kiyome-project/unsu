@@ -289,6 +289,8 @@ fn as_recorded() {
             } else {
                 "exit 1"
             };
+            // unsu text: a list of nothing is told.
+            let err = err.replace("[WARN] there is no entry in DATA: nothing was imported", "");
             let got = (code.to_owned(), shown(&out), err, requests);
             count += 1;
             let known = DIFFER.iter().find(|(d, ..)| *d == line || *d == title);
@@ -738,6 +740,14 @@ fn a_write_survives_a_closed_pipe() {
             assert_eq!(ran.err, if quiet { String::new() } else { full });
         }
     }
+}
+
+// req: CLI-003 (golden file `kv-import-empty-list`)
+#[test]
+fn an_import_of_nothing_says_so() {
+    let (ran, out) = kv(&["import", "[]"], b"", vec![]);
+    let want = "[WARN] there is no entry in DATA: nothing was imported\n";
+    assert_eq!((ran.exit, &*out, &*ran.err), (Exit::Ok, &b""[..], want));
 }
 
 // req: CLI-003 (ruling M7-Q38)

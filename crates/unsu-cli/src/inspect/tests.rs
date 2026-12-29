@@ -328,7 +328,7 @@ fn wrong_arguments() {
 // req: SNAP-003, SEC-004: the file can come from anywhere.
 #[test]
 fn nothing_reaches_the_terminal_as_it_is() {
-    let evil = "\u{1b}]0;x\u{7}\n\u{9b}2J\u{7f}\u{202e}";
+    let evil = "\u{1b}]0;x\u{7}\n\u{9b}2J\u{7f}\u{202e}\u{feff}\u{e9}";
     let data = snapshot_of(evil, &kv(evil, 1));
     let out = shown(&data, &["-kvdetails"]);
     let bare = |text: &str| text.chars().any(|c| c.is_control() && c != '\n');
@@ -339,7 +339,14 @@ fn nothing_reaches_the_terminal_as_it_is() {
         "{out}"
     );
     let out = shown(&data, &["-kvdetails", "-format=json"]);
-    assert!(!bare(&out), "{out:?}");
+    assert!(
+        !bare(&out) && !out.contains(['\u{202e}', '\u{feff}']),
+        "{out:?}"
+    );
+    assert!(
+        out.contains("\\u009b2J\\u007f\\u202e\\ufeff\u{e9}\""),
+        "{out}"
+    );
     let json: serde_json::Value = serde_json::from_str(&out).expect("JSON");
     assert_eq!(
         (&json["Meta"]["ID"], &json["StatsKV"][0]["Name"]),
@@ -366,12 +373,19 @@ fn memory_has_a_bound() {
         Ok(counts) => Ok(counts.types.values().map(|sum| sum.count).sum::<u64>()),
         Err(Fault::Other(why) | Fault::Record { why, .. }) => Err(why),
     };
-    // One record of 60 MiB, and one that says 4 GiB: it ends before the 100 MiB behind it are read.
+    // One record of 60 MiB, and one that says 4 GiB: it ends before the 140 MiB behind it are read.
     let whole = state(&[4, 0xc6, 3, 0xc0, 0, 0], 60);
     assert_eq!(counted(&whole, None), Ok(1));
-    let endless = state(&[4, 0xc6, 0xff, 0xff, 0xff, 0xff], 100);
+    let endless = state(&[4, 0xc6, 0xff, 0xff, 0xff, 0xff], 140);
     let want = "a record is larger than the limit of 67108864 bytes".to_owned();
-    assert_eq!(counted(&endless, None), Err(want));
+    assert_eq!(counted(&endless, None), Err(want.clone()));
+    let large = state(&[4, 0xc6, 4, 0x60, 0, 0], 70);
+    assert_eq!(counted(&large, None), Err(want));
+    // The reader takes more at once than the record that it is at.
+    let mut two = state(&[4, 0xc6, 2, 0x80, 0, 0], 40);
+    two.extend_from_within(state(&[], 0).len()..);
+    two.extend(kv("k", 500_000).repeat(140));
+    assert_eq!(counted(&two, None), Ok(142));
     // Records that are whole add up to more.
     let many = kv("k", 900_000).repeat(80);
     assert_eq!(counted(&state(&many, 0), None), Ok(80));

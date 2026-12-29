@@ -106,6 +106,11 @@ fn kv_as_recorded() {
                 _ => l.to_owned(),
             })
             .collect();
+        // unsu text: a list of nothing is told.
+        let err = err.replace(
+            "[WARN] there is no entry in DATA: nothing was imported\n",
+            "",
+        );
         let got = (code.unwrap().to_string(), out, err);
         let want = |what| golden(&format!("{case}.{what}"));
         let want = (
@@ -554,7 +559,7 @@ fn inspect_of_a_large_snapshot() {
             [head, one].concat(),
             &zeros,
             500,
-            256,
+            384,
             "a record is larger than",
         ),
     ] {

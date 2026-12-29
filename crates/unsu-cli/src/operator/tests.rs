@@ -397,4 +397,13 @@ fn a_write_whose_end_nobody_sees() {
     }
     let (ran, _) = operator("raft transfer-leader", vec![ok(r#"{"Success":false}"#)]);
     assert!(ran.err.contains("the server refused"), "{}", ran.err);
+
+    // Nothing was written, and the other writes end so when they were done.
+    for kind in [io::ErrorKind::StorageFull, io::ErrorKind::BrokenPipe] {
+        let args = ["operator", "autopilot", "set-config"].map(OsStr::new);
+        let answers = vec![ok(&config), ok("false")];
+        let ran = talk(&args, b"", &mut Broken(kind), answers);
+        let want = "Configuration could not be atomically updated, please try again\n";
+        assert_eq!((ran.exit, &*ran.err), (Exit::Error, want));
+    }
 }

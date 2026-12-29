@@ -78,6 +78,16 @@ const DIFFER: &[(&str, &str, &str)] = &[
         "the file is named too",
         "* service.check.ttl: invalid duration: \"x\": time: invalid duration \"x\"",
     ),
+    (
+        "a file without a service",
+        "Consul is silent",
+        "[WARN] there is no service in these files: nothing was done",
+    ),
+    (
+        "an empty file",
+        "Consul is silent",
+        "[WARN] there is no service in these files: nothing was done",
+    ),
 ];
 
 // req: CLI-001, CLI-003 (`fixtures/cli/more/f12-services.txt`)
@@ -281,6 +291,21 @@ fn a_write_whose_end_nobody_sees() {
         let (ran, out) = services(&[word, file], vec![ok(""), Some((400, "no".to_owned()))]);
         assert!(out.ends_with(" service: s1\n"), "{out}");
         assert_eq!(ran.err.lines().count(), 1, "{}", ran.err);
+    }
+}
+
+// req: CLI-003 (cli.md §6.3): a template that came out empty is a success, as in Consul, but no silent one.
+#[test]
+fn files_without_a_service() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let empty = dir.path().join("empty.json");
+    fs::write(&empty, "{}").expect("written");
+    for word in ["register", "deregister"] {
+        for path in [&*empty, dir.path()] {
+            let (ran, out) = services(&[word, path.to_str().expect("UTF-8")], vec![]);
+            let want = "[WARN] there is no service in these files: nothing was done\n";
+            assert_eq!((ran.exit, &*out, &*ran.err), (Exit::Ok, "", want));
+        }
     }
 }
 

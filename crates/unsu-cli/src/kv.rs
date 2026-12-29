@@ -443,6 +443,10 @@ impl Run for Import {
         };
         let entries = read_entries(&data, &self.prefix)?;
         let all = entries.len();
+        if all == 0 {
+            // unsu text
+            io.err("[WARN] there is no entry in DATA: nothing was imported");
+        }
         for (done, entry) in entries.into_iter().enumerate() {
             let key = entry.key;
             let how = KvPut {

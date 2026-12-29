@@ -6,6 +6,7 @@
 
 catalog-nodes-detailed # the servers get `TaggedAddresses` and `consul-network-segment` with anti-entropy in Phase 2
 help-agent # flags that unsu does not have yet are not in its help
+kv-import-empty-list # a `[WARN]` on stderr says that nothing was imported
 members-detailed # unsu has no build revision of Consul, and its servers have the tags `unsu` and `unsu_group` (M4d-Q94)
 validate-bad-syntax # the text of a syntax error is unsu's own; it names the line and the column
 validate-wrong-format # the text of a syntax error is unsu's own; it names the line and the column

@@ -127,6 +127,9 @@ impl Run for Register {
         let client = self.connection.client(env, io)?;
         let dc = self.connection.query().dc;
         let count = all.len();
+        if count == 0 {
+            io.err(NO_SERVICE);
+        }
         for (done, service) in all.iter().enumerate() {
             let name = field(service, "Name");
             let sent = client.service_register(service, dc.as_deref()).await;
@@ -165,6 +168,9 @@ impl Run for Deregister {
         let client = self.connection.client(env, io)?;
         let dc = self.connection.query().dc;
         let count = all.len();
+        if count == 0 {
+            io.err(NO_SERVICE);
+        }
         let failed = |name: &str, e| refused("deregistering", name, "/v1/catalog/deregister", &e);
         for (id, name) in &all {
             check_service_id(id).map_err(|e| failed(name, e))?;
@@ -181,6 +187,9 @@ impl Run for Deregister {
         Ok(Exit::Ok)
     }
 }
+
+// unsu text
+const NO_SERVICE: &str = "[WARN] there is no service in these files: nothing was done";
 
 fn field<'a>(service: &'a Value, name: &str) -> &'a str {
     service
