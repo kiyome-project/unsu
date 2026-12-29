@@ -688,6 +688,38 @@ fn a_regexp_sees_the_name_in_lower_case() {
     });
 }
 
+// req: DNS-001, PQ-001
+#[test]
+fn queries_in_any_case() {
+    on_m6(async |server| {
+        for (i, name) in (1..).zip(["mixed", "lower", "web", "upper-first", "other"]) {
+            let address = format!("10.9.18.{i}");
+            reg(
+                &server,
+                &format!("q-{name}"),
+                &address,
+                service(name),
+                Value::Null,
+            )
+            .await;
+        }
+        // The recording changes them only in case.
+        for (name, service) in [("My-Q", "mixed"), ("web-pq", "web")] {
+            create_query(
+                &server,
+                json!({"Name": name, "Service": {"Service": service}}),
+            )
+            .await;
+        }
+        let dns = dns_m6(&server, "");
+        let lines = load_m6("f18");
+        assert_eq!(lines.len(), 28);
+        for line in lines {
+            assert_same(&dns, &line).await;
+        }
+    });
+}
+
 // req: DNS-004, PQ-001
 #[test]
 fn near_is_the_order_of_the_answers() {

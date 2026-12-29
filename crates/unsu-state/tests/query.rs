@@ -789,6 +789,21 @@ fn of_two_names_in_a_snapshot_the_first_by_id_is_found() {
 
 // req: PQ-001
 #[test]
+fn a_name_with_capitals_is_free_once_it_is_gone() {
+    // ruling: M6-Q37
+    let mut store = Store::new();
+    run(&mut store, 1, "create", query(1, "My-Q", "a")).unwrap();
+    let snap = run(&mut store, 2, "update", query(1, "Other", "a")).unwrap();
+    assert!(snap.prepared_query("my-q").is_none());
+    assert_eq!(snap.prepared_query("OTHER").unwrap().id, id(1));
+    run(&mut store, 3, "create", query(2, "MY-Q", "a")).unwrap();
+    run(&mut store, 4, "delete", query(2, "", "")).unwrap();
+    let snap = run(&mut store, 5, "create", query(3, "my-Q", "a")).unwrap();
+    assert_eq!(snap.prepared_query("My-Q").unwrap().id, id(3));
+}
+
+// req: PQ-001
+#[test]
 fn a_template_is_found_in_any_case() {
     // dns.md §27: `mix-1` and `MIX-1` go to `Mix-`.
     let mut store = Store::new();

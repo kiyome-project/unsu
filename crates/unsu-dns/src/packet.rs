@@ -309,6 +309,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use hickory_proto::op::MessageType;
+    use hickory_proto::rr::rdata::TXT;
 
     use super::*;
 
@@ -344,6 +345,31 @@ mod tests {
         match read(packet, false) {
             Read::Refuse(m) => m,
             other => panic!("{other:?}"),
+        }
+    }
+
+    // req: DNS-004
+    #[test]
+    fn a_pointer_has_14_bits() {
+        // RFC 1035 §4.1.4
+        for (at, pointed) in [(0x3fff, true), (0x4000, false)] {
+            let name = |s| Name::from_ascii(s).unwrap();
+            // The header takes 12 bytes; the root and its record 11, and each string 1.
+            let mut texts = vec![vec![0_u8; 255]; 63];
+            texts.push(vec![0; at - 12 - 11 - 63 * 256 - 1]);
+            let texts = TXT::try_new(texts.iter().map(|t| &**t)).unwrap();
+            let mut m = Message::response(1, OpCode::Query);
+            m.answers
+                .push(Record::from_rdata(Name::root(), 0, RData::TXT(texts)));
+            for _ in 0..2 {
+                let data = RData::from(std::net::IpAddr::from([10, 0, 0, 1]));
+                m.answers.push(Record::from_rdata(name("abc."), 0, data));
+            }
+            let bytes = encode(&m, true).unwrap();
+            assert_eq!(&bytes[at..at + 5], b"\x03abc\0");
+            let second = if pointed { 2 } else { 5 };
+            assert_eq!(bytes.len(), at + 5 + second + 2 * 14);
+            assert_eq!(Message::from_vec(&bytes).unwrap().answers, m.answers);
         }
     }
 

@@ -368,7 +368,8 @@ impl Reply<'_> {
     fn srv(&mut self, nodes: &[Instance<'_>], ttl: u32) {
         let mut seen = HashSet::new();
         for instance in nodes {
-            // dns.md §22: only an instance beside another on its node and port is the same.
+            // dns.md §22: only an instance beside another on its node and port is the same. ruling:
+            // M6-Q39: and only with the same address.
             let service = instance.service;
             if !seen.insert((&instance.node.node, service.port, &service.address)) {
                 continue;
@@ -383,7 +384,7 @@ impl Reply<'_> {
                 .with
                 .zone
                 .name(&instance.node.node, "node", &self.domain_asked);
-            // They have the name of the node, also when the target is `<hex>.addr` (§20, F10).
+            // They have the name of the node, also when the target is `<hex>.addr` (dns.md §4).
             if let Some(node) = node.filter(|_| ip.is_some() && self.with.dns.node_meta_txt) {
                 let texts = self.metadata(&node, ttl, instance.node);
                 self.texts.extend(texts);
@@ -488,7 +489,7 @@ enum Address {
 
 impl Address {
     /// Of a node, for a query of this type: that of the LAN goes first, IPv6 before IPv4 where both
-    /// would do (dns.md §22).
+    /// would do (dns.md §22). ruling: M6-Q36: also `lan_ipv4` alone, which was not recorded.
     fn of(node: &Node, kind: RecordType) -> Option<Self> {
         let tagged = |key| {
             let address = node.tagged_addresses.as_ref()?.get(key)?;
@@ -1307,6 +1308,10 @@ pub(crate) mod tests {
                 "{what}"
             );
         }
+        // ruling: M6-Q39: two addresses on one node and port are two.
+        let two = instances(vec![own_same(), on(node("h", "10.0.0.8"), "10.0.0.9", 1)]);
+        let m = reply(&ask("s.consul", SRV), two, &dns());
+        assert_eq!(counts(&m), (2, 2));
         // The limit counts distinct records, and nothing else is cut.
         let dns = Dns {
             udp_answer_limit: 1,
@@ -1319,6 +1324,30 @@ pub(crate) mod tests {
             &dns,
         );
         assert_eq!((counts(&m), m.metadata.truncation), ((1, 0), false));
+    }
+
+    // req: DNS-002
+    #[test]
+    fn a_node_with_a_lan_ipv4_alone() {
+        use RecordType::{A, AAAA, ANY, SRV};
+        // ruling: M6-Q36
+        let tagged = || Node {
+            tagged_addresses: Some([("lan_ipv4".into(), "10.0.0.2".into())].into()),
+            ..node("n", "10.0.0.1")
+        };
+        for (kind, want) in [
+            (A, vec!["s.consul. 0 A 10.0.0.2"]),
+            (ANY, vec!["s.consul. 0 A 10.0.0.2"]),
+            (AAAA, vec![]),
+            (
+                SRV,
+                vec!["s.consul. 0 SRV 1 1 1 0a000002.addr.unsu-ref.consul."],
+            ),
+        ] {
+            let found = instances(vec![on(tagged(), "", 1)]);
+            let m = reply(&ask("s.consul", kind), found, &dns());
+            assert_eq!(lines(&m.answers), want, "{kind}");
+        }
     }
 
     // req: DNS-002
