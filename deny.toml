@@ -25,6 +25,13 @@ confidence-threshold = 0.9
 # The allow-list anticipates future dependencies.
 unused-allowed-license = "allow"
 
+# Mozilla root certificates as data, pulled in by rustls-platform-verifier (reqwest's rustls
+# feature, spec 09, ruling M7-Q3). CDLA-Permissive-2.0 is a permissive data licence; the exception
+# covers this one crate only.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [licenses.private]
 # Workspace crates are Apache-2.0 but unpublished.
 ignore = true

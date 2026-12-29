@@ -1279,6 +1279,41 @@ mod tests {
         sim.run().unwrap();
     }
 
+    // req: CLI-002 (ruling M7-Q12): the command line reads these texts.
+    #[test]
+    fn a_write_left_open_is_seen_by_the_command_line() {
+        let io = |text: &str| CallError::Io(std::io::Error::other(text));
+        for (text, want) in [
+            (leader_changed().unwrap_err().text, true),
+            (failed(RAFT_APPLY_FAILED, NO_LEADER).text, true),
+            (failed(RAFT_APPLY_FAILED, ProposeError::Timeout).text, true),
+            (unexpected(&Applied::None).text, true),
+            // as `/v1/snapshot` gives them for a restore on the leader itself
+            (ProposeError::Halted(String::new()).to_string(), true),
+            (ProposeError::Raft(String::new()).to_string(), true),
+            (prefixed(CallError::Timeout).text, true),
+            (prefixed(CallError::Seq { sent: 1, got: 2 }).text, true),
+            (prefixed(io("stream closed before the reply")).text, true),
+            (prefixed(io("RPC session closed")).text, false),
+            (
+                failed(RAFT_APPLY_FAILED, ProposeError::TooLarge).text,
+                false,
+            ),
+            (prefixed(CallError::Remote(NO_PATH.into())).text, false),
+        ] {
+            assert_eq!(crate::may_have_been_done(&text), want, "{text}");
+        }
+        for e in [
+            ProposeError::Halted(String::new()),
+            ProposeError::Raft(String::new()),
+        ] {
+            let Refusal::Reply(e) = refused(RAFT_APPLY_FAILED, e) else {
+                panic!("no answer");
+            };
+            assert!(crate::may_have_been_done(&e.text), "{}", e.text);
+        }
+    }
+
     // req: FSM-2
     #[test]
     fn internal_failures_answer_a_fixed_text() {

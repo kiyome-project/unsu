@@ -1307,19 +1307,20 @@ fn secrets_stay_out_of_the_output() {
     // Before the command, or after `help`.
     let glued = format!("-encrypt:{KEY}");
     let before = format!("--encrypt:{KEY}");
-    for args in [
-        &["help", &glued][..],
-        &["help", &before],
-        &["help", KEY],
-        &["help", "agent", KEY],
-        &["help", "agent", &before],
-        &[&before, "agent"],
-        &[KEY],
+    for (args, code) in [
+        (&["help", &glued][..], 127),
+        (&["help", &before], 127),
+        (&["help", KEY], 127),
+        // What follows is not looked at.
+        (&["help", "agent", KEY], 0),
+        (&["help", "agent", &before], 0),
+        (&[&before, "agent"], 127),
+        (&[KEY], 127),
     ] {
         let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
         let out = cmd.args(args).output().unwrap();
         let log = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
-        assert_eq!(out.status.code(), Some(1), "{log}");
+        assert_eq!(out.status.code(), Some(code), "{log}");
         assert!(!log.contains(&KEY[..4]), "{log}");
         assert!(log.contains("Usage: unsu"), "{log}");
     }

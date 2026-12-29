@@ -251,6 +251,80 @@ addresses {
 
 On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was asked, as most resolvers drop any other. Only a link-local IPv6 address (`fe80::`) answers no client that asks from another kind of address.
 
+## The command line
+
+`unsu <command>` takes the flags and the variables (`CONSUL_HTTP_ADDR` and so on) of `consul`, and prints the same tables. `unsu <command> -h` shows the flags.
+
+| Command | State |
+|---|---|
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `validate`, `version` | work |
+| all other commands of Consul, such as `kv`, `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
+
+So no command changes data yet, and `unsu` cannot make a gossip key: `openssl rand -base64 32` does.
+
+### Address, TLS and token
+
+A flag counts over its variable, and an empty one counts as not given.
+
+| Flag | Variable | |
+|---|---|---|
+| `-http-addr` | `CONSUL_HTTP_ADDR` | `host:port`, `https://host:port` or `unix:///path`; `localhost:8500` by default. Give the port: without one it is 80, or 443 for HTTPS |
+| | `CONSUL_HTTP_SSL` | `true` means HTTPS, whatever the address says |
+| `-ca-file`, `-ca-path` | `CONSUL_CACERT`, `CONSUL_CAPATH` | trusted in place of the system's CAs. The file counts over the directory |
+| `-client-cert`, `-client-key` | `CONSUL_CLIENT_CERT`, `CONSUL_CLIENT_KEY` | both or neither |
+| `-tls-server-name` | `CONSUL_TLS_SERVER_NAME` | the name that the certificate must have, if it is not the host of the address |
+| | `CONSUL_HTTP_SSL_VERIFY` | `false` turns the check of the certificate off, without a warning |
+| `-token-file`, `-token` | `CONSUL_HTTP_TOKEN_FILE`, `CONSUL_HTTP_TOKEN` | the first of the four that is given counts: `-token-file`, `-token`, then the two variables in this order |
+| | `CONSUL_HTTP_AUTH` | `user:password` for a proxy in front of the API. An address with a user in it is refused |
+
+`catalog` also has `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
+
+**Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes.
+
+### Proxies
+
+`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` count, in small letters too, as with Consul. `ALL_PROXY` does not, and `localhost` and loopback addresses are always asked directly.
+
+- **With plain HTTP the proxy reads the token.** Use HTTPS, or name the servers in `NO_PROXY`.
+- `NO_PROXY` takes addresses, networks (`10.0.0.0/8`), names with all below them (`example.com`), each with a port if you like, and `*`. **An entry that cannot be read, such as `10.0.0.*`, `169.254/16` or `<local>`, stops a command that would use the proxy**, as it may mean this very server. Consul has no such error.
+- The CA files, the client certificate and `CONSUL_HTTP_SSL_VERIFY=false` count for a proxy with an `https://` address too. So a private CA must have signed the certificates of both, and without the check nobody knows who reads the token.
+- `-tls-server-name` cannot be used for HTTPS through a proxy: `a TLS server name cannot be used through a proxy: set NO_PROXY`.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | done. `catalog nodes` and `catalog services` without a match too, with a line on standard error |
+| 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `operator`, `services` or `snapshot` |
+| 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing |
+| 127 | no command, or an unknown one |
+| 141 | whoever read the output had gone before all of it was written, as `head` can be in a pipe |
+
+### Check a config
+
+`unsu validate <file or directory>...` reads files as `unsu agent` does. Give it all of them at once, as they are checked together. It ends with 0 or 1, prints warnings and the keys that have no effect yet to standard error, and with `-quiet` nothing if the config is valid. It names only the first problem: run it again after each correction.
+
+**`Configuration is valid!` does not mean that the server starts.** Only the start finds:
+
+- two listeners on one port, a port out of range, a `data_dir` that is a file, and one that cannot be created: Consul's `validate` finds these four
+- ACLs that are turned on, which stop the start, and a config without `server = true`, as there are no client agents yet
+- HTTPS without `cert_file` and `key_file`, or with files that cannot be read
+- an address that the machine does not have, or a port that another program holds
+
+It does not say either that other users can read a file with secrets in it: the agent logs that at its start.
+
+### What differs from Consul on purpose
+
+- **Redirects are not followed**, they are an error that names the target. The token would go there too.
+- **A command does not wait forever**: 10 s for a connection, 60 s for an answer.
+- Enterprise flags with a value (`-namespace`, `-partition`, `-segment`), and the variables `CONSUL_NAMESPACE` and `CONSUL_PARTITION`, are refused before anything is sent.
+- Output that cannot be written, as on a full disk, is exit code 1. Consul ends with 0.
+- Control characters in names, tags and error texts are shown as escapes, such as `\x1b`, so that nobody can steer your terminal with the name of a node.
+- `version -format=json` has Consul's version in `Version`, for the tools that compare it, and its own in `UnsuVersion`.
+- `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does. Consul takes them.
+- `validate` names only the first problem of a config, Consul names several at once.
+- `members -status` takes the regular expressions of [Rust's `regex`](https://docs.rs/regex/latest/regex/#syntax). They are those of Go but for a few forms, such as `\Q…\E`, which are refused.
+
 ## Writes that fail
 
 **A write that ends in a 500, in a closed connection or in a timeout of the client may have been done all the same**. `No cluster leader`, for instance, can also mean that the leader took the write and lost its place before it could answer. Any other error has changed nothing. After a 500:

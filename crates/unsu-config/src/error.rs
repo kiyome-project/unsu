@@ -4,15 +4,24 @@
 use std::net::IpAddr;
 use std::path::PathBuf;
 
+/// A key with escapes for the characters that would begin a line or a column of their own. Whoever
+/// prints a text escapes all others, but cannot know that these are not its own.
+fn in_line(key: &str) -> String {
+    key.replace('\n', "\\n").replace('\t', "\\t")
+}
+
 /// Why a config could not be loaded. No variant carries a secret value.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
     /// A key that is not known, as a dotted path (config.md §2, §9.2).
-    #[error("invalid config key {0}")]
+    #[error("invalid config key {}", in_line(.0))]
     UnknownKey(String),
     /// A value of the wrong type (config.md §2).
-    #[error("'{path}' expected type '{want}', got unconvertible type '{got}'")]
+    #[error(
+        "'{}' expected type '{want}', got unconvertible type '{got}'",
+        in_line(path)
+    )]
     WrongType {
         /// Dotted path of the key.
         path: String,
@@ -40,12 +49,12 @@ pub enum ConfigError {
         error: Box<ConfigError>,
     },
     /// A file that could not be read. unsu text: Consul's was not recorded.
-    #[error("Error reading {}: {message}", path.display())]
+    #[error("Error reading {}: {error}", path.display())]
     Read {
         /// The file or directory.
         path: PathBuf,
-        /// The I/O error text.
-        message: String,
+        /// The error of the system, or unsu's own.
+        error: std::io::Error,
     },
     /// A file whose format is unknown (config.md §3).
     #[error("file {} has unknown extension; must be .hcl or .json, or config format must be set", .0.display())]
@@ -65,4 +74,21 @@ pub enum ConfigError {
         /// The address.
         ip: IpAddr,
     },
+}
+
+impl ConfigError {
+    /// The text with its file, in the wrapper of config.md §9.8 for an unknown key and of §3.1 for a
+    /// wrong type (ruling M4c-Q35), as `unsu agent` and `unsu validate` print it.
+    #[must_use]
+    pub fn refusal(&self) -> String {
+        match self {
+            Self::Key { source_name, error } => match **error {
+                Self::WrongType { .. } => format!(
+                    "failed to parse {source_name}: decoding failed due to the following error(s):\n\n{error}"
+                ),
+                _ => format!("failed to parse {source_name}: 1 error occurred:\n\t* {error}\n\n"),
+            },
+            _ => self.to_string(),
+        }
+    }
 }

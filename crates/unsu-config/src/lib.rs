@@ -72,6 +72,18 @@ pub enum Format {
     Json,
 }
 
+impl std::str::FromStr for Format {
+    type Err = &'static str;
+
+    fn from_str(v: &str) -> Result<Self, Self::Err> {
+        match v {
+            "hcl" => Ok(Self::Hcl),
+            "json" => Ok(Self::Json),
+            _ => Err("must be 'hcl' or 'json'"),
+        }
+    }
+}
+
 /// Everything `load` reads.
 #[derive(Debug, Clone, Default)]
 pub struct Sources {
@@ -218,10 +230,10 @@ fn format_of(path: &Path, forced: Option<Format>) -> Option<Format> {
     })
 }
 
-fn read_error(path: &Path, e: &std::io::Error) -> ConfigError {
+fn read_error(path: &Path, error: std::io::Error) -> ConfigError {
     ConfigError::Read {
         path: path.to_owned(),
-        message: e.to_string(),
+        error,
     }
 }
 
@@ -234,10 +246,10 @@ const MAX_FILE_BYTES: u64 = 4 << 20;
 /// other non-regular entries are not read.
 fn dir_files(dir: &Path) -> Result<Vec<PathBuf>, ConfigError> {
     let mut files = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(|e| read_error(dir, &e))? {
-        let path = entry.map_err(|e| read_error(dir, &e))?.path();
+    for entry in std::fs::read_dir(dir).map_err(|e| read_error(dir, e))? {
+        let path = entry.map_err(|e| read_error(dir, e))?.path();
         if std::fs::metadata(&path)
-            .map_err(|e| read_error(&path, &e))?
+            .map_err(|e| read_error(&path, e))?
             .is_file()
         {
             files.push(path);
@@ -249,17 +261,14 @@ fn dir_files(dir: &Path) -> Result<Vec<PathBuf>, ConfigError> {
 
 /// A file failure in unsu's words (unsu text).
 fn refuse(path: &Path, message: String) -> ConfigError {
-    ConfigError::Read {
-        path: path.to_owned(),
-        message,
-    }
+    read_error(path, std::io::Error::other(message))
 }
 
 /// `path` as bytes: a regular file of at most [`MAX_FILE_BYTES`]. A FIFO or
 /// device is refused before it is opened, so reading cannot block.
 fn read_bytes(path: &Path) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
     use std::io::Read as _;
-    let meta = std::fs::metadata(path).map_err(|e| read_error(path, &e))?;
+    let meta = std::fs::metadata(path).map_err(|e| read_error(path, e))?;
     if !meta.is_file() {
         return Err(refuse(path, "not a regular file".to_owned()));
     }
@@ -275,7 +284,7 @@ fn read_bytes(path: &Path) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
     ));
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|e| read_error(path, &e))?;
+        .map_err(|e| read_error(path, e))?;
     // The file may have grown since it was checked.
     if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_FILE_BYTES) {
         return Err(too_big());

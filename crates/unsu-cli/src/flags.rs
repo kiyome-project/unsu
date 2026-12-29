@@ -6,7 +6,8 @@
 //! or `--`. [`go_flags`] rewrites such a command line into one clap reads the same way;
 //! [`flag_error_text`] words clap's errors as the reference does.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt as _;
 
 /// An unknown flag's error, followed by `-<name>` (cli.md §4, `members-bad-flag`).
 pub const FLAG_NOT_DEFINED: &str = "flag provided but not defined:";
@@ -19,49 +20,47 @@ pub const FLAG_NOT_DEFINED: &str = "flag provided but not defined:";
 /// - any other flag is a bool flag, which takes a value only after `=`;
 /// - parsing stops at the first positional argument (`-` included) or at
 ///   `--`: `--` is emitted, then every remaining argument unchanged;
-/// - `-h` is `-help`, as with Go's `flag`.
+/// - `-h` is `-help`, as with Go's `flag`; a value of it is dropped.
 ///
-/// An argument that is no UTF-8 text counts as positional.
+/// A value may be any bytes; a flag whose name is no UTF-8 text gets U+FFFD, which no name has.
 #[must_use]
 pub fn go_flags(args: Vec<OsString>, value_flags: &[&str]) -> Vec<OsString> {
     let mut out = Vec::with_capacity(args.len() + 1);
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
-        let Some(text) = arg.to_str() else {
-            out.push(OsString::from("--"));
-            out.push(arg);
-            break;
-        };
-        if text == "--" {
+        if arg == "--" {
             out.push(arg);
             break;
         }
-        let rest = text
+        let mut parts = arg.as_bytes().splitn(2, |b| *b == b'=');
+        // A name that is no UTF-8 is that of an unknown flag then.
+        let text = String::from_utf8_lossy(parts.next().unwrap_or_default());
+        let inline = parts.next().map(OsStr::from_bytes);
+        let name = text
             .strip_prefix("--")
             .or_else(|| text.strip_prefix('-'))
-            .filter(|r| !r.is_empty());
-        let Some(rest) = rest else {
+            .filter(|r| !r.is_empty() || inline.is_some());
+        let Some(name) = name else {
             out.push(OsString::from("--"));
             out.push(arg);
             break;
         };
-        let (name, inline) = match rest.split_once('=') {
-            Some((name, value)) => (name, Some(value)),
-            None => (rest, None),
-        };
-        let name = if name == "h" { "help" } else { name };
-        match inline {
-            Some(value) => out.push(format!("--{name}={value}").into()),
-            None if value_flags.contains(&name) => match iter.next() {
-                Some(value) => {
-                    let mut flag = OsString::from(format!("--{name}="));
-                    flag.push(value);
-                    out.push(flag);
-                }
-                None => out.push(format!("--{name}").into()),
-            },
-            None => out.push(format!("--{name}").into()),
+        if matches!(name, "h" | "help") {
+            // Without a value: clap would show it.
+            out.push("--help".into());
+            continue;
         }
+        let mut flag = OsString::from(format!("--{name}"));
+        let next = match inline {
+            Some(value) => Some(value.to_owned()),
+            None if value_flags.contains(&name) => iter.next(),
+            None => None,
+        };
+        if let Some(value) = next {
+            flag.push("=");
+            flag.push(value);
+        }
+        out.push(flag);
     }
     out.extend(iter);
     out
@@ -96,8 +95,11 @@ pub fn go_bool(value: &str) -> Result<bool, String> {
     }
 }
 
-/// The flags whose value is a secret. No other flag begins with one of these names.
-const SECRET_FLAGS: [&str; 1] = ["encrypt"];
+/// The flags whose value is a secret.
+const SECRET_FLAGS: [&str; 2] = ["encrypt", "token"];
+
+/// The other flags of Consul that begin with one of these names.
+const LONGER_FLAGS: [&str; 2] = ["token-file", "token-dirs"];
 
 /// The first line of a flag error for a clap error: the recorded text for an unknown flag and
 /// for a bad bool value (cli.md §4), else unsu's own. It repeats no word that is no flag: it may
@@ -122,7 +124,9 @@ pub fn flag_error_text(e: &clap::Error) -> String {
         ErrorKind::UnknownArgument if arg.starts_with('-') => {
             let glued = |s: &&&str| {
                 let start = name.get(..s.len()).unwrap_or_default();
-                name.len() > s.len() && start.eq_ignore_ascii_case(s)
+                name.len() > s.len()
+                    && !LONGER_FLAGS.contains(&name)
+                    && start.eq_ignore_ascii_case(s)
             };
             match SECRET_FLAGS.iter().find(glued) {
                 Some(secret) => format!("{FLAG_NOT_DEFINED} -{secret}…"),
@@ -149,6 +153,8 @@ pub fn flag_error_text(e: &clap::Error) -> String {
             let value = text(ContextKind::InvalidValue);
             format!("invalid {kind} {value:?} for -{name}: {why}")
         }
+        // unsu text
+        ErrorKind::TooManyValues => format!("-{name} takes no value"),
         _ => {
             let rendered = e.render().to_string();
             let first = rendered.lines().next().unwrap_or_default();
@@ -193,7 +199,9 @@ mod tests {
             os(&["--verbose", "--json", "--t=x", "--address=a=b"])
         );
         assert_eq!(go_flags(os(&["-h"]), &[]), os(&["--help"]));
-        assert_eq!(go_flags(os(&["--h=1"]), &[]), os(&["--help=1"]));
+        // A value of `-h` is dropped: clap would show it.
+        assert_eq!(go_flags(os(&["--h=1"]), &[]), os(&["--help"]));
+        assert_eq!(go_flags(os(&["-help=1"]), &[]), os(&["--help"]));
     }
 
     // req: CLI-002 (a bool flag takes a value only after `=`)
@@ -234,20 +242,21 @@ mod tests {
 
     // req: CLI-002
     #[test]
-    fn arguments_that_are_no_text_are_positional() {
+    fn arguments_that_are_no_text() {
         use std::os::unix::ffi::OsStringExt;
         let bad = OsString::from_vec(vec![0x2d, 0xff, 0xfe]);
         let args = vec![OsString::from("-v"), bad.clone(), OsString::from("-x")];
         assert_eq!(
             go_flags(args, &[]),
-            vec![
-                OsString::from("--v"),
-                OsString::from("--"),
-                bad,
-                OsString::from("-x")
-            ]
+            os(&["--v", "--\u{fffd}\u{fffd}", "--x"])
         );
+        // Behind the name of a flag any bytes may stand: a path.
+        let path = OsString::from_vec(b"-ca-path=/\xff".to_vec());
+        let want = OsString::from_vec(b"--ca-path=/\xff".to_vec());
+        assert_eq!(go_flags(vec![path], &["ca-path"]), vec![want]);
         let bad = OsString::from_vec(vec![0xff]);
+        let want = vec![OsString::from("--"), bad.clone(), OsString::from("-x")];
+        assert_eq!(go_flags(vec![bad.clone(), "-x".into()], &[]), want);
         let mut value = OsString::from("--job=");
         value.push(&bad);
         assert_eq!(
@@ -301,12 +310,35 @@ mod tests {
             ("--ENCRYPT-c2Vj=x", "-encrypt…"),
             ("--ENCRYPT", "-ENCRYPT"),
             ("--encode", "-encode"),
+            ("--token-c2Vj", "-token…"),
+            ("--tokenc2Vj=x", "-token…"),
+            ("--TOKENc2Vj", "-token…"),
+            ("--token:c2Vj", "-token"),
+            // flags of their own
+            ("--token-file=x", "-token-file"),
+            ("--token-dirs", "-token-dirs"),
+            ("--token-filec2Vj", "-token…"),
         ] {
             assert_eq!(
                 flag_error_text(&clap_error(&[flag])),
                 format!("flag provided but not defined: {shown}")
             );
         }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_value_that_a_flag_does_not_take_is_not_repeated() {
+        use clap::CommandFactory;
+        let cmd = Probe::command().arg(
+            clap::Arg::new("on")
+                .long("on")
+                .action(clap::ArgAction::SetTrue),
+        );
+        let e = cmd
+            .try_get_matches_from(["probe", "--on=c2Vj"])
+            .unwrap_err();
+        assert_eq!(flag_error_text(&e), "-on takes no value");
     }
 
     // req: SEC-004

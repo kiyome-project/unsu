@@ -27,6 +27,7 @@ kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "
 kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.17.0" }
 
 # workspace crates
+unsu-api = { path = "crates/unsu-api" }
 unsu-cli = { path = "crates/unsu-cli" }
 unsu-config = { path = "crates/unsu-config" }
 unsu-dns = { path = "crates/unsu-dns" }
@@ -70,6 +71,9 @@ indexmap = { version = "2.14.2", features = ["serde"] }
 regex = "=1.13.2"
 regex-automata = "=0.4.19"
 regex-syntax = "=0.8.12"
+# unsu-api: the HTTP client of the command line, spec 09's choice (ruling M7-Q3). Without `gzip`: a
+# snapshot is gzip itself and must arrive as it was sent
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # kiyome-snapshot's hash
 sha2 = "0.11.3"

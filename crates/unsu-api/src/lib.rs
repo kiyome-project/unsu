@@ -1,1 +1,23 @@
 //! Rust API client; see `docs/spec/03-architecture.md` section 2.
+//!
+//! One [`Client`] talks to one agent over HTTP. It sends each request once: [`Error`] says whether
+//! a write that failed may have been done all the same.
+
+mod agent;
+mod catalog;
+mod client;
+mod error;
+mod kv;
+mod operator;
+mod proxy;
+mod session;
+mod settings;
+mod snapshot;
+
+pub use agent::{AgentConfig, AgentSelf};
+pub use client::{Client, Query};
+pub use error::{Error, escape, os_text};
+pub use kv::{KvDelete, KvPut};
+pub use operator::{AutopilotConfig, AutopilotServer, AutopilotState, RaftPeer};
+pub use session::NewSession;
+pub use settings::{Secret, Settings};

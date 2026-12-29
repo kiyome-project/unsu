@@ -2,7 +2,7 @@
 //! Q106). Client agents come later.
 
 use std::fs::{self, Permissions};
-use std::io;
+use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr};
 use std::os::fd::{AsFd as _, BorrowedFd};
 use std::os::unix::fs::PermissionsExt as _;
@@ -25,13 +25,13 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{error, info, warn};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
-use unsu_config::{Config, ConfigError, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_cli::io::printable;
+use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
 use unsu_dns::{Dns, DnsServer};
 use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
 
 use crate::logging::{self, Stderr};
-use crate::say;
 
 /// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
 /// (unsu value).
@@ -87,14 +87,6 @@ pub(crate) fn unsupported(text: &str) -> String {
     }
 }
 
-fn format(v: &str) -> Result<Format, &'static str> {
-    match v {
-        "hcl" => Ok(Format::Hcl),
-        "json" => Ok(Format::Json),
-        _ => Err("must be 'hcl' or 'json'"),
-    }
-}
-
 /// The flags of cli.md §5.1 that unsu has. As with Go's `flag`, the last of a repeated one counts.
 #[derive(clap::Args)]
 #[command(args_override_self = true)]
@@ -113,7 +105,7 @@ pub(crate) struct Args {
     #[arg(long, value_name = "PATH", value_parser = PathBufValueParser::new().map(Source::Dir))]
     config_dir: Vec<Source>,
     /// The format of all config files, whatever their extension: hcl or json
-    #[arg(long, value_name = "FORMAT", value_parser = format)]
+    #[arg(long, value_name = "FORMAT", value_parser = str::parse::<Format>)]
     config_format: Option<Format>,
     /// A piece of HCL config, which counts over files and flags; repeatable
     #[arg(long, value_name = "FRAGMENT", value_parser = StringValueParser::new().map(Source::Hcl))]
@@ -324,7 +316,7 @@ async fn ending(signals: &mut mpsc::Receiver<Signal>) -> Signal {
 
 /// Why the agent does not start, as it is told without a log (config.md §9.8).
 fn refused(why: &str) -> String {
-    format!("==> {why}\n")
+    format!("==> {}\n", printable(why))
 }
 
 /// Runs the agent of `sources` until it ends.
@@ -332,7 +324,7 @@ pub(crate) fn run(sources: Sources) -> ExitCode {
     let err = match Stderr::new(io::stderr()) {
         Ok(err) => err,
         Err(e) => {
-            let _ = say(io::stderr(), &format!("==> cannot start a thread: {e}"));
+            let _ = writeln!(io::stderr(), "==> cannot start a thread: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -442,7 +434,7 @@ async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Ag
 /// # Errors
 /// Why the agent cannot run with it.
 fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> {
-    let mut loaded = load(sources).map_err(|e| refusal(&e))?;
+    let mut loaded = load(sources).map_err(|e| e.refusal())?;
     let config = &mut loaded.config;
     if !config.server {
         // unsu text
@@ -454,7 +446,7 @@ fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> 
     }
     let private = unsu_sys::private_ipv4()
         .map_err(|e| format!("cannot list the addresses of this host: {e}"))?;
-    unsu_config::resolve_advertise(config, &private).map_err(|e| refusal(&e))?;
+    unsu_config::resolve_advertise(config, &private).map_err(|e| e.refusal())?;
     if let Some(dev) = dev
         && let Some(given) = config.data_dir.replace(dev)
     {
@@ -465,20 +457,6 @@ fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> 
         ));
     }
     Ok(loaded)
-}
-
-/// `e` as the agent prints it: with its file, and in the wrapper of config.md §9.8 for an unknown
-/// key and of §3.1 for a wrong type (ruling M4c-Q35).
-fn refusal(e: &ConfigError) -> String {
-    match e {
-        ConfigError::Key { source_name, error } => match **error {
-            ConfigError::WrongType { .. } => format!(
-                "failed to parse {source_name}: decoding failed due to the following error(s):\n\n{error}"
-            ),
-            _ => format!("failed to parse {source_name}: 1 error occurred:\n\t* {error}\n\n"),
-        },
-        _ => e.to_string(),
-    }
 }
 
 /// Logs what the operator should know of a config, never a value of an ignored key.
@@ -770,29 +748,30 @@ mod tests {
     use std::collections::BTreeSet;
     use std::ffi::OsString;
 
-    use clap::CommandFactory as _;
+    use unsu_cli::Io;
 
     use super::*;
     use crate::logging::captured::Log;
-    use crate::{Cli, Command, parse, support};
+    use crate::{agent_command, agent_sources, support};
 
     /// Shows one setting.
     type Shown = fn(&Config) -> String;
 
     /// What `unsu agent <args>` loads.
     fn sources(args: &[&str]) -> Sources {
-        let args = ["unsu", "agent"].iter().chain(args);
-        let Ok((cli, given)) = parse(args.map(OsString::from).collect()) else {
-            panic!("refused");
-        };
-        let Command::Agent(args) = cli.command else {
-            panic!("another command");
-        };
-        args.sources(given.subcommand_matches("agent").unwrap())
+        let (mut stdin, mut out, mut err) = (io::empty(), Vec::new(), Vec::new());
+        let mut io = Io::new(&mut stdin, &mut out, &mut err);
+        agent_sources(args.iter().map(OsString::from).collect(), &mut io).unwrap()
     }
 
     fn config(args: &[&str]) -> Config {
         load(&sources(args)).unwrap().config
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_refusal_does_not_steer_the_terminal() {
+        assert_eq!(refused("a\u{1b}[2J\n\tb"), "==> a\\x1b[2J\n\tb\n");
     }
 
     // req: DNS-006
@@ -1087,9 +1066,8 @@ mod tests {
             assert!(e.to_string().starts_with("raft_protocol version 2"), "{e}");
         }
 
-        let mut cmd = Cli::command();
-        cmd.build();
-        let agent = cmd.find_subcommand("agent").unwrap();
+        let mut agent = agent_command();
+        agent.build();
         let known: BTreeSet<&str> = agent
             .get_arguments()
             .filter_map(clap::Arg::get_long)
