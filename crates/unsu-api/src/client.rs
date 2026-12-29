@@ -451,6 +451,7 @@ impl Answer<'_> {
     /// The error of an answer that is no success.
     async fn refused(mut self) -> Error {
         let code = self.response.status().as_u16();
+        let index = self.index();
         let to = self.response.headers().get("Location");
         if let Some(to) = to.filter(|_| (300..400).contains(&code)) {
             // ruling: M7-Q13
@@ -464,7 +465,11 @@ impl Answer<'_> {
                 Err(_) => "somewhere else".to_owned(),
             };
             let body = format!("a redirect to {}, not followed", self.client.foreign(&to));
-            return Error::Status { code, body };
+            return Error::Status {
+                code,
+                body,
+                index: None,
+            };
         }
         let mut body = Vec::new();
         // What is here counts if the rest does not come.
@@ -480,6 +485,7 @@ impl Answer<'_> {
         Error::Status {
             code,
             body: self.client.foreign(&String::from_utf8_lossy(&body)),
+            index,
         }
     }
 

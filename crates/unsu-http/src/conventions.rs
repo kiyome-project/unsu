@@ -21,6 +21,7 @@ use serde_json::ser::{CompactFormatter, Formatter, Serializer};
 use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
 use unsu_server::{LARGE, Permit};
+use unsu_structs::unprintable;
 
 use crate::budget::Charge;
 use crate::params::{Query, decode};
@@ -201,14 +202,6 @@ pub(crate) fn check_path(config: &Config, req: &Request) -> Result<(), Response>
         return Ok(());
     }
     Err(redirect(req, clean))
-}
-
-// ruling: M5-Q33
-fn unprintable(c: char) -> bool {
-    c.is_control()
-        || (c.is_whitespace() && c != ' ')
-        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
-        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// `path` without empty, `.` and `..` segments; a slash at the end stays.

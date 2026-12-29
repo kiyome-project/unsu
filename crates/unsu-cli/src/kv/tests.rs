@@ -9,7 +9,7 @@ use unsu_structs::go::Bytes;
 use unsu_structs::{DirEntry, base64};
 
 use super::*;
-use crate::command::tests::{Ran, talk};
+use crate::command::tests::{Ran, asked, talk};
 
 const MAYBE: &str = "The write may have been done: read before you write again.\n";
 
@@ -39,43 +39,76 @@ const PATH: &str = "Consul reaches another key by a redirect";
 const FIRST: &str = "all is checked before the first write";
 const BASE64: &str = "Consul writes what it could decode";
 
-/// The recorded commands with which unsu does something else on purpose, and why.
-const DIFFER: &[(&str, &str)] = &[
+/// The recorded commands with which unsu does something else on purpose, why, and what its error
+/// says. An empty error: only the requests differ.
+const DIFFER: &[(&str, &str, &str)] = &[
     // ruling: M7-Q18
-    ("kv put a//b v", PATH),
-    ("kv get a//b", PATH),
-    ("kv delete a//b", PATH),
-    ("kv get //lead", PATH),
-    ("kv delete //lead", PATH),
-    ("kv put a/./b v", PATH),
-    ("kv get a/./b", PATH),
-    ("kv delete a/./b", PATH),
-    ("kv put a/../b v", PATH),
-    ("kv get a/../b", PATH),
-    ("kv delete a/../b", PATH),
-    ("kv put .. v", PATH),
-    ("kv get ..", PATH),
-    ("kv delete ..", PATH),
-    ("kv put . v", PATH),
-    ("kv get .", PATH),
-    ("kv delete .", PATH),
+    ("kv put a//b v", PATH, "Invalid key. "),
+    ("kv get a//b", PATH, "Invalid key. "),
+    ("kv delete a//b", PATH, "Invalid key. "),
+    ("kv get //lead", PATH, "must not begin with a '/'"),
+    ("kv delete //lead", PATH, "must not begin with a '/'"),
+    ("kv put a/./b v", PATH, "Invalid key. "),
+    ("kv get a/./b", PATH, "Invalid key. "),
+    ("kv delete a/./b", PATH, "Invalid key. "),
+    ("kv put a/../b v", PATH, "Invalid key. "),
+    ("kv get a/../b", PATH, "Invalid key. "),
+    ("kv delete a/../b", PATH, "Invalid key. "),
+    ("kv put .. v", PATH, "Invalid key. "),
+    ("kv get ..", PATH, "Invalid key. "),
+    ("kv delete ..", PATH, "Invalid key. "),
+    ("kv put . v", PATH, "Invalid key. "),
+    ("kv get .", PATH, "Invalid key. "),
+    ("kv delete .", PATH, "Invalid key. "),
     // ruling: M7-Q17
-    ("kv put -base64 b64 \"AP/+Cg\"", BASE64),
-    ("kv put -base64 b64 \"%%%\"", BASE64),
+    ("kv put -base64 b64 \"AP/+Cg\"", BASE64, "illegal base64"),
+    ("kv put -base64 b64 \"%%%\"", BASE64, "illegal base64"),
     (
         "kv put -acquire -release -session=<id-1> both v",
         "one of the two",
+        "both -acquire and -release",
+    ),
+    (
+        "acquire and cas",
+        "Consul takes no lock",
+        "-cas with -acquire",
+    ),
+    (
+        "a modify-index without cas",
+        "Consul writes without a condition",
+        "Cannot specify -modify-index without -cas!",
     ),
     // ruling: M7-Q20
-    ("the third has a bad value", FIRST),
-    ("the third has a bad key", FIRST),
-    ("no key", FIRST),
+    (
+        "the third has a bad value",
+        FIRST,
+        "Error base 64 decoding value for key c",
+    ),
+    ("the third has a bad key", FIRST, "Invalid key. "),
+    ("no key", FIRST, "Missing key name"),
     // ruling: M7-Q8
-    ("more fields", "unsu refuses a namespace itself"),
+    (
+        "more fields",
+        "unsu refuses a namespace itself",
+        "needs Consul Enterprise",
+    ),
     // ruling: M7-Q38
-    ("kv delete -recurse \"\"", "it would delete everything"),
-    ("kv delete -recurse", "it would delete everything"),
-    ("kv get -recurse -keys d/", "unsu asks for the keys alone"),
+    (
+        "kv delete -recurse \"\"",
+        "it would delete everything",
+        "give / as the key",
+    ),
+    (
+        "kv delete -recurse",
+        "it would delete everything",
+        "give / as the key",
+    ),
+    // ruling: M7-Q16
+    (
+        "kv get -recurse -keys d/",
+        "unsu asks for the keys alone",
+        "",
+    ),
 ];
 
 /// A recorded command line as words: quoted ones are JSON strings.
@@ -114,10 +147,14 @@ fn python(text: &str) -> Vec<u8> {
     while let Some(c) = rest.chars().next() {
         let (byte, len) = if let Some(hex) = rest.strip_prefix("\\x") {
             (u8::from_str_radix(&hex[..2], 16).expect("a byte"), 4)
-        } else if rest.starts_with("\\n") {
-            (b'\n', 2)
-        } else if rest.starts_with("\\\\") {
-            (b'\\', 2)
+        } else if let Some(c) = rest.strip_prefix('\\') {
+            let byte = match c.as_bytes()[0] {
+                b'n' => b'\n',
+                b't' => b'\t',
+                b'r' => b'\r',
+                byte => byte,
+            };
+            (byte, 2)
         } else {
             // Latin-1
             (u8::try_from(c).expect("a byte"), c.len_utf8())
@@ -143,6 +180,13 @@ fn answer(text: &str) -> String {
                "LockIndex": u64::from(session.is_some()), "CreateIndex": 7, "ModifyIndex": 8})
     });
     Value::from_iter(entries).to_string()
+}
+
+/// The answer to `?keys` where `entries` is that to `?recurse`.
+fn keys_of(entries: &str) -> String {
+    let entries: Vec<Value> = serde_json::from_str(entries).expect("entries");
+    let keys = entries.iter().map(|entry| entry["Key"].clone());
+    Value::from_iter(keys).to_string()
 }
 
 /// Output as the recordings show it.
@@ -206,7 +250,12 @@ fn as_recorded() {
                 };
                 want.push((decoded(sent), body));
                 let (status, text) = got.split_once(' ').unwrap_or((got, ""));
-                answers.push(Some((status.parse().expect("a status"), answer(text))));
+                let mut text = answer(text);
+                if line == "kv get -recurse -keys d/" {
+                    // What the agent gives to the request of unsu.
+                    text = keys_of(&text);
+                }
+                answers.push(Some((status.parse().expect("a status"), text)));
             }
             let of = |stream: &str| {
                 let lines = rest.lines().filter_map(|l| l.strip_prefix(stream));
@@ -219,7 +268,8 @@ fn as_recorded() {
             let want = (
                 rest.lines().next().expect("a code").to_owned(),
                 of("stdout: "),
-                of("stderr: "),
+                // On purpose: a key makes no lines of its own in an error (M7 of the review of `kv`).
+                of("stderr: ").replace("a\nb", "a\\nb"),
                 want,
             );
 
@@ -241,12 +291,15 @@ fn as_recorded() {
             };
             let got = (code.to_owned(), shown(&out), err, requests);
             count += 1;
-            if let Some((name, _)) = DIFFER.iter().find(|(d, _)| *d == line || *d == title) {
+            let known = DIFFER.iter().find(|(d, ..)| *d == line || *d == title);
+            if let Some((name, _, why)) = known {
                 assert_ne!(got, want, "{name} does not differ");
-                // Refused, and nothing sent.
-                if !line.starts_with("kv get -recurse") {
+                if why.is_empty() {
+                    assert_eq!((got.0, got.1, got.2), (want.0, want.1, want.2), "{name}");
+                } else {
+                    // Refused, and nothing sent.
                     assert_eq!((&*got.0, &*got.1), ("exit 1", ""), "{name}");
-                    assert!(!got.2.is_empty() && got.3.is_empty(), "{name}: {got:?}");
+                    assert!(got.2.contains(why) && got.3.is_empty(), "{name}: {got:?}");
                 }
                 differ.push(*name);
             } else {
@@ -255,11 +308,74 @@ fn as_recorded() {
         }
     }
     assert_eq!(count, 186);
-    let all: Vec<_> = DIFFER.iter().map(|(name, _)| *name).collect();
+    let all: Vec<_> = DIFFER.iter().map(|(name, ..)| *name).collect();
     differ.sort_unstable();
     let mut sorted = all;
     sorted.sort_unstable();
     assert_eq!(differ, sorted);
+}
+
+// req: CLI-001, CLI-003 (`fixtures/cli/more/f17-export.txt`)
+#[test]
+fn odd_keys_as_recorded() {
+    let more = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/more");
+    let text = fs::read_to_string(format!("{more}/f17-export.txt")).expect("a recording");
+    let recorded = |title: &str| {
+        let lines = text.split_once(title).expect(title).1;
+        let line = lines.lines().nth(1).expect("its bytes");
+        let line = line.strip_prefix("b'").and_then(|l| l.strip_suffix('\''));
+        python(&line.expect(title).replace("<n>", "7"))
+    };
+    let answer = |title| vec![ok(&String::from_utf8(recorded(title)).expect("UTF-8"))];
+    let entries = || answer("## GET /v1/kv/?recurse as bytes");
+
+    let (ran, out) = kv(&["export", ""], b"", entries());
+    assert_eq!(ran.exit, Exit::Ok);
+    let want = recorded("## consul kv export \"\"");
+    assert_eq!(String::from_utf8(out), String::from_utf8(want));
+    // What Consul refused with a 400 when the recording was made, and U+FFFD. unsu text
+    let mut named: Vec<_> = text
+        .split("\n## '")
+        .skip(1)
+        .filter(|block| block.contains("PUT 400"))
+        .map(|block| {
+            let key = block.split_once("': set").expect("a key").0;
+            let key: String = match key.strip_prefix("k\\u") {
+                Some(hex) => char::from_u32(u32::from_str_radix(hex, 16).expect("hex"))
+                    .into_iter()
+                    .collect(),
+                None => python(&key[1..]).into_iter().map(char::from).collect(),
+            };
+            format!(
+                "`kv import` and `kv put` cannot write this key: k{}",
+                escape(&key)
+            )
+        })
+        .collect();
+    named.push(
+        "this key may hold bytes that are no UTF-8, which JSON cannot show: k\u{fffd}".to_owned(),
+    );
+    let mut lines: Vec<_> = ran.err.lines().map(str::to_owned).collect();
+    named.sort_unstable();
+    lines.sort_unstable();
+    assert_eq!(lines, named);
+
+    let (_, out) = kv(&["get", "-recurse", "k"], b"", entries());
+    assert_eq!(out, recorded("## consul kv get -recurse k:"));
+    let keys = answer("## GET /v1/kv/?keys as bytes");
+    let (_, out) = kv(&["get", "-keys", "k"], b"", keys);
+    assert_eq!(out, recorded("## consul kv get -keys k:"));
+
+    // ruling: M7-Q16: Consul puts blanks and newlines in the place of tabs and form feeds here.
+    let (_, out) = kv(&["get", "-detailed", "-recurse", "k"], b"", entries());
+    let want = recorded("## consul kv get -detailed -recurse k:");
+    assert_ne!(out, want);
+    let bare = |bytes: Vec<u8>| {
+        let mut bytes = bytes;
+        bytes.retain(|b| !b.is_ascii_whitespace());
+        bytes
+    };
+    assert_eq!(bare(out), bare(want));
 }
 
 // ---- what no recording holds
@@ -454,6 +570,16 @@ fn import_checks_all_first() {
             "null",
             "Cannot unmarshal data: json: cannot unmarshal null into Go value of type impexp.Entry",
         ),
+        // A line of its own would look like one of ours.
+        (
+            r#"{"key":"b\nImported: z","value":"%"}"#,
+            "Error base 64 decoding value for key b\\nImported: z: illegal base64 data at input \
+             byte 0",
+        ),
+        (
+            r#"{"key":"b\nc","namespace":"x"}"#,
+            "the namespace of key b\\nc needs Consul Enterprise",
+        ),
         (r#"{"key":"b"}"#, ""),
     ] {
         let list = format!("[{first},{last}]");
@@ -475,6 +601,14 @@ fn import_checks_all_first() {
             assert_eq!(ran.requests, [], "{last}");
         }
     }
+    // With a prefix all entries without a key would be the same one.
+    let (ran, _) = kv(
+        &["import", "-prefix=p", r#"[{"value":"MQ=="}]"#],
+        b"",
+        vec![],
+    );
+    let want = "Error! Failed writing data for key : Missing key name\n";
+    assert_eq!((&*ran.err, ran.requests.len()), (want, 0));
     // An empty namespace is none.
     let list = r#"[{"key":"a","namespace":""},{"key":"b","namespace":null}]"#;
     assert_eq!(
@@ -528,6 +662,27 @@ fn import_names_where_it_stopped() {
     let want = "Error! Failed writing data for key a: the server refused\n\
                 stopped at a: 0 of 5 entries were imported\n";
     assert_eq!((ran.exit, &*ran.err), (Exit::Error, want));
+    let (ran, _) = kv(&["import", r#"[{"key":"a\nb"}]"#], b"", vec![ok("false")]);
+    let want = "Error! Failed writing data for key a\\nb: the server refused\n\
+                stopped at a\\nb: 0 of 1 entries were imported\n";
+    assert_eq!(ran.err, want);
+}
+
+// req: CLI-003, KV-001 (http-api.md §3.1): a wrong address is no empty KV.
+#[test]
+fn a_404_without_an_index() {
+    for args in [
+        &["kv", "export"][..],
+        &["kv", "get", "-recurse", "a"],
+        &["kv", "get", "-keys", "a"],
+        &["kv", "get", "a"],
+    ] {
+        let ((exit, out, err), _) = asked(args, 404, "<html>");
+        let want = "Error querying Consul agent: Unexpected response code: 404 (<html>)\n";
+        assert_eq!((exit, &*out, &*err), (Exit::Error, "", want));
+    }
+    let (ran, out) = kv(&["export"], b"", vec![Some((404, String::new()))]);
+    assert_eq!((ran.exit, &*out, &*ran.err), (Exit::Ok, &b"[]\n"[..], ""));
 }
 
 /// Standard output that takes nothing.
@@ -550,12 +705,22 @@ fn a_write_survives_a_closed_pipe() {
         (io::ErrorKind::BrokenPipe, Exit::ClosedPipe),
         (io::ErrorKind::StorageFull, Exit::Error),
     ] {
-        for (args, count) in [(&["kv", "import", list][..], 3), (&["kv", "put", "k"], 1)] {
+        for (args, count, done) in [
+            (
+                &["kv", "import", list][..],
+                3,
+                "3 of 3 entries were imported",
+            ),
+            (&["kv", "put", "k"], 1, "The write was done."),
+            (&["kv", "delete", "k"], 1, "The write was done."),
+        ] {
             let args: Vec<_> = args.iter().map(OsStr::new).collect();
             let answers = vec![ok("true"), ok("true"), ok("true")];
             let ran = talk(&args, b"", &mut Broken(kind), answers);
             assert_eq!((ran.exit, ran.requests.len()), (exit, count));
-            assert_eq!(ran.err.is_empty(), exit == Exit::ClosedPipe, "{}", ran.err);
+            let full = format!("cannot write to standard output: no storage space\n{done}\n");
+            let quiet = exit == Exit::ClosedPipe;
+            assert_eq!(ran.err, if quiet { String::new() } else { full });
         }
     }
 }

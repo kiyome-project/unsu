@@ -323,7 +323,9 @@ async fn an_error_body_is_cut_and_escaped() {
     let mut bodies = Vec::new();
     for _ in 0..4 {
         match put(&c).await {
-            Err(Error::Status { code: 500, body }) => bodies.push(body),
+            Err(Error::Status {
+                code: 500, body, ..
+            }) => bodies.push(body),
             other => panic!("{other:?}"),
         }
     }

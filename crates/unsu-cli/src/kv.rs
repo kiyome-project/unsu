@@ -10,12 +10,12 @@ use serde::de::IgnoredAny;
 use serde_json::ser::PrettyFormatter;
 use unsu_api::{Client, KvDelete, KvPut, check_key, escape, os_text};
 use unsu_structs::go::Bytes;
-use unsu_structs::{DirEntry, base64};
+use unsu_structs::{DirEntry, base64, unprintable};
 
 use crate::command::Run;
 use crate::flags::{go_bool, go_uint};
 use crate::global::{Connection, Env, enterprise};
-use crate::io::{Exit, Io, Stop};
+use crate::io::{DONE, Exit, Io, Stop};
 
 /// The flags of all these commands.
 #[derive(clap::Args)]
@@ -28,8 +28,11 @@ struct Common {
     partition: Option<String>,
 }
 
-/// The value comes out as it is stored, with a newline behind it: use -base64 for one that is no text
 #[derive(clap::Args)]
+#[command(
+    after_help = "A value comes out as it is stored, with a newline behind it. Use -base64 for values \
+                  that are no text."
+)]
 #[expect(clippy::struct_excessive_bools, reason = "each is a flag")]
 pub(crate) struct Get {
     #[command(flatten)]
@@ -66,21 +69,20 @@ pub(crate) struct Put {
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
     acquire: bool,
-    /// DATA is Base64: store what it encodes
+    /// DATA is Base64: store what it encodes; nothing is written if it is wrong
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
     base64: bool,
-    /// Write only if the key still has the index -modify-index; it counts over -acquire and -release,
-    /// which do nothing then
+    /// Write only if the key still has the index -modify-index; not with -acquire or -release
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
     cas: bool,
     /// A number to store beside the value
     #[arg(long, value_name = "NUMBER", default_value = "0", value_parser = go_uint)]
     flags: u64,
-    /// The index for -cas; 0 means that there is no such key yet
-    #[arg(long, value_name = "INDEX", default_value = "0", value_parser = go_uint)]
-    modify_index: u64,
+    /// The index for -cas; 0, as without this flag, means that there is no such key yet
+    #[arg(long, value_name = "INDEX", value_parser = go_uint)]
+    modify_index: Option<u64>,
     /// Give the lock of the key back that -session holds
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
@@ -90,7 +92,7 @@ pub(crate) struct Put {
     session: Option<String>,
     /// The key, then its value: the text itself, `@path` for a file or `-` for standard input. Every
     /// user of this host can read a command line: give a secret by one of the last two, and a value
-    /// that begins with `@` by standard input. Without DATA the value is empty
+    /// that begins with `@`, or is just `-`, by standard input. Without DATA the value is empty
     #[arg(value_name = "KEY [DATA]")]
     arguments: Vec<OsString>,
 }
@@ -115,6 +117,10 @@ pub(crate) struct Delete {
 }
 
 #[derive(clap::Args)]
+#[command(
+    after_help = "Keys that `kv import` cannot write are named on standard error; they stand in the \
+                  JSON all the same."
+)]
 pub(crate) struct Export {
     #[command(flatten)]
     common: Common,
@@ -123,8 +129,8 @@ pub(crate) struct Export {
     arguments: Vec<OsString>,
 }
 
-/// All of DATA is checked before the first key is written
 #[derive(clap::Args)]
+#[command(after_help = "All of DATA is checked before the first key is written.")]
 pub(crate) struct Import {
     #[command(flatten)]
     common: Common,
@@ -183,7 +189,7 @@ impl Run for Get {
             let Some((_, entry)) = client.kv_get(&key, &query).await.map_err(failed)? else {
                 return Err(Stop::Failed(format!(
                     "Error! No key exists at: {}",
-                    shown(&key)
+                    one_line(shown(&key))
                 )));
             };
             if self.detailed {
@@ -259,6 +265,15 @@ impl Run for Put {
             let why = "Error! Cannot specify both -acquire and -release";
             return Err(Stop::Failed(why.to_owned()));
         }
+        if self.cas && (self.acquire || self.release) {
+            // ruling: M7-Q17. unsu text: Consul takes no lock then, and says `Success!`.
+            let why = "Error! Cannot specify -cas with -acquire or -release";
+            return Err(Stop::Failed(why.to_owned()));
+        }
+        if self.modify_index.is_some() && !self.cas {
+            // ruling: M7-Q17: Consul writes without a condition then.
+            return Err(Stop::Failed(INDEX_ALONE.to_owned()));
+        }
         if (self.acquire || self.release) && session.is_none() {
             let why = "Error! Missing -session (required with -acquire and -release)";
             return Err(Stop::Failed(why.to_owned()));
@@ -275,18 +290,20 @@ impl Run for Put {
                 ))
             })?;
         }
+        let name = one_line(&key);
         // What is sent, how it is told, and what a refusal means.
         let (what, done, refused) = if self.cas {
-            how.cas = Some(self.modify_index);
-            let refused = if self.modify_index == 0 {
+            let index = self.modify_index.unwrap_or_default();
+            how.cas = Some(index);
+            let refused = if index == 0 {
                 "CAS performed with index=0 and key already exists."
             } else {
                 "CAS failed"
             };
             (
-                format!("Error! Did not write to {key}"),
+                format!("Error! Did not write to {name}"),
                 format!("Success! Data written to: {key}"),
-                format!("Error! Did not write to {key}: {refused}"),
+                format!("Error! Did not write to {name}: {refused}"),
             )
         } else {
             let (done, refused) = if self.acquire {
@@ -303,7 +320,7 @@ impl Run for Put {
                 )
             } else {
                 // unsu text
-                let refused = format!("Error! Did not write to {key}: {REFUSED}");
+                let refused = format!("Error! Did not write to {name}: {REFUSED}");
                 ("Success! Data written to", refused)
             };
             (
@@ -316,7 +333,7 @@ impl Run for Put {
         if !written.map_err(|e| Stop::write(&what, &e))? {
             return Err(Stop::Failed(refused));
         }
-        io.out(format!("{done}\n").as_bytes())?;
+        io.written(&done, DONE);
         Ok(Exit::Ok)
     }
 }
@@ -326,6 +343,7 @@ impl Run for Delete {
         let client = self.common.client(env, io)?;
         let key = one_key(self.arguments)?.unwrap_or_default();
         let shown = shown(&key);
+        let name = one_line(shown);
         if self.recurse && key.is_empty() {
             // ruling: M7-Q38. unsu text: `-recurse "$X"` with an empty variable must not do it.
             return Err(Stop::Failed(
@@ -344,7 +362,7 @@ impl Run for Delete {
                 "Cannot delete a key that does not exist. Provide a -modify-index greater than \
                  than 0."
             }
-            (false, Some(_)) => "Cannot specify -modify-index without -cas!",
+            (false, Some(_)) => INDEX_ALONE,
             _ => "",
         };
         if !why.is_empty() {
@@ -356,16 +374,16 @@ impl Run for Delete {
             dc: self.common.dc(),
         };
         let what = if self.recurse {
-            format!("Error! Did not delete prefix {shown}")
+            format!("Error! Did not delete prefix {name}")
         } else {
-            format!("Error! Did not delete key {shown}")
+            format!("Error! Did not delete key {name}")
         };
         let deleted = client.kv_delete(&key, how).await;
         let deleted = deleted.map_err(|e| {
             if self.recurse || self.cas {
                 Stop::write(&what, &e)
             } else {
-                Stop::write(&format!("Error deleting key {shown}"), &e)
+                Stop::write(&format!("Error deleting key {name}"), &e)
             }
         })?;
         if !deleted {
@@ -377,7 +395,7 @@ impl Run for Delete {
         } else {
             "Success! Deleted key"
         };
-        io.out(format!("{done}: {shown}\n").as_bytes())?;
+        io.written(&format!("{done}: {shown}"), DONE);
         Ok(Exit::Ok)
     }
 }
@@ -391,7 +409,19 @@ impl Run for Export {
             .await;
         // cli.md §4.1
         let found = found.map_err(|e| failed(format!("Error querying Consul agent: {e}")))?;
-        io.out(&exported(&found.unwrap_or_default().1)?)?;
+        let found = found.unwrap_or_default().1;
+        for DirEntry { key, .. } in &found {
+            // unsu text
+            let why = if check_key(key).is_err() || key.contains(unprintable) {
+                "`kv import` and `kv put` cannot write this key"
+            } else if key.contains(char::REPLACEMENT_CHARACTER) {
+                "this key may hold bytes that are no UTF-8, which JSON cannot show"
+            } else {
+                continue;
+            };
+            io.err(&format!("{why}: {}", escape(key)));
+        }
+        io.out(&exported(&found)?)?;
         Ok(Exit::Ok)
     }
 }
@@ -422,13 +452,13 @@ impl Run for Import {
                 ..KvPut::default()
             };
             // ruling: M7-Q20. unsu text
-            let stopped = || format!("stopped at {key}: {done} of {all} entries were imported");
-            let what = format!("Error! Failed writing data for key {key}");
+            let count = |done| format!("{done} of {all} entries were imported");
+            let name = one_line(&key);
+            let stopped = || format!("stopped at {name}: {}", count(done));
+            let what = format!("Error! Failed writing data for key {name}");
             match client.kv_put(&key, entry.value, how).await {
-                // It goes on although nobody reads this (ruling M7-Q15): `finish` knows of it.
-                Ok(true) => {
-                    let _ = io.out(format!("Imported: {}\n", escape(&key)).as_bytes());
-                }
+                // It goes on although nobody reads this (ruling M7-Q15).
+                Ok(true) => io.written(&format!("Imported: {}", escape(&key)), &count(done + 1)),
                 Ok(false) => {
                     let why = format!("{what}: {REFUSED}\n{}", stopped());
                     return Err(Stop::Failed(why));
@@ -442,6 +472,9 @@ impl Run for Import {
 
 /// Why a write without a condition did not happen: no recording has such an answer. unsu text
 const REFUSED: &str = "the server refused";
+
+/// `fixtures/cli/more/f8-delete.txt`
+const INDEX_ALONE: &str = "Cannot specify -modify-index without -cas!";
 
 fn failed(why: String) -> Stop {
     Stop::Failed(why)
@@ -480,6 +513,12 @@ fn one_key(arguments: Vec<OsString>) -> Result<Option<String>, Stop> {
 /// (`fixtures/cli/more/f8-keys.txt`). [`Client`] cuts it itself.
 fn shown(key: &str) -> &str {
     key.strip_prefix('/').unwrap_or(key)
+}
+
+/// `key` for an error: a line of its own would look like one of ours. [`Io::err`] escapes the rest but
+/// tabs, which stay as recorded (`fixtures/cli/more/f8-keys.txt`).
+fn one_line(key: &str) -> String {
+    key.replace('\n', "\\n")
 }
 
 fn line(out: &mut Vec<u8>, parts: &[&[u8]]) {
@@ -526,7 +565,18 @@ fn exported(found: &[DirEntry]) -> Result<Vec<u8>, Stop> {
     let mut json = serde_json::Serializer::with_formatter(&mut out, format);
     serde::Serializer::collect_seq(&mut json, lines).map_err(unwritable)?;
     out.push(b'\n');
-    Ok(out)
+    // `fixtures/cli/more/f17-export.txt`. These stand in the keys only.
+    let mut out = String::from_utf8_lossy(&out).into_owned();
+    for (c, escaped) in [
+        ('<', "\\u003c"),
+        ('>', "\\u003e"),
+        ('&', "\\u0026"),
+        ('\u{2028}', "\\u2028"),
+        ('\u{2029}', "\\u2029"),
+    ] {
+        out = out.replace(c, escaped);
+    }
+    Ok(out.into_bytes())
 }
 
 /// What `kv import` writes for one key.
@@ -598,30 +648,27 @@ fn read_entry(fields: Vec<(String, Node)>, prefix: &str) -> Result<Entry, Stop> 
             _ => {}
         }
     }
+    if key.is_empty() {
+        // The server's own text. With the prefix all of them would be the same key.
+        let why = "Error! Failed writing data for key : Missing key name";
+        return Err(failed(why.to_owned()));
+    }
     if !prefix.is_empty() {
         // One slash in any case; one behind the key is part of it.
         let (prefix, rest) = (prefix.trim_end_matches('/'), key.trim_start_matches('/'));
         key = format!("{prefix}/{rest}");
     }
+    let name = one_line(&key);
     if !namespace.is_empty() {
         // ruling: M7-Q8. unsu text
-        let why = format!("the namespace of key {key} needs Consul Enterprise");
+        let why = format!("the namespace of key {name} needs Consul Enterprise");
         return Err(failed(why));
     }
-    let why = if key.is_empty() {
-        // the server's own text
-        Some("Missing key name".to_owned())
-    } else {
-        check_key(&key).err().map(|e| e.to_string())
-    };
-    if let Some(why) = why {
-        return Err(failed(format!(
-            "Error! Failed writing data for key {key}: {why}"
-        )));
-    }
+    check_key(&key)
+        .map_err(|e| failed(format!("Error! Failed writing data for key {name}: {e}")))?;
     let value = base64(value.as_bytes()).map_err(|at| {
         failed(format!(
-            "Error base 64 decoding value for key {key}: illegal base64 data at input byte {at}"
+            "Error base 64 decoding value for key {name}: illegal base64 data at input byte {at}"
         ))
     })?;
     Ok(Entry { key, flags, value })

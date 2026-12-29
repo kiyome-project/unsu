@@ -298,9 +298,17 @@ A flag counts over its variable, and an empty one counts as not given.
 - **`kv import` reads and checks everything first.** A wrong value or key anywhere means that nothing is written. If the server refuses a key or is lost on the way, the keys before it stay, and the error says how far it came: `stopped at app/c: 2 of 5 entries were imported`. To run it again does no harm if nobody else writes these keys. It also goes on to its end if nobody reads its output any more.
 - `kv put -base64` with a wrong text writes nothing. Consul writes what it could decode, and says so with exit code 0.
 - A key with `//`, or with `.` or `..` between slashes, is refused: the server would take another key for it. `kv put -acquire -release` is refused too, where Consul does the first only.
-- **`kv put -acquire -cas` takes no lock**, as in Consul: only `-cas` counts.
+- `kv put -cas` beside `-acquire` or `-release` is refused. Consul looks at `-cas` only, takes no lock and says `Success!`.
+- `kv put -modify-index=N` without `-cas` is refused, as with `kv delete`. Consul writes without a condition then.
+- **`kv export` and `kv get -recurse` or `-keys` fail if it is not the KV that answers**, as with a wrong address. Consul gives an empty list, and so an empty backup, with exit code 0.
+- `kv export` names on standard error each key that `kv import` and `kv put` cannot write: a transaction can store such as `a//b` or one with a tab, and the server refuses them in a path. It also names a key with U+FFFD (`�`): JSON has that in place of bytes that are no UTF-8, so the key in the store may be another one. The exit code stays 0. Such a key stops a `kv import` of the whole file: take it out first.
+- `kv get -detailed` leaves tabs and form feeds as they are, Consul puts blanks and newlines there.
 
-**`The write may have been done: read before you write again.`** This line stands below an error if the command cannot know what became of the write: the connection broke, no answer came, or the server lost its leader. Read the key with `unsu kv get -detailed KEY` and see whether the value is yours. To put or delete it again does no harm if nobody else writes this key; otherwise use `-cas -modify-index=N` with the `ModifyIndex` that you read before. After `-acquire`, look whether `Session` is yours. An error without this line has changed nothing, but for the entries that `kv import` counts. More is under "Writes that fail" below.
+**`The write may have been done: read before you write again.`** This line stands below an error if the command cannot know what became of the write: the connection broke, no answer came, or the server lost its leader. Read the key with `unsu kv get -detailed KEY` and see whether the value is yours. To put or delete it again does no harm if nobody else writes this key; otherwise use `-cas -modify-index=N` with the `ModifyIndex` that you read before. After `-acquire`, look whether `Session` is yours. An error without this line has as a rule changed nothing, but for the entries that `kv import` counts; after a 500 look all the same, since `unsu` does not know every text of a Consul server.
+
+**`cannot write to standard output`** does not mean that nothing has changed: a full disk under the output stops the text, not the write. If it was done, the next line is `The write was done.` or, for `kv import`, the number of entries.
+
+More is under "Writes that fail" below.
 
 ### Exit codes
 

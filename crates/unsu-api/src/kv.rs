@@ -54,7 +54,12 @@ impl Client {
         query: &Query,
     ) -> Result<Option<(u64, Vec<T>)>, Error> {
         let answer = match self.get(&key_path(cut(key))?, own, query).await {
-            Err(Error::Status { code: 404, .. }) => return Ok(None),
+            // `http-api.md` §3.1. Without an index it is not the KV that answers.
+            Err(Error::Status {
+                code: 404,
+                index: Some(_),
+                ..
+            }) => return Ok(None),
             answer => answer?,
         };
         let index = match answer.index() {

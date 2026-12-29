@@ -67,6 +67,9 @@ impl Stop {
     }
 }
 
+/// For [`Io::written`]. unsu text
+pub(crate) const DONE: &str = "The write was done.";
+
 /// `text` for a terminal: with the escapes of [`escape`], but newlines and tabs stay. Names, keys and
 /// values that others chose stand in it.
 #[must_use]
@@ -91,6 +94,8 @@ pub struct Io<'a> {
     stderr: &'a mut dyn Write,
     /// Why standard output takes nothing any more.
     broken: Option<Stop>,
+    /// What was written to the cluster, for the case that `broken` hides it.
+    done: String,
 }
 
 impl<'a> Io<'a> {
@@ -105,11 +110,12 @@ impl<'a> Io<'a> {
             stdout,
             stderr,
             broken: None,
+            done: String::new(),
         }
     }
 
-    /// Writes `bytes` to standard output. A command that writes to the cluster goes on after an
-    /// error; [`finish`](Self::finish) knows of it.
+    /// Writes `bytes` to standard output. A command that writes to the cluster uses
+    /// [`written`](Self::written).
     ///
     /// # Errors
     /// [`Stop`], also for each call after the first that failed.
@@ -118,6 +124,14 @@ impl<'a> Io<'a> {
             self.broken = self.stdout.write_all(bytes).err().map(|e| stop(&e));
         }
         self.broken.clone().map_or(Ok(()), Err)
+    }
+
+    /// Writes `line` to standard output after a write to the cluster. If that fails the command still
+    /// goes on, and [`finish`](Self::finish) says `done` beside the error, so that nobody takes it for
+    /// that of the write.
+    pub fn written(&mut self, line: &str, done: &str) {
+        done.clone_into(&mut self.done);
+        let _ = self.out(format!("{line}\n").as_bytes());
     }
 
     /// Writes `line` and a newline to standard error, with [`printable`], so no command has to think
@@ -136,7 +150,7 @@ impl<'a> Io<'a> {
             Some(_) if exit == Exit::Error => exit,
             Some(Stop::ClosedPipe) => Exit::ClosedPipe,
             Some(Stop::Failed(why)) => {
-                self.err(&why);
+                self.err(format!("{why}\n{}", self.done).trim_end());
                 Exit::Error
             }
             None => exit,

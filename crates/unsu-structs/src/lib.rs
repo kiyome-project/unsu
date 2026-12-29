@@ -37,6 +37,16 @@ impl Eq for Session {}
 impl Eq for PreparedQuery {}
 impl Eq for SystemMetadataEntry {}
 
+/// Whether a server refuses a path with `c` in it (http-api.md §9.3).
+// ruling: M5-Q33
+#[must_use]
+pub fn unprintable(c: char) -> bool {
+    c.is_control()
+        || (c.is_whitespace() && c != ' ')
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// The bytes of `text`, the standard base64 with padding and line breaks anywhere, or the byte
 /// where it stops being that (http-api.md §9.21).
 ///

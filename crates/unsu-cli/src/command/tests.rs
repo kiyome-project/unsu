@@ -133,7 +133,9 @@ pub(crate) fn talk(
             }
             if let Some((status, text)) = answer {
                 let len = text.len();
-                let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {len}\r\n\r\n");
+                // http-api.md §3.1: a 404 of the KV has it too.
+                let index = "X-Consul-Index: 7\r\n";
+                let head = format!("HTTP/1.1 {status} X\r\n{index}Content-Length: {len}\r\n\r\n");
                 let _ = stream.write_all(format!("{head}{text}").as_bytes());
             }
         }
@@ -388,12 +390,43 @@ fn an_empty_argument_has_no_words_of_the_parser() {
 // req: CLI-004: the text behind the flags, which `about` in the tree must not replace.
 #[test]
 fn the_help_says_more_than_one_line() {
-    let (exit, out, _) = unsu(&["validate", "-h"]);
-    assert_eq!(exit, Exit::Ok);
-    assert!(
-        out.contains("such as certificates, is not looked at"),
-        "{out}"
-    );
+    for (args, wants) in [
+        (
+            &["validate", "-h"][..],
+            &["such as certificates, is not looked at"][..],
+        ),
+        // rulings M7-Q16, Q17, Q20, Q38
+        (
+            &["kv", "get", "-h"],
+            &[
+                "with a newline behind it",
+                "-base64 for values that are no text",
+            ],
+        ),
+        (
+            &["kv", "put", "-h"],
+            &[
+                "begins with `@`, or is just `-`, by standard input",
+                "nothing is written if it is wrong",
+                "not with -acquire or -release",
+            ],
+        ),
+        (
+            &["kv", "import", "-h"],
+            &["All of DATA is checked before the first key is written"],
+        ),
+        (&["kv", "delete", "-h"], &["`/` means all"]),
+        (
+            &["kv", "export", "-h"],
+            &["Keys that `kv import` cannot write are named on standard error"],
+        ),
+    ] {
+        let (exit, out, _) = unsu(args);
+        assert_eq!(exit, Exit::Ok);
+        for want in wants {
+            assert!(out.contains(want), "{out}");
+        }
+    }
 }
 
 /// Not shown in the help, and refused (rulings M7-Q7 and Q8).

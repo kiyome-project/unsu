@@ -54,7 +54,9 @@ impl Client {
         let path = format!("/v1/session/renew/{}", segment(id)?);
         let answer = match self.put(&path, dc(datacenter), Body::None).await {
             // `http-api.md` §3.7: `Session id '…' not found`. A proxy without a route says 404 too.
-            Err(Error::Status { code: 404, body }) if body.contains(id) => return Ok(None),
+            Err(Error::Status {
+                code: 404, body, ..
+            }) if body.contains(id) => return Ok(None),
             answer => answer?,
         };
         let all: Vec<Session> = answer.json().await?;
