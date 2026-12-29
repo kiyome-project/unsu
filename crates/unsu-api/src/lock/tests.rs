@@ -107,7 +107,8 @@ impl State {
 
 fn broken(why: &str) -> Error {
     let body = why.to_owned();
-    Error::Status { code: 500, body }
+    let (code, index) = (500, None);
+    Error::Status { code, body, index }
 }
 
 #[derive(Default)]
