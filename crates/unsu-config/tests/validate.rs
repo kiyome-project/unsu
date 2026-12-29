@@ -149,7 +149,8 @@ fn expect_one_is_bootstrap_mode() {
 #[test]
 fn the_begin_of_a_cluster_is_warned_about() {
     // `fixtures/cli/more/f16-validate.txt`, `fixtures/config/golden/fail-short-key.log`
-    let two = "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance. See https://developer.hashicorp.com/docs/internals/consensus.html#deployment-table";
+    // unsu text
+    let two = "bootstrap_expect = 2: when one of two servers is lost, the other has no leader; use 3 or more, or 1";
     for (fragment, want) in [
         ("", &[][..]),
         (

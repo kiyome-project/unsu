@@ -166,6 +166,10 @@ mod tests {
 
     const MORE_DIFFER: &[(&str, &str)] = &[
         ("bootstrap_expect = 1", "one line for one thing"),
+        (
+            "bootstrap_expect = 2",
+            "says in unsu's words why two servers are too few",
+        ),
         ("a deprecated key", DEPRECATED),
         ("deprecated ACL keys", DEPRECATED),
         ("a warning and an error", DEPRECATED),

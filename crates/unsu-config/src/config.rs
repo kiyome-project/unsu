@@ -602,8 +602,8 @@ fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
     T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
 }
 
-/// `fixtures/cli/more/f16-validate.txt`
-const TWO_SERVERS: &str = "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance. See https://developer.hashicorp.com/docs/internals/consensus.html#deployment-table";
+// unsu text
+const TWO_SERVERS: &str = "bootstrap_expect = 2: when one of two servers is lost, the other has no leader; use 3 or more, or 1";
 /// config.md §9.8 (`fail-short-key.log`); not observed for an expect of 1.
 const BOOTSTRAP_IS_SET: &str = "bootstrap = true: do not enable unless necessary";
 
