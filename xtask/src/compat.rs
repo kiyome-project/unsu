@@ -1,10 +1,9 @@
 //! `cargo xtask fixtures compat`: a replay of API scenarios against unsu, compared with the
 //! recordings of Consul and with a list of known failures (`compat-api`, spec 08 section 5).
 
-use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use clap::Parser;
@@ -30,7 +29,7 @@ struct Args {
 }
 
 /// What is said of a step that the replay does not have.
-const MISSING: &str = "missing in the replay";
+pub const MISSING: &str = "missing in the replay";
 
 /// Runs the command. Returns the exit code of the process.
 pub fn run(
@@ -38,14 +37,24 @@ pub fn run(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> u8 {
-    let args = match Args::try_parse_from(args) {
+    exit_code(args, out, err, compat)
+}
+
+/// Runs a comparison with its arguments: 0 if it passes, 2 if the call is wrong, else 1.
+pub fn exit_code<A: Parser>(
+    args: impl IntoIterator<Item = OsString>,
+    out: &mut impl Write,
+    err: &mut impl Write,
+    compare: fn(&A, &mut dyn Write) -> Result<bool>,
+) -> u8 {
+    let args = match A::try_parse_from(args) {
         Ok(args) => args,
         Err(e) => {
             let _ = write!(err, "{}", e.render());
             return if e.use_stderr() { 2 } else { 0 };
         }
     };
-    match compat(&args, out) {
+    match compare(&args, out) {
         Ok(true) => 0,
         Ok(false) => 1,
         Err(e) => {
@@ -57,51 +66,68 @@ pub fn run(
 
 /// Prints what differs and what is wrong with the list. Whether the run passes.
 fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
-    let known = std::fs::read_to_string(&args.known)
-        .context(format!("reading {}", args.known.display()))?;
-    let known: Vec<(&str, &str)> = known
-        .lines()
-        .map(|line| line.split_once('#').unwrap_or((line, "")))
-        .map(|(step, reason)| (step.trim(), reason.trim()))
-        .filter(|(step, _)| !step.is_empty())
-        .collect();
-    let mut ok = true;
-
-    let mut differing = BTreeSet::new();
+    let list = read_list(&args.known)?;
+    let mut found = Vec::new();
     let mut whole = 0;
     for name in &args.names {
-        let found = differences(args, name)?;
-        whole += usize::from(found.is_empty());
-        for (step, difference) in found {
-            // No reason on the list explains that there is no answer.
-            let listed = difference != MISSING && known.iter().any(|(k, _)| *k == step);
-            ok &= listed;
-            let mark = if listed { " (known)" } else { "" };
-            writeln!(out, "{step}: {difference}{mark}")?;
-            differing.insert(step);
-        }
+        let differences = differences(args, name)?;
+        whole += usize::from(differences.is_empty());
+        found.extend(differences);
     }
-
     let total = std::fs::read_dir(scenarios(args))?.count();
     let all = args.names.len() == total;
-    for (step, reason) in known {
-        if reason.is_empty() {
-            ok = false;
-            writeln!(out, "{step}: no reason on the list")?;
-        }
+    let ran = |step: &str| {
         let scenario = step.split('/').next().unwrap_or_default();
-        let ran = all || args.names.iter().any(|name| name == scenario);
-        if ran && !differing.contains(step) {
-            ok = false;
-            writeln!(out, "{step}: on the list, but nothing differs")?;
-        }
-    }
+        all || args.names.iter().any(|name| name == scenario)
+    };
+    let mut ok = check_list(&list, &found, ran, out)?;
     // ruling: M5-Q28, at least 16 of the 20
     if all && whole * 5 < total * 4 {
         ok = false;
         writeln!(out, "fewer than 80 % of the scenarios pass")?;
     }
     writeln!(out, "{whole} of {} scenarios pass", args.names.len())?;
+    Ok(ok)
+}
+
+/// The text of the list of known failures.
+pub fn read_list(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+}
+
+/// Prints the differences, each with its name on the list of known failures, and what is wrong
+/// with the list: `name # reason` on a line. `ran` says whether a name was compared. Whether the
+/// list explains every difference and nothing else.
+pub fn check_list(
+    list: &str,
+    found: &[(String, String)],
+    ran: impl Fn(&str) -> bool,
+    out: &mut dyn Write,
+) -> Result<bool> {
+    let known: Vec<(&str, &str)> = list
+        .lines()
+        .map(|line| line.split_once('#').unwrap_or((line, "")))
+        .map(|(name, reason)| (name.trim(), reason.trim()))
+        .filter(|(name, _)| !name.is_empty())
+        .collect();
+    let mut ok = true;
+    for (name, difference) in found {
+        // No reason on the list explains that there is no answer.
+        let listed = !difference.starts_with(MISSING) && known.iter().any(|(k, _)| k == name);
+        ok &= listed;
+        let mark = if listed { " (known)" } else { "" };
+        writeln!(out, "{name}: {difference}{mark}")?;
+    }
+    for (name, reason) in known {
+        if reason.is_empty() {
+            ok = false;
+            writeln!(out, "{name}: no reason on the list")?;
+        }
+        if ran(name) && !found.iter().any(|(differing, _)| differing == name) {
+            ok = false;
+            writeln!(out, "{name}: on the list, but nothing differs")?;
+        }
+    }
     Ok(ok)
 }
 
