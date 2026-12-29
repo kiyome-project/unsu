@@ -1,6 +1,7 @@
 //! `unsu agent` as a process on loopback, for the tests of the binary.
 #![allow(dead_code)] // each test crate uses a different part
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
@@ -34,8 +35,14 @@ pub fn unsu() -> Command {
     cmd
 }
 
+/// No port twice, which the system may give: the config refuses that.
 pub fn ports() -> [u16; 5] {
-    std::array::from_fn(|_| port())
+    loop {
+        let ports = std::array::from_fn(|_| port());
+        if HashSet::from(ports).len() == ports.len() {
+            return ports;
+        }
+    }
 }
 
 /// `unsu agent` with `args`, in which `HTTP_PORT` is that of the HTTP API, on loopback `ports`.
