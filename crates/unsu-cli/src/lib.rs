@@ -13,6 +13,7 @@ mod kv;
 mod members;
 mod operator;
 mod services;
+mod snapshot;
 pub mod table;
 mod validate;
 mod version;

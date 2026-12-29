@@ -257,9 +257,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
-| all other commands of Consul, such as `lock`, `snapshot save`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
+| all other commands of Consul, such as `lock`, `snapshot inspect`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
 
 `unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
 
@@ -278,7 +278,7 @@ A flag counts over its variable, and an empty one counts as not given.
 | `-token-file`, `-token` | `CONSUL_HTTP_TOKEN_FILE`, `CONSUL_HTTP_TOKEN` | the first of the four that is given counts: `-token-file`, `-token`, then the two variables in this order |
 | | `CONSUL_HTTP_AUTH` | `user:password` for a proxy in front of the API. An address with a user in it is refused |
 
-`catalog` and `kv` also have `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
+`catalog`, `kv`, `operator`, `services` and `snapshot` also have `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
 
 **Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes. The same holds for a value: `unsu kv put KEY -` reads it from standard input, and `unsu kv put KEY @path` from a file.
 
@@ -315,7 +315,7 @@ More is under "Writes that fail" below.
 
 `unsu services` and `unsu operator` do what those of `consul` do, but for this:
 
-- `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, those before it stay; they are on standard output.
+- `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, the services before it stay registered; their names are on standard output.
 - A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
 - `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
 - An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
@@ -390,25 +390,49 @@ Four things are different from Consul for a program that writes:
 ## Backup and restore
 
 ```sh
-curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot && gzip -t backup.snap
-curl --fail-with-body --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+unsu snapshot save /var/backups/unsu/today.snap
+unsu snapshot restore /var/backups/unsu/today.snap
 ```
 
 **Backup**
 
-- **Look at the exit code, and keep the `--fail` and the `gzip -t`.** A backup that breaks off is an error, but `curl` has then written the part that arrived. Without `--fail` an error text such as `No cluster leader` becomes the file. `gzip -t` finds a file that was cut in any way, also where `curl` cannot see it: behind a proxy that asks with HTTP/1.0 a cut backup looks to it like a whole one.
+- **Look at the exit code.** 0 means that the file is whole, that its checksums are right and that it is on the disk under its name. After any other code the file is the old one, byte for byte, or not there if there was none; the reason is on standard error. There are three exceptions: code 141, when nobody read the output (see "Exit codes"); `The snapshot was saved.`, when it could not be written; and `Error syncing the directory`, when a crash may undo the last step.
+- The snapshot is written to `FILE.unverified` beside `FILE`, which needs the room for both, and takes its name only at the end. After an error, Ctrl-C or a SIGTERM the part is removed. After `kill -9`, a SIGHUP or a crash it can stay: **a file that ends in `.unverified` is no backup.** The next save to the same `FILE` removes it.
+- The file belongs to the user who runs the command and has the rights 0600, whatever the old one had. A link in the place of `FILE` is replaced, not followed. Two saves to the same `FILE` at once do no harm: at worst one of them ends with an error.
+- A cron job, with a file for each day of the week:
+
+  ```
+  15 3 * * * backup unsu snapshot save /var/backups/unsu/$(date +\%a).snap >/dev/null
+  ```
+
+  Cron sends a mail when there is an error, as errors are on standard error. Have something look at the age of the newest file as well: a job that does not run sends no mail.
+- `-append-filename=version,dc` puts the version of the leader and the datacenter into the name: `a.snap` becomes `a-2.1.1-dc1.snap`. Other words have no effect, but for a warning.
+- **Copy it to another machine.** One on the disk of a server is gone with that server. Try a restore on a test cluster from time to time: right checksums do not say that it holds what you need.
 - **It must be done within 900 seconds**, or the connection is closed. A compressed snapshot of 1 GiB needs 1.2 MB/s for that, one of 4 GiB, the largest that a server takes back, 4.8 MB/s. It ends earlier if the client reads nothing for 60 s (`limits.rpc_client_timeout`).
 - **Keep the file as you keep a private key**: it holds the one of the Connect CA, if the cluster has one, and all values of the KV store.
-- Any server can be asked, and passes on what the leader has. With `?stale` it gives its own state, also without a leader: that can be old, and `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
+- Any server can be asked, and passes on what the leader has. With `-stale` it gives its own state, also without a leader: that can be old, and over HTTP `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
 
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. Do not set `--max-time`, or set it high: a restore goes on without its client once all of the file has arrived. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
-- A file that is cut or damaged, and an upload that breaks off, change nothing. Why a restore failed is in the text of the answer, which `curl` prints with `--fail-with-body` (from version 7.76 on) and drops with `--fail`. After any other error look at the data before you try again: `may still apply` in the text means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
+- **The file is checked first**, and one that is cut or damaged is not sent: `Nothing was sent to the server.`
+- **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
+- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, after Ctrl-C too, once all of the file has arrived. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
+- An upload that breaks off changes nothing. In an answer of the server `may still apply` means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
 - **A large restore can hold up other writes for some seconds.** Those that wait too long fail with `no commit within the propose timeout`.
 - **Every server writes a snapshot right after a restore**, and then removes the restore from its log. A server that was away meanwhile gets that snapshot. **The next restore waits for that**, for a minute at most, and its answer comes that much later: ten restores of 57 MiB without a pause took 18.5 s, of which some 7 s were waiting.
 - What a restore may contain and the memory it needs are below, under "Limits".
+
+**With `curl`**, where there is no `unsu`:
+
+```sh
+curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot && gzip -t backup.snap
+curl --fail-with-body --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+```
+
+- **Look at the exit code, and keep the `--fail` and the `gzip -t`.** A backup that breaks off is an error, but `curl` has then written the part that arrived, over the old file. Without `--fail` an error text such as `No cluster leader` becomes the file. `gzip -t` finds a file that was cut in any way, also where `curl` cannot see it: behind a proxy that asks with HTTP/1.0 a cut backup looks to it like a whole one.
+- The file gets the rights that your `umask` gives: `umask 077` first. `?stale` in the URL is `-stale`.
+- For a restore do not set `--max-time`, or set it high. Why it failed is in the text of the answer, which `curl` prints with `--fail-with-body` (from version 7.76 on) and drops with `--fail`. The server refuses a file that is cut or damaged and changes nothing. After any other error look at the data before you try again.
 
 **One backup or restore at a time on each server.** Another one gets a 500 `a snapshot save is already running` or `a snapshot restore is already running`. A restore through a follower takes the place of the leader too, and so does a backup without `?stale`. A restore that is refused so early can lose the text, as the server does not read the upload: `curl` then sometimes ends with `Send failure: Broken pipe` (5 of 300 calls). Nothing is restored in that case.
 

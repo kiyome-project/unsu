@@ -16,6 +16,7 @@ use crate::kv;
 use crate::members::Members;
 use crate::operator;
 use crate::services;
+use crate::snapshot;
 use crate::table::columns;
 use crate::validate::Validate;
 use crate::version::Version;
@@ -209,8 +210,16 @@ const TREE: &[Entry] = &[
         Node::Group(&[
             waits("decode", RECORDING),
             waits("inspect", LATER),
-            waits("restore", LATER),
-            waits("save", LATER),
+            (
+                "restore",
+                "Replace the state of the servers by a saved one",
+                leaf::<snapshot::Restore>(),
+            ),
+            (
+                "save",
+                "Save the state of the servers to a file",
+                leaf::<snapshot::Save>(),
+            ),
         ]),
     ),
     waits("tls", "the certificate helpers"),
@@ -327,9 +336,6 @@ fn usage(path: &str, entries: &[Entry]) -> String {
     for (name, about, node) in entries {
         match node {
             Node::Waits(_) => waiting.push(*name),
-            Node::Group(inner) if inner.iter().all(|e| matches!(e.2, Node::Waits(_))) => {
-                waiting.push(*name);
-            }
             _ => rows.push(vec![format!("  {name}"), (*about).to_owned()]),
         }
     }

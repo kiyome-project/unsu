@@ -89,7 +89,7 @@ pub(crate) fn golden(name: &str) -> String {
 }
 
 /// Reads a request: its head and its body.
-fn request(stream: &mut impl Read) -> (String, Vec<u8>) {
+pub(crate) fn request(stream: &mut impl Read) -> (String, Vec<u8>) {
     let (mut head, mut byte) = (Vec::new(), [0]);
     while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
         head.push(byte[0]);
@@ -114,9 +114,21 @@ pub(crate) struct Ran {
 /// `None` closes the connection in place of an answer, and so does the end of the list.
 pub(crate) fn talk(
     args: &[&OsStr],
-    mut stdin: &[u8],
+    stdin: &[u8],
     out: &mut dyn Write,
     answers: Vec<Option<(u16, String)>>,
+) -> Ran {
+    let answers = answers.into_iter();
+    let answers = answers.map(|a| a.map(|(status, text)| (status, text.into_bytes())));
+    talk_bytes(args, stdin, out, answers.collect())
+}
+
+/// [`talk`] with bodies that are no text.
+pub(crate) fn talk_bytes(
+    args: &[&OsStr],
+    mut stdin: &[u8],
+    out: &mut dyn Write,
+    answers: Vec<Option<(u16, Vec<u8>)>>,
 ) -> Ran {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("its address").to_string();
@@ -131,12 +143,12 @@ pub(crate) fn talk(
             if tx.send((line, body)).is_err() {
                 return;
             }
-            if let Some((status, text)) = answer {
-                let len = text.len();
+            if let Some((status, body)) = answer {
+                let len = body.len();
                 // http-api.md §3.1: a 404 of the KV has it too.
                 let index = "X-Consul-Index: 7\r\n";
                 let head = format!("HTTP/1.1 {status} X\r\n{index}Content-Length: {len}\r\n\r\n");
-                let _ = stream.write_all(format!("{head}{text}").as_bytes());
+                let _ = stream.write_all(&[head.as_bytes(), &body].concat());
             }
         }
     });
@@ -324,8 +336,7 @@ fn commands_that_wait_say_so() {
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
         resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        lock,snapshot save,snapshot restore,\
-        snapshot inspect"
+        lock,snapshot inspect"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -353,11 +364,6 @@ fn commands_that_wait_say_so() {
     );
     assert!(
         top.contains("  version ") && !top.contains("  acl "),
-        "{top}"
-    );
-    // A group in which nothing works yet promises nothing.
-    assert!(
-        top.contains(", snapshot, ") && !top.contains("  snapshot "),
         "{top}"
     );
 }
@@ -419,6 +425,15 @@ fn the_help_says_more_than_one_line() {
         (
             &["kv", "export", "-h"],
             &["Keys that `kv import` cannot write are named on standard error"],
+        ),
+        // rulings M7-Q24 and Q26
+        (
+            &["snapshot", "save", "-h"],
+            &["its checksums are right", "holds all values of the KV"],
+        ),
+        (
+            &["snapshot", "restore", "-h"],
+            &["replaces ALL data", "-stale has no effect"],
         ),
     ] {
         let (exit, out, _) = unsu(args);

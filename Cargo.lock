@@ -3212,7 +3212,9 @@ name = "unsu-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "flate2",
  "kiyome-http",
+ "kiyome-snapshot",
  "percent-encoding",
  "proptest",
  "regex",
