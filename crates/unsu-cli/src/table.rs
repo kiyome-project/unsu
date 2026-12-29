@@ -1,6 +1,6 @@
 //! Tables (ruling M7-Q21).
 
-use std::fmt::Write as _;
+use std::iter::repeat_n;
 
 use unsu_api::escape;
 
@@ -24,7 +24,10 @@ pub fn columns(rows: &[Vec<String>]) -> String {
     for row in &rows {
         if let Some((last, cells)) = row.split_last() {
             for (width, cell) in widths.iter().zip(cells) {
-                let _ = write!(text, "{cell:width$}  ");
+                text.push_str(cell);
+                // Not with `{cell:width$}`: it panics above 65 535.
+                let blanks = width.saturating_sub(cell.chars().count()).saturating_add(2);
+                text.extend(repeat_n(' ', blanks));
             }
             text.push_str(last);
         }
@@ -70,5 +73,9 @@ mod tests {
         ];
         assert_eq!(columns(&odd), "\\x1b[2J  ä    \na        bcd  e\none\n");
         assert_eq!(columns(&[]), "");
+        // `http-api.md` §4: a server takes a node name of 1 MiB.
+        let long = "x".repeat(70_000);
+        let text = columns(&[row(&[&long, "a"]), row(&["b", "c"])]);
+        assert_eq!(text, format!("{long}  a\nb{}  c\n", " ".repeat(69_999)));
     }
 }

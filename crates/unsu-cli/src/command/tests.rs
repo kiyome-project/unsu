@@ -118,6 +118,25 @@ fn found(_: &str) -> String {
 // req: CLI-001, CLI-002, CLI-004 (cli.md §4, rulings M7-Q5 and Q7)
 #[test]
 fn exit_codes() {
+    let unexpected = "unexpected argument";
+    for args in [
+        &["version", "--", "-x"][..],
+        &["version", "x"],
+        &["version", "-"],
+    ] {
+        let (exit, _, err) = run_with(TREE, args, &[]);
+        assert_eq!(exit, Some(Exit::Error));
+        assert!(err.starts_with(unexpected), "{err}");
+    }
+    let (_, _, err) = run_with(TREE, &["version", "-bogus", "--", "-x"], &[]);
+    assert!(
+        err.starts_with("flag provided but not defined: -bogus\n"),
+        "{err}"
+    );
+    for args in [&["version", "--"][..], &["version", "-h=x"], &["-h=x"]] {
+        assert_eq!(run_with(TREE, args, &[]).0, Some(Exit::Ok), "{args:?}");
+    }
+
     // Beside a recorded case: the same code and the same stream.
     for (args, case) in [
         (&[][..], "help-none"),
@@ -292,7 +311,7 @@ const NOT_YET: &[&str] = &[
     "snapshot save",
 ];
 
-/// Taken to refuse them, but not shown in the help (ruling M7-Q7).
+/// Not shown in the help, and refused (rulings M7-Q7 and Q8).
 const ENTERPRISE: &[&str] = &[
     "disable-upgrade-migration",
     "namespace",
@@ -335,10 +354,20 @@ fn every_flag_is_there() {
             None => false,
             Some(Node::Leaf(flags_of, _)) => {
                 let cmd = flags_of(clap::Command::new("x"));
-                let ours: Vec<_> = cmd.get_arguments().filter_map(|a| a.get_long()).collect();
+                let values = value_flags(&cmd);
                 flags.all(|line| {
                     let flag = line.split(['=', ' ']).next().unwrap_or_default();
-                    ours.contains(&flag) || ENTERPRISE.contains(&flag)
+                    let ours = cmd.get_arguments().find(|a| a.get_long() == Some(flag));
+                    let Some(ours) = ours else { return false };
+                    let takes = values.iter().any(|v| v == flag);
+                    assert_eq!(takes, line.contains("=<"), "{words:?} {line}");
+                    if ENTERPRISE.contains(&flag) {
+                        assert!(ours.is_hide_set(), "{words:?} {line}");
+                        let given = format!("-{flag}=true");
+                        let (_, _, err) = unsu(&[words, &[&given]].concat());
+                        assert_eq!(err, format!("-{flag} needs Consul Enterprise\n"));
+                    }
+                    true
                 })
             }
             Some(_) => true,
@@ -535,6 +564,10 @@ fn no_output_holds_the_token() {
         &["help", "version", TOKEN],
         &["version", TOKEN],
         &["acl", TOKEN],
+        &["version", "--", &format!("-{TOKEN}")],
+        &["version", &format!("-h={TOKEN}")],
+        &["operator", &format!("-h={TOKEN}")],
+        &[&format!("-help={TOKEN}")],
     ] {
         let (_, out, err) = run_with(TREE, args, &[]);
         assert!(!format!("{out}{err}").contains("s3cr3t"), "{out}{err}");
@@ -572,6 +605,12 @@ fn arguments_that_are_no_text() {
     let scheme = "Error connecting to Consul agent: Unknown protocol scheme: ftp\n";
     assert_eq!(run_os(PROBES, probe(bad("k")), &vars).2, scheme);
     assert_eq!(run_os(PROBES, probe(bad("-ca-path=/x")), &vars).2, scheme);
+    let (exit, _, err) = run_os(PROBES, probe(bad("-stale")), &vars);
+    assert_eq!(exit, Some(Exit::Error));
+    assert!(
+        err.starts_with("flag provided but not defined: -stale\n"),
+        "{err}"
+    );
     let (exit, _, err) = run_os(PROBES, probe(bad("-datacenter=x")), &vars);
     assert_eq!(exit, Some(Exit::Error));
     assert!(err.starts_with("invalid UTF-8"), "{err}");

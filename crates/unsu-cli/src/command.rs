@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 
 use clap::ArgMatches;
+use clap::error::ErrorKind;
 
 use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
@@ -13,7 +14,8 @@ use crate::table::columns;
 use crate::validate::Validate;
 use crate::version::Version;
 
-/// A command, with its flags and arguments as its fields.
+/// A command, with its flags and arguments as its fields. All arguments are one `Vec<OsString>`: they
+/// can begin with `-` and be no UTF-8, and clap's own errors say too little or show them.
 pub(crate) trait Run: clap::Args {
     /// Runs it. The runtime has one thread.
     async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop>;
@@ -143,7 +145,11 @@ fn run_in(
             };
         };
         let word = match word.to_str().unwrap_or_default() {
-            "-h" | "-help" | "--help" => {
+            word if matches!(
+                word.split('=').next(),
+                Some("-h" | "--h" | "-help" | "--help")
+            ) =>
+            {
                 help = true;
                 words = Vec::new().into_iter();
                 continue;
@@ -240,7 +246,19 @@ pub fn parse(
     let mut cmd = cmd.no_binary_name(true);
     let values = value_flags(&cmd);
     let values: Vec<&str> = values.iter().map(String::as_str).collect();
-    let given = cmd.try_get_matches_from_mut(go_flags(args, &values));
+    let mut args = go_flags(args, &values);
+    // What stands behind `--` is no flag, but clap calls it one if the command has no arguments.
+    let mut rest = Vec::new();
+    if cmd.get_positionals().next().is_none()
+        && let Some(at) = args.iter().position(|a| a == "--")
+    {
+        rest = args.split_off(at);
+    }
+    let given = cmd.try_get_matches_from_mut(args);
+    let given = given.and_then(|given| match rest.len() {
+        0 | 1 => Ok(given),
+        _ => Err(clap::Error::new(ErrorKind::UnknownArgument)),
+    });
     given.map_err(|e| {
         if e.use_stderr() {
             let help = cmd.render_help().to_string();

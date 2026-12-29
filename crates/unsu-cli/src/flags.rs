@@ -20,9 +20,9 @@ pub const FLAG_NOT_DEFINED: &str = "flag provided but not defined:";
 /// - any other flag is a bool flag, which takes a value only after `=`;
 /// - parsing stops at the first positional argument (`-` included) or at
 ///   `--`: `--` is emitted, then every remaining argument unchanged;
-/// - `-h` is `-help`, as with Go's `flag`.
+/// - `-h` is `-help`, as with Go's `flag`; a value of it is dropped.
 ///
-/// A value may be any bytes; an argument whose name is no UTF-8 text counts as positional.
+/// A value may be any bytes; a flag whose name is no UTF-8 text gets U+FFFD, which no name has.
 #[must_use]
 pub fn go_flags(args: Vec<OsString>, value_flags: &[&str]) -> Vec<OsString> {
     let mut out = Vec::with_capacity(args.len() + 1);
@@ -33,7 +33,8 @@ pub fn go_flags(args: Vec<OsString>, value_flags: &[&str]) -> Vec<OsString> {
             break;
         }
         let mut parts = arg.as_bytes().splitn(2, |b| *b == b'=');
-        let text = str::from_utf8(parts.next().unwrap_or_default()).unwrap_or_default();
+        // A name that is no UTF-8 is that of an unknown flag then.
+        let text = String::from_utf8_lossy(parts.next().unwrap_or_default());
         let inline = parts.next().map(OsStr::from_bytes);
         let name = text
             .strip_prefix("--")
@@ -44,7 +45,11 @@ pub fn go_flags(args: Vec<OsString>, value_flags: &[&str]) -> Vec<OsString> {
             out.push(arg);
             break;
         };
-        let name = if name == "h" { "help" } else { name };
+        if matches!(name, "h" | "help") {
+            // Without a value: clap would show it.
+            out.push("--help".into());
+            continue;
+        }
         let mut flag = OsString::from(format!("--{name}"));
         let next = match inline {
             Some(value) => Some(value.to_owned()),
@@ -148,6 +153,8 @@ pub fn flag_error_text(e: &clap::Error) -> String {
             let value = text(ContextKind::InvalidValue);
             format!("invalid {kind} {value:?} for -{name}: {why}")
         }
+        // unsu text
+        ErrorKind::TooManyValues => format!("-{name} takes no value"),
         _ => {
             let rendered = e.render().to_string();
             let first = rendered.lines().next().unwrap_or_default();
@@ -192,7 +199,9 @@ mod tests {
             os(&["--verbose", "--json", "--t=x", "--address=a=b"])
         );
         assert_eq!(go_flags(os(&["-h"]), &[]), os(&["--help"]));
-        assert_eq!(go_flags(os(&["--h=1"]), &[]), os(&["--help=1"]));
+        // A value of `-h` is dropped: clap would show it.
+        assert_eq!(go_flags(os(&["--h=1"]), &[]), os(&["--help"]));
+        assert_eq!(go_flags(os(&["-help=1"]), &[]), os(&["--help"]));
     }
 
     // req: CLI-002 (a bool flag takes a value only after `=`)
@@ -233,24 +242,21 @@ mod tests {
 
     // req: CLI-002
     #[test]
-    fn arguments_that_are_no_text_are_positional() {
+    fn arguments_that_are_no_text() {
         use std::os::unix::ffi::OsStringExt;
         let bad = OsString::from_vec(vec![0x2d, 0xff, 0xfe]);
         let args = vec![OsString::from("-v"), bad.clone(), OsString::from("-x")];
         assert_eq!(
             go_flags(args, &[]),
-            vec![
-                OsString::from("--v"),
-                OsString::from("--"),
-                bad,
-                OsString::from("-x")
-            ]
+            os(&["--v", "--\u{fffd}\u{fffd}", "--x"])
         );
         // Behind the name of a flag any bytes may stand: a path.
         let path = OsString::from_vec(b"-ca-path=/\xff".to_vec());
         let want = OsString::from_vec(b"--ca-path=/\xff".to_vec());
         assert_eq!(go_flags(vec![path], &["ca-path"]), vec![want]);
         let bad = OsString::from_vec(vec![0xff]);
+        let want = vec![OsString::from("--"), bad.clone(), OsString::from("-x")];
+        assert_eq!(go_flags(vec![bad.clone(), "-x".into()], &[]), want);
         let mut value = OsString::from("--job=");
         value.push(&bad);
         assert_eq!(
@@ -318,6 +324,21 @@ mod tests {
                 format!("flag provided but not defined: {shown}")
             );
         }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_value_that_a_flag_does_not_take_is_not_repeated() {
+        use clap::CommandFactory;
+        let cmd = Probe::command().arg(
+            clap::Arg::new("on")
+                .long("on")
+                .action(clap::ArgAction::SetTrue),
+        );
+        let e = cmd
+            .try_get_matches_from(["probe", "--on=c2Vj"])
+            .unwrap_err();
+        assert_eq!(flag_error_text(&e), "-on takes no value");
     }
 
     // req: SEC-004

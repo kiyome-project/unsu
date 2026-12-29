@@ -132,13 +132,14 @@ impl Short {
 
     /// ruling: M7-Q9. A file is read only when its turn comes; an empty one counts as not given.
     fn token(&self, env: Env<'_>) -> Result<Option<Secret>, String> {
-        if let Some(token) = token_file(given(self.token_file.as_ref()))? {
+        if let Some(token) = token_file("-token-file", given(self.token_file.as_ref()))? {
             return Ok(Some(token));
         }
         if let Some(token) = self.token.clone().filter(|t| !t.is_empty()) {
             return Ok(Some(token));
         }
-        if let Some(token) = token_file(var(env, "CONSUL_HTTP_TOKEN_FILE").map(Into::into))? {
+        let name = "CONSUL_HTTP_TOKEN_FILE";
+        if let Some(token) = token_file(name, var(env, name).map(Into::into))? {
             return Ok(Some(token));
         }
         Ok(text_var(env, "CONSUL_HTTP_TOKEN")?.map(Secret::new))
@@ -171,16 +172,18 @@ fn boolean(env: Env<'_>, io: &mut Io<'_>, name: &str, safe: &str) -> Option<bool
     }))
 }
 
-/// The token in a file, if there is one in it.
-fn token_file(path: Option<PathBuf>) -> Result<Option<Secret>, String> {
+/// The token in the file `path`, if there is one in it. `name` is the flag or variable that names it.
+fn token_file(name: &str, path: Option<PathBuf>) -> Result<Option<Secret>, String> {
     let Some(path) = path else { return Ok(None) };
     // cli.md §3.3
     let text = std::fs::read_to_string(&path).map_err(|e| {
-        let path = path.display();
-        format!(
-            "Error loading token file {path} : open {path}: {}",
-            os_text(&e)
-        )
+        let (path, why) = (path.display().to_string(), os_text(&e));
+        if path.contains('/') {
+            format!("Error loading token file {path} : open {path}: {why}")
+        } else {
+            // unsu text: it may be the token itself.
+            format!("Error loading token file of {name}: {why}")
+        }
     })?;
     Ok(Some(Secret::new(text.trim())).filter(|t| !t.is_empty()))
 }
@@ -318,6 +321,12 @@ mod tests {
             Some(want)
         );
         assert_eq!(settings(&[], &var).0.err().as_deref(), Some(want));
+        // Without a slash it may be the token itself (ruling on M3 of the review of Task 3).
+        let text = |name| format!("Error loading token file of {name}: no such file or directory");
+        let got = settings(&["-token-file=c2Vj"], &[]).0.err();
+        assert_eq!(got, Some(text("-token-file")));
+        let got = settings(&[], &[("CONSUL_HTTP_TOKEN_FILE", "c2Vj")]).0.err();
+        assert_eq!(got, Some(text("CONSUL_HTTP_TOKEN_FILE")));
         // It does no harm beside `-token`.
         assert!(settings(&["-token=x"], &var).0.is_ok());
     }
