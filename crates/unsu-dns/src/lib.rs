@@ -2,6 +2,8 @@
 
 mod answer;
 mod find;
+#[cfg(any(fuzzing, test))]
+pub mod fuzzing;
 mod lookup;
 mod packet;
 mod serve;

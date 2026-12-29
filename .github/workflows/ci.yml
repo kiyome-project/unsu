@@ -121,14 +121,21 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # The versions of the workspace, and libfuzzer-sys beside them.
       - run: cp Cargo.lock fuzz/Cargo.lock
-      # New inputs go to the first directory.
-      - run: mkdir -p fuzz/corpus/http_body
       # cargo-fuzz is a musl build and would take that target, which the nightly does not have.
-      - timeout-minutes: 25
-        run: >-
-          cargo "+$KIYOME_NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu http_body
-          "$PWD/fuzz/corpus/http_body" "$PWD/fuzz/seeds/http_body" --
-          -max_total_time=60 "-dict=$PWD/fuzz/http_body.dict"
+      - name: Fuzz each target for 60 s
+        timeout-minutes: 25
+        run: |
+          failed=0
+          for file in fuzz/fuzz_targets/*.rs; do
+            target=$(basename "$file" .rs)
+            # New inputs go to the first directory.
+            mkdir -p "fuzz/corpus/$target" "fuzz/seeds/$target"
+            set -- -max_total_time=60
+            [ ! -f "fuzz/$target.dict" ] || set -- "$@" "-dict=$PWD/fuzz/$target.dict"
+            cargo "+$KIYOME_NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$target" \
+              "$PWD/fuzz/corpus/$target" "$PWD/fuzz/seeds/$target" -- "$@" || failed=1
+          done
+          exit $failed
 
   # API-001: scenarios against a cluster of unsu servers; `nightly` runs all of them.
   compat-api:
