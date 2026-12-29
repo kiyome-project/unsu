@@ -739,6 +739,13 @@ mod tls {
             ),
             (
                 Settings {
+                    server_name: Some("a b".to_owned()),
+                    ..at(&"https://127.0.0.1:1")
+                },
+                "the TLS server name must be a host name: a b".to_owned(),
+            ),
+            (
+                Settings {
                     server_name: Some("127.1".to_owned()),
                     ..at(&"https://127.0.0.1:1")
                 },

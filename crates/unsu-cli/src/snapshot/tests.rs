@@ -64,6 +64,12 @@ fn text(path: &Path) -> &str {
     path.to_str().expect("UTF-8")
 }
 
+fn gzip(tar: &[u8]) -> Vec<u8> {
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gzip.write_all(tar).expect("packed");
+    gzip.finish().expect("packed")
+}
+
 /// The reference's snapshot with one digit of the checksum of `state.bin` changed.
 fn wrong_sum() -> Vec<u8> {
     let mut tar = Vec::new();
@@ -72,9 +78,19 @@ fn wrong_sum() -> Vec<u8> {
     let line = tar.windows(11).rposition(|w| w == b"  state.bin");
     let digit = &mut tar[line.expect("its line") - 64];
     *digit = if *digit == b'0' { b'1' } else { b'0' };
-    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gzip.write_all(&tar).expect("packed");
-    gzip.finish().expect("packed")
+    gzip(&tar)
+}
+
+/// A tar in which only the file `name` stands, which is empty.
+fn tar_of(name: &str) -> Vec<u8> {
+    let mut tar = vec![0; 1536];
+    tar[..name.len()].copy_from_slice(name.as_bytes());
+    tar[124..135].fill(b'0');
+    tar[156] = b'0';
+    // The checksum counts its own place as blanks.
+    let sum: u32 = tar.iter().map(|&b| u32::from(b)).sum::<u32>() + 8 * 32;
+    tar[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    tar
 }
 
 /// Snapshots that are none, and what `verify` says.
@@ -110,6 +126,17 @@ fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
             "with a byte more",
             [&*good, b"x"].concat(),
             "there are bytes behind the end of the snapshot",
+        ),
+        (
+            "gzip of something else",
+            gzip(&[b'x'; 1024]),
+            "failed to read snapshot file: failed reading snapshot: archive/tar: invalid tar \
+             header",
+        ),
+        (
+            "another file in it",
+            gzip(&tar_of("x")),
+            "failed to read snapshot file: snapshot archive has an unexpected file \"x\"",
         ),
         (
             "wrong checksum",
@@ -150,6 +177,22 @@ fn a_cut_save_keeps_the_old_file() {
     fails("500", &address, want);
     let closed = "-http-addr=127.0.0.1:1";
     fails("nobody there", closed, "Error saving snapshot: Get ");
+}
+
+// req: SNAP-001 (ruling M7-Q24): the file is there then, but nobody knows for how long.
+#[test]
+fn a_directory_that_cannot_be_synced() {
+    let end = |kind: io::ErrorKind| renamed(Path::new("/b/a.snap"), Err(kind.into()));
+    assert_eq!(end(io::ErrorKind::InvalidInput), Ok(()));
+    let why = os_text(&io::ErrorKind::StorageFull.into());
+    let want = format!(
+        "Error syncing the directory of /b/a.snap: {why}\n/b/a.snap is the new snapshot, but a crash \
+         may undo that."
+    );
+    assert_eq!(end(io::ErrorKind::StorageFull), Err(Stop::Failed(want)));
+    let want = format!("Error writing unverified snapshot file: {why}");
+    let got = writing_io(io::ErrorKind::StorageFull.into());
+    assert_eq!(got, Stop::Failed(want));
 }
 
 // req: SNAP-001: what the other one has not written yet must not become FILE.

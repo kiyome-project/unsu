@@ -267,7 +267,13 @@ async fn save(client: &Client, query: &Query, path: &Path) -> Result<u64, Stop> 
         return Err(renaming(path, why));
     }
     fs::rename(&part.path, path).map_err(|e| renaming(path, &os_text(&e)))?;
-    match synced.sync_all() {
+    renamed(path, synced.sync_all())?;
+    Ok(index)
+}
+
+/// The end of a save whose directory was `synced`.
+fn renamed(path: &Path, synced: io::Result<()>) -> Result<(), Stop> {
+    match synced {
         // Some file systems cannot do it for a directory.
         Err(e) if e.kind() != io::ErrorKind::InvalidInput => {
             let (path, why) = (path.display(), os_text(&e));
@@ -277,7 +283,7 @@ async fn save(client: &Client, query: &Query, path: &Path) -> Result<u64, Stop> 
                  {path} is the new snapshot, but a crash may undo that."
             )))
         }
-        _ => Ok(index),
+        _ => Ok(()),
     }
 }
 
@@ -343,9 +349,12 @@ fn verify(mut file: &File) -> Result<(), String> {
             ArchiveError::Gzip(e) | ArchiveError::Tar(e) if in_state => {
                 format!("failed to read or write snapshot data: {}", eof(&e))
             }
-            ArchiveError::Gzip(e) | ArchiveError::Tar(e) => {
-                format!("failed reading snapshot: {}", eof(&e))
-            }
+            ArchiveError::Gzip(e) => format!("failed reading snapshot: {}", eof(&e)),
+            // `http-api.md` §9.26: Go's words; those of our reader show the bytes.
+            ArchiveError::Tar(e) => match &*eof(&e) {
+                cut @ "unexpected EOF" => format!("failed reading snapshot: {cut}"),
+                _ => "failed reading snapshot: archive/tar: invalid tar header".to_owned(),
+            },
             ArchiveError::Checksum(member) => {
                 format!("failed checking integrity of snapshot: hash check failed for \"{member}\"")
             }
