@@ -6,6 +6,7 @@
 //! returns the typed [`Config`].
 
 mod advertise;
+mod checks;
 mod config;
 mod error;
 mod flags;
@@ -30,6 +31,7 @@ use crate::merge::{Lists, merge};
 use crate::tree::Map;
 
 pub use advertise::resolve_advertise;
+pub use checks::check_acls;
 pub use config::{
     Addresses, Autopilot, Cidr, Config, Dns, HttpConfig, Limits, Performance, Ports,
     RECURSION_TIME, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
@@ -119,6 +121,10 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
     let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
     config::check_response_headers(&config.http_config)?;
     config::check_recursors(&config)?;
+    checks::check_listeners(&config)?;
+    checks::check_acls(&config)?;
+    tls::check_https(&config)?;
+    checks::check_data_dir(&config)?;
     let (rpc, https) = (
         &config.tls.internal_rpc.key_file,
         &config.tls.https.key_file,

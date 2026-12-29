@@ -1425,7 +1425,9 @@ fn rpc_open_to_others_warns_on_a_public_bind() {
 #[test]
 fn public_client_addr_warns() {
     // ruling: M5-Q29
-    let ports = |http: i32, https: i32| format!("ports {{ http = {http}, https = {https} }}");
+    let ports = |http: i32, https: i32| {
+        format!("ports {{ http = {http}, https = {https} }}\ncert_file = \"/c\"\nkey_file = \"/k\"")
+    };
     let (on, tls, off, zero) = (
         ports(8500, 8501),
         ports(-1, 8501),
@@ -1517,7 +1519,7 @@ fn dns_open_to_others_warns() {
 // req: AGT-001, SEC-005
 #[test]
 fn an_api_open_to_others_warns_that_they_read_what_they_may_not_write() {
-    let any = "client_addr = \"0.0.0.0\"\nports { http = 8500, https = 8501 }";
+    let any = "client_addr = \"0.0.0.0\"\nports { http = 8500, https = 8501 }\ncert_file = \"/c\"\nkey_file = \"/k\"";
     let tmp = tempfile::tempdir().unwrap();
     for (list, writes) in [("\"127.0.0.0/8\"", false), ("", true)] {
         let own = format!("http_config {{ allow_write_http_from = [{list}] }}");
@@ -1576,7 +1578,13 @@ fn an_api_open_to_other_web_pages_warns() {
         (vec![open.as_str()], true),
         (vec![&other], false),
         (vec![], false),
-        (vec![&open, "ports { http = -1, https = 8501 }"], true),
+        (
+            vec![
+                &open,
+                "ports { http = -1, https = 8501 }\ncert_file = \"/c\"\nkey_file = \"/k\"",
+            ],
+            true,
+        ),
         (vec![&open, "ports { http = -1 }"], false),
     ] {
         let mut got = start_warnings(&config(tmp.path(), "", &hcl.join("\n")));
@@ -1704,33 +1712,18 @@ fn acl_enabled_refuses_start() {
     // ruling: M4c-Q75 (amended): fail closed until ACLs exist; only "allow" or unset starts.
     let mut sim = sim(10);
     sim.client("s1", async move {
-        for (hcl, refused) in [
-            ("acl {\n  enabled = true\n}", Some("acl.enabled")),
-            (
-                "acl {\n  default_policy = \"deny\"\n}",
-                Some("acl.default_policy"),
-            ),
-            (
-                "acl {\n  default_policy = \"Deny\"\n}",
-                Some("acl.default_policy"),
-            ),
-            (
-                "acl {\n  default_policy = \"x\"\n}",
-                Some("acl.default_policy"),
-            ),
-            (
-                "acl {\n  enabled = true\n  default_policy = \"allow\"\n}",
-                Some("acl.enabled"),
-            ),
-            ("", None),
-            (
-                "acl {\n  enabled = false\n  default_policy = \"allow\"\n}",
-                None,
-            ),
+        for (enabled, policy, refused) in [
+            (true, "allow", Some("acl.enabled")),
+            (false, "deny", Some("acl.default_policy")),
+            (false, "allow", None),
         ] {
             let tmp = tempfile::tempdir()?;
-            let opts =
-                ServerOptions::from_config(config(tmp.path(), "", hcl), &SeqIdGen::default())?;
+            // `load` refuses such a file already.
+            let mut config = config(tmp.path(), "", "");
+            let c = Arc::make_mut(&mut config);
+            c.acl_enabled = enabled;
+            c.acl_default_policy = policy.to_owned();
+            let opts = ServerOptions::from_config(config, &SeqIdGen::default())?;
             let env = kiyome_core::Env::new(
                 Arc::new(FakeClock::default()),
                 Arc::new(kiyome_testkit::SeededRng::new(1)),
@@ -1744,7 +1737,7 @@ fn acl_enabled_refuses_start() {
                     assert!(e.to_string().contains(key), "{e}");
                 }
                 (Ok(s), None) => s.shutdown().await,
-                (r, _) => panic!("{hcl}: {:?}", r.err()),
+                (r, _) => panic!("{enabled} {policy}: {:?}", r.err()),
             }
         }
         Ok(())

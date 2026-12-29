@@ -619,7 +619,12 @@ async fn tls_https_inherits_the_defaults() {
 // req: AGT-001, WIRE-006
 #[test]
 fn https_without_a_certificate_refuses_the_start() {
-    let e = |hcl: &str| https_tls(&https(hcl)).unwrap_err().to_string();
+    // `load` refuses it already; this one may get a config that was changed since.
+    let e = |hcl: &str| {
+        let mut c = config(hcl);
+        c.ports.https = 8501;
+        https_tls(&c).unwrap_err().to_string()
+    };
     assert_eq!(
         e(""),
         "tls.https: cert_file and key_file must be set when ports.https is above 0"

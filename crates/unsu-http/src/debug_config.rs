@@ -448,7 +448,10 @@ mod tests {
                 enable_additional_node_meta_txt = false
                 soa { expire = 333 refresh = 111 retry = 222 min_ttl = 30 }
             }
-            tls { internal_rpc { ca_file = "/ca.pem" verify_incoming = true } }"#,
+            tls {
+                internal_rpc { ca_file = "/ca.pem" verify_incoming = true }
+                https { cert_file = "/c.pem" key_file = "/k.pem" }
+            }"#,
         );
         compare(&golden(), &got, "DebugConfig", &mut Vec::new());
         for (pointer, want) in [

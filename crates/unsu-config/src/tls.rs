@@ -97,14 +97,26 @@ pub fn https_tls(c: &Config) -> Result<Option<Arc<ServerConfig>>, ConfigError> {
     let t = &c.tls.https;
     let ca_for = t.verify_incoming.then_some("verify_incoming");
     let Some(m) = material("tls.https", t, ca_for)? else {
-        // unsu text
-        return Err(ConfigError::Invalid(
-            "tls.https: cert_file and key_file must be set when ports.https is above 0".to_owned(),
-        ));
+        return Err(no_https_pair());
     };
     let mut server = m.server(t.verify_incoming, false)?;
     server.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Some(Arc::new(server)))
+}
+
+/// Refuses the HTTPS port without `cert_file` and `key_file`, before a file is read.
+pub(crate) fn check_https(c: &Config) -> Result<(), ConfigError> {
+    if c.ports.https > 0 && pair("tls.https", &c.tls.https)?.is_none() {
+        return Err(no_https_pair());
+    }
+    Ok(())
+}
+
+fn no_https_pair() -> ConfigError {
+    // unsu text
+    ConfigError::Invalid(
+        "tls.https: cert_file and key_file must be set when ports.https is above 0".to_owned(),
+    )
 }
 
 const FROM_1_3: &[&SupportedProtocolVersion] = &[&TLS13];
@@ -168,6 +180,24 @@ impl Material<'_> {
     }
 }
 
+/// `cert_file` and `key_file` of the TLS block `t`, which errors call `block`, or `None` when it
+/// sets neither.
+fn pair<'a>(block: &'a str, t: &'a Tls) -> Result<Option<Pair<'a>>, ConfigError> {
+    match (&t.cert_file, &t.key_file) {
+        (Some(cert_file), Some(key_file)) => Ok(Some(Pair {
+            block,
+            cert_file,
+            key_file,
+        })),
+        (None, None) => Ok(None),
+        // A half pair would otherwise mean plaintext without a word.
+        // unsu text
+        _ => Err(ConfigError::Invalid(format!(
+            "{block}: cert_file and key_file must be set together"
+        ))),
+    }
+}
+
 /// The material of the TLS block `t`, which errors call `block`, or `None` when it sets neither
 /// `cert_file` nor `key_file`. `ca_for` names the keys that need a CA; without them none is read.
 fn material<'a>(
@@ -175,20 +205,8 @@ fn material<'a>(
     t: &'a Tls,
     ca_for: Option<&str>,
 ) -> Result<Option<Material<'a>>, ConfigError> {
-    let pair = match (&t.cert_file, &t.key_file) {
-        (Some(cert_file), Some(key_file)) => Pair {
-            block,
-            cert_file,
-            key_file,
-        },
-        (None, None) => return Ok(None),
-        // A half pair would otherwise mean plaintext without a word.
-        // unsu text
-        _ => {
-            return Err(ConfigError::Invalid(format!(
-                "{block}: cert_file and key_file must be set together"
-            )));
-        }
+    let Some(pair) = pair(block, t)? else {
+        return Ok(None);
     };
     // ruling: M4c-Q44, checked again: `Config` fields are public, so this one
     // may not have come from `load` (its warning was given there).
