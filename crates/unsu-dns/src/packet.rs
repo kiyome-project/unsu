@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use hickory_proto::op::{Edns, Header, HeaderCounts, Message, OpCode, Query, ResponseCode};
-use hickory_proto::rr::{Name, RData, Record, RecordType};
+use hickory_proto::rr::rdata::{A, CNAME};
+use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use hickory_proto::serialize::binary::{BinDecodable, BinDecoder, BinEncodable, DecodeError};
 
 /// The largest answer over UDP to a client without EDNS (RFC 1035 §4.2.1).
@@ -184,6 +185,42 @@ fn client_opt(
     Ok(opt)
 }
 
+/// The A and CNAME records of class IN in the answers of `reply`. By hand: where a stranger's packet
+/// has a bad OPT, in whatever section, hickory-proto logs its bytes at `warn` (ruling: REC-Q12).
+/// None if one of them has another length than it says.
+pub(crate) fn answers(reply: &[u8]) -> Result<Vec<Record>, DecodeError> {
+    let mut decoder = BinDecoder::new(reply);
+    // RFC 1035 §4.1.1
+    decoder.read_slice(4)?;
+    let (questions, answers) = (number(&mut decoder)?, number(&mut decoder)?);
+    decoder.read_slice(4)?;
+    for _ in 0..questions {
+        question(&mut decoder)?;
+    }
+    let mut records = Vec::new();
+    for _ in 0..answers {
+        let name = Name::read(&mut decoder)?;
+        let (kind, class) = (number(&mut decoder)?, number(&mut decoder)?);
+        // Any number is one.
+        let ttl = decoder.read_u32()?.unverified();
+        let len = usize::from(number(&mut decoder)?);
+        let start = decoder.index();
+        let data = match (RecordType::from(kind), DNSClass::from(class)) {
+            (RecordType::A, DNSClass::IN) => RData::A(A::read(&mut decoder)?),
+            (RecordType::CNAME, DNSClass::IN) => RData::CNAME(CNAME(Name::read(&mut decoder)?)),
+            _ => {
+                decoder.read_slice(len)?;
+                continue;
+            }
+        };
+        if decoder.index() - start != len {
+            return Ok(Vec::new());
+        }
+        records.push(Record::from_rdata(name, ttl, data));
+    }
+    Ok(records)
+}
+
 /// A question as it stands in a packet, its name without a pointer.
 pub(crate) fn question_bytes(query: &Query) -> Vec<u8> {
     let mut out = Writer {
@@ -337,7 +374,7 @@ impl Writer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 
@@ -359,7 +396,7 @@ mod tests {
     }
 
     /// RFC 6891 §6.1.2
-    fn opt_record(size: u16, version: u8, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn opt_record(size: u16, version: u8, data: &[u8]) -> Vec<u8> {
         let [high, low] = size.to_be_bytes();
         let len = u8::try_from(data.len()).unwrap();
         let mut o = vec![0, 0, 41, high, low, 0, version, 0, 0, 0, len];
@@ -597,9 +634,8 @@ mod tests {
         }
     }
 
-    // req: SEC-007
-    #[test]
-    fn a_bad_option_is_not_logged() {
+    /// What `run` logs at the default level.
+    pub(crate) fn logged(run: &dyn Fn()) -> String {
         #[derive(Clone, Default)]
         struct Log(Arc<Mutex<Vec<u8>>>);
         impl Write for Log {
@@ -611,21 +647,44 @@ mod tests {
                 Ok(())
             }
         }
-        // hickory-proto does that. An option of 5 bytes, of which one is there.
-        let opt = opt_record(1232, 0, b"\xfd\xe9\x00\x05s");
-        let p = packet(QUERY, [1, 0, 0, 1], &[QUESTION, &opt]);
         let log = Log::default();
         let out = log.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(move || out.clone())
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            Message::from_vec(&p).unwrap();
-            let line = std::mem::take(&mut *log.0.lock().unwrap());
-            assert_ne!(line, b"", "what hickory-proto logs is seen here");
-            read(&p, false);
-            assert_eq!(*log.0.lock().unwrap(), b"");
-        });
+        tracing::subscriber::with_default(subscriber, run);
+        let bytes = log.0.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    // req: DNSS-003, SEC-007, ARC-6
+    #[test]
+    fn an_answer_of_another_length_is_none() {
+        let address = |len, data: &[u8]| {
+            let head = b"\0\0\x01\0\x01\0\0\0\x4d\0";
+            let p = packet([0x81, 0x80], [0, 1, 0, 0], &[head, &[len], data]);
+            answers(&p).unwrap_or_default()
+        };
+        let read = address(4, &[10, 60, 0, 1]);
+        assert_eq!(read.len(), 1);
+        assert_eq!(
+            (read[0].ttl, read[0].data.to_string()),
+            (77, "10.60.0.1".into())
+        );
+        for len in [0, 3, 5] {
+            assert_eq!(address(len, &[10, 60, 0, 1, 0]), [], "{len}");
+        }
+    }
+
+    // req: SEC-007
+    #[test]
+    fn a_bad_option_is_not_logged() {
+        // hickory-proto does that. An option of 5 bytes, of which one is there.
+        let opt = opt_record(1232, 0, b"\xfd\xe9\x00\x05s");
+        let p = packet(QUERY, [1, 0, 0, 1], &[QUESTION, &opt]);
+        let line = logged(&|| drop(Message::from_vec(&p)));
+        assert_ne!(line, "", "what hickory-proto logs is seen here");
+        assert_eq!(logged(&|| drop(read(&p, false))), "");
     }
 
     // req: DNS-003

@@ -1,7 +1,7 @@
 //! Names of others: a query goes to the recursors one after the other, and what the first of them
 //! answers goes to the client as it came (dns.md §19).
 //!
-//! Nothing is kept (ruling: REC-Q8). What waits for a recursor holds a place of its own and none of
+//! No answer is kept (ruling: REC-Q8), only failures for a while (ruling: REC-Q6). What waits for a recursor holds a place of its own and none of
 //! the lookups' (ruling: REC-Q3), so a dead recursor stops recursion alone.
 
 use std::collections::HashMap;
@@ -21,7 +21,7 @@ use tracing::{debug, warn};
 use unsu_config::{Config, RECURSION_TIME, RecursorStrategy};
 use unsu_server::{Conns, Rare};
 
-use crate::packet::{Asked, encode, question_bytes, udp_size};
+use crate::packet::{Asked, answers, encode, question_bytes, udp_size};
 
 /// The clients that wait for a recursor at a time, once for UDP and once for TCP, but at most a
 /// thirty-second of the files that may be open, as each has one socket at most; half of them for one
@@ -155,16 +155,15 @@ const LONGEST: usize = 4096;
 /// The records of `reply` from `target` on: CNAMEs, then addresses; and whether it was cut short, and
 /// then none (ruling: REC-Q10).
 pub(crate) fn chain(reply: &[u8], target: &Name) -> (Vec<Record>, bool) {
-    let reply = Some(reply).filter(|reply| reply.len() <= LONGEST);
-    let Some(m) = reply.and_then(|reply| Message::from_vec(reply).ok()) else {
+    // RFC 1035 §4.1.1: TC and the code.
+    let Some(&[_, _, flags, more]) = reply.first_chunk() else {
         return (Vec::new(), false);
     };
-    let is_cut = m.metadata.truncation;
-    if is_cut || m.metadata.response_code != ResponseCode::NoError {
+    let is_cut = flags & 2 != 0;
+    if is_cut || more & 0xf != 0 || reply.len() > LONGEST {
         return (Vec::new(), is_cut);
     }
-    let mut left = m.answers;
-    left.retain(|r| r.dns_class == DNSClass::IN);
+    let mut left = answers(reply).unwrap_or_default();
     let (mut chain, mut name) = (Vec::new(), target.clone());
     // Each record counts once, so a circle ends.
     while chain.len() < LINKS {
@@ -382,6 +381,7 @@ mod tests {
     use tokio::time::sleep;
 
     use super::*;
+    use crate::packet::tests::{logged, opt_record};
 
     const ID: u16 = 0x1234;
 
@@ -610,6 +610,28 @@ mod tests {
 
     fn recursion(more: &str) -> Recursion {
         with(&format!("recursors = [\"192.0.2.1\"]\n{more}"))
+    }
+
+    // req: DNSS-003, SEC-007
+    #[test]
+    fn nothing_of_a_bad_answer_is_logged() {
+        // ruling: REC-Q12. An option of 5 bytes, of which one is there: hickory-proto logs it,
+        // whatever section it is in.
+        let opt = opt_record(1232, 0, b"\xfd\xe9\x00\x05s");
+        let good = reply(vec![a("a.test.", 1)]).to_vec().unwrap();
+        let (head, answer) = good.split_at(HEADER);
+        for (what, counts, rest) in [
+            ("answer", [0, 2, 0, 0], [&opt, answer]),
+            ("authority", [0, 1, 1, 0], [answer, &opt]),
+            ("additional", [0, 1, 0, 1], [answer, &opt]),
+        ] {
+            let counts = counts.map(u16::to_be_bytes);
+            let p = [&head[..4], counts.as_flattened(), rest[0], rest[1]].concat();
+            let line = logged(&|| drop(Message::from_vec(&p)));
+            assert!(line.contains("collected: [115]"), "{what}: {line}");
+            assert_eq!(logged(&|| drop(chain(&p, &name("a.test.")))), "", "{what}");
+            assert_eq!(chain(&p, &name("a.test.")).0.len(), 1, "{what}");
+        }
     }
 
     fn with(hcl: &str) -> Recursion {
