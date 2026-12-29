@@ -4,6 +4,7 @@
 //! one line in the tree of `command.rs`.
 
 mod catalog;
+mod child;
 pub mod command;
 pub mod flags;
 pub mod global;
@@ -11,6 +12,7 @@ mod info;
 mod inspect;
 pub mod io;
 mod kv;
+mod lock;
 mod members;
 mod operator;
 mod services;

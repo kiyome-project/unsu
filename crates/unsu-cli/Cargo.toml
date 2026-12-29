@@ -18,12 +18,16 @@ kiyome-codec.workspace = true
 kiyome-http.workspace = true
 # `snapshot` looks into an archive before it is kept or sent
 kiyome-snapshot.workspace = true
+# `lock` sends signals to its child
+nix = { workspace = true, features = ["signal"] }
 # `members -status`
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# `snapshot save` removes its part after a signal
-tokio = { workspace = true, features = ["signal"] }
+# `snapshot save` removes its part after a signal; `lock` waits for its child
+tokio = { workspace = true, features = ["process", "signal"] }
+# `lock` ends its wait
+tokio-util.workspace = true
 unsu-api.workspace = true
 unsu-config.workspace = true
 unsu-structs.workspace = true

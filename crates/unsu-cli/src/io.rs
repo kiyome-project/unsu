@@ -169,6 +169,14 @@ impl<'a> Io<'a> {
         let _ = writeln!(self.stderr, "{}", printable(line));
     }
 
+    /// Flushes standard output, for whoever waits for it.
+    ///
+    /// # Errors
+    /// As [`out`](Self::out).
+    pub(crate) fn flush(&mut self) -> Result<(), Stop> {
+        self.stdout.flush().map_err(|e| stop(&e))
+    }
+
     /// Flushes standard output and gives the exit code for a command that ended with `exit`.
     #[must_use]
     pub fn finish(mut self, exit: Exit) -> Exit {

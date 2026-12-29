@@ -1,0 +1,586 @@
+//! `unsu lock` as a process, against a real `unsu agent -dev`: what becomes of its child.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+#[path = "support/agent.rs"]
+mod agent;
+#[path = "support/http.rs"]
+mod http;
+mod support;
+
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::process::ExitStatusExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+use agent::{Agent, BOUND, wait_until};
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::{Pid, getpgid};
+use serde_json::Value;
+
+const S: Duration = Duration::from_secs(1);
+
+/// An agent that can have sessions, and a directory for the files of the children.
+struct Place {
+    agent: Agent,
+    addr: String,
+    dir: tempfile::TempDir,
+}
+
+impl Place {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = Agent::start(&["-dev"], dir.path());
+        let addr = agent.http_addr();
+        wait_until("its check", BOUND, || {
+            http::get(&addr, "/v1/health/node/n1").contains("serfHealth")
+        });
+        Self { agent, addr, dir }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// `unsu lock ARGS`, with `F` in them for the directory.
+    fn lock(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
+        let dir = self.dir.path().to_str().unwrap();
+        cmd.env("CONSUL_HTTP_ADDR", &self.addr)
+            .env_remove("SHELL")
+            .arg("lock")
+            .args(args.iter().map(|a| a.replace("F/", &format!("{dir}/"))))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        cmd
+    }
+
+    /// The same as a process whose child has written its ID to the file `pid`: both IDs, and the
+    /// group of the child.
+    fn started(&self, args: &[&str]) -> (Child, Pid, Pid, Pid) {
+        let file = self.file("pid");
+        let _ = fs::remove_file(&file);
+        let child = self.lock(args).spawn().unwrap();
+        wait_until("the child", BOUND, || {
+            fs::read_to_string(&file).is_ok_and(|t| t.ends_with('\n'))
+        });
+        let id = fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+        let unsu = Pid::from_raw(child.id().try_into().unwrap());
+        let id = Pid::from_raw(id);
+        (child, unsu, id, group_of(id))
+    }
+
+    fn sessions(&self) -> Vec<Value> {
+        let answer = http::get(&self.addr, "/v1/session/list");
+        serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    fn put(&self, path: &str) {
+        let mut io = std::net::TcpStream::connect(&self.addr).unwrap();
+        let head = "Host: localhost\r\nConnection: close\r\nContent-Length: 0\r\n";
+        write!(io, "PUT {path} HTTP/1.1\r\n{head}\r\n").unwrap();
+        assert!(http::answer(&mut io).contains(" 200 OK"));
+    }
+
+    fn assert_clean(&self) {
+        assert_eq!(self.sessions(), Vec::<Value>::new());
+        let keys = http::get(&self.addr, "/v1/kv/?keys");
+        assert!(keys.ends_with("\r\n\r\n[]"), "{keys}");
+    }
+
+    /// Ends the session of the one lock there is.
+    fn lose(&self) {
+        let sessions = self.sessions();
+        let id = sessions[0]["ID"].as_str().unwrap();
+        self.put(&format!("/v1/session/destroy/{id}"));
+    }
+}
+
+/// The exit code, standard output and standard error.
+fn ended(child: Child) -> (Option<i32>, String, String) {
+    let out = child.wait_with_output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// Whether anybody is left in `group`, as a negative number.
+fn is_there(group: Pid) -> bool {
+    kill(group, None) != Err(Errno::ESRCH)
+}
+
+/// The group of the child `pid`, as a negative number.
+fn group_of(pid: Pid) -> Pid {
+    Pid::from_raw(-getpgid(Some(pid)).unwrap().as_raw())
+}
+
+// req: LOCK-001, CLI-001, CLI-003 (cli.md §6.5): the cases of `fixtures/cli/record.sh`.
+#[test]
+fn as_recorded() {
+    let place = Place::new();
+    let golden = |name: &str| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/golden/");
+        fs::read_to_string(format!("{dir}{name}")).unwrap()
+    };
+    let mut holder = None;
+    for (case, args) in [
+        ("child-ok", &["-verbose", "locks/ok", "true"][..]),
+        ("child-fails", &["-shell", "locks/fail", "exit 3"]),
+        (
+            "child-fails-exit-code",
+            &["-child-exit-code", "-shell", "locks/fail", "exit 3"],
+        ),
+        (
+            "unquoted-words",
+            &["locks/split", "sh", "-c", "echo hi; exit 3"],
+        ),
+        ("child-output", &["-shell", "locks/out", "echo from-child"]),
+        ("semaphore", &["-n=2", "-verbose", "locks/sem", "true"]),
+        ("semaphore-zero", &["-n=0", "locks/sem", "true"]),
+        (
+            "name",
+            &["-name=my-session", "-verbose", "locks/named", "true"],
+        ),
+        ("no-args", &[]),
+        ("no-child", &["locks/x"]),
+        ("timeout", &["-timeout=2s", "locks/held", "true"]),
+        (
+            "timeout-verbose",
+            &["-verbose", "-timeout=2s", "locks/held", "true"],
+        ),
+    ] {
+        // The words here are those of the recording.
+        let line: Vec<_> = golden(&format!("lock-{case}.cmd"))
+            .replace('\\', "")
+            .split_whitespace()
+            .skip(2)
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(args.join(" "), line.join(" "));
+        if case == "timeout" {
+            place.assert_clean();
+            holder = Some(place.started(&["locks/held", "echo $$ > F/pid; exec sleep 100"]));
+        }
+        let got = ended(place.lock(args).spawn().unwrap());
+        let want = |what| golden(&format!("lock-{case}.{what}"));
+        let code = want("code").trim().parse().ok();
+        assert_eq!(got, (code, want("stdout"), want("stderr")), "{case}");
+    }
+    let (holder, unsu, ..) = holder.unwrap();
+    kill(unsu, Signal::SIGTERM).unwrap();
+    ended(holder);
+    place.assert_clean();
+}
+
+// req: LOCK-001 (cli.md §6.5.7, `fixtures/cli/more/f3-child.txt`; rulings M7-Q34 and Q35)
+#[test]
+fn what_the_child_gets() {
+    let place = Place::new();
+    let run = |args: &[&str], stdin: &[u8]| {
+        let mut child = place
+            .lock(args)
+            .env("CONSUL_HTTP_TOKEN", "envtoken")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(stdin);
+        ended(child)
+    };
+    let missing = "Error starting handler: exec: \"nosuch\": executable file not found in $PATH\n";
+    for (args, code, out, err) in [
+        (&["-pass-stdin", "w", "cat"][..], 0, "in\n", ""),
+        (&["w", "cat"], 0, "", ""),
+        (
+            &["-token=flagtoken", "w", "env | grep -c flagtoken"],
+            0,
+            "0\n",
+            "Error running handler: exit status 1\n",
+        ),
+        (
+            &["w", "echo $CONSUL_HTTP_TOKEN $CONSUL_LOCK_HELD"],
+            0,
+            "envtoken true\n",
+            "",
+        ),
+        (
+            &[
+                "-shell=false",
+                "w",
+                "printf",
+                "%s.",
+                "a b",
+                "$X",
+                "",
+                "-n=2",
+            ],
+            0,
+            "a b.$X..-n=2.",
+            "",
+        ),
+        (&["w", ""], 0, "", ""),
+        (
+            &["-shell=false", "w", ""],
+            0,
+            "",
+            "Error starting handler: exec: no command\n",
+        ),
+        (&["-shell=false", "w", "nosuch"], 0, "", missing),
+        (
+            &["-shell=false", "-child-exit-code", "w", "nosuch"],
+            2,
+            "",
+            missing,
+        ),
+        (
+            &["-child-exit-code", "w", "kill -9 $$"],
+            2,
+            "",
+            "Error running handler: signal: killed\n",
+        ),
+    ] {
+        let want = (Some(code), out.to_owned(), err.to_owned());
+        assert_eq!(run(args, b"in\n"), want, "{args:?}");
+        place.assert_clean();
+    }
+    let out = place
+        .lock(&["w", "echo"])
+        .env("SHELL", "")
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout, b"\n");
+    // Every reader of the sessions sees the name.
+    let args = ["/w/", "echo $$ > F/pid; PASSWORD=hunter2 exec sleep 100"];
+    let (child, unsu, ..) = place.started(&args);
+    assert_eq!(place.sessions()[0]["Name"], "unsu lock at '/w/'");
+    kill(unsu, Signal::SIGTERM).unwrap();
+    ended(child);
+    // What it leaves in the background goes on after its end, as with Consul.
+    let args = ["w", "sleep 100 >&- 2>&- & echo $$ > F/pid; sleep 0.5"];
+    let (child, _, _, group) = place.started(&args);
+    assert_eq!(ended(child), (Some(0), String::new(), String::new()));
+    std::thread::sleep(S);
+    assert!(is_there(group));
+    kill(group, Signal::SIGKILL).unwrap();
+}
+
+/// When `file` was written last.
+fn written(file: &Path) -> SystemTime {
+    fs::metadata(file).unwrap().modified().unwrap()
+}
+
+// req: LOCK-001 (ruling M7-Q32)
+#[test]
+fn the_child_ends_before_the_ttl() {
+    let place = Place::new();
+    // The shell ends at the signal, and what it started does not.
+    let deaf = "echo $$ > F/pid; \
+        (trap '' TERM; while :; do echo >> F/log; sleep 0.1; done) & \
+        while :; do sleep 0.1; done";
+    let (child, _, _, group) = place.started(&["-monitor-retry=100", "w", deaf]);
+    // Into the time after a renewal, which is the worst.
+    std::thread::sleep(6 * S);
+    let agent = Pid::from_raw(place.agent.child.id().try_into().unwrap());
+    kill(agent, Signal::SIGSTOP).unwrap();
+    let stopped = SystemTime::now();
+    wait_until("the end of the child", BOUND, || !is_there(group));
+    kill(agent, Signal::SIGCONT).unwrap();
+    let last = written(&place.file("log")).duration_since(stopped).unwrap();
+    // The last renewal may have been sent some seconds before.
+    assert!(last > 9 * S && last < 15 * S, "{last:?}");
+    let (code, _, err) = ended(child);
+    // The agent is there again, so all could be given back.
+    assert_eq!(code, Some(0), "{err}");
+    let want = "The lock was lost, so the command was ended: the session was not renewed for 10s: ";
+    assert!(err.contains(want), "{err}");
+    assert!(err.contains("\nError running handler: signal: "), "{err}");
+    place.assert_clean();
+}
+
+// req: LOCK-001 (cli.md §6.5.5, `fixtures/cli/more/f3-lost.txt`)
+#[test]
+fn a_lost_lock_ends_the_child() {
+    let mut place = Place::new();
+    let soft = "trap 'echo bye; exit 0' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+    let (child, _, pid, _) = place.started(&["-verbose", "w", soft]);
+    place.lose();
+    let began = Instant::now();
+    let (code, got, err) = ended(child);
+    assert!(began.elapsed() < 2 * S, "{:?}", began.elapsed());
+    let out = format!(
+        "Setting up lock at path: w/.lock\nAttempting lock acquisition\nStarting handler\nbye\n\
+         Lock lost, killing child\nTerminating child pid {pid}\nChild terminated\n\
+         Cleanup succeeded\n"
+    );
+    assert_eq!((code, got), (Some(0), out));
+    // The shell may say something about its own child before.
+    let want = "The lock was lost, so the command was ended: \
+                its keys do not name this session any more\n";
+    assert!(err.ends_with(want), "{err}");
+    place.assert_clean();
+
+    // One that does not hear it
+    let deaf = "trap '' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+    let (child, _, pid, _) = place.started(&["-verbose", "-child-exit-code", "w2", deaf]);
+    place.lose();
+    let began = Instant::now();
+    let (code, out, err) = ended(child);
+    assert!(began.elapsed() > 9 * S / 2 && began.elapsed() < 7 * S);
+    assert_eq!(code, Some(2));
+    let end = format!("Child did not exit after grace period of 5s\nKilling child pid {pid}\n");
+    assert!(out.contains(&end), "{out}");
+    assert!(
+        err.ends_with("\nError running handler: signal: killed\n"),
+        "{err}"
+    );
+    place.assert_clean();
+
+    // The agent goes for good: the lock cannot be given back.
+    let (child, _, _, group) = place.started(&["-monitor-retry=0", "w3", soft]);
+    place.agent.child.kill().unwrap();
+    let (code, _, err) = ended(child);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(
+        err.contains("\nLock release failed: failed to release lock: "),
+        "{err}"
+    );
+    assert!(!is_there(group));
+}
+
+/// Standard output that is held up at one line while the session goes.
+struct HeldUp<'a>(&'a Place);
+
+impl Write for HeldUp<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes == b"Starting handler\n" {
+            self.0.lose();
+            std::thread::sleep(S * 3 / 2);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// req: LOCK-001 (ruling M7-Q32)
+#[test]
+fn no_child_after_a_loss() {
+    let place = Place::new();
+    let file = place.file("ran");
+    let touch = format!("touch {}", file.display());
+    let args = ["lock", "-verbose", "w", &touch].map(Into::into).to_vec();
+    let (mut stdin, mut out, mut err) = (io::empty(), HeldUp(&place), Vec::new());
+    let io = unsu_cli::Io::new(&mut stdin, &mut out, &mut err);
+    let env = |name: &str| (name == "CONSUL_HTTP_ADDR").then(|| place.addr.clone().into());
+    let exit = unsu_cli::run(args, &env, io);
+    assert_eq!(exit, Some(unsu_cli::Exit::Ok));
+    let err = String::from_utf8(err).unwrap();
+    let want = "The lock was lost before the command was started: ";
+    assert!(err.starts_with(want), "{err}");
+    assert!(!file.exists());
+    place.assert_clean();
+}
+
+// req: LOCK-001 (cli.md §6.5.6, `fixtures/cli/more/f3-signals.txt`; ruling M7-Q33)
+#[test]
+fn signals_reach_the_child() {
+    let place = Place::new();
+    let shutdown = |out: &str| out.contains("\nShutdown triggered, killing child\n");
+    for (signal, name) in [
+        (Signal::SIGINT, "INT"),
+        (Signal::SIGTERM, "TERM"),
+        (Signal::SIGHUP, "HUP"),
+    ] {
+        let script = format!(
+            "trap 'echo got {name}; exit 0' {name} TERM; echo $$ > F/pid; while :; do sleep 0.1; done"
+        );
+        let (child, unsu, _, group) = place.started(&["-verbose", "w", &script]);
+        kill(unsu, signal).unwrap();
+        // The same signal and SIGTERM come at once, as with Consul.
+        let (code, out, err) = ended(child);
+        assert_eq!(code, Some(0));
+        assert!(!err.contains("Error"), "{err}");
+        assert!(
+            shutdown(&out) && out.contains(&format!("\ngot {name}\n")),
+            "{out}"
+        );
+        assert!(!is_there(group));
+        place.assert_clean();
+    }
+
+    let deaf = "trap '' INT TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+    for (signals, least) in [(1, 9 * S / 2), (2, S)] {
+        let (child, unsu, _, group) = place.started(&["-verbose", "w", deaf]);
+        let began = Instant::now();
+        for _ in 0..signals {
+            kill(unsu, Signal::SIGINT).unwrap();
+            std::thread::sleep(S);
+        }
+        let (code, out, err) = ended(child);
+        assert!(began.elapsed() >= least && began.elapsed() < least + 2 * S);
+        assert_eq!(code, Some(0));
+        assert!(
+            shutdown(&out) && err.ends_with("Error running handler: signal: killed\n"),
+            "{out}{err}"
+        );
+        assert!(!is_there(group));
+        place.assert_clean();
+    }
+
+    // Nothing of the terminal stops it, or a renewal would be late.
+    for args in [&["w"][..], &["-pass-stdin", "w"]] {
+        let script = "echo $$ > F/pid; exec sleep 100";
+        let (child, unsu, ..) = place.started(&[args, &[script]].concat());
+        kill(unsu, Signal::SIGTSTP).unwrap();
+        std::thread::sleep(S / 2);
+        let state = fs::read_to_string(format!("/proc/{unsu}/stat")).unwrap();
+        assert!(state.contains(") S "), "{state}");
+        kill(unsu, Signal::SIGTERM).unwrap();
+        assert_eq!(ended(child).0, Some(0));
+        place.assert_clean();
+    }
+
+    // Under `nohup`
+    let file = place.file("pid");
+    let _ = fs::remove_file(&file);
+    let lock = place.lock(&["w", "echo $$ > F/pid; exec sleep 3"]);
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+        .arg(lock.get_program())
+        .args(lock.get_args())
+        .env("CONSUL_HTTP_ADDR", &place.addr)
+        .env_remove("SHELL")
+        .stderr(Stdio::piped());
+    let child = cmd.spawn().unwrap();
+    wait_until("the child", BOUND, || file.exists());
+    let unsu = Pid::from_raw(child.id().try_into().unwrap());
+    kill(unsu, Signal::SIGHUP).unwrap();
+    let began = Instant::now();
+    assert_eq!(ended(child), (Some(0), String::new(), String::new()));
+    assert!(began.elapsed() > S);
+}
+
+// req: LOCK-001 (cli.md §6.5.6; ruling M7-Q33)
+#[test]
+fn a_signal_ends_the_wait() {
+    let place = Place::new();
+    let args = ["w", "echo $$ > F/pid; exec sleep 100"];
+    let (holder, unsu, ..) = place.started(&args);
+    for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
+        let child = place.lock(&["-verbose", "w", "touch F/ran"]);
+        let child = { child }.spawn().unwrap();
+        wait_until("its session", BOUND, || place.sessions().len() == 2);
+        kill(Pid::from_raw(child.id().try_into().unwrap()), signal).unwrap();
+        let out = "Setting up lock at path: w/.lock\nAttempting lock acquisition\n\
+                   Cleanup succeeded\n";
+        let err = "Shutdown triggered during lock acquisition\n";
+        assert_eq!(ended(child), (Some(0), out.to_owned(), err.to_owned()));
+        assert_eq!(place.sessions().len(), 1);
+        assert!(!place.file("ran").exists());
+    }
+    kill(unsu, Signal::SIGINT).unwrap();
+    ended(holder);
+    place.assert_clean();
+}
+
+// req: LOCK-001 (cli.md §6.5.2)
+#[test]
+fn an_agent_that_does_not_answer() {
+    let place = Place::new();
+    let agent = Pid::from_raw(place.agent.child.id().try_into().unwrap());
+    let (holder, unsu, ..) = place.started(&["w", "echo $$ > F/pid; exec sleep 100"]);
+    // The time until the agent has said who it is counts.
+    kill(agent, Signal::SIGSTOP).unwrap();
+    let began = Instant::now();
+    let child = place.lock(&["-timeout=4s", "w", "true"]).spawn().unwrap();
+    std::thread::sleep(5 * S / 2);
+    kill(agent, Signal::SIGCONT).unwrap();
+    assert_eq!(ended(child).0, Some(1));
+    let took = began.elapsed();
+    assert!(took >= 7 * S / 2 && took < 11 * S / 2, "{took:?}");
+    // The session cannot be ended: that is said, and it is no clean end.
+    let child = place.lock(&["-verbose", "w", "true"]).spawn().unwrap();
+    wait_until("its session", BOUND, || place.sessions().len() == 2);
+    kill(agent, Signal::SIGSTOP).unwrap();
+    kill(
+        Pid::from_raw(child.id().try_into().unwrap()),
+        Signal::SIGINT,
+    )
+    .unwrap();
+    let (code, out, err) = ended(child);
+    kill(agent, Signal::SIGCONT).unwrap();
+    assert_eq!(code, Some(1), "{err}");
+    assert!(!out.contains("Cleanup succeeded"), "{out}");
+    assert!(err.contains(" may still be there: "), "{err}");
+    kill(unsu, Signal::SIGINT).unwrap();
+    ended(holder);
+}
+
+// req: LOCK-001 (ruling M7-Q15)
+#[test]
+fn a_closed_pipe_does_not_free_the_lock() {
+    let place = Place::new();
+    let mut child = place
+        .lock(&["-verbose", "w", "sleep 2; test -e F/other || echo > F/done"])
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    wait_until("its session", BOUND, || place.sessions().len() == 1);
+    let other = place.lock(&["w", "echo > F/other"]).spawn();
+    assert_eq!(child.wait().unwrap().code(), Some(141));
+    assert_eq!(ended(other.unwrap()).0, Some(0));
+    assert!(place.file("done").exists() && place.file("other").exists());
+}
+
+// req: LOCK-001: nobody renews the lock then, so nobody may work under it.
+#[test]
+fn the_child_ends_with_an_unsu_that_is_killed() {
+    let place = Place::new();
+    let deaf = "(trap '' TERM; while :; do sleep 0.1; done) & \
+                trap '' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+    let soft = "sleep 100 & echo $$ > F/pid; sleep 100; true";
+    for (i, (args, least, most)) in [
+        (&[soft][..], Duration::ZERO, S),
+        // SIGTERM first, and 5 s for its work
+        (&[deaf], 9 * S / 2, 6 * S),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let prefix = format!("w{i}");
+        let (mut child, unsu, _, group) = place.started(&[&[&*prefix], args].concat());
+        kill(unsu, Signal::SIGKILL).unwrap();
+        let began = Instant::now();
+        assert_eq!(child.wait().unwrap().signal(), Some(9));
+        wait_until("the end of the child", BOUND, || !is_there(group));
+        let took = began.elapsed();
+        assert!(took >= least && took < most, "{took:?}");
+    }
+    // Killed in the time of grace: there is no second one.
+    let (mut child, unsu, _, group) = place.started(&["w", deaf]);
+    kill(unsu, Signal::SIGTERM).unwrap();
+    std::thread::sleep(2 * S);
+    assert!(is_there(group));
+    kill(unsu, Signal::SIGKILL).unwrap();
+    let began = Instant::now();
+    child.wait().unwrap();
+    wait_until("the end of the child", BOUND, || !is_there(group));
+    assert!(began.elapsed() < S, "{:?}", began.elapsed());
+    // With standard input the signals can reach the child only.
+    let script = "echo $$ > F/pid; exec sleep 100";
+    let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w4", script]);
+    kill(unsu, Signal::SIGKILL).unwrap();
+    child.wait().unwrap();
+    wait_until("the end of the child", S, || {
+        kill(pid, None) == Err(Errno::ESRCH)
+    });
+}

@@ -334,8 +334,7 @@ fn commands_that_wait_say_so() {
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
-        resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        lock"
+        resource,operator feature,operator usage,operator utilization,snapshot decode"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -362,7 +361,7 @@ fn commands_that_wait_say_so() {
         "{top}"
     );
     assert!(
-        top.contains("  version ") && !top.contains("  acl "),
+        top.contains("  version ") && !top.contains("  acl ") && !top.contains("lock-guard"),
         "{top}"
     );
 }
@@ -421,6 +420,11 @@ fn the_help_says_more_than_one_line() {
             &["All of DATA is checked before the first key is written"],
         ),
         (&["kv", "delete", "-h"], &["`/` means all"]),
+        // rulings M7-Q33, Q35
+        (
+            &["lock", "-h"],
+            &["one quoted word", "Never send SIGSTOP to unsu alone"],
+        ),
         (
             &["kv", "export", "-h"],
             &["Keys that `kv import` cannot write are named on standard error"],
