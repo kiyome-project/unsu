@@ -297,6 +297,8 @@ fn bad_recursors_are_refused() {
         "::ffff:0.0.0.0",
         "224.0.0.1",
         "ff02::1",
+        "255.255.255.255",
+        "::ffff:255.255.255.255",
     ] {
         let text = err(&hcl(&recursors(&format!("\"192.0.2.1\", \"{bad}\""))));
         let start = format!("Invalid recursor address: \"{bad}\"");
@@ -324,6 +326,7 @@ fn an_agent_is_not_its_own_recursor() {
     let any = "addresses { dns = \"0.0.0.0\" }\nbind_addr = \"192.0.2.7\"\n\
                advertise_addr = \"198.51.100.7\"";
     let any6 = "addresses { dns = \"::\" }";
+    let both = "addresses { dns = \"127.0.0.2 ::\" }";
     let own = "addresses { dns = \"192.0.2.7\" }";
     let off = &format!("{any}\nports {{ dns = -1 }}");
     let other = &format!("{any}\nports {{ dns = 53 }}");
@@ -341,6 +344,13 @@ fn an_agent_is_not_its_own_recursor() {
         (any, "192.0.2.7", false),
         (any6, "[::1]:8600", true),
         (any6, "127.0.0.1:8600", true),
+        // Nothing of the agent listens there: `0.0.0.0` has no IPv6, and `::` beside an IPv4
+        // address no IPv4.
+        (any, "[::1]:8600", false),
+        (both, "127.0.0.1:8600", false),
+        (both, "127.0.0.2:8600", true),
+        (both, "[::1]:8600", true),
+        ("addresses { dns = \"0.0.0.0 ::\" }", "127.0.0.1:8600", true),
         (other, "192.0.2.7", true),
         (off, "127.0.0.1:8600", false),
         (off, "192.0.2.7:8600", false),
@@ -380,6 +390,8 @@ fn recursors_that_take_too_long_are_warned_about() {
         let timeout = format!("dns_config {{ recursor_timeout = \"{timeout}\" }}");
         let warnings = load(&hcl(&(recursors(list) + &timeout))).unwrap().warnings;
         assert_eq!(warnings.len(), usize::from(warns), "{warnings:?}");
+        let last = warnings.iter().any(|w| w.contains("the last ones"));
+        assert_eq!(last, warns && list == three, "{warnings:?}");
         let text = "dns_config.recursor_timeout: ";
         assert!(warnings.iter().all(|w| w.starts_with(text)), "{warnings:?}");
     }

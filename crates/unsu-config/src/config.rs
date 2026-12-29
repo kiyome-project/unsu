@@ -681,7 +681,8 @@ fn recursor(s: &str) -> Result<SocketAddr, &'static str> {
     if addr.port() == 0 {
         return Err("has port 0");
     }
-    if addr.ip().is_unspecified() || addr.ip().is_multicast() {
+    let is_broadcast = addr.ip() == IpAddr::V4(Ipv4Addr::BROADCAST);
+    if addr.ip().is_unspecified() || addr.ip().is_multicast() || is_broadcast {
         return Err("is not the address of one host");
     }
     Ok(addr)
@@ -690,13 +691,20 @@ fn recursor(s: &str) -> Result<SocketAddr, &'static str> {
 /// Refuses a recursor that is the DNS of this agent, which would ask itself (ruling: REC-Q6).
 pub(crate) fn check_recursors(c: &Config) -> Result<(), ConfigError> {
     let on: Vec<IpAddr> = c.addresses.dns.iter().map(IpAddr::to_canonical).collect();
+    // Whether DNS listens on every address of the kind of `ip`. `::` takes IPv4 too, but not beside
+    // an IPv4 address of its own.
+    let is_on_all = |ip: IpAddr| {
+        let any6 = on.contains(&Ipv6Addr::UNSPECIFIED.into());
+        let any4 = on.contains(&Ipv4Addr::UNSPECIFIED.into());
+        any6 && (ip.is_ipv6() || !on.iter().any(IpAddr::is_ipv4)) || any4 && ip.is_ipv4()
+    };
     let is_host = |ip: IpAddr| {
         let hosts = [Some(c.bind_addr), c.advertise_addr];
         ip.is_loopback() || hosts.into_iter().flatten().any(|h| h.to_canonical() == ip)
     };
     let is_own = |r: &&SocketAddr| {
         i32::from(r.port()) == c.ports.dns
-            && (on.contains(&r.ip()) || on.iter().any(IpAddr::is_unspecified) && is_host(r.ip()))
+            && (on.contains(&r.ip()) || is_on_all(r.ip()) && is_host(r.ip()))
     };
     match c.dns.recursors.iter().find(is_own) {
         // unsu text, but for the beginning
@@ -749,10 +757,15 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
         t.positive_dur_or("dns_config.recursor_timeout", Duration::from_secs(2))?;
     let number = u32::try_from(recursors.len()).unwrap_or(u32::MAX);
     if recursor_timeout.saturating_mul(number) > RECURSION_TIME {
+        let never = if number > 1 {
+            ": the last ones may never be asked"
+        } else {
+            ""
+        };
         // unsu text
         warnings.push(format!(
-            "dns_config.recursor_timeout: {recursor_timeout:?} for each of {number} recursors is \
-             more than {RECURSION_TIME:?}, after which a query fails: the last ones may never be asked"
+            "dns_config.recursor_timeout: {recursor_timeout:?} for each recursor, with {number} of \
+             them, is more than {RECURSION_TIME:?}, after which a query fails{never}"
         ));
     }
     let on = |key: &str, default| t.bool(key).unwrap_or(default);
