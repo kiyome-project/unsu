@@ -285,6 +285,21 @@ mod tests {
         }
     }
 
+    // req: SEC-004
+    #[test]
+    fn a_config_does_not_steer_the_terminal() {
+        let dir = tempfile::tempdir().expect("a directory");
+        for (name, text) in [
+            ("a.json", r#"{"data_dir": "/x", "a\u001b[2J": 1}"#),
+            ("a.json", r#"{"data_dir": "/x", "bind_addr": "\u001b[2J"}"#),
+            ("a\u{1b}[2J.json", "{}x"),
+        ] {
+            let (exit, _, err) = unsu(&["validate", &write(dir.path(), name, text)]);
+            assert_eq!(exit, Exit::Error);
+            assert!(err.contains("\\x1b") && !err.contains('\u{1b}'), "{err:?}");
+        }
+    }
+
     // req: CLI-001
     #[test]
     fn a_file_that_cannot_be_read() {

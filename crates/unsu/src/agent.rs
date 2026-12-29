@@ -25,6 +25,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{error, info, warn};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
+use unsu_cli::io::printable;
 use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
 use unsu_dns::{Dns, DnsServer};
 use unsu_http::{Api, HttpServer, Listener};
@@ -311,7 +312,7 @@ async fn ending(signals: &mut mpsc::Receiver<Signal>) -> Signal {
 
 /// Why the agent does not start, as it is told without a log (config.md §9.8).
 fn refused(why: &str) -> String {
-    format!("==> {why}\n")
+    format!("==> {}\n", printable(why))
 }
 
 /// Runs the agent of `sources` until it ends.
@@ -761,6 +762,12 @@ mod tests {
 
     fn config(args: &[&str]) -> Config {
         load(&sources(args)).unwrap().config
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_refusal_does_not_steer_the_terminal() {
+        assert_eq!(refused("a\u{1b}[2J\n\tb"), "==> a\\x1b[2J\n\tb\n");
     }
 
     // req: DNS-006

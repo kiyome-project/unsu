@@ -4,7 +4,7 @@
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use unsu_api::os_text;
+use unsu_api::{escape, os_text};
 
 /// How `unsu` ends (cli.md §4, ruling M7-Q5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +42,23 @@ pub enum Stop {
     Failed(String),
 }
 
-/// Standard input, output and error.
+/// `text` for a terminal: with the escapes of [`escape`], but newlines and tabs stay. Names, keys and
+/// values that others chose stand in it.
+#[must_use]
+pub fn printable(text: &str) -> String {
+    let parts = text.split_inclusive(['\n', '\t']);
+    let parts = parts.flat_map(|part| {
+        let bare = part.trim_end_matches(['\n', '\t']);
+        [
+            escape(bare),
+            part.get(bare.len()..).unwrap_or_default().to_owned(),
+        ]
+    });
+    parts.collect()
+}
+
+/// Standard input, output and error. A standard output that is closed (`>&-`) or cannot be written to
+/// (`1</dev/null`) loses the text without an error: Rust hides both.
 pub struct Io<'a> {
     /// Standard input.
     pub stdin: &'a mut dyn Read,
@@ -79,9 +95,10 @@ impl<'a> Io<'a> {
         self.broken.clone().map_or(Ok(()), Err)
     }
 
-    /// Writes `line` and a newline to standard error. If that fails there is nobody to tell.
+    /// Writes `line` and a newline to standard error, with [`printable`], so no command has to think
+    /// of it. If that fails there is nobody to tell.
     pub fn err(&mut self, line: &str) {
-        let _ = writeln!(self.stderr, "{line}");
+        let _ = writeln!(self.stderr, "{}", printable(line));
     }
 
     /// Flushes standard output and gives the exit code for a command that ended with `exit`.
@@ -181,8 +198,11 @@ mod tests {
         let (mut stdin, mut out, mut err) = (io::empty(), Vec::new(), Vec::new());
         let mut io = Io::new(&mut stdin, &mut out, &mut err);
         assert_eq!(io.out(b"\xff\n"), Ok(()));
-        io.err("a line");
+        // A terminal would obey what somebody put into a name.
+        io.err("a\u{1b}[2J\r\u{202e} line\n\tand another");
         assert_eq!(io.finish(Exit::NoMatch), Exit::NoMatch);
-        assert_eq!((&*out, &*err), (&b"\xff\n"[..], &b"a line\n"[..]));
+        assert_eq!(out, b"\xff\n");
+        let err = String::from_utf8(err).expect("UTF-8");
+        assert_eq!(err, "a\\x1b[2J\\r\\u202e line\n\tand another\n");
     }
 }
