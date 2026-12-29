@@ -17,7 +17,8 @@ use crate::table::columns;
 use crate::validate::Validate;
 use crate::version::Version;
 
-/// A command, with its flags and arguments as its fields. All arguments are one `Vec<OsString>`: they
+/// A command, with its flags and arguments as its fields. The tree replaces a comment on the struct in
+/// the help: `#[command(after_help = …)]` holds what is to stand there beside the line of the tree. All arguments are one `Vec<OsString>`: they
 /// can begin with `-` and be no UTF-8, and clap's own errors say too little or show them.
 pub(crate) trait Run: clap::Args {
     /// Runs it. The runtime has one thread.

@@ -12,9 +12,11 @@ use crate::flags::go_bool;
 use crate::global::Env;
 use crate::io::{Exit, Io, Stop};
 
-/// Checks as the agent does, whose reader it uses. What a file refers to, as certificates, is not
-/// looked at
 #[derive(clap::Args)]
+#[command(
+    after_help = "It checks as `unsu agent` does, whose reader it uses. What a file refers to, such as \
+                  certificates, is not looked at."
+)]
 pub(crate) struct Validate {
     /// The format of all files, whatever their extension: hcl or json
     #[arg(long, value_name = "FORMAT")]

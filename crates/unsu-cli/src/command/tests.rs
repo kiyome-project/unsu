@@ -327,6 +327,19 @@ fn an_empty_argument_has_no_words_of_the_parser() {
     }
 }
 
+// req: CLI-004: the text behind the flags, which `about` in the tree must not replace.
+#[test]
+fn the_help_says_more_than_one_line() {
+    for (args, want) in [(
+        &["validate", "-h"][..],
+        "such as certificates, is not looked at",
+    )] {
+        let (exit, out, _) = unsu(args);
+        assert_eq!(exit, Exit::Ok);
+        assert!(out.contains(want), "{out}");
+    }
+}
+
 /// Not shown in the help, and refused (rulings M7-Q7 and Q8).
 const ENTERPRISE: &[&str] = &[
     "disable-upgrade-migration",
