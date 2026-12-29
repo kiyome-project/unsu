@@ -24,7 +24,7 @@ use super::near::by_distance;
 use super::session::DRAWS;
 use super::{
     RAFT_APPLY_FAILED, Served, WithMeta as _, encode, encode_instances, encode_list, entry, failed,
-    refused, unexpected,
+    many, refused, unexpected,
 };
 use crate::Server;
 use crate::offload::{Kind, offload};
@@ -347,8 +347,12 @@ impl Server {
                 reply.with_meta(&meta)
             })
         };
-        // As in `read_list`: many wait for no permit of their own.
-        if many_checked(&self.reader().snapshot(), &query.service) {
+        // As in `read_list`: many wait for no permit of their own. `_ip` looks at all nodes.
+        let is_long = |s: &Data| {
+            let by_ip = query.near == "_ip" && r.source.node.is_empty();
+            many_checked(s, &query.service) || (by_ip && many(s.nodes()))
+        };
+        if is_long(&self.reader().snapshot()) {
             return offload(true, || encoded(rows())).await;
         }
         let few = rows();
@@ -371,6 +375,7 @@ impl Server {
 mod tests {
     use kiyome_testkit::SeededRng;
 
+    use super::super::MANY;
     use super::*;
 
     fn svc(tags: &[&str]) -> NodeService {
@@ -514,6 +519,74 @@ mod tests {
             }
             drop(held);
             assert!(!call(Method::PreparedQueryExplain, "a-x").await);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: PQ-001, ARC-3
+    #[test]
+    fn many_nodes_are_searched_for_an_address_under_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::{QuerySource, RegisterRequest};
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            for (name, near) in [("ip", "_ip"), ("node", "n1")] {
+                let mut query = PreparedQuery {
+                    name: name.into(),
+                    ..PreparedQuery::default()
+                };
+                query.service.service = "web".into();
+                query.service.near = near.into();
+                let request = enc(&PreparedQueryRequest {
+                    op: "create".into(),
+                    query: Some(Box::new(query)),
+                    ..PreparedQueryRequest::default()
+                });
+                rpc(&addr(1), Method::PreparedQueryApply.name(), &request).await?;
+            }
+            let waits = async |name: &str, source: &str| {
+                let request = enc(&PreparedQueryExecuteRequest {
+                    query_id_or_name: name.into(),
+                    source: QuerySource {
+                        node: source.into(),
+                        ip: "10.0.0.1".into(),
+                        ..QuerySource::default()
+                    },
+                    ..PreparedQueryExecuteRequest::default()
+                });
+                let at = addr(1);
+                let call = rpc(&at, Method::PreparedQueryExecute.name(), &request);
+                let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                done.map(|r| r.unwrap()).is_err()
+            };
+            let held = all_permits().await;
+            assert!(!waits("ip", "").await);
+            drop(held);
+            for i in 0..MANY {
+                let request = enc(&RegisterRequest {
+                    node: format!("n{i}"),
+                    address: "10.0.0.2".into(),
+                    ..RegisterRequest::default()
+                });
+                rpc(&addr(1), Method::CatalogRegister.name(), &request).await?;
+            }
+            let held = all_permits().await;
+            // No other source needs the scan.
+            for (name, source, want) in [("ip", "", true), ("ip", "n1", false), ("node", "", false)]
+            {
+                assert_eq!(waits(name, source).await, want, "{name} {source:?}");
+            }
+            drop(held);
+            assert!(!waits("ip", "").await);
             Ok(())
         });
         sim.run().unwrap();
