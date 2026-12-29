@@ -4,6 +4,8 @@
 # Without `near`, results are shuffled; every execution that returns more than one node uses `near=ext-3`,
 # whose coordinate is set so that the distance order (ext-3, ext-1, ext-2) differs from the name order.
 # Coordinates are written in batches, so the scenario waits for all three before it executes.
+# It waits for ext-3 first: that is written last, so it is in the last batch. Reads of coordinates report the
+# index of the table; with ext-1 first, two batches would show one index more than one batch does.
 # `LastContact` in an execute answer is a measured duration in nanoseconds.
 name = "query"
 description = "prepared query CRUD, execute (near, limit, filters, failover, DNS TTL), explain, templates, session binding, errors"
@@ -69,6 +71,12 @@ body = '{"Node": "ext-3", "Coord": {"Vec": [10, 0, 0, 0, 0, 0, 0, 0], "Error": 1
 expect_status = 200
 
 [[step]]
+name = "coord-wait-ext3"
+path = "/v1/coordinate/node/ext-3"
+wait = { pointer = "/0/Node", equals = "ext-3" }
+expect_status = 200
+
+[[step]]
 name = "coord-wait-ext1"
 path = "/v1/coordinate/node/ext-1"
 wait = { pointer = "/0/Node", equals = "ext-1" }
@@ -78,12 +86,6 @@ expect_status = 200
 name = "coord-wait-ext2"
 path = "/v1/coordinate/node/ext-2"
 wait = { pointer = "/0/Node", equals = "ext-2" }
-expect_status = 200
-
-[[step]]
-name = "coord-wait-ext3"
-path = "/v1/coordinate/node/ext-3"
-wait = { pointer = "/0/Node", equals = "ext-3" }
 expect_status = 200
 
 # --- CRUD ---

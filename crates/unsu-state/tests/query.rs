@@ -9,6 +9,7 @@
 )] // test-only
 
 use kiyome_state::WatchSet;
+use proptest::prelude::*;
 use unsu_state::{
     EXPANSION_GROWTH_MAX, Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey,
     Write, write,
@@ -697,17 +698,183 @@ fn node_delete_check_delete_and_critical_check_delete_bound_queries() {
 
 // req: PQ-001
 #[test]
-fn deleting_a_same_named_query_keeps_the_other_name_entry() {
-    let mut r = Restore::new();
-    r.prepared_query(query(1, "dup", "a"));
-    r.prepared_query(query(2, "dup", "b"));
+fn names_have_no_case_as_recorded() {
+    // `f18.jsonl`; the queries and services as `probe.py` makes them.
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/dns/m6/recorded/f18.jsonl"
+    );
     let mut store = Store::new();
-    r.install(&mut store, 10).unwrap();
-    // The name maps to the last record; deleting the other leaves it.
-    let snap = run(&mut store, 11, "delete", query(1, "dup", "a")).unwrap();
-    assert_eq!(snap.prepared_query("dup").unwrap().id, id(2));
-    let snap = run(&mut store, 12, "delete", query(2, "dup", "b")).unwrap();
-    assert!(snap.prepared_query("dup").is_none());
+    let (mut index, mut read) = (0, 0);
+    for line in std::fs::read_to_string(file).unwrap().lines() {
+        let line: serde_json::Value = serde_json::from_str(line).unwrap();
+        let text = |key: &str| line[key].as_str().unwrap_or_default().to_owned();
+        let reply = &line["reply"];
+        match line["case"].as_str().unwrap() {
+            "create" => {
+                index += 1;
+                let n = u8::try_from(index).unwrap();
+                let q = query(n, &text("name"), &text("service"));
+                match run(&mut store, index, "create", q) {
+                    Ok(_) => assert_eq!(reply, "created", "{line}"),
+                    Err(e) => assert_eq!(reply, &format!("raft apply failed: {e}"), "{line}"),
+                }
+            }
+            "update" => {
+                index += 1;
+                let note = text("note");
+                let (_, to) = note.rsplit_once(' ').unwrap();
+                let got = run(&mut store, index, "update", query(2, to, "web"));
+                match got {
+                    Ok(_) => assert!(reply.is_null(), "{line}"),
+                    Err(e) => assert_eq!(reply, &format!("raft apply failed: {e}"), "{line}"),
+                }
+            }
+            "list" => {
+                let snap = store.snapshot();
+                let names: Vec<_> = snap.prepared_queries().map(|q| q.name.clone()).collect();
+                assert_eq!(line["names"], serde_json::json!(names));
+            }
+            case @ ("execute" | "explain") => {
+                let q = store.snapshot().resolve_query(&text("name")).unwrap();
+                let q = q.unwrap();
+                if case == "execute" {
+                    assert_eq!(reply, &q.service.service, "{line}");
+                } else {
+                    assert_eq!(reply["Name"], q.name, "{line}");
+                    assert_eq!(reply["Service"], q.service.service, "{line}");
+                }
+            }
+            _ => continue,
+        }
+        read += 1;
+    }
+    assert!(read >= 30, "{read}");
+}
+
+// req: PQ-001
+#[test]
+fn of_two_names_in_a_snapshot_the_first_by_id_is_found() {
+    // ruling: M6-Q37: a snapshot from before can hold two names that differ in case.
+    for order in [[1, 2], [2, 1]] {
+        let mut r = Restore::new();
+        for n in order {
+            r.prepared_query(query(n, if n == 1 { "Dup" } else { "duP" }, "a"));
+        }
+        for n in order {
+            r.prepared_query(template(query(n + 2, &format!("t{n}-"), "a"), ""));
+        }
+        for n in order {
+            r.prepared_query(template(
+                query(n + 4, if n == 1 { "x-" } else { "X-" }, "a"),
+                "",
+            ));
+        }
+        let mut store = Store::new();
+        r.install(&mut store, 10).unwrap();
+        let snap = store.snapshot();
+        assert_eq!(snap.prepared_query("dup").unwrap().id, id(1));
+        assert_eq!(snap.resolve_query("DUP").unwrap().unwrap().id, id(1));
+        assert_eq!(snap.query_template_for("x-1").unwrap().id, id(5));
+        // Neither can keep its name in an update, and once one is gone the other is found.
+        assert_eq!(
+            err(&mut store, 11, "update", query(1, "dUp", "b")),
+            "name 'dUp' aliases an existing query name"
+        );
+        let snap = run(&mut store, 11, "delete", query(1, "", "")).unwrap();
+        assert_eq!(snap.prepared_query("dup").unwrap().id, id(2));
+        let snap = run(&mut store, 12, "delete", query(2, "", "")).unwrap();
+        assert!(snap.prepared_query("dup").is_none());
+    }
+}
+
+// req: PQ-001
+#[test]
+fn a_name_with_capitals_is_free_once_it_is_gone() {
+    // ruling: M6-Q37
+    let mut store = Store::new();
+    run(&mut store, 1, "create", query(1, "My-Q", "a")).unwrap();
+    let snap = run(&mut store, 2, "update", query(1, "Other", "a")).unwrap();
+    assert!(snap.prepared_query("my-q").is_none());
+    assert_eq!(snap.prepared_query("OTHER").unwrap().id, id(1));
+    run(&mut store, 3, "create", query(2, "MY-Q", "a")).unwrap();
+    run(&mut store, 4, "delete", query(2, "", "")).unwrap();
+    let snap = run(&mut store, 5, "create", query(3, "my-Q", "a")).unwrap();
+    assert_eq!(snap.prepared_query("My-Q").unwrap().id, id(3));
+}
+
+// req: PQ-001
+#[test]
+fn a_template_is_found_in_any_case() {
+    // dns.md §27: `mix-1` and `MIX-1` go to `Mix-`.
+    let mut store = Store::new();
+    let q = template(
+        query(1, "Mix-", "${name.suffix}|${name.full}|${name.prefix}"),
+        "",
+    );
+    let snap = run(&mut store, 1, "create", q).unwrap();
+    for name in ["mix-Ab", "MIX-Ab"] {
+        let got = snap.resolve_query(name).unwrap().unwrap();
+        assert_eq!(got.service.service, format!("Ab|{name}|Mix-"));
+    }
+    // No panic within a character.
+    assert_eq!(snap.resolve_query("mix\u{e9}"), Ok(None));
+}
+
+/// The template for `name`, by a look at every query.
+fn by_walk(snap: &Snapshot, name: &str) -> Option<String> {
+    let begins = |q: &&std::sync::Arc<PreparedQuery>| {
+        let start = name.as_bytes().get(..q.name.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(q.name.as_bytes()))
+    };
+    let templates = snap
+        .prepared_queries()
+        .filter(|q| !q.template.r#type.is_empty());
+    // Of names of one length the first by ID.
+    let longest = templates.filter(begins).min_by_key(|q| {
+        let len = q.name.len();
+        (std::cmp::Reverse(len), q.id.clone())
+    });
+    longest.map(|q| q.id.clone())
+}
+
+proptest! {
+    // req: PQ-001
+    #[test]
+    fn a_template_is_found_as_by_a_look_at_every_query(
+        // As from a snapshot of before: names twice, in two cases, and without a name.
+        stored in proptest::collection::vec(("[aAbé-]{0,3}", any::<bool>()), 0..12),
+        // Those that a write replaces and deletes.
+        renamed in proptest::collection::vec((0..12u8, "[aAbé-]{0,3}", any::<bool>()), 0..4),
+        deleted in proptest::collection::vec(0..12u8, 0..3),
+        names in proptest::collection::vec("[aAbBé-]{0,6}", 1..8),
+    ) {
+        let of = |n: u8, name: &str, is_template: bool| {
+            let q = query(n, name, "web");
+            if is_template { template(q, "") } else { q }
+        };
+        let mut r = Restore::new();
+        for (n, (name, is_template)) in (0..).zip(&stored) {
+            r.prepared_query(of(n, name, *is_template));
+        }
+        let mut store = Store::new();
+        r.install(&mut store, 1).unwrap();
+        // One that is refused changes nothing.
+        let writes = renamed
+            .iter()
+            .map(|(n, name, is_template)| ("update", of(*n, name, *is_template)))
+            .chain(deleted.iter().map(|n| ("delete", query(*n, "", ""))));
+        for (index, (op, q)) in (2..).zip(writes) {
+            let _ = run(&mut store, index, op, q);
+        }
+        let snap = store.snapshot();
+        for name in &names {
+            let found = snap.query_template_for(name).map(|q| q.id.clone());
+            prop_assert_eq!(found, by_walk(&snap, name), "{}", name);
+        }
+        // The name of no query, not even of a template without one.
+        prop_assert!(snap.prepared_query("").is_none());
+    }
 }
 
 fn strs(v: &[&str]) -> Vec<String> {
@@ -825,17 +992,18 @@ fn resolve_query_tries_id_then_static_name_then_template() {
     assert_eq!(snap.resolve_query("geo-x-y").unwrap().unwrap().id, id(1));
 
     // ruling: M5-Q69: only an expansion compiles a regexp.
+    let by_regexp = |snap: &Snapshot, name: &str| snap.query_for(name).is_some_and(|(_, by)| by);
     for (name, compiles) in [
         ("geo-db-v2", true),
         ("geo-", true),
         ("geo-web-v1", false),
         ("nope", false),
     ] {
-        assert_eq!(snap.resolves_by_regexp(name), compiles, "{name}");
+        assert_eq!(by_regexp(&snap, name), compiles, "{name}");
     }
     let all = template(query(3, "", "${match(1)}"), "^(.*)$");
     let snap = run(&mut store, 4, "update", all).unwrap();
-    assert!(snap.resolves_by_regexp("nope") && !snap.resolves_by_regexp(&id(1)));
+    assert!(by_regexp(&snap, "nope") && !by_regexp(&snap, &id(1)));
 }
 
 // req: PQ-001

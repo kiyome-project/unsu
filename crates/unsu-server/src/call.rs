@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use unsu_rpc::{Method, Request, decode_request};
 
 use crate::Server;
-use crate::offload::{LARGE, Permit};
+use crate::offload::{LARGE, Permit, place};
 use crate::raft::MAX_ENTRY;
 
 /// What [`Server::call`] answers to a request that would make a Raft entry above
@@ -49,7 +49,11 @@ impl RawReply {
     /// Waits until it may be decoded: a large one takes one of the permits for long work (ruling
     /// M5-Q40).
     pub async fn permit(&self) -> Permit {
-        Permit::acquire(self.len() >= LARGE).await
+        let large = self.len() >= LARGE;
+        if large {
+            place().await;
+        }
+        Permit::acquire(large).await
     }
 
     /// The answer, decoded with the [`permit`](Self::permit) of this reply.
@@ -107,13 +111,15 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
+    use tokio::sync::Semaphore;
     use unsu_rpc::encode_reply;
     use unsu_structs::{TxnError, TxnResponse};
 
     use super::*;
-    use crate::offload::all_permits;
+    use crate::offload::{all_permits, with_places};
 
     // req: WIRE-004
     #[test]
@@ -168,6 +174,14 @@ mod tests {
             let reply = reply(len);
             let done = tokio::time::timeout(Duration::from_secs(1), reply.permit()).await;
             assert_eq!(done.is_err(), waits, "{len}");
+        }
+        // Without a place, as of those of DNS, it does not wait at all.
+        for (len, answers) in [(LARGE - 1, true), (LARGE, false)] {
+            let none = Arc::new(Semaphore::new(0));
+            let reply = reply(len);
+            let done = with_places(none, reply.permit());
+            let done = tokio::time::timeout(Duration::from_secs(1), done).await;
+            assert_eq!(done.unwrap().is_some(), answers, "{len}");
         }
         drop(held);
         // Cut short, so no list.

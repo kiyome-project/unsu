@@ -6,13 +6,15 @@ pub use host::{Cpu, Disk, Host, HostInfo, Memory, host};
 
 use std::collections::BTreeSet;
 use std::io;
-use std::net::Ipv4Addr;
-use std::os::fd::AsFd;
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::os::fd::{AsFd, AsRawFd as _};
 
 use nix::ifaddrs::{InterfaceAddress, getifaddrs};
 use nix::net::if_::InterfaceFlags;
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
-use nix::sys::socket::{setsockopt, sockopt};
+use nix::sys::socket::{
+    AddressFamily, SockFlag, SockType, SockaddrStorage, bind, setsockopt, socket, sockopt,
+};
 
 /// The private IPv4 addresses of this host's interfaces that are up (`IFF_UP`, so also one
 /// without a link), sorted, each once: RFC 1918 and `100.64.0.0/10` (config.md §9.10).
@@ -38,6 +40,19 @@ pub fn receive_buffer(socket: &impl AsFd, bytes: usize) -> io::Result<()> {
 /// When the system refuses.
 pub fn v6_only(socket: &impl AsFd) -> io::Result<()> {
     Ok(setsockopt(socket, sockopt::Ipv6V6Only, &true)?)
+}
+
+/// A UDP socket on the IPv6 `addr` that takes no IPv4 packets, for an async runtime: it does not
+/// block. `std` binds before the option can be set.
+///
+/// # Errors
+/// When the system refuses.
+pub fn udp_v6_only(addr: SocketAddr) -> io::Result<UdpSocket> {
+    let flags = SockFlag::SOCK_CLOEXEC | SockFlag::SOCK_NONBLOCK;
+    let fd = socket(AddressFamily::Inet6, SockType::Datagram, flags, None)?;
+    v6_only(&fd)?;
+    bind(fd.as_raw_fd(), &SockaddrStorage::from(addr))?;
+    Ok(fd.into())
 }
 
 /// Raises this process's limit of open files, sockets included, to the most it may have.
@@ -77,9 +92,9 @@ fn private(addrs: impl Iterator<Item = (bool, Ipv4Addr)>) -> Vec<Ipv4Addr> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+    use std::net::{IpAddr, Ipv6Addr};
 
-    use nix::sys::socket::{AddressFamily, SockFlag, SockType, SockaddrStorage, getsockopt};
+    use nix::sys::socket::getsockopt;
 
     use super::*;
 
@@ -135,11 +150,27 @@ mod tests {
     #[test]
     fn an_ipv6_socket_can_leave_ipv4_alone() {
         let (v6, tcp) = (AddressFamily::Inet6, SockType::Stream);
-        let socket = nix::sys::socket::socket(v6, tcp, SockFlag::empty(), None).unwrap();
+        let socket = super::socket(v6, tcp, SockFlag::empty(), None).unwrap();
         // Else a host whose own default it is would show nothing.
         setsockopt(&socket, sockopt::Ipv6V6Only, &false).unwrap();
         v6_only(&socket).unwrap();
         assert!(getsockopt(&socket, sockopt::Ipv6V6Only).unwrap());
+    }
+
+    // req: DNS-006
+    #[test]
+    fn a_udp_socket_leaves_ipv4_alone() {
+        let any_port = SocketAddr::new(Ipv6Addr::LOCALHOST.into(), 0);
+        let checked = udp_v6_only(any_port).map(|socket| {
+            assert!(getsockopt(&socket, sockopt::Ipv6V6Only).unwrap());
+            // As tokio needs it.
+            let empty = socket.recv(&mut [0]).unwrap_err();
+            assert_eq!(empty.kind(), io::ErrorKind::WouldBlock);
+            let taken = udp_v6_only(socket.local_addr().unwrap()).unwrap_err();
+            assert_eq!(taken.kind(), io::ErrorKind::AddrInUse);
+        });
+        // This host may have no IPv6.
+        assert_eq!(checked.is_ok(), UdpSocket::bind(any_port).is_ok());
     }
 
     // req: ARC-6

@@ -42,7 +42,8 @@ pub struct Config {
     pub advertise_addr: Option<IpAddr>,
     /// `advertise_addr_wan` (§5.1); unset follows the advertise address.
     pub advertise_addr_wan: Option<IpAddr>,
-    /// `client_addr` (§4), space-separated addresses.
+    /// `client_addr` (§4), space-separated addresses; none when it is empty (§5.2), which only a
+    /// config with both `addresses.http` and `addresses.https` may have.
     pub client_addr: Vec<IpAddr>,
     /// `serf_lan` bind address (§9.2); unset follows the bind address.
     pub serf_lan: Option<IpAddr>,
@@ -50,10 +51,14 @@ pub struct Config {
     pub serf_wan: Option<IpAddr>,
     /// `domain` (§5.1).
     pub domain: String,
+    /// `alt_domain` (§5.1), a second one for DNS; empty when unset.
+    pub alt_domain: String,
     /// `ports` (§5.2).
     pub ports: Ports,
     /// `addresses` (§5.2).
     pub addresses: Addresses,
+    /// `dns_config` (§5.5).
+    pub dns: Dns,
     /// `http_config`.
     pub http_config: HttpConfig,
     /// `disable_http_unprintable_char_filter` (http-api.md §9.3), false.
@@ -140,13 +145,57 @@ pub struct Ports {
     pub grpc_tls: i32,
 }
 
-/// `addresses` (config.md §5.2), each at least one address; unset follows `client_addr`.
+/// `addresses` (config.md §5.2); unset follows `client_addr`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Addresses {
-    /// `addresses.http`.
+    /// `addresses.dns`; empty is unset. No address when `client_addr` has none either.
+    pub dns: Vec<IpAddr>,
+    /// `addresses.http`, at least one address.
     pub http: Vec<IpAddr>,
-    /// `addresses.https`.
+    /// `addresses.https`, at least one address.
     pub https: Vec<IpAddr>,
+}
+
+/// `dns_config` (config.md §5.5); the defaults that it does not state are those of
+/// `fixtures/config/golden/server.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Dns {
+    /// `allow_stale`, true.
+    pub allow_stale: bool,
+    /// `max_stale`, 87600 h.
+    pub max_stale: Duration,
+    /// `node_ttl`, 0.
+    pub node_ttl: Duration,
+    /// `service_ttl`: names in lower case (ruling: M6-Q35); one with a `*` at its end is a prefix.
+    pub service_ttl: BTreeMap<String, Duration>,
+    /// `enable_truncate`, false.
+    pub enable_truncate: bool,
+    /// `only_passing`, false.
+    pub only_passing: bool,
+    /// `disable_compression`, false.
+    pub disable_compression: bool,
+    /// `udp_answer_limit`, 3; 0 is no limit of its own (ruling M6-Q31).
+    pub udp_answer_limit: u32,
+    /// `a_record_limit`, 0, which is no limit (dns.md §13.4).
+    pub a_record_limit: u32,
+    /// `enable_additional_node_meta_txt`, true.
+    pub node_meta_txt: bool,
+    /// `soa`.
+    pub soa: Soa,
+}
+
+/// `dns_config.soa` (config.md §5.5), in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Soa {
+    /// `expire`, 86400.
+    pub expire: u32,
+    /// `refresh`, 3600.
+    pub refresh: u32,
+    /// `retry`, 600.
+    pub retry: u32,
+    /// `min_ttl`, 0.
+    pub min_ttl: u32,
 }
 
 /// `http_config`.
@@ -399,6 +448,21 @@ impl Tree {
         self.int(path).map_or(Ok(default), |v| narrow(path, v))
     }
 
+    /// As `num`, but a negative value is 0, which is no limit.
+    fn limit(&self, path: &str, default: i64) -> Result<u32, ConfigError> {
+        narrow(path, self.int(path).unwrap_or(default).max(0))
+    }
+
+    /// As `num`, but a negative value has the text of dns.md §13.4.
+    fn answers(&self, path: &str, default: u32) -> Result<u32, ConfigError> {
+        if let Some(n) = self.int(path).filter(|n| *n < 0) {
+            return Err(ConfigError::Invalid(format!(
+                "{path} cannot be {n}. Must be greater than or equal to zero"
+            )));
+        }
+        self.num(path, default)
+    }
+
     /// As `num`, but a value above `max` fails (rulings M4c-Q115, M4d-Q58).
     fn num_at_most(&self, path: &str, default: u64, max: u64) -> Result<u64, ConfigError> {
         let n: u64 = self.num(path, default)?;
@@ -521,7 +585,7 @@ fn addr(key: &str, s: &str) -> Result<IpAddr, ConfigError> {
         .map_err(|_| ConfigError::Invalid(format!("{key}: invalid ip address: {s}")))
 }
 
-/// One or more addresses separated by spaces, each once (rulings M5-Q18, Q35).
+/// Addresses separated by spaces, each once (ruling M5-Q18).
 fn addrs(key: &str, s: &str) -> Result<Vec<IpAddr>, ConfigError> {
     // A template may hold spaces.
     if s.contains("{{") {
@@ -542,6 +606,11 @@ fn addrs(key: &str, s: &str) -> Result<Vec<IpAddr>, ConfigError> {
             addrs.push(ip);
         }
     }
+    Ok(addrs)
+}
+
+/// `addrs`, which `key` gave, unless there is none (ruling M5-Q35).
+fn some_addrs(key: &str, addrs: Vec<IpAddr>) -> Result<Vec<IpAddr>, ConfigError> {
     if addrs.is_empty() {
         // unsu text
         return Err(ConfigError::Invalid(format!(
@@ -553,6 +622,53 @@ fn addrs(key: &str, s: &str) -> Result<Vec<IpAddr>, ConfigError> {
 
 fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
     t.str(key).map(|s| addr(key, s)).transpose()
+}
+
+/// `dns_config`, with a warning for each `service_ttl` that no service can have or that takes the
+/// place of another. A negative duration reads as 0, as `session_ttl_min` does (config.md §9.2);
+/// for `max_stale` that means never stale.
+fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
+    let mut service_ttl = BTreeMap::new();
+    for (name, ttl) in t.str_map("dns_config.service_ttl") {
+        let ttl = parse_duration(&format!("dns_config.service_ttl.{name}"), &ttl)?;
+        if name.strip_suffix('*').unwrap_or(&name).contains('*') {
+            // ruling: M6-Q35. unsu text
+            warnings.push(format!(
+                "dns_config.service_ttl: {} matches no service: a `*` counts only at the end",
+                quote(&name)
+            ));
+        } else {
+            // As `unsu_state::fold`, with which DNS looks them up: each character alone.
+            let lower = name.chars().map(|c| c.to_lowercase().next().unwrap_or(c));
+            if service_ttl.insert(lower.collect(), ttl).is_some() {
+                // unsu text
+                warnings.push(format!(
+                    "dns_config.service_ttl: {} is there more than once, as names have no case: {ttl:?} counts",
+                    quote(&name)
+                ));
+            }
+        }
+    }
+    let on = |key: &str, default| t.bool(key).unwrap_or(default);
+    // config.md §5.5; `fixtures/config/golden/server.json` where it states no default.
+    Ok(Dns {
+        allow_stale: on("dns_config.allow_stale", true),
+        max_stale: t.dur_or("dns_config.max_stale", Duration::from_hours(87600))?,
+        node_ttl: t.dur_or("dns_config.node_ttl", Duration::ZERO)?,
+        service_ttl,
+        enable_truncate: on("dns_config.enable_truncate", false),
+        only_passing: on("dns_config.only_passing", false),
+        disable_compression: on("dns_config.disable_compression", false),
+        udp_answer_limit: t.answers("dns_config.udp_answer_limit", 3)?,
+        a_record_limit: t.answers("dns_config.a_record_limit", 0)?,
+        node_meta_txt: on("dns_config.enable_additional_node_meta_txt", true),
+        soa: Soa {
+            expire: t.num("dns_config.soa.expire", 86400)?,
+            refresh: t.num("dns_config.soa.refresh", 3600)?,
+            retry: t.num("dns_config.soa.retry", 600)?,
+            min_ttl: t.num("dns_config.soa.min_ttl", 0)?,
+        },
+    })
 }
 
 /// Refuses `tagged_addresses` that a server would refuse in the agent's registration, which has
@@ -713,10 +829,18 @@ pub(crate) fn build(
     }
     let client_addr = addrs("client_addr", t.str("client_addr").unwrap_or("127.0.0.1"))?;
     let listen = |key: &str| {
-        t.str(key)
-            .map_or_else(|| Ok(client_addr.clone()), |s| addrs(key, s))
+        t.str(key).map_or_else(
+            || some_addrs("client_addr", client_addr.clone()),
+            |s| some_addrs(key, addrs(key, s)?),
+        )
     };
+    let mut dns_addrs = addrs("addresses.dns", t.str("addresses.dns").unwrap_or(""))?;
+    if dns_addrs.is_empty() {
+        // config.md §5.2, as observed for `addresses.http`.
+        dns_addrs.clone_from(&client_addr);
+    }
     let addresses = Addresses {
+        dns: dns_addrs,
         http: listen("addresses.http")?,
         https: listen("addresses.https")?,
     };
@@ -743,8 +867,7 @@ pub(crate) fn build(
         }
         _ => t.num("raft_snapshot_threshold", 16384)?,
     };
-    let max_conns = "limits.http_max_conns_per_client";
-    let http_max_conns_per_client = narrow(max_conns, t.int(max_conns).unwrap_or(200).max(0))?;
+    let http_max_conns_per_client = t.limit("limits.http_max_conns_per_client", 200)?;
     let max_body = "limits.http_max_request_body_size";
     let http_max_request_body_size = match t.int(max_body) {
         Some(n @ ..=0) => {
@@ -965,8 +1088,10 @@ pub(crate) fn build(
         serf_lan: opt_addr(&t, "serf_lan")?,
         serf_wan: opt_addr(&t, "serf_wan")?,
         domain: t.str("domain").unwrap_or("consul.").to_owned(),
+        alt_domain: t.str("alt_domain").unwrap_or_default().to_owned(),
         ports,
         addresses,
+        dns: dns(&t, warnings)?,
         http_config: HttpConfig {
             response_headers: t.str_map("http_config.response_headers"),
             allow_write_http_from: t

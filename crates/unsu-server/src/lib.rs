@@ -789,6 +789,7 @@ extern crate self as unsu_server;
 mod autopilot;
 mod bootstrap;
 mod call;
+mod conns;
 mod coordinates;
 mod endpoints;
 mod forward;
@@ -817,6 +818,7 @@ mod support;
 mod tombstone_gc;
 
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
+pub use conns::{Conn, Conns, Full};
 pub use endpoints::autopilot_defaults;
 pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
@@ -824,7 +826,7 @@ pub use gossip::{
 };
 pub use gossip_view::{Gossip, Own};
 pub use node::{GossipSockets, NodeOptions, ServerNode};
-pub use offload::{LARGE, Permit};
+pub use offload::{LARGE, Permit, with_places};
 pub use propose::ProposeError;
 pub use rare::Rare;
 pub use restore::RestoreError;

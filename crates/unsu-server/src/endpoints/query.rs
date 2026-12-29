@@ -3,9 +3,10 @@
 //! `PreparedQueries` and report its index; `Execute` and `Explain` answer `Index` 1.
 
 use std::collections::HashSet;
+use std::net::IpAddr;
 use std::sync::Arc;
 
-use kiyome_core::Rng;
+use kiyome_core::{Rng, rng::shuffle};
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
@@ -23,7 +24,7 @@ use super::near::by_distance;
 use super::session::DRAWS;
 use super::{
     RAFT_APPLY_FAILED, Served, WithMeta as _, encode, encode_instances, encode_list, entry, failed,
-    refused, unexpected,
+    many, refused, sizes_are_large, unexpected,
 };
 use crate::Server;
 use crate::offload::{Kind, offload};
@@ -152,13 +153,38 @@ fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, check: &HealthCheck) -> 
     !ill || ignored.contains(&fold(&check.check_id))
 }
 
-/// Shuffles `items` with `rng` (Fisher–Yates; ruling M4c-Q128).
-fn shuffle<T>(items: &mut [T], rng: &dyn Rng) {
-    for i in (1..items.len()).rev() {
-        let bound = u64::try_from(i + 1).unwrap_or(u64::MAX);
-        let j = kiyome_core::rng::below(rng, bound).unwrap_or(0);
-        items.swap(i, usize::try_from(j).unwrap_or(i));
-    }
+/// Whether `q` has so many values, or so long ones, that to copy and to match it is long work.
+// ruling: M6-Q20
+fn is_large(q: &ServiceQuery) -> bool {
+    let lists = [&q.tags, &q.ignore_check_i_ds, &q.failover.datacenters];
+    let maps = [&q.node_meta, &q.service_meta];
+    let targets = &q.failover.targets;
+    let sizes = || {
+        let lists = lists.into_iter().flatten().flatten().map(String::len);
+        let maps = maps.into_iter().flatten().flatten();
+        let targets = targets.iter().flatten();
+        lists
+            .chain(maps.map(|(k, v)| k.len() + v.len()))
+            .chain(targets.map(|t| t.datacenter.len() + t.peer.len()))
+    };
+    let texts = [&q.service, &q.near, &q.peer, &q.sameness_group].map(String::len);
+    many(sizes()) || sizes_are_large(sizes().chain(texts))
+}
+
+/// Whether to find and to encode the instances of `q` on `s` for `r` is long work. Of many it is;
+/// `_ip` looks at all nodes.
+fn is_long(s: &Data, q: &ServiceQuery, r: &PreparedQueryExecuteRequest) -> bool {
+    let by_ip = q.near == "_ip" && r.source.node.is_empty();
+    is_large(q) || many_checked(s, &q.service) || (by_ip && many(s.nodes()))
+}
+
+/// The first node with this address.
+// shortcut: looks at every node, an index by address once `_ip` is seen to be slow.
+fn node_with<'a>(s: &'a Data, ip: &str) -> Option<&'a str> {
+    let canonical = |ip: &str| ip.parse::<IpAddr>().ok().map(|ip| ip.to_canonical());
+    let ip = canonical(ip)?;
+    let mut nodes = s.nodes().filter(|n| canonical(&n.address) == Some(ip));
+    nodes.next().map(|n| &*n.node)
 }
 
 /// The instances `q` answers on `s` for `r` (`http-api.md` §7.2, rulings M4c-Q128, Q136),
@@ -184,12 +210,13 @@ fn instances(
                 && tags.matches(svc)
         })
         .collect();
-    shuffle(&mut nodes, rng);
-    // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent,
-    // `_ip` sorts nothing.
+    // ruling: M4c-Q128
+    shuffle(rng, &mut nodes);
+    // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent. dns.md
+    // §27: `_ip` is the node with the address of the client.
     let source = match (r.source.node.as_str(), q.near.as_str()) {
         ("", "_agent") => r.agent.node.as_str(),
-        ("", "_ip") => "",
+        ("", "_ip") => node_with(s, &r.source.ip).unwrap_or_default(),
         ("", near) => near,
         (node, _) => node,
     };
@@ -293,15 +320,19 @@ impl Server {
     }
 
     /// `run` on the query `QueryIDOrName` names, with `Index` 1. The regexp of a template is
-    /// compiled as long work (rulings M5-Q40, M5-Q69).
+    /// compiled as long work, and a large query is copied so (rulings M5-Q40, M5-Q69, M6-Q20).
     async fn read_resolved<T>(
         &self,
         r: &PreparedQueryExecuteRequest,
         mut run: impl FnMut(&Data, PreparedQuery) -> T,
     ) -> Result<(T, QueryMeta), ErrorReply> {
         let name = name_checked(&r.query_id_or_name)?;
-        // A template written just now may still be compiled as short work: that does no harm.
-        let long = self.reader().snapshot().resolves_by_regexp(name);
+        // One written just now may still be read as short work: that does no harm.
+        let snapshot = self.reader().snapshot();
+        let long = snapshot
+            .query_for(name)
+            .is_some_and(|(q, by_regexp)| by_regexp || is_large(&q.service));
+        drop(snapshot);
         let (answer, meta) = self
             .read_until(0, r.max_query_time, long, |s, _| {
                 // http-api.md §7.2; ruling: M4c-Q134.
@@ -338,7 +369,7 @@ impl Server {
             })
         };
         // As in `read_list`: many wait for no permit of their own.
-        if many_checked(&self.reader().snapshot(), &query.service) {
+        if is_long(&self.reader().snapshot(), &query, r) {
             return offload(true, || encoded(rows())).await;
         }
         let few = rows();
@@ -359,9 +390,11 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use kiyome_testkit::SeededRng;
+    use unsu_structs::QueryFailoverTarget;
 
+    use super::super::MANY;
     use super::*;
+    use crate::offload::LARGE;
 
     fn svc(tags: &[&str]) -> NodeService {
         NodeService {
@@ -431,26 +464,72 @@ mod tests {
         assert!(!WantedTags::new(&["T0".to_owned()]).matches(&service));
     }
 
-    // req: ARC-7
-    #[test]
-    fn shuffle_permutes_with_the_rng() {
-        let mut seen = std::collections::BTreeSet::new();
-        for seed in 0..16 {
-            let mut items = [1, 2, 3, 4];
-            shuffle(&mut items, &SeededRng::new(seed));
-            let mut sorted = items;
-            sorted.sort_unstable();
-            assert_eq!(sorted, [1, 2, 3, 4]);
-            seen.insert(items);
+    fn with_tags(n: usize) -> ServiceQuery {
+        ServiceQuery {
+            service: "web".into(),
+            tags: Some((0..n).map(|i| format!("!t{i}")).collect()),
+            ..ServiceQuery::default()
         }
-        assert!(seen.len() > 1, "{seen:?}");
-        let mut empty: [u8; 0] = [];
-        shuffle(&mut empty, &SeededRng::new(0));
     }
 
     // req: PQ-001, ARC-3
     #[test]
-    fn a_template_with_a_regexp_is_expanded_under_a_permit() {
+    fn a_query_with_many_values_is_large() {
+        // ruling: M6-Q20
+        let list = |n: usize| Some(vec!["x".to_owned(); n]);
+        let map = |n: usize| Some((0..n).map(|i| (i.to_string(), String::new())).collect());
+        let of = |fill: &dyn Fn(&mut ServiceQuery)| {
+            let mut q = ServiceQuery::default();
+            fill(&mut q);
+            q
+        };
+        for (n, large) in [(MANY - 1, false), (MANY, true)] {
+            for q in [
+                of(&|q| q.tags = list(n)),
+                of(&|q| q.ignore_check_i_ds = list(n)),
+                of(&|q| q.failover.datacenters = list(n)),
+                of(&|q| q.failover.targets = Some(vec![QueryFailoverTarget::default(); n])),
+                of(&|q| q.node_meta = map(n)),
+                of(&|q| q.service_meta = map(n)),
+                of(&|q| (q.tags, q.node_meta) = (list(n - 500), map(500))),
+            ] {
+                assert_eq!(is_large(&q), large, "{n}");
+                let r = PreparedQueryExecuteRequest::default();
+                assert_eq!(is_long(&unsu_state::Store::new().snapshot(), &q, &r), large);
+            }
+        }
+        // Few values, but long ones.
+        for (len, large) in [(LARGE, false), (LARGE + 1, true)] {
+            let text = || "x".repeat(len);
+            for q in [
+                of(&|q| q.service = text()),
+                of(&|q| q.near = text()),
+                of(&|q| q.peer = text()),
+                of(&|q| q.sameness_group = text()),
+                of(&|q| q.tags = Some(vec![text()])),
+                of(&|q| {
+                    q.failover.targets = Some(vec![QueryFailoverTarget {
+                        datacenter: text(),
+                        ..QueryFailoverTarget::default()
+                    }]);
+                }),
+                of(&|q| {
+                    q.failover.targets = Some(vec![QueryFailoverTarget {
+                        peer: text(),
+                        ..QueryFailoverTarget::default()
+                    }]);
+                }),
+                of(&|q| q.service_meta = Some([(text(), String::new())].into())),
+                of(&|q| q.node_meta = Some([(String::new(), text())].into())),
+            ] {
+                assert_eq!(is_large(&q), large, "{len}");
+            }
+        }
+    }
+
+    // req: PQ-001, ARC-3
+    #[test]
+    fn a_large_query_or_a_regexp_is_long_work() {
         use std::time::Duration;
 
         use unsu_structs::QueryTemplateOptions;
@@ -463,21 +542,27 @@ mod tests {
         sim.client("test", async move {
             c.started().await?;
             c.wait_leader(&[1]).await?;
-            for (name, r#type, regexp) in [
-                ("a-static", "", ""),
-                ("b-", "name_prefix_match", ""),
-                ("a-", "name_prefix_match", "^a-(.*)$"),
+            let of = |service: &str| ServiceQuery {
+                service: service.into(),
+                ..ServiceQuery::default()
+            };
+            for (name, r#type, regexp, large) in [
+                ("a-static", "", "", None),
+                ("b-", "name_prefix_match", "", None),
+                ("a-", "name_prefix_match", "^a-(.*)$", None),
+                ("large", "", "", Some(with_tags(MANY))),
+                ("c-", "name_prefix_match", "", Some(with_tags(MANY))),
             ] {
-                let mut query = PreparedQuery {
+                let query = PreparedQuery {
                     name: name.into(),
                     template: QueryTemplateOptions {
                         r#type: r#type.into(),
                         regexp: regexp.into(),
                         ..QueryTemplateOptions::default()
                     },
+                    service: large.unwrap_or_else(|| of("web")),
                     ..PreparedQuery::default()
                 };
-                query.service.service = "web".into();
                 let request = enc(&PreparedQueryRequest {
                     op: "create".into(),
                     query: Some(Box::new(query)),
@@ -498,12 +583,86 @@ mod tests {
             };
             // ruling: M5-Q40, M5-Q69
             for method in [Method::PreparedQueryExecute, Method::PreparedQueryExplain] {
-                for (name, waits) in [("a-static", false), ("b-x", false), ("a-x", true)] {
+                for (name, waits) in [
+                    ("a-static", false),
+                    ("b-x", false),
+                    ("a-x", true),
+                    ("large", true),
+                    ("c-x", true),
+                ] {
                     assert_eq!(call(method, name).await, waits, "{} {name}", method.name());
                 }
             }
             drop(held);
             assert!(!call(Method::PreparedQueryExplain, "a-x").await);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: PQ-001, ARC-3
+    #[test]
+    fn many_nodes_are_searched_for_an_address_under_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::{QuerySource, RegisterRequest};
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            for (name, near) in [("ip", "_ip"), ("node", "n1")] {
+                let mut query = PreparedQuery {
+                    name: name.into(),
+                    ..PreparedQuery::default()
+                };
+                query.service.service = "web".into();
+                query.service.near = near.into();
+                let request = enc(&PreparedQueryRequest {
+                    op: "create".into(),
+                    query: Some(Box::new(query)),
+                    ..PreparedQueryRequest::default()
+                });
+                rpc(&addr(1), Method::PreparedQueryApply.name(), &request).await?;
+            }
+            let waits = async |name: &str, source: &str| {
+                let request = enc(&PreparedQueryExecuteRequest {
+                    query_id_or_name: name.into(),
+                    source: QuerySource {
+                        node: source.into(),
+                        ip: "10.0.0.1".into(),
+                        ..QuerySource::default()
+                    },
+                    ..PreparedQueryExecuteRequest::default()
+                });
+                let at = addr(1);
+                let call = rpc(&at, Method::PreparedQueryExecute.name(), &request);
+                let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                done.map(|r| r.unwrap()).is_err()
+            };
+            let held = all_permits().await;
+            assert!(!waits("ip", "").await);
+            drop(held);
+            for i in 0..MANY {
+                let request = enc(&RegisterRequest {
+                    node: format!("n{i}"),
+                    address: "10.0.0.2".into(),
+                    ..RegisterRequest::default()
+                });
+                rpc(&addr(1), Method::CatalogRegister.name(), &request).await?;
+            }
+            let held = all_permits().await;
+            // No other source needs the scan.
+            for (name, source, want) in [("ip", "", true), ("ip", "n1", false), ("node", "", false)]
+            {
+                assert_eq!(waits(name, source).await, want, "{name} {source:?}");
+            }
+            drop(held);
+            assert!(!waits("ip", "").await);
             Ok(())
         });
         sim.run().unwrap();

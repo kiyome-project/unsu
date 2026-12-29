@@ -6,7 +6,7 @@ use std::time::Duration;
 use kiyome_gotypes::duration::format_go;
 use serde_json::{Map, Value, json};
 use unsu_config::{
-    Addresses, Autopilot, Config, HttpConfig, Limits, Performance, Ports, Tls, TlsKeys,
+    Addresses, Autopilot, Config, Dns, HttpConfig, Limits, Performance, Ports, Soa, Tls, TlsKeys,
 };
 
 /// In place of a secret and of the path of a private key, set or not (SEC-004).
@@ -36,8 +36,34 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         serf_lan,
         serf_wan,
         domain,
+        alt_domain,
         ports,
-        addresses: Addresses { http, https },
+        addresses:
+            Addresses {
+                dns: dns_addrs,
+                http,
+                https,
+            },
+        dns:
+            Dns {
+                allow_stale,
+                max_stale,
+                node_ttl,
+                service_ttl,
+                enable_truncate,
+                only_passing,
+                disable_compression,
+                udp_answer_limit,
+                a_record_limit,
+                node_meta_txt,
+                soa:
+                    Soa {
+                        expire,
+                        refresh,
+                        retry,
+                        min_ttl,
+                    },
+            },
         http_config:
             HttpConfig {
                 response_headers,
@@ -113,7 +139,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         serf_wan: serf_wan_port,
         http: http_port,
         https: https_port,
-        dns,
+        dns: dns_port,
         grpc,
         grpc_tls,
     } = *ports;
@@ -125,6 +151,9 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         .iter()
         .map(ToString::to_string)
         .collect();
+    let ttls = service_ttl
+        .iter()
+        .map(|(name, ttl)| (name.clone(), duration(*ttl)));
     let values = [
         ("ACLsEnabled", json!(acl_enabled)),
         (
@@ -155,8 +184,33 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("ConsulRaftElectionTimeout", duration(election)),
         ("ConsulRaftHeartbeatTimeout", duration(election)),
         ("ConsulRaftLeaderLeaseTimeout", duration(lease)),
+        ("DNSARecordLimit", json!(a_record_limit)),
+        (
+            "DNSAddrs",
+            json!(
+                [
+                    urls("tcp", dns_addrs, dns_port),
+                    urls("udp", dns_addrs, dns_port)
+                ]
+                .concat()
+            ),
+        ),
+        ("DNSAllowStale", json!(allow_stale)),
+        ("DNSAltDomain", json!(alt_domain)),
+        ("DNSDisableCompression", json!(disable_compression)),
         ("DNSDomain", json!(domain)),
-        ("DNSPort", json!(dns)),
+        ("DNSEnableTruncate", json!(enable_truncate)),
+        ("DNSMaxStale", duration(*max_stale)),
+        ("DNSNodeMetaTXT", json!(node_meta_txt)),
+        ("DNSNodeTTL", duration(*node_ttl)),
+        ("DNSOnlyPassing", json!(only_passing)),
+        ("DNSPort", json!(dns_port)),
+        (
+            "DNSSOA",
+            json!({ "Expire": expire, "Minttl": min_ttl, "Refresh": refresh, "Retry": retry }),
+        ),
+        ("DNSServiceTTL", ttls.collect()),
+        ("DNSUDPAnswerLimit", json!(udp_answer_limit)),
         (
             "DataDir",
             json!(data_dir.as_deref().unwrap_or("".as_ref()).to_string_lossy()),
@@ -172,13 +226,13 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("EncryptKey", json!(HIDDEN)),
         ("GRPCPort", json!(grpc)),
         ("GRPCTLSPort", json!(grpc_tls)),
-        ("HTTPAddrs", urls(http, http_port)),
+        ("HTTPAddrs", json!(urls("tcp", http, http_port))),
         ("HTTPBlockEndpoints", json!(block_endpoints)),
         ("HTTPMaxConnsPerClient", json!(http_max_conns_per_client)),
         ("HTTPMaxRequestBodySize", json!(http_max_request_body_size)),
         ("HTTPPort", json!(http_port)),
         ("HTTPResponseHeaders", json!(response_headers)),
-        ("HTTPSAddrs", urls(https, https_port)),
+        ("HTTPSAddrs", json!(urls("tcp", https, https_port))),
         ("HTTPSHandshakeTimeout", duration(*https_handshake_timeout)),
         ("HTTPSPort", json!(https_port)),
         ("KVMaxValueSize", json!(kv_max_value_size)),
@@ -214,11 +268,11 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("RetryJoinMaxAttemptsLAN", json!(retry_max)),
         (
             "SerfBindAddrLAN",
-            json!(url(serf_lan.unwrap_or(*bind_addr), serf_lan_port).unwrap_or_default()),
+            json!(url("tcp", serf_lan.unwrap_or(*bind_addr), serf_lan_port).unwrap_or_default()),
         ),
         (
             "SerfBindAddrWAN",
-            json!(url(serf_wan.unwrap_or(*bind_addr), serf_wan_port).unwrap_or_default()),
+            json!(url("tcp", serf_wan.unwrap_or(*bind_addr), serf_wan_port).unwrap_or_default()),
         ),
         ("SerfPortLAN", json!(serf_lan_port)),
         ("SerfPortWAN", json!(serf_wan_port)),
@@ -252,13 +306,14 @@ fn duration(d: Duration) -> Value {
 }
 
 /// `None` for a port that is off.
-fn url(ip: IpAddr, port: i32) -> Option<String> {
+fn url(net: &str, ip: IpAddr, port: i32) -> Option<String> {
     let port = u16::try_from(port).ok().filter(|port| *port > 0)?;
-    Some(format!("tcp://{}", SocketAddr::new(ip, port)))
+    Some(format!("{net}://{}", SocketAddr::new(ip, port)))
 }
 
-fn urls(ips: &[IpAddr], port: i32) -> Value {
-    ips.iter().filter_map(|ip| url(*ip, port)).collect()
+fn urls(net: &str, ips: &[IpAddr], port: i32) -> Vec<String> {
+    let urls = ips.iter().filter_map(|ip| url(net, *ip, port));
+    urls.collect()
 }
 
 fn tls(tls: &Tls) -> Value {
@@ -359,11 +414,24 @@ mod tests {
             advertise_addr_wan = "192.0.2.9"
             performance { raft_multiplier = 1 }
             ports { https = 8501 serf_lan = 9301 }
-            addresses { https = "192.0.2.3 ::1" }
+            addresses { https = "192.0.2.3 ::1" dns = "192.0.2.3 ::1" }
             http_config {
                 allow_write_http_from = ["10.1.2.3/8"]
                 block_endpoints = ["/v1/txn"]
                 response_headers { "X-Own" = "1" }
+            }
+            dns_config {
+                allow_stale = false
+                max_stale = "1s"
+                node_ttl = "5s"
+                service_ttl = { "*" = "10s" }
+                enable_truncate = true
+                only_passing = true
+                disable_compression = true
+                udp_answer_limit = 5
+                a_record_limit = 4
+                enable_additional_node_meta_txt = false
+                soa { expire = 333 refresh = 111 retry = 222 min_ttl = 30 }
             }
             tls { internal_rpc { ca_file = "/ca.pem" verify_incoming = true } }"#,
         );
@@ -383,6 +451,30 @@ mod tests {
                 "/HTTPSAddrs",
                 json!(["tcp://192.0.2.3:8501", "tcp://[::1]:8501"]),
             ),
+            // `fixtures/config/hcl1/golden/`, two addresses: TCP before UDP
+            (
+                "/DNSAddrs",
+                json!([
+                    "tcp://192.0.2.3:8600",
+                    "tcp://[::1]:8600",
+                    "udp://192.0.2.3:8600",
+                    "udp://[::1]:8600"
+                ]),
+            ),
+            ("/DNSAllowStale", json!(false)),
+            ("/DNSMaxStale", json!("1s")),
+            ("/DNSNodeTTL", json!("5s")),
+            ("/DNSServiceTTL", json!({ "*": "10s" })),
+            ("/DNSEnableTruncate", json!(true)),
+            ("/DNSOnlyPassing", json!(true)),
+            ("/DNSDisableCompression", json!(true)),
+            ("/DNSUDPAnswerLimit", json!(5)),
+            ("/DNSARecordLimit", json!(4)),
+            ("/DNSNodeMetaTXT", json!(false)),
+            (
+                "/DNSSOA",
+                json!({ "Expire": 333, "Minttl": 30, "Refresh": 111, "Retry": 222 }),
+            ),
             // `fixtures/api/server-agent/logs/w21-2.txt`
             ("/AllowWriteHTTPFrom", json!(["10.0.0.0/8"])),
             ("/HTTPBlockEndpoints", json!(["/v1/txn"])),
@@ -393,8 +485,9 @@ mod tests {
         ] {
             assert_eq!(got.pointer(pointer), Some(&want), "{pointer}");
         }
-        let off = with("ports { http = -1 serf_wan = -1 }");
+        let off = with("ports { dns = 0 http = -1 serf_wan = -1 }");
         assert_eq!(off["HTTPAddrs"], json!([]));
+        assert_eq!(off["DNSAddrs"], json!([]));
         assert_eq!(off["SerfBindAddrWAN"], "");
     }
 }

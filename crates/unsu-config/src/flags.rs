@@ -50,6 +50,12 @@ pub struct Flags {
     pub http_port: Option<i64>,
     /// `-https-port`.
     pub https_port: Option<i64>,
+    /// `-dns-port`.
+    pub dns_port: Option<i64>,
+    /// `-domain`.
+    pub domain: Option<String>,
+    /// `-alt-domain`.
+    pub alt_domain: Option<String>,
     /// `-client`.
     pub client: Option<String>,
     /// `-datacenter`.
@@ -98,6 +104,9 @@ impl Flags {
         put("ports.server", self.server_port.map(Node::Int));
         put("ports.http", self.http_port.map(Node::Int));
         put("ports.https", self.https_port.map(Node::Int));
+        put("ports.dns", self.dns_port.map(Node::Int));
+        put("domain", text(&self.domain));
+        put("alt_domain", text(&self.alt_domain));
         put("client_addr", text(&self.client));
         put("datacenter", text(&self.datacenter));
         put(

@@ -31,8 +31,9 @@ use crate::tree::Map;
 
 pub use advertise::resolve_advertise;
 pub use config::{
-    Addresses, Autopilot, Cidr, Config, HttpConfig, Limits, Performance, Ports,
-    RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, Tls, TlsKeys,
+    Addresses, Autopilot, Cidr, Config, Dns, HttpConfig, Limits, Performance, Ports,
+    RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, Soa, Tls,
+    TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;

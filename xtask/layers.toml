@@ -16,7 +16,6 @@ unsu-api = 2
 unsu-fsm = 3
 unsu-rpc = 3
 unsu-xds = 3
-unsu-dns = 3
 unsu-discover = 3
 unsu-server = 4
 unsu-agent = 4
@@ -25,6 +24,8 @@ unsu-grpc = 4
 unsu-peering = 4
 unsu-ca = 4
 unsu-http = 5
+# its lookups and listeners use unsu-server, as unsu-http does (ruling M6-Q2)
+unsu-dns = 5
 unsu-ui = 5
 unsu-cli = 5
 unsu = 6

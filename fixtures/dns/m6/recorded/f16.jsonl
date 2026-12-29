@@ -1,0 +1,24 @@
+{"agent": "def", "case": "two-at-once", "ids": [1, 2]}
+{"agent": "def", "case": "ten-at-once", "all_answered": true}
+{"agent": "def", "case": "idle-after-queries", "closed": true, "bytes": 0, "seconds": 8}
+{"agent": "def", "case": "queries-in-turn", "gap": 0, "answered": 128, "then": "closed"}
+{"agent": "def", "case": "queries-in-turn", "gap": 0.01, "answered": 128, "then": "closed"}
+{"agent": "def", "case": "400-at-once", "answered": 128}
+{"agent": "def", "case": "idle-from-the-start", "closed": true, "bytes": 0, "seconds": 2}
+{"agent": "def", "case": "one-every-5s", "answered": 0}
+{"agent": "def", "case": "length-0", "closed": true, "how": "EOFError", "seconds": 8}
+{"agent": "def", "case": "length-0-then-query", "reply_id": 7, "rcode": 0, "reply_hex": "000785000001000100000000057765622d31046e6f646506636f6e73756c0000010001c00c000100010000000000040a090001"}
+{"agent": "def", "case": "length-0-then-query-then", "closed": true, "bytes": 0, "seconds": 8}
+{"agent": "def", "case": "length-1", "closed": true, "how": "EOFError", "seconds": 8}
+{"agent": "def", "case": "length-11", "closed": true, "how": "EOFError", "seconds": 8}
+{"agent": "def", "case": "length-65535-cut", "closed": true, "how": "EOFError", "seconds": 2}
+{"agent": "def", "case": "half-a-length", "closed": true, "how": "EOFError", "seconds": 2}
+{"agent": "def", "case": "half-a-query", "closed": true, "how": "EOFError", "seconds": 2}
+{"agent": "def", "case": "garbage-then-query", "reply_id": 7, "rcode": 0, "reply_hex": "000785000001000100000000057765622d31046e6f646506636f6e73756c0000010001c00c000100010000000000040a090001"}
+{"agent": "def", "case": "garbage-then-query-then", "closed": true, "bytes": 0, "seconds": 8}
+{"agent": "def", "case": "query-of-60000-bytes", "rcode": 0}
+{"agent": "def", "case": "half-close", "reply_id": 3}
+{"agent": "def", "case": "connections", "held_and_answered": 1100, "then": null}
+{"agent": "def", "case": "udp-meanwhile", "ok": true}
+{"agent": "def", "case": "hundred-at-once", "all_answered": true}
+{"case": "order", "agent": "def", "in_order": true}

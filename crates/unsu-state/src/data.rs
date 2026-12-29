@@ -68,8 +68,8 @@ pub struct Data {
     pub(crate) coordinates: OrdMap<Key, Arc<Coordinate>>,
     /// Prepared queries by ID.
     pub(crate) queries: OrdMap<String, Arc<PreparedQuery>>,
-    /// Query IDs by name (queries with a name only).
-    pub(crate) queries_by_name: OrdMap<String, String>,
+    /// `(name in lower case, query ID)` of every query with a name, and of a template without one.
+    pub(crate) queries_by_name: OrdSet<(String, String)>,
     /// `(session ID, query ID)` of every query bound to a session.
     pub(crate) queries_by_session: OrdSet<(String, String)>,
     /// System metadata by key.
@@ -326,7 +326,7 @@ mod tests {
             |d| _ = d.sessions_by_check.insert((0, Arc::from(""))),
             |d| _ = d.coordinates.insert(Key::default(), Arc::default()),
             |d| _ = d.queries.insert(String::new(), Arc::default()),
-            |d| _ = d.queries_by_name.insert(String::new(), String::new()),
+            |d| _ = d.queries_by_name.insert(Key::default()),
             |d| _ = d.queries_by_session.insert(Key::default()),
             |d| _ = d.metadata.insert(String::new(), Arc::default()),
             |d| d.autopilot = Some(Arc::default()),

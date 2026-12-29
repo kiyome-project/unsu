@@ -1467,6 +1467,33 @@ fn public_client_addr_warns() {
     }
 }
 
+// req: DNS-006, SEC-007
+#[test]
+fn dns_open_to_others_warns() {
+    // ruling: M6-Q22
+    let any = "client_addr = \"0.0.0.0\"";
+    let rows: &[(&[&str], &[&str])] = &[
+        (&[], &[]),
+        (&["client_addr = \"127.0.0.1 ::1\""], &[]),
+        (&[any], &[" 0.0.0.0:"]),
+        (&[any, "ports { dns = -1 }"], &[]),
+        (&[any, "addresses { dns = \"127.0.0.1\" }"], &[]),
+        (
+            &["addresses { dns = \"127.0.0.1 192.0.2.1 ::\" }"],
+            &[" 192.0.2.1, :::"],
+        ),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (hcl, want) in rows {
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl.join("\n")));
+        got.retain(|w| w.contains("DNS listens on"));
+        assert_eq!(got.len(), want.len(), "{hcl:?}: {got:?}");
+        for (line, on) in got.iter().zip(*want) {
+            assert!(line.contains(on) && line.contains("forged"), "{line}");
+        }
+    }
+}
+
 // req: AGT-001, SEC-005
 #[test]
 fn an_api_open_to_others_warns_that_they_read_what_they_may_not_write() {

@@ -1,0 +1,628 @@
+//! Answers a packet with what the server knows. All goes through [`Server::call`], but for the names
+//! of addresses (ruling: M6-Q3).
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, PoisonError};
+use std::time::Duration;
+
+use hickory_proto::rr::{Name, RecordType};
+use kiyome_core::Env;
+use kiyome_gotypes::duration::parse_go_signed;
+use serde::de::DeserializeOwned;
+use tokio::sync::Semaphore;
+use tokio::time::{Instant, timeout};
+use unsu_config::Config;
+use unsu_rpc::{FORWARDED, Request};
+use unsu_server::{Permit, Rare, Server, with_places};
+use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
+use unsu_structs::{
+    CheckServiceNode, IndexedCheckServiceNodes, IndexedNodeServices, NodeSpecificRequest,
+    PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, QuerySource, ServiceSpecificRequest,
+};
+
+use crate::answer::{Answering, Found, answer, seconds};
+use crate::lookup::{BadDomain, Lookup, Zone, lookup};
+use crate::packet::{Asked, Read, encode, read};
+
+/// The default of `max_stale` (config.md §5.5).
+const MAX_STALE: Duration = Duration::from_hours(87600);
+
+/// The time for a lookup: a little more than the wait for a leader (config.md §5.7). A large reply
+/// waits behind the long reads of the API, and what waits holds a place (unsu value; ruling:
+/// M6-Q20).
+const LOOKUP_TIME: Duration = Duration::from_secs(10);
+
+/// The lookups with long work at a time, as those with a large reply, once for UDP and once for TCP:
+/// half of the places, so that they leave the others to small names (unsu value; ruling: M6-Q20).
+const LONG_LOOKUPS: usize = 8;
+
+/// How often the names of addresses are read again at most (ruling: M6-Q14).
+const NAMES_EVERY: Duration = Duration::from_secs(1);
+
+/// What a lookup found, with the permit of a large reply for the rest of the work on it (ruling:
+/// M6-Q20); or the server's text.
+type Looked = Result<(Found, Permit), String>;
+
+/// Answers queries from a server. Clones share it.
+#[derive(Clone)]
+pub struct Dns(Arc<Inner>);
+
+struct Inner {
+    server: Server,
+    config: Arc<Config>,
+    zone: Zone,
+    env: Env,
+    names: Names,
+    failed: Rare,
+    /// The places for long work, of UDP and of TCP.
+    long: [Arc<Semaphore>; 2],
+}
+
+fn zone(config: &Config) -> Result<Zone, BadDomain> {
+    Zone::new(&config.domain, &config.alt_domain, &config.datacenter)
+}
+
+impl Dns {
+    /// The DNS of `server`, which runs with `config`.
+    ///
+    /// # Errors
+    /// A `domain` or `alt_domain` that DNS cannot serve (ruling: M6-Q26).
+    pub fn new(server: Server, config: Arc<Config>, env: Env) -> Result<Self, BadDomain> {
+        Ok(Self(Arc::new(Inner {
+            server,
+            zone: zone(&config)?,
+            config,
+            env,
+            names: Names::default(),
+            failed: Rare::default(),
+            long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
+        })))
+    }
+
+    /// Whether [`Dns::new`] takes `config`, before there is a server.
+    ///
+    /// # Errors
+    /// As [`Dns::new`].
+    pub fn check(config: &Config) -> Result<(), BadDomain> {
+        zone(config).map(drop)
+    }
+
+    /// The reply to `packet`, or none (dns.md §14).
+    pub async fn answer(&self, packet: &[u8], client: SocketAddr, tcp: bool) -> Option<Vec<u8>> {
+        self.reply(packet, client, tcp).await.0
+    }
+
+    /// As [`Dns::answer`], and whether it is a refusal for want of a place for long work.
+    pub(crate) async fn reply(
+        &self,
+        packet: &[u8],
+        client: SocketAddr,
+        tcp: bool,
+    ) -> (Option<Vec<u8>>, bool) {
+        let asked = match read(packet, tcp) {
+            Read::Asked(asked) => asked,
+            Read::Refuse(m) => return (encode(&m, true), false),
+            Read::Ignore => return (None, false),
+        };
+        let (dns, env) = (&self.0.config.dns, &self.0.env);
+        let with = Answering {
+            dns,
+            zone: &self.0.zone,
+            serial: u32::try_from(env.clock().now().as_second()).unwrap_or_default(),
+            rng: &**env.rng(),
+        };
+        let reply = |found| encode(&answer(&asked, found, &with), !dns.disable_compression);
+        let work = Box::pin(async {
+            let (found, permit) = self.0.find(&asked, client).await;
+            permit.run(|| reply(found))
+        });
+        let [of_udp, of_tcp] = &self.0.long;
+        let places = Arc::clone(if tcp { of_tcp } else { of_udp });
+        match with_places(places, work).await {
+            Some(reply) => (reply, false),
+            // unsu text
+            None => (
+                reply(self.0.failed(&asked, "too many lookups with long work")),
+                true,
+            ),
+        }
+    }
+}
+
+impl Inner {
+    async fn find(&self, asked: &Asked, client: SocketAddr) -> (Found, Permit) {
+        let name = &asked.query.name;
+        let lookup = lookup(name, &self.zone);
+        if asked.query.query_type == RecordType::AXFR && lookup != Lookup::Outside {
+            return (Found::Transfer, Permit::default());
+        }
+        let of_servers = self.is_of_servers(asked);
+        let looked = async {
+            if of_servers {
+                // dns.md §5
+                let servers = self.service("consul", false, client).await;
+                servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
+            } else {
+                self.look_up(lookup, client).await
+            }
+        };
+        let looked = timeout(LOOKUP_TIME, looked).await;
+        // unsu text
+        let looked = looked.unwrap_or_else(|_| Err("no answer within 10 s".into()));
+        looked.unwrap_or_else(|problem| (self.failed(asked, &problem), Permit::default()))
+    }
+
+    fn is_of_servers(&self, asked: &Asked) -> bool {
+        matches!(asked.query.query_type, RecordType::SOA | RecordType::NS)
+            && self.zone.of(&asked.query.name).is_some()
+    }
+
+    /// What a lookup that fails finds.
+    fn failed(&self, asked: &Asked, problem: &str) -> Found {
+        // ruling: M6-Q10. unsu text; the reason can hold the name asked.
+        if let Some(left_out) = self.failed.due() {
+            tracing::warn!(
+                left_out,
+                "a DNS lookup failed; the reason is logged at debug"
+            );
+        }
+        tracing::debug!("a DNS lookup failed: {problem}");
+        if self.is_of_servers(asked) {
+            Found::Servers(None)
+        } else {
+            Found::Failed
+        }
+    }
+
+    async fn look_up(&self, lookup: Lookup, client: SocketAddr) -> Looked {
+        let found = match lookup {
+            Lookup::Node(name) => return self.node(&name, client).await,
+            // dns.md §21
+            Lookup::Service { name, .. } if name.is_empty() => Found::Failed,
+            Lookup::Service { name, tag } => {
+                let only_passing = self.config.dns.only_passing;
+                let (mut nodes, permit) = self.service(&name, only_passing, client).await?;
+                if let Some(tag) = tag {
+                    // dns.md §21
+                    let has_tag = |n: &CheckServiceNode| {
+                        let mut tags = n.service.iter().flat_map(|s| s.tags.iter().flatten());
+                        tags.any(|t| t.eq_ignore_ascii_case(&tag))
+                    };
+                    permit.run(|| nodes.retain(has_tag));
+                }
+                let found = Found::Instances {
+                    service: name,
+                    ttl: None,
+                    ordered: false,
+                    nodes,
+                };
+                return Ok((found, permit));
+            }
+            Lookup::Query(name) => return self.query(&name, client).await,
+            Lookup::Reverse(ip) => self.reverse(ip).await?,
+            Lookup::Address(ip) => Found::Address(ip),
+            Lookup::Virtual => Found::Empty,
+            Lookup::Unknown => Found::Nothing,
+            Lookup::Outside => Found::Outside,
+        };
+        Ok((found, Permit::default()))
+    }
+
+    async fn node(&self, name: &str, client: SocketAddr) -> Looked {
+        let request = |allow_stale| {
+            Request::CatalogNodeServices(Box::new(NodeSpecificRequest {
+                datacenter: self.config.datacenter.clone(),
+                node: name.to_owned(),
+                allow_stale,
+                ..NodeSpecificRequest::default()
+            }))
+        };
+        let age = |r: &IndexedNodeServices| (r.known_leader, r.last_contact);
+        let (reply, permit) = self.read(client, request, age).await?;
+        // The services are freed.
+        let node = permit.run(|| reply.node_services.and_then(|n| n.node));
+        Ok((node.map_or(Found::Nothing, Found::Node), permit))
+    }
+
+    /// The instances of a service that are not critical, or that pass all their checks.
+    async fn service(
+        &self,
+        name: &str,
+        only_passing: bool,
+        client: SocketAddr,
+    ) -> Result<(Vec<CheckServiceNode>, Permit), String> {
+        let request = |allow_stale| {
+            Request::HealthServiceNodes(Box::new(ServiceSpecificRequest {
+                datacenter: self.config.datacenter.clone(),
+                service_name: name.to_owned(),
+                // ruling: M4c-Q127
+                health_filter_type: if only_passing { 2 } else { 1 },
+                allow_stale,
+                ..ServiceSpecificRequest::default()
+            }))
+        };
+        let age = |r: &IndexedCheckServiceNodes| (r.known_leader, r.last_contact);
+        let (reply, permit) = self.read(client, request, age).await?;
+        Ok((reply.nodes.unwrap_or_default(), permit))
+    }
+
+    async fn query(&self, name: &str, client: SocketAddr) -> Looked {
+        let request = |allow_stale| {
+            let request = execute(&self.config, name, client, allow_stale);
+            Request::PreparedQueryExecute(Box::new(request))
+        };
+        let age = |r: &PreparedQueryExecuteResponse| (r.known_leader, r.last_contact);
+        let (reply, permit) = match self.read(client, request, age).await {
+            // http-api.md §7.2; ruling: M6-Q10
+            Err(e) if e.strip_prefix(FORWARDED).unwrap_or(&e) == "Query not found" => {
+                return Ok((Found::Nothing, Permit::default()));
+            }
+            reply => reply?,
+        };
+        let ttl = parse_go_signed(&reply.dns.ttl).ok();
+        let ttl = ttl.and_then(|nanos| u64::try_from(nanos).ok());
+        let found = Found::Instances {
+            service: reply.service,
+            ttl: ttl.map(|nanos| seconds(Duration::from_nanos(nanos))),
+            // The server shuffles them, before `Near` sorts them (ruling M4c-Q128).
+            ordered: true,
+            nodes: reply.nodes.unwrap_or_default(),
+        };
+        Ok((found, permit))
+    }
+
+    async fn reverse(&self, ip: IpAddr) -> Result<Found, String> {
+        let names = &self.names;
+        let name = names.find(&self.server.reader(), &self.zone, ip).await?;
+        Ok(name.map_or(Found::Nothing, Found::Name))
+    }
+
+    /// The reply to `request`, which gets `AllowStale`; `age` gives its `KnownLeader` and
+    /// `LastContact`. One that is too old is read again from the leader (ruling: M6-Q9).
+    async fn read<T: DeserializeOwned>(
+        &self,
+        client: SocketAddr,
+        request: impl Fn(bool) -> Request,
+        age: impl Fn(&T) -> (bool, i64),
+    ) -> Result<(T, Permit), String> {
+        let dns = &self.config.dns;
+        let (reply, permit) = self.ask(client, request(dns.allow_stale)).await?;
+        let (known_leader, contact) = age(&reply);
+        let contact = Duration::from_nanos(u64::try_from(contact).unwrap_or_default());
+        // Without a leader since its start, a server does not know the age.
+        let is_unknown = !known_leader && contact.is_zero();
+        let is_old = contact > dns.max_stale || (is_unknown && dns.max_stale < MAX_STALE);
+        if !(dns.allow_stale && is_old) {
+            return Ok((reply, permit));
+        }
+        // Whoever has a permit waits for nothing.
+        permit.run(|| drop(reply));
+        drop(permit);
+        self.ask(client, request(false)).await
+    }
+
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        client: SocketAddr,
+        request: Request,
+    ) -> Result<(T, Permit), String> {
+        let reply = self.server.call(request, client).await?;
+        let permit = reply.permit().await;
+        Ok((reply.decode(&permit)?, permit))
+    }
+}
+
+/// As `by_name` in `unsu-http`'s `routes/query.rs`.
+fn execute(
+    config: &Config,
+    name: &str,
+    client: SocketAddr,
+    allow_stale: bool,
+) -> PreparedQueryExecuteRequest {
+    let datacenter = &config.datacenter;
+    PreparedQueryExecuteRequest {
+        datacenter: datacenter.clone(),
+        agent: QuerySource {
+            datacenter: datacenter.clone(),
+            node: config.node_name.clone(),
+            ..QuerySource::default()
+        },
+        source: QuerySource {
+            datacenter: datacenter.clone(),
+            // A socket on `::` names an IPv4 client by its mapped address.
+            ip: client.ip().to_canonical().to_string(),
+            ..QuerySource::default()
+        },
+        // The state finds it in any case (dns.md §28), but the `Regexp` of a template sees what is
+        // sent, and some resolvers mix the case (ruling: M6-Q39).
+        query_id_or_name: name.to_ascii_lowercase(),
+        allow_stale,
+        ..PreparedQueryExecuteRequest::default()
+    }
+}
+
+/// The name of each address, for PTR (ruling: M6-Q14).
+#[derive(Default)]
+struct Names {
+    /// The last that were read.
+    known: std::sync::Mutex<Option<Arc<Known>>>,
+    /// Held by the query that reads them.
+    reading: tokio::sync::Mutex<()>,
+    #[cfg(test)]
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+struct Known {
+    names: HashMap<IpAddr, Name>,
+    read_at: Instant,
+    /// What they were read from.
+    state: State,
+}
+
+/// The restore mark, and the index of the nodes and services.
+type State = (u64, u64);
+
+fn state(s: &Snapshot) -> State {
+    let index = s.table_index_for(&[Table::Nodes, Table::Services]);
+    (s.restored_at(), index)
+}
+
+impl Names {
+    /// The name of `ip`. One query reads the names again when that is due; the others are answered
+    /// from those there are, and wait only if there are none yet.
+    async fn find(&self, reader: &Reader, zone: &Zone, ip: IpAddr) -> Result<Option<Name>, String> {
+        if reader.snapshot().index() == 0 {
+            // unsu text
+            return Err("the server has no state yet".into());
+        }
+        let name = |known: &Known| known.names.get(&ip).cloned();
+        let _reading = match self.known() {
+            None => self.reading.lock().await,
+            Some(known) if known.is_due(reader) => match self.reading.try_lock() {
+                Ok(reading) => reading,
+                Err(_) => return Ok(name(&known)),
+            },
+            Some(known) => return Ok(name(&known)),
+        };
+        // Another query may have read them meanwhile.
+        if let Some(known) = self.known().filter(|k| !k.is_due(reader)) {
+            return Ok(name(&known));
+        }
+        let permit = Permit::acquire(true).await;
+        Ok(permit.run(|| {
+            let known = Arc::new(Known::read(&reader.snapshot(), zone));
+            // Freeing the old ones takes long too, so not under the lock.
+            let old = self.lock().replace(Arc::clone(&known));
+            drop(old);
+            #[cfg(test)]
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            name(&known)
+        }))
+    }
+
+    fn known(&self) -> Option<Arc<Known>> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<Known>>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    fn reads(&self) -> usize {
+        self.reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Known {
+    fn is_due(&self, reader: &Reader) -> bool {
+        self.read_at.elapsed() >= NAMES_EVERY && self.state != state(&reader.snapshot())
+    }
+
+    /// The first node with an address has it, else the first service. What has no name in DNS is left
+    /// out (ruling: M6-Q36).
+    fn read(s: &Snapshot, zone: &Zone) -> Self {
+        let mut names = HashMap::new();
+        let domain = &zone.domain.name;
+        let nodes = s
+            .nodes()
+            .map(|n| (&n.address, zone.name(&n.node, "node", domain)));
+        let services = s
+            .instances()
+            .map(|(_, i)| (&i.address, zone.name(&i.service, "service", domain)));
+        for (address, name) in nodes.chain(services) {
+            if let (Ok(ip), Some(name)) = (address.parse(), name) {
+                names.entry(ip).or_insert(name);
+            }
+        }
+        Self {
+            names,
+            read_at: Instant::now(),
+            state: state(s),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hickory_proto::op::{Message, Query};
+    use serde_json::json;
+    use tokio::time::advance;
+    use unsu_state::{Restore, Store, write};
+    use unsu_structs::{IndexEntry, Node, RegisterRequest};
+
+    use super::*;
+    use crate::common::{client, dns, on_server, register, support};
+
+    /// Writes the node `n` with this address.
+    fn move_to(store: &mut Store, index: u64, ip: IpAddr) {
+        let mut w = write(store, index).unwrap();
+        let node = Node {
+            node: "n".into(),
+            address: ip.to_string(),
+            ..Node::default()
+        };
+        w.ensure_node(node).unwrap();
+        w.commit();
+    }
+
+    fn zone() -> Zone {
+        Zone::new("consul", "", "dc1").unwrap()
+    }
+
+    fn node_name(node: &str, zone: &Zone) -> Option<Name> {
+        zone.name(node, "node", &zone.domain.name)
+    }
+
+    fn ip(i: u64) -> IpAddr {
+        IpAddr::from(u32::try_from(i).unwrap().to_be_bytes())
+    }
+
+    // req: DNS-001, SEC-007
+    #[tokio::test(start_paused = true)]
+    async fn a_flood_reads_the_names_once_a_second() {
+        // ruling: M6-Q14
+        let zone = zone();
+        let mut store = Store::new();
+        let (names, reader) = (Names::default(), store.reader());
+        assert!(names.find(&reader, &zone, ip(1)).await.is_err());
+        let start = Instant::now();
+        for i in 1..=1000 {
+            move_to(&mut store, i, ip(i));
+            names.find(&reader, &zone, ip(i)).await.unwrap();
+            advance(Duration::from_millis(1)).await;
+        }
+        assert_eq!(start.elapsed(), Duration::from_secs(1));
+        assert!(names.reads() <= 2, "{}", names.reads());
+        // A second old at most, and then not read again without a change.
+        for _ in 0..3 {
+            let found = names.find(&reader, &zone, ip(1000)).await.unwrap();
+            assert_eq!(found, node_name("n", &zone));
+            assert_eq!(names.find(&reader, &zone, ip(1)).await.unwrap(), None);
+            advance(NAMES_EVERY).await;
+        }
+        assert_eq!(names.reads(), 2);
+        // Another state with the same index.
+        let mut restore = Restore::new();
+        let node = RegisterRequest {
+            node: "m".into(),
+            address: ip(2000).to_string(),
+            ..RegisterRequest::default()
+        };
+        restore.register(node).unwrap();
+        restore.index(IndexEntry {
+            key: "nodes".into(),
+            value: 1000,
+        });
+        let before = state(&reader.snapshot());
+        restore.install(&mut store, 1000).unwrap();
+        assert_eq!(state(&reader.snapshot()).1, before.1);
+        let found = names.find(&reader, &zone, ip(2000)).await.unwrap();
+        assert_eq!(found, node_name("m", &zone));
+    }
+
+    // req: DNS-001, SEC-007
+    #[tokio::test(start_paused = true)]
+    async fn a_known_name_does_not_wait_for_the_next_read() {
+        // ruling: M6-Q14
+        const LONG: Duration = Duration::from_mins(1);
+        let zone = zone();
+        let mut store = Store::new();
+        let (names, reader) = (Names::default(), store.reader());
+        let find = |i| names.find(&reader, &zone, ip(i));
+        move_to(&mut store, 1, ip(1));
+        let mut held = Vec::new();
+        for _ in 0..4 {
+            held.push(Permit::acquire(true).await);
+        }
+        // Without any there is nothing to answer.
+        let mut both = Box::pin(async { tokio::join!(find(1), find(1)) });
+        assert!(timeout(LONG, &mut both).await.is_err());
+        assert_eq!(names.reads(), 0);
+        held.clear();
+        // The second waited for the first, and finds what that read.
+        let (a, b) = both.await;
+        assert_eq!((a.unwrap(), names.reads()), (node_name("n", &zone), 1));
+        assert!(b.unwrap().is_some());
+
+        for _ in 0..4 {
+            held.push(Permit::acquire(true).await);
+        }
+        move_to(&mut store, 2, ip(2));
+        advance(NAMES_EVERY).await;
+        let mut first = Box::pin(find(2));
+        assert!(timeout(LONG, &mut first).await.is_err());
+        let start = Instant::now();
+        let second = timeout(LONG, find(1)).await.unwrap();
+        assert!(second.unwrap().is_some());
+        assert_eq!(find(2).await.unwrap(), None);
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        held.clear();
+        assert!(first.await.unwrap().is_some());
+        assert_eq!(find(1).await.unwrap(), None);
+        assert_eq!(names.reads(), 2);
+    }
+
+    // req: DNS-003, ARC-6
+    #[test]
+    fn a_large_reply_keeps_its_permit() {
+        // ruling: M6-Q20
+        on_server(async |server| {
+            let text = "x".repeat(500);
+            for i in 0..150 {
+                let service = json!({"Service": "large", "Tags": ["t"], "Meta": {"m": text}});
+                let node = format!("n{i}");
+                let body = json!({"Node": node, "Address": "10.0.0.1", "Service": service});
+                register(&server, body).await;
+            }
+            register(&server, json!({"Node": "one", "Address": "10.0.0.2"})).await;
+            let dns = dns(&server, "");
+            for (name, is_long) in [
+                ("large.service.consul.", true),
+                ("t.large.service.consul.", true),
+                ("one.node.consul.", false),
+            ] {
+                let mut m = Message::query();
+                m.add_query(Query::query(Name::from_ascii(name).unwrap(), RecordType::A));
+                let Read::Asked(asked) = read(&m.to_vec().unwrap(), true) else {
+                    panic!("{name}");
+                };
+                let (found, permit) = dns.0.find(&asked, client()).await;
+                assert!(!matches!(found, Found::Nothing | Found::Failed), "{name}");
+                assert_eq!(permit.is_long(), is_long, "{name}");
+            }
+        });
+    }
+
+    // req: DNS-001, PQ-001
+    #[test]
+    fn a_query_names_the_client_and_the_agent() {
+        let dir = std::path::Path::new("/unused");
+        let config = support::config(dir, "", "datacenter = \"dc7\"\nnode_name = \"n7\"\n");
+        let of = |datacenter: &str| QuerySource {
+            datacenter: datacenter.into(),
+            ..QuerySource::default()
+        };
+        let want = PreparedQueryExecuteRequest {
+            datacenter: "dc7".into(),
+            agent: QuerySource {
+                node: "n7".into(),
+                ..of("dc7")
+            },
+            source: QuerySource {
+                ip: "127.0.0.1".into(),
+                ..of("dc7")
+            },
+            query_id_or_name: "a-query".into(),
+            allow_stale: true,
+            ..PreparedQueryExecuteRequest::default()
+        };
+        // On `::` a client with an IPv4 address has a mapped one.
+        for client in ["127.0.0.1:40000", "[::ffff:127.0.0.1]:40000"] {
+            let client = client.parse().unwrap();
+            assert_eq!(execute(&config, "A-Query", client, true), want);
+        }
+    }
+}

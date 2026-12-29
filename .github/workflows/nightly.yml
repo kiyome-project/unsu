@@ -168,7 +168,8 @@ jobs:
             target=$(basename "$file" .rs)
             # New inputs go to the first directory.
             mkdir -p "fuzz/corpus/$target" "fuzz/seeds/$target"
-            set -- -max_total_time=600
+            # An input that takes 10 s is a finding too.
+            set -- -max_total_time=600 -timeout=10
             [ ! -f "fuzz/$target.dict" ] || set -- "$@" "-dict=$PWD/fuzz/$target.dict"
             cargo "+$KIYOME_NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$target" \
               "$PWD/fuzz/corpus/$target" "$PWD/fuzz/seeds/$target" -- "$@" || failed=1

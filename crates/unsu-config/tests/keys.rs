@@ -109,10 +109,10 @@ fn a_key_counts_in_any_case() {
 #[test]
 fn known_unused_keys_are_listed() {
     let loaded = load(&server_hcl(
-        "dns_config {\n  allow_stale = true\n}\nservice {\n  name = \"web\"\n}\nacl {\n  tokens {\n    default = \"t\"\n  }\n}",
+        "dns_config {\n  use_cache = true\n}\nservice {\n  name = \"web\"\n}\nacl {\n  tokens {\n    default = \"t\"\n  }\n}",
     ))
     .unwrap();
-    for key in ["dns_config.allow_stale", "service", "acl.tokens.default"] {
+    for key in ["dns_config.use_cache", "service", "acl.tokens.default"] {
         assert!(
             loaded.ignored.iter().any(|k| k == key),
             "{key}: {:?}",
@@ -134,7 +134,7 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
         "domain = \"d.example\"\nports {\n  dns = 1\n  http = 2\n  https = 3\n}",
     ))
     .unwrap();
-    assert_eq!(loaded.ignored, ["ports.dns"]);
+    assert_eq!(loaded.ignored, [""; 0]);
     let ports = &loaded.config.ports;
     assert_eq!([ports.dns, ports.http, ports.https], [1, 2, 3]);
     // As flags; their values are read.

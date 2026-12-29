@@ -29,6 +29,7 @@ kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "
 # workspace crates
 unsu-cli = { path = "crates/unsu-cli" }
 unsu-config = { path = "crates/unsu-config" }
+unsu-dns = { path = "crates/unsu-dns" }
 unsu-fsm = { path = "crates/unsu-fsm" }
 unsu-http = { path = "crates/unsu-http" }
 unsu-rpc = { path = "crates/unsu-rpc" }
@@ -48,6 +49,11 @@ percent-encoding = "2.3.2"
 hyper = { version = "1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
+# unsu-dns: the types of DNS, names, headers and record data; messages are read and encoded in
+# `packet.rs` (ADR-0010 with its amendment, ruling M6-Q4)
+hickory-proto = { version = "0.26.4", default-features = false, features = ["std"] }
+# the implementation that hickory-proto's `once_cell` needs at link time (ruling M6-Q4)
+critical-section = { version = "1.2.0", features = ["std"] }
 # internal gRPC on 0x08: HTTP/2 with prior knowledge (ruling M4c-Q138); `http` and `bytes` are its types
 bytes = "1.12.2"
 h2 = "0.4.21"

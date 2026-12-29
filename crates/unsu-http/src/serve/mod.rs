@@ -20,7 +20,6 @@
 //! and when the client closes its sending side behind a whole request before the answer is there.
 //! With hyper's `half_close` it would answer then, but a blocked read would outlive its client.
 
-mod limit;
 mod timed;
 
 pub(crate) use self::timed::NoDeadline;
@@ -48,9 +47,8 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt as _;
 use tracing::{debug, warn};
-use unsu_server::Rare;
+use unsu_server::{Conns, Full, Rare};
 
-use self::limit::{Full, Open};
 use self::timed::{Exchange, Timed};
 use crate::conventions::{check_transfer_encoding, number_sign};
 use crate::{Api, ConnInfo, router};
@@ -154,7 +152,7 @@ pub(crate) fn start_with(
     let accepting = Accepting {
         app,
         limits,
-        open: Open::default(),
+        conns: Conns::default(),
         tasks: tasks.clone(),
         stopping: stopping.clone(),
         errors: Rare::default(),
@@ -173,7 +171,7 @@ pub(crate) fn start_with(
 struct Accepting {
     app: Router,
     limits: ConnLimits,
-    open: Open,
+    conns: Conns,
     tasks: TaskTracker,
     stopping: CancellationToken,
     errors: Rare,
@@ -201,8 +199,10 @@ impl Accepting {
             let Ok(conn) = prepare(&tcp, client) else {
                 continue;
             };
-            let slot = match self.open.take(&conn, self.limits) {
-                Ok(slot) => slot,
+            let limits = self.limits;
+            let taken = self.conns.take(client.ip(), limits.per_client, limits.all);
+            let place = match taken {
+                Ok(place) => place,
                 Err(full) => {
                     let (whose, rare, answer) = match full {
                         Full::Client => ("one client", &self.too_many, TOO_MANY),
@@ -225,12 +225,12 @@ impl Accepting {
                 listener.tls.clone(),
                 conn,
                 self.app.clone(),
-                self.limits.handshake,
+                limits.handshake,
                 self.stopping.clone(),
             );
             self.tasks.spawn(async move {
                 served.await;
-                drop(slot);
+                drop(place);
             });
         }
     }

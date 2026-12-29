@@ -12,7 +12,15 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.10"
+unsu-dns = { path = "../crates/unsu-dns" }
 unsu-http = { path = "../crates/unsu-http" }
+
+[[bin]]
+name = "dns_query"
+path = "fuzz_targets/dns_query.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "http_body"
