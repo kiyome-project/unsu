@@ -93,7 +93,7 @@ fn kv_as_recorded() {
             args.insert(0, "kv".to_owned());
         }
         let stdin = fs::read(format!("{cli}/golden/{case}.stdin")).unwrap_or_default();
-        let (code, out, err) = unsu_with(&addr, &args, &stdin);
+        let (code, out, mut err) = unsu_with(&addr, &args, &stdin);
         // As `normalise.py` does it.
         let out: String = out
             .split_inclusive('\n')
@@ -106,11 +106,12 @@ fn kv_as_recorded() {
                 _ => l.to_owned(),
             })
             .collect();
-        // unsu text: a list of nothing is told.
-        let err = err.replace(
-            "[WARN] there is no entry in DATA: nothing was imported\n",
-            "",
-        );
+        if case == "kv-import-empty-list" {
+            // unsu text: a list of nothing is told.
+            let told = "[WARN] there is no entry in DATA: nothing was imported\n";
+            assert_eq!(err, told);
+            err.clear();
+        }
         let got = (code.unwrap().to_string(), out, err);
         let want = |what| golden(&format!("{case}.{what}"));
         let want = (
@@ -450,6 +451,11 @@ fn save_then_restore() {
         &["snapshot", "save", "-append-filename=version,dc", path],
     );
     assert_eq!(file_names(&dir), ["a-2.1.1-dc1.snap", "a.snap"]);
+    // A name without a directory.
+    let script = "cd \"${1%/*}\" && exec \"$0\" snapshot save b.snap";
+    let out = sh(&one, script, &file).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(file_names(&dir), ["a-2.1.1-dc1.snap", "a.snap", "b.snap"]);
 
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -155,6 +155,11 @@ pub(crate) fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
              header",
         ),
         (
+            "gzip of a cut tar",
+            gzip(&tar_of("meta.json")[..300]),
+            "failed to read snapshot file: failed reading snapshot: unexpected EOF",
+        ),
+        (
             "another file in it",
             gzip(&tar_of("x")),
             "failed to read snapshot file: snapshot archive has an unexpected file \"x\"",
@@ -471,6 +476,7 @@ fn append_filename() {
         ("a.b.snap", "a.b-2.1.1-m7.snap"),
         ("/x/.snap", "/x/-2.1.1-m7.snap"),
         ("a.", "a-2.1.1-m7."),
+        ("a./b", "a./b-2.1.1-m7"),
     ] {
         assert_eq!(named(Path::new(name), &both), Path::new(want));
     }

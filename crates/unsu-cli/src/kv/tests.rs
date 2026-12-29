@@ -206,6 +206,18 @@ fn shown(out: &[u8]) -> String {
     text.trim_end_matches('\n').to_owned()
 }
 
+/// unsu text: a list of nothing is told.
+fn without_warning(title: &str, err: String) -> String {
+    if title != "null" {
+        return err;
+    }
+    assert_eq!(
+        err,
+        "[WARN] there is no entry in DATA: nothing was imported"
+    );
+    String::new()
+}
+
 // req: CLI-001, CLI-003 (`fixtures/cli/more/f8-*.txt`, `f9-*.txt`)
 #[test]
 fn as_recorded() {
@@ -289,8 +301,7 @@ fn as_recorded() {
             } else {
                 "exit 1"
             };
-            // unsu text: a list of nothing is told.
-            let err = err.replace("[WARN] there is no entry in DATA: nothing was imported", "");
+            let err = without_warning(title, err);
             let got = (code.to_owned(), shown(&out), err, requests);
             count += 1;
             let known = DIFFER.iter().find(|(d, ..)| *d == line || *d == title);
@@ -738,6 +749,33 @@ fn a_write_survives_a_closed_pipe() {
             let full = format!("cannot write to standard output: no storage space\n{done}\n");
             let quiet = exit == Exit::ClosedPipe;
             assert_eq!(ran.err, if quiet { String::new() } else { full });
+        }
+    }
+}
+
+// req: CLI-002, KV-001: nothing is read or written in another datacenter than the one that was named.
+#[test]
+fn every_request_names_the_datacenter() {
+    let list = r#"[{"key":"a"},{"key":"b"}]"#;
+    for (args, answer, count) in [
+        (&["put", "-datacenter=dc2", "k", "v"][..], "true", 1),
+        (&["import", "-datacenter=dc2", list], "true", 2),
+        (&["delete", "-datacenter=dc2", "k"], "true", 1),
+        (&["delete", "-datacenter=dc2", "-recurse", "k"], "true", 1),
+        (&["get", "-datacenter=dc2", "-recurse", "k"], "[]", 1),
+        (&["get", "-datacenter=dc2", "-keys", "k"], "[]", 1),
+        (&["export", "-datacenter=dc2"], "[]", 1),
+    ] {
+        let (ran, _) = kv(args, b"", vec![ok(answer), ok(answer)]);
+        assert_eq!(
+            (ran.exit, ran.requests.len()),
+            (Exit::Ok, count),
+            "{args:?}"
+        );
+        for (line, _) in ran.requests {
+            let query = line.split_once('?').map(|(_, query)| query);
+            let mut query = query.unwrap_or_default().split('&');
+            assert!(query.any(|q| q == "dc=dc2"), "{args:?}: {line}");
         }
     }
 }
