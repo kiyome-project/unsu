@@ -52,6 +52,9 @@ fn why_a_child_failed() {
     ] {
         assert_eq!(start_error(&program.into(), &none()), want);
     }
+    let denied = io::Error::from_raw_os_error(13);
+    let want = "fork/exec x: permission denied";
+    assert_eq!(start_error(&"x".into(), &denied), want);
     for (raw, want) in [
         (0x0300, "exit status 3"),
         (9, "signal: killed"),
@@ -61,4 +64,8 @@ fn why_a_child_failed() {
     ] {
         assert_eq!(status_text(ExitStatus::from_raw(raw)), want);
     }
+    let Stop::Failed(why) = cannot_end(io::Error::from_raw_os_error(10)) else {
+        panic!("a failure");
+    };
+    assert_eq!(why, "Error running handler: no child processes");
 }

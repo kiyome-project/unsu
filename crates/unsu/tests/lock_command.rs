@@ -13,8 +13,10 @@ mod agent;
 mod http;
 mod support;
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -256,6 +258,9 @@ fn what_the_child_gets() {
         .output()
         .unwrap();
     assert_eq!(out.stdout, b"\n");
+    let out = place.lock(&["-verbose", "/", "true"]).output().unwrap();
+    assert!(out.stdout.starts_with(b"Setting up lock at path: .lock\n"));
+    place.assert_clean();
     // Every reader of the sessions sees the name.
     let args = ["/w/", "echo $$ > F/pid; PASSWORD=hunter2 exec sleep 100"];
     let (child, unsu, ..) = place.started(&args);
@@ -479,7 +484,12 @@ fn a_signal_ends_the_wait() {
         let child = place.lock(&["-verbose", "w", "touch F/ran"]);
         let child = { child }.spawn().unwrap();
         wait_until("its session", BOUND, || place.sessions().len() == 2);
-        kill(Pid::from_raw(child.id().try_into().unwrap()), signal).unwrap();
+        let waiting = Pid::from_raw(child.id().try_into().unwrap());
+        // Ctrl-Z is not the end of it.
+        kill(waiting, Signal::SIGTSTP).unwrap();
+        std::thread::sleep(S / 2);
+        assert_eq!(place.sessions().len(), 2);
+        kill(waiting, signal).unwrap();
         let out = "Setting up lock at path: w/.lock\nAttempting lock acquisition\n\
                    Cleanup succeeded\n";
         let err = "Shutdown triggered during lock acquisition\n";
@@ -507,6 +517,21 @@ fn an_agent_that_does_not_answer() {
     assert_eq!(ended(child).0, Some(1));
     let took = began.elapsed();
     assert!(took >= 7 * S / 2 && took < 11 * S / 2, "{took:?}");
+    // Nothing has been asked for yet, so there is nothing to give back.
+    kill(agent, Signal::SIGSTOP).unwrap();
+    let late = place.lock(&["-timeout=1s", "w", "true"]).spawn().unwrap();
+    let err = "Shutdown triggered or timeout during lock acquisition\n";
+    assert_eq!(ended(late), (Some(1), String::new(), err.to_owned()));
+    let child = place.lock(&["w", "true"]).spawn().unwrap();
+    std::thread::sleep(S);
+    kill(
+        Pid::from_raw(child.id().try_into().unwrap()),
+        Signal::SIGINT,
+    )
+    .unwrap();
+    let err = "Shutdown triggered during lock acquisition\n";
+    assert_eq!(ended(child), (Some(0), String::new(), err.to_owned()));
+    kill(agent, Signal::SIGCONT).unwrap();
     // The session cannot be ended: that is said, and it is no clean end.
     let child = place.lock(&["-verbose", "w", "true"]).spawn().unwrap();
     wait_until("its session", BOUND, || place.sessions().len() == 2);
@@ -523,6 +548,48 @@ fn an_agent_that_does_not_answer() {
     assert!(err.contains(" may still be there: "), "{err}");
     kill(unsu, Signal::SIGINT).unwrap();
     ended(holder);
+}
+
+// req: LOCK-001, CLI-003
+#[test]
+fn why_there_is_no_lock() {
+    let place = Place::new();
+    let refused = |mut cmd: Command, want: &str| {
+        let (code, out, err) = ended(cmd.spawn().unwrap());
+        assert_eq!((code, &*out), (Some(1), ""), "{err}");
+        assert!(err.starts_with(want), "{err}");
+    };
+    let mut cmd = place.lock(&[]);
+    cmd.arg(OsStr::from_bytes(b"\xff")).arg("true");
+    refused(cmd, "the prefix is no UTF-8 text\n");
+    let cmd = place.lock(&["-n=2", "/", "true"]);
+    refused(cmd, "Lock setup failed: missing prefix\n");
+    let mut cmd = place.lock(&["w", "true"]);
+    cmd.env("CONSUL_HTTP_ADDR", "127.0.0.1:1");
+    refused(cmd, "Error querying Consul agent: ");
+    // Without a guard there is no lock: some number of open files is too small for its pipes only.
+    let guarded = (4..64).find_map(|files| {
+        let lock = place.lock(&["w", "true"]);
+        let out = Command::new("sh")
+            .args(["-c", &format!("ulimit -n {files}; exec \"$0\" \"$@\"")])
+            .arg(lock.get_program())
+            .args(lock.get_args())
+            .env("CONSUL_HTTP_ADDR", &place.addr)
+            .env_remove("SHELL")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        err.starts_with("cannot start the guard of the child: ")
+            .then_some((out.status.code(), err))
+    });
+    let err = "cannot start the guard of the child: too many open files\n";
+    assert_eq!(guarded, Some((Some(1), err.to_owned())));
+    let (holder, unsu, ..) = place.started(&["-n=2", "w", "echo $$ > F/pid; exec sleep 100"]);
+    let cmd = place.lock(&["-n=3", "w", "true"]);
+    refused(cmd, "Lock acquisition failed: ");
+    kill(unsu, Signal::SIGINT).unwrap();
+    ended(holder);
+    place.assert_clean();
 }
 
 // req: LOCK-001 (ruling M7-Q15)
@@ -581,6 +648,13 @@ fn the_child_ends_with_an_unsu_that_is_killed() {
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
     wait_until("the end of the child", S, || {
+        kill(pid, None) == Err(Errno::ESRCH)
+    });
+    let script = "trap '' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+    let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w5", script]);
+    kill(unsu, Signal::SIGKILL).unwrap();
+    child.wait().unwrap();
+    wait_until("the end of the child", 6 * S, || {
         kill(pid, None) == Err(Errno::ESRCH)
     });
 }
