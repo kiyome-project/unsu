@@ -1,0 +1,579 @@
+{
+  "/v1/acl/auth-method/jwt": {
+    "Config": {
+      "BoundAudiences": [
+        "unsu"
+      ],
+      "BoundIssuer": "unsu-test",
+      "ClaimMappings": {
+        "name": "name"
+      },
+      "JWTSupportedAlgs": [
+        "RS256"
+      ],
+      "JWTValidationPubKeys": [
+        "<key>"
+      ],
+      "ListClaimMappings": {
+        "groups": "groups"
+      }
+    },
+    "CreateIndex": "<index>",
+    "Description": "an auth method",
+    "DisplayName": "static key",
+    "ModifyIndex": "<index>",
+    "Name": "jwt",
+    "TokenNameFormat": "${auth_method_type}-${auth_method_name}",
+    "Type": "jwt"
+  },
+  "/v1/acl/auth-methods": [
+    {
+      "CreateIndex": "<index>",
+      "Description": "an auth method",
+      "DisplayName": "static key",
+      "ModifyIndex": "<index>",
+      "Name": "jwt",
+      "TokenNameFormat": "${auth_method_type}-${auth_method_name}",
+      "Type": "jwt"
+    }
+  ],
+  "/v1/acl/binding-rule/<rule:to a role>": {
+    "AuthMethod": "jwt",
+    "BindName": "app",
+    "BindType": "role",
+    "CreateIndex": "<index>",
+    "Description": "to a role",
+    "ID": "<rule:to a role>",
+    "ModifyIndex": "<index>",
+    "Selector": "\"ops\" in list.groups"
+  },
+  "/v1/acl/binding-rules": [
+    {
+      "AuthMethod": "jwt",
+      "BindName": "app",
+      "BindType": "role",
+      "CreateIndex": "<index>",
+      "Description": "to a role",
+      "ID": "<rule:to a role>",
+      "ModifyIndex": "<index>",
+      "Selector": "\"ops\" in list.groups"
+    },
+    {
+      "AuthMethod": "jwt",
+      "BindName": "${value.name}",
+      "BindType": "service",
+      "CreateIndex": "<index>",
+      "Description": "to a service",
+      "ID": "<rule:to a service>",
+      "ModifyIndex": "<index>",
+      "Selector": ""
+    }
+  ],
+  "/v1/acl/binding-rules?authmethod=jwt": [
+    {
+      "AuthMethod": "jwt",
+      "BindName": "app",
+      "BindType": "role",
+      "CreateIndex": "<index>",
+      "Description": "to a role",
+      "ID": "<rule:to a role>",
+      "ModifyIndex": "<index>",
+      "Selector": "\"ops\" in list.groups"
+    },
+    {
+      "AuthMethod": "jwt",
+      "BindName": "${value.name}",
+      "BindType": "service",
+      "CreateIndex": "<index>",
+      "Description": "to a service",
+      "ID": "<rule:to a service>",
+      "ModifyIndex": "<index>",
+      "Selector": ""
+    }
+  ],
+  "/v1/acl/policies": [
+    {
+      "CreateIndex": "<index>",
+      "Datacenters": null,
+      "Description": "what an agent needs for itself",
+      "Hash": "x6bHGFKsu4USPBm6ge52YNSib900Nyrv8J03E5j1EQw=",
+      "ID": "<policy:agents>",
+      "ModifyIndex": "<index>",
+      "Name": "agents"
+    },
+    {
+      "CreateIndex": "<index>",
+      "Datacenters": [
+        "unsu-ref"
+      ],
+      "Description": "part of the state",
+      "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+      "ID": "<policy:app-read>",
+      "ModifyIndex": "<index>",
+      "Name": "app-read"
+    },
+    {
+      "CreateIndex": "<index>",
+      "Datacenters": null,
+      "Description": "A built-in policy that grants read-only access to all Consul features",
+      "Hash": "4jtyawyzzig+Ys5HfPI91O3UHLHiXtPlNG7aHEmlesk=",
+      "ID": "00000000-0000-0000-0000-000000000002",
+      "ModifyIndex": "<index>",
+      "Name": "builtin/global-read-only"
+    },
+    {
+      "CreateIndex": "<index>",
+      "Datacenters": null,
+      "Description": "A built-in policy that grants read and write access to all Consul features",
+      "Hash": "+TzVGrd3uSVx3Bl8FV5O0BsKc1idAee6ZpEw9WDfaW8=",
+      "ID": "00000000-0000-0000-0000-000000000001",
+      "ModifyIndex": "<index>",
+      "Name": "global-management"
+    }
+  ],
+  "/v1/acl/policy/<policy:app-read>": {
+    "CreateIndex": "<index>",
+    "Datacenters": [
+      "unsu-ref"
+    ],
+    "Description": "part of the state",
+    "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+    "ID": "<policy:app-read>",
+    "ModifyIndex": "<index>",
+    "Name": "app-read",
+    "Rules": "key_prefix \"app/\" { policy = \"read\" }\nkey \"app/config/b\" { policy = \"deny\" }\nnode_prefix \"ext-\" { policy = \"read\" }\nservice \"web\" { policy = \"read\" }\nquery_prefix \"web\" { policy = \"read\" }"
+  },
+  "/v1/acl/policy/name/app-read": {
+    "CreateIndex": "<index>",
+    "Datacenters": [
+      "unsu-ref"
+    ],
+    "Description": "part of the state",
+    "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+    "ID": "<policy:app-read>",
+    "ModifyIndex": "<index>",
+    "Name": "app-read",
+    "Rules": "key_prefix \"app/\" { policy = \"read\" }\nkey \"app/config/b\" { policy = \"deny\" }\nnode_prefix \"ext-\" { policy = \"read\" }\nservice \"web\" { policy = \"read\" }\nquery_prefix \"web\" { policy = \"read\" }"
+  },
+  "/v1/acl/policy/name/global-management": {
+    "CreateIndex": "<index>",
+    "Description": "A built-in policy that grants read and write access to all Consul features",
+    "Hash": "+TzVGrd3uSVx3Bl8FV5O0BsKc1idAee6ZpEw9WDfaW8=",
+    "ID": "00000000-0000-0000-0000-000000000001",
+    "ModifyIndex": "<index>",
+    "Name": "global-management",
+    "Rules": "\nacl = \"write\"\nagent_prefix \"\" {\n\tpolicy = \"write\"\n}\nevent_prefix \"\" {\n\tpolicy = \"write\"\n}\nkey_prefix \"\" {\n\tpolicy = \"write\"\n}\nkeyring = \"write\"\nnode_prefix \"\" {\n\tpolicy = \"write\"\n}\noperator = \"write\"\nmesh = \"write\"\npeering = \"write\"\nquery_prefix \"\" {\n\tpolicy = \"write\"\n}\nservice_prefix \"\" {\n\tpolicy = \"write\"\n\tintentions = \"write\"\n}\nsession_prefix \"\" {\n\tpolicy = \"write\"\n}"
+  },
+  "/v1/acl/replication": {
+    "Enabled": false,
+    "LastError": "<time>",
+    "LastErrorMessage": "",
+    "LastSuccess": "<time>",
+    "ReplicatedIndex": 0,
+    "ReplicatedRoleIndex": 0,
+    "ReplicatedTokenIndex": 0,
+    "ReplicationType": "",
+    "Running": false,
+    "SourceDatacenter": ""
+  },
+  "/v1/acl/role/<role:app>": {
+    "CreateIndex": "<index>",
+    "Description": "a role",
+    "Hash": "<hash>",
+    "ID": "<role:app>",
+    "ModifyIndex": "<index>",
+    "Name": "app",
+    "NodeIdentities": [
+      {
+        "Datacenter": "unsu-ref",
+        "NodeName": "ext-1"
+      }
+    ],
+    "Policies": [
+      {
+        "ID": "<policy:app-read>",
+        "Name": "app-read"
+      }
+    ],
+    "ServiceIdentities": [
+      {
+        "Datacenters": [
+          "unsu-ref"
+        ],
+        "ServiceName": "api"
+      }
+    ],
+    "TemplatedPolicies": [
+      {
+        "TemplateID": "00000000-0000-0000-0000-000000000003",
+        "TemplateName": "builtin/service",
+        "TemplateVariables": {
+          "name": "db"
+        }
+      }
+    ]
+  },
+  "/v1/acl/role/name/app": {
+    "CreateIndex": "<index>",
+    "Description": "a role",
+    "Hash": "<hash>",
+    "ID": "<role:app>",
+    "ModifyIndex": "<index>",
+    "Name": "app",
+    "NodeIdentities": [
+      {
+        "Datacenter": "unsu-ref",
+        "NodeName": "ext-1"
+      }
+    ],
+    "Policies": [
+      {
+        "ID": "<policy:app-read>",
+        "Name": "app-read"
+      }
+    ],
+    "ServiceIdentities": [
+      {
+        "Datacenters": [
+          "unsu-ref"
+        ],
+        "ServiceName": "api"
+      }
+    ],
+    "TemplatedPolicies": [
+      {
+        "TemplateID": "00000000-0000-0000-0000-000000000003",
+        "TemplateName": "builtin/service",
+        "TemplateVariables": {
+          "name": "db"
+        }
+      }
+    ]
+  },
+  "/v1/acl/roles": [
+    {
+      "CreateIndex": "<index>",
+      "Description": "a role",
+      "Hash": "<hash>",
+      "ID": "<role:app>",
+      "ModifyIndex": "<index>",
+      "Name": "app",
+      "NodeIdentities": [
+        {
+          "Datacenter": "unsu-ref",
+          "NodeName": "ext-1"
+        }
+      ],
+      "Policies": [
+        {
+          "ID": "<policy:app-read>",
+          "Name": "app-read"
+        }
+      ],
+      "ServiceIdentities": [
+        {
+          "Datacenters": [
+            "unsu-ref"
+          ],
+          "ServiceName": "api"
+        }
+      ],
+      "TemplatedPolicies": [
+        {
+          "TemplateID": "00000000-0000-0000-0000-000000000003",
+          "TemplateName": "builtin/service",
+          "TemplateVariables": {
+            "name": "db"
+          }
+        }
+      ]
+    }
+  ],
+  "/v1/acl/token/<token:expiring>": {
+    "AccessorID": "<token:expiring>",
+    "CreateIndex": "<index>",
+    "CreateTime": "<time>",
+    "Description": "expiring",
+    "ExpirationTime": "<time>",
+    "Hash": "<hash>",
+    "Local": false,
+    "ModifyIndex": "<index>",
+    "Policies": [
+      {
+        "ID": "<policy:app-read>",
+        "Name": "app-read"
+      }
+    ],
+    "SecretID": "<secret:expiring>"
+  },
+  "/v1/acl/token/<token:limited>": {
+    "AccessorID": "<token:limited>",
+    "CreateIndex": "<index>",
+    "CreateTime": "<time>",
+    "Description": "limited",
+    "Hash": "<hash>",
+    "Local": false,
+    "ModifyIndex": "<index>",
+    "Policies": [
+      {
+        "ID": "<policy:app-read>",
+        "Name": "app-read"
+      }
+    ],
+    "SecretID": "<secret:limited>"
+  },
+  "/v1/acl/token/<token:limited>?expanded=true": {
+    "AccessorID": "<token:limited>",
+    "AgentACLDefaultPolicy": "deny",
+    "AgentACLDownPolicy": "extend-cache",
+    "CreateIndex": "<index>",
+    "CreateTime": "<time>",
+    "Description": "limited",
+    "ExpandedPolicies": [
+      {
+        "CreateIndex": "<index>",
+        "Datacenters": [
+          "unsu-ref"
+        ],
+        "Description": "part of the state",
+        "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+        "ID": "<policy:app-read>",
+        "ModifyIndex": "<index>",
+        "Name": "app-read",
+        "Rules": "key_prefix \"app/\" { policy = \"read\" }\nkey \"app/config/b\" { policy = \"deny\" }\nnode_prefix \"ext-\" { policy = \"read\" }\nservice \"web\" { policy = \"read\" }\nquery_prefix \"web\" { policy = \"read\" }"
+      }
+    ],
+    "ExpandedRoles": null,
+    "Hash": "<hash>",
+    "Local": false,
+    "ModifyIndex": "<index>",
+    "NamespaceDefaultPolicyIDs": null,
+    "NamespaceDefaultRoleIDs": null,
+    "Policies": [
+      {
+        "ID": "<policy:app-read>",
+        "Name": "app-read"
+      }
+    ],
+    "ResolvedByAgent": "<server>",
+    "SecretID": "<secret:limited>"
+  },
+  "/v1/acl/token/<token:local>": {
+    "AccessorID": "<token:local>",
+    "CreateIndex": "<index>",
+    "CreateTime": "<time>",
+    "Description": "local",
+    "Hash": "<hash>",
+    "Local": true,
+    "ModifyIndex": "<index>",
+    "Roles": [
+      {
+        "ID": "<role:app>",
+        "Name": "app"
+      }
+    ],
+    "SecretID": "<secret:local>",
+    "ServiceIdentities": [
+      {
+        "ServiceName": "web"
+      }
+    ]
+  },
+  "/v1/acl/token/self": {
+    "AccessorID": "<token:Bootstrap Token (Global Management)>",
+    "CreateIndex": "<index>",
+    "CreateTime": "<time>",
+    "Description": "Bootstrap Token (Global Management)",
+    "Hash": "<hash>",
+    "Local": false,
+    "ModifyIndex": "<index>",
+    "Policies": [
+      {
+        "ID": "00000000-0000-0000-0000-000000000001",
+        "Name": "global-management"
+      }
+    ],
+    "SecretID": "<secret:Bootstrap Token (Global Management)>"
+  },
+  "/v1/acl/tokens": [
+    {
+      "AccessorID": "00000000-0000-0000-0000-000000000002",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "Anonymous Token",
+      "Hash": "RNVFSWnfd5DUOuB8vplp+imivlIna3fKQVnkUHh21cA=",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "SecretID": "anonymous"
+    },
+    {
+      "AccessorID": "<token:Bootstrap Token (Global Management)>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "Bootstrap Token (Global Management)",
+      "Hash": "<hash>",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "Policies": [
+        {
+          "ID": "00000000-0000-0000-0000-000000000001",
+          "Name": "global-management"
+        }
+      ],
+      "SecretID": "<secret:Bootstrap Token (Global Management)>"
+    },
+    {
+      "AccessorID": "<token:agents>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "agents",
+      "Hash": "<hash>",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "Policies": [
+        {
+          "ID": "<policy:agents>",
+          "Name": "agents"
+        }
+      ],
+      "SecretID": "<secret:agents>"
+    },
+    {
+      "AccessorID": "<token:expiring>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "expiring",
+      "ExpirationTime": "<time>",
+      "Hash": "<hash>",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "Policies": [
+        {
+          "ID": "<policy:app-read>",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "<secret:expiring>"
+    },
+    {
+      "AccessorID": "<token:token created via login>",
+      "AuthMethod": "jwt",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "token created via login",
+      "Hash": "<hash>",
+      "Local": true,
+      "ModifyIndex": "<index>",
+      "Name": "jwt-jwt-<n>",
+      "Roles": [
+        {
+          "ID": "<role:app>",
+          "Name": "app"
+        }
+      ],
+      "SecretID": "<secret:token created via login>",
+      "ServiceIdentities": [
+        {
+          "ServiceName": "web"
+        }
+      ]
+    },
+    {
+      "AccessorID": "<token:limited>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "limited",
+      "Hash": "<hash>",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "Policies": [
+        {
+          "ID": "<policy:app-read>",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "<secret:limited>"
+    },
+    {
+      "AccessorID": "<token:local>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "local",
+      "Hash": "<hash>",
+      "Local": true,
+      "ModifyIndex": "<index>",
+      "Roles": [
+        {
+          "ID": "<role:app>",
+          "Name": "app"
+        }
+      ],
+      "SecretID": "<secret:local>",
+      "ServiceIdentities": [
+        {
+          "ServiceName": "web"
+        }
+      ]
+    }
+  ],
+  "/v1/acl/tokens?authmethod=jwt": [
+    {
+      "AccessorID": "<token:token created via login>",
+      "AuthMethod": "jwt",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "token created via login",
+      "Hash": "<hash>",
+      "Local": true,
+      "ModifyIndex": "<index>",
+      "Name": "jwt-jwt-<n>",
+      "Roles": [
+        {
+          "ID": "<role:app>",
+          "Name": "app"
+        }
+      ],
+      "SecretID": "<secret:token created via login>",
+      "ServiceIdentities": [
+        {
+          "ServiceName": "web"
+        }
+      ]
+    }
+  ],
+  "/v1/acl/tokens?policy=<policy:app-read>": [
+    {
+      "AccessorID": "<token:expiring>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "expiring",
+      "ExpirationTime": "<time>",
+      "Hash": "<hash>",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "Policies": [
+        {
+          "ID": "<policy:app-read>",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "<secret:expiring>"
+    },
+    {
+      "AccessorID": "<token:limited>",
+      "CreateIndex": "<index>",
+      "CreateTime": "<time>",
+      "Description": "limited",
+      "Hash": "<hash>",
+      "Local": false,
+      "ModifyIndex": "<index>",
+      "Policies": [
+        {
+          "ID": "<policy:app-read>",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "<secret:limited>"
+    }
+  ]
+}

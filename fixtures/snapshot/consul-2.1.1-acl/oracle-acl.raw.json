@@ -1,0 +1,579 @@
+{
+  "/v1/acl/auth-method/jwt": {
+    "Config": {
+      "BoundAudiences": [
+        "unsu"
+      ],
+      "BoundIssuer": "unsu-test",
+      "ClaimMappings": {
+        "name": "name"
+      },
+      "JWTSupportedAlgs": [
+        "RS256"
+      ],
+      "JWTValidationPubKeys": [
+        "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyNgUkuSKwq9HzzEnH6lx\n5//2/8j4m4mJzjLMpUNfxfs6ubZm4e2gG2d6WQzMFhgVh7JJ6AUHFwwDxjU1Gsxw\n0XoI7+2YtonNvmdeIJnaBfXXY7VVufkmO8n/U99Sl9v0n3238qgjeXnHFLAmgYwM\nh0khzR+OF6JHKJoJPgRvVVsDCMpsJa3uibY8Tj+o4LENZVF0zf0MaQTv+MJvfKUJ\nTGz4ApRUi6HHnIiZMF7gyj7wDcaMT96t+MT+DdvbyufXUJywhaYn9tHPXM5GEWCQ\nMGpixnXTFzOs/lyzNUpdiEZOr13GeRgT/z2ij+6cakMyUraHWs2lxUn6zNQOm9wJ\nuQIDAQAB\n-----END PUBLIC KEY-----"
+      ],
+      "ListClaimMappings": {
+        "groups": "groups"
+      }
+    },
+    "CreateIndex": 43,
+    "Description": "an auth method",
+    "DisplayName": "static key",
+    "ModifyIndex": 43,
+    "Name": "jwt",
+    "TokenNameFormat": "${auth_method_type}-${auth_method_name}",
+    "Type": "jwt"
+  },
+  "/v1/acl/auth-methods": [
+    {
+      "CreateIndex": 43,
+      "Description": "an auth method",
+      "DisplayName": "static key",
+      "ModifyIndex": 43,
+      "Name": "jwt",
+      "TokenNameFormat": "${auth_method_type}-${auth_method_name}",
+      "Type": "jwt"
+    }
+  ],
+  "/v1/acl/binding-rule/b7b1aae7-d241-f476-73cb-d6f6d29ffc02": {
+    "AuthMethod": "jwt",
+    "BindName": "app",
+    "BindType": "role",
+    "CreateIndex": 44,
+    "Description": "to a role",
+    "ID": "b7b1aae7-d241-f476-73cb-d6f6d29ffc02",
+    "ModifyIndex": 44,
+    "Selector": "\"ops\" in list.groups"
+  },
+  "/v1/acl/binding-rules": [
+    {
+      "AuthMethod": "jwt",
+      "BindName": "${value.name}",
+      "BindType": "service",
+      "CreateIndex": 45,
+      "Description": "to a service",
+      "ID": "09c6a228-04b6-6105-03e2-4431991ccd14",
+      "ModifyIndex": 45,
+      "Selector": ""
+    },
+    {
+      "AuthMethod": "jwt",
+      "BindName": "app",
+      "BindType": "role",
+      "CreateIndex": 44,
+      "Description": "to a role",
+      "ID": "b7b1aae7-d241-f476-73cb-d6f6d29ffc02",
+      "ModifyIndex": 44,
+      "Selector": "\"ops\" in list.groups"
+    }
+  ],
+  "/v1/acl/binding-rules?authmethod=jwt": [
+    {
+      "AuthMethod": "jwt",
+      "BindName": "${value.name}",
+      "BindType": "service",
+      "CreateIndex": 45,
+      "Description": "to a service",
+      "ID": "09c6a228-04b6-6105-03e2-4431991ccd14",
+      "ModifyIndex": 45,
+      "Selector": ""
+    },
+    {
+      "AuthMethod": "jwt",
+      "BindName": "app",
+      "BindType": "role",
+      "CreateIndex": 44,
+      "Description": "to a role",
+      "ID": "b7b1aae7-d241-f476-73cb-d6f6d29ffc02",
+      "ModifyIndex": 44,
+      "Selector": "\"ops\" in list.groups"
+    }
+  ],
+  "/v1/acl/policies": [
+    {
+      "CreateIndex": 31,
+      "Datacenters": null,
+      "Description": "what an agent needs for itself",
+      "Hash": "x6bHGFKsu4USPBm6ge52YNSib900Nyrv8J03E5j1EQw=",
+      "ID": "4a3d38b8-24d4-2e3c-489a-80249334c638",
+      "ModifyIndex": 31,
+      "Name": "agents"
+    },
+    {
+      "CreateIndex": 38,
+      "Datacenters": [
+        "unsu-ref"
+      ],
+      "Description": "part of the state",
+      "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+      "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+      "ModifyIndex": 38,
+      "Name": "app-read"
+    },
+    {
+      "CreateIndex": 6,
+      "Datacenters": null,
+      "Description": "A built-in policy that grants read-only access to all Consul features",
+      "Hash": "4jtyawyzzig+Ys5HfPI91O3UHLHiXtPlNG7aHEmlesk=",
+      "ID": "00000000-0000-0000-0000-000000000002",
+      "ModifyIndex": 6,
+      "Name": "builtin/global-read-only"
+    },
+    {
+      "CreateIndex": 4,
+      "Datacenters": null,
+      "Description": "A built-in policy that grants read and write access to all Consul features",
+      "Hash": "+TzVGrd3uSVx3Bl8FV5O0BsKc1idAee6ZpEw9WDfaW8=",
+      "ID": "00000000-0000-0000-0000-000000000001",
+      "ModifyIndex": 4,
+      "Name": "global-management"
+    }
+  ],
+  "/v1/acl/policy/c34f5f38-13f1-5b7b-e560-dd77b46a16bb": {
+    "CreateIndex": 38,
+    "Datacenters": [
+      "unsu-ref"
+    ],
+    "Description": "part of the state",
+    "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+    "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+    "ModifyIndex": 38,
+    "Name": "app-read",
+    "Rules": "key_prefix \"app/\" { policy = \"read\" }\nkey \"app/config/b\" { policy = \"deny\" }\nnode_prefix \"ext-\" { policy = \"read\" }\nservice \"web\" { policy = \"read\" }\nquery_prefix \"web\" { policy = \"read\" }"
+  },
+  "/v1/acl/policy/name/app-read": {
+    "CreateIndex": 38,
+    "Datacenters": [
+      "unsu-ref"
+    ],
+    "Description": "part of the state",
+    "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+    "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+    "ModifyIndex": 38,
+    "Name": "app-read",
+    "Rules": "key_prefix \"app/\" { policy = \"read\" }\nkey \"app/config/b\" { policy = \"deny\" }\nnode_prefix \"ext-\" { policy = \"read\" }\nservice \"web\" { policy = \"read\" }\nquery_prefix \"web\" { policy = \"read\" }"
+  },
+  "/v1/acl/policy/name/global-management": {
+    "CreateIndex": 4,
+    "Description": "A built-in policy that grants read and write access to all Consul features",
+    "Hash": "+TzVGrd3uSVx3Bl8FV5O0BsKc1idAee6ZpEw9WDfaW8=",
+    "ID": "00000000-0000-0000-0000-000000000001",
+    "ModifyIndex": 4,
+    "Name": "global-management",
+    "Rules": "\nacl = \"write\"\nagent_prefix \"\" {\n\tpolicy = \"write\"\n}\nevent_prefix \"\" {\n\tpolicy = \"write\"\n}\nkey_prefix \"\" {\n\tpolicy = \"write\"\n}\nkeyring = \"write\"\nnode_prefix \"\" {\n\tpolicy = \"write\"\n}\noperator = \"write\"\nmesh = \"write\"\npeering = \"write\"\nquery_prefix \"\" {\n\tpolicy = \"write\"\n}\nservice_prefix \"\" {\n\tpolicy = \"write\"\n\tintentions = \"write\"\n}\nsession_prefix \"\" {\n\tpolicy = \"write\"\n}"
+  },
+  "/v1/acl/replication": {
+    "Enabled": false,
+    "LastError": "0001-01-01T00:00:00Z",
+    "LastErrorMessage": "",
+    "LastSuccess": "0001-01-01T00:00:00Z",
+    "ReplicatedIndex": 0,
+    "ReplicatedRoleIndex": 0,
+    "ReplicatedTokenIndex": 0,
+    "ReplicationType": "",
+    "Running": false,
+    "SourceDatacenter": ""
+  },
+  "/v1/acl/role/024480a6-cb7b-1a28-f8a0-aef1b438ef47": {
+    "CreateIndex": 39,
+    "Description": "a role",
+    "Hash": "KcV+EpAPVmuO8dnpiSjc/fWn0YzEC0drg8BMV9uIlzc=",
+    "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+    "ModifyIndex": 39,
+    "Name": "app",
+    "NodeIdentities": [
+      {
+        "Datacenter": "unsu-ref",
+        "NodeName": "ext-1"
+      }
+    ],
+    "Policies": [
+      {
+        "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+        "Name": "app-read"
+      }
+    ],
+    "ServiceIdentities": [
+      {
+        "Datacenters": [
+          "unsu-ref"
+        ],
+        "ServiceName": "api"
+      }
+    ],
+    "TemplatedPolicies": [
+      {
+        "TemplateID": "00000000-0000-0000-0000-000000000003",
+        "TemplateName": "builtin/service",
+        "TemplateVariables": {
+          "name": "db"
+        }
+      }
+    ]
+  },
+  "/v1/acl/role/name/app": {
+    "CreateIndex": 39,
+    "Description": "a role",
+    "Hash": "KcV+EpAPVmuO8dnpiSjc/fWn0YzEC0drg8BMV9uIlzc=",
+    "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+    "ModifyIndex": 39,
+    "Name": "app",
+    "NodeIdentities": [
+      {
+        "Datacenter": "unsu-ref",
+        "NodeName": "ext-1"
+      }
+    ],
+    "Policies": [
+      {
+        "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+        "Name": "app-read"
+      }
+    ],
+    "ServiceIdentities": [
+      {
+        "Datacenters": [
+          "unsu-ref"
+        ],
+        "ServiceName": "api"
+      }
+    ],
+    "TemplatedPolicies": [
+      {
+        "TemplateID": "00000000-0000-0000-0000-000000000003",
+        "TemplateName": "builtin/service",
+        "TemplateVariables": {
+          "name": "db"
+        }
+      }
+    ]
+  },
+  "/v1/acl/roles": [
+    {
+      "CreateIndex": 39,
+      "Description": "a role",
+      "Hash": "KcV+EpAPVmuO8dnpiSjc/fWn0YzEC0drg8BMV9uIlzc=",
+      "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+      "ModifyIndex": 39,
+      "Name": "app",
+      "NodeIdentities": [
+        {
+          "Datacenter": "unsu-ref",
+          "NodeName": "ext-1"
+        }
+      ],
+      "Policies": [
+        {
+          "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+          "Name": "app-read"
+        }
+      ],
+      "ServiceIdentities": [
+        {
+          "Datacenters": [
+            "unsu-ref"
+          ],
+          "ServiceName": "api"
+        }
+      ],
+      "TemplatedPolicies": [
+        {
+          "TemplateID": "00000000-0000-0000-0000-000000000003",
+          "TemplateName": "builtin/service",
+          "TemplateVariables": {
+            "name": "db"
+          }
+        }
+      ]
+    }
+  ],
+  "/v1/acl/token/03c5b0a2-3781-66b9-06d9-2d90672cb782": {
+    "AccessorID": "03c5b0a2-3781-66b9-06d9-2d90672cb782",
+    "CreateIndex": 42,
+    "CreateTime": "2026-12-29T23:45:56.766150122Z",
+    "Description": "local",
+    "Hash": "hrz8j7hRYFoUAeBwcd0I/Qu6Gtov37jRtPaYxsebJIE=",
+    "Local": true,
+    "ModifyIndex": 42,
+    "Roles": [
+      {
+        "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+        "Name": "app"
+      }
+    ],
+    "SecretID": "4ac94ac6-5871-3915-978f-905fa9c8dd18",
+    "ServiceIdentities": [
+      {
+        "ServiceName": "web"
+      }
+    ]
+  },
+  "/v1/acl/token/b3e96756-4815-93f2-979a-0a185f464773": {
+    "AccessorID": "b3e96756-4815-93f2-979a-0a185f464773",
+    "CreateIndex": 40,
+    "CreateTime": "2026-12-29T23:45:56.718731082Z",
+    "Description": "limited",
+    "Hash": "AgPGLBKeJ7YV1qu5EPln4YjrKIB6MxQEuegj8zBfWoo=",
+    "Local": false,
+    "ModifyIndex": 40,
+    "Policies": [
+      {
+        "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+        "Name": "app-read"
+      }
+    ],
+    "SecretID": "09077d49-6541-a47e-0d3f-98460794d87a"
+  },
+  "/v1/acl/token/b3e96756-4815-93f2-979a-0a185f464773?expanded=true": {
+    "AccessorID": "b3e96756-4815-93f2-979a-0a185f464773",
+    "AgentACLDefaultPolicy": "deny",
+    "AgentACLDownPolicy": "extend-cache",
+    "CreateIndex": 40,
+    "CreateTime": "2026-12-29T23:45:56.718731082Z",
+    "Description": "limited",
+    "ExpandedPolicies": [
+      {
+        "CreateIndex": 38,
+        "Datacenters": [
+          "unsu-ref"
+        ],
+        "Description": "part of the state",
+        "Hash": "LluleyaamFujUFe7MCo7jpuqJI4dzDpIKIuFuoRqODI=",
+        "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+        "ModifyIndex": 38,
+        "Name": "app-read",
+        "Rules": "key_prefix \"app/\" { policy = \"read\" }\nkey \"app/config/b\" { policy = \"deny\" }\nnode_prefix \"ext-\" { policy = \"read\" }\nservice \"web\" { policy = \"read\" }\nquery_prefix \"web\" { policy = \"read\" }"
+      }
+    ],
+    "ExpandedRoles": null,
+    "Hash": "AgPGLBKeJ7YV1qu5EPln4YjrKIB6MxQEuegj8zBfWoo=",
+    "Local": false,
+    "ModifyIndex": 40,
+    "NamespaceDefaultPolicyIDs": null,
+    "NamespaceDefaultRoleIDs": null,
+    "Policies": [
+      {
+        "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+        "Name": "app-read"
+      }
+    ],
+    "ResolvedByAgent": "server-2",
+    "SecretID": "09077d49-6541-a47e-0d3f-98460794d87a"
+  },
+  "/v1/acl/token/cf4a1215-aa9a-6a3d-67d0-0c53e69f367b": {
+    "AccessorID": "cf4a1215-aa9a-6a3d-67d0-0c53e69f367b",
+    "CreateIndex": 41,
+    "CreateTime": "2026-12-29T23:45:56.741526626Z",
+    "Description": "expiring",
+    "ExpirationTime": "2026-12-30T23:45:56.741526626Z",
+    "Hash": "inocXgMXaTqnv8LBYAfXqZrpIYPyO9c7KEDT1zUqthM=",
+    "Local": false,
+    "ModifyIndex": 41,
+    "Policies": [
+      {
+        "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+        "Name": "app-read"
+      }
+    ],
+    "SecretID": "15457b8d-fdd3-1481-1ee6-d0677e772b77"
+  },
+  "/v1/acl/token/self": {
+    "AccessorID": "07ce6d54-47b0-54a7-e8b0-45d7672240e6",
+    "CreateIndex": 30,
+    "CreateTime": "2026-12-29T23:45:54.412843401Z",
+    "Description": "Bootstrap Token (Global Management)",
+    "Hash": "X2AgaFhnQGRhSSF/h0m6qpX1wj/HJWbyXcxkEM/5GrY=",
+    "Local": false,
+    "ModifyIndex": 30,
+    "Policies": [
+      {
+        "ID": "00000000-0000-0000-0000-000000000001",
+        "Name": "global-management"
+      }
+    ],
+    "SecretID": "61fc0809-3caa-2ec2-ed6e-1a00005e572b"
+  },
+  "/v1/acl/tokens": [
+    {
+      "AccessorID": "b3e96756-4815-93f2-979a-0a185f464773",
+      "CreateIndex": 40,
+      "CreateTime": "2026-12-29T23:45:56.718731082Z",
+      "Description": "limited",
+      "Hash": "AgPGLBKeJ7YV1qu5EPln4YjrKIB6MxQEuegj8zBfWoo=",
+      "Local": false,
+      "ModifyIndex": 40,
+      "Policies": [
+        {
+          "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "09077d49-6541-a47e-0d3f-98460794d87a"
+    },
+    {
+      "AccessorID": "cf4a1215-aa9a-6a3d-67d0-0c53e69f367b",
+      "CreateIndex": 41,
+      "CreateTime": "2026-12-29T23:45:56.741526626Z",
+      "Description": "expiring",
+      "ExpirationTime": "2026-12-30T23:45:56.741526626Z",
+      "Hash": "inocXgMXaTqnv8LBYAfXqZrpIYPyO9c7KEDT1zUqthM=",
+      "Local": false,
+      "ModifyIndex": 41,
+      "Policies": [
+        {
+          "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "15457b8d-fdd3-1481-1ee6-d0677e772b77"
+    },
+    {
+      "AccessorID": "03c5b0a2-3781-66b9-06d9-2d90672cb782",
+      "CreateIndex": 42,
+      "CreateTime": "2026-12-29T23:45:56.766150122Z",
+      "Description": "local",
+      "Hash": "hrz8j7hRYFoUAeBwcd0I/Qu6Gtov37jRtPaYxsebJIE=",
+      "Local": true,
+      "ModifyIndex": 42,
+      "Roles": [
+        {
+          "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+          "Name": "app"
+        }
+      ],
+      "SecretID": "4ac94ac6-5871-3915-978f-905fa9c8dd18",
+      "ServiceIdentities": [
+        {
+          "ServiceName": "web"
+        }
+      ]
+    },
+    {
+      "AccessorID": "07ce6d54-47b0-54a7-e8b0-45d7672240e6",
+      "CreateIndex": 30,
+      "CreateTime": "2026-12-29T23:45:54.412843401Z",
+      "Description": "Bootstrap Token (Global Management)",
+      "Hash": "X2AgaFhnQGRhSSF/h0m6qpX1wj/HJWbyXcxkEM/5GrY=",
+      "Local": false,
+      "ModifyIndex": 30,
+      "Policies": [
+        {
+          "ID": "00000000-0000-0000-0000-000000000001",
+          "Name": "global-management"
+        }
+      ],
+      "SecretID": "61fc0809-3caa-2ec2-ed6e-1a00005e572b"
+    },
+    {
+      "AccessorID": "90b0e3b1-50cd-25fa-adf7-5e18fb527249",
+      "CreateIndex": 32,
+      "CreateTime": "2026-12-29T23:45:54.490470112Z",
+      "Description": "agents",
+      "Hash": "kC47tTig1n3Bq9MvdaNUq0AvKWDtSVG0S86SJBo5oMk=",
+      "Local": false,
+      "ModifyIndex": 32,
+      "Policies": [
+        {
+          "ID": "4a3d38b8-24d4-2e3c-489a-80249334c638",
+          "Name": "agents"
+        }
+      ],
+      "SecretID": "783a5be7-bed2-659b-2c3f-5155f710cf7d"
+    },
+    {
+      "AccessorID": "46577dec-6e68-1f97-db09-ae69714fb384",
+      "AuthMethod": "jwt",
+      "CreateIndex": 46,
+      "CreateTime": "2026-12-29T23:45:57.020388567Z",
+      "Description": "token created via login",
+      "Hash": "4NLmlYo3XTLVrluAnfONYqXuey8GDwxdaUaz9kGBmBE=",
+      "Local": true,
+      "ModifyIndex": 46,
+      "Name": "jwt-jwt-15939344972826103561",
+      "Roles": [
+        {
+          "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+          "Name": "app"
+        }
+      ],
+      "SecretID": "a3b8e0a2-6a79-6b28-4256-8556f7e84ae6",
+      "ServiceIdentities": [
+        {
+          "ServiceName": "web"
+        }
+      ]
+    },
+    {
+      "AccessorID": "00000000-0000-0000-0000-000000000002",
+      "CreateIndex": 5,
+      "CreateTime": "2026-12-29T23:45:50.7983109Z",
+      "Description": "Anonymous Token",
+      "Hash": "RNVFSWnfd5DUOuB8vplp+imivlIna3fKQVnkUHh21cA=",
+      "Local": false,
+      "ModifyIndex": 5,
+      "SecretID": "anonymous"
+    }
+  ],
+  "/v1/acl/tokens?authmethod=jwt": [
+    {
+      "AccessorID": "46577dec-6e68-1f97-db09-ae69714fb384",
+      "AuthMethod": "jwt",
+      "CreateIndex": 46,
+      "CreateTime": "2026-12-29T23:45:57.020388567Z",
+      "Description": "token created via login",
+      "Hash": "4NLmlYo3XTLVrluAnfONYqXuey8GDwxdaUaz9kGBmBE=",
+      "Local": true,
+      "ModifyIndex": 46,
+      "Name": "jwt-jwt-15939344972826103561",
+      "Roles": [
+        {
+          "ID": "024480a6-cb7b-1a28-f8a0-aef1b438ef47",
+          "Name": "app"
+        }
+      ],
+      "SecretID": "a3b8e0a2-6a79-6b28-4256-8556f7e84ae6",
+      "ServiceIdentities": [
+        {
+          "ServiceName": "web"
+        }
+      ]
+    }
+  ],
+  "/v1/acl/tokens?policy=c34f5f38-13f1-5b7b-e560-dd77b46a16bb": [
+    {
+      "AccessorID": "b3e96756-4815-93f2-979a-0a185f464773",
+      "CreateIndex": 40,
+      "CreateTime": "2026-12-29T23:45:56.718731082Z",
+      "Description": "limited",
+      "Hash": "AgPGLBKeJ7YV1qu5EPln4YjrKIB6MxQEuegj8zBfWoo=",
+      "Local": false,
+      "ModifyIndex": 40,
+      "Policies": [
+        {
+          "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "09077d49-6541-a47e-0d3f-98460794d87a"
+    },
+    {
+      "AccessorID": "cf4a1215-aa9a-6a3d-67d0-0c53e69f367b",
+      "CreateIndex": 41,
+      "CreateTime": "2026-12-29T23:45:56.741526626Z",
+      "Description": "expiring",
+      "ExpirationTime": "2026-12-30T23:45:56.741526626Z",
+      "Hash": "inocXgMXaTqnv8LBYAfXqZrpIYPyO9c7KEDT1zUqthM=",
+      "Local": false,
+      "ModifyIndex": 41,
+      "Policies": [
+        {
+          "ID": "c34f5f38-13f1-5b7b-e560-dd77b46a16bb",
+          "Name": "app-read"
+        }
+      ],
+      "SecretID": "15457b8d-fdd3-1481-1ee6-d0677e772b77"
+    }
+  ]
+}
