@@ -1,6 +1,6 @@
 //! Validation against the recorded `consul validate` and start goldens
 //! (config.md §9.2, §9.5, §9.8).
-#![allow(clippy::unwrap_used)] // test-only helper
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test-only helper
 
 mod common;
 
@@ -8,9 +8,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use common::{err, golden, hcl, server_hcl, sources_from_cmd};
-use unsu_config::{
-    Cidr, Config, ConfigError, Flags, Secret, Source, Sources, load, resolve_advertise,
-};
+use unsu_config::{Cidr, Config, Flags, Secret, Source, Sources, load, resolve_advertise};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -145,11 +143,36 @@ fn expect_one_is_bootstrap_mode() {
         "{:?}",
         loaded.warnings
     );
-    let loaded = load(&server_hcl("bootstrap_expect = 2")).unwrap();
-    assert!(
-        loaded.warnings.iter().any(|w| w
-            == "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance")
-    );
+}
+
+// req: AGT-001
+#[test]
+fn the_begin_of_a_cluster_is_warned_about() {
+    // `fixtures/cli/more/f16-validate.txt`, `fixtures/config/golden/fail-short-key.log`
+    // unsu text
+    let two = "bootstrap_expect = 2: when one of two servers is lost, the other has no leader; use 3 or more, or 1";
+    for (fragment, want) in [
+        ("", &[][..]),
+        (
+            "bootstrap = true",
+            &["bootstrap = true: do not enable unless necessary"],
+        ),
+        (
+            "bootstrap_expect = 2",
+            &[two, "bootstrap_expect > 0: expecting 2 servers"],
+        ),
+        (
+            "bootstrap_expect = 3",
+            &["bootstrap_expect > 0: expecting 3 servers"],
+        ),
+    ] {
+        let hcl = format!("node_name = \"a\"\n{fragment}");
+        assert_eq!(
+            load(&server_hcl(&hcl)).unwrap().warnings,
+            want,
+            "{fragment}"
+        );
+    }
 }
 
 // req: RFT-006
@@ -367,7 +390,7 @@ fn bad_values_name_their_key() {
         ),
         (
             "ports {\n  dns = 3000000000\n}",
-            "ports.dns: 3000000000 is out of range",
+            "ports.dns: invalid port: 3000000000",
         ),
         ("retry_max = -2", "retry_max: -2 is out of range"),
         (
@@ -666,7 +689,6 @@ fn unix_and_template_addresses_are_refused() {
         for key in ["http", "https"] {
             let s = server_hcl(&format!("addresses {{\n  {key} = \"{value}\"\n}}"));
             let e = load(&s).unwrap_err();
-            assert!(matches!(e, ConfigError::Invalid(_)), "{e:?}");
             assert_eq!(e.to_string(), format!("addresses.{key}: {why}"));
         }
         let e = err(&server_hcl(&format!("client_addr = \"{value}\"")));
@@ -996,7 +1018,7 @@ fn blocked_endpoints_are_kept_as_written() {
 fn an_unused_https_ca_warns() {
     let warnings = |port: i32, block: &str, keys: &str| {
         let s = server_hcl(&format!(
-            "ports {{\n  https = {port}\n}}\ntls {{\n  {block} {{\n    {keys}\n  }}\n}}"
+            "cert_file = \"/c\"\nkey_file = \"/k\"\nports {{\n  https = {port}\n}}\ntls {{\n  {block} {{\n    {keys}\n  }}\n}}"
         ));
         load(&s).unwrap().warnings
     };
@@ -1180,4 +1202,176 @@ fn discovery_max_stale_is_off_by_default() {
         err(&server_hcl("discovery_max_stale = 10")),
         "'discovery_max_stale' expected type 'string', got unconvertible type 'int'"
     );
+}
+
+/// What the CLI and the agent print behind their prefix.
+fn refusal(s: &Sources) -> String {
+    load(s).unwrap_err().refusal()
+}
+
+// req: AGT-001
+#[test]
+fn two_listeners_on_one_port_are_refused() {
+    let cert = "tls { https { cert_file = \"/c\" key_file = \"/k\" } }";
+    for (fragment, want) in [
+        // `fixtures/cli/more/f16-validate.txt`; the other names and the overlaps are unsu text.
+        (
+            "ports { http = 8500 dns = 8500 }",
+            "HTTP address 127.0.0.1:8500 already configured for DNS",
+        ),
+        (
+            "ports { dns = 8500 }\naddresses { dns = \"::ffff:127.0.0.1\" }",
+            "HTTP address 127.0.0.1:8500 already configured for DNS",
+        ),
+        (
+            &format!("ports {{ https = 8500 }}\n{cert}"),
+            "HTTPS address 127.0.0.1:8500 already configured for HTTP",
+        ),
+        (
+            "ports { server = 8500 }",
+            "server RPC address 0.0.0.0:8500 already configured for HTTP",
+        ),
+        (
+            "ports { serf_lan = 8300 }\nbind_addr = \"192.0.2.1\"",
+            "Serf LAN address 192.0.2.1:8300 already configured for server RPC",
+        ),
+        (
+            "ports { serf_wan = 8301 }\nserf_wan = \"192.0.2.1\"",
+            "Serf WAN address 192.0.2.1:8301 already configured for Serf LAN",
+        ),
+        (
+            "client_addr = \"0.0.0.0 127.0.0.1\"",
+            "DNS address 127.0.0.1:8600 already configured for DNS",
+        ),
+        (
+            "client_addr = \"::1 ::\"",
+            "DNS address [::]:8600 already configured for DNS",
+        ),
+    ] {
+        assert_eq!(refusal(&server_hcl(fragment)), want, "{fragment}");
+    }
+    for fragment in [
+        "ports { dns = 8500 }\naddresses { dns = \"127.0.0.2\" }",
+        "ports { server = 8500 }\nbind_addr = \"127.0.0.2\"",
+        // Off, or any free port.
+        "ports { http = 0 https = 0 dns = 0 }",
+        "ports { http = -1 https = -1 dns = -1 serf_wan = -1 }",
+        "ports { serf_lan = 0 serf_wan = 0 }",
+        "client_addr = \":: 0.0.0.0\"",
+        // It depends on the system, so the start tells.
+        "ports { dns = 8500 }\naddresses { dns = \"::\" }",
+    ] {
+        load(&server_hcl(fragment)).unwrap_or_else(|e| panic!("{fragment}: {e}"));
+    }
+    // A client agent has no port of a server and no WAN pool.
+    load(&hcl("ports { server = 8500 serf_wan = 8500 }")).unwrap();
+}
+
+// req: AGT-001
+#[test]
+fn a_port_out_of_range_is_refused() {
+    for key in ["server", "serf_lan", "serf_wan", "http", "https", "dns"] {
+        for port in [65536_i64, 70000, 5_000_000_000] {
+            let fragment = format!("ports {{ {key} = {port} }}");
+            // `fixtures/cli/more/f16-validate.txt`
+            let want = format!("1 error occurred:\n\t* ports.{key}: invalid port: {port}\n\n");
+            assert_eq!(refusal(&server_hcl(&fragment)), want);
+        }
+    }
+    let largest = load(&server_hcl("ports { http = 65535 }")).unwrap();
+    assert_eq!(largest.config.ports.http, 65535);
+    // A server cannot run without its LAN pool. unsu text
+    let want = "ports.serf_lan: invalid port: -1";
+    assert_eq!(err(&server_hcl("ports { serf_lan = -1 }")), want);
+    // Not opened yet, so a config that has it starts.
+    load(&server_hcl("ports { grpc = 70000 grpc_tls = 70000 }")).unwrap();
+}
+
+// req: AGT-001
+#[test]
+fn a_data_dir_is_looked_at_and_not_created() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().display();
+    std::fs::write(tmp.path().join("file"), "").unwrap();
+    std::os::unix::fs::symlink("file", tmp.path().join("link")).unwrap();
+    let with = |dir: &str| Sources {
+        flags: Flags {
+            server: Some(true),
+            data_dir: Some(dir.to_owned()),
+            ..Flags::default()
+        },
+        ..Sources::default()
+    };
+    // `fixtures/cli/more/f16-validate.txt`
+    for name in ["file", "link"] {
+        let want = format!("data_dir \"{base}/{name}\" is not a directory");
+        assert_eq!(refusal(&with(&format!("{base}/{name}"))), want);
+    }
+    let want = |dir: &str| format!("Error getting info on data_dir: stat {dir}: not a directory");
+    let below = format!("{base}/file/x");
+    assert_eq!(refusal(&with(&below)), want(&below));
+    // It begins no line of its own.
+    let odd = refusal(&with(&format!("{below}\nConfiguration is valid!")));
+    assert_eq!(odd, want(&format!("{below}\\nConfiguration is valid!")));
+
+    load(&with(&format!("{base}"))).unwrap();
+    load(&with(&format!("{base}/new/data"))).unwrap();
+    assert!(!tmp.path().join("new").exists());
+    // `-dev` does not use it.
+    let mut dev = with(&format!("{base}/file"));
+    dev.flags.dev = true;
+    load(&dev).unwrap();
+}
+
+// req: AGT-001
+#[test]
+fn acls_are_refused() {
+    // ruling: M4c-Q75 (amended): fail closed until ACLs exist; only "allow" or unset starts.
+    // unsu text
+    for (fragment, set) in [
+        ("acl { enabled = true }", "acl.enabled = true"),
+        (
+            "acl { enabled = true default_policy = \"allow\" }",
+            "acl.enabled = true",
+        ),
+        (
+            "acl { default_policy = \"deny\" }",
+            "acl.default_policy = \"deny\"",
+        ),
+        (
+            "acl { default_policy = \"Deny\" }",
+            "acl.default_policy = \"Deny\"",
+        ),
+        (
+            "acl { default_policy = \"x\" }",
+            "acl.default_policy = \"x\"",
+        ),
+    ] {
+        let want = format!("{set} is set, but unsu has no ACLs yet: remove it to start");
+        assert_eq!(refusal(&server_hcl(fragment)), want, "{fragment}");
+    }
+    load(&server_hcl(
+        "acl { enabled = false default_policy = \"allow\" }",
+    ))
+    .unwrap();
+}
+
+// req: AGT-001, WIRE-006
+#[test]
+fn https_needs_a_certificate() {
+    let with = |tls: &str| server_hcl(&format!("ports {{ https = 8501 }}\n{tls}"));
+    // unsu text
+    assert_eq!(
+        refusal(&with("")),
+        "tls.https: cert_file and key_file must be set when ports.https is above 0"
+    );
+    for one in ["cert_file", "key_file"] {
+        assert_eq!(
+            refusal(&with(&format!("tls {{ https {{ {one} = \"/x\" }} }}"))),
+            "tls.https: cert_file and key_file must be set together"
+        );
+    }
+    // The files are read at the start alone.
+    load(&with("cert_file = \"/nofile\"\nkey_file = \"/nofile\"")).unwrap();
+    load(&server_hcl("tls { https { cert_file = \"/x\" } }")).unwrap();
 }

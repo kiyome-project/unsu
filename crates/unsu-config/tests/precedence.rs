@@ -281,7 +281,11 @@ fn hcl2_expressions_are_syntax_errors() {
 fn port_flags_count_over_files() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.hcl");
-    std::fs::write(&path, "ports {\n  http = 1\n  https = 2\n}\n").unwrap();
+    std::fs::write(
+        &path,
+        "cert_file = \"/c\"\nkey_file = \"/k\"\nports {\n  http = 1\n  https = 2\n}\n",
+    )
+    .unwrap();
     let mut s = common::hcl("");
     s.sources = vec![Source::File(path)];
     s.flags.http_port = Some(9500);

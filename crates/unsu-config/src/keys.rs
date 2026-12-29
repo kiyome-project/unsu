@@ -345,7 +345,7 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
             unwrap(&mut node, 1);
             match &mut node {
                 Node::Map(inner) => check(inner, &path, report)?,
-                other => return Err(wrong_type(path, "map", other)),
+                other => return Err(no_block(&path, other)),
             }
         }
         map.insert(name, node);
@@ -378,6 +378,14 @@ fn wrong_type(path: String, want: &'static str, node: &Node) -> ConfigError {
         path,
         want,
         got: node.go_type(),
+    }
+}
+
+/// config.md §3.1, §3.2
+fn no_block(path: &str, node: &Node) -> ConfigError {
+    ConfigError::WrongShape {
+        path: path.to_owned(),
+        why: format!("expected a map or struct, got \"{}\"", node.go_type()),
     }
 }
 
@@ -435,8 +443,18 @@ fn check_type(path: &str, ty: Ty, node: &mut Node) -> Result<(), ConfigError> {
         (Ty::Int, _) => Err(wrong_type(path.to_owned(), "int", node)),
         (Ty::Float, _) => Err(wrong_type(path.to_owned(), "float64", node)),
         (Ty::Str | Ty::Dur, _) => Err(wrong_type(path.to_owned(), "string", node)),
-        (Ty::List | Ty::Objs, _) => Err(wrong_type(path.to_owned(), "slice", node)),
-        (Ty::StrMap | Ty::Obj, _) => Err(wrong_type(path.to_owned(), "map", node)),
+        // config.md §3.1 and §3.2
+        (Ty::List, Node::Map(_)) => Err(wrong_type(format!("{path}[0]"), "string", node)),
+        (Ty::List, _) => Err(ConfigError::WrongShape {
+            path: path.to_owned(),
+            why: format!(
+                "source data must be an array or slice, got {}",
+                node.go_type()
+            ),
+        }),
+        (Ty::Obj, _) => Err(no_block(path, node)),
+        (Ty::Objs, _) => Err(wrong_type(path.to_owned(), "slice", node)),
+        (Ty::StrMap, _) => Err(wrong_type(path.to_owned(), "map", node)),
     }
 }
 

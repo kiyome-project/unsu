@@ -525,7 +525,29 @@ fn config_error_carries_the_cli_wrapper() {
         ),
         (
             &[server, data, "-bind=999.1.1.1"],
-            "==> bind_addr: invalid ip address: 999.1.1.1\n".into(),
+            "==> 1 error occurred:\n\t* bind_addr: invalid ip address: 999.1.1.1\n\n\n".into(),
+        ),
+        // `fixtures/cli/more/f16-validate.txt`
+        (
+            &[server, data, "-http-port=70000"],
+            "==> 1 error occurred:\n\t* ports.http: invalid port: 70000\n\n\n".into(),
+        ),
+        (
+            &[server, data, "-http-port=8500", "-dns-port=8500"],
+            "==> HTTP address 127.0.0.1:8500 already configured for DNS\n".into(),
+        ),
+        (
+            &[server, "-data-dir=/dev/null/x"],
+            "==> Error getting info on data_dir: stat /dev/null/x: not a directory\n".into(),
+        ),
+        (
+            &[server, "-data-dir=/dev/null"],
+            "==> data_dir \"/dev/null\" is not a directory\n".into(),
+        ),
+        // unsu text
+        (
+            &[server, data, "-hcl", "acl { enabled = true }"],
+            "==> acl.enabled = true is set, but unsu has no ACLs yet: remove it to start\n".into(),
         ),
         (
             &[server, data, "-raft-protocol=2"],
@@ -926,7 +948,6 @@ fn dns_that_cannot_be_served_refuses_the_start() {
             "-alt-domain=a..b",
             "alt_domain must be a DNS name other than the root",
         ),
-        ("-dns-port=70000", "ports.dns: 70000 is not a port"),
     ] {
         let args = [&on(&dir)[..], &[flag.to_owned()]].concat();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -957,9 +978,8 @@ fn a_missing_certificate_refuses_the_start() {
     let (code, log) = agent.ended();
     assert_eq!(code, Some(1), "{log}");
     // ruling: M5-Q14
-    let want = "tls.https: cert_file and key_file must be set when ports.https is above 0";
-    let errors: Vec<&str> = log.lines().filter(|l| l.contains(" ERROR ")).collect();
-    assert!(errors.len() == 1 && errors[0].ends_with(want), "{log}");
+    let want = "==> tls.https: cert_file and key_file must be set when ports.https is above 0\n";
+    assert_eq!(log, want);
     assert!(!dir.exists());
 }
 
@@ -1091,8 +1111,6 @@ fn an_unusable_temporary_directory_ends_a_dev_start() {
 #[test]
 fn an_unusable_data_dir_ends_the_start() {
     let tmp = tmp();
-    let file = tmp.path().join("file");
-    fs::write(&file, "").unwrap();
     let used = tmp.path().join("used");
     // Not by its mode, which does not stop root: another agent of this user has it open.
     fs::create_dir(&used).unwrap();
@@ -1111,10 +1129,9 @@ fn an_unusable_data_dir_ends_the_start() {
     fs::create_dir(&raft).unwrap();
     std::os::unix::fs::symlink("none", raft.join("raft")).unwrap();
 
-    // It cannot be created; nothing can be created in it, by root either; it is in use; what is in
-    // it cannot be used, and is named.
+    // Nothing can be created in it, by root either; it is in use; what is in it cannot be used, and
+    // is named.
     for (dir, what) in [
-        (&*file.join("data"), String::new()),
         (Path::new("/proc"), String::new()),
         (&used, String::new()),
         (&serf, format!("{}/serf: ", serf.display())),

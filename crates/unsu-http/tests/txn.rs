@@ -579,6 +579,7 @@ fn txn_keys_are_refused_not_cleaned() {
         let before = index(&host);
         // http-api.md §9.3; the last two follow its rules, but nothing shows them.
         let traversal = "invalid key name, path traversal is not allowed";
+        let blank = "invalid key name, leading/trailing spaces are not allowed";
         for (key, text) in [
             ("/a", "invalid key name, must not begin with '/'"),
             ("../b", traversal),
@@ -586,6 +587,10 @@ fn txn_keys_are_refused_not_cleaned() {
             ("", "empty key name is not allowed"),
             ("/../b", "invalid key name, must not begin with '/'"),
             ("a/..", traversal),
+            // `fixtures/cli/more/f17-txn.txt`
+            (" lead", blank),
+            ("trail ", blank),
+            (" ", blank),
         ] {
             for verb in ["set", "get", "get-tree", "delete-tree", "frob"] {
                 let got = write(&host.app, json!([set("b"), kv(verb, key)]).to_string()).await;
@@ -598,6 +603,45 @@ fn txn_keys_are_refused_not_cleaned() {
         let sets = json!(stored.map(set)).to_string();
         assert_eq!(write(&host.app, sets).await.0, 200);
         assert_eq!(keys(&host), stored);
+    });
+}
+
+// req: API-003, TXN-001, KV-001
+#[test]
+fn txn_keys_follow_the_recording() {
+    let all = include_str!("../../../fixtures/cli/more/f17-txn.txt");
+    let mut sections = all.split("## ").skip(1);
+    on_host("", async move |host| {
+        let mut asked = 0;
+        while let Some(section) = sections.next() {
+            let (head, want) = section.split_once('\n').unwrap();
+            let sent = head.strip_prefix("PUT /v1/txn, set ").unwrap();
+            let op = json!([set(&quoted(sent))]).to_string();
+            let got = write(&host.app, op).await;
+            let (status, text) = want.trim_end().split_once(' ').unwrap();
+            assert_eq!(got.0.to_string(), status, "{sent}");
+            if status == "200" {
+                // unsu writes the fields in another order.
+                let text = text.replace("<n>", "0");
+                let [mut got, mut want] =
+                    [&got.1, &text].map(|t| serde_json::from_str::<Value>(t).unwrap());
+                without_indexes(&mut got);
+                without_indexes(&mut want);
+                assert_eq!(got, want, "{sent}");
+            } else {
+                assert_eq!(got.1, text, "{sent}");
+            }
+
+            let (head, store) = sections.next().unwrap().split_once('\n').unwrap();
+            assert_eq!(head, format!("{sent}: the store"));
+            let store: Vec<String> = serde_json::from_str(store).unwrap();
+            assert_eq!(keys(&host), store, "{sent}");
+            // Each case began with an empty store.
+            let empty = json!([kv("delete-tree", "x"), kv("delete-tree", "\t")]).to_string();
+            assert_eq!(write(&host.app, empty).await.0, 200);
+            asked += 1;
+        }
+        assert_eq!(asked, 9);
     });
 }
 

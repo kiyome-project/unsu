@@ -240,6 +240,69 @@ fn refused_keys_are_named() {
     });
 }
 
+// req: API-003, KV-001
+#[test]
+fn the_requests_of_the_recorded_keys_are_answered_as_recorded() {
+    let all = include_str!("../../../fixtures/cli/more/f8-keys.txt");
+    on_host("", async |host| {
+        let mut asked = 0;
+        for line in all.lines() {
+            let Some((request, answer)) = line.split_once(" -> ") else {
+                continue;
+            };
+            let mut words = request.split(' ');
+            let (method, path) = (words.next().unwrap(), words.next().unwrap());
+            let got = outcome(&send_body(&host.app, method, path, "v").await);
+            let (status, text) = answer.split_once(' ').unwrap_or((answer, ""));
+            assert_eq!(got.0.to_string(), status, "{line}");
+            // A 200 of a `GET` is shown as its entry, and what a 307 says is no matter of a key.
+            if !(status == "200" && method == "GET" || status == "307") {
+                assert_eq!(got.1.trim_end(), text, "{line}");
+            }
+            asked += 1;
+        }
+        assert_eq!(asked, 101);
+        assert_eq!(stored(&host).0, [""; 0]);
+    });
+}
+
+// req: API-003, KV-001, ARC-6
+#[test]
+fn a_stored_key_with_a_blank_at_its_end_can_be_reached() {
+    on_host("", async |host| {
+        // As an older log or a snapshot has them: the rule is that of the route alone.
+        for key in [" lead", "trail ", "a"] {
+            put(&host.server, key, 0, b"v").await;
+        }
+        let blank = "invalid key name, leading/trailing spaces are not allowed";
+        for sent in ["%20lead", "trail%20", "%20", "a%2F..%2F%20b", "a%2F%20"] {
+            let before = stored(&host);
+            for (method, query) in [("GET", ""), ("GET", "?raw"), ("PUT", ""), ("DELETE", "")] {
+                let got = write(&host.app, method, &format!("{sent}{query}")).await;
+                assert_eq!(got, refused(500, blank), "{method} {sent}{query}");
+            }
+            assert_eq!(stored(&host), before);
+        }
+        // With a prefix they are read and deleted.
+        let all = get(&host.app, "/v1/kv/?keys").await.json();
+        assert_eq!(all, json!([" lead", "a", "trail "]));
+        assert_eq!(
+            get(&host.app, "/v1/kv/%20lead?keys").await.json(),
+            json!([" lead"])
+        );
+        let a = get(&host.app, "/v1/kv/trail%20?recurse").await.json();
+        assert_eq!(
+            (&a[0]["Key"], &a[0]["Value"]),
+            (&json!("trail "), &json!("dg=="))
+        );
+        for sent in ["%20lead", "trail%20"] {
+            let got = write(&host.app, "DELETE", &format!("{sent}?recurse")).await;
+            assert_eq!(got, done(true), "{sent}");
+        }
+        assert_eq!(stored(&host).0, ["a"]);
+    });
+}
+
 // req: API-004, ARC-6
 #[test]
 fn a_separator_has_a_limit() {

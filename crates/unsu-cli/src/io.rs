@@ -162,6 +162,22 @@ mod tests {
         (first, exit, String::from_utf8(err).expect("UTF-8"))
     }
 
+    // req: CLI-002 (cli.md §4, ruling M7-Q5)
+    #[test]
+    fn exit_codes() {
+        for (exit, code) in [
+            (Exit::Ok, 0),
+            (Exit::Error, 1),
+            (Exit::NoMatch, 2),
+            (Exit::Unknown, 127),
+            (Exit::ClosedPipe, 141),
+        ] {
+            // It can only be compared as text.
+            let (got, want) = (ExitCode::from(exit), ExitCode::from(code));
+            assert_eq!(format!("{got:?}"), format!("{want:?}"));
+        }
+    }
+
     // req: CLI-002 (ruling M7-Q15; `fixtures/cli/more/f10-output.txt`)
     #[test]
     fn a_closed_pipe_is_quiet() {

@@ -474,6 +474,14 @@ impl Tree {
         self.int(path).map_or(Ok(default), |v| narrow(path, v))
     }
 
+    /// As `num`, for a port that unsu opens.
+    fn port(&self, path: &str, default: i32) -> Result<i32, ConfigError> {
+        match self.int(path) {
+            Some(n) if n > i64::from(u16::MAX) => Err(bad_port(path, n)),
+            _ => self.num(path, default),
+        }
+    }
+
     /// As `num`, but a negative value is 0, which is no limit.
     fn limit(&self, path: &str, default: i64) -> Result<u32, ConfigError> {
         narrow(path, self.int(path).unwrap_or(default).max(0))
@@ -594,9 +602,31 @@ fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
     T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
 }
 
+// unsu text
+const TWO_SERVERS: &str = "bootstrap_expect = 2: when one of two servers is lost, the other has no leader; use 3 or more, or 1";
+/// config.md §9.8 (`fail-short-key.log`); not observed for an expect of 1.
+const BOOTSTRAP_IS_SET: &str = "bootstrap = true: do not enable unless necessary";
+
+/// What there is to say about how the cluster begins: by a server that `is_alone` with `bootstrap`,
+/// or by as many as are expected, 0 when the config does not say. Never by both.
+fn bootstrap_warnings(is_alone: bool, expected: u32) -> Vec<String> {
+    let waits = format!("bootstrap_expect > 0: expecting {expected} servers");
+    match expected {
+        0 if is_alone => vec![BOOTSTRAP_IS_SET.to_owned()],
+        0 => Vec::new(),
+        2 => vec![TWO_SERVERS.to_owned(), waits],
+        _ => vec![waits],
+    }
+}
+
+fn bad_port(path: &str, n: i64) -> ConfigError {
+    // cli.md §6.10
+    ConfigError::BadValue(format!("{path}: invalid port: {n}"))
+}
+
 fn cidr(key: &str, s: &str) -> Result<Cidr, ConfigError> {
     // config.md §5.8
-    Cidr::parse(s).ok_or_else(|| ConfigError::Invalid(format!("{key}: invalid cidr: {s}")))
+    Cidr::parse(s).ok_or_else(|| ConfigError::BadValue(format!("{key}: invalid cidr: {s}")))
 }
 
 /// One address. A go-sockaddr template fails (ruling: M4c-Q24).
@@ -608,7 +638,7 @@ fn addr(key: &str, s: &str) -> Result<IpAddr, ConfigError> {
     }
     // config.md §9.2: `bind_addr: invalid ip address: 999.1.1.1`
     s.parse()
-        .map_err(|_| ConfigError::Invalid(format!("{key}: invalid ip address: {s}")))
+        .map_err(|_| ConfigError::BadValue(format!("{key}: invalid ip address: {s}")))
 }
 
 /// Addresses separated by spaces, each once (ruling M5-Q18).
@@ -1018,15 +1048,20 @@ pub(crate) fn build(
     };
 
     let ports = Ports {
-        server: t.num("ports.server", 8300)?,
-        serf_lan: t.num("ports.serf_lan", 8301)?,
-        serf_wan: t.num("ports.serf_wan", 8302)?,
-        http: t.num("ports.http", 8500)?,
-        https: t.num("ports.https", -1)?,
-        dns: t.num("ports.dns", 8600)?,
+        server: t.port("ports.server", 8300)?,
+        serf_lan: t.port("ports.serf_lan", 8301)?,
+        serf_wan: t.port("ports.serf_wan", 8302)?,
+        http: t.port("ports.http", 8500)?,
+        https: t.port("ports.https", -1)?,
+        dns: t.port("ports.dns", 8600)?,
+        // Not opened yet, so a config with a wrong one starts.
         grpc: t.num("ports.grpc", -1)?,
         grpc_tls: t.num("ports.grpc_tls", 8503)?,
     };
+    if server && ports.serf_lan < 0 {
+        // A server cannot run without its LAN pool. unsu text
+        return Err(bad_port("ports.serf_lan", ports.serf_lan.into()));
+    }
 
     // Deprecated top-level TLS keys feed `tls.defaults` (config.md §5.4).
     let top = Tls {
@@ -1176,21 +1211,10 @@ pub(crate) fn build(
             quote(&node_name)
         ));
     }
-    if bootstrap_expect > 0 {
-        warnings.push(format!(
-            "bootstrap_expect > 0: expecting {bootstrap_expect} servers"
-        ));
-    }
-    if bootstrap_expect == 2 {
-        warnings.push(
-            "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance"
-                .to_owned(),
-        );
-    }
-    // config.md §9.8 (`fail-short-key.log`); not observed for an expect of 1.
-    if bootstrap && !from_expect {
-        warnings.push("bootstrap = true: do not enable unless necessary".to_owned());
-    }
+    warnings.extend(bootstrap_warnings(
+        bootstrap && !from_expect,
+        bootstrap_expect,
+    ));
     let ui_old = t.bool("ui");
     if ui_old.is_some() {
         // golden `validate-uidir.stderr`

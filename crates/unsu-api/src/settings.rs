@@ -310,6 +310,13 @@ mod tests {
         }
     }
 
+    // req: CLI-002
+    #[test]
+    fn an_empty_secret_is_empty() {
+        assert!(Secret::new("").is_empty());
+        assert!(!Secret::new(" ").is_empty());
+    }
+
     // req: CLI-002, SEC-004 (ruling M7-Q10)
     #[test]
     fn no_text_shows_a_secret() {

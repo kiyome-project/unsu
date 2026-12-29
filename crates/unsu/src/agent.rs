@@ -977,7 +977,7 @@ mod tests {
             (
                 "https-port",
                 "1005",
-                &[],
+                &["-hcl", "cert_file = \"/c\"\nkey_file = \"/k\""],
                 |c| c.ports.https.to_string(),
                 "1005",
             ),

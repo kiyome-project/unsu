@@ -45,7 +45,7 @@ fn wrong_type_names_the_path() {
         ),
         (
             "retry_join = \"a\"",
-            "'retry_join' expected type 'slice', got unconvertible type 'string'",
+            "'retry_join' source data must be an array or slice, got string",
         ),
         (
             "retry_join = [1]",
@@ -59,10 +59,7 @@ fn wrong_type_names_the_path() {
             "node_meta {\n  a = 1.5\n}",
             "'node_meta.a' expected type 'string', got unconvertible type 'float64'",
         ),
-        (
-            "ports = 1",
-            "'ports' expected type 'map', got unconvertible type 'int'",
-        ),
+        ("ports = 1", "'ports' expected a map or struct, got \"int\""),
         (
             "raft_snapshot_interval = 5",
             "'raft_snapshot_interval' expected type 'string', got unconvertible type 'int'",
@@ -77,10 +74,11 @@ fn wrong_type_names_the_path() {
 fn a_key_counts_in_any_case() {
     // ruling: M4d-Q121, config.md §3.1, "Upper and lower case of names".
     let loaded = load(&hcl(
-        "Verify_Incoming = true\nTLS {\n  Internal_RPC {\n    Key_File = \"/k\"\n  }\n}\nACL {\n  Enabled = true\n}",
+        "Verify_Incoming = true\nTLS {\n  Internal_RPC {\n    Key_File = \"/k\"\n  }\n}",
     ))
     .unwrap();
-    assert!(loaded.config.acl_enabled);
+    let acl = err(&hcl("ACL {\n  Enabled = true\n}"));
+    assert!(acl.starts_with("acl.enabled = true"), "{acl}");
     let rpc = loaded.config.tls.internal_rpc;
     assert!(rpc.verify_incoming);
     assert_eq!(rpc.key_file.unwrap().to_str(), Some("/k"));
@@ -131,7 +129,7 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     // Read, for a listener that is not there yet. `domain` is in the name of a server's
     // certificate.
     let loaded = load(&hcl(
-        "domain = \"d.example\"\nports {\n  dns = 1\n  http = 2\n  https = 3\n}",
+        "domain = \"d.example\"\ncert_file = \"/c\"\nkey_file = \"/k\"\nports {\n  dns = 1\n  http = 2\n  https = 3\n}",
     ))
     .unwrap();
     assert_eq!(loaded.ignored, [""; 0]);
@@ -225,10 +223,8 @@ fn http_config_takes_the_keys_of_consul() {
         ] {
             assert_eq!(
                 err(&block(&format!("{key} = {value}"))),
-                // unsu text
-                format!(
-                    "'http_config.{key}' expected type 'slice', got unconvertible type '{got}'"
-                )
+                // config.md §3.1
+                format!("'http_config.{key}' source data must be an array or slice, got {got}")
             );
         }
         assert_eq!(
@@ -236,6 +232,29 @@ fn http_config_takes_the_keys_of_consul() {
             format!("'http_config.{key}[1]' expected type 'string', got unconvertible type 'int'")
         );
     }
+}
+
+// req: AGT-001
+#[test]
+fn a_block_twice_is_refused() {
+    // config.md §3.1 and §3.2
+    for (fragment, path) in [
+        (
+            "service { name = \"a\" }\nservice { name = \"a\" }",
+            "service",
+        ),
+        ("check { name = \"a\" }\ncheck { name = \"b\" }", "check"),
+        ("ports { dns = 1 }\nports { http = 2 }", "ports"),
+        ("ports = []", "ports"),
+    ] {
+        let want = format!("'{path}' expected a map or struct, got \"slice\"");
+        assert_eq!(err(&hcl(fragment)), want, "{fragment}");
+    }
+    // An object is no list of strings, but what stands for its first element.
+    assert_eq!(
+        err(&hcl("retry_join = { a = 1 }")),
+        "'retry_join[0]' expected type 'string', got unconvertible type 'map'"
+    );
 }
 
 // req: AGT-001, ARC-6

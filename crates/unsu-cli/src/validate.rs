@@ -130,11 +130,7 @@ mod tests {
             self.seen += 1;
             let differs = self.differ.iter().any(|(n, _)| *n == name);
             // The texts may differ, but not these, unless that is the reason.
-            let known = [LATER, DEPRECATED];
-            let excused = self
-                .differ
-                .iter()
-                .any(|(n, why)| *n == name && known.contains(why));
+            let excused = self.differ.contains(&(name, DEPRECATED));
             let same = (&got.0, &got.1) == (&want.0, &want.1);
             if (got == want) == differs || !(same || excused) {
                 self.wrong
@@ -154,9 +150,6 @@ mod tests {
     const FILE: &str = "the file is named too";
     const FIRST: &str = "only the first problem is named";
     const DEPRECATED: &str = "unsu does not know the old name of the key";
-    const OWN: &str = "unsu text for a wrong type";
-    /// `unsu agent` finds these when it starts.
-    const LATER: &str = "not checked by the reader of the config";
 
     const DIFFER: &[(&str, &str)] = &[
         ("validate-wrong-format", PLACE),
@@ -169,25 +162,21 @@ mod tests {
         ("validate-ui", IGNORED),
         ("validate-uidir", IGNORED),
         ("validate-sttlbad", FILE),
-        ("validate-slbbad", "without the list of one"),
     ];
 
     const MORE_DIFFER: &[(&str, &str)] = &[
         ("bootstrap_expect = 1", "one line for one thing"),
-        ("bootstrap_expect = 2", "other order, and no link"),
+        (
+            "bootstrap_expect = 2",
+            "says in unsu's words why two servers are too few",
+        ),
         ("a deprecated key", DEPRECATED),
         ("deprecated ACL keys", DEPRECATED),
         ("a warning and an error", DEPRECATED),
         ("two unknown keys", FIRST),
         ("two wrong types", FIRST),
         ("an unknown key and a wrong type", FIRST),
-        ("two ports that are the same", LATER),
-        ("a port out of range", LATER),
-        ("a data_dir that is not there and cannot be", LATER),
-        ("a data_dir that is a file", LATER),
         ("a service with an error", IGNORED),
-        ("two services with one ID", OWN),
-        ("retry_join as a word", OWN),
         ("a duration without a unit", FILE),
     ];
 

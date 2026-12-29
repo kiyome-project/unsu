@@ -289,23 +289,6 @@ fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError
     )))
 }
 
-/// Refuses a config that turns ACLs on or sets a policy other than `allow`: unsu has no ACLs
-/// yet, so it would serve data the operator meant to protect (ruling M4c-Q75 (amended), fail
-/// closed: an allow-list).
-fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
-    let set = if cfg.acl_enabled {
-        "acl.enabled = true".to_owned()
-    } else if cfg.acl_default_policy != "allow" {
-        format!("acl.default_policy = {}", quote(&cfg.acl_default_policy))
-    } else {
-        return Ok(());
-    };
-    // ruling: M4c-Q75 (amended). unsu text
-    Err(StartError::Acl(format!(
-        "{set} is set, but unsu has no ACLs yet: remove it to start"
-    )))
-}
-
 /// What the operator of a server with `cfg` should know at its start: which of its RPC, gossip and
 /// API ports any host can use (WIRE-006, SEC-002, M5-Q29; the accepted risks in the crate docs),
 /// which gossip pool does not listen where it is announced, and whether the API is open to the web
@@ -461,7 +444,8 @@ fn dns_warning(cfg: &Config) -> Option<String> {
 
 /// Refuses options the server must not run with, whoever built them.
 fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
-    refuse_acls(&opts.config)?;
+    // `load` has done this for its configs.
+    unsu_config::check_acls(&opts.config).map_err(|e| StartError::Acl(e.to_string()))?;
     // ruling: M4c-Q47: also for options not built by `from_config`.
     if opts.tls.is_none() {
         refuse_verify_without_material(&opts.config.tls.internal_rpc)?;
