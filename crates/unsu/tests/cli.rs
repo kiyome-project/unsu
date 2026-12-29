@@ -25,7 +25,7 @@ fn unknown_commands_fail() {
         .unwrap()
         .arg("no-such-command")
         .assert()
-        .code(1)
+        .code(127)
         .stderr(predicate::str::is_empty().not());
 }
 
@@ -84,7 +84,7 @@ fn an_output_that_nobody_reads() {
 fn no_command_shows_the_usage() {
     let mut cmd = Command::cargo_bin("unsu").unwrap();
     cmd.assert()
-        .code(1)
+        .code(127)
         .stdout("")
         .stderr(predicate::str::starts_with("Usage: unsu"));
 }

@@ -125,7 +125,8 @@ fn run_in(
     let mut help = false;
     let exit = loop {
         let top = path == "unsu";
-        let unknown = Exit::Error;
+        // cli.md §4
+        let unknown = if top { Exit::Unknown } else { Exit::Error };
         let Some(word) = words.next() else {
             break if help {
                 let _ = io.out(usage(&path, entries).as_bytes());

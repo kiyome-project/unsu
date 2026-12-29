@@ -1308,14 +1308,14 @@ fn secrets_stay_out_of_the_output() {
     let glued = format!("-encrypt:{KEY}");
     let before = format!("--encrypt:{KEY}");
     for (args, code) in [
-        (&["help", &glued][..], 1),
-        (&["help", &before], 1),
-        (&["help", KEY], 1),
+        (&["help", &glued][..], 127),
+        (&["help", &before], 127),
+        (&["help", KEY], 127),
         // What follows is not looked at.
         (&["help", "agent", KEY], 0),
         (&["help", "agent", &before], 0),
-        (&[&before, "agent"], 1),
-        (&[KEY], 1),
+        (&[&before, "agent"], 127),
+        (&[KEY], 127),
     ] {
         let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
         let out = cmd.args(args).output().unwrap();

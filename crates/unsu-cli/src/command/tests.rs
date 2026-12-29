@@ -141,11 +141,11 @@ fn exit_codes() {
             Exit::Ok => "0",
             Exit::Error => "1",
             Exit::NoMatch => "2",
-            Exit::Unknown => "",
+            Exit::Unknown => "127",
             Exit::ClosedPipe => "141",
         };
         let want = golden(&format!("{case}.code"));
-        assert_eq!(code, want.trim().replace("127", "1"), "{args:?}");
+        assert_eq!(code, want.trim(), "{args:?}");
         let silent = |stream| golden(&format!("{case}.{stream}")).is_empty();
         assert_eq!(out.is_empty(), silent("stdout"), "{args:?}: {out}");
         assert_eq!(err.is_empty(), silent("stderr"), "{args:?}: {err}");
@@ -560,7 +560,7 @@ fn arguments_that_are_no_text() {
     let bad = |start: &str| OsString::from_vec([start.as_bytes(), &[0xff]].concat());
     let words = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
     let (exit, _, err) = run_os(TREE, vec![bad("")], &[]);
-    assert_eq!(exit, Some(Exit::Error));
+    assert_eq!(exit, Some(Exit::Unknown));
     assert!(err.starts_with("unknown command (it is not shown"), "{err}");
     // An argument may be any bytes, a path as well, but not a text.
     let probe = |arg| [words(&["kv", "probe"]), vec![arg]].concat();
