@@ -35,6 +35,9 @@ const CONNS: u64 = 1024;
 const CLIENT_TIME: Duration = Duration::from_secs(10);
 /// The wait after an error of a socket, which may last (unsu value).
 const RETRY: Duration = Duration::from_millis(10);
+/// The wait before a refusal for want of a place for long work goes out over TCP: else its client
+/// asks again at once, and that takes the time of all others (unsu value; ruling: M6-Q20).
+const REFUSAL: Duration = Duration::from_secs(1);
 /// The time for lookups under way at the stop (unsu value; ruling: M6-Q28).
 const GRACE: Duration = Duration::from_secs(1);
 
@@ -211,10 +214,13 @@ impl Serving {
             let Some(Ok(Some(query))) = self.stopping.run_until_cancelled(query).await else {
                 return;
             };
-            let reply = {
+            let (reply, is_refusal) = {
                 let _place = self.tcp.acquire().await;
-                self.dns.answer(&query, client, true).await
+                self.dns.reply(&query, client, true).await
             };
+            if is_refusal {
+                self.stopping.run_until_cancelled(sleep(REFUSAL)).await;
+            }
             let Some(reply) = reply else { continue };
             // RFC 1035 §4.2.2
             let Ok(len) = u16::try_from(reply.len()) else {

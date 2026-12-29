@@ -328,12 +328,21 @@ async fn large_lookups_leave_half_of_the_places() {
         // Those over TCP have places of their own.
         let mut open = waiting(to_tcp, large, 8).await;
         let asked = Instant::now();
+        // More than there are places: while their refusals wait, they hold none.
+        let mut too_many = waiting(to_tcp, large, 20).await;
         let mut tcp = connect(to_tcp).await;
-        for (query, want) in [(&node, found()), (&outside(), refused()), (large, failed())] {
+        for (query, want) in [(&node, found()), (&outside(), refused())] {
             assert_eq!(over_udp(to_udp, query).await, want);
             assert_eq!(over_tcp(&mut tcp, query).await.unwrap(), want);
         }
-        assert!(asked.elapsed() < AT_ONCE, "{:?}", asked.elapsed());
+        assert_eq!(over_udp(to_udp, large).await, failed());
+        let at_once = asked.elapsed();
+        assert!(at_once < Duration::from_millis(900), "{at_once:?}");
+        for io in &mut too_many {
+            assert_eq!(read(&next(io).await.unwrap(), large), failed());
+        }
+        let took = asked.elapsed();
+        assert!(took >= Duration::from_secs(1) && took < AT_ONCE, "{took:?}");
         // The first 8 of each still wait, those over TCP beside those over UDP.
         for io in &open {
             let got = io.try_read(&mut [0; 2]);
@@ -378,6 +387,36 @@ async fn large_lookups_leave_half_of_the_places() {
         assert_eq!(over_udp(to_udp, large).await, found());
         assert_eq!(over_tcp(&mut io, large).await.unwrap(), found());
     }
+}
+
+// req: DNS-006, SEC-007
+#[tokio::test]
+async fn the_stop_ends_the_wait_of_a_refusal() {
+    // ruling: M6-Q20, M6-Q28
+    let (server, _dir) = on_loopback(true).await;
+    let service = json!({"Service": "large", "Tags": ["x".repeat(100_000)]});
+    let body = json!({"Node": "n", "Address": "10.9.0.1", "Service": service});
+    register(&server, body).await;
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let to = tcp.local_addr().unwrap();
+    let dns = DnsServer::start(vec![], vec![tcp], dns(&server, ""));
+    let mut permits = Vec::new();
+    for _ in 0..4 {
+        permits.push(Permit::acquire(true).await);
+    }
+    tokio::time::pause();
+    let large = query("large.service.consul", RecordType::A);
+    let _open = waiting(to, &large, 8).await;
+    let mut ninth = waiting(to, &large, 1).await.remove(0);
+    let stop = Instant::now();
+    let _stopping = tokio::spawn(dns.shutdown());
+    let reply = next(&mut ninth).await;
+    assert_eq!(read(&reply.unwrap(), &large), failed());
+    assert!(
+        stop.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        stop.elapsed()
+    );
 }
 
 // req: DNS-006, SEC-007

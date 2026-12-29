@@ -90,10 +90,20 @@ impl Dns {
 
     /// The reply to `packet`, or none (dns.md §14).
     pub async fn answer(&self, packet: &[u8], client: SocketAddr, tcp: bool) -> Option<Vec<u8>> {
+        self.reply(packet, client, tcp).await.0
+    }
+
+    /// As [`Dns::answer`], and whether it is a refusal for want of a place for long work.
+    pub(crate) async fn reply(
+        &self,
+        packet: &[u8],
+        client: SocketAddr,
+        tcp: bool,
+    ) -> (Option<Vec<u8>>, bool) {
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
-            Read::Refuse(m) => return encode(&m, true),
-            Read::Ignore => return None,
+            Read::Refuse(m) => return (encode(&m, true), false),
+            Read::Ignore => return (None, false),
         };
         let (dns, env) = (&self.0.config.dns, &self.0.env);
         let with = Answering {
@@ -110,9 +120,12 @@ impl Dns {
         let [of_udp, of_tcp] = &self.0.long;
         let places = Arc::clone(if tcp { of_tcp } else { of_udp });
         match with_places(places, work).await {
-            Some(reply) => reply,
+            Some(reply) => (reply, false),
             // unsu text
-            None => reply(self.0.failed(&asked, "too many lookups with long work")),
+            None => (
+                reply(self.0.failed(&asked, "too many lookups with long work")),
+                true,
+            ),
         }
     }
 }

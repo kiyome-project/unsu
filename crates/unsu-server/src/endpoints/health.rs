@@ -73,14 +73,15 @@ impl Instance {
 }
 
 /// Whether the service `name` has [`many`] instances and checks of theirs, those of a node once for
-/// each instance.
+/// each instance. The instances alone come first: they are counted for each refused lookup of DNS too.
 pub(super) fn many_checked(s: &Data, name: &str) -> bool {
-    many(s.service_nodes(name).flat_map(|(node, service)| {
-        let checks = |of| s.bound_checks(&node.node, of).map(drop);
-        std::iter::once(())
-            .chain(checks(""))
-            .chain(checks(&service.id))
-    }))
+    many(s.service_nodes(name))
+        || many(s.service_nodes(name).flat_map(|(node, service)| {
+            let checks = |of| s.bound_checks(&node.node, of).map(drop);
+            std::iter::once(())
+                .chain(checks(""))
+                .chain(checks(&service.id))
+        }))
 }
 
 /// The `rows` with their checks, but for those with a check that is not `kept`. The checks of a node
