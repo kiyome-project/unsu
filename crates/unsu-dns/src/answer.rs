@@ -217,8 +217,8 @@ impl Reply<'_> {
                 fits = 0;
                 self.message.metadata.truncation = true;
             }
-            if fits == 0 && self.message.answers.is_empty() && !self.fits(0, compress, room) {
-                // RFC 2181 §9: a SOA or an address that is no answer goes without TC.
+            if !self.fits(fits, compress, room) {
+                // RFC 2181 §9: a SOA or an address that belongs to no answer goes without TC.
                 self.message.authorities.clear();
                 self.message.additionals.clear();
             }
@@ -1479,6 +1479,18 @@ pub(crate) mod tests {
         assert_eq!(
             reply(asked(), address()),
             (ResponseCode::NoError, false, 0, 0)
+        );
+        // dns.md §24: a SOA beside a name, which is an answer and stays.
+        let pointer = || Found::Name(asked().query.name);
+        let soa_of = |name: &str| ask(name, RecordType::SOA);
+        let owner = "1.0.0.10.in-addr.arpa";
+        assert_eq!(
+            reply(soa_of(owner), pointer()),
+            (ResponseCode::NoError, false, 1, 0)
+        );
+        assert_eq!(
+            reply(over_tcp(soa_of(owner)), pointer()),
+            (ResponseCode::NoError, false, 1, 1)
         );
         // Where there is room, they stay.
         assert_eq!(
