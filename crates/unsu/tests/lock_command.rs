@@ -705,7 +705,7 @@ fn one_whose_parent_has_ended_is_killed() {
     )
     .unwrap();
     let work = place.file("work.sh");
-    let text = "trap 'sh \"$1\" & exit' TERM\necho $$ > \"$2\"\nwhile :; do sleep 0.1; done\n";
+    let text = "trap 'trap \"\" TERM; sh \"$1\" & exit' TERM\necho $$ > \"$2\"\nwhile :; do sleep 0.1; done\n";
     fs::write(&work, text).unwrap();
     let args = [
         "-shell=false",

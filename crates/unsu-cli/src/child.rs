@@ -13,6 +13,7 @@ use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 use std::{fs, process};
 
+use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
 use nix::unistd::{Pid, getpgid, getpgrp, getpid, getppid};
@@ -78,7 +79,7 @@ struct Tree {
     /// The group of `unsu lock`, in which its caller can be: never signalled as a whole.
     caller: i32,
     found: Vec<Process>,
-    /// Those with somebody in them at the last look, so their IDs are not those of others.
+    /// Those that were there at every look, so their IDs are not those of others.
     groups: Vec<i32>,
 }
 
@@ -94,11 +95,18 @@ impl Tree {
 
     /// Looks who is there now; whether anybody is.
     fn look(&mut self) -> bool {
+        // One that starts another and ends while /proc is read hides both, but not twice.
+        self.scan() || self.scan()
+    }
+
+    fn scan(&mut self) -> bool {
         let old = std::mem::take(&mut self.found);
         let mut rest = Process::all();
         rest.retain(|p| p.id != self.guard);
+        // The kernel knows better than a scan.
+        let guard = self.guard;
         self.groups
-            .retain(|g| *g == self.guard || rest.iter().any(|p| p.group == *g));
+            .retain(|g| *g == guard || kill(Pid::from_raw(-g), None) != Err(Errno::ESRCH));
         let is_old = |p: &Process| old.iter().any(|o| (o.id, o.start) == (p.id, p.start));
         let (mut new, mut rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_old);
         loop {
@@ -513,7 +521,7 @@ mod tests {
             sh.args(["-c", script]).stdin(Stdio::piped());
             sh.stdout(Stdio::piped()).spawn().expect("a child")
         };
-        let mut child = start("cat <&0 & echo; wait");
+        let mut child = start("exec 3<&0; cat <&3 & echo; wait");
         let id = child.id().cast_signed();
         let mut pipe = child.stdout.take().expect("its output");
         pipe.read_exact(&mut [0]).expect("a line");
