@@ -16,8 +16,11 @@ const LARGE: u16 = 4096;
 const SPARE: usize = 8;
 
 /// The largest query. A name may be a chain of pointers, so the time to parse a packet grows with
-/// the square of its size (ruling: M6-Q21).
+/// the square of its size (rulings: M6-Q21, Q32).
 pub(crate) const LARGEST_QUERY: usize = 4096;
+/// The largest over UDP, where a sender costs nothing: a question has some 270 bytes at most, so
+/// there is room for EDNS options (unsu value; ruling: M6-Q32).
+pub(crate) const LARGEST_UDP_QUERY: usize = 1232;
 
 /// A query to answer: opcode QUERY and one question, of whatever class (dns.md §14).
 #[derive(Debug)]
@@ -88,7 +91,12 @@ pub(crate) fn read(packet: &[u8], tcp: bool) -> Read {
     if op != OpCode::Query {
         return refuse(ResponseCode::NotImp, None);
     }
-    if packet.len() > LARGEST_QUERY || [q_high, q_low] != [0, 1] {
+    let largest = if tcp {
+        LARGEST_QUERY
+    } else {
+        LARGEST_UDP_QUERY
+    };
+    if packet.len() > largest || [q_high, q_low] != [0, 1] {
         return refuse(ResponseCode::FormErr, None);
     }
     if rest.is_empty() {
@@ -513,7 +521,7 @@ mod tests {
             chain[7] = chain[7].wrapping_add(1);
             chain[6] += u8::from(chain[7] == 0);
         }
-        // Good queries of 4096 and 4097 bytes, filled with one record.
+        // Good queries of the largest size and of a byte more, filled with one record.
         let filled = |size: usize| {
             let mut p = packet(QUERY, [1, 1, 0, 0], &[QUESTION, b"\0\0\x0a\0\x01\0\0\0\0"]);
             let rest = size - p.len() - 2;
@@ -521,9 +529,10 @@ mod tests {
             p.resize(size, 0);
             p
         };
-        for tcp in [false, true] {
-            asked(&filled(4096), tcp);
-            for p in [&chain, &filled(4097)] {
+        // ruling: M6-Q32
+        for (tcp, largest) in [(false, 1232), (true, 4096)] {
+            asked(&filled(largest), tcp);
+            for p in [&chain, &filled(largest + 1)] {
                 let Read::Refuse(m) = read(p, tcp) else {
                     panic!("{} bytes are read", p.len());
                 };

@@ -22,7 +22,7 @@ use tracing::{debug, warn};
 use unsu_server::{Conns, Full, Rare};
 
 use crate::Dns;
-use crate::packet::LARGEST_QUERY;
+use crate::packet::{LARGEST_QUERY, LARGEST_UDP_QUERY};
 
 /// The lookups at a time, once for UDP and once for TCP (unsu value; ruling: M6-Q20).
 const LOOKUPS: usize = 16;
@@ -139,7 +139,7 @@ impl Serving {
 
     async fn packets(self, socket: Arc<UdpSocket>) {
         // One byte more than a query may have, which tells that it is longer.
-        let mut packet = [0; LARGEST_QUERY + 1];
+        let mut packet = [0; LARGEST_UDP_QUERY + 1];
         loop {
             // The place comes first, so that what waits is in the kernel (ruling: M6-Q20); but a
             // socket that nobody asks holds none.
