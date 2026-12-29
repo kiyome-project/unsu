@@ -1,0 +1,86 @@
+## 'k<': set
+PUT 200 true
+
+## 'k>': set
+PUT 200 true
+
+## 'k&': set
+PUT 200 true
+
+## 'k\u2028': set
+PUT 400 , txn 200
+
+## 'k\u2029': set
+PUT 400 , txn 200
+
+## 'k"': set
+PUT 200 true
+
+## 'k\\': set
+PUT 200 true
+
+## 'k\x01': set
+PUT 400 , txn 200
+
+## 'k\x08': set
+PUT 400 , txn 200
+
+## 'k\t': set
+PUT 400 , txn 200
+
+## 'k\n': set
+PUT 400 , txn 200
+
+## 'k\x0c': set
+PUT 400 , txn 200
+
+## 'k\r': set
+PUT 400 , txn 200
+
+## 'k\x1f': set
+PUT 400 , txn 200
+
+## 'k\x7f': set
+PUT 400 , txn 200
+
+## 'k\x80': set
+PUT 400 , txn 200
+
+## 'k\xfc': set
+PUT 200 true
+
+## 'k\U0001f600': set
+PUT 200 true
+
+## b'k\xff': set
+PUT 200 true
+
+## 'k/': set
+PUT 200 true
+
+## "k'": set
+PUT 200 true
+
+## consul kv export "": exit 0, stdout as bytes
+b'[\n\t{\n\t\t"key": "k\\u0001",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\b",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\t",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\n",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\f",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\r",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\u001f",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\"",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\u0026",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\'",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k/",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\u003c",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\u003e",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\\\",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\x7f",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\xc2\x80",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\xc3\xbc",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\u2028",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\\u2029",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\xf0\x9f\x98\x80",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t},\n\t{\n\t\t"key": "k\xef\xbf\xbd",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t}\n]\n'
+
+## consul kv export k<: exit 0, stdout as bytes
+b'[\n\t{\n\t\t"key": "k\\u003c",\n\t\t"flags": 0,\n\t\t"value": "dg=="\n\t}\n]\n'
+
+## consul kv get -detailed -recurse k: exit 0, stdout as bytes
+b'CreateIndex      <n>\nFlags            0\nKey              k\x01\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\x08\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k      \nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\n\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\n\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\r\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\x1f\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k"\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k&\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\'\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k/\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k<\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k>\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\\\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\x7f\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\xc2\x80\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\xc3\xbc\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\xe2\x80\xa8\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\xe2\x80\xa9\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\xf0\x9f\x98\x80\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n\nCreateIndex      <n>\nFlags            0\nKey              k\xef\xbf\xbd\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            v\n'
+
+## consul kv get -keys k: exit 0, stdout as bytes
+b'k\x01\nk\x08\nk\t\nk\n\nk\x0c\nk\r\nk\x1f\nk"\nk&\nk\'\nk/\nk<\nk>\nk\\\nk\x7f\nk\xc2\x80\nk\xc3\xbc\nk\xe2\x80\xa8\nk\xe2\x80\xa9\nk\xf0\x9f\x98\x80\nk\xef\xbf\xbd\n'
+
+## consul kv get -recurse k: exit 0, stdout as bytes
+b'k\x01:v\nk\x08:v\nk\t:v\nk\n:v\nk\x0c:v\nk\r:v\nk\x1f:v\nk":v\nk&:v\nk\':v\nk/:v\nk<:v\nk>:v\nk\\:v\nk\x7f:v\nk\xc2\x80:v\nk\xc3\xbc:v\nk\xe2\x80\xa8:v\nk\xe2\x80\xa9:v\nk\xf0\x9f\x98\x80:v\nk\xef\xbf\xbd:v\n'
+
+## consul kv get -detailed value (a\tb\fc\vd\r): stdout as bytes
+b'CreateIndex      <n>\nFlags            0\nKey              value\nLockIndex        <n>\nModifyIndex      <n>\nSession          -\nValue            a      b\nc      d\r\n'
+
+## GET /v1/kv/?keys as bytes
+b'["k\\u0001","k\\b","k\\t","k\\n","k\\f","k\\r","k\\u001f","k\\"","k\\u0026","k\'","k/","k\\u003c","k\\u003e","k\\\\","k\x7f","k\xc2\x80","k\xc3\xbc","k\\u2028","k\\u2029","k\xf0\x9f\x98\x80","k\\ufffd"]'
+
+## GET /v1/kv/?recurse as bytes
+b'[{"LockIndex":<n>,"Key":"k\\u0001","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\b","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\t","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\n","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\f","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\r","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\u001f","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\"","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\u0026","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\'","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k/","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\u003c","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\u003e","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\\\","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\x7f","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\xc2\x80","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\xc3\xbc","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\u2028","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\u2029","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\xf0\x9f\x98\x80","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>},{"LockIndex":<n>,"Key":"k\\ufffd","Flags":0,"Value":"dg==","CreateIndex":<n>,"ModifyIndex":<n>}]'

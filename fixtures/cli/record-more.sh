@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Records what record.sh leaves out (docs/protocol/cli.md, section 2.1): `lock` in detail, settings, errors, edge cases.
-#   fixtures/cli/record-more.sh OUTDIR [GROUP...]     # all groups without GROUP: f1 f2 f3 (lock) f4 ... f12 f14 f15 f16
+#   fixtures/cli/record-more.sh OUTDIR [GROUP...]     # all groups without GROUP: f1 f2 f3 (lock) f4 ... f12 f14 f15 f16 f17
 # One throw-away container holds everything: the `consul` binary of the pinned image, its agents (all on loopback
 # addresses), a logging proxy for each command, and more.py or more_f4.py. Its network has no way out. Nothing of the
 # `reference` cluster is used or changed. Run twice (at the same time with ADDR=10.92.78.12) and compare:
@@ -31,7 +31,7 @@ podman create --name "$NAME-image" "$IMAGE" >/dev/null
 podman cp "$NAME-image:/bin/consul" "$TMP/consul"
 
 lock=() rest=()
-[ $# -gt 0 ] || set -- f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f14 f15 f16
+[ $# -gt 0 ] || set -- f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f14 f15 f16 f17
 for g in "$@"; do case $g in f[123] | f[123]_*) lock+=("$g") ;; *) rest+=("$g") ;; esac done
 record() { # SCRIPT GROUP...
     podman run --rm --init --name "$NAME" --network "$NET:ip=$ADDR" --memory 4g --dns-search . -e "MY_IP=$ADDR" \

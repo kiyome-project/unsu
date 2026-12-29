@@ -1,4 +1,4 @@
-"""Records the CLI facts F4 to F16 of M7. The harness is more.py; the usage and the files are the same."""
+"""Records the CLI facts F4 to F17 of M7. The harness is more.py; the usage and the files are the same."""
 import gzip
 import hashlib
 import io
@@ -6,6 +6,7 @@ import json
 import os
 import re
 import select
+import shutil
 import socket
 import socketserver
 import ssl
@@ -15,6 +16,7 @@ import tarfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
 
 import more
 from more import AGENTS, C1, CONSUL, ENV, S1, Case, Proxy, Run, agent, api, clean, server_up, start_agents, until
@@ -871,7 +873,72 @@ def f16():
     c.save()
 
 
-GROUPS = {f"f{n}": globals().get(f"f{n}") for n in range(4, 17)}
+STARTS = 12
+
+
+def f17():
+    """The catalog right after the start; the bytes of `kv export`; keys that a transaction takes."""
+    c = Case("f17-catalog")
+    c.mask.pinned = True
+    seen = set()
+    for i in range(STARTS):  # each from nothing: how long the first state lasts is a race
+        if "s1" in AGENTS:
+            AGENTS["s1"].kill()
+            AGENTS.pop("s1").wait()
+            shutil.rmtree("/tmp/data-s1")
+        starter = threading.Thread(target=start_agents)
+        starter.start()
+        first = full = None
+        while full is None or time.monotonic() < full + (10 if i == STARTS - 1 else 0):
+            try:
+                status, body = api("GET", "/v1/catalog/nodes", raw=True)
+            except OSError:
+                continue
+            nodes = json.loads(body) if status == 200 else []
+            if nodes:
+                seen.add(c.mask(body))
+                first = first or time.monotonic()
+                if full is None and nodes[0]["TaggedAddresses"]:
+                    full = time.monotonic()
+        starter.join()
+        c.time("from the first answer with a node to the first with tagged addresses", full - first)
+    c.add(f"GET /v1/catalog/nodes: the different answers with a node, over {STARTS} starts from nothing and 10 s after the last, by length", "\n".join(sorted(seen, key=len)))
+    api("PUT", "/v1/catalog/register", {"Node": "x", "Address": "192.0.2.1", "NodeMeta": {"consul-version": "2.1.1"}})
+    c.run("the server, and a node registered without tagged addresses", Run("catalog", "nodes", "-detailed").wait())
+    c.save()
+    api("PUT", "/v1/catalog/deregister", {"Node": "x"})
+
+    c = Case("f17-export")
+    clean()
+    keys = ["k<", "k>", "k&", "k\u2028", "k\u2029", 'k"', "k\\", "k\x01", "k\b", "k\t", "k\n", "k\f", "k\r", "k\x1f", "k\x7f", "k\u0080", "kü", "k\U0001f600", b"k\xff", "k/", "k'"]
+    for k in keys:
+        status, body = api("PUT", "/v1/kv/" + quote(k, safe="/"), b"v", raw=True)
+        line = f"PUT {status} {body.strip()}"
+        if status != 200:
+            line += f", txn {api('PUT', '/v1/txn', [{'KV': {'Verb': 'set', 'Key': k, 'Value': 'dg=='}}], raw=True)[0]}"
+        c.add(f"{ascii(k)}: set", line)
+    index = lambda b: re.sub(rb'(Index"?[ :]+)\d+', rb"\1<n>", b)
+    for args in (["export", ""], ["export", "k<"], ["get", "-detailed", "-recurse", "k"], ["get", "-keys", "k"], ["get", "-recurse", "k"]):
+        r = Run("kv", *args).wait()
+        c.add("consul kv " + " ".join(a or '""' for a in args) + f": exit {r.code}, stdout as bytes", repr(index(r.out)))
+    api("PUT", "/v1/kv/value", b"a\tb\fc\vd\r")
+    c.add(r"consul kv get -detailed value (a\tb\fc\vd\r): stdout as bytes", repr(index(Run("kv", "get", "-detailed", "value").wait().out)))
+    api("DELETE", "/v1/kv/value")
+    for path in ("/v1/kv/?keys", "/v1/kv/?recurse"):
+        c.add(f"GET {path} as bytes", repr(index(api("GET", path, raw=True)[1].encode())))
+    c.save()
+
+    c = Case("f17-txn")
+    clean()
+    for k in (" lead", "trail ", " ", "\tlead", "x//y", "x//", "/lead", "//lead", "x/"):
+        status, body = api("PUT", "/v1/txn", [{"KV": {"Verb": "set", "Key": k, "Value": "dg=="}}], raw=True)
+        c.add(f"PUT /v1/txn, set {k!r}", f"{status} {body}")
+        c.add(f"{k!r}: the store", api("GET", "/v1/kv/?keys", raw=True)[1])
+        clean()
+    c.save()
+
+
+GROUPS = {f"f{n}": globals().get(f"f{n}") for n in range(4, 18)}
 
 if __name__ == "__main__":
     more.OUT = sys.argv[1]
@@ -879,3 +946,4 @@ if __name__ == "__main__":
         if GROUPS.get(name):  # f13 is part of f11: one cluster
             print(name, flush=True)
             GROUPS[name]()
+            more.save_times()

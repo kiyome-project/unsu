@@ -269,6 +269,13 @@ class Run:
         return self
 
 
+def save_times():
+    old = {}
+    if os.path.exists(f"{OUT}/times.json"):
+        old = json.load(open(f"{OUT}/times.json"))
+    json.dump({**old, **TIMES}, open(f"{OUT}/times.json", "w"), indent=1, sort_keys=True)
+
+
 class Case:
     """The files of one case. Everything in it shares one numbering of the IDs."""
 
@@ -883,7 +890,4 @@ if __name__ == "__main__":
         for f in GROUPS.get(name) or [globals()[name]]:
             print(f.__name__, flush=True)
             f()
-            old = {}
-            if os.path.exists(f"{OUT}/times.json"):
-                old = json.load(open(f"{OUT}/times.json"))
-            json.dump({**old, **TIMES}, open(f"{OUT}/times.json", "w"), indent=1, sort_keys=True)
+            save_times()

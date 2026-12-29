@@ -1,0 +1,12 @@
+## GET /v1/catalog/nodes: the different answers with a node, over 12 starts from nothing and 10 s after the last, by length
+[{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"127.0.0.11","Datacenter":"m7","TaggedAddresses":null,"Meta":{"consul-version":"2.1.1"},"CreateIndex":<n>,"ModifyIndex":<n>}]
+[{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"127.0.0.11","Datacenter":"m7","TaggedAddresses":{"lan":"127.0.0.11","lan_ipv4":"127.0.0.11","wan":"127.0.0.11","wan_ipv4":"127.0.0.11"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":<n>,"ModifyIndex":<n>}]
+
+## the server, and a node registered without tagged addresses: consul catalog nodes -detailed
+exit 0
+stdout: Node  ID                                    Address     DC  TaggedAddresses                                                           Meta
+stdout: s1    00000000-0000-4000-8000-000000000011  127.0.0.11  m7  lan=127.0.0.11, lan_ipv4=127.0.0.11, wan=127.0.0.11, wan_ipv4=127.0.0.11  consul-network-segment=, consul-version=2.1.1
+stdout: x                                           192.0.2.1   m7                                                                            consul-version=2.1.1
+
+## the server, and a node registered without tagged addresses: requests
+GET /v1/catalog/nodes -> 200 [{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"127.0.0.11","Datacenter":"m7","TaggedAddresses":{"lan":"127.0.0.11","lan_ipv4":"127.0.0.11","wan":"127.0.0.11","wan_ipv4":"127.0.0.11"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":<n>,"ModifyIndex":<n>},{"ID":"","Node":"x","Address":"192.0.2.1","Datacenter":"m7","TaggedAddresses":null,"Meta":{"consul-version":"2.1.1"},"CreateIndex":<n>,"ModifyIndex":<n>}]
