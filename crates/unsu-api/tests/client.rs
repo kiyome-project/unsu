@@ -887,6 +887,10 @@ fn http_goes_through_a_proxy() {
              proxyconnect tcp: dial tcp {nobody}: connect: connection refused"
         )
     );
+    // The dot at the end keeps the search list of the host out.
+    let got = child(&[agent(), via("HTTP_PROXY", &"nosuch.invalid.:1")]);
+    let want = "proxyconnect tcp: dial tcp: lookup nosuch.invalid.: ";
+    assert!(got.starts_with("unsent ") && got.contains(want), "{got}");
     // It took the request and says nothing, or that the agent did not answer: who knows.
     for (reply, want) in [
         (

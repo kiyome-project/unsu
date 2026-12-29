@@ -43,12 +43,47 @@ impl Error {
     #[must_use]
     pub fn may_have_been_done(&self) -> bool {
         match self {
-            Self::Lost(_) | Self::Decode(_) => true,
             // A gateway that lost the server (RFC 9110 §15.6.3 to §15.6.5): some answer 503 for that.
-            Self::Status { code, .. } => matches!(code, 502..=504),
-            Self::Settings(_) | Self::Connect(_) | Self::File(_) => false,
+            Self::Lost(_)
+            | Self::Decode(_)
+            | Self::Status {
+                code: 502..=504, ..
+            } => true,
+            Self::Status { code: 500, body } => was_proposed(body),
+            Self::Settings(_) | Self::Connect(_) | Self::File(_) | Self::Status { .. } => false,
         }
     }
+}
+
+/// Whether the text of a 500 leaves open what became of a write: it was proposed, or sent on to the
+/// leader. All others refuse it.
+fn was_proposed(text: &str) -> bool {
+    // `http-api.md` §3.7: once for each server that sent it on; what the store refused
+    const BEFORE: [&str; 3] = [
+        "rpc error making call: ",
+        "raft apply failed: ",
+        "apply failed: ",
+    ];
+    const OPEN: [&str; 9] = [
+        "No cluster leader",
+        // `http-api.md` §9.11
+        "leadership transfer in progress",
+        // The texts of unsu's servers: `LEADER_CHANGED`, `ProposeError`, `RestoreError`, and what
+        // its clients get in place of a halt and of an error of Raft
+        "the leader changed ",
+        "no commit within ",
+        "the restore was proposed ",
+        "internal error: ",
+        // `CallError` of kiyome-rpc: the leader may have it
+        "RPC call timed out",
+        "RPC reply: ",
+        "reply Seq ",
+    ];
+    let mut text = text;
+    while let Some(rest) = BEFORE.iter().find_map(|b| text.strip_prefix(b)) {
+        text = rest;
+    }
+    OPEN.iter().any(|open| text.starts_with(open)) || text.contains(" (os error ")
 }
 
 /// The error of an operation of the system as Go writes it (cli.md §4.1): without its number.
@@ -125,11 +160,13 @@ pub(crate) fn why(e: &reqwest::Error, peer: &str, host: &str, reading: bool) -> 
                 | AlertDescription::HandshakeFailure
         ))
     );
-    let unsent = e.is_connect() || certificate;
+    let unsent = !reading && (e.is_connect() || certificate);
     let text = if let Some(tls) = tls {
         tls_text(tls)
     } else if e.is_dns() {
-        format!("dial tcp: lookup {host}: no such host")
+        // `peer` without its address
+        let dial = peer.rsplit_once(' ').map_or(peer, |(dial, _)| dial);
+        format!("{dial}: lookup {host}: {}", lookup(&chain(e)))
     } else if e.is_timeout() {
         if unsent {
             format!("{peer}: no connection in time")
@@ -158,6 +195,15 @@ pub(crate) fn why(e: &reqwest::Error, peer: &str, host: &str, reading: bool) -> 
         chain(e)
     };
     (unsent, text)
+}
+
+/// Why a lookup failed, from the text of the standard library: it keeps no code.
+fn lookup(text: &str) -> &str {
+    let why = text.strip_prefix("failed to lookup address information: ");
+    match why.unwrap_or(text) {
+        "Name or service not known" | "No address associated with hostname" => "no such host",
+        why => why,
+    }
 }
 
 /// cli.md §4.1 where a text was recorded, else that of rustls.
@@ -206,6 +252,74 @@ mod tests {
             (status(504), true),
         ] {
             assert_eq!(e.may_have_been_done(), want, "{e:?}");
+        }
+    }
+
+    // req: CLI-002 (ruling M7-Q12)
+    #[test]
+    fn a_500_for_a_write_that_was_proposed() {
+        for (body, want) in [
+            ("No cluster leader", true),
+            ("rpc error making call: No cluster leader", true),
+            (
+                "rpc error making call: rpc error making call: No cluster leader",
+                true,
+            ),
+            (
+                "rpc error making call: the leader changed during the call",
+                true,
+            ),
+            (
+                "raft apply failed: no commit within the propose timeout",
+                true,
+            ),
+            ("apply failed: no commit within the propose timeout", true),
+            ("raft apply failed: leadership transfer in progress", true),
+            ("raft apply failed: internal error: raft", true),
+            (
+                "the restore was proposed but did not apply within 30s; it may still apply",
+                true,
+            ),
+            ("rpc error making call: RPC call timed out", true),
+            (
+                "rpc error making call: Connection reset by peer (os error 104)",
+                true,
+            ),
+            // refused
+            ("", false),
+            ("raft apply failed: invalid session \"x\"", false),
+            (
+                "raft apply failed: invalid session \"No cluster leader\"",
+                false,
+            ),
+            ("rpc error making call: Must provide node", false),
+            ("rpc error making call: No path to datacenter", false),
+        ] {
+            let e = Error::Status {
+                code: 500,
+                body: body.to_owned(),
+            };
+            assert_eq!(e.may_have_been_done(), want, "{body}");
+        }
+    }
+
+    // req: CLI-002 (cli.md §4.1)
+    #[test]
+    fn why_a_lookup_failed() {
+        let system = |why| format!("failed to lookup address information: {why}");
+        for (e, want) in [
+            (system("Name or service not known"), "no such host"),
+            (
+                system("No address associated with hostname"),
+                "no such host",
+            ),
+            (
+                system("Temporary failure in name resolution"),
+                "Temporary failure in name resolution",
+            ),
+            ("odd".to_owned(), "odd"),
+        ] {
+            assert_eq!(lookup(&e), want);
         }
     }
 

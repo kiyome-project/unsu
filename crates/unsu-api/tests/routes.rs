@@ -656,9 +656,17 @@ async fn a_restore_sends_the_file() {
         .await
         .expect_err("lost");
     assert!(matches!(e, Error::Lost(_)), "{e:?}");
-    // The file is shorter than it was: the server never sees a whole request.
+    // The file is shorter than it was, or cannot be read: the server never sees a whole request.
     let count = server.seen().len();
-    let e = c.snapshot_restore(again(), len + 1, &query).await;
-    assert!(e.is_err());
+    let dir = std::fs::File::open(std::env::temp_dir()).expect("a directory");
+    for (file, len, want) in [
+        (again(), len + 1, "the file is shorter than it was"),
+        (dir, 5, "is a directory"),
+    ] {
+        let e = c.snapshot_restore(file, len, &query).await;
+        let e = e.expect_err(want);
+        assert!(matches!(e, Error::File(_)), "{e:?}");
+        assert_eq!(e.to_string(), want);
+    }
     assert_eq!(server.seen().len(), count);
 }

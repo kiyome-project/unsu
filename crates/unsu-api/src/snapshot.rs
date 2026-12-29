@@ -3,12 +3,12 @@
 use std::fs::File;
 use std::io::{self, Seek};
 use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::sync::{Arc, OnceLock};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use reqwest::Method;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf, Take};
 use tokio::sync::Notify;
 use tokio::time::{sleep, timeout};
 use tokio_util::io::ReaderStream;
@@ -20,17 +20,38 @@ use crate::{Client, Error, Query};
 /// Without a byte for so long a transfer ends. As a whole it may take any time (ruling M7-Q14).
 const SILENCE: Duration = Duration::from_mins(15);
 
-/// Says after each read that there was one.
-struct Watched<R>(R, Arc<Notify>);
+/// What the reading of a file has come to.
+#[derive(Default)]
+struct Progress {
+    read: Notify,
+    failed: OnceLock<String>,
+}
 
-impl<R: AsyncRead + Unpin> AsyncRead for Watched<R> {
+/// Says after each read that there was one, and keeps the error that ends the request.
+struct Watched(Take<tokio::fs::File>, Arc<Progress>);
+
+impl AsyncRead for Watched {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        self.1.notify_one();
-        Pin::new(&mut self.0).poll_read(cx, buf)
+        self.1.read.notify_one();
+        let before = buf.filled().len();
+        let read = ready!(Pin::new(&mut self.0).poll_read(cx, buf));
+        let short = self.0.limit() > 0 && buf.filled().len() == before;
+        let read = read.and_then(|()| {
+            let why = "the file is shorter than it was";
+            if short {
+                Err(io::Error::other(why))
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(e) = &read {
+            let _ = self.1.failed.set(os_text(e));
+        }
+        Poll::Ready(read)
     }
 }
 
@@ -67,7 +88,8 @@ impl Client {
     /// Replaces the state of the datacenter by the snapshot in the first `len` bytes of `file`.
     ///
     /// # Errors
-    /// Any of [`Error`]; look at [`Error::may_have_been_done`].
+    /// Any of [`Error`]; look at [`Error::may_have_been_done`]. [`Error::File`] if `file` cannot be
+    /// read up to `len`: no server gets a whole request then.
     pub async fn snapshot_restore(
         &self,
         mut file: File,
@@ -75,9 +97,9 @@ impl Client {
         query: &Query,
     ) -> Result<(), Error> {
         file.rewind().map_err(|e| Error::File(os_text(&e)))?;
-        let read = Arc::new(Notify::new());
+        let progress = Arc::new(Progress::default());
         let file = tokio::fs::File::from_std(file).take(len);
-        let stream = ReaderStream::with_capacity(Watched(file, Arc::clone(&read)), 1 << 16);
+        let stream = ReaderStream::with_capacity(Watched(file, Arc::clone(&progress)), 1 << 16);
         let body = Body::Stream(reqwest::Body::wrap_stream(stream), len);
         // `-stale` has no effect (ruling M7-Q26).
         let query = dc(query.dc.as_deref());
@@ -85,8 +107,14 @@ impl Client {
         tokio::pin!(answer);
         loop {
             tokio::select! {
-                answer = &mut answer => return answer.map(drop),
-                () = read.notified() => {}
+                answer = &mut answer => {
+                    let failed = progress.failed.get();
+                    return match (answer, failed) {
+                        (Err(_), Some(why)) => Err(Error::File(why.clone())),
+                        (answer, _) => answer.map(drop),
+                    };
+                }
+                () = progress.read.notified() => {}
                 () = sleep(SILENCE) => return Err(self.silent("Put")),
             }
         }
