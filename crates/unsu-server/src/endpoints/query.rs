@@ -158,10 +158,14 @@ fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, check: &HealthCheck) -> 
 fn is_large(q: &ServiceQuery) -> bool {
     let lists = [&q.tags, &q.ignore_check_i_ds, &q.failover.datacenters];
     let maps = [&q.node_meta, &q.service_meta];
+    let targets = &q.failover.targets;
     let sizes = || {
         let lists = lists.into_iter().flatten().flatten().map(String::len);
         let maps = maps.into_iter().flatten().flatten();
-        lists.chain(maps.map(|(k, v)| k.len() + v.len()))
+        let targets = targets.iter().flatten();
+        lists
+            .chain(maps.map(|(k, v)| k.len() + v.len()))
+            .chain(targets.map(|t| t.datacenter.len() + t.peer.len()))
     };
     let texts = [&q.service, &q.near, &q.peer, &q.sameness_group].map(String::len);
     many(sizes()) || sizes_are_large(sizes().chain(texts))
@@ -386,6 +390,8 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use unsu_structs::QueryFailoverTarget;
+
     use super::super::MANY;
     use super::*;
     use crate::offload::LARGE;
@@ -482,6 +488,7 @@ mod tests {
                 of(&|q| q.tags = list(n)),
                 of(&|q| q.ignore_check_i_ds = list(n)),
                 of(&|q| q.failover.datacenters = list(n)),
+                of(&|q| q.failover.targets = Some(vec![QueryFailoverTarget::default(); n])),
                 of(&|q| q.node_meta = map(n)),
                 of(&|q| q.service_meta = map(n)),
                 of(&|q| (q.tags, q.node_meta) = (list(n - 500), map(500))),
@@ -500,6 +507,18 @@ mod tests {
                 of(&|q| q.peer = text()),
                 of(&|q| q.sameness_group = text()),
                 of(&|q| q.tags = Some(vec![text()])),
+                of(&|q| {
+                    q.failover.targets = Some(vec![QueryFailoverTarget {
+                        datacenter: text(),
+                        ..QueryFailoverTarget::default()
+                    }]);
+                }),
+                of(&|q| {
+                    q.failover.targets = Some(vec![QueryFailoverTarget {
+                        peer: text(),
+                        ..QueryFailoverTarget::default()
+                    }]);
+                }),
                 of(&|q| q.service_meta = Some([(text(), String::new())].into())),
                 of(&|q| q.node_meta = Some([(String::new(), text())].into())),
             ] {
