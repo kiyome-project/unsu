@@ -10,15 +10,20 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+# `kv import` reads JSON with the errors of Go
+kiyome-http.workspace = true
 # `members -status`
 regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 unsu-api.workspace = true
 unsu-config.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+percent-encoding.workspace = true
+proptest.workspace = true
 tempfile.workspace = true
 
 [lints]

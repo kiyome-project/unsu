@@ -9,6 +9,7 @@ pub mod flags;
 pub mod global;
 mod info;
 pub mod io;
+mod kv;
 mod members;
 pub mod table;
 mod validate;

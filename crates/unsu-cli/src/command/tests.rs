@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -87,6 +88,67 @@ pub(crate) fn golden(name: &str) -> String {
     fs::read_to_string(format!("{dir}/{name}")).expect(name)
 }
 
+/// Reads a request: its head and its body.
+fn request(stream: &mut impl Read) -> (String, Vec<u8>) {
+    let (mut head, mut byte) = (Vec::new(), [0]);
+    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).expect("UTF-8");
+    let len = head.to_lowercase();
+    let len = len.lines().find_map(|l| l.strip_prefix("content-length: "));
+    let mut body = vec![0; len.map_or(0, |n| n.parse().expect("a length"))];
+    stream.read_exact(&mut body).expect("the body");
+    (head, body)
+}
+
+/// A command that ran against a server.
+pub(crate) struct Ran {
+    pub exit: Exit,
+    pub err: String,
+    /// The first line, without the version of HTTP, and the body.
+    pub requests: Vec<(String, Vec<u8>)>,
+}
+
+/// Runs `unsu ARGS` against a server that gives one of `answers` to each request, in this order;
+/// `None` closes the connection in place of an answer, and so does the end of the list.
+pub(crate) fn talk(
+    args: &[&OsStr],
+    mut stdin: &[u8],
+    out: &mut dyn Write,
+    answers: Vec<Option<(u16, String)>>,
+) -> Ran {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address").to_string();
+    let (tx, rx) = channel();
+    thread::spawn(move || {
+        let answers = answers.into_iter().chain(std::iter::repeat(None));
+        for (stream, answer) in listener.incoming().zip(answers) {
+            let mut stream = stream.expect("a connection");
+            let (head, body) = request(&mut stream);
+            let line = head.lines().next().unwrap_or_default();
+            let line = line.trim_end_matches(" HTTP/1.1").to_owned();
+            if tx.send((line, body)).is_err() {
+                return;
+            }
+            if let Some((status, text)) = answer {
+                let len = text.len();
+                let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {len}\r\n\r\n");
+                let _ = stream.write_all(format!("{head}{text}").as_bytes());
+            }
+        }
+    });
+    let env = |name: &str| (name == "CONSUL_HTTP_ADDR").then(|| OsString::from(&address));
+    let args = args.iter().map(|&a| a.to_owned()).collect();
+    let mut err = Vec::new();
+    let exit = run_in(TREE, args, &env, Io::new(&mut stdin, out, &mut err));
+    Ran {
+        exit: exit.expect("not `agent`"),
+        err: String::from_utf8(err).expect("UTF-8"),
+        requests: rx.try_iter().collect(),
+    }
+}
+
 /// A server on loopback; its address and the requests.
 fn server(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -95,11 +157,7 @@ fn server(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Receiver
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.expect("a connection");
-            let (mut head, mut byte) = (Vec::new(), [0]);
-            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
-                head.push(byte[0]);
-            }
-            let head = String::from_utf8(head).expect("UTF-8");
+            let (head, _) = request(&mut stream);
             let answer = answer(&head);
             // First, so the request is there when the answer is.
             let _ = tx.send(head);
@@ -264,7 +322,7 @@ fn commands_that_wait_say_so() {
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
         resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        kv,lock,services register,services deregister,snapshot save,snapshot restore,\
+        lock,services register,services deregister,snapshot save,snapshot restore,\
         snapshot inspect,operator raft,operator autopilot"
         .split(',')
         .collect();

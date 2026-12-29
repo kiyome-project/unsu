@@ -4,7 +4,7 @@
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use unsu_api::{escape, os_text};
+use unsu_api::{Error, escape, os_text};
 
 /// How `unsu` ends (cli.md §4, ruling M7-Q5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +40,31 @@ pub enum Stop {
     ClosedPipe,
     /// A line for standard error, exit 1.
     Failed(String),
+}
+
+impl Stop {
+    /// The end of a write that failed with `e`: `what` was to be done.
+    #[must_use]
+    pub fn write(what: &str, e: &Error) -> Self {
+        Self::write_and(what, e, "")
+    }
+
+    /// [`write`](Self::write) with a line of the command's own behind the error.
+    #[must_use]
+    pub fn write_and(what: &str, e: &Error, more: &str) -> Self {
+        let mut text = format!("{what}: {e}");
+        // ruling: M7-Q12. unsu text
+        let maybe = if e.may_have_been_done() {
+            "The write may have been done: read before you write again."
+        } else {
+            ""
+        };
+        for line in [more, maybe].into_iter().filter(|line| !line.is_empty()) {
+            text.push('\n');
+            text.push_str(line);
+        }
+        Self::Failed(text)
+    }
 }
 
 /// `text` for a terminal: with the escapes of [`escape`], but newlines and tabs stay. Names, keys and

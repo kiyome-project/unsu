@@ -12,6 +12,7 @@ use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
 use crate::info::Info;
 use crate::io::{Exit, Io, Stop};
+use crate::kv;
 use crate::members::Members;
 use crate::table::columns;
 use crate::validate::Validate;
@@ -88,7 +89,33 @@ const TREE: &[Entry] = &[
     waits("join", CLIENTS),
     waits("keygen", CLIENTS),
     waits("keyring", CLIENTS),
-    waits("kv", LATER),
+    (
+        "kv",
+        "Read and write keys",
+        Node::Group(&[
+            (
+                "delete",
+                "Delete a key, or all below a prefix",
+                leaf::<kv::Delete>(),
+            ),
+            (
+                "export",
+                "Write keys and values as JSON, for `kv import`",
+                leaf::<kv::Export>(),
+            ),
+            (
+                "get",
+                "Show the value of a key, or of many",
+                leaf::<kv::Get>(),
+            ),
+            (
+                "import",
+                "Write the keys that `kv export` wrote out",
+                leaf::<kv::Import>(),
+            ),
+            ("put", "Write a key", leaf::<kv::Put>()),
+        ]),
+    ),
     waits("leave", CLIENTS),
     waits("lock", LATER),
     waits("login", ACLS),

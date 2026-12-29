@@ -95,6 +95,18 @@ pub fn go_bool(value: &str) -> Result<bool, String> {
     }
 }
 
+/// A number from 0 to 2^64 - 1.
+///
+/// # Errors
+///
+/// Any other text (`fixtures/cli/more/f8-put.txt`).
+pub fn go_uint(value: &str) -> Result<u64, String> {
+    // Rust would take a `+`.
+    let digits = value.bytes().all(|b| b.is_ascii_digit());
+    let number = value.parse().ok().filter(|_| digits);
+    number.ok_or_else(|| "parse error".to_owned())
+}
+
 /// The flags whose value is a secret.
 const SECRET_FLAGS: [&str; 2] = ["encrypt", "token"];
 
@@ -145,13 +157,13 @@ pub fn flag_error_text(e: &clap::Error) -> String {
         }
         ErrorKind::ValueValidation => {
             let why = std::error::Error::source(e).map_or_else(String::new, ToString::to_string);
-            let kind = if why.starts_with(PARSE_BOOL) {
-                "boolean value"
-            } else {
-                "value" // unsu text
-            };
             let value = text(ContextKind::InvalidValue);
-            format!("invalid {kind} {value:?} for -{name}: {why}")
+            if why.starts_with(PARSE_BOOL) {
+                format!("invalid boolean value {value:?} for -{name}: {why}")
+            } else {
+                // `fixtures/cli/more/f8-put.txt`
+                format!("invalid value {value:?} for flag -{name}: {why}")
+            }
         }
         // unsu text
         ErrorKind::TooManyValues => format!("-{name} takes no value"),
@@ -383,7 +395,7 @@ mod tests {
             ),
             (
                 &["--count=x"],
-                "invalid value \"x\" for -count: invalid digit found in string",
+                "invalid value \"x\" for flag -count: invalid digit found in string",
             ),
             (
                 &["--job"],

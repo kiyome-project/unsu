@@ -12,7 +12,9 @@ mod agent;
 mod support;
 
 use std::collections::BTreeMap;
-use std::process::Command;
+use std::fs;
+use std::io::Write as _;
+use std::process::{Command, Stdio};
 
 use agent::{Agent, BOUND, wait_until};
 use kiyome_xtask::fixtures::{HttpTransport, Transport as _};
@@ -24,6 +26,108 @@ fn unsu(addr: &str, args: &[&str]) -> (Option<i32>, String, String) {
     let out = cmd.output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// `unsu ARGS` with this standard input.
+fn unsu_with(addr: &str, args: &[String], stdin: &[u8]) -> (Option<i32>, String, String) {
+    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
+    cmd.env_clear().env("CONSUL_HTTP_ADDR", addr).args(args);
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A command that does not read it may have ended.
+    let _ = child.stdin.take().unwrap().write_all(stdin);
+    let out = child.wait_with_output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// The words of a recorded command line behind `consul`, which a shell wrote with `\\`.
+fn words(line: &str) -> Vec<String> {
+    let (mut words, mut chars) = (vec![String::new()], line.trim_end().chars());
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' => words.push(String::new()),
+            '\\' => words.last_mut().unwrap().extend(chars.next()),
+            c => words.last_mut().unwrap().push(c),
+        }
+    }
+    words.split_off(1)
+}
+
+// req: CLI-001, CLI-003, KV-001 (cli.md §6.4): the cases of `fixtures/cli/record.sh`, in its order.
+#[test]
+fn kv_as_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Agent::start(&["-dev"], tmp.path());
+    let addr = agent.http_addr();
+    let cli = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli");
+    let golden = |name: &str| fs::read_to_string(format!("{cli}/golden/{name}")).unwrap();
+    let value = tmp.path().join("value.txt");
+    fs::write(&value, "from file\n").unwrap();
+    let get = || unsu(&addr, &["kv", "get", "-detailed", "app/a"]).1;
+    wait_until("the leader", BOUND, || {
+        unsu(&addr, &["kv", "get", "-recurse"]).0 == Some(0)
+    });
+
+    let script = fs::read_to_string(format!("{cli}/record.sh")).unwrap();
+    let cases = script.split_whitespace().filter(|w| w.starts_with("kv-"));
+    let mut count = 0;
+    for case in cases {
+        let line = golden(&format!("{case}.cmd"));
+        let index = get();
+        let index = index.lines().find_map(|l| l.strip_prefix("ModifyIndex"));
+        let index = index.unwrap_or_default().trim();
+        let line = line.replace("<ModifyIndex of app/a>", index);
+        let mut args = words(&line.replace("/tmp/value.txt", value.to_str().unwrap()));
+        // It stands without its group where the recorder replaced the index.
+        if args[0] != "kv" {
+            args.insert(0, "kv".to_owned());
+        }
+        let stdin = fs::read(format!("{cli}/golden/{case}.stdin")).unwrap_or_default();
+        let (code, out, err) = unsu_with(&addr, &args, &stdin);
+        // As `normalise.py` does it.
+        let out: String = out
+            .split_inclusive('\n')
+            .map(|l| match l.split_once(' ') {
+                Some((name @ ("CreateIndex" | "ModifyIndex"), index)) => {
+                    let index = index.trim_start_matches(' ');
+                    assert!(index.trim_end().parse::<u64>().is_ok(), "{l}");
+                    format!("{name:<17}<index>\n")
+                }
+                _ => l.to_owned(),
+            })
+            .collect();
+        let got = (code.unwrap().to_string(), out, err);
+        let want = |what| golden(&format!("{case}.{what}"));
+        let want = (
+            want("code").trim().to_owned(),
+            want("stdout"),
+            want("stderr"),
+        );
+        assert_eq!(got, want, "{case}");
+        count += 1;
+    }
+    assert_eq!(count, 34);
+
+    // `fixtures/cli/more/f8-put.txt`: the largest value, and one byte more.
+    let put = |len| {
+        unsu_with(
+            &addr,
+            &["kv", "put", "big", "-"].map(str::to_owned),
+            &vec![b'x'; len],
+        )
+    };
+    assert_eq!(put(512 * 1024).0, Some(0));
+    assert_eq!(unsu(&addr, &["kv", "get", "big"]).1.len(), 512 * 1024 + 1);
+    let (code, _, err) = put(512 * 1024 + 1);
+    let want = "Error! Failed writing data: Unexpected response code: 413 (Request body(524289 \
+                bytes) too large, max size: 524288 bytes.";
+    assert!(code == Some(1) && err.starts_with(want), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
 }
 
 /// Registers `body` in the catalog.

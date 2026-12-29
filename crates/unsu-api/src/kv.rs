@@ -38,6 +38,14 @@ fn cut(key: &str) -> &str {
     key.strip_prefix('/').unwrap_or(key)
 }
 
+/// Whether [`Client::kv_put`] would send a write of `key`.
+///
+/// # Errors
+/// [`Error::Settings`] if not.
+pub fn check_key(key: &str) -> Result<(), Error> {
+    key_path(key).map(drop)
+}
+
 impl Client {
     async fn kv_read<T: DeserializeOwned>(
         &self,
@@ -95,7 +103,9 @@ impl Client {
         separator: &str,
         query: &Query,
     ) -> Result<Option<(u64, Vec<String>)>, Error> {
-        let own = vec![("keys", String::new()), ("separator", separator.to_owned())];
+        let mut own = vec![("keys", String::new())];
+        // `fixtures/cli/more/f9-get.txt`
+        own.extend((!separator.is_empty()).then(|| ("separator", separator.to_owned())));
         self.kv_read(prefix, own, query).await
     }
 

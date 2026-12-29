@@ -257,10 +257,10 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `validate`, `version` | work |
-| all other commands of Consul, such as `kv`, `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `validate`, `version` | work |
+| all other commands of Consul, such as `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
 
-So no command changes data yet, and `unsu` cannot make a gossip key: `openssl rand -base64 32` does.
+`unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
 
 ### Address, TLS and token
 
@@ -277,9 +277,9 @@ A flag counts over its variable, and an empty one counts as not given.
 | `-token-file`, `-token` | `CONSUL_HTTP_TOKEN_FILE`, `CONSUL_HTTP_TOKEN` | the first of the four that is given counts: `-token-file`, `-token`, then the two variables in this order |
 | | `CONSUL_HTTP_AUTH` | `user:password` for a proxy in front of the API. An address with a user in it is refused |
 
-`catalog` also has `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
+`catalog` and `kv` also have `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
 
-**Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes.
+**Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes. The same holds for a value: `unsu kv put KEY -` reads it from standard input, and `unsu kv put KEY @path` from a file.
 
 ### Proxies
 
@@ -290,12 +290,24 @@ A flag counts over its variable, and an empty one counts as not given.
 - The CA files, the client certificate and `CONSUL_HTTP_SSL_VERIFY=false` count for a proxy with an `https://` address too. So a private CA must have signed the certificates of both, and without the check nobody knows who reads the token.
 - `-tls-server-name` cannot be used for HTTPS through a proxy: `a TLS server name cannot be used through a proxy: set NO_PROXY`.
 
+### Keys and values
+
+`unsu kv put`, `get`, `delete`, `export` and `import` do what those of `consul` do, but for this:
+
+- **`kv delete -recurse` without a key, or with an empty one, is refused.** Consul deletes every key then, as with `-recurse "$X"` when `X` is not set. `kv delete -recurse /` deletes all.
+- **`kv import` reads and checks everything first.** A wrong value or key anywhere means that nothing is written. If the server refuses a key or is lost on the way, the keys before it stay, and the error says how far it came: `stopped at app/c: 2 of 5 entries were imported`. To run it again does no harm if nobody else writes these keys. It also goes on to its end if nobody reads its output any more.
+- `kv put -base64` with a wrong text writes nothing. Consul writes what it could decode, and says so with exit code 0.
+- A key with `//`, or with `.` or `..` between slashes, is refused: the server would take another key for it. `kv put -acquire -release` is refused too, where Consul does the first only.
+- **`kv put -acquire -cas` takes no lock**, as in Consul: only `-cas` counts.
+
+**`The write may have been done: read before you write again.`** This line stands below an error if the command cannot know what became of the write: the connection broke, no answer came, or the server lost its leader. Read the key with `unsu kv get -detailed KEY` and see whether the value is yours. To put or delete it again does no harm if nobody else writes this key; otherwise use `-cas -modify-index=N` with the `ModifyIndex` that you read before. After `-acquire`, look whether `Session` is yours. An error without this line has changed nothing, but for the entries that `kv import` counts. More is under "Writes that fail" below.
+
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | done. `catalog nodes` and `catalog services` without a match too, with a line on standard error |
-| 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `operator`, `services` or `snapshot` |
+| 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `kv`, `operator`, `services` or `snapshot` |
 | 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing |
 | 127 | no command, or an unknown one |
 | 141 | whoever read the output had gone before all of it was written, as `head` can be in a pipe |
