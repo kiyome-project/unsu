@@ -159,7 +159,7 @@ The commands page says only: "In erroneous cases, a non-zero exit status will be
 | unknown flag | 1 | `flag provided but not defined: -bogus`, then `Usage:` and every flag with its environment variable on stderr | `members-bad-flag` |
 | bad value for a typed flag | 1 | `invalid boolean value "maybe" for -cleanup-dead-servers: ...`, flag list, then `Failed to parse args: ...` | `autopilot-set-config-bad-bool` |
 | `lock -child-exit-code` and the child failed | 2 | see 6.5 | `lock-child-fails-exit-code` |
-| `members` without a row: no match for `-status` or `-filter`, `-wan` on a client agent (which knows no WAN member), or an answer `null` | 2 | stdout and stderr empty | `members-status-failed`, `members-wan`, `f11-tables`, `f6-errors` |
+| `members` without a row: no match for `-status` or `-filter`, `-wan` on a client agent or on a server with `ports.serf_wan = -1` (which know no WAN member), or an answer `null` | 2 | stdout and stderr empty | `members-status-failed`, `members-wan`, `f11-tables`, `f6-errors` |
 
 The `-h` output of a leaf command prints a description, the "HTTP API Options" block, then "Command Options". `consul operator autopilot state -h` prints the usage line of `get-config` (`help-operator-autopilot-state`): a quirk to reproduce or to decide against under CLI-004.
 
@@ -287,7 +287,7 @@ Usage `consul members [options]`. Flags: `-detailed`, `-filter=<string>`, `-part
 - `-detailed`: columns `Node Address Status Tags`; Tags is the comma-separated, key-sorted Serf tag set (`acls=0,ap=default,build=2.1.1:294ca169,dc=unsu-ref,...`), consistent with `docs/protocol/gossip.md`.
 - `-status=alive`: same table; `-filter='Name=="server-1"'`: only that row. An empty match prints nothing and exits 2 (section 4).
 - `Status` is `alive`, `leaving`, `left` or `failed` (`leaving` was not seen). The expression of `-status` is searched, not anchored (`ail` finds `failed`, `^ail` nothing), and case counts. An empty one finds all. A wrong one: exit 1, ``Failed to compile status regexp: error parsing regexp: missing closing ): `(` ``. The default shows `left` members too.
-- `-wan` on a server: names `sa.m7`, port 8302. `-filter` runs in the agent; a wrong field is a 500.
+- `-wan` on a server: names `sa.m7`, port 8302, all servers of the datacenter (`gossip.md` 2.1). `-filter` runs in the agent; a wrong field is a 500.
 - Order (`f11-tables`): servers, then clients; in both by name, capitals before small letters. `left` and `failed` members stand among the others.
 
 ### 6.2 catalog

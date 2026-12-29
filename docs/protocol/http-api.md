@@ -883,7 +883,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 - `xDS`: `Port` 8503, `Ports` `{"Plaintext": -1, "TLS": 8503}`; on the client agent 8502 plain, as configured there.
 - `Meta`, `Coord` and `DebugConfig` have the same form.
 
-**`GET /v1/agent/members?wan=true`** on a server (any value, but not `?wan` alone: 9.26) is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
+**`GET /v1/agent/members?wan=true`** on a server (any value, but not `?wan` alone: 9.26) is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302; the servers of the own datacenter are there without any WAN join (`gossip.md` 2.1). On a client agent, and on a server with `ports.serf_wan = -1`, it is `null`.
 
 ### 9.14 Request bodies [`f8`, `f9`, `f12`, `w14`, `w17`, `w19`]
 
