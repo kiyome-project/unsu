@@ -71,8 +71,11 @@ Behaviour details seen in the fixtures:
   for the service address) with the SRV's additional A record for that address.
 - SRV answers: priority 1, weight 1 for every record, port from the instance, target the node name
   (or the `addr` name when the service address differs from the node address, or the hostname for a
-  hostname address). The additional section holds the A or AAAA record of each target, and for node targets
-  also the node's meta as TXT records (`key=value`, one string per record).
+  hostname address). The additional section holds the A or AAAA record of each target, and for a target with an address
+  also the node's meta as TXT records (`key=value`, one string per record). These have the name of the node also when the
+  target is an `addr` name (`fixtures/dns/m6/recorded/f10.jsonl`, `web.service.consul SRV`: the target
+  `0a090401.addr.m6.consul.`, and beside its A record the TXT `k=v` of `t-web.node.m6.consul.`). With a hostname
+  as target it was not tried.
 - Node A and AAAA queries (`web-1.node`) carry the node meta as TXT records in the additional section
   (`rack=r1`, `zone=a`; the client node has `consul-network-segment=` and `consul-version=2.1.1`). Service
   and prepared-query A answers (`web.service`, `v1.web`, `web-pq`, `_web._tcp`) have an empty additional

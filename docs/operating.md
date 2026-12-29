@@ -128,7 +128,7 @@ A server answers names under `domain` (`consul.` by default), and under `alt_dom
 
 The types are A, AAAA, CNAME, SRV, TXT, ANY, PTR, and SOA and NS for the domain itself.
 
-A node, service or tag whose name has a space or a letter outside ASCII cannot be asked for, nor can a service with a dot in its name. `service_ttl` in `dns_config` gives services a TTL by name; a key with a `*` at its end is for all names that begin so, and the longest that fits counts.
+A node, service, tag or prepared query whose name has a space or a letter outside ASCII cannot be asked for, nor can a service with a dot in its name. `service_ttl` in `dns_config` gives services a TTL by name; a key with a `*` at its end is for all names that begin so, and the longest that fits counts.
 
 The answers of a prepared query with `Near` have the order of the distance, all others a random one. `Near = "_ip"` measures from the node that has the address of the client. For DNS that is the resolver which asks unsu, not the program behind it.
 
