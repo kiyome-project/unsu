@@ -323,7 +323,9 @@ async fn an_error_body_is_cut_and_escaped() {
     let mut bodies = Vec::new();
     for _ in 0..4 {
         match put(&c).await {
-            Err(Error::Status { code: 500, body }) => bodies.push(body),
+            Err(Error::Status {
+                code: 500, body, ..
+            }) => bodies.push(body),
             other => panic!("{other:?}"),
         }
     }
@@ -734,6 +736,13 @@ mod tls {
                     ..base()
                 },
                 format!("no certificate with its key in: {junk_}, {junk_}"),
+            ),
+            (
+                Settings {
+                    server_name: Some("a b".to_owned()),
+                    ..at(&"https://127.0.0.1:1")
+                },
+                "the TLS server name must be a host name: a b".to_owned(),
             ),
             (
                 Settings {

@@ -194,7 +194,8 @@ fn listing(what: &str, e: &impl Display) -> Stop {
 }
 
 /// cli.md §4
-fn no_arguments(given: &[OsString]) -> Result<(), Stop> {
+/// Refuses arguments that no command would look at.
+pub(crate) fn no_arguments(given: &[OsString]) -> Result<(), Stop> {
     match given.len() {
         0 => Ok(()),
         n => Err(Stop::Failed(format!(

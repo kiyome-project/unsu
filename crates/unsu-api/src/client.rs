@@ -451,6 +451,7 @@ impl Answer<'_> {
     /// The error of an answer that is no success.
     async fn refused(mut self) -> Error {
         let code = self.response.status().as_u16();
+        let index = self.index();
         let to = self.response.headers().get("Location");
         if let Some(to) = to.filter(|_| (300..400).contains(&code)) {
             // ruling: M7-Q13
@@ -464,7 +465,11 @@ impl Answer<'_> {
                 Err(_) => "somewhere else".to_owned(),
             };
             let body = format!("a redirect to {}, not followed", self.client.foreign(&to));
-            return Error::Status { code, body };
+            return Error::Status {
+                code,
+                body,
+                index: None,
+            };
         }
         let mut body = Vec::new();
         // What is here counts if the rest does not come.
@@ -480,6 +485,7 @@ impl Answer<'_> {
         Error::Status {
             code,
             body: self.client.foreign(&String::from_utf8_lossy(&body)),
+            index,
         }
     }
 
@@ -499,7 +505,7 @@ impl Answer<'_> {
         &self.what
     }
 
-    pub(crate) async fn json<T: DeserializeOwned>(mut self) -> Result<T, Error> {
+    async fn body(&mut self) -> Result<Vec<u8>, Error> {
         // shortcut: a body without an end fills the memory, as the CLI trusts its agent. If the
         // client is to ask others, it needs a limit.
         let mut body = Vec::new();
@@ -511,8 +517,28 @@ impl Answer<'_> {
                 Err(_) => return Err(Error::Lost(format!("{}: no byte for 60 s", self.what))),
             }
         }
-        // Not the text of the error: it shows what it found, and that may be a value.
+        Ok(body)
+    }
+
+    /// The end of a write whose answer is empty: with another one somebody else has answered, such as
+    /// a gateway.
+    pub(crate) async fn empty(mut self) -> Result<(), Error> {
+        if self.body().await?.is_empty() {
+            return Ok(());
+        }
+        let why = "this is not the answer of an agent, which is empty";
+        Err(Error::Decode(format!("{}: {why}", self.what)))
+    }
+
+    pub(crate) async fn json<T: DeserializeOwned>(mut self) -> Result<T, Error> {
+        let body = self.body().await?;
         serde_json::from_slice(&body).map_err(|e| {
+            let text = e.to_string();
+            let missing = text.strip_prefix("missing field `");
+            if let Some(name) = missing.and_then(|t| t.split('`').next()) {
+                return Error::Decode(format!("{}: the answer has no {name}", self.what));
+            }
+            // Not that text: it shows what it found, and that may be a value.
             Error::Decode(format!(
                 "{}: the answer is not the JSON expected here (line {}, column {})",
                 self.what,

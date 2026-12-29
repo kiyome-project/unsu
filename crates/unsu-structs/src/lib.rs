@@ -37,6 +37,63 @@ impl Eq for Session {}
 impl Eq for PreparedQuery {}
 impl Eq for SystemMetadataEntry {}
 
+/// Whether a server refuses a path with `c` in it (http-api.md §9.3).
+// ruling: M5-Q33
+#[must_use]
+pub fn unprintable(c: char) -> bool {
+    c.is_control()
+        || (c.is_whitespace() && c != ' ')
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// The bytes of `text`, the standard base64 with padding and line breaks anywhere, or the byte
+/// where it stops being that (http-api.md §9.21).
+///
+/// # Errors
+/// The place of that byte, from 0.
+pub fn base64(text: &[u8]) -> Result<Vec<u8>, usize> {
+    let bytes = text.iter().copied().enumerate();
+    let mut rest = bytes.filter(|(_, b)| !matches!(b, b'\r' | b'\n'));
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    loop {
+        let (mut group, mut begin) = (0, 0);
+        for place in 0..4 {
+            let Some((at, byte)) = rest.next() else {
+                return if place == 0 { Ok(out) } else { Err(begin) };
+            };
+            if place == 0 {
+                begin = at;
+            }
+            let bits = match byte {
+                b'A'..=b'Z' => byte - b'A',
+                b'a'..=b'z' => byte - b'a' + 26,
+                b'0'..=b'9' => byte - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                b'=' if place > 1 => {
+                    if place == 2 {
+                        match rest.next() {
+                            Some((_, b'=')) => {}
+                            Some((at, _)) => return Err(at - 1),
+                            None => return Err(text.len()),
+                        }
+                    }
+                    if let Some((at, _)) = rest.next() {
+                        return Err(at);
+                    }
+                    let group: u32 = group << (6 * (4 - place));
+                    out.extend(group.to_be_bytes().into_iter().skip(1).take(place - 1));
+                    return Ok(out);
+                }
+                _ => return Err(at),
+            };
+            group = group << 6 | u32::from(bits);
+        }
+        out.extend(group.to_be_bytes().into_iter().skip(1));
+    }
+}
+
 /// Holds a service's `Meta` (`http-api.md` §4.3.1) or an agent's own `node_meta` (`config.md` §5.1)
 /// to its limits; `Err` is the recorded reason.
 ///

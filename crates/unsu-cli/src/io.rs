@@ -4,7 +4,9 @@
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use unsu_api::{escape, os_text};
+use serde::Serialize;
+use serde_json::ser::PrettyFormatter;
+use unsu_api::{Error, escape, os_text};
 
 /// How `unsu` ends (cli.md §4, ruling M7-Q5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,61 @@ pub enum Stop {
     Failed(String),
 }
 
+impl Stop {
+    /// The end of a write that failed with `e`: `what` was to be done.
+    #[must_use]
+    pub fn write(what: &str, e: &Error) -> Self {
+        Self::write_and(&format!("{what}: "), e, "")
+    }
+
+    /// [`write`](Self::write) with a line of the command's own behind the error, and what stands
+    /// between `what` and the error at the end of `what`.
+    #[must_use]
+    pub fn write_and(what: &str, e: &Error, more: &str) -> Self {
+        let mut text = format!("{what}{e}");
+        // ruling: M7-Q12. unsu text
+        let maybe = if e.may_have_been_done() {
+            "The write may have been done: read before you write again."
+        } else {
+            ""
+        };
+        for line in [more, maybe].into_iter().filter(|line| !line.is_empty()) {
+            text.push('\n');
+            text.push_str(line);
+        }
+        Self::Failed(text)
+    }
+}
+
+/// `value` as Go indents JSON (`fixtures/cli/more/f17-export.txt`), with a newline behind it.
+///
+/// # Errors
+/// What serde says.
+pub(crate) fn go_json(value: &impl Serialize, indent: &[u8]) -> Result<Vec<u8>, Stop> {
+    let mut out = Vec::new();
+    let format = PrettyFormatter::with_indent(indent);
+    let mut json = serde_json::Serializer::with_formatter(&mut out, format);
+    let written = value.serialize(&mut json);
+    // unsu text
+    written.map_err(|e| Stop::Failed(format!("the JSON cannot be written: {e}")))?;
+    out.push(b'\n');
+    // These stand in strings only.
+    let mut out = String::from_utf8_lossy(&out).into_owned();
+    for (c, escaped) in [
+        ('<', "\\u003c"),
+        ('>', "\\u003e"),
+        ('&', "\\u0026"),
+        ('\u{2028}', "\\u2028"),
+        ('\u{2029}', "\\u2029"),
+    ] {
+        out = out.replace(c, escaped);
+    }
+    Ok(out.into_bytes())
+}
+
+/// For [`Io::written`]. unsu text
+pub(crate) const DONE: &str = "The write was done.";
+
 /// `text` for a terminal: with the escapes of [`escape`], but newlines and tabs stay. Names, keys and
 /// values that others chose stand in it.
 #[must_use]
@@ -66,6 +123,8 @@ pub struct Io<'a> {
     stderr: &'a mut dyn Write,
     /// Why standard output takes nothing any more.
     broken: Option<Stop>,
+    /// What was written to the cluster, for the case that `broken` hides it.
+    done: String,
 }
 
 impl<'a> Io<'a> {
@@ -80,11 +139,12 @@ impl<'a> Io<'a> {
             stdout,
             stderr,
             broken: None,
+            done: String::new(),
         }
     }
 
-    /// Writes `bytes` to standard output. A command that writes to the cluster goes on after an
-    /// error; [`finish`](Self::finish) knows of it.
+    /// Writes `bytes` to standard output. A command that writes to the cluster uses
+    /// [`written`](Self::written).
     ///
     /// # Errors
     /// [`Stop`], also for each call after the first that failed.
@@ -93,6 +153,14 @@ impl<'a> Io<'a> {
             self.broken = self.stdout.write_all(bytes).err().map(|e| stop(&e));
         }
         self.broken.clone().map_or(Ok(()), Err)
+    }
+
+    /// Writes `line` to standard output after a write to the cluster. If that fails the command still
+    /// goes on, and [`finish`](Self::finish) says `done` beside the error, so that nobody takes it for
+    /// that of the write, and also if a later write failed.
+    pub fn written(&mut self, line: &str, done: &str) {
+        done.clone_into(&mut self.done);
+        let _ = self.out(format!("{line}\n").as_bytes());
     }
 
     /// Writes `line` and a newline to standard error, with [`printable`], so no command has to think
@@ -108,10 +176,15 @@ impl<'a> Io<'a> {
             self.broken = self.stdout.flush().err().map(|e| stop(&e));
         }
         match self.broken.take() {
-            Some(_) if exit == Exit::Error => exit,
+            Some(_) if exit == Exit::Error => {
+                if !self.done.is_empty() {
+                    self.err(&self.done.clone());
+                }
+                exit
+            }
             Some(Stop::ClosedPipe) => Exit::ClosedPipe,
             Some(Stop::Failed(why)) => {
-                self.err(&why);
+                self.err(format!("{why}\n{}", self.done).trim_end());
                 Exit::Error
             }
             None => exit,

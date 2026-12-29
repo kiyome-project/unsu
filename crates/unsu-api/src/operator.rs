@@ -11,9 +11,10 @@ use crate::client::{ANSWER, Body, dc, or_empty};
 use crate::{Client, Error, Query};
 
 /// The configuration of autopilot. The type in `unsu-structs` is that of the RPC, where a duration is
-/// a number.
+/// a number. An answer without one of the fields that a write sets is an error: the write would set it
+/// to 0.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
-#[serde(default, rename_all = "PascalCase")]
+#[serde(rename_all = "PascalCase")]
 pub struct AutopilotConfig {
     /// Dead servers are removed when a new one comes.
     pub cleanup_dead_servers: bool,
@@ -28,12 +29,16 @@ pub struct AutopilotConfig {
     #[serde(with = "duration")]
     pub server_stabilization_time: i64,
     /// Enterprise.
+    #[serde(default)]
     pub redundancy_zone_tag: String,
     /// Enterprise.
+    #[serde(default)]
     pub disable_upgrade_migration: bool,
     /// Enterprise.
+    #[serde(default)]
     pub upgrade_version_tag: String,
     /// When it was written first.
+    #[serde(default)]
     pub create_index: u64,
     /// When it was written last: the `cas` of the next write.
     pub modify_index: u64,
@@ -173,9 +178,8 @@ impl Client {
             RaftPeer::Address(address) => ("address", address.to_owned()),
         });
         let path = "/v1/operator/raft/peer";
-        self.call(Method::DELETE, path, query, Body::None, Some(ANSWER))
-            .await?;
-        Ok(())
+        let answer = self.call(Method::DELETE, path, query, Body::None, Some(ANSWER));
+        answer.await?.empty().await
     }
 
     /// Makes another server the leader: the one with this ID, or any. Gives the server's `Success`.

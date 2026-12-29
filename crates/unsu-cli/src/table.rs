@@ -13,6 +13,11 @@ const WIDEST: usize = 256;
 /// obeys them.
 #[must_use]
 pub fn columns(rows: &[Vec<String>]) -> String {
+    spaced(rows, 2)
+}
+
+/// [`columns`] with `gap` blanks between them.
+pub(crate) fn spaced(rows: &[Vec<String>], gap: usize) -> String {
     let rows: Vec<Vec<String>> = rows
         .iter()
         .map(|row| row.iter().map(|cell| escape(cell)).collect())
@@ -33,7 +38,9 @@ pub fn columns(rows: &[Vec<String>]) -> String {
             for (width, cell) in widths.iter().zip(cells) {
                 text.push_str(cell);
                 // Not with `{cell:width$}`: it panics above 65 535.
-                let blanks = width.saturating_sub(cell.chars().count()).saturating_add(2);
+                let blanks = width
+                    .saturating_sub(cell.chars().count())
+                    .saturating_add(gap);
                 text.extend(repeat_n(' ', blanks));
             }
             text.push_str(last);

@@ -1,6 +1,7 @@
 //! `cargo xtask` entry point.
 
 mod compat;
+mod compat_cli;
 mod compat_dns;
 
 use std::process::ExitCode;
@@ -13,6 +14,7 @@ fn main() -> ExitCode {
         let own = args.iter().skip(2).cloned();
         match args.get(2).and_then(|arg| arg.to_str()) {
             Some("compat") => return ExitCode::from(compat::run(own, &mut out, &mut err)),
+            Some("compat-cli") => return ExitCode::from(compat_cli::run(own, &mut out, &mut err)),
             Some("compat-dns") => return ExitCode::from(compat_dns::run(own, &mut out, &mut err)),
             _ => {}
         }

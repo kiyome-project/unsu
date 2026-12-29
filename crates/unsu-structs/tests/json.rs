@@ -33,3 +33,42 @@ fn definition_durations_are_text() {
         kiyome_codec::from_slice_with(&bytes, Options::consul()).unwrap();
     assert_eq!(got, definition);
 }
+
+// req: API-003, TXN-001
+#[test]
+fn base64_is_read_as_recorded() {
+    // http-api.md §9.21, log `w8`
+    let log = include_str!("../../../fixtures/api/server-agent/logs/w8-1.txt");
+    let text = |s: &str| {
+        s.replace("\\n", "\n")
+            .replace("\\r", "\r")
+            .replace("\\x00", "\0")
+    };
+    let (mut good, mut bad) = (0, 0);
+    for line in log.lines().skip(1) {
+        let (sent, answer) = line.trim_start().split_once("': ").unwrap();
+        let sent = text(&sent[1..]);
+        let got = unsu_structs::base64(sent.as_bytes());
+        if let Some(stored) = answer.strip_prefix("200 stored b'") {
+            let mut stored = text(stored.trim_end_matches('\'')).into_bytes();
+            if stored == br"\xfb\xff" {
+                stored = vec![0xfb, 0xff];
+            }
+            assert_eq!(got, Ok(stored), "{sent:?}");
+            good += 1;
+        } else {
+            let (_, at) = answer.rsplit_once("at input byte ").unwrap();
+            let at = at.trim_end_matches('\'').parse().unwrap();
+            assert_eq!(got, Err(at), "{sent:?}");
+            bad += 1;
+        }
+    }
+    assert_eq!((good, bad), (10, 28));
+    assert_eq!(unsu_structs::base64(b""), Ok(vec![]));
+    let all = (0..=255).collect::<Vec<u8>>();
+    let shown = serde_json::to_value(unsu_structs::go::Bytes(all.clone())).unwrap();
+    assert_eq!(
+        unsu_structs::base64(shown.as_str().unwrap().as_bytes()),
+        Ok(all)
+    );
+}

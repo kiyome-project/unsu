@@ -640,7 +640,7 @@ fn unknown_flag_is_refused() {
     let want = "invalid boolean value \"maybe\" for -dev: strconv.ParseBool: parsing \"maybe\": invalid syntax\n";
     assert!(text.starts_with(want), "{text}");
     let text = refused(&["-config-format=yaml"]);
-    let want = "invalid value \"yaml\" for -config-format: must be 'hcl' or 'json'\n";
+    let want = "invalid value \"yaml\" for flag -config-format: must be 'hcl' or 'json'\n";
     assert!(text.starts_with(want), "{text}");
     // Help is no error, and on stdout.
     for flag in ["-h", "-help", "--help"] {

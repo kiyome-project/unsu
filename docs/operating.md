@@ -257,10 +257,11 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `validate`, `version` | work |
-| all other commands of Consul, such as `kv`, `lock`, `snapshot save`, `operator raft`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API; for backups see "Backup and restore" below |
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `validate`, `version` | work |
+| `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
+| all other commands of Consul, such as `lock`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
 
-So no command changes data yet, and `unsu` cannot make a gossip key: `openssl rand -base64 32` does.
+`unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
 
 ### Address, TLS and token
 
@@ -277,9 +278,9 @@ A flag counts over its variable, and an empty one counts as not given.
 | `-token-file`, `-token` | `CONSUL_HTTP_TOKEN_FILE`, `CONSUL_HTTP_TOKEN` | the first of the four that is given counts: `-token-file`, `-token`, then the two variables in this order |
 | | `CONSUL_HTTP_AUTH` | `user:password` for a proxy in front of the API. An address with a user in it is refused |
 
-`catalog` also has `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
+`catalog`, `kv`, `operator`, `services` and `snapshot` also have `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
 
-**Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes.
+**Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes. The same holds for a value: `unsu kv put KEY -` reads it from standard input, and `unsu kv put KEY @path` from a file.
 
 ### Proxies
 
@@ -290,12 +291,46 @@ A flag counts over its variable, and an empty one counts as not given.
 - The CA files, the client certificate and `CONSUL_HTTP_SSL_VERIFY=false` count for a proxy with an `https://` address too. So a private CA must have signed the certificates of both, and without the check nobody knows who reads the token.
 - `-tls-server-name` cannot be used for HTTPS through a proxy: `a TLS server name cannot be used through a proxy: set NO_PROXY`.
 
+### Keys and values
+
+`unsu kv put`, `get`, `delete`, `export` and `import` do what those of `consul` do, but for this:
+
+- **`kv delete -recurse` without a key, or with an empty one, is refused.** Consul deletes every key then, as with `-recurse "$X"` when `X` is not set. `kv delete -recurse /` deletes all.
+- **`kv import` reads and checks everything first.** A wrong value or key anywhere means that nothing is written. If the server refuses a key or is lost on the way, the keys before it stay, and the error says how far it came: `stopped at app/c: 2 of 5 entries were imported`. To run it again does no harm if nobody else writes these keys. After Ctrl-C there is no such count, nor with `services register` and `deregister`: what was shown was done, and one more may have been. It also goes on to its end if nobody reads its output any more.
+- `kv put -base64` with a wrong text writes nothing. Consul writes what it could decode, and says so with exit code 0.
+- A key with `//`, or with `.` or `..` between slashes, is refused: the server would take another key for it. `kv put -acquire -release` is refused too, where Consul does the first only.
+- `kv put -cas` beside `-acquire` or `-release` is refused. Consul looks at `-cas` only, takes no lock and says `Success!`.
+- `kv put -modify-index=N` without `-cas` is refused, as with `kv delete`. Consul writes without a condition then.
+- **`kv export` and `kv get -recurse` or `-keys` fail if it is not the KV that answers**, as with a wrong address. Consul gives an empty list, and so an empty backup, with exit code 0.
+- `kv export` names on standard error each key that `kv import` and `kv put` cannot write: a transaction can store such as `a//b` or one with a tab, and the server refuses them in a path. It also names a key with U+FFFD (`�`): JSON has that in place of bytes that are no UTF-8, so the key in the store may be another one. The exit code stays 0. Take these keys out before you import the file. One with `//`, `.` or `..` stops `kv import` before it writes anything. One with a tab or another character that cannot be printed is refused by the server, so the import stops there, and the keys before it are written.
+- `kv get -detailed` leaves tabs and form feeds as they are, Consul puts blanks and newlines there.
+
+**`The write may have been done: read before you write again.`** This line stands below an error if the command cannot know what became of the write: the connection broke, no answer came, or the server lost its leader. Read the key with `unsu kv get -detailed KEY` and see whether the value is yours. To put or delete it again does no harm if nobody else writes this key; otherwise use `-cas -modify-index=N` with the `ModifyIndex` that you read before. After `-acquire`, look whether `Session` is yours. An error without this line has as a rule changed nothing, but for the entries that `kv import` counts; after a 500 look all the same, since `unsu` does not know every text of a Consul server.
+
+**`cannot write to standard output`** does not mean that nothing has changed: a full disk under the output stops the text, not the write. If it was done, the next line is `The write was done.` or, for `kv import`, the number of entries.
+
+More is under "Writes that fail" below.
+
+### Services and operator
+
+`unsu services` and `unsu operator` do what those of `consul` do, but for this:
+
+- `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `check` or `checks` beside the services belongs to the config of an agent: a warning says that it is not registered. A `weights` with one of its two values gets 1 for the other. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, the services before it stay registered; their names are on standard output, and if that cannot be written, their number is on standard error. `services deregister FILE` looks at every ID before it takes the first service away.
+- A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
+- `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
+- An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
+- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
+- `transfer-leader -id=` with an empty ID, as of `-id="$X"` when `X` is not set, is refused. Consul lets any server lead then. Without `-id` unsu does so too.
+- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
+- `services register`, `services deregister`, `remove-peer` and `snapshot restore` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
+- `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
+
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | done. `catalog nodes` and `catalog services` without a match too, with a line on standard error |
-| 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `operator`, `services` or `snapshot` |
+| 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `kv`, `operator`, `services` or `snapshot` |
 | 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing |
 | 127 | no command, or an unknown one |
 | 141 | whoever read the output had gone before all of it was written, as `head` can be in a pipe |
@@ -358,25 +393,51 @@ Four things are different from Consul for a program that writes:
 ## Backup and restore
 
 ```sh
-curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot && gzip -t backup.snap
-curl --fail-with-body --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+unsu snapshot save /var/backups/unsu/today.snap
+unsu snapshot restore /var/backups/unsu/today.snap
 ```
 
 **Backup**
 
-- **Look at the exit code, and keep the `--fail` and the `gzip -t`.** A backup that breaks off is an error, but `curl` has then written the part that arrived. Without `--fail` an error text such as `No cluster leader` becomes the file. `gzip -t` finds a file that was cut in any way, also where `curl` cannot see it: behind a proxy that asks with HTTP/1.0 a cut backup looks to it like a whole one.
+- **Look at the exit code.** 0 means that the file is whole, that its checksums are right and that it is on the disk under its name. After any other code the file is the old one, byte for byte, or not there if there was none; the reason is on standard error. There are three exceptions: code 141, when nobody read the output (see "Exit codes"); `The snapshot was saved.`, when it could not be written; and `Error syncing the directory`, when a crash may undo the last step.
+- The snapshot is written to `FILE.unverified` beside `FILE`, which needs the room for both, and takes its name only at the end. After an error, Ctrl-C or a SIGTERM the part is removed. After `kill -9`, a SIGHUP or a crash it can stay: **a file that ends in `.unverified` is no backup.** The next save to the same `FILE` removes it, unless it belongs to another user, as after a `sudo`: then `permission denied` comes each time, and you must remove it by hand, if no save runs.
+- The file belongs to the user who runs the command and has the rights 0600, whatever the old one had. A link in the place of `FILE` is replaced, not followed. While one save to a `FILE` runs, a second one is refused at once, with exit code 1, and does not disturb it. This goes by a lock on `FILE.unverified`. On a file system without locks, as some network ones are, the second one takes the place of the first, which then ends with an error; `FILE` stays whole there too, but saves that overlap all the time never make a backup.
+- A `FILE` that is a directory or a link to one is refused. The directory of `FILE` must be readable too, not only writable, as it is synced at the end.
+- A cron job, with a file for each day of the week:
+
+  ```
+  15 3 * * * backup unsu snapshot save /var/backups/unsu/$(date +\%a).snap >/dev/null
+  ```
+
+  Cron sends a mail when there is an error, as errors are on standard error. Have something look at the age of the newest file as well: a job that does not run sends no mail.
+- `-append-filename=version,dc` puts the version of the leader and the datacenter into the name: `a.snap` becomes `a-2.1.1-dc1.snap`. Other words have no effect, but for a warning.
+- **`unsu snapshot inspect FILE` shows what a backup holds**: the number and the size of the records of each type, without a server. A damaged file is an error and shows nothing. `-kvdetails` adds the size of the KV data by the first two parts of the keys, `-kvdepth=1` by the first one; `-kvfilter=app/` shows only keys that begin so. `-format=json` is for programs. The output has the names of keys, but no values. It refuses a state of more than 16 GiB, a record of more than 64 MiB, and more names of keys than fit into 64 MiB: use a smaller `-kvdepth` then. That it shows a file does not mean that a server takes it: `inspect` does not check what is in the records.
+- **Copy it to another machine.** One on the disk of a server is gone with that server. Try a restore on a test cluster from time to time: right checksums do not say that it holds what you need.
 - **It must be done within 900 seconds**, or the connection is closed. A compressed snapshot of 1 GiB needs 1.2 MB/s for that, one of 4 GiB, the largest that a server takes back, 4.8 MB/s. It ends earlier if the client reads nothing for 60 s (`limits.rpc_client_timeout`).
 - **Keep the file as you keep a private key**: it holds the one of the Connect CA, if the cluster has one, and all values of the KV store.
-- Any server can be asked, and passes on what the leader has. With `?stale` it gives its own state, also without a leader: that can be old, and `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
+- Any server can be asked, and passes on what the leader has. With `-stale` it gives its own state, also without a leader: that can be old, and over HTTP `X-Consul-Lastcontact` says by how many milliseconds. With `X-Consul-Knownleader: false` and a 0 there, the age is not known.
 
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. Do not set `--max-time`, or set it high: a restore goes on without its client once all of the file has arrived. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
-- A file that is cut or damaged, and an upload that breaks off, change nothing. Why a restore failed is in the text of the answer, which `curl` prints with `--fail-with-body` (from version 7.76 on) and drops with `--fail`. After any other error look at the data before you try again: `may still apply` in the text means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
+- **The file is checked first**, and one that is cut, damaged or followed by more bytes, as by a tar program that pads its archives, is not sent: `Nothing was sent to the server.`
+- **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
+- **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, once all of the file has arrived. So Ctrl-C and SIGTERM end `unsu` with exit code 1 and `The restore may still be applied`. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
+- An upload that breaks off changes nothing. In an answer of the server `may still apply` means that the restore can still come, and a server that lost the leadership, or the connection to the leader, does not know how it ended.
 - **A large restore can hold up other writes for some seconds.** Those that wait too long fail with `no commit within the propose timeout`.
 - **Every server writes a snapshot right after a restore**, and then removes the restore from its log. A server that was away meanwhile gets that snapshot. **The next restore waits for that**, for a minute at most, and its answer comes that much later: ten restores of 57 MiB without a pause took 18.5 s, of which some 7 s were waiting.
 - What a restore may contain and the memory it needs are below, under "Limits".
+
+**With `curl`**, where there is no `unsu`:
+
+```sh
+curl --fail --silent --show-error --output backup.snap http://127.0.0.1:8500/v1/snapshot && gzip -t backup.snap
+curl --fail-with-body --silent --show-error --request PUT --upload-file backup.snap http://127.0.0.1:8500/v1/snapshot
+```
+
+- **Look at the exit code, and keep the `--fail` and the `gzip -t`.** A backup that breaks off is an error, but `curl` has then written the part that arrived, over the old file. Without `--fail` an error text such as `No cluster leader` becomes the file. `gzip -t` finds a file that was cut in any way, also where `curl` cannot see it: behind a proxy that asks with HTTP/1.0 a cut backup looks to it like a whole one.
+- The file gets the rights that your `umask` gives: `umask 077` first. `?stale` in the URL is `-stale`.
+- For a restore do not set `--max-time`, or set it high. Why it failed is in the text of the answer, which `curl` prints with `--fail-with-body` (from version 7.76 on) and drops with `--fail`. The server refuses a file that is cut or damaged and changes nothing. After any other error look at the data before you try again.
 
 **One backup or restore at a time on each server.** Another one gets a 500 `a snapshot save is already running` or `a snapshot restore is already running`. A restore through a follower takes the place of the leader too, and so does a backup without `?stale`. A restore that is refused so early can lose the text, as the server does not read the upload: `curl` then sometimes ends with `Send failure: Broken pipe` (5 of 300 calls). Nothing is restored in that case.
 

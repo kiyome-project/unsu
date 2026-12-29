@@ -16,9 +16,11 @@ pub(crate) const MAX_DEPTH: usize = 64;
 /// A config object.
 pub(crate) type Map = BTreeMap<String, Node>;
 
-/// A config value. It has no null: a null key is unset, and one in a list is the empty string.
+/// A config value.
 #[derive(Clone)]
 pub(crate) enum Node {
+    /// Only for the services that are sent on; see [`Node::settled`].
+    Null,
     Bool(bool),
     Int(i64),
     /// A number that is not written as an integer.
@@ -33,6 +35,7 @@ impl Node {
     /// observed `string`, `int` and `bool`; the others are unsu's).
     pub(crate) fn go_type(&self) -> &'static str {
         match self {
+            Node::Null => "null",
             Node::Bool(_) => "bool",
             Node::Int(_) => "int",
             Node::Float(_) => "float64",
@@ -40,6 +43,28 @@ impl Node {
             Node::List(_) => "slice",
             Node::Map(_) => "map",
         }
+    }
+
+    pub(crate) fn is_null(&self) -> bool {
+        matches!(self, Node::Null)
+    }
+
+    /// The value without a null: a null key is unset, and one in a list is the empty string
+    /// (config.md §3.1, "Repeated name in JSON").
+    pub(crate) fn settled(self) -> Option<Node> {
+        Some(match self {
+            Node::Null => return None,
+            // Dropped, it could leave a list empty, which is no restriction for some keys.
+            Node::List(items) => {
+                let items = items.into_iter().map(Node::settled);
+                Node::List(items.map(|i| i.unwrap_or_else(|| Node::str(""))).collect())
+            }
+            Node::Map(map) => {
+                let all = map.into_iter().map(|(k, v)| Some((k, v.settled()?)));
+                Node::Map(all.flatten().collect())
+            }
+            other => other,
+        })
     }
 
     pub(crate) fn str(s: impl Into<String>) -> Node {
@@ -51,6 +76,12 @@ impl Node {
 /// counts, and `null` is no value; in a list it is the empty string (config.md §3.1, "Repeated name
 /// in JSON").
 pub(crate) fn parse_json(text: &str, name: &str) -> Result<Map, ConfigError> {
+    let map = parse_json_nulls(text, name)?.into_iter();
+    Ok(map.filter_map(|(k, v)| Some((k, v.settled()?))).collect())
+}
+
+/// [`parse_json`] with the `null`s.
+pub(crate) fn parse_json_nulls(text: &str, name: &str) -> Result<Map, ConfigError> {
     // config.md §3.2, "JSON files": 0 bytes set nothing.
     if text.is_empty() {
         return Ok(Map::new());
@@ -101,21 +132,21 @@ fn json(text: &str, name: &str, strict: bool) -> Result<Map, ConfigError> {
             refused(name, detail)
         })?;
     match node {
-        Some(Node::Map(m)) => Ok(m),
-        None => Ok(Map::new()),
+        Node::Map(m) => Ok(m),
+        Node::Null => Ok(Map::new()),
         // unsu text
-        Some(_) => Err(refused(name, "not an object".to_owned())),
+        _ => Err(refused(name, "not an object".to_owned())),
     }
 }
 
-/// Reads a JSON value, `None` for `null`. `strict` refuses `null` and a repeated name.
+/// Reads a JSON value. `strict` refuses `null` and a repeated name.
 #[derive(Clone, Copy)]
 struct Json {
     strict: bool,
 }
 
 impl<'de> DeserializeSeed<'de> for Json {
-    type Value = Option<Node>;
+    type Value = Node;
 
     fn deserialize<D: Deserializer<'de>>(self, reader: D) -> Result<Self::Value, D::Error> {
         reader.deserialize_any(self)
@@ -123,7 +154,7 @@ impl<'de> DeserializeSeed<'de> for Json {
 }
 
 impl<'de> Visitor<'de> for Json {
-    type Value = Option<Node>;
+    type Value = Node;
 
     fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("a JSON value")
@@ -133,40 +164,36 @@ impl<'de> Visitor<'de> for Json {
         if self.strict {
             return Err(E::custom("null"));
         }
-        Ok(None)
+        Ok(Node::Null)
     }
 
     fn visit_bool<E>(self, b: bool) -> Result<Self::Value, E> {
-        Ok(Some(Node::Bool(b)))
+        Ok(Node::Bool(b))
     }
 
     fn visit_i64<E>(self, i: i64) -> Result<Self::Value, E> {
-        Ok(Some(Node::Int(i)))
+        Ok(Node::Int(i))
     }
 
     #[allow(clippy::cast_precision_loss)] // beyond `i64` it is a float, as in Consul
     fn visit_u64<E>(self, u: u64) -> Result<Self::Value, E> {
-        Ok(Some(
-            i64::try_from(u).map_or(Node::Float(u as f64), Node::Int),
-        ))
+        Ok(i64::try_from(u).map_or(Node::Float(u as f64), Node::Int))
     }
 
     fn visit_f64<E>(self, f: f64) -> Result<Self::Value, E> {
-        Ok(Some(Node::Float(f)))
+        Ok(Node::Float(f))
     }
 
     fn visit_str<E>(self, s: &str) -> Result<Self::Value, E> {
-        Ok(Some(Node::str(s)))
+        Ok(Node::str(s))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let mut items = Vec::new();
         while let Some(item) = seq.next_element_seed(self)? {
-            // config.md §3.1. Dropped, it could leave a list empty, which is no restriction for some
-            // keys.
-            items.push(item.unwrap_or_else(|| Node::str("")));
+            items.push(item);
         }
-        Ok(Some(Node::List(items)))
+        Ok(Node::List(items))
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<Self::Value, A::Error> {
@@ -176,10 +203,8 @@ impl<'de> Visitor<'de> for Json {
             if self.strict && earlier.is_some() {
                 return Err(A::Error::custom("repeated name"));
             }
-            if let Some(value) = object.next_value_seed(self)? {
-                map.insert(name, value);
-            }
+            map.insert(name, object.next_value_seed(self)?);
         }
-        Ok(Some(Node::Map(map)))
+        Ok(Node::Map(map))
     }
 }

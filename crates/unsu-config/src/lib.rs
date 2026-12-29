@@ -18,6 +18,7 @@ mod merge;
 mod recorded;
 mod runtime;
 mod secret;
+mod services;
 mod tls;
 mod tree;
 
@@ -41,6 +42,7 @@ pub use error::ConfigError;
 pub use flags::Flags;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
+pub use services::{Services, services};
 pub use tls::{RpcTls, https_tls, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints

@@ -821,7 +821,12 @@ mod tombstone_gc;
 #[cfg(test)]
 fn may_have_been_done(text: &str) -> bool {
     let body = text.to_owned();
-    unsu_api::Error::Status { code: 500, body }.may_have_been_done()
+    unsu_api::Error::Status {
+        code: 500,
+        body,
+        index: None,
+    }
+    .may_have_been_done()
 }
 
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};

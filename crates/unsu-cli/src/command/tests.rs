@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -87,6 +88,81 @@ pub(crate) fn golden(name: &str) -> String {
     fs::read_to_string(format!("{dir}/{name}")).expect(name)
 }
 
+/// Reads a request: its head and its body.
+pub(crate) fn request(stream: &mut impl Read) -> (String, Vec<u8>) {
+    let (mut head, mut byte) = (Vec::new(), [0]);
+    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).expect("UTF-8");
+    let len = head.to_lowercase();
+    let len = len.lines().find_map(|l| l.strip_prefix("content-length: "));
+    let mut body = vec![0; len.map_or(0, |n| n.parse().expect("a length"))];
+    stream.read_exact(&mut body).expect("the body");
+    (head, body)
+}
+
+/// A command that ran against a server.
+pub(crate) struct Ran {
+    pub exit: Exit,
+    pub err: String,
+    /// The first line, without the version of HTTP, and the body.
+    pub requests: Vec<(String, Vec<u8>)>,
+}
+
+/// Runs `unsu ARGS` against a server that gives one of `answers` to each request, in this order;
+/// `None` closes the connection in place of an answer, and so does the end of the list.
+pub(crate) fn talk(
+    args: &[&OsStr],
+    stdin: &[u8],
+    out: &mut dyn Write,
+    answers: Vec<Option<(u16, String)>>,
+) -> Ran {
+    let answers = answers.into_iter();
+    let answers = answers.map(|a| a.map(|(status, text)| (status, text.into_bytes())));
+    talk_bytes(args, stdin, out, answers.collect())
+}
+
+/// [`talk`] with bodies that are no text.
+pub(crate) fn talk_bytes(
+    args: &[&OsStr],
+    mut stdin: &[u8],
+    out: &mut dyn Write,
+    answers: Vec<Option<(u16, Vec<u8>)>>,
+) -> Ran {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address").to_string();
+    let (tx, rx) = channel();
+    thread::spawn(move || {
+        let answers = answers.into_iter().chain(std::iter::repeat(None));
+        for (stream, answer) in listener.incoming().zip(answers) {
+            let mut stream = stream.expect("a connection");
+            let (head, body) = request(&mut stream);
+            let line = head.lines().next().unwrap_or_default();
+            let line = line.trim_end_matches(" HTTP/1.1").to_owned();
+            if tx.send((line, body)).is_err() {
+                return;
+            }
+            if let Some((status, body)) = answer {
+                let len = body.len();
+                // http-api.md §3.1: a 404 of the KV has it too.
+                let index = "X-Consul-Index: 7\r\n";
+                let head = format!("HTTP/1.1 {status} X\r\n{index}Content-Length: {len}\r\n\r\n");
+                let _ = stream.write_all(&[head.as_bytes(), &body].concat());
+            }
+        }
+    });
+    let env = |name: &str| (name == "CONSUL_HTTP_ADDR").then(|| OsString::from(&address));
+    let args = args.iter().map(|&a| a.to_owned()).collect();
+    let mut err = Vec::new();
+    let exit = run_in(TREE, args, &env, Io::new(&mut stdin, out, &mut err));
+    Ran {
+        exit: exit.expect("not `agent`"),
+        err: String::from_utf8(err).expect("UTF-8"),
+        requests: rx.try_iter().collect(),
+    }
+}
+
 /// A server on loopback; its address and the requests.
 fn server(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -95,11 +171,7 @@ fn server(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Receiver
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.expect("a connection");
-            let (mut head, mut byte) = (Vec::new(), [0]);
-            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
-                head.push(byte[0]);
-            }
-            let head = String::from_utf8(head).expect("UTF-8");
+            let (head, _) = request(&mut stream);
             let answer = answer(&head);
             // First, so the request is there when the answer is.
             let _ = tx.send(head);
@@ -210,15 +282,14 @@ fn exit_codes() {
             assert!(!err.contains("Usage"), "{err}");
         } else {
             assert_eq!(first(&err), first(&golden(&format!("{case}.stderr"))));
-            assert!(err.contains("Usage: unsu kv probe"), "{err}");
+            let usage = err.split_once('\n').map(|(_, usage)| usage);
+            let usage = usage.unwrap_or_default();
+            assert!(usage.starts_with("Usage: unsu kv probe"), "{err}");
         }
     }
     let (exit, _, err) = run_with(PROBES, &["kv", "probe", "-name"], &[]);
     assert_eq!(exit, Some(Exit::Error));
-    assert!(
-        err.starts_with("a value is required for '--name <NAME>'"),
-        "{err}"
-    );
+    assert!(err.starts_with("-name needs a value\n"), "{err}");
     // The value of a flag may look like another one; the last of two counts.
     let args = ["kv", "probe", "-name", "-h", "-name=x"];
     assert_eq!(run_with(PROBES, &args, &[]).0, Some(Exit::NoMatch));
@@ -264,8 +335,7 @@ fn commands_that_wait_say_so() {
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
         resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        kv,lock,services register,services deregister,snapshot save,snapshot restore,\
-        snapshot inspect,operator raft,operator autopilot"
+        lock"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -295,11 +365,6 @@ fn commands_that_wait_say_so() {
         top.contains("  version ") && !top.contains("  acl "),
         "{top}"
     );
-    // A group in which nothing works yet promises nothing.
-    assert!(
-        top.contains(", operator, ") && !top.contains("  operator "),
-        "{top}"
-    );
 }
 
 // req: CLI-001
@@ -323,18 +388,105 @@ fn an_empty_argument_has_no_words_of_the_parser() {
         let vars = [("CONSUL_HTTP_ADDR", "ftp://x")];
         let (exit, _, err) = run_with(TREE, &[&*words, &[""]].concat(), &vars);
         assert_eq!(exit, Some(Exit::Error), "{words:?}");
-        assert!(!err.contains("a value is required"), "{words:?}: {err}");
+        assert!(!err.contains(" needs a value"), "{words:?}: {err}");
     }
 }
 
 // req: CLI-004: the text behind the flags, which `about` in the tree must not replace.
 #[test]
 fn the_help_says_more_than_one_line() {
-    let (exit, out, _) = unsu(&["validate", "-h"]);
-    assert_eq!(exit, Exit::Ok);
+    for (args, wants) in [
+        (
+            &["validate", "-h"][..],
+            &["such as certificates, is not looked at"][..],
+        ),
+        // rulings M7-Q16, Q17, Q20, Q38
+        (
+            &["kv", "get", "-h"],
+            &[
+                "with a newline behind it",
+                "-base64 for values that are no text",
+            ],
+        ),
+        (
+            &["kv", "put", "-h"],
+            &[
+                "begins with `@`, or is just `-`, by standard input",
+                "nothing is written if it is wrong",
+                "not with -acquire or -release",
+            ],
+        ),
+        (
+            &["kv", "import", "-h"],
+            &["All of DATA is checked before the first key is written"],
+        ),
+        (&["kv", "delete", "-h"], &["`/` means all"]),
+        (
+            &["kv", "export", "-h"],
+            &["Keys that `kv import` cannot write are named on standard error"],
+        ),
+        // rulings M7-Q24 and Q26
+        (
+            &["operator", "raft", "transfer-leader", "-h"],
+            &["an empty one is refused", "`list-peers` shows which"],
+        ),
+        (
+            &["snapshot", "save", "-h"],
+            &["its checksums are right", "holds all values of the KV"],
+        ),
+        (
+            &["snapshot", "inspect", "-h"],
+            &[
+                "No server is asked",
+                "names of keys",
+                "as far as the second `/`",
+            ],
+        ),
+        (
+            &["snapshot", "restore", "-h"],
+            &["replaces ALL data", "-stale has no effect"],
+        ),
+    ] {
+        let (exit, out, _) = unsu(args);
+        assert_eq!(exit, Exit::Ok);
+        for want in wants {
+            assert!(out.contains(want), "{out}");
+        }
+    }
+}
+
+// req: CLI-001: a text of the server that sends somebody to a command.
+#[test]
+fn texts_name_real_commands() {
+    fn read(dir: &std::path::Path, all: &mut String) {
+        for entry in fs::read_dir(dir).expect("a directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                read(&path, all);
+            } else {
+                all.push_str(&fs::read_to_string(&path).expect("a text"));
+            }
+        }
+    }
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let mut all = fs::read_to_string(root.join("docs/operating.md")).expect("a text");
+    for name in ["unsu", "unsu-cli", "unsu-http", "unsu-server"] {
+        read(&root.join("crates").join(name).join("src"), &mut all);
+    }
+    let pattern = regex::Regex::new(r"operator (raft|autopilot) ([a-z]+-?[a-z]*)").expect("one");
+    let mut names = BTreeSet::new();
+    for found in pattern.captures_iter(&all) {
+        let (exit, out, err) = unsu(&["operator", &found[1], &found[2], "-h"]);
+        // Prose, such as "`operator raft` and"
+        if out.is_empty() && ["and", "or"].contains(&&found[2]) {
+            continue;
+        }
+        assert_eq!((exit, &*err), (Exit::Ok, ""), "{}", &found[0]);
+        names.insert(found[2].to_owned());
+    }
     assert!(
-        out.contains("such as certificates, is not looked at"),
-        "{out}"
+        names.contains("list-peers") && names.contains("remove-peer"),
+        "{names:?}"
     );
 }
 

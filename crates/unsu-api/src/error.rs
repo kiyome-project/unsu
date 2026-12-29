@@ -29,6 +29,8 @@ pub enum Error {
         code: u16,
         /// The body, cut at 4 KiB, with control characters as escapes.
         body: String,
+        /// `X-Consul-Index`, which the 404 of a missing key has.
+        index: Option<u64>,
     },
     /// The server says yes with a body that cannot be read.
     #[error("{0}")]
@@ -49,7 +51,9 @@ impl Error {
             | Self::Status {
                 code: 502..=504, ..
             } => true,
-            Self::Status { code: 500, body } => was_proposed(body),
+            Self::Status {
+                code: 500, body, ..
+            } => was_proposed(body),
             Self::Settings(_) | Self::Connect(_) | Self::File(_) | Self::Status { .. } => false,
         }
     }
@@ -270,7 +274,11 @@ mod tests {
     #[test]
     fn what_may_have_been_done() {
         let text = String::new;
-        let status = |code| Error::Status { code, body: text() };
+        let status = |code| Error::Status {
+            code,
+            body: text(),
+            index: None,
+        };
         for (e, want) in [
             (Error::Settings(text()), false),
             (Error::Connect(text()), false),
@@ -358,6 +366,7 @@ mod tests {
             let e = Error::Status {
                 code: 500,
                 body: body.to_owned(),
+                index: None,
             };
             assert_eq!(e.may_have_been_done(), want, "{body}");
         }

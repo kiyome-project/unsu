@@ -8,32 +8,53 @@
 # at 10.89.240.31 on the internal network unsu_ref). `validate` runs in a throw-away container with
 # --network none. No agent ever sits on a network with egress.
 # Needs podman, python3 and the repository's ./dev.
+# fixtures/cli/compat.sh runs the same cases with unsu, on a cluster of its own, through these variables:
+#   CONTAINER  where the program runs
+#   PROGRAM    the program, a word
+#   ADDR       CONSUL_HTTP_ADDR for it; by default it is not set
+#   CLUSTER    "running": this script neither starts nor stops a cluster
+#   VALIDATE   what `podman run` gets for the `validate` cases: options, image and program
+#   ONLY       a regular expression: only the cases with such a name
+# With one of them OUTDIR has to be given: golden/ is what Consul says, whole.
 set -uo pipefail
+if [ -z "${1:-}" ] && [ -n "${CONTAINER:-}${PROGRAM:-}${ADDR:-}${CLUSTER:-}${VALIDATE:-}${ONLY:-}" ]; then
+    echo "record.sh: CONTAINER, PROGRAM, ADDR, CLUSTER, VALIDATE and ONLY need an OUTDIR" >&2
+    exit 1
+fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/fixtures/cli
 OUT=${1:-$HERE/golden}
-CLIENT=unsu_consul-client_1
+CLIENT=${CONTAINER:-unsu_consul-client_1}
+PROGRAM=${PROGRAM:-consul}
+ADDR=${ADDR:-}
+CLUSTER=${CLUSTER:-}
+ONLY=${ONLY:-.}
 IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$ROOT/devenv/compose.yaml" | head -n 1)
+VALIDATE=${VALIDATE:-$IMAGE}
 SNAP=$ROOT/fixtures/snapshot/consul-2.1.1/snapshot.snap
 TMP=$(mktemp -d)
-cleanup() { (cd "$ROOT" && ./dev compose --profile reference down -v >/dev/null 2>&1); rm -rf "$TMP"; }
+cluster_down() { [ "$CLUSTER" = running ] || (cd "$ROOT" && ./dev compose --profile reference down -v >/dev/null 2>&1); }
+cleanup() { cluster_down; rm -rf "$TMP"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 mkdir -p "$OUT"
 find "$OUT" -maxdepth 1 -type f -delete
 cd "$ROOT" || exit 1
-./dev compose --profile reference down -v >/dev/null 2>&1
-./dev compose --profile reference up -d >/dev/null 2>&1 || { echo "cluster did not start" >&2; exit 1; }
-devenv/reference/ready.sh >/dev/null || { echo "cluster not ready" >&2; exit 1; }
+cluster_down
+if [ "$CLUSTER" != running ]; then
+    ./dev compose --profile reference up -d >/dev/null 2>&1 || { echo "cluster did not start" >&2; exit 1; }
+    devenv/reference/ready.sh >/dev/null || { echo "cluster not ready" >&2; exit 1; }
+fi
 
 # `consul @sh CMD...` runs CMD (not consul) in the client container.
-consul() { if [ "${1:-}" = @sh ]; then shift; podman exec -i $CLIENT "$@"; else podman exec -i $CLIENT consul "$@"; fi; }
+consul() { if [ "${1:-}" = @sh ]; then shift; podman exec -i "$CLIENT" "$@"; else podman exec -i ${ADDR:+-e "CONSUL_HTTP_ADDR=$ADDR"} "$CLIENT" "$PROGRAM" "$@"; fi; }
 # STDIN (a string) is fed to the command when set. KIND picks the normaliser mode.
 # rec NAME KIND args...   (NAME is the file stem; DISPLAY, if set, replaces args in the .cmd file)
 rec() {
     local name=$1 kind=$2
     shift 2
+    [[ $name =~ $ONLY ]] || return 0
     {
         printf 'consul'
         if [ -n "${DISPLAY_ARGS:-}" ]; then printf ' %s' "$DISPLAY_ARGS"; else printf ' %q' "$@"; fi
@@ -105,7 +126,7 @@ rec catalog-services-node text catalog services -node=server-1
 rec catalog-services-unknown-node text catalog services -node=nope
 
 # ---- 4. services register / deregister
-podman cp "$HERE/config/service.json" $CLIENT:/tmp/service.json
+podman cp "$HERE/config/service.json" "$CLIENT:/tmp/service.json"
 rec services-register-args text services register -name=web -port=80 -tag=a -tag=b -meta=k=v -id=web-1 -address=10.0.0.1
 rec services-register-file text services register /tmp/service.json
 rec services-register-missing-file text services register /tmp/nofile.json
@@ -122,7 +143,7 @@ rec catalog-services-after-deregister table catalog services -tags
 rec kv-put text kv put app/a 1
 rec kv-put-flags text kv put -flags=5 app/b hello
 STDIN='from stdin' rec kv-put-stdin text kv put app/c -
-podman exec -i $CLIENT sh -c 'cat >/tmp/value.txt' <<<'from file'
+podman exec -i "$CLIENT" sh -c 'cat >/tmp/value.txt' <<<'from file'
 rec kv-put-file text kv put app/d @/tmp/value.txt
 rec kv-put-no-key text kv put
 rec kv-put-empty text kv put app/empty
@@ -169,7 +190,7 @@ rec lock-semaphore-zero text lock -n=0 locks/sem true
 rec lock-name text lock -name=my-session -verbose locks/named true
 rec lock-no-args text lock
 rec lock-no-child text lock locks/x
-podman exec $CLIENT consul lock locks/held sleep 8 >/dev/null 2>&1 &
+consul lock locks/held sleep 8 </dev/null >/dev/null 2>&1 &
 holder=$!
 sleep 2
 rec lock-timeout text lock -timeout=2s locks/held true
@@ -197,7 +218,7 @@ rec snapshot-restore text snapshot restore /tmp/backup.snap
 wait_leader
 rec snapshot-restore-missing text snapshot restore /tmp/nonexist.snap
 rec snapshot-restore-no-file text snapshot restore
-podman cp "$SNAP" $CLIENT:/tmp/reference.snap
+podman cp "$SNAP" "$CLIENT:/tmp/reference.snap"
 rec snapshot-inspect text snapshot inspect /tmp/reference.snap
 rec snapshot-inspect-json text snapshot inspect -format=json /tmp/reference.snap
 rec snapshot-inspect-kvdetails text snapshot inspect -kvdetails /tmp/reference.snap
@@ -205,7 +226,7 @@ rec snapshot-inspect-kvdepth-alone text snapshot inspect -kvdepth=1 /tmp/referen
 rec snapshot-inspect-missing text snapshot inspect /tmp/nonexist.snap
 rec snapshot-inspect-no-file text snapshot inspect
 rec snapshot-inspect-bad-format text snapshot inspect -format=bogus /tmp/reference.snap
-echo not-a-snapshot | podman exec -i $CLIENT sh -c 'cat >/tmp/junk.snap'
+echo not-a-snapshot | podman exec -i "$CLIENT" sh -c 'cat >/tmp/junk.snap'
 rec snapshot-inspect-junk text snapshot inspect /tmp/junk.snap
 
 # ---- 9. operator raft
@@ -239,10 +260,12 @@ rec version-bad-format text version -format=bogus
 validate() { # NAME args...  (paths are under /c, the committed fixtures/cli/config)
     local name=$1
     shift
+    [[ $name =~ $ONLY ]] || return 0
     printf 'consul' >"$OUT/$name.cmd"
     printf ' %q' "$@" >>"$OUT/$name.cmd"
     echo >>"$OUT/$name.cmd"
-    podman run --rm --network none -v "$HERE/config:/c:ro,Z" "$IMAGE" "$@" </dev/null >"$TMP/o" 2>"$TMP/e"
+    # shellcheck disable=SC2086 # word splitting intended
+    podman run --rm --network none -v "$HERE/config:/c:ro,Z" $VALIDATE "$@" </dev/null >"$TMP/o" 2>"$TMP/e"
     echo $? >"$OUT/$name.code"
     python3 -I "$HERE/normalise.py" text <"$TMP/o" >"$OUT/$name.stdout"
     python3 -I "$HERE/normalise.py" text <"$TMP/e" >"$OUT/$name.stderr"

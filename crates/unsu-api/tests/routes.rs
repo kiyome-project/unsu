@@ -150,7 +150,7 @@ async fn kv() {
     assert_eq!(last().line, "GET /v1/kv/d/?keys=&separator=%2F");
     assert_eq!(keys, ["d/a/", "d/b"]);
     c.kv_keys("", "", &any).await.expect("read");
-    assert_eq!(last().line, "GET /v1/kv/?keys=&separator=");
+    assert_eq!(last().line, "GET /v1/kv/?keys=");
 
     assert!(c.kv_get("none", &any).await.expect("read").is_none());
     assert!(c.kv_list("none", &any).await.expect("read").is_none());

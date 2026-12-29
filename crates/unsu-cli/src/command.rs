@@ -11,8 +11,13 @@ use crate::catalog;
 use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
 use crate::info::Info;
+use crate::inspect::Inspect;
 use crate::io::{Exit, Io, Stop};
+use crate::kv;
 use crate::members::Members;
+use crate::operator;
+use crate::services;
+use crate::snapshot;
 use crate::table::columns;
 use crate::validate::Validate;
 use crate::version::Version;
@@ -88,7 +93,33 @@ const TREE: &[Entry] = &[
     waits("join", CLIENTS),
     waits("keygen", CLIENTS),
     waits("keyring", CLIENTS),
-    waits("kv", LATER),
+    (
+        "kv",
+        "Read and write keys",
+        Node::Group(&[
+            (
+                "delete",
+                "Delete a key, or all below a prefix",
+                leaf::<kv::Delete>(),
+            ),
+            (
+                "export",
+                "Write keys and values as JSON, for `kv import`",
+                leaf::<kv::Export>(),
+            ),
+            (
+                "get",
+                "Show the value of a key, or of many",
+                leaf::<kv::Get>(),
+            ),
+            (
+                "import",
+                "Write the keys that `kv export` wrote out",
+                leaf::<kv::Import>(),
+            ),
+            ("put", "Write a key", leaf::<kv::Put>()),
+        ]),
+    ),
     waits("leave", CLIENTS),
     waits("lock", LATER),
     waits("login", ACLS),
@@ -104,9 +135,49 @@ const TREE: &[Entry] = &[
         "operator",
         "Look after the servers as a whole",
         Node::Group(&[
-            waits("autopilot", LATER),
+            (
+                "autopilot",
+                "Look at the health of the servers, and set when dead ones go",
+                Node::Group(&[
+                    (
+                        "get-config",
+                        "Show the configuration of autopilot",
+                        leaf::<operator::GetConfig>(),
+                    ),
+                    (
+                        "set-config",
+                        "Change the configuration of autopilot",
+                        leaf::<operator::SetConfig>(),
+                    ),
+                    (
+                        "state",
+                        "Show how healthy each server is",
+                        leaf::<operator::State>(),
+                    ),
+                ]),
+            ),
             waits("feature", RECORDING),
-            waits("raft", LATER),
+            (
+                "raft",
+                "Look at the servers of the Raft group, and change them",
+                Node::Group(&[
+                    (
+                        "list-peers",
+                        "Show the servers and which one leads",
+                        leaf::<operator::ListPeers>(),
+                    ),
+                    (
+                        "remove-peer",
+                        "Take a dead server out of the group",
+                        leaf::<operator::RemovePeer>(),
+                    ),
+                    (
+                        "transfer-leader",
+                        "Let another server lead",
+                        leaf::<operator::TransferLeader>(),
+                    ),
+                ]),
+            ),
             waits("usage", RECORDING),
             waits("utilization", RECORDING),
         ]),
@@ -119,11 +190,19 @@ const TREE: &[Entry] = &[
         "services",
         "Work with the services of an agent",
         Node::Group(&[
-            waits("deregister", LATER),
+            (
+                "deregister",
+                "Take services from an agent",
+                leaf::<services::Deregister>(),
+            ),
             waits("export", PEERING),
             waits("exported-services", PEERING),
             waits("imported-services", PEERING),
-            waits("register", LATER),
+            (
+                "register",
+                "Register services with an agent",
+                leaf::<services::Register>(),
+            ),
         ]),
     ),
     (
@@ -131,9 +210,21 @@ const TREE: &[Entry] = &[
         "Save, restore and look into the state of the servers",
         Node::Group(&[
             waits("decode", RECORDING),
-            waits("inspect", LATER),
-            waits("restore", LATER),
-            waits("save", LATER),
+            (
+                "inspect",
+                "Show what a saved state holds, and how much of it",
+                leaf::<Inspect>(),
+            ),
+            (
+                "restore",
+                "Replace the state of the servers by a saved one",
+                leaf::<snapshot::Restore>(),
+            ),
+            (
+                "save",
+                "Save the state of the servers to a file",
+                leaf::<snapshot::Save>(),
+            ),
         ]),
     ),
     waits("tls", "the certificate helpers"),
@@ -250,9 +341,6 @@ fn usage(path: &str, entries: &[Entry]) -> String {
     for (name, about, node) in entries {
         match node {
             Node::Waits(_) => waiting.push(*name),
-            Node::Group(inner) if inner.iter().all(|e| matches!(e.2, Node::Waits(_))) => {
-                waiting.push(*name);
-            }
             _ => rows.push(vec![format!("  {name}"), (*about).to_owned()]),
         }
     }
@@ -300,7 +388,8 @@ pub fn parse(
     });
     given.map_err(|e| {
         if e.use_stderr() {
-            let help = cmd.render_help().to_string();
+            // The usage follows the error at once, as with Consul.
+            let help = cmd.about(None::<&str>).render_help().to_string();
             io.err(&format!(
                 "{}\n{}",
                 why(&flag_error_text(&e)),

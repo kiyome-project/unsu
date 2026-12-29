@@ -38,6 +38,14 @@ fn cut(key: &str) -> &str {
     key.strip_prefix('/').unwrap_or(key)
 }
 
+/// Whether [`Client::kv_put`] would send a write of `key`.
+///
+/// # Errors
+/// [`Error::Settings`] if not.
+pub fn check_key(key: &str) -> Result<(), Error> {
+    key_path(key).map(drop)
+}
+
 impl Client {
     async fn kv_read<T: DeserializeOwned>(
         &self,
@@ -46,7 +54,12 @@ impl Client {
         query: &Query,
     ) -> Result<Option<(u64, Vec<T>)>, Error> {
         let answer = match self.get(&key_path(cut(key))?, own, query).await {
-            Err(Error::Status { code: 404, .. }) => return Ok(None),
+            // `http-api.md` §3.1. Without an index it is not the KV that answers.
+            Err(Error::Status {
+                code: 404,
+                index: Some(_),
+                ..
+            }) => return Ok(None),
             answer => answer?,
         };
         let index = match answer.index() {
@@ -95,7 +108,9 @@ impl Client {
         separator: &str,
         query: &Query,
     ) -> Result<Option<(u64, Vec<String>)>, Error> {
-        let own = vec![("keys", String::new()), ("separator", separator.to_owned())];
+        let mut own = vec![("keys", String::new())];
+        // `fixtures/cli/more/f9-get.txt`
+        own.extend((!separator.is_empty()).then(|| ("separator", separator.to_owned())));
         self.kv_read(prefix, own, query).await
     }
 
