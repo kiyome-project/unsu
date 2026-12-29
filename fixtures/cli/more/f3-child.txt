@@ -1,0 +1,123 @@
+## child: consul lock w python3 /h/child.py show "a b"
+exit 0
+stdout: {"words": ["a", "b"], "parent": ["/bin/sh", "-c", "python3 /h/child.py show a b"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## child: consul lock w "python3 /h/child.py show 'a b' $HOME"
+exit 0
+stdout: {"words": ["a b", "/tmp"], "parent": ["/bin/sh", "-c", "python3 /h/child.py show 'a b' $HOME"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## child: consul lock w python3 /h/child.py show "$HOME" "" "'q r'" "a;" echo second
+exit 0
+stdout: {"words": ["/tmp", "q r", "a"], "parent": ["/bin/sh", "-c", "python3 /h/child.py show $HOME  'q r' a; echo second"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+stdout: second
+
+## child: consul lock -shell=false w python3 /h/child.py show "a b" "$HOME" "" "'q r'"
+exit 0
+stdout: {"words": ["a b", "$HOME", "", "'q r'"], "parent": "/consul/consul", "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## child: consul lock -shell=false w "python3 /h/child.py show"
+exit 0
+stderr: Error starting handler: fork/exec python3 /h/child.py show: no such file or directory
+
+## child: consul lock -shell w python3 /h/child.py show "a b" "$HOME"
+exit 0
+stdout: {"words": ["a", "b", "/tmp"], "parent": ["/bin/sh", "-c", "python3 /h/child.py show a b $HOME"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## child: consul lock w ""
+exit 0
+
+## child: consul lock w "" ""
+exit 0
+
+## child: consul lock -shell=false w ""
+exit 0
+stderr: Error starting handler: exec: no command
+
+## child: consul lock w /nosuch
+exit 0
+stderr: /bin/sh: 1: /nosuch: not found
+stderr: Error running handler: exit status 127
+
+## child: consul lock -shell=false w /nosuch
+exit 0
+stderr: Error starting handler: fork/exec /nosuch: no such file or directory
+
+## child: consul lock -child-exit-code -shell=false w nosuch
+exit 2
+stderr: Error starting handler: exec: "nosuch": executable file not found in $PATH
+
+## child: consul lock -child-exit-code w nosuch
+exit 2
+stderr: /bin/sh: 1: nosuch: not found
+stderr: Error running handler: exit status 127
+
+## child: consul lock w "kill -9 $$"
+exit 0
+stderr: Error running handler: signal: killed
+
+## child: consul lock -child-exit-code w "kill -9 $$"
+exit 2
+stderr: Error running handler: signal: killed
+
+## child: consul lock w "kill -TERM $$"
+exit 0
+stderr: Error running handler: signal: terminated
+
+## child: consul lock w "exit 3"
+exit 0
+stderr: Error running handler: exit status 3
+
+## child: consul lock -child-exit-code w "exit 3"
+exit 2
+stderr: Error running handler: exit status 3
+
+## child: consul lock -child-exit-code w "exit 0"
+exit 0
+
+## child: consul lock w "echo out; echo err >&2"
+exit 0
+stdout: out
+stderr: err
+
+## child: consul lock w -- python3 /h/child.py show
+exit 0
+stderr: /bin/sh: 0: Illegal option --
+stderr: Error running handler: exit status 2
+
+## child: consul lock w python3 /h/child.py show -n=2
+exit 0
+stdout: {"words": ["-n=2"], "parent": ["/bin/sh", "-c", "python3 /h/child.py show -n=2"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## -pass-stdin: consul lock -pass-stdin w python3 /h/child.py show
+exit 0
+stdout: {"words": [], "parent": ["/bin/sh", "-c", "python3 /h/child.py show"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": "in\n"}
+
+## without -pass-stdin: consul lock w python3 /h/child.py show
+exit 0
+stdout: {"words": [], "parent": ["/bin/sh", "-c", "python3 /h/child.py show"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## SHELL=/bin/bash: consul lock w python3 /h/child.py show a
+exit 0
+stdout: {"words": ["a"], "parent": "/consul/consul", "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## SHELL=bash: consul lock w python3 /h/child.py show a
+exit 0
+stdout: {"words": ["a"], "parent": "/consul/consul", "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## SHELL=: consul lock w python3 /h/child.py show a
+exit 0
+stdout: {"words": ["a"], "parent": ["/bin/sh", "-c", "python3 /h/child.py show a"], "held": "true", "consul variables": ["CONSUL_HTTP_ADDR", "CONSUL_LOCK_HELD"], "own group": false, "group of the parent": true, "stdin": ""}
+
+## SHELL=/nosuch: consul lock w python3 /h/child.py show a
+exit 0
+stderr: Error starting handler: fork/exec /nosuch: no such file or directory
+
+## SHELL=/bin/echo: consul lock w python3 /h/child.py show a
+exit 0
+stdout: -c python3 /h/child.py show a
+
+## a token in the environment and one as a flag: consul lock -token=flagtoken w "env | grep -c flagtoken; env | grep CONSUL_ | grep -v ADDR | sort"
+exit 0
+stdout: 0
+stdout: CONSUL_HTTP_TOKEN=envtoken
+stdout: CONSUL_LOCK_HELD=true

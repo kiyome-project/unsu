@@ -1,0 +1,144 @@
+## HTTP_PROXY, loopback: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+
+## HTTP_PROXY, loopback: consul kv get k
+exit 0
+stdout: v
+
+## HTTP_PROXY, loopback: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## HTTP_PROXY, another address: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+
+## HTTP_PROXY, another address: consul kv get k
+exit 0
+stdout: v
+
+## HTTP_PROXY, another address: PROXY got
+GET http://<ip>:<R>/v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## http_proxy, another address: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+http_proxy='http://127.0.0.1:<PROXY>'
+
+## http_proxy, another address: consul kv get k
+exit 0
+stdout: v
+
+## http_proxy, another address: PROXY got
+GET http://<ip>:<R>/v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## HTTP_PROXY, a write: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+
+## HTTP_PROXY, a write: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## HTTP_PROXY, a write: PROXY got
+PUT http://<ip>:<R>/v1/kv/k {"Content-Type": "application/octet-stream", "X-Consul-Token": "secret"} body='v'
+
+## NO_PROXY names the address: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+NO_PROXY='<ip>'
+
+## NO_PROXY names the address: consul kv get k
+exit 0
+stdout: v
+
+## NO_PROXY names the address: R got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## NO_PROXY names the network: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+NO_PROXY='10.0.0.0/8'
+
+## NO_PROXY names the network: consul kv get k
+exit 0
+stdout: v
+
+## NO_PROXY names the network: R got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## NO_PROXY=*: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+NO_PROXY='*'
+
+## NO_PROXY=*: consul kv get k
+exit 0
+stdout: v
+
+## NO_PROXY=*: R got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## HTTPS_PROXY for http: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTPS_PROXY='http://127.0.0.1:<PROXY>'
+
+## HTTPS_PROXY for http: consul kv get k
+exit 0
+stdout: v
+
+## HTTPS_PROXY for http: R got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## HTTPS_PROXY for https: environment
+CONSUL_HTTP_ADDR='https://<ip>:<T>'
+CONSUL_HTTP_SSL_VERIFY='false'
+CONSUL_HTTP_TOKEN='secret'
+HTTPS_PROXY='http://127.0.0.1:<PROXY>'
+
+## HTTPS_PROXY for https: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "https://<ip>:<T>/v1/kv/k": tls: first record does not look like a TLS handshake
+
+## HTTPS_PROXY for https: PROXY got
+CONNECT <ip>:<T>
+
+## ALL_PROXY: environment
+ALL_PROXY='http://127.0.0.1:<PROXY>'
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+
+## ALL_PROXY: consul kv get k
+exit 0
+stdout: v
+
+## ALL_PROXY: R got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## a proxy that is not there: environment
+CONSUL_HTTP_ADDR='<ip>:<R>'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:1'
+
+## a proxy that is not there: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "http://<ip>:<R>/v1/kv/k": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused
+
+## a name that a proxy could resolve: environment
+CONSUL_HTTP_ADDR='nosuch.test:8500'
+CONSUL_HTTP_TOKEN='secret'
+HTTP_PROXY='http://127.0.0.1:<PROXY>'
+
+## a name that a proxy could resolve: consul kv get k
+exit 0
+stdout: v
+
+## a name that a proxy could resolve: PROXY got
+GET http://nosuch.test:8500/v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}

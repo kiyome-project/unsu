@@ -1,0 +1,259 @@
+## both flags: consul operator raft remove-peer -id=00000000-0000-4000-8000-000000000053 -address=127.0.0.53:8300
+exit 1
+stderr: Error removing peer: cannot give both an address and id
+
+## both flags: requests
+
+
+## an argument: consul operator raft list-peers x
+exit 0
+stdout: Node  ID  Address  State  Voter  RaftProtocol  Commit Index  Trails Leader By
+stdout: sa  00000000-0000-4000-8000-000000000052  127.0.0.52:8300  follower  true  3  <index>  <n> commits
+stdout: sb  00000000-0000-4000-8000-000000000053  127.0.0.53:8300  follower  true  3  <index>  <n> commits
+stdout: sc  00000000-0000-4000-8000-000000000051  127.0.0.51:8300  leader  true  3  <index>  -
+
+## set-config, somebody else was faster: consul operator autopilot set-config -min-quorum=3
+exit 1
+stdout: Configuration could not be atomically updated, please try again
+
+## set-config, somebody else was faster: requests
+GET /v1/operator/autopilot/configuration
+PUT /v1/operator/autopilot/configuration?cas=<n>
+
+## set-config: consul operator autopilot set-config -last-contact-threshold=5
+exit 1
+stderr: invalid value "5" for flag -last-contact-threshold: time: missing unit in duration "5"
+stderr: (usage, not kept)
+stderr: Failed to parse args: invalid value "5" for flag -last-contact-threshold: time: missing unit in duration "5"
+
+## set-config: requests
+
+
+## set-config: consul operator autopilot set-config -max-trailing-logs=-1
+exit 1
+stderr: invalid value "-1" for flag -max-trailing-logs: strconv.ParseUint: parsing "-1": invalid syntax
+stderr: (usage, not kept)
+stderr: Failed to parse args: invalid value "-1" for flag -max-trailing-logs: strconv.ParseUint: parsing "-1": invalid syntax
+
+## set-config: requests
+
+
+## set-config: consul operator autopilot set-config -min-quorum=x
+exit 1
+stderr: invalid value "x" for flag -min-quorum: strconv.ParseUint: parsing "x": invalid syntax
+stderr: (usage, not kept)
+stderr: Failed to parse args: invalid value "x" for flag -min-quorum: strconv.ParseUint: parsing "x": invalid syntax
+
+## set-config: requests
+
+
+## set-config: consul operator autopilot set-config -server-stabilization-time=1h
+exit 0
+stdout: Configuration updated!
+
+## set-config: requests
+GET /v1/operator/autopilot/configuration -> 200 {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}
+PUT /v1/operator/autopilot/configuration?cas=<n> body='{"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"1h0m0s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}\n' -> 200 true
+
+## set-config: consul operator autopilot set-config -cleanup-dead-servers=T
+exit 0
+stdout: Configuration updated!
+
+## set-config: requests
+GET /v1/operator/autopilot/configuration -> 200 {"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"1h0m0s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}
+PUT /v1/operator/autopilot/configuration?cas=<n> body='{"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"1h0m0s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":<n>,"ModifyIndex":<n>}\n' -> 200 true
+
+## a failed server: consul operator autopilot state -format=pretty
+exit 0
+stdout: Healthy:                      false
+stdout: Failure Tolerance:            0
+stdout: Optimistic Failure Tolerance: 0
+stdout: Leader:                       00000000-0000-4000-8000-000000000051
+stdout: Voters:
+stdout:    00000000-0000-4000-8000-000000000051
+stdout:    00000000-0000-4000-8000-000000000052
+stdout:    00000000-0000-4000-8000-000000000053
+stdout: Servers:
+stdout:    00000000-0000-4000-8000-000000000051
+stdout:       Name:            sc
+stdout:       Address:         127.0.0.51:8300
+stdout:       Version:         2.1.1
+stdout:       Status:          leader
+stdout:       Node Type:       voter
+stdout:       Node Status:     alive
+stdout:       Healthy:         true
+stdout:       Last Contact:    <v>
+stdout:       Last Term:       <v>
+stdout:       Last Index:      <v>
+stdout:       Meta
+stdout:          "consul-network-segment": ""
+stdout:          "consul-version": "2.1.1"
+stdout:    00000000-0000-4000-8000-000000000052
+stdout:       Name:            sa
+stdout:       Address:         127.0.0.52:8300
+stdout:       Version:         2.1.1
+stdout:       Status:          voter
+stdout:       Node Type:       voter
+stdout:       Node Status:     alive
+stdout:       Healthy:         true
+stdout:       Last Contact:    <v>
+stdout:       Last Term:       <v>
+stdout:       Last Index:      <v>
+stdout:       Meta
+stdout:          "consul-network-segment": ""
+stdout:          "consul-version": "2.1.1"
+stdout:    00000000-0000-4000-8000-000000000053
+stdout:       Name:            sb
+stdout:       Address:         127.0.0.53:8300
+stdout:       Version:         2.1.1
+stdout:       Status:          voter
+stdout:       Node Type:       voter
+stdout:       Node Status:     failed
+stdout:       Healthy:         false
+stdout:       Last Contact:    <v>
+stdout:       Last Term:       <v>
+stdout:       Last Index:      <v>
+stdout:       Meta
+stdout:          "consul-network-segment": ""
+stdout:          "consul-version": "2.1.1"
+stdout: 
+
+## a failed server: consul operator autopilot state -format=json
+exit 0
+stdout: {
+stdout:     "Healthy": false,
+stdout:     "FailureTolerance": 0,
+stdout:     "OptimisticFailureTolerance": 0,
+stdout:     "Servers": {
+stdout:         "00000000-0000-4000-8000-000000000051": {
+stdout:             "ID": "00000000-0000-4000-8000-000000000051",
+stdout:             "Name": "sc",
+stdout:             "Address": "127.0.0.51:8300",
+stdout:             "NodeStatus": "alive",
+stdout:             "Version": "2.1.1",
+stdout:             "LastContact": "<v>",
+stdout:             "LastTerm": <v>,
+stdout:             "LastIndex": <v>,
+stdout:             "Healthy": true,
+stdout:             "StableSince": "<v>",
+stdout:             "ReadReplica": false,
+stdout:             "Status": "leader",
+stdout:             "Meta": {
+stdout:                 "consul-network-segment": "",
+stdout:                 "consul-version": "2.1.1"
+stdout:             },
+stdout:             "NodeType": "voter"
+stdout:         },
+stdout:         "00000000-0000-4000-8000-000000000052": {
+stdout:             "ID": "00000000-0000-4000-8000-000000000052",
+stdout:             "Name": "sa",
+stdout:             "Address": "127.0.0.52:8300",
+stdout:             "NodeStatus": "alive",
+stdout:             "Version": "2.1.1",
+stdout:             "LastContact": "<v>",
+stdout:             "LastTerm": <v>,
+stdout:             "LastIndex": <v>,
+stdout:             "Healthy": true,
+stdout:             "StableSince": "<v>",
+stdout:             "ReadReplica": false,
+stdout:             "Status": "voter",
+stdout:             "Meta": {
+stdout:                 "consul-network-segment": "",
+stdout:                 "consul-version": "2.1.1"
+stdout:             },
+stdout:             "NodeType": "voter"
+stdout:         },
+stdout:         "00000000-0000-4000-8000-000000000053": {
+stdout:             "ID": "00000000-0000-4000-8000-000000000053",
+stdout:             "Name": "sb",
+stdout:             "Address": "127.0.0.53:8300",
+stdout:             "NodeStatus": "failed",
+stdout:             "Version": "2.1.1",
+stdout:             "LastContact": "<v>",
+stdout:             "LastTerm": <v>,
+stdout:             "LastIndex": <v>,
+stdout:             "Healthy": false,
+stdout:             "StableSince": "<v>",
+stdout:             "ReadReplica": false,
+stdout:             "Status": "voter",
+stdout:             "Meta": {
+stdout:                 "consul-network-segment": "",
+stdout:                 "consul-version": "2.1.1"
+stdout:             },
+stdout:             "NodeType": "voter"
+stdout:         }
+stdout:     },
+stdout:     "Leader": "00000000-0000-4000-8000-000000000051",
+stdout:     "Voters": [
+stdout:         "00000000-0000-4000-8000-000000000051",
+stdout:         "00000000-0000-4000-8000-000000000052",
+stdout:         "00000000-0000-4000-8000-000000000053"
+stdout:     ]
+stdout: }
+
+## a failed server: consul operator raft list-peers
+exit 0
+stdout: Node  ID  Address  State  Voter  RaftProtocol  Commit Index  Trails Leader By
+stdout: sa  00000000-0000-4000-8000-000000000052  127.0.0.52:8300  follower  true  3  <index>  <n> commits
+stdout: sb  00000000-0000-4000-8000-000000000053  127.0.0.53:8300  follower  true  3  <index>  <n> commits
+stdout: sc  00000000-0000-4000-8000-000000000051  127.0.0.51:8300  leader  true  3  <index>  -
+
+## remove by address: consul operator raft remove-peer -address=127.0.0.53:8300
+exit 0
+stdout: Removed peer with address "127.0.0.53:8300"
+
+## remove by address: requests
+DELETE /v1/operator/raft/peer?address=127.0.0.53%3A8300 -> 200
+
+## Trails Leader By: the cells for none and for one entry
+0 commits
+
+## without a leader: consul operator raft list-peers
+exit 1
+stderr: Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+
+## without a leader: consul operator raft list-peers -stale
+exit 0
+stdout: Node  ID  Address  State  Voter  RaftProtocol  Commit Index  Trails Leader By
+stdout: sa  00000000-0000-4000-8000-000000000052  127.0.0.52:8300  follower  true  3  <index>  18446744073709<n> commits
+stdout: sc  00000000-0000-4000-8000-000000000051  127.0.0.51:8300  follower  true  3  <index>  18446744073709<n> commits
+
+## without a leader: consul operator autopilot state
+exit 1
+stderr: Error querying Autopilot state: Unexpected response code: 500 (No cluster leader)
+
+## without a leader: consul operator autopilot get-config
+exit 1
+stderr: Error querying Autopilot configuration: Unexpected response code: 500 (No cluster leader)
+
+## without a leader: consul members
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa     127.0.0.52:8301  failed  server  2.1.1  2         m7  default    <all>
+stdout: sb     127.0.0.53:8301  failed  server  2.1.1  2         m7  default    <all>
+stdout: sc     127.0.0.51:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: Mid    127.0.0.63:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: alpha  127.0.0.62:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: dead   127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+stdout: gone   127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+stdout: zeta   127.0.0.61:8301  alive   client  2.1.1  2         m7  default    <default>
+
+## without a leader: consul kv get x
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (No cluster leader)
+
+## without a leader: consul kv get -stale x
+exit 0
+stdout: y
+
+## without a leader: consul catalog nodes
+exit 1
+stderr: Error listing nodes: Unexpected response code: 500 (No cluster leader)
+
+## without a leader: consul snapshot save /tmp/w/noleader.snap
+exit 1
+stderr: Error saving snapshot: Unexpected response code: 500 (No cluster leader)
+
+## without a leader: consul snapshot save -stale /tmp/w/noleader2.snap
+exit 0
+stdout: Saved and verified snapshot to index <n>

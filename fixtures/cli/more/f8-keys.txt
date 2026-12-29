@@ -1,0 +1,729 @@
+## 'a b': consul kv put "a b" v
+exit 0
+stdout: Success! Data written to: a b
+
+## 'a b': requests
+PUT /v1/kv/a%20b body='v' -> 200 true
+
+## 'a b': the store
+["a b"]
+
+## 'a b': consul kv get "a b"
+exit 0
+stdout: v
+
+## 'a b': requests
+GET /v1/kv/a%20b -> 200 a b flags=0 value='v' session=None
+
+## 'a b': consul kv delete "a b"
+exit 0
+stdout: Success! Deleted key: a b
+
+## 'a b': requests
+DELETE /v1/kv/a%20b -> 200 true
+
+## 'a%b': consul kv put "a%b" v
+exit 0
+stdout: Success! Data written to: a%b
+
+## 'a%b': requests
+PUT /v1/kv/a%25b body='v' -> 200 true
+
+## 'a%b': the store
+["a%b"]
+
+## 'a%b': consul kv get "a%b"
+exit 0
+stdout: v
+
+## 'a%b': requests
+GET /v1/kv/a%25b -> 200 a%b flags=0 value='v' session=None
+
+## 'a%b': consul kv delete "a%b"
+exit 0
+stdout: Success! Deleted key: a%b
+
+## 'a%b': requests
+DELETE /v1/kv/a%25b -> 200 true
+
+## 'a%2Fb': consul kv put "a%2Fb" v
+exit 0
+stdout: Success! Data written to: a%2Fb
+
+## 'a%2Fb': requests
+PUT /v1/kv/a%252Fb body='v' -> 200 true
+
+## 'a%2Fb': the store
+["a%2Fb"]
+
+## 'a%2Fb': consul kv get "a%2Fb"
+exit 0
+stdout: v
+
+## 'a%2Fb': requests
+GET /v1/kv/a%252Fb -> 200 a%2Fb flags=0 value='v' session=None
+
+## 'a%2Fb': consul kv delete "a%2Fb"
+exit 0
+stdout: Success! Deleted key: a%2Fb
+
+## 'a%2Fb': requests
+DELETE /v1/kv/a%252Fb -> 200 true
+
+## 'a?b': consul kv put "a?b" v
+exit 0
+stdout: Success! Data written to: a?b
+
+## 'a?b': requests
+PUT /v1/kv/a%3Fb body='v' -> 200 true
+
+## 'a?b': the store
+["a?b"]
+
+## 'a?b': consul kv get "a?b"
+exit 0
+stdout: v
+
+## 'a?b': requests
+GET /v1/kv/a%3Fb -> 200 a?b flags=0 value='v' session=None
+
+## 'a?b': consul kv delete "a?b"
+exit 0
+stdout: Success! Deleted key: a?b
+
+## 'a?b': requests
+DELETE /v1/kv/a%3Fb -> 200 true
+
+## 'a#b': consul kv put "a#b" v
+exit 0
+stdout: Success! Data written to: a#b
+
+## 'a#b': requests
+PUT /v1/kv/a%23b body='v' -> 200 true
+
+## 'a#b': the store
+["a#b"]
+
+## 'a#b': consul kv get "a#b"
+exit 0
+stdout: v
+
+## 'a#b': requests
+GET /v1/kv/a%23b -> 200 a#b flags=0 value='v' session=None
+
+## 'a#b': consul kv delete "a#b"
+exit 0
+stdout: Success! Deleted key: a#b
+
+## 'a#b': requests
+DELETE /v1/kv/a%23b -> 200 true
+
+## 'a&b=c': consul kv put "a&b=c" v
+exit 0
+stdout: Success! Data written to: a&b=c
+
+## 'a&b=c': requests
+PUT /v1/kv/a&b=c body='v' -> 200 true
+
+## 'a&b=c': the store
+["a&b=c"]
+
+## 'a&b=c': consul kv get "a&b=c"
+exit 0
+stdout: v
+
+## 'a&b=c': requests
+GET /v1/kv/a&b=c -> 200 a&b=c flags=0 value='v' session=None
+
+## 'a&b=c': consul kv delete "a&b=c"
+exit 0
+stdout: Success! Deleted key: a&b=c
+
+## 'a&b=c': requests
+DELETE /v1/kv/a&b=c -> 200 true
+
+## 'a+b': consul kv put "a+b" v
+exit 0
+stdout: Success! Data written to: a+b
+
+## 'a+b': requests
+PUT /v1/kv/a+b body='v' -> 200 true
+
+## 'a+b': the store
+["a+b"]
+
+## 'a+b': consul kv get "a+b"
+exit 0
+stdout: v
+
+## 'a+b': requests
+GET /v1/kv/a+b -> 200 a+b flags=0 value='v' session=None
+
+## 'a+b': consul kv delete "a+b"
+exit 0
+stdout: Success! Deleted key: a+b
+
+## 'a+b': requests
+DELETE /v1/kv/a+b -> 200 true
+
+## 'a//b': consul kv put a//b v
+exit 0
+stdout: Success! Data written to: a//b
+
+## 'a//b': requests
+PUT /v1/kv/a//b body='v' -> 307
+PUT /v1/kv/a/b body='v' -> 200 true
+
+## 'a//b': the store
+["a/b"]
+
+## 'a//b': consul kv get a//b
+exit 0
+stdout: v
+
+## 'a//b': requests
+GET /v1/kv/a//b -> 307 <a href="/v1/kv/a/b">Temporary Redirect</a>.
+GET /v1/kv/a/b -> 200 a/b flags=0 value='v' session=None
+
+## 'a//b': consul kv delete a//b
+exit 0
+stdout: Success! Deleted key: a//b
+
+## 'a//b': requests
+DELETE /v1/kv/a//b -> 307
+DELETE /v1/kv/a/b -> 200 true
+
+## '/lead': consul kv put /lead v
+exit 1
+stderr: Error! Failed writing data: Invalid key. Key must not begin with a '/': /lead
+
+## '/lead': requests
+
+
+## '/lead': consul kv get /lead
+exit 1
+stderr: Error! No key exists at: lead
+
+## '/lead': requests
+GET /v1/kv/lead -> 404
+
+## '/lead': consul kv delete /lead
+exit 0
+stdout: Success! Deleted key: lead
+
+## '/lead': requests
+DELETE /v1/kv/lead -> 200 true
+
+## '//lead': consul kv put //lead v
+exit 1
+stderr: Error! Failed writing data: Invalid key. Key must not begin with a '/': //lead
+
+## '//lead': requests
+
+
+## '//lead': consul kv get //lead
+exit 1
+stderr: Error! No key exists at: /lead
+
+## '//lead': requests
+GET /v1/kv/lead -> 404
+
+## '//lead': consul kv delete //lead
+exit 0
+stdout: Success! Deleted key: /lead
+
+## '//lead': requests
+DELETE /v1/kv/lead -> 200 true
+
+## 'trail/': consul kv put trail/ v
+exit 0
+stdout: Success! Data written to: trail/
+
+## 'trail/': requests
+PUT /v1/kv/trail/ body='v' -> 200 true
+
+## 'trail/': the store
+["trail/"]
+
+## 'trail/': consul kv get trail/
+exit 0
+stdout: v
+
+## 'trail/': requests
+GET /v1/kv/trail/ -> 200 trail/ flags=0 value='v' session=None
+
+## 'trail/': consul kv delete trail/
+exit 0
+stdout: Success! Deleted key: trail/
+
+## 'trail/': requests
+DELETE /v1/kv/trail/ -> 200 true
+
+## 'a/./b': consul kv put a/./b v
+exit 0
+stdout: Success! Data written to: a/./b
+
+## 'a/./b': requests
+PUT /v1/kv/a/./b body='v' -> 307
+PUT /v1/kv/a/b body='v' -> 200 true
+
+## 'a/./b': the store
+["a/b"]
+
+## 'a/./b': consul kv get a/./b
+exit 0
+stdout: v
+
+## 'a/./b': requests
+GET /v1/kv/a/./b -> 307 <a href="/v1/kv/a/b">Temporary Redirect</a>.
+GET /v1/kv/a/b -> 200 a/b flags=0 value='v' session=None
+
+## 'a/./b': consul kv delete a/./b
+exit 0
+stdout: Success! Deleted key: a/./b
+
+## 'a/./b': requests
+DELETE /v1/kv/a/./b -> 307
+DELETE /v1/kv/a/b -> 200 true
+
+## 'a/../b': consul kv put a/../b v
+exit 0
+stdout: Success! Data written to: a/../b
+
+## 'a/../b': requests
+PUT /v1/kv/a/../b body='v' -> 307
+PUT /v1/kv/b body='v' -> 200 true
+
+## 'a/../b': the store
+["b"]
+
+## 'a/../b': consul kv get a/../b
+exit 0
+stdout: v
+
+## 'a/../b': requests
+GET /v1/kv/a/../b -> 307 <a href="/v1/kv/b">Temporary Redirect</a>.
+GET /v1/kv/b -> 200 b flags=0 value='v' session=None
+
+## 'a/../b': consul kv delete a/../b
+exit 0
+stdout: Success! Deleted key: a/../b
+
+## 'a/../b': requests
+DELETE /v1/kv/a/../b -> 307
+DELETE /v1/kv/b -> 200 true
+
+## '..': consul kv put .. v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 404 (Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/')
+
+## '..': requests
+PUT /v1/kv/.. body='v' -> 307
+PUT /v1 body='v' -> 404 Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'
+
+## '..': consul kv get ..
+exit 1
+stderr: Error! No key exists at: ..
+
+## '..': requests
+GET /v1/kv/.. -> 307 <a href="/v1">Temporary Redirect</a>.
+GET /v1 -> 404 Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'
+
+## '..': consul kv delete ..
+exit 1
+stderr: Error deleting key ..: Unexpected response code: 404 (Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/')
+
+## '..': requests
+DELETE /v1/kv/.. -> 307
+DELETE /v1 -> 404 Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'
+
+## 'ü/ß': consul kv put ü/ß v
+exit 0
+stdout: Success! Data written to: ü/ß
+
+## 'ü/ß': requests
+PUT /v1/kv/%C3%BC/%C3%9F body='v' -> 200 true
+
+## 'ü/ß': the store
+["ü/ß"]
+
+## 'ü/ß': consul kv get ü/ß
+exit 0
+stdout: v
+
+## 'ü/ß': requests
+GET /v1/kv/%C3%BC/%C3%9F -> 200 ü/ß flags=0 value='v' session=None
+
+## 'ü/ß': consul kv delete ü/ß
+exit 0
+stdout: Success! Deleted key: ü/ß
+
+## 'ü/ß': requests
+DELETE /v1/kv/%C3%BC/%C3%9F -> 200 true
+
+## 'a\tb': consul kv put "a\tb" v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 400 ()
+
+## 'a\tb': requests
+PUT /v1/kv/a%09b body='v' -> 400
+
+## 'a\tb': consul kv get "a\tb"
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 400 ()
+
+## 'a\tb': requests
+GET /v1/kv/a%09b -> 400
+
+## 'a\tb': consul kv delete "a\tb"
+exit 1
+stderr: Error deleting key a	b: Unexpected response code: 400 ()
+
+## 'a\tb': requests
+DELETE /v1/kv/a%09b -> 400
+
+## 'a\nb': consul kv put "a\nb" v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 400 ()
+
+## 'a\nb': requests
+PUT /v1/kv/a%0Ab body='v' -> 400
+
+## 'a\nb': consul kv get "a\nb"
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 400 ()
+
+## 'a\nb': requests
+GET /v1/kv/a%0Ab -> 400
+
+## 'a\nb': consul kv delete "a\nb"
+exit 1
+stderr: Error deleting key a
+stderr: b: Unexpected response code: 400 ()
+
+## 'a\nb': requests
+DELETE /v1/kv/a%0Ab -> 400
+
+## 'a"b': consul kv put "a\"b" v
+exit 0
+stdout: Success! Data written to: a"b
+
+## 'a"b': requests
+PUT /v1/kv/a%22b body='v' -> 200 true
+
+## 'a"b': the store
+["a\"b"]
+
+## 'a"b': consul kv get "a\"b"
+exit 0
+stdout: v
+
+## 'a"b': requests
+GET /v1/kv/a%22b -> 200 a"b flags=0 value='v' session=None
+
+## 'a"b': consul kv delete "a\"b"
+exit 0
+stdout: Success! Deleted key: a"b
+
+## 'a"b': requests
+DELETE /v1/kv/a%22b -> 200 true
+
+## "a'b": consul kv put "a'b" v
+exit 0
+stdout: Success! Data written to: a'b
+
+## "a'b": requests
+PUT /v1/kv/a%27b body='v' -> 200 true
+
+## "a'b": the store
+["a'b"]
+
+## "a'b": consul kv get "a'b"
+exit 0
+stdout: v
+
+## "a'b": requests
+GET /v1/kv/a%27b -> 200 a'b flags=0 value='v' session=None
+
+## "a'b": consul kv delete "a'b"
+exit 0
+stdout: Success! Deleted key: a'b
+
+## "a'b": requests
+DELETE /v1/kv/a%27b -> 200 true
+
+## ' lead': consul kv put " lead" v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 500 (invalid key name, leading/trailing spaces are not allowed)
+
+## ' lead': requests
+PUT /v1/kv/%20lead body='v' -> 500 invalid key name, leading/trailing spaces are not allowed
+
+## ' lead': consul kv get " lead"
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (invalid key name, leading/trailing spaces are not allowed)
+
+## ' lead': requests
+GET /v1/kv/%20lead -> 500 invalid key name, leading/trailing spaces are not allowed
+
+## ' lead': consul kv delete " lead"
+exit 1
+stderr: Error deleting key  lead: Unexpected response code: 500 (invalid key name, leading/trailing spaces are not allowed)
+
+## ' lead': requests
+DELETE /v1/kv/%20lead -> 500 invalid key name, leading/trailing spaces are not allowed
+
+## 'trail ': consul kv put "trail " v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 500 (invalid key name, leading/trailing spaces are not allowed)
+
+## 'trail ': requests
+PUT /v1/kv/trail%20 body='v' -> 500 invalid key name, leading/trailing spaces are not allowed
+
+## 'trail ': consul kv get "trail "
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (invalid key name, leading/trailing spaces are not allowed)
+
+## 'trail ': requests
+GET /v1/kv/trail%20 -> 500 invalid key name, leading/trailing spaces are not allowed
+
+## 'trail ': consul kv delete "trail "
+exit 1
+stderr: Error deleting key trail : Unexpected response code: 500 (invalid key name, leading/trailing spaces are not allowed)
+
+## 'trail ': requests
+DELETE /v1/kv/trail%20 -> 500 invalid key name, leading/trailing spaces are not allowed
+
+## 'a:b': consul kv put a:b v
+exit 0
+stdout: Success! Data written to: a:b
+
+## 'a:b': requests
+PUT /v1/kv/a:b body='v' -> 200 true
+
+## 'a:b': the store
+["a:b"]
+
+## 'a:b': consul kv get a:b
+exit 0
+stdout: v
+
+## 'a:b': requests
+GET /v1/kv/a:b -> 200 a:b flags=0 value='v' session=None
+
+## 'a:b': consul kv delete a:b
+exit 0
+stdout: Success! Deleted key: a:b
+
+## 'a:b': requests
+DELETE /v1/kv/a:b -> 200 true
+
+## 'a;b': consul kv put "a;b" v
+exit 0
+stdout: Success! Data written to: a;b
+
+## 'a;b': requests
+PUT /v1/kv/a;b body='v' -> 200 true
+
+## 'a;b': the store
+["a;b"]
+
+## 'a;b': consul kv get "a;b"
+exit 0
+stdout: v
+
+## 'a;b': requests
+GET /v1/kv/a;b -> 200 a;b flags=0 value='v' session=None
+
+## 'a;b': consul kv delete "a;b"
+exit 0
+stdout: Success! Deleted key: a;b
+
+## 'a;b': requests
+DELETE /v1/kv/a;b -> 200 true
+
+## 'a\\b': consul kv put "a\\b" v
+exit 0
+stdout: Success! Data written to: a\b
+
+## 'a\\b': requests
+PUT /v1/kv/a%5Cb body='v' -> 200 true
+
+## 'a\\b': the store
+["a\\b"]
+
+## 'a\\b': consul kv get "a\\b"
+exit 0
+stdout: v
+
+## 'a\\b': requests
+GET /v1/kv/a%5Cb -> 200 a\b flags=0 value='v' session=None
+
+## 'a\\b': consul kv delete "a\\b"
+exit 0
+stdout: Success! Deleted key: a\b
+
+## 'a\\b': requests
+DELETE /v1/kv/a%5Cb -> 200 true
+
+## '': consul kv put "" v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 400 (Missing key name)
+
+## '': requests
+PUT /v1/kv/ body='v' -> 400 Missing key name
+
+## '': consul kv get ""
+exit 1
+stderr: Error! Missing KEY argument
+
+## '': requests
+
+
+## '': consul kv delete ""
+exit 1
+stderr: Error! Missing KEY argument
+
+## '': requests
+
+
+## '/': consul kv put / v
+exit 1
+stderr: Error! Failed writing data: Invalid key. Key must not begin with a '/': /
+
+## '/': requests
+
+
+## '/': consul kv get /
+exit 1
+stderr: Error! Missing KEY argument
+
+## '/': requests
+
+
+## '/': consul kv delete /
+exit 1
+stderr: Error! Missing KEY argument
+
+## '/': requests
+
+
+## '.': consul kv put . v
+exit 1
+stderr: Error! Failed writing data: Unexpected response code: 400 (Missing key name)
+
+## '.': requests
+PUT /v1/kv/. body='v' -> 307
+PUT /v1/kv/ body='v' -> 400 Missing key name
+
+## '.': consul kv get .
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 400 (Missing key name)
+
+## '.': requests
+GET /v1/kv/. -> 307 <a href="/v1/kv/">Temporary Redirect</a>.
+GET /v1/kv/ -> 400 Missing key name
+
+## '.': consul kv delete .
+exit 1
+stderr: Error deleting key .: Unexpected response code: 400 (Missing key name)
+
+## '.': requests
+DELETE /v1/kv/. -> 307
+DELETE /v1/kv/ -> 400 Missing key name
+
+## 'a,b': consul kv put "a,b" v
+exit 0
+stdout: Success! Data written to: a,b
+
+## 'a,b': requests
+PUT /v1/kv/a,b body='v' -> 200 true
+
+## 'a,b': the store
+["a,b"]
+
+## 'a,b': consul kv get "a,b"
+exit 0
+stdout: v
+
+## 'a,b': requests
+GET /v1/kv/a,b -> 200 a,b flags=0 value='v' session=None
+
+## 'a,b': consul kv delete "a,b"
+exit 0
+stdout: Success! Deleted key: a,b
+
+## 'a,b': requests
+DELETE /v1/kv/a,b -> 200 true
+
+## 'a*b()': consul kv put "a*b()" v
+exit 0
+stdout: Success! Data written to: a*b()
+
+## 'a*b()': requests
+PUT /v1/kv/a%2Ab%28%29 body='v' -> 200 true
+
+## 'a*b()': the store
+["a*b()"]
+
+## 'a*b()': consul kv get "a*b()"
+exit 0
+stdout: v
+
+## 'a*b()': requests
+GET /v1/kv/a%2Ab%28%29 -> 200 a*b() flags=0 value='v' session=None
+
+## 'a*b()': consul kv delete "a*b()"
+exit 0
+stdout: Success! Deleted key: a*b()
+
+## 'a*b()': requests
+DELETE /v1/kv/a%2Ab%28%29 -> 200 true
+
+## '~a!$@': consul kv put "~a!$@" v
+exit 0
+stdout: Success! Data written to: ~a!$@
+
+## '~a!$@': requests
+PUT /v1/kv/~a%21$@ body='v' -> 200 true
+
+## '~a!$@': the store
+["~a!$@"]
+
+## '~a!$@': consul kv get "~a!$@"
+exit 0
+stdout: v
+
+## '~a!$@': requests
+GET /v1/kv/~a%21$@ -> 200 ~a!$@ flags=0 value='v' session=None
+
+## '~a!$@': consul kv delete "~a!$@"
+exit 0
+stdout: Success! Deleted key: ~a!$@
+
+## '~a!$@': requests
+DELETE /v1/kv/~a%21$@ -> 200 true
+
+## '[x]{y}<z>|^`': consul kv put "[x]{y}<z>|^`" v
+exit 0
+stdout: Success! Data written to: [x]{y}<z>|^`
+
+## '[x]{y}<z>|^`': requests
+PUT /v1/kv/%5Bx%5D%7By%7D%3Cz%3E%7C%5E%60 body='v' -> 200 true
+
+## '[x]{y}<z>|^`': the store
+["[x]{y}<z>|^`"]
+
+## '[x]{y}<z>|^`': consul kv get "[x]{y}<z>|^`"
+exit 0
+stdout: v
+
+## '[x]{y}<z>|^`': requests
+GET /v1/kv/%5Bx%5D%7By%7D%3Cz%3E%7C%5E%60 -> 200 [x]{y}<z>|^` flags=0 value='v' session=None
+
+## '[x]{y}<z>|^`': consul kv delete "[x]{y}<z>|^`"
+exit 0
+stdout: Success! Deleted key: [x]{y}<z>|^`
+
+## '[x]{y}<z>|^`': requests
+DELETE /v1/kv/%5Bx%5D%7By%7D%3Cz%3E%7C%5E%60 -> 200 true

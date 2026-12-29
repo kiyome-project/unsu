@@ -1,0 +1,648 @@
+{
+ "f1-dead": {
+  "-n=1: after the kill, the next one was done": [
+   44.43
+  ],
+  "-n=2: after the kill, the next one was done": [
+   27.71
+  ]
+ },
+ "f2-fail": {
+  "500 to everything: ended after": [
+   0.06
+  ],
+  "500, -timeout=2s: ended after": [
+   0.04
+  ],
+  "refused, -n=2: ended after": [
+   0.03
+  ],
+  "refused: ended after": [
+   0.03
+  ],
+  "waits, then 500 for 1 s: ended after the start of the outage": [
+   1.0
+  ],
+  "waits, then 500, -monitor-retry=0: ended after the start of the outage": [
+   0.05
+  ],
+  "waits, then 500: ended after the start of the outage": [
+   0.05
+  ]
+ },
+ "f2-wait": {
+  "-monitor-retry=-1: ended after": [
+   0.03
+  ],
+  "-timeout=-1s: ended after": [
+   0.03
+  ],
+  "-timeout=0: blocking read 1 took": [
+   15.73
+  ],
+  "-timeout=0: blocking read 2 took": [
+   2.71
+  ],
+  "-timeout=0: blocking read 3 took": [
+   0.46
+  ],
+  "-timeout=0: ended after": [
+   19.34
+  ],
+  "-timeout=20s: blocking read 1 took": [
+   20.4
+  ],
+  "-timeout=20s: ended after": [
+   20.6
+  ],
+  "-timeout=2s: blocking read 1 took": [
+   2.07
+  ],
+  "-timeout=2s: ended after": [
+   2.28
+  ],
+  "-timeout=3s, -n=2 at a lock: ended after": [
+   0.21
+  ],
+  "-timeout=500ms: blocking read 1 took": [
+   0.47
+  ],
+  "-timeout=500ms: ended after": [
+   0.67
+  ],
+  "-timeout=5: ended after": [
+   0.07
+  ],
+  "-try=2s: blocking read 1 took": [
+   2.03
+  ],
+  "-try=2s: ended after": [
+   2.23
+  ],
+  "no -timeout: blocking read 1 took": [
+   15.2
+  ],
+  "no -timeout: blocking read 2 took": [
+   3.24
+  ],
+  "no -timeout: blocking read 3 took": [
+   0.46
+  ],
+  "no -timeout: ended after": [
+   19.34
+  ],
+  "ren: renewal 1 after the start": [
+   7.64
+  ],
+  "ren: renewal 2 after the start": [
+   15.19
+  ],
+  "ren: renewal 3 after the start": [
+   22.74
+  ],
+  "ren: renewal 4 after the start": [
+   30.28
+  ],
+  "rensem: renewal 1 after the start": [
+   7.64
+  ],
+  "rensem: renewal 2 after the start": [
+   15.19
+  ],
+  "rensem: renewal 3 after the start": [
+   22.73
+  ],
+  "rensem: renewal 4 after the start": [
+   30.28
+  ]
+ },
+ "f3-errors": {
+  "500 for 1.5 s, -monitor-retry=0: SIGTERM": [
+   0.05
+  ],
+  "500 for 1.5 s, -monitor-retry=0: child gone": [
+   0.07
+  ],
+  "500 for 1.5 s, -monitor-retry=0: consul lock ended": [
+   1.5
+  ],
+  "500 from now on, -monitor-retry=0: SIGTERM": [
+   0.05
+  ],
+  "500 from now on, -monitor-retry=0: child gone": [
+   0.07
+  ],
+  "500 from now on, -monitor-retry=0: consul lock ended": [
+   0.11
+  ],
+  "500 from now on, -monitor-retry=5: SIGTERM": [
+   5.07
+  ],
+  "500 from now on, -monitor-retry=5: child gone": [
+   5.08
+  ],
+  "500 from now on, -monitor-retry=5: consul lock ended": [
+   5.13
+  ],
+  "500 from now on, -n=2: SIGTERM": [
+   3.06
+  ],
+  "500 from now on, -n=2: child gone": [
+   3.07
+  ],
+  "500 from now on, -n=2: consul lock ended": [
+   3.13
+  ],
+  "500 from now on: SIGTERM": [
+   3.06
+  ],
+  "500 from now on: child gone": [
+   3.07
+  ],
+  "500 from now on: consul lock ended": [
+   3.12
+  ],
+  "refused from now on: SIGTERM": [
+   3.01
+  ],
+  "refused from now on: child gone": [
+   3.03
+  ],
+  "refused from now on: consul lock ended": [
+   3.03
+  ]
+ },
+ "f3-lost": {
+  "key deleted: SIGTERM": [
+   0.01
+  ],
+  "key deleted: child gone": [
+   0.02
+  ],
+  "key deleted: consul lock ended": [
+   0.13
+  ],
+  "key released by somebody else: SIGTERM": [
+   0.08
+  ],
+  "key released by somebody else: child gone": [
+   0.09
+  ],
+  "key released by somebody else: consul lock ended": [
+   0.29
+  ],
+  "semaphore: .lock deleted: SIGTERM": [
+   0.06
+  ],
+  "semaphore: .lock deleted: child gone": [
+   0.07
+  ],
+  "semaphore: .lock deleted: consul lock ended": [
+   0.18
+  ],
+  "semaphore: its key deleted: SIGTERM": [
+   0.08
+  ],
+  "semaphore: its key deleted: child gone": [
+   0.11
+  ],
+  "semaphore: its key deleted: consul lock ended": [
+   0.35
+  ],
+  "semaphore: session destroyed: SIGTERM": [
+   0.05
+  ],
+  "semaphore: session destroyed: child gone": [
+   0.1
+  ],
+  "semaphore: session destroyed: consul lock ended": [
+   0.42
+  ],
+  "semaphore: taken out of the holders: SIGTERM": [
+   0.04
+  ],
+  "semaphore: taken out of the holders: child gone": [
+   0.06
+  ],
+  "semaphore: taken out of the holders: consul lock ended": [
+   0.33
+  ],
+  "session destroyed, -child-exit-code: SIGTERM": [
+   0.09
+  ],
+  "session destroyed, -child-exit-code: child gone": [
+   0.12
+  ],
+  "session destroyed, -child-exit-code: consul lock ended": [
+   0.3
+  ],
+  "session destroyed, the child ignores SIGTERM: SIGTERM": [
+   0.07
+  ],
+  "session destroyed, the child ignores SIGTERM: child gone": [
+   5.1
+  ],
+  "session destroyed, the child ignores SIGTERM: consul lock ended": [
+   5.21
+  ],
+  "session destroyed: SIGTERM": [
+   0.06
+  ],
+  "session destroyed: child gone": [
+   0.09
+  ],
+  "session destroyed: consul lock ended": [
+   0.25
+  ]
+ },
+ "f3-outage": {
+  "agent killed, -child-exit-code: SIGTERM": [
+   3.02,
+   3.02,
+   3.02
+  ],
+  "agent killed, -child-exit-code: child gone": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent killed, -child-exit-code: consul lock ended": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent killed, -monitor-retry=0: SIGTERM": [
+   0.01,
+   0.01,
+   0.01
+  ],
+  "agent killed, -monitor-retry=0: child gone": [
+   0.02,
+   0.02,
+   0.01
+  ],
+  "agent killed, -monitor-retry=0: consul lock ended": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "agent killed, -monitor-retry=10: SIGTERM": [
+   10.04,
+   10.04,
+   10.02
+  ],
+  "agent killed, -monitor-retry=10: child gone": [
+   10.05,
+   10.05,
+   10.04
+  ],
+  "agent killed, -monitor-retry=10: consul lock ended": [
+   10.06,
+   10.05,
+   10.04
+  ],
+  "agent killed, -n=2: SIGTERM": [
+   3.02,
+   3.02,
+   3.02
+  ],
+  "agent killed, -n=2: child gone": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent killed, -n=2: consul lock ended": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent killed, the child ends: SIGTERM": [
+   3.02,
+   3.01,
+   3.02
+  ],
+  "agent killed, the child ends: child gone": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent killed, the child ends: consul lock ended": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent killed, the child ignores SIGTERM: SIGTERM": [
+   3.02,
+   3.01,
+   3.02
+  ],
+  "agent killed, the child ignores SIGTERM: child gone": [
+   8.03,
+   8.02,
+   8.02
+  ],
+  "agent killed, the child ignores SIGTERM: consul lock ended": [
+   8.03,
+   8.02,
+   8.02
+  ],
+  "agent stopped by SIGTERM, -child-exit-code: SIGTERM": [
+   3.02,
+   3.01,
+   3.01
+  ],
+  "agent stopped by SIGTERM, -child-exit-code: child gone": [
+   3.04,
+   3.03,
+   3.03
+  ],
+  "agent stopped by SIGTERM, -child-exit-code: consul lock ended": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent stopped by SIGTERM, -monitor-retry=0: SIGTERM": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "agent stopped by SIGTERM, -monitor-retry=0: child gone": [
+   0.02,
+   0.01,
+   0.03
+  ],
+  "agent stopped by SIGTERM, -monitor-retry=0: consul lock ended": [
+   0.02,
+   0.01,
+   0.03
+  ],
+  "agent stopped by SIGTERM, -monitor-retry=10: SIGTERM": [
+   10.04,
+   10.01,
+   10.02
+  ],
+  "agent stopped by SIGTERM, -monitor-retry=10: child gone": [
+   10.05,
+   10.03,
+   10.03
+  ],
+  "agent stopped by SIGTERM, -monitor-retry=10: consul lock ended": [
+   10.05,
+   10.04,
+   10.04
+  ],
+  "agent stopped by SIGTERM, -n=2: SIGTERM": [
+   3.02,
+   3.01,
+   3.02
+  ],
+  "agent stopped by SIGTERM, -n=2: child gone": [
+   3.03,
+   3.02,
+   3.03
+  ],
+  "agent stopped by SIGTERM, -n=2: consul lock ended": [
+   3.03,
+   3.03,
+   3.03
+  ],
+  "agent stopped by SIGTERM, the child ends: SIGTERM": [
+   3.02,
+   4.03,
+   3.02
+  ],
+  "agent stopped by SIGTERM, the child ends: child gone": [
+   3.03,
+   4.06,
+   3.03
+  ],
+  "agent stopped by SIGTERM, the child ends: consul lock ended": [
+   3.03,
+   4.06,
+   3.03
+  ],
+  "agent stopped by SIGTERM, the child ignores SIGTERM: SIGTERM": [
+   3.02,
+   3.01,
+   3.02
+  ],
+  "agent stopped by SIGTERM, the child ignores SIGTERM: child gone": [
+   8.03,
+   8.01,
+   8.02
+  ],
+  "agent stopped by SIGTERM, the child ignores SIGTERM: consul lock ended": [
+   8.03,
+   8.02,
+   8.02
+  ],
+  "client agent, its server killed, -child-exit-code: SIGTERM": [
+   3.4,
+   3.21,
+   3.34
+  ],
+  "client agent, its server killed, -child-exit-code: child gone": [
+   3.42,
+   3.21,
+   3.35
+  ],
+  "client agent, its server killed, -child-exit-code: consul lock ended": [
+   3.42,
+   3.22,
+   3.35
+  ],
+  "client agent, its server killed, -monitor-retry=0: SIGTERM": [
+   0.13,
+   0.06,
+   0.36
+  ],
+  "client agent, its server killed, -monitor-retry=0: child gone": [
+   0.15,
+   0.07,
+   0.38
+  ],
+  "client agent, its server killed, -monitor-retry=0: consul lock ended": [
+   0.15,
+   0.07,
+   0.38
+  ],
+  "client agent, its server killed, -monitor-retry=10: SIGTERM": [
+   10.31,
+   10.21,
+   10.31
+  ],
+  "client agent, its server killed, -monitor-retry=10: child gone": [
+   10.33,
+   10.22,
+   10.33
+  ],
+  "client agent, its server killed, -monitor-retry=10: consul lock ended": [
+   10.33,
+   10.22,
+   10.33
+  ],
+  "client agent, its server killed, -n=2: SIGTERM": [
+   3.46,
+   3.23,
+   3.13
+  ],
+  "client agent, its server killed, -n=2: child gone": [
+   3.47,
+   3.24,
+   3.16
+  ],
+  "client agent, its server killed, -n=2: consul lock ended": [
+   3.48,
+   3.24,
+   3.16
+  ],
+  "client agent, its server killed, the child ends: SIGTERM": [
+   3.2,
+   3.12,
+   3.15
+  ],
+  "client agent, its server killed, the child ends: child gone": [
+   3.21,
+   3.13,
+   3.16
+  ],
+  "client agent, its server killed, the child ends: consul lock ended": [
+   3.22,
+   3.14,
+   3.16
+  ],
+  "client agent, its server killed, the child ignores SIGTERM: SIGTERM": [
+   3.4,
+   3.42,
+   3.1
+  ],
+  "client agent, its server killed, the child ignores SIGTERM: child gone": [
+   8.41,
+   8.43,
+   8.11
+  ],
+  "client agent, its server killed, the child ignores SIGTERM: consul lock ended": [
+   8.4,
+   8.43,
+   8.11
+  ]
+ },
+ "f3-signals": {
+  "SIGHUP while it waits: ended": [
+   0.02
+  ],
+  "SIGHUP: consul lock ended": [
+   0.01
+  ],
+  "SIGINT twice, the child ignores SIGTERM: SIGINT": [
+   0.0
+  ],
+  "SIGINT twice, the child ignores SIGTERM: SIGINT 2": [
+   2.0
+  ],
+  "SIGINT twice, the child ignores SIGTERM: SIGTERM": [
+   0.0
+  ],
+  "SIGINT twice, the child ignores SIGTERM: child gone": [
+   5.03
+  ],
+  "SIGINT twice, the child ignores SIGTERM: consul lock ended": [
+   5.14
+  ],
+  "SIGINT while it waits (semaphore): ended": [
+   5.85
+  ],
+  "SIGINT while it waits: ended": [
+   7.02
+  ],
+  "SIGINT, the child ignores SIGTERM: SIGINT": [
+   0.0
+  ],
+  "SIGINT, the child ignores SIGTERM: SIGTERM": [
+   0.0
+  ],
+  "SIGINT, the child ignores SIGTERM: child gone": [
+   5.03
+  ],
+  "SIGINT, the child ignores SIGTERM: consul lock ended": [
+   5.16
+  ],
+  "SIGINT: SIGINT": [
+   0.0
+  ],
+  "SIGINT: child gone": [
+   0.02
+  ],
+  "SIGINT: consul lock ended": [
+   0.16
+  ],
+  "SIGTERM while it waits: ended": [
+   7.01
+  ],
+  "SIGTERM, -child-exit-code: SIGTERM": [
+   0.0
+  ],
+  "SIGTERM, -child-exit-code: child gone": [
+   0.02
+  ],
+  "SIGTERM, -child-exit-code: consul lock ended": [
+   0.18
+  ],
+  "SIGTERM, a shell between: consul lock ended": [
+   0.12
+  ],
+  "SIGTERM, a shell that says exec: SIGTERM": [
+   0.0
+  ],
+  "SIGTERM, a shell that says exec: child gone": [
+   0.02
+  ],
+  "SIGTERM, a shell that says exec: consul lock ended": [
+   0.14
+  ],
+  "SIGTERM, the child ignores SIGTERM: SIGTERM": [
+   0.0
+  ],
+  "SIGTERM, the child ignores SIGTERM: child gone": [
+   5.04
+  ],
+  "SIGTERM, the child ignores SIGTERM: consul lock ended": [
+   5.16
+  ],
+  "SIGTERM: SIGTERM": [
+   0.0
+  ],
+  "SIGTERM: child gone": [
+   0.04
+  ],
+  "SIGTERM: consul lock ended": [
+   0.15
+  ]
+ },
+ "f3-two": {
+  "a lock: the agent answers again, the first: SIGTERM": [
+   0.0
+  ],
+  "a lock: the agent answers again, the first: child gone": [
+   0.02
+  ],
+  "a lock: the agent answers again, the first: consul lock ended": [
+   0.03
+  ],
+  "a lock: the second child began, after the agent of the first stopped to answer": [
+   21.34
+  ],
+  "a semaphore: the agent answers again, the first: SIGTERM": [
+   0.0
+  ],
+  "a semaphore: the agent answers again, the first: child gone": [
+   0.01
+  ],
+  "a semaphore: the agent answers again, the first: consul lock ended": [
+   0.02
+  ],
+  "a semaphore: the second child began, after the agent of the first stopped to answer": [
+   8.92
+  ]
+ }
+}

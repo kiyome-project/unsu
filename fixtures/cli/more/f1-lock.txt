@@ -1,0 +1,61 @@
+## held
+{"LockIndex": 1, "Key": "one/.lock", "Flags": 3304740253564472344, "Value": null, "Session": "<id-1>", "CreateIndex": <n>, "ModifyIndex": <n>}
+session {"ID": "<id-1>", "Name": "Consul lock for 'sleep 3' at 'one'", "Node": "s1", "LockDelay": 15000000000, "Behavior": "release", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## held, another waits
+{"LockIndex": 1, "Key": "one/.lock", "Flags": 3304740253564472344, "Value": null, "Session": "<id-1>", "CreateIndex": <n>, "ModifyIndex": <n>}
+session {"ID": "<id-1>", "Name": "Consul lock for 'sleep 3' at 'one'", "Node": "s1", "LockDelay": 15000000000, "Behavior": "release", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+session {"ID": "<id-2>", "Name": "my name", "Node": "s1", "LockDelay": 15000000000, "Behavior": "release", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## handed over
+{"LockIndex": 2, "Key": "one/.lock", "Flags": 3304740253564472344, "Value": null, "Session": "<id-2>", "CreateIndex": <n>, "ModifyIndex": <n>}
+session {"ID": "<id-2>", "Name": "my name", "Node": "s1", "LockDelay": 15000000000, "Behavior": "release", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": <n>, "ModifyIndex": <n>}
+
+## given back
+no keys
+no sessions
+
+## the first: consul lock -verbose one sleep 3
+exit 0
+stdout: Setting up lock at path: one/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup aborted, lock in use
+
+## the first: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 3\' at \'one\'","TTL":"15s"}\n' -> 200 {"ID":"<id-1>"}
+GET /v1/kv/one/.lock?wait=15000ms -> 404
+PUT /v1/kv/one/.lock?acquire=<id-1>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/one/.lock?consistent= -> 200 one/.lock flags=3304740253564472344 value=None session=<id-1>
+GET /v1/kv/one/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/one/.lock?flags=3304740253564472344&release=<id-1> -> 200 true
+GET /v1/kv/one/.lock -> 200 one/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/one/.lock?cas=<n> -> 200 false
+PUT /v1/session/destroy/<id-1> -> 200 true
+
+## the one that waited: consul lock -verbose "-name=my name" one sleep 2
+exit 0
+stdout: Setting up lock at path: one/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## the one that waited: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"my name","TTL":"15s"}\n' -> 200 {"ID":"<id-2>"}
+GET /v1/kv/one/.lock?wait=15000ms -> 200 one/.lock flags=3304740253564472344 value=None session=<id-1>
+GET /v1/kv/one/.lock?index=<n>&wait=15000ms -> 200 one/.lock flags=3304740253564472344 value=None session=None
+PUT /v1/kv/one/.lock?acquire=<id-2>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/one/.lock?consistent= -> 200 one/.lock flags=3304740253564472344 value=None session=<id-2>
+GET /v1/kv/one/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/one/.lock?flags=3304740253564472344&release=<id-2> -> 200 true
+GET /v1/kv/one/.lock -> 200 one/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/one/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-2> -> 200 true

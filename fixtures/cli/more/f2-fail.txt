@@ -1,0 +1,101 @@
+## waits, then 500: consul lock -verbose wfail true
+exit 1
+stdout: Setting up lock at path: wfail/.lock
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: failed to read lock: Unexpected response code: 500 (broken by the proxy)
+
+## waits, then 500: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'wfail\'","TTL":"15s"}\n' -> 200 {"ID":"<id-1>"}
+GET /v1/kv/wfail/.lock?wait=15000ms -> 200 wfail/.lock flags=3304740253564472344 value=None session=<id-2>
+GET /v1/kv/wfail/.lock?index=<n>&wait=15000ms -> 500 broken by the proxy
+
+## waits, then 500, -monitor-retry=0: consul lock -verbose -monitor-retry=0 wfail true
+exit 1
+stdout: Setting up lock at path: wfail/.lock
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: failed to read lock: Unexpected response code: 500 (broken by the proxy)
+
+## waits, then 500, -monitor-retry=0: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'wfail\'","TTL":"15s"}\n' -> 200 {"ID":"<id-3>"}
+GET /v1/kv/wfail/.lock?wait=15000ms -> 200 wfail/.lock flags=3304740253564472344 value=None session=<id-4>
+GET /v1/kv/wfail/.lock?index=<n>&wait=15000ms -> 500 broken by the proxy
+
+## waits, then 500 for 1 s: consul lock -verbose wfail true
+exit 1
+stdout: Setting up lock at path: wfail/.lock
+stdout: Attempting lock acquisition
+stderr: Lock acquisition failed: failed to read lock: Unexpected response code: 500 (broken by the proxy)
+
+## waits, then 500 for 1 s: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'wfail\'","TTL":"15s"}\n' -> 200 {"ID":"<id-5>"}
+GET /v1/kv/wfail/.lock?wait=15000ms -> 200 wfail/.lock flags=3304740253564472344 value=None session=<id-6>
+GET /v1/kv/wfail/.lock?index=<n>&wait=15000ms -> 500 broken by the proxy
+
+## waits, then no answer, -timeout=5s: consul lock -verbose -timeout=5s wfail true
+exit (none: still running 45 s later, when the recording ended it)
+stdout: Setting up lock at path: wfail/.lock
+stdout: Attempting lock acquisition
+
+## waits, then no answer, -timeout=5s: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'wfail\'","TTL":"15s"}\n' -> 200 {"ID":"<id-7>"}
+GET /v1/kv/wfail/.lock?wait=5000ms -> 200 wfail/.lock flags=3304740253564472344 value=None session=<id-8>
+GET /v1/kv/wfail/.lock?index=<n>&wait=<rest>ms -> (no answer)
+-- while held
+PUT /v1/session/renew/<id-7> -> (no answer)
+
+## waits, then no answer: consul lock -verbose wfail true
+exit (none: still running 45 s later, when the recording ended it)
+stdout: Setting up lock at path: wfail/.lock
+stdout: Attempting lock acquisition
+
+## waits, then no answer: requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'true\' at \'wfail\'","TTL":"15s"}\n' -> 200 {"ID":"<id-9>"}
+GET /v1/kv/wfail/.lock?wait=15000ms -> 200 wfail/.lock flags=3304740253564472344 value=None session=<id-10>
+GET /v1/kv/wfail/.lock?index=<n>&wait=15000ms -> (no answer)
+-- while held
+PUT /v1/session/renew/<id-9> -> (no answer)
+
+## 500 to everything: consul lock -verbose nope true
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (broken by the proxy)
+
+## 500 to everything: requests
+GET /v1/agent/self -> 500 (not kept)
+
+## 500, -timeout=2s: consul lock -verbose -timeout=2s nope true
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 500 (broken by the proxy)
+
+## 500, -timeout=2s: requests
+GET /v1/agent/self -> 500 (not kept)
+
+## no answer: consul lock -verbose nope true
+exit (none: still running 40 s later, when the recording ended it)
+
+## no answer: requests
+GET /v1/agent/self -> (no answer) (not kept)
+
+## no answer, -timeout=2s: consul lock -verbose -timeout=2s nope true
+exit (none: still running 40 s later, when the recording ended it)
+
+## no answer, -timeout=2s: requests
+GET /v1/agent/self -> (no answer) (not kept)
+
+## refused: consul lock -verbose nope true
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<port>/v1/agent/self": dial tcp 127.0.0.1:<port>: connect: connection refused
+
+## refused: requests
+
+
+## refused, -n=2: consul lock -verbose -n=2 nope true
+exit 1
+stderr: Error querying Consul agent: Get "http://127.0.0.1:<port>/v1/agent/self": dial tcp 127.0.0.1:<port>: connect: connection refused
+
+## refused, -n=2: requests
+

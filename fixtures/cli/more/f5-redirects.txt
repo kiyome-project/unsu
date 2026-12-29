@@ -1,0 +1,168 @@
+## 301 to another path, get: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 301 to another path, get: consul kv get k
+exit 0
+stdout: v
+
+## 301 to another path, get: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+GET /v1/kv/moved {"Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 301 to another path, put: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 301 to another path, put: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## 301 to another path, put: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream", "X-Consul-Token": "secret"} body='v'
+GET /v1/kv/moved {"Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 302 to another path, get: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 302 to another path, get: consul kv get k
+exit 0
+stdout: v
+
+## 302 to another path, get: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+GET /v1/kv/moved {"Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 302 to another path, put: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 302 to another path, put: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## 302 to another path, put: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream", "X-Consul-Token": "secret"} body='v'
+GET /v1/kv/moved {"Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 303 to another path, get: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 303 to another path, get: consul kv get k
+exit 0
+stdout: v
+
+## 303 to another path, get: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+GET /v1/kv/moved {"Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 303 to another path, put: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 303 to another path, put: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## 303 to another path, put: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream", "X-Consul-Token": "secret"} body='v'
+GET /v1/kv/moved {"Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 307 to another path, get: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 307 to another path, get: consul kv get k
+exit 0
+stdout: v
+
+## 307 to another path, get: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+GET /v1/kv/moved {"Content-Type": "application/json; charset=utf-8", "Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 307 to another path, put: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 307 to another path, put: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## 307 to another path, put: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream", "X-Consul-Token": "secret"} body='v'
+PUT /v1/kv/moved {"Content-Type": "application/octet-stream", "Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"} body='v'
+
+## 308 to another path, get: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 308 to another path, get: consul kv get k
+exit 0
+stdout: v
+
+## 308 to another path, get: A got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+GET /v1/kv/moved {"Content-Type": "application/json; charset=utf-8", "Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 308 to another path, put: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_TOKEN='secret'
+
+## 308 to another path, put: consul kv put k v
+exit 0
+stdout: Success! Data written to: k
+
+## 308 to another path, put: A got
+PUT /v1/kv/k {"Content-Type": "application/octet-stream", "X-Consul-Token": "secret"} body='v'
+PUT /v1/kv/moved {"Content-Type": "application/octet-stream", "Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"} body='v'
+
+## 307 to another port: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH='user:pass'
+CONSUL_HTTP_TOKEN='secret'
+
+## 307 to another port: consul kv get k
+exit 0
+stdout: v
+
+## 307 to another port: A got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjpwYXNz", "Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## 307 to another port: B got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjpwYXNz", "Content-Type": "application/json; charset=utf-8", "Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 307 to another host name: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH='user:pass'
+CONSUL_HTTP_TOKEN='secret'
+
+## 307 to another host name: consul kv get k
+exit 0
+stdout: v
+
+## 307 to another host name: A got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjpwYXNz", "Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}
+
+## 307 to another host name: B got
+GET /v1/kv/k {"Content-Type": "application/json; charset=utf-8", "Referer": "http://127.0.0.1:<A>/v1/kv/k", "X-Consul-Token": "secret"}
+
+## 307 in a circle: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Get "/v1/kv/k": stopped after 10 redirects
+
+## 307 in a circle: requests
+10
+
+## 307 without a Location: environment
+CONSUL_HTTP_ADDR='127.0.0.1:<A>'
+CONSUL_HTTP_AUTH='user:pass'
+CONSUL_HTTP_TOKEN='secret'
+
+## 307 without a Location: consul kv get k
+exit 1
+stderr: Error querying Consul agent: Unexpected response code: 307 (x)
+
+## 307 without a Location: A got
+GET /v1/kv/k {"Authorization": "Basic dXNlcjpwYXNz", "Content-Type": "application/json; charset=utf-8", "X-Consul-Token": "secret"}

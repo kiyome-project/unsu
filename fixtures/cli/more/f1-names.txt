@@ -1,0 +1,498 @@
+## name: consul lock n true
+exit 0
+
+## name: PUT /v1/session/create
+{"Name":"Consul lock for 'true' at 'n'","TTL":"15s"}
+
+## name: consul lock n true "a b" "'c'"
+exit 0
+
+## name: PUT /v1/session/create
+{"Name":"Consul lock for 'true a b 'c'' at 'n'","TTL":"15s"}
+
+## name: consul lock n "true 'a b' \"c\""
+exit 0
+
+## name: PUT /v1/session/create
+{"Name":"Consul lock for 'true 'a b' \"c\"' at 'n'","TTL":"15s"}
+
+## name: consul lock -shell=false n true "a b"
+exit 0
+
+## name: PUT /v1/session/create
+{"Name":"Consul lock for 'true a b' at 'n'","TTL":"15s"}
+
+## name: consul lock -n=2 n true x
+exit 0
+
+## name: PUT /v1/session/create
+{"Behavior":"delete","Name":"Consul lock for 'true x' at 'n'","TTL":"15s"}
+
+## name: consul lock -name= n true
+exit 0
+
+## name: PUT /v1/session/create
+{"Name":"Consul lock for 'true' at 'n'","TTL":"15s"}
+
+## name: consul lock "-name=\u00fc 'x'" n true
+exit 0
+
+## name: PUT /v1/session/create
+{"Name":"ü 'x'","TTL":"15s"}
+
+## prefix 'p': consul lock -n=1 -verbose -timeout=2s p "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p\'","TTL":"15s"}\n' -> 200 {"ID":"<id-1>"}
+GET /v1/kv/p/.lock?wait=2000ms -> 404
+PUT /v1/kv/p/.lock?acquire=<id-1>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p/.lock?consistent= -> 200 p/.lock flags=3304740253564472344 value=None session=<id-1>
+GET /v1/kv/p/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p/.lock?flags=3304740253564472344&release=<id-1> -> 200 true
+GET /v1/kv/p/.lock -> 200 p/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-1> -> 200 true
+
+## prefix 'p': consul lock -n=2 -verbose -timeout=2s p "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p\'","TTL":"15s"}\n' -> 200 {"ID":"<id-2>"}
+PUT /v1/kv/p/<id-2>?acquire=<id-2>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p?recurse=&wait=2000ms -> 200 p/<id-2> flags=16210313421097356768 value=None session=<id-2>
+PUT /v1/kv/p/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-2>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p?consistent=&recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-2>":true}}' session=None | p/<id-2> flags=16210313421097356768 value=None session=<id-2>
+GET /v1/kv/p?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p/.lock -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-2>":true}}' session=None
+PUT /v1/kv/p/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p/<id-2> -> 200 true
+GET /v1/kv/p?recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-2> -> 200 true
+
+## prefix 'p/': consul lock -n=1 -verbose -timeout=2s p/ "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p/': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p/\'","TTL":"15s"}\n' -> 200 {"ID":"<id-3>"}
+GET /v1/kv/p/.lock?wait=2000ms -> 404
+PUT /v1/kv/p/.lock?acquire=<id-3>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p/.lock?consistent= -> 200 p/.lock flags=3304740253564472344 value=None session=<id-3>
+GET /v1/kv/p/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p/.lock?flags=3304740253564472344&release=<id-3> -> 200 true
+GET /v1/kv/p/.lock -> 200 p/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-3> -> 200 true
+
+## prefix 'p/': consul lock -n=2 -verbose -timeout=2s p/ "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p/
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p/': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p/\'","TTL":"15s"}\n' -> 200 {"ID":"<id-4>"}
+PUT /v1/kv/p/<id-4>?acquire=<id-4>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p/?recurse=&wait=2000ms -> 200 p/<id-4> flags=16210313421097356768 value=None session=<id-4>
+PUT /v1/kv/p/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-4>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p/?consistent=&recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-4>":true}}' session=None | p/<id-4> flags=16210313421097356768 value=None session=<id-4>
+GET /v1/kv/p/?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p/.lock -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-4>":true}}' session=None
+PUT /v1/kv/p/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p/<id-4> -> 200 true
+GET /v1/kv/p/?recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-4> -> 200 true
+
+## prefix 'p//': consul lock -n=1 -verbose -timeout=2s p// "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p//': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p//\'","TTL":"15s"}\n' -> 200 {"ID":"<id-5>"}
+GET /v1/kv/p/.lock?wait=2000ms -> 404
+PUT /v1/kv/p/.lock?acquire=<id-5>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p/.lock?consistent= -> 200 p/.lock flags=3304740253564472344 value=None session=<id-5>
+GET /v1/kv/p/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p/.lock?flags=3304740253564472344&release=<id-5> -> 200 true
+GET /v1/kv/p/.lock -> 200 p/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-5> -> 200 true
+
+## prefix 'p//': consul lock -n=2 -verbose -timeout=2s p// "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p//
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p//': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p//\'","TTL":"15s"}\n' -> 200 {"ID":"<id-6>"}
+PUT /v1/kv/p/<id-6>?acquire=<id-6>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p//?recurse=&wait=2000ms -> 307 <a href="/v1/kv/p/?recurse=&amp;wait=2000ms">Temporary Redirect</a>.
+GET /v1/kv/p/?recurse=&wait=2000ms -> 200 p/<id-6> flags=16210313421097356768 value=None session=<id-6>
+PUT /v1/kv/p/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-6>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p//?consistent=&recurse= -> 307 <a href="/v1/kv/p/?consistent=&amp;recurse=">Temporary Redirect</a>.
+GET /v1/kv/p/?consistent=&recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-6>":true}}' session=None | p/<id-6> flags=16210313421097356768 value=None session=<id-6>
+GET /v1/kv/p//?consistent=&index=<n>&recurse= -> 307 <a href="/v1/kv/p/?consistent=&amp;index=<n>&amp;recurse=">Temporary Redirect</a>.
+GET /v1/kv/p/?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p/.lock -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-6>":true}}' session=None
+PUT /v1/kv/p/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p/<id-6> -> 200 true
+GET /v1/kv/p//?recurse= -> 307 <a href="/v1/kv/p/?recurse=">Temporary Redirect</a>.
+GET /v1/kv/p/?recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-6> -> 200 true
+
+## prefix '/p': consul lock -n=1 -verbose -timeout=2s /p "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix '/p': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p\'","TTL":"15s"}\n' -> 200 {"ID":"<id-7>"}
+GET /v1/kv/p/.lock?wait=2000ms -> 404
+PUT /v1/kv/p/.lock?acquire=<id-7>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p/.lock?consistent= -> 200 p/.lock flags=3304740253564472344 value=None session=<id-7>
+GET /v1/kv/p/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p/.lock?flags=3304740253564472344&release=<id-7> -> 200 true
+GET /v1/kv/p/.lock -> 200 p/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-7> -> 200 true
+
+## prefix '/p': consul lock -n=2 -verbose -timeout=2s /p "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix '/p': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p\'","TTL":"15s"}\n' -> 200 {"ID":"<id-8>"}
+PUT /v1/kv/p/<id-8>?acquire=<id-8>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p?recurse=&wait=2000ms -> 200 p/<id-8> flags=16210313421097356768 value=None session=<id-8>
+PUT /v1/kv/p/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-8>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p?consistent=&recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-8>":true}}' session=None | p/<id-8> flags=16210313421097356768 value=None session=<id-8>
+GET /v1/kv/p?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p/.lock -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-8>":true}}' session=None
+PUT /v1/kv/p/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p/<id-8> -> 200 true
+GET /v1/kv/p?recurse= -> 200 p/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-8> -> 200 true
+
+## prefix 'p/q': consul lock -n=1 -verbose -timeout=2s p/q "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p/q/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p/q': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p/q\'","TTL":"15s"}\n' -> 200 {"ID":"<id-9>"}
+GET /v1/kv/p/q/.lock?wait=2000ms -> 404
+PUT /v1/kv/p/q/.lock?acquire=<id-9>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p/q/.lock?consistent= -> 200 p/q/.lock flags=3304740253564472344 value=None session=<id-9>
+GET /v1/kv/p/q/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p/q/.lock?flags=3304740253564472344&release=<id-9> -> 200 true
+GET /v1/kv/p/q/.lock -> 200 p/q/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p/q/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-9> -> 200 true
+
+## prefix 'p/q': consul lock -n=2 -verbose -timeout=2s p/q "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p/q
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p/q': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p/q\'","TTL":"15s"}\n' -> 200 {"ID":"<id-10>"}
+PUT /v1/kv/p/q/<id-10>?acquire=<id-10>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p/q?recurse=&wait=2000ms -> 200 p/q/<id-10> flags=16210313421097356768 value=None session=<id-10>
+PUT /v1/kv/p/q/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-10>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p/q?consistent=&recurse= -> 200 p/q/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-10>":true}}' session=None | p/q/<id-10> flags=16210313421097356768 value=None session=<id-10>
+GET /v1/kv/p/q?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p/q/.lock -> 200 p/q/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-10>":true}}' session=None
+PUT /v1/kv/p/q/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p/q/<id-10> -> 200 true
+GET /v1/kv/p/q?recurse= -> 200 p/q/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p/q/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-10> -> 200 true
+
+## prefix 'p%2F?#': consul lock -n=1 -verbose -timeout=2s "p%2F?#" "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p%2F?#/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p%2F?#': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p%2F?#\'","TTL":"15s"}\n' -> 200 {"ID":"<id-11>"}
+GET /v1/kv/p%252F%3F%23/.lock?wait=2000ms -> 404
+PUT /v1/kv/p%252F%3F%23/.lock?acquire=<id-11>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p%252F%3F%23/.lock?consistent= -> 200 p%2F?#/.lock flags=3304740253564472344 value=None session=<id-11>
+GET /v1/kv/p%252F%3F%23/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p%252F%3F%23/.lock?flags=3304740253564472344&release=<id-11> -> 200 true
+GET /v1/kv/p%252F%3F%23/.lock -> 200 p%2F?#/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p%252F%3F%23/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-11> -> 200 true
+
+## prefix 'p%2F?#': consul lock -n=2 -verbose -timeout=2s "p%2F?#" "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p%2F?#
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p%2F?#': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p%2F?#\'","TTL":"15s"}\n' -> 200 {"ID":"<id-12>"}
+PUT /v1/kv/p%252F%3F%23/<id-12>?acquire=<id-12>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p%252F%3F%23?recurse=&wait=2000ms -> 200 p%2F?#/<id-12> flags=16210313421097356768 value=None session=<id-12>
+PUT /v1/kv/p%252F%3F%23/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-12>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p%252F%3F%23?consistent=&recurse= -> 200 p%2F?#/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-12>":true}}' session=None | p%2F?#/<id-12> flags=16210313421097356768 value=None session=<id-12>
+GET /v1/kv/p%252F%3F%23?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p%252F%3F%23/.lock -> 200 p%2F?#/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-12>":true}}' session=None
+PUT /v1/kv/p%252F%3F%23/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p%252F%3F%23/<id-12> -> 200 true
+GET /v1/kv/p%252F%3F%23?recurse= -> 200 p%2F?#/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p%252F%3F%23/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-12> -> 200 true
+
+## prefix 'p q': consul lock -n=1 -verbose -timeout=2s "p q" "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p q/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p q': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p q\'","TTL":"15s"}\n' -> 200 {"ID":"<id-13>"}
+GET /v1/kv/p%20q/.lock?wait=2000ms -> 404
+PUT /v1/kv/p%20q/.lock?acquire=<id-13>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p%20q/.lock?consistent= -> 200 p q/.lock flags=3304740253564472344 value=None session=<id-13>
+GET /v1/kv/p%20q/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p%20q/.lock?flags=3304740253564472344&release=<id-13> -> 200 true
+GET /v1/kv/p%20q/.lock -> 200 p q/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p%20q/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-13> -> 200 true
+
+## prefix 'p q': consul lock -n=2 -verbose -timeout=2s "p q" "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p q
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p q': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p q\'","TTL":"15s"}\n' -> 200 {"ID":"<id-14>"}
+PUT /v1/kv/p%20q/<id-14>?acquire=<id-14>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p%20q?recurse=&wait=2000ms -> 200 p q/<id-14> flags=16210313421097356768 value=None session=<id-14>
+PUT /v1/kv/p%20q/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-14>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p%20q?consistent=&recurse= -> 200 p q/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-14>":true}}' session=None | p q/<id-14> flags=16210313421097356768 value=None session=<id-14>
+GET /v1/kv/p%20q?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p%20q/.lock -> 200 p q/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-14>":true}}' session=None
+PUT /v1/kv/p%20q/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p%20q/<id-14> -> 200 true
+GET /v1/kv/p%20q?recurse= -> 200 p q/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p%20q/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-14> -> 200 true
+
+## prefix 'pü': consul lock -n=1 -verbose -timeout=2s pü "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: pü/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'pü': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'pÃ¼\'","TTL":"15s"}\n' -> 200 {"ID":"<id-15>"}
+GET /v1/kv/p%C3%BC/.lock?wait=2000ms -> 404
+PUT /v1/kv/p%C3%BC/.lock?acquire=<id-15>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p%C3%BC/.lock?consistent= -> 200 pü/.lock flags=3304740253564472344 value=None session=<id-15>
+GET /v1/kv/p%C3%BC/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p%C3%BC/.lock?flags=3304740253564472344&release=<id-15> -> 200 true
+GET /v1/kv/p%C3%BC/.lock -> 200 pü/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p%C3%BC/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-15> -> 200 true
+
+## prefix 'pü': consul lock -n=2 -verbose -timeout=2s pü "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: pü
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'pü': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'pÃ¼\'","TTL":"15s"}\n' -> 200 {"ID":"<id-16>"}
+PUT /v1/kv/p%C3%BC/<id-16>?acquire=<id-16>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p%C3%BC?recurse=&wait=2000ms -> 200 pü/<id-16> flags=16210313421097356768 value=None session=<id-16>
+PUT /v1/kv/p%C3%BC/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-16>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p%C3%BC?consistent=&recurse= -> 200 pü/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-16>":true}}' session=None | pü/<id-16> flags=16210313421097356768 value=None session=<id-16>
+GET /v1/kv/p%C3%BC?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p%C3%BC/.lock -> 200 pü/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-16>":true}}' session=None
+PUT /v1/kv/p%C3%BC/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p%C3%BC/<id-16> -> 200 true
+GET /v1/kv/p%C3%BC?recurse= -> 200 pü/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p%C3%BC/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-16> -> 200 true
+
+## prefix 'p/.lock': consul lock -n=1 -verbose -timeout=2s p/.lock "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: p/.lock/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p/.lock': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'p/.lock\'","TTL":"15s"}\n' -> 200 {"ID":"<id-17>"}
+GET /v1/kv/p/.lock/.lock?wait=2000ms -> 404
+PUT /v1/kv/p/.lock/.lock?acquire=<id-17>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/p/.lock/.lock?consistent= -> 200 p/.lock/.lock flags=3304740253564472344 value=None session=<id-17>
+GET /v1/kv/p/.lock/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/p/.lock/.lock?flags=3304740253564472344&release=<id-17> -> 200 true
+GET /v1/kv/p/.lock/.lock -> 200 p/.lock/.lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/p/.lock/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-17> -> 200 true
+
+## prefix 'p/.lock': consul lock -n=2 -verbose -timeout=2s p/.lock "sleep 0.5"
+exit 0
+stdout: Setting up semaphore (limit 2) at prefix: p/.lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix 'p/.lock': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Behavior":"delete","Name":"Consul lock for \'sleep 0.5\' at \'p/.lock\'","TTL":"15s"}\n' -> 200 {"ID":"<id-18>"}
+PUT /v1/kv/p/.lock/<id-18>?acquire=<id-18>&flags=16210313421097356768 -> 200 true
+GET /v1/kv/p/.lock?recurse=&wait=2000ms -> 200 p/.lock/<id-18> flags=16210313421097356768 value=None session=<id-18>
+PUT /v1/kv/p/.lock/.lock?cas=0&flags=16210313421097356768 body='{"Limit":2,"Holders":{"<id-18>":true}}' -> 200 true
+-- while held
+GET /v1/kv/p/.lock?consistent=&recurse= -> 200 p/.lock/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-18>":true}}' session=None | p/.lock/<id-18> flags=16210313421097356768 value=None session=<id-18>
+GET /v1/kv/p/.lock?consistent=&index=<n>&recurse= -> 200 (once or more)
+-- at the end
+GET /v1/kv/p/.lock/.lock -> 200 p/.lock/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{"<id-18>":true}}' session=None
+PUT /v1/kv/p/.lock/.lock?cas=<n>&flags=16210313421097356768 body='{"Limit":2,"Holders":{}}' -> 200 true
+DELETE /v1/kv/p/.lock/<id-18> -> 200 true
+GET /v1/kv/p/.lock?recurse= -> 200 p/.lock/.lock flags=16210313421097356768 value='{"Limit":2,"Holders":{}}' session=None
+DELETE /v1/kv/p/.lock/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-18> -> 200 true
+
+## prefix '': consul lock -n=1 -verbose -timeout=2s "" "sleep 0.5"
+exit 0
+stdout: Setting up lock at path: .lock
+stdout: Attempting lock acquisition
+stdout: Starting handler
+stdout: Child terminated, releasing lock
+stdout: Cleanup succeeded
+
+## prefix '': requests
+GET /v1/agent/self -> 200 (not kept)
+PUT /v1/session/create body='{"Name":"Consul lock for \'sleep 0.5\' at \'\'","TTL":"15s"}\n' -> 200 {"ID":"<id-19>"}
+GET /v1/kv/.lock?wait=2000ms -> 404
+PUT /v1/kv/.lock?acquire=<id-19>&flags=3304740253564472344 -> 200 true
+-- while held
+GET /v1/kv/.lock?consistent= -> 200 .lock flags=3304740253564472344 value=None session=<id-19>
+GET /v1/kv/.lock?consistent=&index=<n> -> 200 (once or more)
+-- at the end
+PUT /v1/kv/.lock?flags=3304740253564472344&release=<id-19> -> 200 true
+GET /v1/kv/.lock -> 200 .lock flags=3304740253564472344 value=None session=None
+DELETE /v1/kv/.lock?cas=<n> -> 200 true
+PUT /v1/session/destroy/<id-19> -> 200 true
+
+## prefix '': consul lock -n=2 -verbose -timeout=2s "" "sleep 0.5"
+exit 1
+stdout: Setting up semaphore (limit 2) at prefix: 
+stderr: Lock setup failed: missing prefix
+
+## prefix '': requests
+GET /v1/agent/self -> 200 (not kept)

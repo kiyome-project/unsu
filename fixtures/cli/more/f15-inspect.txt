@@ -1,0 +1,728 @@
+## records of 1023 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1035
+stdout:  Type       Count      Size
+stdout:  KVS        1          1KB
+stdout:  Total                 1KB
+
+## records of 1024 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1036
+stdout:  Type       Count      Size
+stdout:  KVS        1          1KB
+stdout:  Total                 1KB
+
+## records of 1025 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1037
+stdout:  Type       Count      Size
+stdout:  KVS        1          1KB
+stdout:  Total                 1KB
+
+## records of 1075 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1087
+stdout:  Type       Count      Size
+stdout:  KVS        1          1.1KB
+stdout:  Total                 1.1KB
+
+## records of 1076 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1088
+stdout:  Type       Count      Size
+stdout:  KVS        1          1.1KB
+stdout:  Total                 1.1KB
+
+## records of 1126 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1138
+stdout:  Type       Count      Size
+stdout:  KVS        1          1.1KB
+stdout:  Total                 1.1KB
+
+## records of 10188 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         10200
+stdout:  Type       Count      Size
+stdout:  KVS        1          10KB
+stdout:  Total                 10KB
+
+## records of 10240 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         10252
+stdout:  Type       Count      Size
+stdout:  KVS        1          10KB
+stdout:  Total                 10KB
+
+## records of 102400 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         102412
+stdout:  Type       Count      Size
+stdout:  KVS        1          100KB
+stdout:  Total                 100KB
+
+## records of 1048575 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1048587
+stdout:  Type       Count      Size
+stdout:  KVS        1          1MB
+stdout:  Total                 1MB
+
+## records of 1048576 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1048588
+stdout:  Type       Count      Size
+stdout:  KVS        1          1MB
+stdout:  Total                 1MB
+
+## records of 1100000 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1100012
+stdout:  Type       Count      Size
+stdout:  KVS        1          1MB
+stdout:  Total                 1MB
+
+## records of 1572864 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         1572876
+stdout:  Type       Count      Size
+stdout:  KVS        1          1.5MB
+stdout:  Total                 1.5MB
+
+## records of 10485760 bytes in all: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         10485772
+stdout:  Type       Count      Size
+stdout:  KVS        1          10MB
+stdout:  Total                 10MB
+
+## equal sizes, the types in the order (2, 5, 4): consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         585
+stdout:  Type           Count      Size
+stdout:  ACL            1          195B
+stdout:  KVS            1          195B
+stdout:  Tombstone      1          195B
+stdout:  Total                     585B
+
+## equal sizes, the keys d a c b: consul snapshot inspect -kvdetails /tmp/w/i.snap
+exit 0
+stdout:  Key Name      Count      Size
+stdout:  a             1          195B
+stdout:  b             1          195B
+stdout:  c             1          195B
+stdout:  d             1          195B
+
+## equal sizes, the types in the order (5, 4, 2): consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         585
+stdout:  Type           Count      Size
+stdout:  ACL            1          195B
+stdout:  KVS            1          195B
+stdout:  Tombstone      1          195B
+stdout:  Total                     585B
+
+## equal sizes, the keys b c a d: consul snapshot inspect -kvdetails /tmp/w/i.snap
+exit 0
+stdout:  Key Name      Count      Size
+stdout:  a             1          195B
+stdout:  b             1          195B
+stdout:  c             1          195B
+stdout:  d             1          195B
+
+## equal sizes, the types in the order (4, 5, 2): consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         585
+stdout:  Type           Count      Size
+stdout:  ACL            1          195B
+stdout:  KVS            1          195B
+stdout:  Tombstone      1          195B
+stdout:  Total                     585B
+
+## equal sizes, the keys b c a d: consul snapshot inspect -kvdetails /tmp/w/i.snap
+exit 0
+stdout:  Key Name      Count      Size
+stdout:  a             1          195B
+stdout:  b             1          195B
+stdout:  c             1          195B
+stdout:  d             1          195B
+
+## equal sizes, the types in the order (2, 4, 5): consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  Size         585
+stdout:  Type           Count      Size
+stdout:  ACL            1          195B
+stdout:  KVS            1          195B
+stdout:  Tombstone      1          195B
+stdout:  Total                     585B
+
+## equal sizes, the keys d a c b: consul snapshot inspect -kvdetails /tmp/w/i.snap
+exit 0
+stdout:  Key Name      Count      Size
+stdout:  a             1          195B
+stdout:  b             1          195B
+stdout:  c             1          195B
+stdout:  d             1          195B
+
+## a record of type 4: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  ACL        1          20B
+stdout:  ----       ----       ----
+stdout:  Total                 20B
+
+## a record of type 34: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type                 Count      Size
+stdout:  ----                 ----       ----
+stdout:  KindServiceName      1          20B
+stdout:  ----                 ----       ----
+stdout:  Total                           20B
+
+## a record of type 37: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type             Count      Size
+stdout:  ----             ----       ----
+stdout:  Unknown(37)      1          20B
+stdout:  ----             ----       ----
+stdout:  Total                       20B
+
+## a record of type 41: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type                           Count      Size
+stdout:  ----                           ----       ----
+stdout:  RaftLogVerifierCheckpoint      1          20B
+stdout:  ----                           ----       ----
+stdout:  Total                                     20B
+
+## a record of type 43: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type                                  Count      Size
+stdout:  ----                                  ----       ----
+stdout:  UpdateManualVirtualIPRequestType      1          20B
+stdout:  ----                                  ----       ----
+stdout:  Total                                            20B
+
+## a record of type 44: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type        Count      Size
+stdout:  ----        ----       ----
+stdout:  Census      1          20B
+stdout:  ----        ----       ----
+stdout:  Total                  20B
+
+## a record of type 63: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type             Count      Size
+stdout:  ----             ----       ----
+stdout:  Unknown(63)      1          20B
+stdout:  ----             ----       ----
+stdout:  Total                       20B
+
+## a record of type 64: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type             Count      Size
+stdout:  ----             ----       ----
+stdout:  Unknown(64)      1          20B
+stdout:  ----             ----       ----
+stdout:  Total                       20B
+
+## a record of type 127: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type              Count      Size
+stdout:  ----              ----       ----
+stdout:  Unknown(127)      1          20B
+stdout:  ----              ----       ----
+stdout:  Total                        20B
+
+## a record of type 128: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type              Count      Size
+stdout:  ----              ----       ----
+stdout:  Unknown(128)      1          20B
+stdout:  ----              ----       ----
+stdout:  Total                        20B
+
+## a record of type 255: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         20
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type              Count      Size
+stdout:  ----              ----       ----
+stdout:  Unknown(255)      1          20B
+stdout:  ----              ----       ----
+stdout:  Total                        20B
+
+## details: consul snapshot inspect -kvdetails /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:  a/b           3          342B
+stdout:  z/y           1          171B
+stdout:  /lead         1          161B
+stdout:  c/            1          146B
+stdout:  b             1          135B
+stdout:  a/x           1          127B
+stdout:  ----          ----       ----
+stdout:  Total                    1.1KB
+
+## details: consul snapshot inspect -kvdetails -kvdepth=1 /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:  a             4          469B
+stdout:  z             1          171B
+stdout:                1          161B
+stdout:  c             1          146B
+stdout:  b             1          135B
+stdout:  ----          ----       ----
+stdout:  Total                    1.1KB
+
+## details: consul snapshot inspect -kvdetails -kvdepth=3 /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:  z/y/x         1          171B
+stdout:  /lead/x       1          161B
+stdout:  c/            1          146B
+stdout:  b             1          135B
+stdout:  a/x           1          127B
+stdout:  a/b/c         1          121B
+stdout:  a/b/d         1          119B
+stdout:  a/b           1          102B
+stdout:  ----          ----       ----
+stdout:  Total                    1.1KB
+
+## details: consul snapshot inspect -kvdetails -kvdepth=0 /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:                8          1.1KB
+stdout:  ----          ----       ----
+stdout:  Total                    1.1KB
+
+## details: consul snapshot inspect -kvdetails -kvdepth=-1 /tmp/w/i.snap
+exit 2
+stderr: panic: runtime error: slice bounds out of range [:-1]
+stderr: (a stack trace, not kept)
+
+## details: consul snapshot inspect -kvdetails -kvfilter=a/ /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:  a/b           3          342B
+stdout:  a/x           1          127B
+stdout:  ----          ----       ----
+stdout:  Total                    469B
+
+## details: consul snapshot inspect -kvdetails -kvfilter=a /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:  a/b           3          342B
+stdout:  a/x           1          127B
+stdout:  ----          ----       ----
+stdout:  Total                    469B
+
+## details: consul snapshot inspect -kvdetails -kvfilter=nosuch /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+
+## details: consul snapshot inspect -kvdetails -kvfilter=a/ -kvdepth=3 /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+stdout: 
+stdout:  Key Name      Count      Size
+stdout:  ----          ----       ----
+stdout:  a/x           1          127B
+stdout:  a/b/c         1          121B
+stdout:  a/b/d         1          119B
+stdout:  a/b           1          102B
+stdout:  ----          ----       ----
+stdout:  Total                    469B
+
+## details: consul snapshot inspect -kvdetails -format=json /tmp/w/i.snap
+exit 0
+stdout: {
+stdout:    "Meta": {
+stdout:       "ID": "2-55-1797848504396",
+stdout:       "Size": 1082,
+stdout:       "Index": 55,
+stdout:       "Term": 2,
+stdout:       "Version": 1
+stdout:    },
+stdout:    "Stats": [
+stdout:       {
+stdout:          "Name": "KVS",
+stdout:          "Sum": 1082,
+stdout:          "Count": 8
+stdout:       }
+stdout:    ],
+stdout:    "StatsKV": [
+stdout:       {
+stdout:          "Name": "a/b",
+stdout:          "Sum": 342,
+stdout:          "Count": 3
+stdout:       },
+stdout:       {
+stdout:          "Name": "z/y",
+stdout:          "Sum": 171,
+stdout:          "Count": 1
+stdout:       },
+stdout:       {
+stdout:          "Name": "/lead",
+stdout:          "Sum": 161,
+stdout:          "Count": 1
+stdout:       },
+stdout:       {
+stdout:          "Name": "c/",
+stdout:          "Sum": 146,
+stdout:          "Count": 1
+stdout:       },
+stdout:       {
+stdout:          "Name": "b",
+stdout:          "Sum": 135,
+stdout:          "Count": 1
+stdout:       },
+stdout:       {
+stdout:          "Name": "a/x",
+stdout:          "Sum": 127,
+stdout:          "Count": 1
+stdout:       }
+stdout:    ],
+stdout:    "TotalSize": 1082,
+stdout:    "TotalSizeKV": 1082
+stdout: }
+
+## details: consul snapshot inspect -kvdetails -format=json -kvfilter=a/ /tmp/w/i.snap
+exit 0
+stdout: {
+stdout:    "Meta": {
+stdout:       "ID": "2-55-1797848504396",
+stdout:       "Size": 1082,
+stdout:       "Index": 55,
+stdout:       "Term": 2,
+stdout:       "Version": 1
+stdout:    },
+stdout:    "Stats": [
+stdout:       {
+stdout:          "Name": "KVS",
+stdout:          "Sum": 1082,
+stdout:          "Count": 8
+stdout:       }
+stdout:    ],
+stdout:    "StatsKV": [
+stdout:       {
+stdout:          "Name": "a/b",
+stdout:          "Sum": 342,
+stdout:          "Count": 3
+stdout:       },
+stdout:       {
+stdout:          "Name": "a/x",
+stdout:          "Sum": 127,
+stdout:          "Count": 1
+stdout:       }
+stdout:    ],
+stdout:    "TotalSize": 1082,
+stdout:    "TotalSizeKV": 469
+stdout: }
+
+## details: consul snapshot inspect -kvdetails -format=json -kvfilter=nosuch /tmp/w/i.snap
+exit 0
+stdout: {
+stdout:    "Meta": {
+stdout:       "ID": "2-55-1797848504396",
+stdout:       "Size": 1082,
+stdout:       "Index": 55,
+stdout:       "Term": 2,
+stdout:       "Version": 1
+stdout:    },
+stdout:    "Stats": [
+stdout:       {
+stdout:          "Name": "KVS",
+stdout:          "Sum": 1082,
+stdout:          "Count": 8
+stdout:       }
+stdout:    ],
+stdout:    "StatsKV": null,
+stdout:    "TotalSize": 1082,
+stdout:    "TotalSizeKV": 0
+stdout: }
+
+## -kvfilter alone: consul snapshot inspect -kvfilter=a/ /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         1082
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type       Count      Size
+stdout:  ----       ----       ----
+stdout:  KVS        8          1.1KB
+stdout:  ----       ----       ----
+stdout:  Total                 1.1KB
+
+## -format=json alone: consul snapshot inspect -format=json /tmp/w/i.snap
+exit 0
+stdout: {
+stdout:    "Meta": {
+stdout:       "ID": "2-55-1797848504396",
+stdout:       "Size": 1082,
+stdout:       "Index": 55,
+stdout:       "Term": 2,
+stdout:       "Version": 1
+stdout:    },
+stdout:    "Stats": [
+stdout:       {
+stdout:          "Name": "KVS",
+stdout:          "Sum": 1082,
+stdout:          "Count": 8
+stdout:       }
+stdout:    ],
+stdout:    "StatsKV": null,
+stdout:    "TotalSize": 1082,
+stdout:    "TotalSizeKV": 0
+stdout: }
+
+## cut in the middle: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: <time> [ERROR] Failed to close snapshot decompressor: error="unexpected EOF"
+stderr: Error reading snapshot: failed to read snapshot file: failed to read or write snapshot data: unexpected EOF
+
+## cut by one byte: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: unexpected EOF
+
+## cut after 10 bytes: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: <time> [ERROR] Failed to close snapshot decompressor: error="unexpected EOF"
+stderr: Error reading snapshot: failed to read snapshot file: failed reading snapshot: unexpected EOF
+
+## a wrong checksum: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"
+
+## whole, packed by us: consul snapshot inspect /tmp/w/i.snap
+exit 0
+stdout:  ID           2-55-1797848504396
+stdout:  Size         22490
+stdout:  Index        55
+stdout:  Term         2
+stdout:  Version      1
+stdout: 
+stdout:  Type                        Count      Size
+stdout:  ----                        ----       ----
+stdout:  Register                    21         14.3KB
+stdout:  ConnectCA                   1          1.2KB
+stdout:  ConnectCAProviderState      1          1.1KB
+stdout:  CoordinateBatchUpdate       6          1KB
+stdout:  Index                       31         925B
+stdout:  SystemMetadata              5          823B
+stdout:  KVS                         8          775B
+stdout:  PreparedQuery               2          678B
+stdout:  Session                     2          376B
+stdout:  Tombstone                   3          216B
+stdout:  Autopilot                   1          207B
+stdout:  ConnectCAConfig             1          195B
+stdout:  FederationState             1          144B
+stdout:  ChunkingState               1          12B
+stdout:  ----                        ----       ----
+stdout:  Total                                  22KB
+
+## the tar padded to 10240 bytes: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: 4608 unread uncompressed bytes remain
+
+## bytes behind the end: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: unexpected EOF
+
+## an empty file: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: failed to decompress snapshot: EOF
+
+## a record that ends too early: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error extracting snapshot data: failed to decode msg type KVS, error unexpected EOF
+
+## gzip of something else: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: failed to read snapshot file: failed reading snapshot: unexpected EOF
+
+## no state.bin: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "state.bin"
+
+## no SHA256SUMS: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: failed to read snapshot file: failed checking integrity of snapshot: file missing for "meta.json"
+
+## no meta.json: consul snapshot inspect /tmp/w/i.snap
+exit 1
+stderr: Error reading snapshot: failed to read snapshot file: failed checking integrity of snapshot: hash check failed for "meta.json"
+
+## two files: consul snapshot inspect /tmp/w/i.snap /tmp/w/i.snap
+exit 1
+stderr: Too many arguments (expected 1, got 2)
+
+## a directory: consul snapshot inspect /tmp/w
+exit 1
+stderr: Error reading snapshot: failed to decompress snapshot: read /tmp/w: is a directory

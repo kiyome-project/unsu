@@ -1,0 +1,203 @@
+## at sc: consul members
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa     127.0.0.52:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sb     127.0.0.53:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sc     127.0.0.51:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: Mid    127.0.0.63:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: alpha  127.0.0.62:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: dead   127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+stdout: gone   127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+stdout: zeta   127.0.0.61:8301  alive   client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members -status=alive
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa     127.0.0.52:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sb     127.0.0.53:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sc     127.0.0.51:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: Mid    127.0.0.63:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: alpha  127.0.0.62:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: zeta   127.0.0.61:8301  alive   client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members -status=left
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: gone  127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members -status=failed
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: dead  127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members -status=ail
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: dead  127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members "-status=^ail"
+exit 2
+
+## at sc: consul members -status=ALIVE
+exit 2
+
+## at sc: consul members "-status=left|failed"
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: dead  127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+stdout: gone  127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members -status=
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa     127.0.0.52:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sb     127.0.0.53:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sc     127.0.0.51:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: Mid    127.0.0.63:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: alpha  127.0.0.62:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: dead   127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+stdout: gone   127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+stdout: zeta   127.0.0.61:8301  alive   client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members "-status=("
+exit 1
+stderr: Failed to compile status regexp: error parsing regexp: missing closing ): `(`
+
+## at sc: consul members -status=nothing
+exit 2
+
+## at sc: consul members -detailed -status=failed
+exit 0
+stdout: Node  Address          Status  Tags
+stdout: dead  127.0.0.65:8301  failed  ap=default,build=2.1.1:294ca169,dc=m7,id=<id-1>,role=node,segment=<default>,vsn=2,vsn_max=3,vsn_min=2
+
+## at sc: consul members "-filter=Name == dead"
+exit 0
+stdout: Node  Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: dead  127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+
+## at sc: consul members "-filter=Name == nosuch"
+exit 2
+
+## at sc: consul members "-filter=Bogus == x"
+exit 1
+stderr: Error retrieving members: Unexpected response code: 500 (Failed to create boolean expression evaluator: Selector "Bogus" is not valid)
+
+## at sc: consul members -wan
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa.m7  127.0.0.52:8302  alive   server  2.1.1  2         m7  default    <all>
+stdout: sb.m7  127.0.0.53:8302  alive   server  2.1.1  2         m7  default    <all>
+stdout: sc.m7  127.0.0.51:8302  alive   server  2.1.1  2         m7  default    <all>
+
+## at sc: consul members -wan -status=failed
+exit 2
+
+## at sc: consul members x
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa     127.0.0.52:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sb     127.0.0.53:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sc     127.0.0.51:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: Mid    127.0.0.63:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: alpha  127.0.0.62:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: dead   127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+stdout: gone   127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+stdout: zeta   127.0.0.61:8301  alive   client  2.1.1  2         m7  default    <default>
+
+## at alpha: consul members -wan
+exit 2
+
+## at alpha: consul members
+exit 0
+stdout: Node   Address          Status  Type    Build  Protocol  DC  Partition  Segment
+stdout: sa     127.0.0.52:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sb     127.0.0.53:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: sc     127.0.0.51:8301  alive   server  2.1.1  2         m7  default    <all>
+stdout: Mid    127.0.0.63:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: alpha  127.0.0.62:8301  alive   client  2.1.1  2         m7  default    <default>
+stdout: dead   127.0.0.65:8301  failed  client  2.1.1  2         m7  default    <default>
+stdout: gone   127.0.0.64:8301  left    client  2.1.1  2         m7  default    <default>
+stdout: zeta   127.0.0.61:8301  alive   client  2.1.1  2         m7  default    <default>
+
+## at sc: consul catalog nodes
+exit 0
+stdout: Node   ID        Address     DC
+stdout: alpha  00000000  127.0.0.62  m7
+stdout: dead   00000000  127.0.0.65  m7
+stdout: gone   00000000  127.0.0.64  m7
+stdout: Mid    00000000  127.0.0.63  m7
+stdout: sa     00000000  127.0.0.52  m7
+stdout: sb     00000000  127.0.0.53  m7
+stdout: sc     00000000  127.0.0.51  m7
+stdout: zeta   00000000  127.0.0.61  m7
+
+## at sc: consul catalog nodes -service=zz
+exit 0
+stdout: Node   ID        Address     DC
+stdout: alpha  00000000  127.0.0.62  m7
+stdout: zeta   00000000  127.0.0.61  m7
+
+## at sc: consul catalog nodes -node-meta=a=b
+exit 0
+stderr: No nodes match the given query - try expanding your search.
+
+## at sc: consul catalog nodes "-filter=Node == alpha"
+exit 0
+stdout: Node   ID        Address     DC
+stdout: alpha  00000000  127.0.0.62  m7
+
+## at sc: consul catalog nodes -near=zeta -service=nosuch
+exit 0
+stderr: No nodes match the given query - try expanding your search.
+
+## at sc: consul catalog services
+exit 0
+stdout: Mm
+stdout: aa
+stdout: consul
+stdout: zz
+
+## at sc: consul catalog services -tags
+exit 0
+stdout: Mm          1,2,x
+stdout: aa          1,2
+stdout: consul      
+stdout: zz          1,2,a,b
+
+## at sc: consul catalog services -node=alpha -tags
+exit 0
+stdout: Mm      2,x
+stdout: aa      2
+stdout: zz      2,a,b
+
+## at sc: consul catalog datacenters
+exit 0
+stdout: m7
+
+## at sc: consul catalog nodes x
+exit 1
+stderr: Too many arguments (expected 0, got 1)
+
+## list-peers, sc leads: the header, and the rows by name
+Node ID Address State Voter RaftProtocol Commit Index Trails Leader By
+sa follower true 3
+sb follower true 3
+sc leader true 3
+
+## list-peers, sa leads: the header, and the rows by name
+Node ID Address State Voter RaftProtocol Commit Index Trails Leader By
+sa leader true 3
+sb follower true 3
+sc follower true 3
+
+## list-peers, sb leads: the header, and the rows by name
+Node ID Address State Voter RaftProtocol Commit Index Trails Leader By
+sa follower true 3
+sb leader true 3
+sc follower true 3
+
+## list-peers, 10 times with each server as the leader
+rows in the order of the API: True
+the same order each time with one leader: True
+the leader first with every leader: False

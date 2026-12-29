@@ -1,0 +1,372 @@
+## only data_dir: files
+a.hcl: data_dir = "/tmp/x"
+
+## only data_dir: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## a server without data_dir: files
+a.hcl: server = true
+
+## a server without data_dir: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: data_dir cannot be empty
+
+## bootstrap_expect without server: files
+a.hcl: data_dir = "/tmp/x"
+bootstrap_expect = 3
+
+## bootstrap_expect without server: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: 'bootstrap_expect > 0' requires 'server = true'
+
+## bootstrap_expect = 1: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bootstrap_expect = 1
+
+## bootstrap_expect = 1: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+stderr: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+stderr: bootstrap = true: do not enable unless necessary
+
+## bootstrap_expect = 2: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bootstrap_expect = 2
+
+## bootstrap_expect = 2: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+stderr: bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance. See https://developer.hashicorp.com/docs/internals/consensus.html#deployment-table
+stderr: bootstrap_expect > 0: expecting 2 servers
+
+## bootstrap and bootstrap_expect: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bootstrap = true
+bootstrap_expect = 3
+
+## bootstrap and bootstrap_expect: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: 'bootstrap_expect > 0' and 'bootstrap = true' are mutually exclusive
+
+## a warning, -quiet: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bootstrap_expect = 2
+
+## a warning, -quiet: consul validate -quiet /tmp/w/cfg/a.hcl
+exit 0
+
+## a deprecated key: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+enable_acl_replication = true
+
+## a deprecated key: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+stderr: The 'enable_acl_replication' field is deprecated. Use the 'acl.enable_token_replication' field instead.
+
+## deprecated ACL keys: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+acl_datacenter = "dc1"
+acl_master_token = "x"
+
+## deprecated ACL keys: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+stderr: The 'acl_master_token' field is deprecated. Use the 'acl.tokens.initial_management' field instead.
+stderr: The 'acl_datacenter' field is deprecated. Use the 'primary_datacenter' field instead.
+
+## a warning and an error: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+acl_datacenter = "dc1"
+bootstrap_expect = 2
+node_name = "a b"
+advertise_addr = "0.0.0.0"
+
+## a warning and an error: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: Advertise address cannot be 0.0.0.0, :: or [::]
+
+## two errors: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+advertise_addr = "0.0.0.0"
+encrypt = "x"
+log_level = "bogus"
+
+## two errors: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: Advertise address cannot be 0.0.0.0, :: or [::]
+
+## two unknown keys: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bogus = 1
+other { x = 1 }
+
+## two unknown keys: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: failed to parse /tmp/w/cfg/a.hcl: 2 errors occurred:
+stderr: 	* invalid config key bogus
+stderr: 	* invalid config key other
+stderr: 
+stderr: 
+
+## two wrong types: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+ports { http = "x" dns = "y" }
+
+## two wrong types: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: failed to parse /tmp/w/cfg/a.hcl: decoding failed due to the following error(s):
+stderr: 
+stderr: 'ports.dns' expected type 'int', got unconvertible type 'string'
+stderr: 'ports.http' expected type 'int', got unconvertible type 'string'
+
+## an unknown key and a wrong type: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bogus = 1
+ports { http = "x" }
+
+## an unknown key and a wrong type: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: failed to parse /tmp/w/cfg/a.hcl: decoding failed due to the following error(s):
+stderr: 
+stderr: 'ports.http' expected type 'int', got unconvertible type 'string'
+
+## disable_coordinates: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+disable_coordinates = true
+
+## disable_coordinates: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## two ports that are the same: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+ports { http = 8500 dns = 8500 }
+
+## two ports that are the same: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: HTTP address 127.0.0.1:8500 already configured for DNS
+
+## a port out of range: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+ports { http = 70000 }
+
+## a port out of range: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: 1 error occurred:
+stderr: 	* ports.http: invalid port: 70000
+stderr: 
+stderr: 
+
+## a datacenter with a bad name: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+datacenter = "a b"
+
+## a datacenter with a bad name: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: datacenter can only contain lowercase alphanumeric, - or _ characters. received: "a b"
+
+## a node name with a dot: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+node_name = "a.b"
+
+## a node name with a dot: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+stderr: Node name "a.b" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+
+## encrypt that is too short: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+encrypt = "MTIzNA=="
+
+## encrypt that is too short: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## a certificate that is not there: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+tls { defaults { ca_file = "/nofile" cert_file = "/nofile" key_file = "/nofile" } }
+ports { https = 8501 }
+
+## a certificate that is not there: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## verify_incoming without a CA: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+tls { defaults { verify_incoming = true } }
+
+## verify_incoming without a CA: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## a service with an error: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+service { name = "" }
+
+## a service with an error: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## two services with one ID: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+service { name = "a" }
+service { name = "a" }
+
+## two services with one ID: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: failed to parse /tmp/w/cfg/a.hcl: decoding failed due to the following error(s):
+stderr: 
+stderr: 'service' expected a map or struct, got "slice"
+
+## a key twice: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+datacenter = "a"
+datacenter = "b"
+
+## a key twice: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## retry_join as a word: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+retry_join = "10.0.0.1"
+
+## retry_join as a word: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: failed to parse /tmp/w/cfg/a.hcl: decoding failed due to the following error(s):
+stderr: 
+stderr: 'retry_join' source data must be an array or slice, got string
+
+## a duration without a unit: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+dns_config { node_ttl = "5" }
+
+## a duration without a unit: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: 1 error occurred:
+stderr: 	* dns_config.node_ttl: invalid duration: "5": time: missing unit in duration "5"
+stderr: 
+stderr: 
+
+## a data_dir that is not there and cannot be: files
+a.hcl: server = true
+data_dir = "/dev/null/x"
+
+## a data_dir that is not there and cannot be: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: Error getting info on data_dir: stat /dev/null/x: not a directory
+
+## a data_dir that is a file: files
+a.hcl: server = true
+data_dir = "/tmp/w/afile"
+
+## a data_dir that is a file: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: data_dir "/tmp/w/afile" is not a directory
+
+## bind_addr on another host: files
+a.hcl: server = true
+data_dir = "/tmp/x"
+bind_addr = "10.99.99.99"
+
+## bind_addr on another host: consul validate /tmp/w/cfg/a.hcl
+exit 0
+stdout: Configuration is valid!
+
+## an empty file: files
+a.hcl: 
+
+## an empty file: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: data_dir cannot be empty
+
+## a wrong extension: files
+a.hcl: server = true
+
+## a wrong extension: consul validate /tmp/w/cfg/a.hcl
+exit 1
+stderr: Config validation failed: data_dir cannot be empty
+
+## a file of an unknown extension: files
+a.txt: bogus = 1
+
+## a file of an unknown extension: consul validate /tmp/w/cfg/a.txt
+exit 1
+stderr: Config validation failed: file /tmp/w/cfg/a.txt has unknown extension; must be .hcl or .json, or config format must be set
+
+## a file of an unknown extension beside a good one: files
+a.txt: bogus = 1
+b.hcl: data_dir = "/tmp/x"
+
+## a file of an unknown extension beside a good one: consul validate /tmp/w/cfg/a.txt /tmp/w/cfg/b.hcl
+exit 1
+stderr: Config validation failed: file /tmp/w/cfg/a.txt has unknown extension; must be .hcl or .json, or config format must be set
+
+## JSON: files
+a.json: {"data_dir":"/tmp/x","bogus":1}
+
+## JSON: consul validate /tmp/w/cfg/a.json
+exit 1
+stderr: Config validation failed: failed to parse /tmp/w/cfg/a.json: 1 error occurred:
+stderr: 	* invalid config key bogus
+stderr: 
+stderr: 
+
+## JSON with -config-format=hcl: files
+a.json: {"data_dir":"/tmp/x"}
+
+## JSON with -config-format=hcl: consul validate -config-format=hcl /tmp/w/cfg/a.json
+exit 0
+stdout: Configuration is valid!
+
+## a bad -config-format: files
+a.json: {"data_dir":"/tmp/x"}
+
+## a bad -config-format: consul validate -config-format=yaml /tmp/w/cfg/a.json
+exit 1
+stderr: -config-format must be either 'hcl' or 'json
+
+## two files, the error is in the merge: files
+a.hcl: data_dir = "/tmp/x"
+bootstrap_expect = 3
+b.hcl: server = false
+
+## two files, the error is in the merge: consul validate /tmp/w/cfg/a.hcl /tmp/w/cfg/b.hcl
+exit 1
+stderr: Config validation failed: 'bootstrap_expect > 0' requires 'server = true'
+
+## two files that make one server: files
+a.hcl: bootstrap_expect = 3
+b.hcl: server = true
+data_dir = "/tmp/x"
+
+## two files that make one server: consul validate /tmp/w/cfg/a.hcl /tmp/w/cfg/b.hcl
+exit 0
+stdout: Configuration is valid!
+stderr: bootstrap_expect > 0: expecting 3 servers
