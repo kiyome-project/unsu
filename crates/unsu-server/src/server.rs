@@ -436,12 +436,24 @@ fn dns_warning(cfg: &Config) -> Option<String> {
         .filter(|ip| cfg.ports.dns > 0 && is_open(**ip))
         .map(ToString::to_string)
         .collect();
+    // ruling: REC-Q13. unsu text
+    let recursion = match (cfg.dns.recursors.is_empty(), cfg.compat_mode) {
+        (true, _) => "",
+        (false, false) => {
+            ". Its recursors are asked for clients of inner networks only (loopback, private, shared \
+             and link-local addresses)"
+        }
+        (false, true) => {
+            ". compat_mode = true lets every client have its recursors asked: an open resolver, \
+             which others use for attacks"
+        }
+    };
     // unsu text
     (!ips.is_empty()).then(|| {
         format!(
             "DNS listens on {}: any host that reaches it can look up all nodes and services, and \
              with a forged address have answers of up to 4096 bytes sent to another host: keep the \
-             port off the internet",
+             port off the internet{recursion}",
             ips.join(", ")
         )
     })

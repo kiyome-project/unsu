@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use hickory_proto::op::{Edns, Header, HeaderCounts, Message, OpCode, Query, ResponseCode};
-use hickory_proto::rr::{Name, RData, Record, RecordType};
+use hickory_proto::rr::rdata::{A, CNAME};
+use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use hickory_proto::serialize::binary::{BinDecodable, BinDecoder, BinEncodable, DecodeError};
 
 /// The largest answer over UDP to a client without EDNS (RFC 1035 §4.2.1).
@@ -23,7 +24,8 @@ pub(crate) const LARGEST_QUERY: usize = 4096;
 pub(crate) const LARGEST_UDP_QUERY: usize = 1232;
 
 /// A query to answer: opcode QUERY and one question, of whatever class (dns.md §14).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(crate) struct Asked {
     pub id: u16,
     pub rd: bool,
@@ -31,7 +33,15 @@ pub(crate) struct Asked {
     pub query: Query,
     /// The size its OPT names; `None` without one.
     pub edns: Option<u16>,
+    /// DO in its OPT (RFC 3225).
+    pub dnssec_ok: bool,
     pub tcp: bool,
+}
+
+/// Bytes of the largest answer over UDP to a client with this size in its OPT (dns.md §13; ruling:
+/// M6-Q30).
+pub(crate) fn udp_size(edns: Option<u16>) -> u16 {
+    edns.unwrap_or(SMALL).clamp(SMALL, LARGE)
 }
 
 impl Asked {
@@ -40,7 +50,7 @@ impl Asked {
         let size = if self.tcp {
             u16::MAX
         } else {
-            self.edns.unwrap_or(SMALL).clamp(SMALL, LARGE)
+            udp_size(self.edns)
         };
         usize::from(size) - SPARE
     }
@@ -107,13 +117,14 @@ pub(crate) fn read(packet: &[u8], tcp: bool) -> Read {
     let Ok(query) = question else {
         return refuse(ResponseCode::FormErr, None);
     };
-    match client_size(&header, &mut decoder) {
-        Ok(edns) => Read::Asked(Asked {
+    match client_opt(&header, &mut decoder) {
+        Ok(opt) => Read::Asked(Asked {
             id,
             rd,
             cd: more & 0x10 != 0,
             query,
-            edns,
+            edns: opt.map(|(size, _)| size),
+            dnssec_ok: opt.is_some_and(|(_, dnssec_ok)| dnssec_ok),
             tcp,
         }),
         Err(_) => refuse(ResponseCode::FormErr, Some(query)),
@@ -126,7 +137,7 @@ fn number(decoder: &mut BinDecoder<'_>) -> Result<u16, DecodeError> {
 }
 
 /// One that ends after its name has type 0 and class 0 (dns.md §14).
-fn question(decoder: &mut BinDecoder<'_>) -> Result<Query, DecodeError> {
+pub(crate) fn question(decoder: &mut BinDecoder<'_>) -> Result<Query, DecodeError> {
     let name = Name::read(decoder)?;
     let (kind, class) = if decoder.is_empty() {
         (0, 0)
@@ -138,25 +149,26 @@ fn question(decoder: &mut BinDecoder<'_>) -> Result<Query, DecodeError> {
     Ok(query)
 }
 
-/// The size in the OPT of the additional section, if there is one: nothing else in the records
+/// The size and DO in the OPT of the additional section, if there is one: nothing else in the records
 /// matters, not even that there are as many as `header` says (dns.md §13.2, §14).
-fn client_size(
+fn client_opt(
     header: &[u8; 12],
     decoder: &mut BinDecoder<'_>,
-) -> Result<Option<u16>, DecodeError> {
+) -> Result<Option<(u16, bool)>, DecodeError> {
     let [.., a1, a0, n1, n0, r1, r0] = *header;
     let [answers, authorities, additionals] =
         [[a1, a0], [n1, n0], [r1, r0]].map(|n| u32::from(u16::from_be_bytes(n)));
     let before = answers + authorities;
-    let mut size = None;
+    let mut opt = None;
     for i in 0..before + additionals {
         if decoder.is_empty() {
             break;
         }
         Name::read(decoder)?;
         let (kind, class) = (number(decoder)?, number(decoder)?);
-        // The TTL.
-        decoder.read_slice(4)?;
+        // The TTL. RFC 6891 §6.1.3: code, version, and flags that begin with DO.
+        number(decoder)?;
+        let flags = number(decoder)?;
         let len = usize::from(number(decoder)?);
         let data = decoder.read_slice(len)?.unverified();
         if i >= before && RecordType::from(kind) == RecordType::OPT {
@@ -167,10 +179,56 @@ fn client_size(
                 let len = usize::from(number(&mut options)?);
                 options.read_slice(len)?;
             }
-            size = Some(class);
+            opt = Some((class, flags & 0x8000 != 0));
         }
     }
-    Ok(size)
+    Ok(opt)
+}
+
+/// The A and CNAME records of class IN in the answers of `reply`. By hand: where a stranger's packet
+/// has a bad OPT, in whatever section, hickory-proto logs its bytes at `warn` (ruling: REC-Q12).
+/// None if one of them has another length than it says.
+pub(crate) fn answers(reply: &[u8]) -> Result<Vec<Record>, DecodeError> {
+    let mut decoder = BinDecoder::new(reply);
+    // RFC 1035 §4.1.1
+    decoder.read_slice(4)?;
+    let (questions, answers) = (number(&mut decoder)?, number(&mut decoder)?);
+    decoder.read_slice(4)?;
+    for _ in 0..questions {
+        question(&mut decoder)?;
+    }
+    let mut records = Vec::new();
+    for _ in 0..answers {
+        let name = Name::read(&mut decoder)?;
+        let (kind, class) = (number(&mut decoder)?, number(&mut decoder)?);
+        // Any number is one.
+        let ttl = decoder.read_u32()?.unverified();
+        let len = usize::from(number(&mut decoder)?);
+        let start = decoder.index();
+        let data = match (RecordType::from(kind), DNSClass::from(class)) {
+            (RecordType::A, DNSClass::IN) => RData::A(A::read(&mut decoder)?),
+            (RecordType::CNAME, DNSClass::IN) => RData::CNAME(CNAME(Name::read(&mut decoder)?)),
+            _ => {
+                decoder.read_slice(len)?;
+                continue;
+            }
+        };
+        if decoder.index() - start != len {
+            return Ok(Vec::new());
+        }
+        records.push(Record::from_rdata(name, ttl, data));
+    }
+    Ok(records)
+}
+
+/// A question as it stands in a packet, its name without a pointer.
+pub(crate) fn question_bytes(query: &Query) -> Vec<u8> {
+    let mut out = Writer {
+        bytes: Vec::new(),
+        names: None,
+    };
+    out.question(query);
+    out.bytes
 }
 
 /// The OPT of every reply to a query that had one (dns.md §2).
@@ -216,9 +274,7 @@ pub(crate) fn write(
         names: compress.then(HashMap::new),
     };
     for query in &m.queries {
-        out.name(&query.name, false);
-        out.u16(query.query_type.into());
-        out.u16(query.query_class.into());
+        out.question(query);
     }
     for record in sections.iter().flatten().copied().chain(&opt) {
         out.record(record)?;
@@ -273,6 +329,12 @@ impl Writer {
         self.bytes.push(0);
     }
 
+    fn question(&mut self, query: &Query) {
+        self.name(&query.name, false);
+        self.u16(query.query_type.into());
+        self.u16(query.query_class.into());
+    }
+
     /// `None` for data that is too long (RFC 1035 §4.1.3).
     fn record(&mut self, r: &Record) -> Option<()> {
         self.name(&r.name, false);
@@ -312,7 +374,7 @@ impl Writer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 
@@ -334,7 +396,7 @@ mod tests {
     }
 
     /// RFC 6891 §6.1.2
-    fn opt_record(size: u16, version: u8, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn opt_record(size: u16, version: u8, data: &[u8]) -> Vec<u8> {
         let [high, low] = size.to_be_bytes();
         let len = u8::try_from(data.len()).unwrap();
         let mut o = vec![0, 0, 41, high, low, 0, version, 0, 0, 0, len];
@@ -572,9 +634,8 @@ mod tests {
         }
     }
 
-    // req: SEC-007
-    #[test]
-    fn a_bad_option_is_not_logged() {
+    /// What `run` logs at the default level.
+    pub(crate) fn logged(run: &dyn Fn()) -> String {
         #[derive(Clone, Default)]
         struct Log(Arc<Mutex<Vec<u8>>>);
         impl Write for Log {
@@ -586,21 +647,44 @@ mod tests {
                 Ok(())
             }
         }
-        // hickory-proto does that. An option of 5 bytes, of which one is there.
-        let opt = opt_record(1232, 0, b"\xfd\xe9\x00\x05s");
-        let p = packet(QUERY, [1, 0, 0, 1], &[QUESTION, &opt]);
         let log = Log::default();
         let out = log.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(move || out.clone())
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            Message::from_vec(&p).unwrap();
-            let line = std::mem::take(&mut *log.0.lock().unwrap());
-            assert_ne!(line, b"", "what hickory-proto logs is seen here");
-            read(&p, false);
-            assert_eq!(*log.0.lock().unwrap(), b"");
-        });
+        tracing::subscriber::with_default(subscriber, run);
+        let bytes = log.0.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    // req: DNSS-003, SEC-007, ARC-6
+    #[test]
+    fn an_answer_of_another_length_is_none() {
+        let address = |len, data: &[u8]| {
+            let head = b"\0\0\x01\0\x01\0\0\0\x4d\0";
+            let p = packet([0x81, 0x80], [0, 1, 0, 0], &[head, &[len], data]);
+            answers(&p).unwrap_or_default()
+        };
+        let read = address(4, &[10, 60, 0, 1]);
+        assert_eq!(read.len(), 1);
+        assert_eq!(
+            (read[0].ttl, read[0].data.to_string()),
+            (77, "10.60.0.1".into())
+        );
+        for len in [0, 3, 5] {
+            assert_eq!(address(len, &[10, 60, 0, 1, 0]), [], "{len}");
+        }
+    }
+
+    // req: SEC-007
+    #[test]
+    fn a_bad_option_is_not_logged() {
+        // hickory-proto does that. An option of 5 bytes, of which one is there.
+        let opt = opt_record(1232, 0, b"\xfd\xe9\x00\x05s");
+        let p = packet(QUERY, [1, 0, 0, 1], &[QUESTION, &opt]);
+        let line = logged(&|| drop(Message::from_vec(&p)));
+        assert_ne!(line, "", "what hickory-proto logs is seen here");
+        assert_eq!(logged(&|| drop(read(&p, false))), "");
     }
 
     // req: DNS-003

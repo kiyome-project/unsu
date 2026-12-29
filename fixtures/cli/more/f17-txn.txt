@@ -1,0 +1,53 @@
+## PUT /v1/txn, set ' lead'
+400 Invalid key in transaction: invalid key name, leading/trailing spaces are not allowed
+
+## ' lead': the store
+[]
+
+## PUT /v1/txn, set 'trail '
+400 Invalid key in transaction: invalid key name, leading/trailing spaces are not allowed
+
+## 'trail ': the store
+[]
+
+## PUT /v1/txn, set ' '
+400 Invalid key in transaction: invalid key name, leading/trailing spaces are not allowed
+
+## ' ': the store
+[]
+
+## PUT /v1/txn, set '\tlead'
+200 {"Results":[{"KV":{"LockIndex":0,"Key":"\tlead","Flags":0,"Value":null,"CreateIndex":<n>,"ModifyIndex":<n>}}],"Errors":null}
+
+## '\tlead': the store
+["\tlead"]
+
+## PUT /v1/txn, set 'x//y'
+200 {"Results":[{"KV":{"LockIndex":0,"Key":"x//y","Flags":0,"Value":null,"CreateIndex":<n>,"ModifyIndex":<n>}}],"Errors":null}
+
+## 'x//y': the store
+["x//y"]
+
+## PUT /v1/txn, set 'x//'
+200 {"Results":[{"KV":{"LockIndex":0,"Key":"x//","Flags":0,"Value":null,"CreateIndex":<n>,"ModifyIndex":<n>}}],"Errors":null}
+
+## 'x//': the store
+["x//"]
+
+## PUT /v1/txn, set '/lead'
+400 Invalid key in transaction: invalid key name, must not begin with '/'
+
+## '/lead': the store
+[]
+
+## PUT /v1/txn, set '//lead'
+400 Invalid key in transaction: invalid key name, must not begin with '/'
+
+## '//lead': the store
+[]
+
+## PUT /v1/txn, set 'x/'
+200 {"Results":[{"KV":{"LockIndex":0,"Key":"x/","Flags":0,"Value":null,"CreateIndex":<n>,"ModifyIndex":<n>}}],"Errors":null}
+
+## 'x/': the store
+["x/"]

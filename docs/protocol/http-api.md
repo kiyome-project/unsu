@@ -565,7 +565,7 @@ Four steps, in this order. All four are the same for `GET`, `PUT` and `DELETE`.
 | Step | Request | Answer |
 |---|---|---|
 | 1. The request line must parse | `%zz`, `%2` at the end, a raw space | 400, `Content-Type: text/plain; charset=utf-8`, `Connection: close`, body `400 Bad Request` |
-| 2. The decoded path must be printable | `%0A`, `%00`, `%09`, `%1F`, `%7F`, `%C2%85`, `%E2%80%8B` (zero width space), `%C2%A0` (no-break space), on any route | **400 with an empty body**: `Content-Length: 0` and `Date` are the only headers |
+| 2. The decoded path must be printable | `%0A`, `%00`, `%09`, `%1F`, `%7F`, `%C2%85`, `%E2%80%8B` (zero width space), `%E2%80%A8` and `%E2%80%A9` (U+2028, U+2029), `%C2%A0` (no-break space), on any route | **400 with an empty body**: `Content-Length: 0` and `Date` are the only headers |
 | 3. The path as sent must be clean | `//`, `/./`, `/../` written literally, on any route | **307**, `Location:` the cleaned path with the query string. `GET` has the body `<a href="/v1/kv/a">Temporary Redirect</a>.` and two newlines (`text/html; charset=utf-8`, `&` written `&amp;`); `PUT` and `DELETE` have no body and no `Content-Type`. No `Vary`, no `X-Consul-*`. Nothing is written. |
 | 4. The key: everything after `/v1/kv/`, decoded once, is checked and cleaned | see the next table | |
 
@@ -586,7 +586,7 @@ Four steps, in this order. All four are the same for `GET`, `PUT` and `DELETE`.
 | `%2F`, `%2Fa`, `%2F%2E%2E%2Fb` | 500 `invalid key name, must not begin with '/'` |
 | `%2E%2E`, `%2E%2E/b`, `a%2F%2E%2E%2F%2E%2E%2Fb` (the cleaned key begins with `..`) | 500 `invalid key name, path traversal is not allowed` |
 
-- **`PUT /v1/txn` does not clean a key; it refuses some**, all 400: `Invalid key in transaction: ` and `invalid key name, must not begin with '/'` (`/a`), `invalid key name, path traversal is not allowed` (`../b`, and `a/../b`, which the KV route would clean) or `empty key name is not allowed`. `a//b` and a key with a newline are stored as sent, and the KV route cannot reach them (with the filter on, for the second).
+- **`PUT /v1/txn` does not clean a key; it refuses some**, all 400: `Invalid key in transaction: ` and `invalid key name, must not begin with '/'` (`/a`), `invalid key name, path traversal is not allowed` (`../b`, and `a/../b`, which the KV route would clean), `invalid key name, leading/trailing spaces are not allowed` (` lead`, `trail `, a blank alone) or `empty key name is not allowed`. `a//b`, `x//`, a tab in front and a key with a newline are stored as sent [`fixtures/cli/more/f17-txn.txt`], and the KV route cannot reach them (for the tab and the newline: with the filter on).
 - Other routes: a parameter is the rest of the path, decoded once and **not** cleaned: `/v1/catalog/node/%2E%2E`, `/v1/catalog/node/a%2Fb` and `/v1/catalog/node/a/b` all look for a node of that name (200 `null`), `/v1/health/service/a/b` for a service (200 `[]`). An empty parameter is 400: `Missing node name`, `Missing service name`, `Missing session`. Route names match exactly: `/v1/KV/a`, `/v1/catalog/nodes/` and `/v1/status%2Fleader` are unknown paths (3.6); `/v1/%6Bv/a` is the KV route. An absolute target (`GET http://other.example/v1/status/leader`) works.
 
 ### 9.4 Checks with a `Definition`, and absent fields [`f19`]

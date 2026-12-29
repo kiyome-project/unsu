@@ -23,6 +23,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "dns_reply"
+path = "fuzz_targets/dns_reply.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "http_body"
 path = "fuzz_targets/http_body.rs"
 test = false

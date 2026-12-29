@@ -4,8 +4,8 @@
 //! What a flood can take is bounded (rulings: M6-Q20, Q21): 16 lookups at a time for each transport,
 //! so that neither stops the other, and 1024 connections. A lookup ends after 10 s. At most 8 of the
 //! 16 have long work, as for a large reply: these wait for the permits for long reads, over both
-//! transports and with the API. The UDP packets that wait are in the buffer of the kernel, which
-//! drops what is too much.
+//! transports and with the API. What waits for a recursor holds none of these places (ruling:
+//! REC-Q3). The UDP packets that wait are in the buffer of the kernel, which drops what is too much.
 
 use std::io;
 use std::net::SocketAddr;
@@ -162,8 +162,7 @@ impl Serving {
             let query = packet.get(..len).unwrap_or_default().to_vec();
             let (dns, socket) = (self.dns.clone(), Arc::clone(&socket));
             self.work(async move {
-                let _place = place;
-                if let Some(reply) = dns.answer(&query, client, false).await {
+                if let Some(reply) = dns.reply(&query, client, false, place).await.0 {
                     // Without a wait: a full buffer, or a host that cannot be reached, costs this
                     // client its reply and nobody a place.
                     let send = || unsu_sys::send_from(&socket, &reply, client, asked);
@@ -219,10 +218,8 @@ impl Serving {
             let Some(Ok(Some(query))) = self.stopping.run_until_cancelled(query).await else {
                 return;
             };
-            let (reply, is_refusal) = {
-                let _place = self.tcp.acquire().await;
-                self.dns.reply(&query, client, true).await
-            };
+            let place = self.tcp.acquire().await;
+            let (reply, is_refusal) = self.dns.reply(&query, client, true, place).await;
             if is_refusal {
                 self.stopping.run_until_cancelled(sleep(REFUSAL)).await;
             }

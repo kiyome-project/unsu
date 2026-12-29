@@ -6,6 +6,7 @@ mod find;
 pub mod fuzzing;
 mod lookup;
 mod packet;
+mod recurse;
 mod serve;
 
 #[cfg(test)]

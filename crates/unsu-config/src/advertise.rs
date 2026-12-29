@@ -2,7 +2,7 @@
 
 use std::net::Ipv4Addr;
 
-use crate::config::Config;
+use crate::config::{Config, check_recursors};
 use crate::error::ConfigError;
 
 /// Sets `advertise_addr` of a `cfg` that binds to `0.0.0.0` and has none to the one address in
@@ -11,7 +11,8 @@ use crate::error::ConfigError;
 ///
 /// # Errors
 /// [`ConfigError::Invalid`] for several addresses, [`ConfigError::Unspecified`] for none and for
-/// a `cfg` that binds to `::`.
+/// a `cfg` that binds to `::`. The first, too, when one of `recursors` is this agent at the address
+/// found (ruling REC-Q6).
 pub fn resolve_advertise(cfg: &mut Config, private: &[Ipv4Addr]) -> Result<(), ConfigError> {
     // `::ffff:0.0.0.0` is `0.0.0.0` to the system.
     let bind = cfg.bind_addr.to_canonical();
@@ -34,5 +35,5 @@ pub fn resolve_advertise(cfg: &mut Config, private: &[Ipv4Addr]) -> Result<(), C
             });
         }
     }
-    Ok(())
+    check_recursors(cfg)
 }

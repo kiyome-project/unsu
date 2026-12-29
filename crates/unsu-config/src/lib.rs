@@ -32,8 +32,8 @@ use crate::tree::Map;
 pub use advertise::resolve_advertise;
 pub use config::{
     Addresses, Autopilot, Cidr, Config, Dns, HttpConfig, Limits, Performance, Ports,
-    RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, Soa, Tls,
-    TlsKeys,
+    RECURSION_TIME, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
+    RESTORE_USER_MAX_BYTES, RecursorStrategy, Soa, Tls, TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;
@@ -118,6 +118,7 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
     let (tree, mut report) = merged(s)?;
     let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
     config::check_response_headers(&config.http_config)?;
+    config::check_recursors(&config)?;
     let (rpc, https) = (
         &config.tls.internal_rpc.key_file,
         &config.tls.https.key_file,

@@ -2,6 +2,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)] // each test crate uses a different part
 
 pub mod recording;
+pub mod recursor;
 #[path = "../../../unsu-server/tests/support/mod.rs"]
 pub mod support;
 
@@ -86,10 +87,19 @@ pub fn on_m6<T: Future<Output = ()> + 'static>(test: impl FnOnce(Server) -> T + 
 /// A single server on real sockets, as `unsu-http/tests/serve.rs` has it; its data goes with the
 /// directory. If it does not lead, nobody ever does.
 pub async fn on_loopback(leads: bool) -> (Server, TempDir) {
+    on_loopback_with(DC, leads).await
+}
+
+/// The same for the recordings of `fixtures/dns/m6/`; it leads.
+pub async fn on_loopback_m6() -> (Server, TempDir) {
+    on_loopback_with(M6, true).await
+}
+
+async fn on_loopback_with(of: &str, leads: bool) -> (Server, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let rpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = rpc.local_addr().unwrap().port();
-    let hcl = format!("{DC}bind_addr = \"127.0.0.1\"\nports {{ server = {port} }}");
+    let hcl = format!("{of}bind_addr = \"127.0.0.1\"\nports {{ server = {port} }}");
     let config = support::config(dir.path(), "", &hcl);
     let mut opts = ServerOptions::from_config(config, &SeqIdGen::default()).unwrap();
     if leads {

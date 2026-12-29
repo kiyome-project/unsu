@@ -49,6 +49,16 @@ since the cut of an answer needs its size at each step and more than 64 names to
 hickory remain the types, the reading of a name, the header and the data of some records. The fuzz target
 `dns_query` covers both parts.
 
+## Amendment, 2026-12-29 (recursors)
+
+"Recursion uses `hickory-resolver`" no longer holds, and no other crate takes its place. That one is a caching
+resolver for programs: it takes queries apart, retries, keeps answers and builds them anew. Consul does the opposite
+(`dns.md` §19): one try for each recursor, nothing kept, and the bytes of the answer as they came. What that needs is a
+socket, a deadline and a check that the answer belongs to the question, which is `recurse.rs` in `unsu-dns`. Of
+hickory, `Message::from_vec` reads the answers that a host name is followed with, up to 4096 bytes. The fuzz target
+`dns_reply` covers all of it. If recursors have to be asked over TLS one day, the crate can come back behind
+`Recursion::ask`.
+
 ## Alternatives considered
 
 - `hickory-server`: authority model does not fit computed answers; more code to bend than to write.

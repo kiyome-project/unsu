@@ -63,6 +63,9 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
                         retry,
                         min_ttl,
                     },
+                recursors,
+                recursor_strategy,
+                recursor_timeout,
             },
         http_config:
             HttpConfig {
@@ -205,6 +208,9 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("DNSNodeTTL", duration(*node_ttl)),
         ("DNSOnlyPassing", json!(only_passing)),
         ("DNSPort", json!(dns_port)),
+        ("DNSRecursorStrategy", json!(recursor_strategy.as_str())),
+        ("DNSRecursorTimeout", duration(*recursor_timeout)),
+        ("DNSRecursors", recursors.iter().map(recursor).collect()),
         (
             "DNSSOA",
             json!({ "Expire": expire, "Minttl": min_ttl, "Refresh": refresh, "Retry": retry }),
@@ -303,6 +309,15 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
 
 fn duration(d: Duration) -> Value {
     json!(format_go(d))
+}
+
+/// Without the port of DNS, as recorded; but with it where a scope is, which takes the long form.
+fn recursor(addr: &SocketAddr) -> Value {
+    if *addr == SocketAddr::new(addr.ip(), 53) {
+        json!(addr.ip())
+    } else {
+        json!(addr)
+    }
 }
 
 /// `None` for a port that is off.
@@ -489,5 +504,32 @@ mod tests {
         assert_eq!(off["HTTPAddrs"], json!([]));
         assert_eq!(off["DNSAddrs"], json!([]));
         assert_eq!(off["SerfBindAddrWAN"], "");
+    }
+
+    // req: API-009, DNSS-003
+    #[test]
+    fn recursors_are_shown_as_recorded() {
+        let shown = |hcl: &str| {
+            ["DNSRecursors", "DNSRecursorStrategy", "DNSRecursorTimeout"]
+                .map(|name| with(hcl)[name].clone())
+        };
+        // `fixtures/config/golden/server.json`
+        assert_eq!(shown(""), [json!([]), json!("sequential"), json!("2s")]);
+        // `fixtures/config/hcl1/golden/list-recursors.txt`, without the port of DNS
+        let got = shown(
+            r#"recursors = ["192.0.2.1", "192.0.2.2:53", "192.0.2.2:5300", "::1", "[::1]:54",
+                "[fe80::1%2]:53", "[fe80::1%2]:54"]
+            dns_config { recursor_strategy = "random" recursor_timeout = "500ms" }"#,
+        );
+        let list = json!([
+            "192.0.2.1",
+            "192.0.2.2",
+            "192.0.2.2:5300",
+            "::1",
+            "[::1]:54",
+            "[fe80::1%2]:53",
+            "[fe80::1%2]:54"
+        ]);
+        assert_eq!(got, [list, json!("random"), json!("500ms")]);
     }
 }

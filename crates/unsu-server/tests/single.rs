@@ -1490,7 +1490,27 @@ fn dns_open_to_others_warns() {
         assert_eq!(got.len(), want.len(), "{hcl:?}: {got:?}");
         for (line, on) in got.iter().zip(*want) {
             assert!(line.contains(on) && line.contains("forged"), "{line}");
+            assert!(!line.contains("recursors"), "{line}");
         }
+    }
+    // ruling: REC-Q13
+    let recursors = "recursors = [\"192.0.2.53\"]";
+    for (hcl, who) in [
+        ("", "clients of inner networks"),
+        ("compat_mode = true", "compat_mode = true lets every client"),
+    ] {
+        let mut got = start_warnings(&config(tmp.path(), "", &[any, recursors, hcl].join("\n")));
+        got.retain(|w| w.contains("DNS listens on"));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(
+            got[0].contains("recursors") && got[0].contains(who),
+            "{got:?}"
+        );
+        let closed = start_warnings(&config(tmp.path(), "", &[recursors, hcl].join("\n")));
+        assert!(
+            !closed.iter().any(|w| w.contains("recursors")),
+            "{closed:?}"
+        );
     }
 }
 
