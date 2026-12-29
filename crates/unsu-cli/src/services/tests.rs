@@ -467,7 +467,7 @@ fn what_would_be_lost_is_refused() {
         (r#"{"name":"a","bad\nError":1}"#, "service.bad\\nError"),
         (
             r#"{"name":"a","check":{"header":{"X":"1"}}}"#,
-            "'service.check.header.X' expected",
+            "'service.check.header.X' source data must be an array or slice, got string",
         ),
     ] {
         fs::write(&file, format!("{{\"service\":{service}}}")).expect("written");
