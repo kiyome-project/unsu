@@ -491,6 +491,61 @@ mod tests {
         assert!(!killed.expect("its end").is_killed);
     }
 
+    // req: LOCK-001 (ruling M7-Q33): whose groups are signalled.
+    #[test]
+    fn whom_a_look_finds() {
+        // No process has these.
+        let (guard, gone) = (1 << 30, 1 << 29);
+        let tree = |id: i32, caller: Pid| {
+            let mut tree = Tree::new(Pid::from_raw(guard), caller);
+            tree.groups.push(gone);
+            tree.found.extend(Process::read(id));
+            tree
+        };
+        // A group that is empty is forgotten, as its ID can be used again.
+        let mut nobody = Tree::new(Pid::from_raw(guard), getpgrp());
+        nobody.groups.push(gone);
+        assert!(!nobody.look());
+        assert_eq!(nobody.groups, [guard]);
+
+        let start = |script: &str| {
+            let mut sh = process::Command::new("sh");
+            sh.args(["-c", script]).stdin(Stdio::piped());
+            sh.stdout(Stdio::piped()).spawn().expect("a child")
+        };
+        let mut child = start("cat <&0 & echo; wait");
+        let id = child.id().cast_signed();
+        let mut pipe = child.stdout.take().expect("its output");
+        pipe.read_exact(&mut [0]).expect("a line");
+        let ids = |tree: &Tree| tree.found.iter().map(|p| p.id).collect::<Vec<_>>();
+        // In the group of the caller: the child and its own one, but not the group.
+        let mut alone = tree(id, getpgrp());
+        assert!(alone.look());
+        assert_eq!((ids(&alone).len(), &alone.groups[..]), (2, &[guard][..]));
+        assert!(ids(&alone).contains(&id));
+        // In another group: all that is in it, so this test too.
+        let own = getpgrp().as_raw();
+        let mut all = tree(id, Pid::from_raw(gone));
+        assert!(all.look());
+        assert_eq!(all.groups, [guard, own]);
+        assert!(ids(&all).contains(&getpid().as_raw()));
+        // The guard does not count.
+        let mut one = Tree::new(Pid::from_raw(id), getpgrp());
+        one.found.extend(Process::read(id));
+        one.look();
+        assert!(!ids(&one).contains(&id));
+        // Another process with the same ID
+        let mut other = tree(id, getpgrp());
+        other.found[0].start += 1;
+        assert!(!other.look());
+        // A signal to the group 1 is one to everybody.
+        let mut init = tree(1, getpgrp());
+        assert!(init.look());
+        assert!(!init.groups.contains(&1), "{:?}", init.groups);
+        drop(child.stdin.take());
+        child.wait().expect("its end");
+    }
+
     // req: LOCK-001: nobody says that a command was ended if it was not.
     #[tokio::test]
     async fn one_that_cannot_be_ended_is_named() {
