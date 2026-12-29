@@ -322,7 +322,7 @@ More is under "Writes that fail" below.
 - `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
 - `transfer-leader -id=` with an empty ID, as of `-id="$X"` when `X` is not set, is refused. Consul lets any server lead then. Without `-id` unsu does so too.
 - **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
-- `services register`, `services deregister`, `remove-peer` and `snapshot restore` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
+- `services register`, `services deregister`, `remove-peer`, `snapshot restore`, `kv put`, `kv delete` and `kv import` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
 - `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
 
 ### Exit codes
@@ -361,6 +361,7 @@ It does not say either that other users can read a file with secrets in it: the 
 - Enterprise flags with a value (`-namespace`, `-partition`, `-segment`), and the variables `CONSUL_NAMESPACE` and `CONSUL_PARTITION`, are refused before anything is sent.
 - Output that cannot be written, as on a full disk, is exit code 1. Consul ends with 0.
 - Control characters in names, tags and error texts are shown as escapes, such as `\x1b`, so that nobody can steer your terminal with the name of a node.
+- `members -wan` shows only the server that is asked: the servers of a datacenter do not join over the WAN port yet, which comes with WAN federation. Those of Consul find each other there, and each shows them all.
 - `version -format=json` has Consul's version in `Version`, for the tools that compare it, and its own in `UnsuVersion`.
 - `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does. Consul takes them.
 - `validate` names only the first problem of a config, Consul names several at once. Its warning about `bootstrap_expect = 2` has words of its own.

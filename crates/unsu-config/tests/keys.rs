@@ -133,7 +133,7 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     ))
     .unwrap();
     assert_eq!(loaded.ignored, [""; 0]);
-    // ruling: M7-Q28
+    // cli.md §6.10
     let coordinates = load(&hcl("disable_coordinates = true")).unwrap();
     assert_eq!(coordinates.ignored, [""; 0]);
     let ports = &loaded.config.ports;

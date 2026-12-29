@@ -176,7 +176,8 @@ async fn silence_ends() {
     let s = Server::start(move |_, _| Act::Keep(begun.into()));
     let c = client(&s);
     let save = c.snapshot_save(&any, tokio::io::sink());
-    lost(silence(&s, seconds(900), save).await);
+    let e = silence(&s, seconds(900), save).await.expect_err("silent");
+    assert!(matches!(e, Error::File(_)), "{e:?}");
 
     let s = server();
     let mut file = tempfile::tempfile().expect("a file");

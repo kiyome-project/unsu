@@ -622,6 +622,44 @@ fn the_first_token_counts() {
     assert!(head.contains("Basic dXNlcjpwYXNz"), "{head}");
 }
 
+// req: CLI-002, CLI-003 (cli.md §4.1, `fixtures/cli/more/f6-errors.txt`)
+#[test]
+fn each_command_says_what_was_refused() {
+    let all = include_str!("../../../../fixtures/cli/more/f6-errors.txt");
+    let mut tried = 0;
+    for case in all.split("\n## ") {
+        let Some((line, rest)) = case
+            .strip_prefix("refused: consul ")
+            .and_then(|c| c.split_once('\n'))
+        else {
+            continue;
+        };
+        // `members` does not ask for the segment, which only Enterprise has. `snapshot` wants files, and
+        // has tests of its own.
+        // shortcut: `lock` waits for its command; then take it out here.
+        if ["members", "lock ", "snapshot "]
+            .iter()
+            .any(|c| line.starts_with(c))
+        {
+            continue;
+        }
+        let words = line
+            .split(' ')
+            .map(|w| w.trim_matches('"').replace("\\\"", "\""));
+        let args: Vec<_> = words.collect();
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        let want = rest.trim_end().replace("<A>", "1").replace("<n>", "1");
+        let vars = [("CONSUL_HTTP_ADDR", "127.0.0.1:1")];
+        let (exit, out, err) = run_with(TREE, &args, &vars);
+        assert_eq!((exit, &*out), (Some(Exit::Error), ""), "{line}");
+        // unsu may add a line of its own.
+        let first = err.lines().next().unwrap_or_default();
+        assert_eq!(format!("exit 1\nstderr: {first}"), want, "{line}");
+        tried += 1;
+    }
+    assert_eq!(tried, 25);
+}
+
 // req: CLI-002 (cli.md §3.3 and §3.5; ruling M7-Q8): what Consul's agent refuses, unsu refuses itself.
 #[test]
 fn settings_that_cannot_be_used() {

@@ -86,7 +86,7 @@ const KEYS: &[Key] = &[
     Key("log_json", Ty::Any, I),
     Key("enable_syslog", Ty::Any, I),
     Key("syslog_facility", Ty::Str, I),
-    // Marked as if it had an effect, so nothing is said of it (ruling M7-Q28).
+    // Marked as if it had an effect, so nothing is said of it (cli.md §6.10).
     Key("disable_coordinates", Ty::Bool, U),
     Key("disable_update_check", Ty::Bool, I),
     Key("enable_debug", Ty::Bool, I),

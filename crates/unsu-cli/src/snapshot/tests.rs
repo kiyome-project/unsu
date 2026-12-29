@@ -203,6 +203,10 @@ fn a_cut_save_keeps_the_old_file() {
     fails("500", &address, want);
     let closed = "-http-addr=127.0.0.1:1";
     fails("nobody there", closed, "Error saving snapshot: Get ");
+    // `fixtures/cli/more/f6-errors.txt`: closed without an answer
+    let (address, _requests) = serve(|_, _| {});
+    let err = fails("no answer", &address, "Error saving snapshot: Get ");
+    assert!(err.ends_with("/v1/snapshot\": EOF\n"), "{err}");
 }
 
 // req: SNAP-001 (ruling M7-Q24): the file is there then, but nobody knows for how long.

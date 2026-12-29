@@ -46,10 +46,11 @@ run() {
     # shellcheck disable=SC2016
     on_server sh -c 'for i in $(seq 60); do curl -sf "$1" | grep -q lan_ipv4 && exit; sleep 1; done; exit 1' \
         sh "http://$SERVER:8500/v1/catalog/node/client-1" || fail "the client is not in the catalog as a whole"
-    # --foreground: else Ctrl-C does not reach record.sh.
+    # --foreground: else Ctrl-C does not reach record.sh. -k: its trap waits for a `podman exec` that hangs,
+    # which `down` ends with its container.
     CLUSTER=running CONTAINER="${PROJECT}_compat-server-1_1" PROGRAM=/opt/unsu/unsu ADDR="http://$2:8500" ONLY=$3 \
         VALIDATE="-v $PWD/$OUT/bin:/opt/unsu:ro,z $IMAGE /opt/unsu/unsu" \
-        timeout --foreground 900 fixtures/cli/record.sh "$PWD/$OUT/$1" >>"$OUT/cli-logs/record" 2>&1 || fail "the cases did not end"
+        timeout --foreground -k 10 900 fixtures/cli/record.sh "$PWD/$OUT/$1" >>"$OUT/cli-logs/record" 2>&1 || fail "the cases did not end"
     # Each cluster has a random one.
     sed -i 's/unsu_group=[0-9a-f]*/unsu_group=<id>/' "$OUT/$1/members-detailed.stdout"
     keep_logs

@@ -130,7 +130,7 @@ impl Short {
         })
     }
 
-    /// ruling: M7-Q9. A file is read only when its turn comes; an empty one counts as not given.
+    /// cli.md §3.3. A file is read only when its turn comes; an empty one counts as not given.
     fn token(&self, env: Env<'_>) -> Result<Option<Secret>, String> {
         if let Some(token) = token_file("-token-file", given(self.token_file.as_ref()))? {
             return Ok(Some(token));
@@ -162,7 +162,7 @@ fn given(path: Option<&PathBuf>) -> Option<PathBuf> {
 }
 
 /// The boolean variable `name`. One that cannot be read counts as true, the safe choice for both
-/// (ruling M7-Q9), and `safe` tells what that means (cli.md §3.4).
+/// (cli.md §3.4), and `safe` tells what that means.
 fn boolean(env: Env<'_>, io: &mut Io<'_>, name: &str, safe: &str) -> Option<bool> {
     let value = var(env, name)?;
     let read = go_bool(&value.to_string_lossy());

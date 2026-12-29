@@ -203,7 +203,7 @@ impl Run for Get {
 }
 
 impl Get {
-    /// The bytes as they are stored (ruling M7-Q16), or their Base64.
+    /// The bytes as they are stored (cli.md §6.4), or their Base64.
     fn value(&self, entry: &DirEntry) -> Result<Vec<u8>, Stop> {
         let value = entry.value.clone().unwrap_or_default();
         if !self.base64 {

@@ -45,7 +45,7 @@ pub(crate) struct Members {
 impl Run for Members {
     async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
         enterprise("partition", self.partition.as_deref())?;
-        // `_all` is the default of Consul (ruling M7-Q8).
+        // `_all` is the default of Consul (cli.md §3.5).
         enterprise("segment", self.segment.as_deref().filter(|s| *s != "_all"))?;
         let status = self.status.unwrap_or_default();
         let status = Regex::new(&status).map_err(|e| {
