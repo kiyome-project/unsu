@@ -319,9 +319,7 @@ async fn large_lookups_leave_half_of_the_places() {
     tokio::time::pause();
 
     let limit = Duration::from_secs(10);
-    // The names of addresses, which nobody has asked for yet: all wait until they are read.
-    let reverse = query("1.0.9.10.in-addr.arpa", RecordType::PTR);
-    for large in large.iter().chain([&reverse]) {
+    for large in &large {
         let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let start = Instant::now();
         for _ in 0..8 {
@@ -354,7 +352,21 @@ async fn large_lookups_leave_half_of_the_places() {
         );
     }
 
+    // ruling: M6-Q20: the names of addresses take none, so more than 8 wait until they are read for
+    // the first time.
+    let reverse = query("1.0.9.10.in-addr.arpa", RecordType::PTR);
+    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    for _ in 0..12 {
+        io.send_to(&reverse, to_udp).await.unwrap();
+    }
+    let mut got = [0; 512];
+    assert!(timeout(AT_ONCE, io.recv(&mut got)).await.is_err());
     drop(permits);
+    for _ in 0..12 {
+        let len = io.recv(&mut got).await.unwrap();
+        assert_eq!(read(&got[..len], &reverse), found());
+    }
+
     let mut io = connect(to_tcp).await;
     for large in &large {
         assert_eq!(over_udp(to_udp, large).await, found());

@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
-use unsu_server::{Permit, Rare, Server, place, with_places};
+use unsu_server::{Permit, Rare, Server, with_places};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::{
     CheckServiceNode, IndexedCheckServiceNodes, IndexedNodeServices, NodeSpecificRequest,
@@ -365,10 +365,7 @@ impl Names {
         }
         let name = |known: &Known| known.names.get(&ip).cloned();
         let _reading = match self.known() {
-            None => {
-                place().await;
-                self.reading.lock().await
-            }
+            None => self.reading.lock().await,
             Some(known) if known.is_due(reader) => match self.reading.try_lock() {
                 Ok(reading) => reading,
                 Err(_) => return Ok(name(&known)),

@@ -126,7 +126,7 @@ pub async fn with_places<T>(places: Arc<Semaphore>, work: impl Future<Output = T
 
 /// Takes the place for long work, under [`with_places`]. Whoever waits for the long work of others
 /// asks for it too.
-pub async fn place() {
+pub(crate) async fn place() {
     let refused = PLACES.try_with(|p| {
         if p.own.get().is_none() {
             match Arc::clone(&p.free).try_acquire_owned() {
