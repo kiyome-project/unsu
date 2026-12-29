@@ -60,6 +60,12 @@ const GRACE: Duration = Duration::from_secs(5);
 /// Work that does not yield, as a filter on a very long text, keeps its connection from seeing
 /// that its [`GRACE`] is over: it is left behind, and the end of the process cuts it.
 const STOP_MAX: Duration = Duration::from_secs(6);
+/// How long and how far a connection is read on behind an answer that did not wait for the whole
+/// request (RFC 9112 §9.6; unsu values): a close at once can take the answer from a client that
+/// still sends. Long enough for some MB from near by, and a client gains nothing by it that the
+/// 10 s for a header do not give. The bytes count for what TLS costs.
+const LINGER: Duration = Duration::from_secs(1);
+const LINGER_MAX: u64 = 64 << 20;
 /// The wait after a failed accept, doubled by each further one up to [`RETRY_MAX`] (unsu values).
 const RETRY_MIN: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(1);
@@ -276,7 +282,8 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
     app: Router,
     stopping: CancellationToken,
 ) {
-    let (io, exchange) = Timed::new(io);
+    let (mut io, exchange) = Timed::new(io);
+    let last = exchange.clone();
     let service = service_fn(move |mut request: Request<Incoming>| {
         // Here and not in the future: hyper calls this as soon as it has the header.
         let length = request.body().size_hint().exact();
@@ -315,17 +322,28 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
         .header_read_timeout(None)
         // ruling: M5-Q27.
         .title_case_headers(true)
-        .serve_connection(TokioIo::new(io), service);
-    let mut served = pin!(served);
-    let ended = tokio::select! {
-        biased;
-        () = stopping.cancelled() => {
-            // Closes a silent or idle connection, others after their answer.
-            served.as_mut().graceful_shutdown();
-            timeout(GRACE, served).await.unwrap_or(Ok(()))
+        .serve_connection(TokioIo::new(&mut io), service);
+    let ended = {
+        // Dropped with hyper's buffers at the end of this block.
+        let mut served = pin!(served);
+        tokio::select! {
+            biased;
+            () = stopping.cancelled() => {
+                // Closes a silent or idle connection, others after their answer.
+                served.as_mut().graceful_shutdown();
+                timeout(GRACE, served).await.unwrap_or(Ok(()))
+            }
+            ended = served.as_mut() => ended,
         }
-        ended = served.as_mut() => ended,
     };
+    // hyper has ended the write side. It gives its own refusal of a header back as an error.
+    let is_early = ended
+        .as_ref()
+        .map_or_else(hyper::Error::is_parse, |()| last.owes_body());
+    if is_early {
+        let rest = timeout(LINGER, io.discard(LINGER_MAX));
+        let _ = stopping.run_until_cancelled(rest).await;
+    }
     if let Err(e) = ended {
         // hyper's errors do not quote what was sent.
         debug!(client = %conn.client(), "connection closed: {e}");
@@ -1121,6 +1139,105 @@ mod tests {
         }
     }
 
+    /// Writes the whole of a large body before it looks at the answer, which begins with `want`.
+    async fn put_all<S: AsyncRead + AsyncWrite + Unpin>(mut io: S, target: &str, want: &str) {
+        let length = 3 << 20;
+        let head =
+            format!("PUT {target} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n");
+        let request = [head.into_bytes(), vec![b'x'; length]].concat();
+        io.write_all(&request).await.unwrap();
+        io.flush().await.unwrap();
+        let read = String::from_utf8(rest(&mut io).await).unwrap();
+        assert!(read.starts_with(want), "{read}");
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test]
+    async fn an_early_answer_reaches_a_client_that_still_writes() {
+        // RFC 9112 §9.6. The rounds are for the old way, which lost only some of the answers.
+        let pki = Pki::new();
+        let (_server, addrs, _) = start(0, &[None, Some(pki.server(false))]).await;
+        for _ in 0..20 {
+            for (target, want) in [("/body", "HTTP/1.1 413 "), ("/none", "HTTP/1.1 404 ")] {
+                let io = TcpStream::connect(addrs[0]).await.unwrap();
+                put_all(io, target, want).await;
+                let io = TcpStream::connect(addrs[1]).await.unwrap();
+                put_all(pki.connect(io, true, &[]).await, target, want).await;
+            }
+        }
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn the_rest_of_a_refused_body_is_read_for_1_s() {
+        let owes = put_body("Content-Length: 1000000000");
+        // What is sent at once, and how long after its answer the connection ends, while the
+        // client sends a byte now and then, or nothing.
+        for (sent, secs) in [
+            (owes, 1),
+            // hyper's own refusal.
+            (b"GET / HTTP/1.1\r\nno header\r\n\r\n".to_vec(), 1),
+            // Nothing is owed.
+            (put_body("Content-Length: 0\r\nConnection: close"), 0),
+        ] {
+            for sends in [false, true] {
+                let (mut client, conn) = connect();
+                let start = Instant::now();
+                client.write_all(&sent).await.unwrap();
+                // The write side ends at once.
+                assert!(rest(&mut client).await.starts_with(b"HTTP/1.1 "));
+                assert_at(start, Instant::now(), 0);
+                let steps = async {
+                    loop {
+                        sleep(S / 10).await;
+                        if sends {
+                            let _ = client.write_all(b"x").await;
+                        }
+                    }
+                };
+                let end = tokio::select! { end = conn.ended() => end, () = steps => return };
+                assert_at(start, end, secs);
+            }
+        }
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_never_stops_sending_is_cut_after_64_mib() {
+        let (mut client, conn) = connect();
+        let start = Instant::now();
+        client
+            .write_all(&put_body("Content-Length: 1000000000"))
+            .await
+            .unwrap();
+        let mut sent = 0;
+        while let Ok(n) = client.write(&[b'x'; 1024]).await {
+            sent += n;
+        }
+        let over = sent - (64 << 20);
+        // What hyper had read and what was on its way.
+        assert!(over <= 2048, "{over}");
+        assert_at(start, conn.ended().await, 0);
+    }
+
+    // req: API-006, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn the_stop_does_not_wait_for_a_refused_body() {
+        // Stopped after the answer, or before it.
+        for target in ["/none", "/wait"] {
+            let (mut client, conn) = connect();
+            let request = put(target, "");
+            client
+                .write_all(&request[..request.len() - 1])
+                .await
+                .unwrap();
+            sleep(S / 2).await;
+            conn.stopping.cancel();
+            assert_at(Instant::now(), conn.ended().await, 0);
+            assert!(rest(&mut client).await.starts_with(b"HTTP/1.1 "));
+        }
+    }
+
     // req: API-003, ARC-6
     #[tokio::test(start_paused = true)]
     async fn two_lengths_never_make_two_requests() {
@@ -1167,7 +1284,8 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{head}");
             assert_eq!(body, b"Request decode failed: unexpected EOF");
             assert_eq!(rest(&mut client).await, b"");
-            assert_at(start, conn.ended().await, 0);
+            // Else the server reads on for 1 s.
+            assert_at(start, conn.ended().await, u64::from(!closes));
         }
     }
 
