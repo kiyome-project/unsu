@@ -59,12 +59,14 @@ fn fixtures_compat_is_a_command_of_unsu() {
 // req: DNS-001
 #[test]
 fn fixtures_compat_dns_is_a_command_of_unsu() {
-    xtask()
-        .args(["fixtures", "compat-dns"])
-        .args(["--recorded=r", "--actual=a", "--known=/nope"])
-        .assert()
-        .code(1)
-        .stderr(predicate::str::contains("reading /nope"));
+    for (known, missing) in [("/nope", "reading /nope"), ("/dev/null", "reading /nodir")] {
+        xtask()
+            .args(["fixtures", "compat-dns", "--recorded=/nodir", "--actual=a"])
+            .args(["--known", known])
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains(missing));
+    }
 }
 
 // req: DNS-001
