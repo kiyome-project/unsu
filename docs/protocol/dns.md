@@ -454,7 +454,7 @@ the decoded answers are also those of `recorded/queries.jsonl`. The three `subse
 | `random` | both answered within 40 queries |
 | transport | UDP for UDP, TCP for TCP. A TC=1 of the recursor is relayed to a UDP client; the agent does not ask again over TCP |
 | what the recursor gets | name, type (also unknown ones), RD and the EDNS size as the client sent them. A query with **RD=0 is forwarded** too |
-| `recursors = ["10.89.222.61:5300"]` | another port works; UDP and TCP go to it |
+| `recursors = ["10.89.222.61:5300"]` | another port works for UDP. *Open:* TCP; the recorded queries over TCP failed, as the test resolver had no TCP on that port |
 | `recursors = ["resolver.test"]` | the agent does not start: `Invalid recursor address: lookup resolver.test …` |
 | PTR | an address that Consul does not know goes to the recursors, one it knows does not |
 | no recursors | REFUSED with RA=0 outside the domain; NXDOMAIN with SOA for an unknown PTR |

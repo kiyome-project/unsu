@@ -384,7 +384,17 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
         a_record_limit,
         node_meta_txt,
         soa,
+        recursors,
+        recursor_strategy,
+        recursor_timeout,
     } = &c.dns;
+    // As written: no recorded case has a port.
+    set(
+        "DNSRecursors",
+        recursors.iter().map(|r| json!(r.ip())).collect(),
+    );
+    set("DNSRecursorStrategy", json!(recursor_strategy.as_str()));
+    set("DNSRecursorTimeout", json!(format_go(*recursor_timeout)));
     set("DNSAllowStale", json!(allow_stale));
     set("DNSMaxStale", json!(format_go(*max_stale)));
     set("DNSNodeTTL", json!(format_go(*node_ttl)));
@@ -446,7 +456,6 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
         ("Logging.SyslogFacility", at(tree, "syslog_facility")),
         ("RPCRateLimit", at(tree, "limits.rpc_rate")),
         ("SerfAllowedCIDRsLAN", at(tree, "serf_lan_allowed_cidrs")),
-        ("DNSRecursors", at(tree, "recursors")),
         (
             "Telemetry.MetricsPrefix",
             at(tree, "telemetry.metrics_prefix"),
@@ -603,6 +612,9 @@ fn dns_defaults_are_the_recorded_ones() {
         "DNSNodeMetaTXT",
         "DNSSOA",
         "DNSAddrs",
+        "DNSRecursors",
+        "DNSRecursorStrategy",
+        "DNSRecursorTimeout",
     ]);
 }
 

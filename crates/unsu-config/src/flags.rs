@@ -56,6 +56,8 @@ pub struct Flags {
     pub domain: Option<String>,
     /// `-alt-domain`.
     pub alt_domain: Option<String>,
+    /// `-recursor`, repeatable.
+    pub recursors: Vec<String>,
     /// `-client`.
     pub client: Option<String>,
     /// `-datacenter`.
@@ -123,6 +125,7 @@ impl Flags {
         put("log_level", text(&self.log_level));
         for (path, all) in [
             ("retry_join", &self.retry_join),
+            ("recursors", &self.recursors),
             (
                 "http_config.allow_write_http_from",
                 &self.allow_write_http_from,
