@@ -608,6 +608,18 @@ fn a_closed_pipe_does_not_free_the_lock() {
     assert!(place.file("done").exists() && place.file("other").exists());
 }
 
+// req: LOCK-001: a guard ends its group, so it does not run in that of its caller.
+#[test]
+fn a_guard_does_not_end_a_script() {
+    let out = Command::new("sh")
+        .args(["-c", "\"$0\" lock-guard </dev/null; echo $?"])
+        .arg(assert_cmd::cargo::cargo_bin("unsu"))
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout, b"1\n");
+    assert_eq!(out.stderr, b"this command is a part of `unsu lock`\n");
+}
+
 // req: LOCK-001: nobody renews the lock then, so nobody may work under it.
 #[test]
 fn the_child_ends_with_an_unsu_that_is_killed() {
@@ -655,6 +667,15 @@ fn the_child_ends_with_an_unsu_that_is_killed() {
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
     wait_until("the end of the child", 6 * S, || {
+        kill(pid, None) == Err(Errno::ESRCH)
+    });
+    let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w6", script]);
+    kill(unsu, Signal::SIGTERM).unwrap();
+    std::thread::sleep(S);
+    assert_eq!(kill(pid, None), Ok(()));
+    kill(unsu, Signal::SIGKILL).unwrap();
+    child.wait().unwrap();
+    wait_until("the end of the child", S, || {
         kill(pid, None) == Err(Errno::ESRCH)
     });
 }
