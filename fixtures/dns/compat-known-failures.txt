@@ -1,0 +1,9 @@
+# Queries that unsu may answer otherwise than Consul did, read by `cargo xtask fixtures compat-dns`:
+# `FILE/QUERY # reason`, FILE as in recorded/. A difference that is not here fails the job, and so does a
+# line that nothing differs for. At least 90 % of the queries have to agree (M6-Q27). An answer that is
+# missing is always a failure, listed or not.
+
+queries/nat.connect.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.consul SRV udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.unsu-ref.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.unsu-ref.dc.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists

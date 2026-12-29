@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, Interest};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::Semaphore;
 use tokio::time::{sleep, timeout};
@@ -63,7 +63,9 @@ struct Serving {
 }
 
 impl DnsServer {
-    /// Answers on all sockets with `dns`.
+    /// Answers on all sockets with `dns`. A UDP socket on all addresses needs
+    /// [`unsu_sys::local_addresses`] first: else the system picks the source of a reply, and a client
+    /// that asked another address drops it (ruling: M6-Q24).
     ///
     /// # Panics
     /// Outside of a tokio runtime.
@@ -145,7 +147,9 @@ impl Serving {
             // socket that nobody asks holds none.
             let ready = socket.readable().await;
             let place = Arc::clone(&self.udp).acquire_owned().await;
-            let (len, client) = match ready.and_then(|()| socket.try_recv_from(&mut packet)) {
+            let receive = || unsu_sys::receive_at(&socket, &mut packet);
+            let receive = || socket.try_io(Interest::READABLE, receive);
+            let (len, client, asked) = match ready.and_then(|()| receive()) {
                 Ok(received) => received,
                 // As after a packet with a bad checksum.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
@@ -162,7 +166,8 @@ impl Serving {
                 if let Some(reply) = dns.answer(&query, client, false).await {
                     // Without a wait: a full buffer, or a host that cannot be reached, costs this
                     // client its reply and nobody a place.
-                    if let Err(e) = socket.try_send_to(&reply, client) {
+                    let send = || unsu_sys::send_from(&socket, &reply, client, asked);
+                    if let Err(e) = socket.try_io(Interest::WRITABLE, send) {
                         debug!(%client, "a DNS reply was not sent: {e}");
                     }
                 }

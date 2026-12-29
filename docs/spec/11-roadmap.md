@@ -18,7 +18,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   - Open questions: all Phase 0 questions (OQ-01, 02, 04, 05, 07, 08, 12) are resolved.
 
 ## Phase 1 — Single-datacenter control plane
-- structs, state, FSM, openraft cluster, autopilot, catalog, health, KV, sessions, txn, coordinates, prepared queries (single DC), status/operator APIs, blocking queries and consistency modes, snapshot save/restore, DNS core (node/service/query/PTR), CLI core (`members`, `catalog`, `services`, `kv`, `lock`, `operator raft|autopilot`, `snapshot`, `info`, `version`, `validate`).
+- structs, state, FSM, openraft cluster, autopilot, catalog, health, KV, sessions, txn, coordinates, prepared queries (single DC), status/operator APIs, blocking queries and consistency modes, snapshot save/restore, DNS core (node/service/query/PTR, `recursors`), CLI core (`members`, `catalog`, `services`, `kv`, `lock`, `operator raft|autopilot`, `snapshot`, `info`, `version`, `validate`).
 - **Exit:** `compat-api` ≥ 80 % of scenarios pass for covered routes. `compat-dns` ≥ 90 % for covered lookup forms. SNAP-001 passes. Coverage gates hold.
 
 ## Phase 2 — Agents + mixed clusters

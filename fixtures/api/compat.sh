@@ -18,6 +18,11 @@ PROJECT=unsu-compat
 # Runs a command in the container of server-1, whose localhost:8500 is unsu.
 on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
 down() { ./dev compose -p "$PROJECT" --profile compat down -v >/dev/null 2>&1 || true; }
+# Else `down` would take away the cluster of another run.
+[ -z "$(podman ps -q --filter "name=^${PROJECT}_")" ] || {
+    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile compat down -v\`" >&2
+    exit 1
+}
 trap down EXIT
 trap 'exit 130' INT TERM
 
@@ -49,8 +54,9 @@ fail() {
 }
 coordinates() { on_server curl -s "$API/v1/coordinate/nodes" | grep -o '"Node":' | wc -l; }
 
-rm -rf "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
-mkdir -p "$OUT/recorded" "$OUT/scenarios" "$OUT/logs"
+# conf/ stays empty: fixtures/dns/compat.sh puts the dns_config of a variant there.
+rm -rf "$OUT/recorded" "$OUT/scenarios" "$OUT/logs" "$OUT/conf"
+mkdir -p "$OUT/recorded" "$OUT/scenarios" "$OUT/logs" "$OUT/conf"
 ./dev sh -c "cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu $OUT/bin/unsu"
 lost=
 for name in "$@"; do

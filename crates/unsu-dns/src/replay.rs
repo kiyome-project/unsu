@@ -18,6 +18,8 @@ struct Data {
     name: Box<dyn Fn(usize) -> String>,
     meta: Vec<(String, String)>,
     v6: bool,
+    /// How many addresses they have together.
+    addresses: usize,
 }
 
 fn data(
@@ -33,6 +35,7 @@ fn data(
             .map(|i| (format!("k{i:02}"), "v".repeat(value)))
             .collect(),
         v6: false,
+        addresses: usize::MAX,
     }
 }
 
@@ -43,6 +46,15 @@ fn filled(name: &str, len: usize) -> String {
 
 fn number(s: &str) -> usize {
     s.parse().unwrap_or_else(|_| panic!("{s} is no number"))
+}
+
+/// The instances of a service of `f19`.
+fn in_f19(label: &str) -> usize {
+    match label {
+        "three" => 3,
+        "four" => 4,
+        _ => 10,
+    }
 }
 
 /// What `label` stands for in this case.
@@ -136,6 +148,11 @@ fn registered(case: &str, label: &str) -> Data {
             v6: label == "six",
             ..data(20, |i| format!("big-{i:02}"), 0, 0)
         },
+        "truncate" => Data {
+            v6: label == "tenv6",
+            addresses: if label == "two-addresses" { 2 } else { 10 },
+            ..data(in_f19(label), |i| format!("t-{i:02}"), 0, 0)
+        },
         _ => panic!("{case}"),
     }
 }
@@ -144,15 +161,18 @@ fn found(line: &Line) -> Found {
     let mut labels = line.query.split('.');
     let (label, kind) = (labels.next().unwrap(), labels.next().unwrap());
     let data = registered(&line.case, label);
-    let node = |i| Node {
-        node: (data.name)(i),
-        address: if data.v6 {
-            format!("fd00::2:{i:x}")
-        } else {
-            format!("10.9.{}.{}", i / 250, i % 250 + 1)
-        },
-        meta: Some(data.meta.iter().cloned().collect()),
-        ..Node::default()
+    let node = |i| {
+        let n = i % data.addresses;
+        Node {
+            node: (data.name)(i),
+            address: if data.v6 {
+                format!("fd00::2:{n:x}")
+            } else {
+                format!("10.9.{}.{}", n / 250, n % 250 + 1)
+            },
+            meta: Some(data.meta.iter().cloned().collect()),
+            ..Node::default()
+        }
     };
     if kind == "node" {
         return Found::Node(Box::new(node(0)));
@@ -177,17 +197,19 @@ fn found(line: &Line) -> Found {
 fn agent(name: &str) -> Dns {
     let udp_answer_limit = match name {
         "l10" => 10,
-        "l20" | "l20t" | "nocomp20" | "a12" => 20,
+        "l20" | "l20t" | "nocomp20" | "a12" | "on20" => 20,
         "l50" => 50,
         "u0" => 0,
         _ => 3,
     };
     Dns {
         udp_answer_limit,
-        enable_truncate: matches!(name, "l20t" | "trunc"),
+        enable_truncate: matches!(name, "l20t" | "trunc" | "on" | "on20" | "on5" | "nolimit"),
         disable_compression: name.starts_with("nocomp"),
         a_record_limit: match name {
             "a2" => 2,
+            "on" | "on20" | "off" => 3,
+            "on5" => 5,
             "a12" => 12,
             _ => 0,
         },
@@ -296,6 +318,7 @@ fn cuts_as_recorded() {
         ("f2", "sizes-meta", (99, 21)),
         ("f3", "large", (60, 30)),
         ("f10", "limits", (136, 8)),
+        ("f19", "truncate", (500, 0)),
     ];
     // How many lines give the same, and how many differ on purpose.
     for (file, case, count) in table {

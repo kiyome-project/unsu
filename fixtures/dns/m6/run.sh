@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Records the DNS facts F1 to F18 of docs/superpowers/plans/2026-12-28-m6-dns.md from Consul 2.1.1, a black box.
+# Records the DNS facts F1 to F19 of docs/superpowers/plans/2026-12-28-m6-dns.md from Consul 2.1.1, a black box.
 # Usage: run.sh [f1 f2 ...]   (default: all). Needs podman, python3 and the two images below; no port is published.
 # Each case runs twice on fresh agents; the runs must agree after normalising (probe.py compare). The first is kept as
 # recorded/fN.jsonl, the second stays as recorded/fN.second.jsonl only when they differ.
@@ -12,7 +12,7 @@ NET=unsu_m6dns NET2=unsu_m6dns2
 P=10.89.222 # the first three bytes of every address on NET
 P2=10.89.223
 LABEL=unsu-m6dns
-ALL=(f1 f1b f1c f1d f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18)
+ALL=(f1 f1b f1c f1d f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19)
 
 clear_agents() {
     podman ps -aq --filter "label=$LABEL" | xargs -r podman rm -f --depend -t 0 >/dev/null
@@ -288,6 +288,15 @@ f17() {
 f18() {
     agent def 11 "${ONE[@]}"
     probe f18 def=$P.11
+}
+
+f19() {
+    agent on 11 "${ONE[@]}" -hcl 'dns_config { a_record_limit = 3, enable_truncate = true }'
+    agent on20 12 "${ONE[@]}" -hcl 'dns_config { a_record_limit = 3, enable_truncate = true, udp_answer_limit = 20 }'
+    agent off 13 "${ONE[@]}" -hcl 'dns_config { a_record_limit = 3 }'
+    agent nolimit 14 "${ONE[@]}" -hcl 'dns_config { enable_truncate = true }'
+    agent on5 15 "${ONE[@]}" -hcl 'dns_config { a_record_limit = 5, enable_truncate = true }'
+    probe f19 on=$P.11 on20=$P.12 off=$P.13 nolimit=$P.14 on5=$P.15
 }
 
 podman network exists $NET && { echo "network $NET exists: another run?" >&2; exit 1; }

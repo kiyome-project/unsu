@@ -1,0 +1,9 @@
+# cargo-mutants configuration (COV-8).
+
+# Only the fuzzer and its own test use it: a hole there shows as lost fuzz coverage, not as a fault
+# of the product.
+exclude_globs = ["crates/unsu-dns/src/fuzzing.rs"]
+
+# As in the gate. Some tests lower the limit of open files of their process: with `cargo test`, that
+# is the process of the tests beside them too, which fail then.
+test_tool = "nextest"

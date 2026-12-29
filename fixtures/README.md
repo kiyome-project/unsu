@@ -30,6 +30,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/variants.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data and prepared queries, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
 | `dns/variants/*.hcl` | `dns_config` variants: each file configures one extra client agent (static IP on `unsu_ref`, no ports) that `dns/record.sh` starts and removes |
 | `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl`, `dns/recorded/variant-*.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
+| `dns/compat.sh`, `dns/compat-known-failures.txt` | `compat-dns`: asks three unsu servers (compose profile `compat`) the same queries, in a fresh cluster for the default and for each variant, and compares the answers with `dns/recorded/`. What may differ is on the list, one `FILE/QUERY # reason` a line; anything else fails, and so does a line that nothing needs any more |
 
 `status`, `kv-smoke` and the capture proved the tools in M3. The HTTP API core scenarios (M4 Task 7) and the Phase 1 groups (coordinate, prepared queries, operator raft and autopilot, snapshot, agent self/members/host, `near` and `node-meta`) are described in `docs/protocol/http-api.md`; section 6 there lists the covered routes. The remaining groups (ACL, config entries, connect, event, peering, ...) are not recorded yet.
 

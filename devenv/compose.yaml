@@ -34,14 +34,15 @@
 #               them empty and `down -v` leaves the files there.
 #               One test run per `up`: the unsu leader names a Go server once per term, so a
 #               rerun needs `down -v`, then `up -d`.
-#   compat      `compat-api` (fixtures/api/compat.sh): three `unsu agent -server` as server-1 to server-3
-#               with the addresses, node IDs and server.hcl of `reference`, and a Consul 2.1.1 client
-#               agent as client-1, a member that nobody asks. The binary is mounted from
-#               target/compat/bin; each server keeps its data and its log in target/compat/server-N/.
+#   compat      `compat-api` (fixtures/api/compat.sh) and `compat-dns` (fixtures/dns/compat.sh): three
+#               `unsu agent -server` as server-1 to server-3 with the addresses, node IDs and server.hcl of
+#               `reference`, and a Consul 2.1.1 client agent as client-1, a member that nobody asks. The
+#               binary is mounted from target/compat/bin, and the files in target/compat/conf add to
+#               server.hcl; each server keeps its data and its log in target/compat/server-N/.
 #               Isolation: as `reference`, on an internal network of the same addresses, and no port is
-#               published. compat.sh gives it a compose project of its own, `unsu-compat`, so that its
-#               `down -v` leaves the volumes and networks of the other profiles alone.
-#               Never up beside `reference`: the addresses are the same.
+#               published. Each compat.sh gives it a compose project of its own, `unsu-compat` or
+#               `unsu-compat-dns`, so that its `down -v` leaves the volumes and networks of the other
+#               profiles alone. Never up twice, nor beside `reference`: the addresses are the same.
 
 name: unsu
 
@@ -249,11 +250,12 @@ services:
     profiles: ["compat"]
     image: ghcr.io/kiyome-project/kiyome-dev@sha256:27ececd1a8f032bb319e2c5bebdc4eb83af9b9dab2c857c44c3a80234813e318 # devenv/image.lock
     hostname: server-1
-    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-1 -node-id=00000000-0000-4000-8000-000000000001 -config-file=/etc/unsu.hcl 2>/consul/log"]
+    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-1 -node-id=00000000-0000-4000-8000-000000000001 -config-file=/etc/unsu.hcl -config-dir=/etc/unsu.d 2>/consul/log"]
     dns_search: ["."]
     volumes:
       - ../target/compat/bin:/opt/unsu:ro,z
       - ./reference/server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/compat/conf:/etc/unsu.d:ro,z
       - ../target/compat/server-1:/consul:z
     networks:
       ref:
@@ -262,10 +264,11 @@ services:
   compat-server-2:
     <<: *compat-server
     hostname: server-2
-    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-2 -node-id=00000000-0000-4000-8000-000000000002 -config-file=/etc/unsu.hcl 2>/consul/log"]
+    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-2 -node-id=00000000-0000-4000-8000-000000000002 -config-file=/etc/unsu.hcl -config-dir=/etc/unsu.d 2>/consul/log"]
     volumes:
       - ../target/compat/bin:/opt/unsu:ro,z
       - ./reference/server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/compat/conf:/etc/unsu.d:ro,z
       - ../target/compat/server-2:/consul:z
     networks:
       ref:
@@ -274,10 +277,11 @@ services:
   compat-server-3:
     <<: *compat-server
     hostname: server-3
-    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-3 -node-id=00000000-0000-4000-8000-000000000003 -config-file=/etc/unsu.hcl 2>/consul/log"]
+    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-3 -node-id=00000000-0000-4000-8000-000000000003 -config-file=/etc/unsu.hcl -config-dir=/etc/unsu.d 2>/consul/log"]
     volumes:
       - ../target/compat/bin:/opt/unsu:ro,z
       - ./reference/server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/compat/conf:/etc/unsu.d:ro,z
       - ../target/compat/server-3:/consul:z
     networks:
       ref:
