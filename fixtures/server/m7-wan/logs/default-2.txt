@@ -1,0 +1,122 @@
+# default, run 2: seconds since the start of the first server. tcp and udp: what that server sent
+   0.000 s1 container started
+   0.079 s2 container started
+   0.146 s1 tcp to 10.92.79.12:8301: refused
+   0.146 s1 tcp to 10.92.79.13:8301: refused
+   0.161 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1
+   0.163 s1 http lan: 200 s1=10.92.79.11:8301/1
+   0.226 s3 container started
+   0.252 s2 tcp to 10.92.79.11:8301: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 586} s2/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 586} s1/0]
+   0.254 s1 tcp to 10.92.79.12:8302: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s1.dc1/0], got [header {'Join': True, 'Nodes': 2, 'UserStateLen': 598} s1.dc1/0 s2.dc1/0]
+   0.256 s2 tcp to 10.92.79.11:8302: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s2.dc1/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s1.dc1/0]
+   0.257 s2 tcp to 10.92.79.13:8301: refused
+   0.270 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1
+   0.271 s2 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1
+   0.272 s1 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1
+   0.273 s2 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1
+   0.339 s1 udp from port 8301 to 10.92.79.12:8301: first of 148
+   0.357 s3 tcp to 10.92.79.11:8301: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 586} s3/0], got [header {'Join': True, 'Nodes': 2, 'UserStateLen': 590} s2/0 s1/0]
+   0.360 s3 tcp to 10.92.79.12:8301: sent [header {'Join': True, 'Nodes': 3, 'UserStateLen': 594} s2/0 s1/0 s3/0], got [header {'Join': True, 'Nodes': 2, 'UserStateLen': 590} s1/0 s2/0]
+   0.365 s3 http wan: 200 s3.dc1=10.92.79.13:8302/1
+   0.369 s3 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1 s3=10.92.79.13:8301/1
+   0.379 s1 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1 s3=10.92.79.13:8301/1
+   0.380 s2 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1 s3=10.92.79.13:8301/1
+   0.386 s2 tcp to 10.92.79.13:8302: sent [header {'Join': True, 'Nodes': 2, 'UserStateLen': 598} s1.dc1/0 s2.dc1/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s3.dc1/0]
+   0.387 s1 tcp to 10.92.79.13:8302: sent [header {'Join': True, 'Nodes': 2, 'UserStateLen': 598} s2.dc1/0 s1.dc1/0], got [header {'Join': True, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/0 s3.dc1/0 s1.dc1/0]
+   0.421 s3 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+   0.431 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+   0.432 s2 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+   0.445 s2 udp from port 8301 to 10.92.79.11:8301: first of 146
+   0.445 s2 udp from port 8301 to 10.92.79.13:8301: first of 143
+   0.542 s1 udp from port 8301 to 10.92.79.13:8301: first of 144
+   0.552 s3 udp from port 8301 to 10.92.79.11:8301: first of 145
+   0.553 s3 udp from port 8301 to 10.92.79.12:8301: first of 142
+   0.639 s1 udp from port 8302 to 10.92.79.13:8302: first of 30
+   0.640 s1 udp from port 8302 to 10.92.79.12:8302: first of 29
+   0.742 s2 udp from port 8302 to 10.92.79.11:8302: first of 28
+   0.742 s2 udp from port 8302 to 10.92.79.13:8302: first of 29
+   0.852 s3 udp from port 8302 to 10.92.79.12:8302: first of 29
+   0.853 s3 udp from port 8302 to 10.92.79.11:8302: first of 29
+  38.328 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+  43.125 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+  47.099 s3 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+  64.786 s2 tcp to 10.92.79.13:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/0 s3.dc1/0 s1.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/0 s1.dc1/0 s3.dc1/0]
+  68.333 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0]
+  73.128 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0]
+  77.101 s3 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+  79.267 s3 tcp to 10.92.79.12:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s2.dc1/0 s1.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s2.dc1/0 s3.dc1/0]
+  98.336 s2 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s1/0 s2/0]
+ 101.711 s1 tcp to 10.92.79.13:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s2.dc1/0 s1.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/0 s3.dc1/0 s1.dc1/0]
+ 103.130 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+ 107.104 s3 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+ 124.788 s2 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s1.dc1/0 s2.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s2.dc1/0 s1.dc1/0]
+ 128.338 s2 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+ 133.133 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+ 137.108 s3 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+ 139.270 s3 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s3.dc1/0 s2.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/0 s3.dc1/0 s1.dc1/0]
+ 147.455 s1 http lan, orders of the rows and how often: {'s1': 2, 's1 s2': 2, 's1 s2 s3': 2048, 's2 s3 s1': 333, 's3 s1 s2': 366}
+ 147.455 s1 http lan, the last body: [{"Name":"s3","Addr":"10.92.79.13","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1","Addr":"10.92.79.11","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2","Addr":"10.92.79.12","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 147.455 s1 http wan, orders of the rows and how often: {'s1.dc1': 2, 's1.dc1 s2.dc1': 3, 's3.dc1 s1.dc1 s2.dc1': 346, 's2.dc1 s3.dc1 s1.dc1': 334, 's1.dc1 s2.dc1 s3.dc1': 2066}
+ 147.455 s1 http wan, the last body: [{"Name":"s1.dc1","Addr":"10.92.79.11","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2.dc1","Addr":"10.92.79.12","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3.dc1","Addr":"10.92.79.13","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 147.763 s2 http lan, orders of the rows and how often: {'s2 s1': 2, 's1 s3 s2': 357, 's3 s2 s1': 335, 's2 s1 s3': 2056}
+ 147.763 s2 http lan, the last body: [{"Name":"s2","Addr":"10.92.79.12","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1","Addr":"10.92.79.11","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3","Addr":"10.92.79.13","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 147.763 s2 http wan, orders of the rows and how often: {'s2.dc1 s1.dc1': 3, 's2.dc1 s1.dc1 s3.dc1': 2068, 's3.dc1 s2.dc1 s1.dc1': 334, 's1.dc1 s3.dc1 s2.dc1': 345}
+ 147.763 s2 http wan, the last body: [{"Name":"s1.dc1","Addr":"10.92.79.11","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3.dc1","Addr":"10.92.79.13","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2.dc1","Addr":"10.92.79.12","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 148.215 s3 http lan, orders of the rows and how often: {'s2 s1 s3': 326, 's3 s2 s1': 2071, 's1 s3 s2': 362}
+ 148.215 s3 http lan, the last body: [{"Name":"s3","Addr":"10.92.79.13","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2","Addr":"10.92.79.12","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1","Addr":"10.92.79.11","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 148.215 s3 http wan, orders of the rows and how often: {'s3.dc1': 1, 's3.dc1 s1.dc1 s2.dc1': 2050, 's2.dc1 s3.dc1 s1.dc1': 370, 's1.dc1 s2.dc1 s3.dc1': 338}
+ 148.215 s3 http wan, the last body: [{"Name":"s2.dc1","Addr":"10.92.79.12","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3.dc1","Addr":"10.92.79.13","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1.dc1","Addr":"10.92.79.11","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 149.274 s1 tcp to port 8300, first byte of each connection: {'01 to 10.92.79.12': 2, '01 to 10.92.79.13': 2, '04 to 10.92.79.12': 1, '04 to 10.92.79.13': 1, '08 to 10.92.79.12': 1, '08 to 10.92.79.13': 1}
+ 149.609 s2 tcp to port 8300, first byte of each connection: {'04 to 10.92.79.11': 1, '04 to 10.92.79.13': 1, '08 to 10.92.79.11': 1}
+ 149.931 s3 tcp to port 8300, first byte of each connection: {'04 to 10.92.79.11': 1, '04 to 10.92.79.12': 1, '08 to 10.92.79.11': 1, 'nothing to 10.92.79.12': 1}
+## s1: consul members -wan
+Node    Address           Status  Type    Build  Protocol  DC   Partition  Segment
+s1.dc1  10.92.79.11:8302  alive   server  2.1.1  2         dc1  default    <all>
+s2.dc1  10.92.79.12:8302  alive   server  2.1.1  2         dc1  default    <all>
+s3.dc1  10.92.79.13:8302  alive   server  2.1.1  2         dc1  default    <all>
+## s1: consul members -wan -detailed
+Node    Address           Status  Tags
+s1.dc1  10.92.79.11:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000011,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s2.dc1  10.92.79.12:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000012,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s3.dc1  10.92.79.13:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000013,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+## s2: consul members -wan
+Node    Address           Status  Type    Build  Protocol  DC   Partition  Segment
+s1.dc1  10.92.79.11:8302  alive   server  2.1.1  2         dc1  default    <all>
+s2.dc1  10.92.79.12:8302  alive   server  2.1.1  2         dc1  default    <all>
+s3.dc1  10.92.79.13:8302  alive   server  2.1.1  2         dc1  default    <all>
+## s2: consul members -wan -detailed
+Node    Address           Status  Tags
+s1.dc1  10.92.79.11:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000011,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s2.dc1  10.92.79.12:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000012,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s3.dc1  10.92.79.13:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000013,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+## s3: consul members -wan
+Node    Address           Status  Type    Build  Protocol  DC   Partition  Segment
+s1.dc1  10.92.79.11:8302  alive   server  2.1.1  2         dc1  default    <all>
+s2.dc1  10.92.79.12:8302  alive   server  2.1.1  2         dc1  default    <all>
+s3.dc1  10.92.79.13:8302  alive   server  2.1.1  2         dc1  default    <all>
+## s3: consul members -wan -detailed
+Node    Address           Status  Tags
+s1.dc1  10.92.79.11:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000011,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s2.dc1  10.92.79.12:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000012,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s3.dc1  10.92.79.13:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000013,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+## s1: its log lines about WAN
+2026-12-29T21:40:59.697Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.92.79.11
+2026-12-29T21:40:59.698Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-29T21:40:59.815Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:40:59.815Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:40:59.949Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.dc1 10.92.79.13
+2026-12-29T21:40:59.949Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.dc1 area=wan
+## s2: its log lines about WAN
+2026-12-29T21:40:59.800Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:40:59.804Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:40:59.816Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.92.79.11
+2026-12-29T21:40:59.816Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-29T21:40:59.947Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.dc1 10.92.79.13
+2026-12-29T21:40:59.948Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.dc1 area=wan
+## s3: its log lines about WAN
+2026-12-29T21:40:59.911Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.dc1 10.92.79.13
+2026-12-29T21:40:59.914Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.dc1 area=wan
+2026-12-29T21:40:59.947Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.92.79.11
+2026-12-29T21:40:59.947Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:40:59.947Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-29T21:40:59.949Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan

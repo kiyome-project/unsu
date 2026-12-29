@@ -1,0 +1,41 @@
+# Three Consul 2.1.1 servers of one datacenter that join over LAN only (run.sh). Each server lives in the network namespace
+# of its tap (tap.py), which starts first and so sees its first packet. Internal network, static addresses, nothing published.
+name: unsu_m7wan
+
+x-tap: &tap
+  image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d # 3.15-slim
+  command: python -I /m7/tap.py
+  environment: { SECONDS_TO_RUN: "${SECONDS_TO_RUN:-60}", PYTHONUNBUFFERED: "1" }
+  cap_add: [NET_RAW]
+  mem_limit: 512m
+  volumes:
+    - ./tap.py:/m7/tap.py:ro,z
+    - ../../wire/gossip/consul-2.1.1-wire/decode-pushpull.py:/m7/decode-pushpull.py:ro,z
+x-server: &server
+  image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+  mem_limit: 1g
+
+services:
+  t1: { <<: *tap, container_name: m7wan-t1, networks: { wan: { ipv4_address: 10.92.79.11 } } }
+  t2: { <<: *tap, container_name: m7wan-t2, networks: { wan: { ipv4_address: 10.92.79.12 } } }
+  t3: { <<: *tap, container_name: m7wan-t3, networks: { wan: { ipv4_address: 10.92.79.13 } } }
+  s1:
+    <<: *server
+    container_name: m7wan-s1
+    network_mode: service:t1
+    command: agent -server -bootstrap-expect=3 -node=s1 -node-id=00000000-0000-4000-8000-000000000011 -datacenter=dc1 -client=0.0.0.0 -retry-join=10.92.79.11 -retry-join=10.92.79.12 -retry-join=10.92.79.13 '-hcl=${S1:-}'
+  s2:
+    <<: *server
+    container_name: m7wan-s2
+    network_mode: service:t2
+    command: agent -server -bootstrap-expect=3 -node=s2 -node-id=00000000-0000-4000-8000-000000000012 -datacenter=dc1 -client=0.0.0.0 -retry-join=10.92.79.11 -retry-join=10.92.79.12 -retry-join=10.92.79.13 '-hcl=${S2:-}'
+  s3:
+    <<: *server
+    container_name: m7wan-s3
+    network_mode: service:t3
+    command: agent -server -bootstrap-expect=3 -node=s3 -node-id=00000000-0000-4000-8000-000000000013 -datacenter=dc1 -client=0.0.0.0 -retry-join=10.92.79.11 -retry-join=10.92.79.12 -retry-join=10.92.79.13 '-hcl=${S3:-}'
+
+networks:
+  wan:
+    internal: true
+    ipam: { config: [{ subnet: 10.92.79.0/24 }] }

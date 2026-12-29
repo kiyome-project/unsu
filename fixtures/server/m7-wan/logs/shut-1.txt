@@ -1,0 +1,378 @@
+# shut, run 1: seconds since the start of the first server. tcp and udp: what that server sent
+   0.000 s1 container started
+   0.153 s2 container started
+   0.201 s1 tcp to 10.92.79.12:8301: refused
+   0.201 s1 tcp to 10.92.79.13:8301: refused
+   0.228 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1
+   0.229 s1 http lan: 200 s1=10.92.79.11:8301/1
+   0.285 s3 container started
+   0.425 s2 tcp to 10.92.79.11:8301: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 586} s2/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 586} s1/0]
+   0.430 s1 tcp to 10.92.79.12:8302: refused
+   0.434 s2 http wan: 200 s2.dc1=10.92.79.12:8302/1
+   0.435 s2 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1
+   0.435 s2 tcp to 10.92.79.11:8302: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s2.dc1/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s1.dc1/0]
+   0.437 s2 tcp to 10.92.79.13:8301: refused
+   0.442 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1
+   0.446 s1 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1
+   0.487 s2 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1
+   0.525 s3 http wan: 200 s3.dc1=10.92.79.13:8302/1
+   0.526 s3 http lan: 200 s3=10.92.79.13:8301/1
+   0.530 s3 tcp to 10.92.79.11:8301: sent [header {'Join': True, 'Nodes': 1, 'UserStateLen': 586} s3/0], got [header {'Join': True, 'Nodes': 2, 'UserStateLen': 590} s2/0 s1/0]
+   0.540 s3 tcp to 10.92.79.12:8301: sent [header {'Join': True, 'Nodes': 3, 'UserStateLen': 594} s2/0 s1/0 s3/0], got [header {'Join': True, 'Nodes': 2, 'UserStateLen': 590} s1/0 s2/0]
+   0.544 s2 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1 s3=10.92.79.13:8301/1
+   0.550 s1 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1 s3=10.92.79.13:8301/1
+   0.569 s1 tcp to 10.92.79.13:8302: sent [header {'Join': True, 'Nodes': 2, 'UserStateLen': 598} s2.dc1/0 s1.dc1/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s3.dc1/0]
+   0.571 s2 tcp to 10.92.79.13:8302: sent [header {'Join': True, 'Nodes': 2, 'UserStateLen': 598} s1.dc1/0 s2.dc1/0], got [header {'Join': True, 'Nodes': 1, 'UserStateLen': 590} s3.dc1/0]
+   0.578 s3 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+   0.581 s3 http lan: 200 s1=10.92.79.11:8301/1 s2=10.92.79.12:8301/1 s3=10.92.79.13:8301/1
+   0.589 s1 udp from port 8301 to 10.92.79.12:8301: first of 228
+   0.589 s1 udp from port 8301 to 10.92.79.13:8301: first of 229
+   0.596 s2 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+   0.602 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+   0.619 s2 udp from port 8301 to 10.92.79.11:8301: first of 229
+   0.619 s2 udp from port 8301 to 10.92.79.13:8301: first of 229
+   0.689 s1 udp from port 8302 to 10.92.79.12:8302: first of 29
+   0.689 s1 udp from port 8302 to 10.92.79.13:8302: first of 75
+   0.713 s3 udp from port 8301 to 10.92.79.11:8301: first of 228
+   0.713 s3 udp from port 8301 to 10.92.79.12:8301: first of 228
+   1.012 s3 udp from port 8302 to 10.92.79.11:8302: first of 77
+   1.012 s3 udp from port 8302 to 10.92.79.12:8302: first of 28
+   5.419 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+   8.512 s3 tcp to 10.92.79.12:8302: refused
+  10.419 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  13.190 s1 tcp to 10.92.79.12:8302: refused
+  15.420 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  18.190 s1 tcp to 10.92.79.12:8302: refused
+  18.512 s3 tcp to 10.92.79.12:8302: refused
+  20.420 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  25.421 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  30.421 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  33.513 s3 tcp to 10.92.79.12:8302: refused
+  36.418 s3 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s1/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0]
+  38.189 s1 tcp to 10.92.79.12:8302: refused
+  38.514 s3 tcp to 10.92.79.12:8302: refused
+  40.418 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  40.547 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/4 s3.dc1=10.92.79.13:8302/1
+  40.547 s3 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/4 s3.dc1=10.92.79.13:8302/1
+  43.189 s1 tcp to 10.92.79.12:8302: refused
+  45.419 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  47.732 s2 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+  50.419 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  52.383 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0]
+  55.419 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  60.190 s1 tcp to 10.92.79.12:8302: refused
+  60.195 s1 tcp to 10.92.79.12:8302: refused
+  60.516 s3 tcp to 10.92.79.12:8302: refused
+  60.518 s3 tcp to 10.92.79.12:8302: refused
+  65.419 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  66.422 s3 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0]
+  70.419 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  75.167 s3 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/2 s1.dc1/0 s3.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s2.dc1/2 s3.dc1/0]
+  75.419 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  77.735 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+  80.420 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  82.385 s1 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+  84.272 s1 tcp to 10.92.79.13:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s2.dc1/2 s3.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s3.dc1/0 s2.dc1/2]
+  85.420 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  90.193 s1 tcp to 10.92.79.12:8302: refused
+  90.421 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  95.422 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+  96.435 s3 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+ 100.424 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 105.424 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 107.737 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+ 109.279 s2 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s1.dc1/0 s2.dc1/0], got [header {'Join': False, 'Nodes': 2, 'UserStateLen': 606} s3.dc1/0 s1.dc1/0]
+ 109.282 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+ 109.699 s3 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+ 110.424 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 112.386 s1 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0]
+ 115.424 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 118.190 s1 tcp to 10.92.79.12:8302: refused
+ 118.512 s3 tcp to 10.92.79.12:8302: refused
+ 120.426 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 125.426 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 126.436 s3 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s1/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+ 128.189 s1 tcp to 10.92.79.12:8302: refused
+ 128.513 s3 tcp to 10.92.79.12:8302: refused
+ 130.427 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 133.192 s1 tcp to 10.92.79.12:8302: refused
+ 135.169 s3 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s3.dc1/0 s2.dc1/1], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/1 s3.dc1/0 s1.dc1/0]
+ 135.430 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 137.739 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+ 138.520 s3 tcp to 10.92.79.12:8302: refused
+ 140.428 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 142.388 s1 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+ 143.514 s3 tcp to 10.92.79.12:8302: refused
+ 144.274 s1 tcp to 10.92.79.13:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/1 s3.dc1/0 s1.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/1 s3.dc1/0 s1.dc1/0]
+ 145.429 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 150.193 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/4 s3.dc1=10.92.79.13:8302/1
+ 150.196 s1 tcp to 10.92.79.12:8302: refused
+ 150.221 s3 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/4 s3.dc1=10.92.79.13:8302/1
+ 150.430 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 150.520 s3 tcp to 10.92.79.12:8302: refused
+ 153.192 s1 tcp to 10.92.79.12:8302: refused
+ 155.431 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 156.439 s3 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s2/0 s3/0]
+ 160.433 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 165.432 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 167.741 s2 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0]
+ 169.281 s2 tcp to 10.92.79.13:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s3.dc1/0 s2.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s2.dc1/2 s1.dc1/0]
+ 170.433 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 172.392 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0]
+ 180.194 s1 tcp to 10.92.79.12:8302: refused
+ 180.434 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 180.513 s3 tcp to 10.92.79.12:8302: refused
+ 180.521 s3 tcp to 10.92.79.12:8302: refused
+ 186.442 s3 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+ 190.435 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 195.173 s3 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s2.dc1/2 s3.dc1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s1.dc1/0 s2.dc1/2]
+ 197.743 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+ 200.435 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 202.395 s1 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s2/0 s1/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s1/0 s2/0]
+ 204.276 s1 tcp to 10.92.79.13:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s1.dc1/0 s3.dc1/0 s2.dc1/2], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s2.dc1/2 s1.dc1/0 s3.dc1/0]
+ 210.436 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 210.522 s3 tcp to 10.92.79.12:8302: refused
+ 216.444 s3 tcp to 10.92.79.11:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s1/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0]
+ 220.436 s2 tcp to 10.92.79.13:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 227.746 s2 tcp to 10.92.79.13:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s1/0 s3/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s3/0 s1/0]
+ 229.284 s2 tcp to 10.92.79.11:8302: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 606} s3.dc1/0 s1.dc1/0 s2.dc1/0], got [header {'Join': False, 'Nodes': 2, 'UserStateLen': 606} s1.dc1/0 s3.dc1/0]
+ 229.293 s1 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+ 229.711 s3 http wan: 200 s1.dc1=10.92.79.11:8302/1 s2.dc1=10.92.79.12:8302/1 s3.dc1=10.92.79.13:8302/1
+ 230.436 s2 tcp to 10.92.79.11:8302: sent [first byte 0x09, 81 bytes], got [first byte 0x09, 36 bytes]
+ 232.397 s1 tcp to 10.92.79.12:8301: sent [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s3/0 s1/0 s2/0], got [header {'Join': False, 'Nodes': 3, 'UserStateLen': 644} s2/0 s1/0 s3/0]
+ 237.360 s1 http lan, orders of the rows and how often: {'s1': 4, 's1 s2': 2, 's1 s2 s3': 3335, 's2 s3 s1': 532, 's3 s1 s2': 618}
+ 237.360 s1 http lan, the last body: [{"Name":"s1","Addr":"10.92.79.11","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2","Addr":"10.92.79.12","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3","Addr":"10.92.79.13","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 237.360 s1 http wan, orders of the rows and how often: {'s1.dc1': 4, 's1.dc1 s2.dc1': 2, 's2.dc1 s1.dc1': 1, 's1.dc1 s2.dc1 s3.dc1': 3410, 's3.dc1 s1.dc1 s2.dc1': 531, 's2.dc1 s3.dc1 s1.dc1': 543}
+ 237.360 s1 http wan, the last body: [{"Name":"s1.dc1","Addr":"10.92.79.11","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2.dc1","Addr":"10.92.79.12","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3.dc1","Addr":"10.92.79.13","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 237.827 s2 http lan, orders of the rows and how often: {'s2 s1': 2, 's2 s1 s3': 3382, 's3 s2 s1': 585, 's1 s3 s2': 527}
+ 237.827 s2 http lan, the last body: [{"Name":"s3","Addr":"10.92.79.13","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2","Addr":"10.92.79.12","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1","Addr":"10.92.79.11","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 237.827 s2 http wan, orders of the rows and how often: {'s2.dc1': 1, 's2.dc1 s1.dc1': 1, 's1.dc1 s2.dc1': 1, 's2.dc1 s1.dc1 s3.dc1': 3419, 's3.dc1 s2.dc1 s1.dc1': 535, 's1.dc1 s3.dc1 s2.dc1': 539}
+ 237.827 s2 http wan, the last body: [{"Name":"s2.dc1","Addr":"10.92.79.12","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1.dc1","Addr":"10.92.79.11","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s3.dc1","Addr":"10.92.79.13","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 238.303 s3 http lan, orders of the rows and how often: {'s3': 1, 's3 s2 s1': 3363, 's1 s3 s2': 555, 's2 s1 s3': 583}
+ 238.303 s3 http lan, the last body: [{"Name":"s3","Addr":"10.92.79.13","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2","Addr":"10.92.79.12","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1","Addr":"10.92.79.11","Port":8301,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 238.303 s3 http wan, orders of the rows and how often: {'s3.dc1': 1, 's1.dc1 s2.dc1 s3.dc1': 568, 's3.dc1 s1.dc1 s2.dc1': 3381, 's2.dc1 s3.dc1 s1.dc1': 552}
+ 238.303 s3 http wan, the last body: [{"Name":"s3.dc1","Addr":"10.92.79.13","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s1.dc1","Addr":"10.92.79.11","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4},{"Name":"s2.dc1","Addr":"10.92.79.12","Port":8302,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"dc1","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2"},"Status":1,"ProtocolMin":1,"ProtocolMax":5,"ProtocolCur":2,"DelegateMin":2,"DelegateMax":5,"DelegateCur":4}]
+ 238.514 s3 tcp to 10.92.79.12:8302: refused
+ 239.309 s1 tcp to port 8300, first byte of each connection: {'01 to 10.92.79.12': 2, '01 to 10.92.79.13': 2, '04 to 10.92.79.12': 1, '04 to 10.92.79.13': 1, '08 to 10.92.79.13': 1, 'nothing to 10.92.79.12': 1}
+ 240.123 s3 tcp to port 8300, first byte of each connection: {'04 to 10.92.79.11': 1, '04 to 10.92.79.12': 1, '08 to 10.92.79.11': 1}
+ 244.360 s2 tcp to port 8300, first byte of each connection: {'04 to 10.92.79.11': 1, '04 to 10.92.79.13': 1, '08 to 10.92.79.13': 1}
+## s1: consul members -wan
+Node    Address           Status  Type    Build  Protocol  DC   Partition  Segment
+s1.dc1  10.92.79.11:8302  alive   server  2.1.1  2         dc1  default    <all>
+s2.dc1  10.92.79.12:8302  alive   server  2.1.1  2         dc1  default    <all>
+s3.dc1  10.92.79.13:8302  alive   server  2.1.1  2         dc1  default    <all>
+## s1: consul members -wan -detailed
+Node    Address           Status  Tags
+s1.dc1  10.92.79.11:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000011,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s2.dc1  10.92.79.12:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000012,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s3.dc1  10.92.79.13:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000013,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+## s2: consul members -wan
+Node    Address           Status  Type    Build  Protocol  DC   Partition  Segment
+s1.dc1  10.92.79.11:8302  alive   server  2.1.1  2         dc1  default    <all>
+s2.dc1  10.92.79.12:8302  alive   server  2.1.1  2         dc1  default    <all>
+s3.dc1  10.92.79.13:8302  alive   server  2.1.1  2         dc1  default    <all>
+## s2: consul members -wan -detailed
+Node    Address           Status  Tags
+s1.dc1  10.92.79.11:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000011,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s2.dc1  10.92.79.12:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000012,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s3.dc1  10.92.79.13:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000013,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+## s3: consul members -wan
+Node    Address           Status  Type    Build  Protocol  DC   Partition  Segment
+s1.dc1  10.92.79.11:8302  alive   server  2.1.1  2         dc1  default    <all>
+s2.dc1  10.92.79.12:8302  alive   server  2.1.1  2         dc1  default    <all>
+s3.dc1  10.92.79.13:8302  alive   server  2.1.1  2         dc1  default    <all>
+## s3: consul members -wan -detailed
+Node    Address           Status  Tags
+s1.dc1  10.92.79.11:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000011,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s2.dc1  10.92.79.12:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000012,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+s3.dc1  10.92.79.13:8302  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=dc1,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000013,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2
+## s1: its log lines about WAN
+2026-12-29T21:43:37.694Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.92.79.11
+2026-12-29T21:43:37.696Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-29T21:43:37.945Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:43:37.947Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:43:38.078Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.dc1 10.92.79.13
+2026-12-29T21:43:38.078Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.dc1 area=wan
+2026-12-29T21:43:52.695Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:02.697Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:17.695Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:18.022Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s2.dc1 as failed, suspect timeout reached (0 peer confirmations)
+2026-12-29T21:44:18.023Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s2.dc1 10.92.79.12
+2026-12-29T21:44:18.023Z [INFO]  agent.server: Handled event for server in area: event=member-failed server=s2.dc1 area=wan
+2026-12-29T21:44:27.696Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:37.696Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:45:07.698Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:45:26.787Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:45:26.787Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:45:37.695Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:45:47.695Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:45:57.696Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:46:07.696Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s2.dc1 as failed, suspect timeout reached (0 peer confirmations)
+2026-12-29T21:46:07.697Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s2.dc1 10.92.79.12
+2026-12-29T21:46:07.697Z [INFO]  agent.server: Handled event for server in area: event=member-failed server=s2.dc1 area=wan
+2026-12-29T21:46:07.702Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:46:12.696Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:47:26.791Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:47:26.791Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+## s2: its log lines about WAN
+2026-12-29T21:43:37.924Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:43:37.925Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:43:37.949Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.92.79.11
+2026-12-29T21:43:37.952Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-29T21:43:38.078Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.dc1 10.92.79.13
+2026-12-29T21:43:38.078Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.dc1 area=wan
+2026-12-29T21:43:38.427Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.13:8302: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:43:38.428Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.11:8302: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:43:38.924Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.11:8302: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:43:38.924Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.13:8302: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:43:42.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:43:42.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:43:47.925Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:43:47.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:43:47.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:43:52.926Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:43:52.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:43:52.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:43:57.926Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:43:57.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:43:57.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:02.927Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:02.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:02.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:07.927Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:07.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:07.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:12.928Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:17.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:17.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:22.925Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:22.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:22.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:27.925Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:27.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:27.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:32.926Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:32.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:32.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:37.926Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:42.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:42.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:47.925Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:47.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:47.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:52.925Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:52.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:44:52.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:57.926Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:44:57.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:44:57.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:02.926Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:02.926Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:02.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:07.927Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:07.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:07.927Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:12.928Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:12.928Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:12.928Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:17.928Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:17.930Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:17.930Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:22.930Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:22.930Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:22.930Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:27.930Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:27.930Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:27.930Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:32.931Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:32.931Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:32.931Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:37.932Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:37.932Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:37.932Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:42.932Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:42.932Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:42.932Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:47.933Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:47.933Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:47.933Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:52.934Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:52.935Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:45:52.935Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:57.934Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:45:57.934Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:45:57.934Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:02.935Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:02.936Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:02.936Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:07.936Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:07.936Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:07.936Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:12.937Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:12.937Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:12.937Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:17.937Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:17.938Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:17.938Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:22.938Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:22.938Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:22.938Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:26.789Z [WARN]  agent.server.memberlist.wan: memberlist: Refuting a suspect message (from: s2.dc1)
+2026-12-29T21:46:26.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.11:8302: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:26.925Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.13:8302: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:27.425Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.13:8302: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:27.425Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send gossip to 10.92.79.11:8302: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:27.939Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:27.939Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:27.939Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:37.940Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:37.940Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:37.940Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:47.941Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:47.941Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:47.941Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:46:57.941Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:46:57.941Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:46:57.941Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:47:07.941Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:47:07.942Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:47:07.942Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:47:17.942Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:47:17.942Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:47:17.942Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:47:27.942Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s3.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:47:27.942Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+2026-12-29T21:47:27.942Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:47:37.943Z [WARN]  agent.server.memberlist.wan: memberlist: Was able to connect to s1.dc1 over TCP but UDP probes failed, network may be misconfigured
+2026-12-29T21:47:37.943Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send UDP ping: write udp 127.0.0.1:8302->10.92.79.13:8302: sendto: invalid argument
+2026-12-29T21:47:37.943Z [ERROR] agent.server.memberlist.wan: memberlist: Failed to send indirect UDP ping: write udp 127.0.0.1:8302->10.92.79.11:8302: sendto: invalid argument
+## s3: its log lines about WAN
+2026-12-29T21:43:38.017Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.dc1 10.92.79.13
+2026-12-29T21:43:38.019Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.dc1 area=wan
+2026-12-29T21:43:38.078Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.92.79.11
+2026-12-29T21:43:38.078Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:43:38.078Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-29T21:43:38.079Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:43:48.021Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:43:58.018Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:13.018Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:18.022Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s2.dc1 as failed, suspect timeout reached (0 peer confirmations)
+2026-12-29T21:44:18.022Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s2.dc1 10.92.79.12
+2026-12-29T21:44:18.022Z [INFO]  agent.server: Handled event for server in area: event=member-failed server=s2.dc1 area=wan
+2026-12-29T21:44:23.019Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:44:38.023Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:45:27.196Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:45:27.196Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:45:38.018Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:45:48.018Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:45:58.019Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:46:07.697Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s2.dc1 as failed, suspect timeout reached (0 peer confirmations)
+2026-12-29T21:46:07.697Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s2.dc1 10.92.79.12
+2026-12-29T21:46:07.697Z [INFO]  agent.server: Handled event for server in area: event=member-failed server=s2.dc1 area=wan
+2026-12-29T21:46:08.019Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received
+2026-12-29T21:46:08.026Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:46:38.028Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:47:08.028Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s2.dc1 10.92.79.12:8302
+2026-12-29T21:47:27.195Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.dc1 10.92.79.12
+2026-12-29T21:47:27.195Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.dc1 area=wan
+2026-12-29T21:47:38.019Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s2.dc1 has failed, no acks received

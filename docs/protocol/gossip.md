@@ -16,6 +16,7 @@ Status: M5b, 2026-12-26: section 12.4 records the push/pull state of a pool with
 | `hashicorp/consul` tag v1.16.1, commit `e0ab4d29fc4482fbdddd9811b2b4c4a0a38f38fc`. `LICENSE` at that tag opened first: Mozilla Public License 2.0 (matches `licenses.md` section 3). Added to the files listed above: `lib/serf/serf.go`, `agent/consul/config.go` (Serf and memberlist settings only), `agent/consul/server_serf.go` and `agent/consul/client_serf.go` (the Serf settings and tags), `agent/agent.go` (only the lines that copy the gossip settings into the Serf configs); for section 13.8 `agent/consul/merge.go`, `agent/consul/merge_oss.go` and the merge-check lines of `server_serf.go` and `client_serf.go` | MPL-2.0 | Which Serf and memberlist settings Consul overrides (section 9); merge check (section 13.8). A base only, as above |
 | Private cluster 2 (2026-12-21): four 2.1.1 agents on a podman `--internal` network `10.89.242.0/24` with static IPs and no published ports (dc1: one server and two clients; dc2: one server joined over WAN), trace-level logs; this one run gave every timing, push/pull interval, framing probe and push/pull capture in this document (an earlier three-agent start-up check without trace logs only read `/v1/agent/self`); a throw-away python container on the same network sending hand-built datagrams and streams. Fixtures: `fixtures/wire/gossip/consul-2.1.1-wire/` (`PROVENANCE` there). Observed: framing cases (bare, CRC, compound, compress), ping ack and its coordinate payload, push/pull request and reply with the Serf user state, 8 kill-and-restart trials for failure timing, push/pull log intervals, reconnect log spacing, `consul leave`, `consul force-leave [-prune]`, name-conflict logs for a client and a server | observed | Sections 8 to 15. Everything the text marks (obs) |
 | Black-box runs of 2.1.1, M4d task 1, 2026-12-23: `fixtures/server/m4d/` (`run.sh` drives them; `m4d_probe.py` on top of `rpc_probe.py` and `m4c_probe.py`; the `mimic/` program, a `kiyome-gossip` pool; output in `logs/`; `PROVENANCE`). Three podman `--internal` networks `10.89.250.0/24`, `10.89.251.0/24`, `10.89.252.0/24`, static addresses, nothing published | observed | Section 4, the extra tag |
+| Black-box runs of 2.1.1, M7 F18, 2026-12-29: `fixtures/server/m7-wan/` (`compose.yaml`, `run.sh`, `tap.py`, `logs/`, `PROVENANCE`) | observed | Section 2.1 |
 
 memberlist v0.7.0 and Serf v0.11.0 sections were written from the files named above. Behaviour that Consul 2.1.1 shows is marked (obs); the rest is library source at those tags and is assumed to hold in 2.1.1 because the binary embeds those exact versions (section 1). Nothing at v2.1.1 outside the binary's build info and black-box behaviour was read.
 
@@ -38,6 +39,20 @@ Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN)
 - **Join.** WAN join (`-retry-join-wan`) targets a server's 8302. A LAN member advertises its WAN port in the tag `wan_join_port` (section 4).
 - **Segments.** Not in CE: v1.16.1 rejects (LAN merge) any member with a non-empty `segment` tag, and a configured segment fails startup. 2.1.1 behaviour *open*.
 - **Merge rules (v1.16.1; 2.1.1 not tested).** LAN: members must not share a node `id` tag with another non-left member, and a member's datacenter (`dc`) must equal the local one, else the join fails with an error naming the member. WAN: every member must be a server (`role=consul`), else `Member '<name>' is not a server`. The same rules also drop single `alive` messages (gossiped or merged) through memberlist's alive hook (sections 10.6 and 13.8). Observed: a plaintext client joining an encrypted LAN failed with `encryption is configured but remote state is not encrypted`.
+
+### 2.1 The WAN pool of one datacenter (obs, F18)
+
+`fixtures/server/m7-wan/` (`run.sh ITEM RUN`, two runs of each item): three 2.1.1 servers `s1` to `s3`, `retry_join` with the three LAN addresses, no `retry_join_wan`.
+
+- **All three are in the WAN list of each of the three** [`default`]. `GET /v1/agent/members?wan=1` and `consul members -wan` show `s1.dc1`, `s2.dc1`, `s3.dc1`, all alive (`Status` 1), with the WAN address and port 8302. Tags: the LAN tags without `wan_join_port` (section 4).
+- **It needs no configuration and comes with the LAN join.** A server lists itself alone until it knows another one over LAN. The full list stood 0.08 to 0.36 s after the start of the last container, and at most 0.06 s after the LAN list of the same server was full (asked every 50 ms) [`default`, `late`]. A server that starts 20 s later is there as fast [`late`].
+- **On the wire** (packets of each server): a server that learns another server over LAN opens a TCP connection to **that server's LAN address, at the port in its tag `wan_join_port`**, and exchanges a push/pull with `Join` true, as for any join (10.10). No connection to port 8300 began with the gossip byte `0x06`; what the others there carried was not read. Both sides do it at about the same time, so most pairs join twice; a server does not dial one that is in its WAN list by then (in `default-2` `s3` dialled nobody). UDP between the WAN ports follows, and a push/pull with `Join` false every 60 s.
+- **The address dialled is not the one advertised** [`other`]: `s2` with `ports.serf_wan = 9302` is dialled and listed at 9302. `s3` with `advertise_addr_wan = "10.92.79.99"`, which nobody has, is dialled at its LAN address 10.92.79.13:8302 and listed as 10.92.79.99:8302; the others then find it failed after 40 s.
+- **Every 60 s, counted from the start of the server, it dials again each LAN server that its WAN list does not show as alive** [`other`]: `s1` and `s2` joined the failed `s3` again 60.0 s after their start (four of four), and in run 1, where it had failed once more, 180.0 s after it, but not at 120 s, when it was alive. A dial that is refused at first has no quick second try [`shut`: `s2` listens on 127.0.0.1 for WAN; it still gets into all lists by its own dials].
+- **`ports.serf_wan = -1`** on all three [`off`]: `?wan=1` is 200 `null` at each of them, `consul members -wan` prints nothing and exits 2, and the LAN members have no tag `wan_join_port`. On `s2` alone [`off-one`]: `s2` answers so, `s1` and `s3` list each other and never `s2`; nobody dials it and it dials nobody.
+- **Order.** Over HTTP it changes from one request to the next, for WAN and LAN: do not rely on any. `consul members -wan` sorts by name.
+
+Not tried: a clean `leave` or a restart of one server, encryption, TLS, a second datacenter.
 
 ## 3. Memberlist and Serf settings
 
@@ -318,7 +333,7 @@ Each case was sent twice in each of two runs against a plaintext 2.1.1 server an
 | Rejoin after leave | off | obs |
 | Snapshot minimum compaction size | 128 KiB | lib |
 | Coordinates | on, 8 dimensions | obs |
-| WAN flood interval (Consul layer, out of scope for M4) | 60 s | c1.16 |
+| WAN flood interval (Consul layer, out of scope for M4) | 60 s | c1.16, obs (2.1) |
 
 ## 10. Member behaviour (memberlist)
 
@@ -699,7 +714,7 @@ Closed by this work (M4a, M4b tasks 1 and 2): the anti-entropy interval, the lea
 - **Event filters** (methods: items 4 and 5 above). How an agent matches the `nf`, `sf` and `tf` filters (their encoding is in section 13.4), and the special name `_rexec` (section 5).
 - **Tags.** Whether `ap` is a Serf tag in 2.1.1 (section 4) and the `acls` value with ACLs enabled; the exact set of tags a server needs to be accepted into the LAN and WAN pools.
 - **Segments and partitions** in 2.1.1 CE (section 2).
-- **WAN pool.** Gossip over RPC byte `0x06`, the CE federation path (native TLS and ALPN, `rpc.md` section 8.4), the WAN flood join (the WAN flood interval, 60 s in v1.16.1: servers join the other servers of their datacenter into the WAN pool, obs: a second dc1 server that only joined the LAN pool appeared in the WAN pool as `<name>.dc1` without any WAN join), and WAN label and node-name rules.
+- **WAN pool.** Gossip over RPC byte `0x06`, the CE federation path (native TLS and ALPN, `rpc.md` section 8.4), the WAN flood join (recorded in 2.1 for one datacenter), and WAN label and node-name rules.
 - **Keyring queries** (`_serf_install-key`, `_serf_use-key`, `_serf_remove-key`, `_serf_list-keys`) payloads: only the type numbers and the keyring file are recorded here (sections 8.5 and 12.2). Phase 2.
 - **Observation-only timings** (suspicion, reconnect, push/pull) were taken on a 3-member LAN. Suspicion with `k >= 1` (clusters of 5 or more LAN members) and the push/pull scaling above 32 members come from source only.
 

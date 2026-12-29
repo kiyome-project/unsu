@@ -1,0 +1,20 @@
+The WAN pool of one datacenter whose three servers join over LAN only. Observations of the Consul 2.1.1 reference binary,
+recorded for docs/protocol/gossip.md 2.1 on 2026-12-29 by the protocol team. Black-box runs only: no Consul source, release
+notes or changelogs were read.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
+Tap image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
+  standard library only). Push/pull streams are read with ../../wire/gossip/consul-2.1.1-wire/decode-pushpull.py.
+Network: compose.yaml (podman-compose), project unsu_m7wan, network unsu_m7wan_wan 10.92.79.0/24, `--internal`, static addresses, nothing published.
+Containers: m7wan-t1 to -t3 (the taps, .11 to .13) and m7wan-s1 to -s3 (the servers, each in the network namespace of its tap).
+  teardown.sh removes these and the network, and nothing else.
+Configuration: the flags in compose.yaml and one -hcl fragment per server from run.sh. No ACLs, no encryption, no retry_join_wan.
+
+run.sh ITEM RUN   writes logs/ITEM-RUN.txt; two runs of each: default, late, off, off-one, other, shut (what they are: run.sh)
+
+In a log: seconds since the start of the first server, on the clock of the host. `http wan` and `http lan` are asked by the tap
+every 50 ms on 127.0.0.1 and printed when the set of rows or their status changes (NAME=ADDRESS:PORT/STATUS; 1 alive, 4 failed).
+`tcp to` is a connection that this server opened, at the time of its SYN. NAME/0 in a header is an alive member.
+Two runs agree in the rows, the tags, the ports and who connects to whom at the first join; the order of the three joins among
+each other, and so how many members a header already holds, differs.
+The log lines at the end are filtered (`wan`).
