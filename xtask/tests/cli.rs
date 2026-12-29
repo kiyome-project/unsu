@@ -69,6 +69,19 @@ fn fixtures_compat_dns_is_a_command_of_unsu() {
     }
 }
 
+// req: CLI-003
+#[test]
+fn fixtures_compat_cli_is_a_command_of_unsu() {
+    for (known, missing) in [("/nope", "reading /nope"), ("/dev/null", "reading /nodir")] {
+        xtask()
+            .args(["fixtures", "compat-cli", "--recorded=/nodir", "--actual=a"])
+            .args(["--least=85", "--known", known])
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains(missing));
+    }
+}
+
 // req: DNS-001
 #[test]
 fn other_fixtures_commands_go_to_kiyome_xtask() {

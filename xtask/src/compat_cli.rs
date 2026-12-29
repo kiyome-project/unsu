@@ -115,10 +115,8 @@ fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
         ok = false;
         writeln!(out, "fewer than {} % of the cases agree", args.least)?;
     }
-    writeln!(
-        out,
-        "{agree} of {total} cases agree, {waiting} wait for later phases"
-    )?;
+    let agree = format!("{agree} of {total} cases agree");
+    writeln!(out, "{agree}, {waiting} wait for later phases")?;
     Ok(ok)
 }
 
@@ -330,16 +328,12 @@ mod tests {
             let (code, out) = compare(&[KV], &[got], "kv-get # why\n", "0");
             assert_eq!((code, out), (0, format!("kv-get: {what} (known)\n{last}")));
             let (code, out) = compare(&[KV], &[got], "kv-get\n", "0");
-            assert!(
-                code == 1 && out.contains("kv-get: no reason on the list\n"),
-                "{out}"
-            );
+            assert_eq!(code, 1);
+            assert!(out.contains("kv-get: no reason on the list\n"), "{out}");
         }
         let (code, out) = compare(&[KV], &[KV], "kv-get # why\n", "0");
-        assert!(
-            code == 1 && out.contains("on the list, but nothing differs"),
-            "{out}"
-        );
+        assert_eq!(code, 1);
+        assert!(out.contains("on the list, but nothing differs"), "{out}");
     }
 
     // req: CLI-001, CLI-004
@@ -401,12 +395,20 @@ mod tests {
         assert_eq!(code, 1);
         assert!(out.starts_with("kv-put: missing in the replay\n"), "{out}");
         let (code, out) = compare(&[KV], &[KV, ("new", "0", "", "")], "", "0");
-        assert!(code == 1 && out.starts_with("new: not recorded\n"), "{out}");
+        assert_eq!(code, 1);
+        assert!(out.starts_with("new: not recorded\n"), "{out}");
         let (code, out) = compare(&[], &[KV], "", "0");
-        assert!(
-            code == 1 && out.starts_with("error: no recordings in "),
-            "{out}"
-        );
+        assert_eq!(code, 1);
+        assert!(out.starts_with("error: no recordings in "), "{out}");
+    }
+
+    // req: CLI-003
+    #[test]
+    fn a_file_that_cannot_be_read_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("kv-get.code")).unwrap();
+        let error = Case::read(dir.path(), "kv-get").err().unwrap();
+        assert!(error.to_string().ends_with("kv-get.code"), "{error}");
     }
 
     // req: CLI-003 (ruling M7-Q36)
@@ -450,10 +452,8 @@ mod tests {
             ("help-join", "0", "Usage: unsu join\n", ""),
         ] {
             let (code, out) = compare(&recorded, &[KV, got], "", "0");
-            assert!(
-                code == 1 && out.starts_with("help-join: it should wait"),
-                "{out}"
-            );
+            assert_eq!(code, 1);
+            assert!(out.starts_with("help-join: it should wait"), "{out}");
         }
     }
 }
