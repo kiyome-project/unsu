@@ -27,6 +27,8 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["io"] }
 unsu-structs.workspace = true
+# the clock of a lock
+unsu-sys.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

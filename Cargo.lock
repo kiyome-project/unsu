@@ -3150,8 +3150,10 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "unsu-api",
  "unsu-cli",
  "unsu-config",
  "unsu-dns",
@@ -3197,6 +3199,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "unsu-structs",
+ "unsu-sys",
  "zeroize",
 ]
 

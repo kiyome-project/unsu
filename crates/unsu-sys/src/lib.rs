@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::io::{self, IoSlice, IoSliceMut};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::os::fd::{AsFd, AsRawFd as _};
+use std::time::Duration;
 
 use nix::cmsg_space;
 use nix::ifaddrs::{InterfaceAddress, getifaddrs};
@@ -18,6 +19,7 @@ use nix::sys::socket::{
     AddressFamily, ControlMessage, ControlMessageOwned, MsgFlags, SockFlag, SockType,
     SockaddrStorage, bind, getsockname, recvmsg, sendmsg, setsockopt, socket, sockopt,
 };
+use nix::time::{ClockId, clock_gettime};
 
 /// The private IPv4 addresses of this host's interfaces that are up (`IFF_UP`, so also one
 /// without a link), sorted, each once: RFC 1918 and `100.64.0.0/10` (config.md §9.10).
@@ -26,6 +28,15 @@ use nix::sys::socket::{
 /// When the system does not list its interfaces.
 pub fn private_ipv4() -> io::Result<Vec<Ipv4Addr>> {
     Ok(private(getifaddrs()?.filter_map(|i| ipv4(&i))))
+}
+
+/// The time since the start of this host. Unlike `std::time::Instant` it goes on while the host sleeps
+/// (`CLOCK_BOOTTIME`).
+///
+/// # Errors
+/// When the system has no such clock.
+pub fn since_boot() -> io::Result<Duration> {
+    Ok(clock_gettime(ClockId::CLOCK_BOOTTIME)?.into())
 }
 
 /// Asks for a kernel receive buffer of `bytes` for `socket`. The system gives less, without an
@@ -204,6 +215,15 @@ mod tests {
     use nix::sys::socket::getsockopt;
 
     use super::*;
+
+    // req: LOCK-001
+    #[test]
+    fn the_time_since_the_start_goes_on() {
+        let before = since_boot().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let took = since_boot().unwrap().saturating_sub(before);
+        assert!(took >= Duration::from_millis(20), "{took:?}");
+    }
 
     // req: AGT-001
     #[test]
