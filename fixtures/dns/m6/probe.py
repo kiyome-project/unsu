@@ -995,6 +995,27 @@ def f18():
     look("after the updates", "web-pq", "WEB-PQ", "my-q")
 
 
+def f19():
+    """a_record_limit = 3 with and without enable_truncate: how many records, and TC, over each transport."""
+    ips = list(IPS.values())
+    for i in range(10):
+        reg(ips, f"t-{i:02}", f"10.9.19.{i + 10}", "ten")
+        reg(ips, f"x-{i:02}", f"fd00::19:{i + 10}", "tenv6")
+        reg(ips, f"d-{i:02}", f"10.9.20.{i + 10}", {"Service": "two-addresses", "Address": f"10.9.21.{i % 2 + 1}", "Port": 80 + i})
+        if i < 4:
+            reg(ips, f"f-{i:02}", f"10.9.22.{i + 10}", "four")
+        if i < 3:
+            reg(ips, f"h-{i:02}", f"10.9.23.{i + 10}", "three")
+    for ip in ips:
+        http(ip, "POST", "/v1/query", {"Name": "ten-pq", "Service": {"Service": "ten"}})
+    for a in IPS:
+        for name, types in (("ten.service", ("A", "AAAA", "ANY", "TXT", "SRV")), ("tenv6.service", ("A", "AAAA", "ANY", "SRV")), ("ten-pq.query", ("A", "ANY", "SRV")),
+                            ("four.service", ("A", "ANY", "SRV")), ("three.service", ("A", "ANY", "SRV")), ("two-addresses.service", ("A", "ANY"))):
+            for t in types:
+                for proto, edns, note in (("tcp", None, ""), ("tcp", opt(4096), "edns=4096"), ("udp", None, ""), ("udp", opt(512), "edns=512"), ("udp", opt(4096), "edns=4096")):
+                    ask("truncate", a, f"{name}.consul", t, proto, edns, subset=True, note=note)
+
+
 NO_WAIT = ("f15_odd", "f15_warning", "f15_lost", "f17", "resolver","f5_lost", "f5_restarted", "own_addresses", "f7_from")  # cases whose agents may have no leader or may not run
 
 

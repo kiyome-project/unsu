@@ -1,6 +1,6 @@
 # DNS interface
 
-Status: M6 task 1, 2026-12-28: sections 13 to 28 are new (what a UDP answer keeps, malformed packets, lookups without a leader, `domain`, `recursors`, TTLs, odd names, NS set, TCP connections, precedence and case of the names of prepared queries), and sections 2, 4, 5, 7, 9, 11 and 12 are corrected by them. Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
+Status: M6 task 1, 2026-12-28: sections 13 to 28, and section 29 of 2026-12-29, are new (what a UDP answer keeps, malformed packets, lookups without a leader, `domain`, `recursors`, TTLs, odd names, NS set, TCP connections, precedence and case of the names of prepared queries), and sections 2, 4, 5, 7, 9, 11 and 12 are corrected by them. Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
 negative answers) for the default `dns_config` of Consul 2.1.1, and in sections 10 and 11 the prepared-query
 templates, the `.dc` form, PTR, health filtering and the `dns_config` variants of DNS-003 (answer limits,
 `enable_truncate`, `only_passing`, TTLs, SOA, node-meta TXT), all observed as a black box. DNS-005 (ACLs) and a few forms that
@@ -162,7 +162,7 @@ two recordings differ. Outputs (`fixtures/dns/recorded/`):
 - `ordering.jsonl`: the orderings seen (section 8).
 - `variant-NAME.jsonl`: `variants.txt` against the variant client NAME (section 11), same record format.
 
-Sections 13 to 28 rest on `fixtures/dns/m6/`: `run.sh` starts the agents of each case on an internal network of its own, `probe.py` registers the data and asks, twice; `probe.py compare` says what is masked. `recorded/fN.jsonl`
+Sections 13 to 29 rest on `fixtures/dns/m6/`: `run.sh` starts the agents of each case on an internal network of its own, `probe.py` registers the data and asks, twice; `probe.py compare` says what is masked. `recorded/fN.jsonl`
 has the first run, one line for each query: `request_hex`, `response_hex` (of a long reply the first 512 bytes), the sizes `wire` and `uncompressed`, and `decoded`, or `counts` alone where the records are a random choice.
 
 Normalisation rules (applied to `decoded`; `normalise.py`):
@@ -309,7 +309,7 @@ Metadata counts in the first measurement. When the count has not cut (`n` at mos
 
 The step at 612 (504 plus 108) was the same for 2, 3, 4, 5 and 7 instances. Why it is there was not observed.
 
-**TC.** Without `enable_truncate` it is 0 in every answer. With it, it is 1 exactly when an answer record was dropped; a reply that lost only TXT records has TC=0.
+**TC.** Without `enable_truncate` it is 0 in every answer. With it, it is 1 when `udp_answer_limit` or the size dropped an answer record, not when `a_record_limit` did (section 29); a reply that lost only TXT records has TC=0.
 
 **A metadata pair that is longer than 255 bytes** (`key=value`) cannot be a TXT string: the A, TXT and ANY queries of such a node get **no reply** at all over UDP (`f1.jsonl`, `m300-00.node`, `m500-00.node`).
 The SRV answer of its service comes when a cut removes the TXT records, and gets no reply when nothing is cut (`f1d.jsonl`, `u2x255`, also over TCP).
@@ -590,3 +590,24 @@ A prepared query gives the same weights. A port of 0 is sent as 0. The catalog t
 - **Any spelling finds the query**, whichever side has the capitals: `My-Q`, `my-q` and `MY-Q` all give `My-Q`, and `web-pq`, `WEB-PQ` and `Web-Pq` give `web-pq`. The owner of the answer is the name as asked.
 - HTTP `execute` and `explain` by name find the same queries with the same spellings.
 - So two names that differ only in case cannot both exist: `http-api.md` 7.2.
+
+## 29. `a_record_limit` and TC (F19)
+
+Recorded on 2026-12-29, `f19.jsonl`: services of 10 instances (IPv4 and IPv6), of 4 and of 3, and a prepared query. **What `a_record_limit` leaves out does not set TC**, over TCP or over UDP, also with `enable_truncate = true`.
+Records in the answer and TC for the service of 10; "UDP" is without EDNS and with a size of 512, which gave the same but for the SRV count marked:
+
+| `enable_truncate` | `a_record_limit` | `udp_answer_limit` | Type | TCP | UDP, EDNS 4096 | UDP |
+|---|---|---|---|---|---|---|
+| true | 3 | 3 (default) | A, AAAA, ANY, TXT | 3, TC=0 | 3, TC=0 | **3, TC=0** |
+| true | 3 | 20 | A, AAAA, ANY, TXT | 3, TC=0 | 3, TC=0 | 3, TC=0 |
+| true | 5 | 3 (default) | A, AAAA, ANY, TXT | **5, TC=0** | 5, TC=0 | 3, TC=1 |
+| true | none | 3 (default) | A, AAAA, ANY, TXT | 10, TC=0 | 10, TC=0 | 3, TC=1 |
+| false | 3 | 3 (default) | A, AAAA, ANY, TXT | 3, TC=0 | 3, TC=0 | 3, TC=0 |
+| true | 3, 5 or none | 3 (default) | SRV | 10, TC=0 | 10, TC=0 | 3, TC=1 |
+| true | 3 | 20 | SRV | 10, TC=0 | 10, TC=0 | 5 (IPv6, or a size of 512: 4), TC=1 |
+| false | 3 | 3 (default) | SRV | 10, TC=0 | 10, TC=0 | 3, TC=0 |
+
+- TC is 1 only when `udp_answer_limit` or the size cuts what `a_record_limit` has left: with limits of 3 and 3 nothing is left to cut, with 5 and 3 two records are.
+- An EDNS record in a TCP query changes nothing. The prepared query gives the numbers of its service. Four instances are cut in the same way, three are whole with TC=0 everywhere.
+- Ten instances with two addresses give two records and TC=0 everywhere (A, ANY): records that are the same do not count as cut.
+- TXT was asked for the IPv4 service alone. An answer that `a_record_limit` cuts and that is still too large for the transport was not tried.
