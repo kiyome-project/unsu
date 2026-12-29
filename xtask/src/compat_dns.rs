@@ -41,6 +41,11 @@ pub fn run(
 fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
     let list = read_list(&args.known)?;
     let (recorded, actual) = (load(&args.recorded)?, load(&args.actual)?);
+    ensure!(
+        !recorded.is_empty(),
+        "no recordings in {}",
+        args.recorded.display()
+    );
     let mut found = Vec::new();
     for (name, line) in &recorded {
         let differences = match actual.get(name) {
@@ -217,6 +222,14 @@ mod tests {
         let (code, out) = compare("queries.jsonl", &[vec![line], vec![]], "");
         assert_eq!(code, 1);
         assert!(out.contains("queries.jsonl"), "{out}");
+    }
+
+    // req: DNS-001
+    #[test]
+    fn a_comparison_without_recordings_fails() {
+        let (code, out) = compare("queries.jsonl", &[vec![], vec![]], "");
+        assert_eq!(code, 1);
+        assert!(out.starts_with("error: no recordings in "), "{out}");
     }
 
     // req: DNS-004
