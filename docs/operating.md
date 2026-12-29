@@ -12,7 +12,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 |---|---|---|
 | 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
-| 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes. On any other address it can also be used against third parties, see "DNS" below |
+| 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes; with `recursors`, look up any other name too. On any other address it can also be used against third parties, see "DNS" below |
 | 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
 A config that turns ACLs on (`acl.enabled = true`, or a `default_policy` other than `allow`) stops the agent at the start, so that nobody relies on them. The agent also logs a warning at the start when it opens the API or DNS on an address that others can reach, or port 8300 without the two settings below.
@@ -102,7 +102,7 @@ A web page can send requests to every address that the browser showing it can re
 
 **`Access-Control-Allow-Origin` in `http_config.response_headers` turns the third check off for reads**, and unsu logs a warning at the start. The sites that the header names can then read all data through any browser that reaches the API. Every other site still cannot read, but can find out which keys, nodes and services exist. Set it only if a web page of yours needs it.
 
-If none of that is possible, `compat_mode = true` turns all of these checks off, and nothing else. Any web page that a browser on the machine shows can then read the API and write to it. Consul does not start with this key in its config.
+If none of that is possible, `compat_mode = true` turns all of these checks off. Any web page that a browser on the machine shows can then read the API and write to it. **It has a second effect if `recursors` is set:** unsu then passes DNS queries on for every client, see "Pass other names on". Consul does not start with this key in its config.
 
 **What the checks do not stop**, on an address that is not loopback:
 
@@ -132,11 +132,11 @@ A node, service, tag or prepared query whose name has a space or a letter outsid
 
 The answers of a prepared query with `Near` have the order of the distance, all others a random one. `Near = "_ip"` measures from the node that has the address of the client. For DNS that is the resolver which asks unsu, not the program behind it.
 
-**Not there yet:** names under `connect` and `ingress`, and those of another datacenter, are `NXDOMAIN`. Those under `virtual` have an empty answer, as unsu has no virtual IPs. The keys `recursors`, `recursor_strategy`, `recursor_timeout`, `use_cache`, `cache_max_age` and `prefer_namespace` have no effect; the log lists such keys at the start.
+**Not there yet:** names under `connect` and `ingress`, and those of another datacenter, are `NXDOMAIN`. Those under `virtual` have an empty answer, as unsu has no virtual IPs. The keys `use_cache`, `cache_max_age` and `prefer_namespace` have no effect; the log lists such keys at the start.
 
 ### Let your resolver ask unsu
 
-unsu does not pass queries on: a name outside of its domain is `REFUSED`, whatever `recursors` says. So do not put unsu into `/etc/resolv.conf`. Let the resolver of the machine or of the network send it only the names under `consul.`, and leave DNS on 127.0.0.1 where that resolver runs on the same machine. The line for dnsmasq was tried with dnsmasq 2.91. Those for unbound were not tried with unsu yet, so compare them with its manual:
+**This is the best way.** Let the resolver of the machine or of the network send unsu only the names under `consul.`. It has a cache, which unsu has not, and all other names go on when unsu does not run. Leave DNS on 127.0.0.1 where that resolver runs on the same machine. Without `recursors` a name outside of its domain is `REFUSED`, so do not put unsu into `/etc/resolv.conf` then. The line for dnsmasq was tried with dnsmasq 2.91. Those for unbound were not tried with unsu yet, so compare them with its manual:
 
 ```
 # dnsmasq
@@ -152,6 +152,45 @@ stub-zone:
   name: "consul"
   stub-addr: 127.0.0.1@8600
 ```
+
+### Pass other names on
+
+Where there is no such resolver, unsu can ask others for the names that it does not have:
+
+```hcl
+recursors = ["192.0.2.1", "192.0.2.2:5300", "2001:db8::1"]
+dns_config {
+  recursor_timeout = "500ms"
+}
+```
+
+Each entry is an IP address, with port 53 if it names no other. An IPv6 address with a port needs brackets: `[2001:db8::1]:5300`. A link-local one (`fe80::`) needs the number of its interface and the port too: `[fe80::1%2]:53`. `-recursor` on the command line can be repeated, and those come first.
+
+- **What is passed on:** names outside of `domain` and `alt_domain`, and addresses (PTR) that unsu does not know. A name under `domain` never goes out, there or not. What the first recursor answers goes to the client as it came, also "there is no such name". After any other failure, or none within `recursor_timeout` (2 seconds), the next one is asked, each once. If all fail, the client gets `SERVFAIL`.
+- **A node or service whose address is a host name:** unsu asks for the A record of that name and puts it beside the CNAME or the SRV record, for at most 8 names of an answer. If the recursors do not know it, the CNAME stands alone, as without `recursors`.
+- **Every query goes out.** unsu keeps no answer, so the recursors should have a cache. Only a failure is kept: if no recursor had an answer, the same question is `SERVFAIL` for another 5 seconds, also if a recursor is back by then.
+- **A dead first recursor makes each query wait** for its `recursor_timeout`, as unsu does not remember who failed. So name only resolvers that run, and set `recursor_timeout = "500ms"`, as above. `recursor_strategy = "random"` begins with another one each time, so only a part of the queries wait. The log names each recursor that does not answer, or answers with a failure and which, at most once a minute.
+- **All recursors together have 10 seconds.** unsu warns at the start if `recursor_timeout` times their number is more.
+- **Never name a resolver that sends everything to unsu**, such as `127.0.0.53` or a local dnsmasq that asks unsu for more than `consul.`. Those names are then `SERVFAIL`. unsu ends the circle of a query that comes back as it was. **It cannot end one in which a resolver changes the name each time**, as by adding a search domain: then only the number of places holds the queries back, and they can go round long after the client is gone. unsu refuses only itself at the start: an address and port that its DNS listens on, and where that is `0.0.0.0` or `::`, every loopback address, `bind_addr` and `advertise_addr`. An `advertise_addr` that is another machine's, as behind NAT, counts too.
+- **A recursor sees every name that it is asked, in plain text,** and so does the network on the way: the host names of nodes and, by PTR, inner addresses that unsu does not know are among them. DNSSEC is not checked, and whoever sits on the way can change an answer.
+
+**unsu may then stand in `/etc/resolv.conf`,** if it listens on port 53, since that file cannot name a port:
+
+```hcl
+ports {
+  dns = 53
+}
+```
+
+A port below 1024 needs the capability `CAP_NET_BIND_SERVICE`. Know what that means:
+
+- When unsu stops, the machine has no DNS.
+- A second `nameserver` line helps with that, but it says "there is no such name" for `consul.` whenever unsu is slow. Programs built with musl, as in Alpine containers, ask both at once and take the first answer, so there it is wrong at any time.
+- A container often gets the file of its host. `127.0.0.1` in it is then the container, not the host.
+
+**Who may have names passed on:** clients with an address of an inner network, which are loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7` and `fe80::/10`. All others get the answers of an unsu without `recursors`: `REFUSED`, and for a host name the CNAME alone. **Machines with public addresses are among those others, which is common with IPv6.** `compat_mode = true` lets everybody in, as Consul does. It also turns off the checks against web pages, see "Web browsers". unsu is then an open resolver, which others find within hours and use for attacks, so set it only behind a firewall.
+
+**Three settings that had no effect before stop the start now:** a host name in `recursors`, a `recursor_timeout` of 0 or less, and a `recursor_strategy` other than `sequential` and `random`. So do port 0 and an address that is no host's, such as `0.0.0.0`, or a link-local one without its interface. `unsu validate` finds all of them, and one of unsu's own addresses if the config names it.
 
 ### Old answers, and no leader
 
@@ -174,6 +213,8 @@ stub-zone:
 - **Over UDP a query of more than 1232 bytes is `FORMERR`.** No ordinary one is that long.
 - **A flood of small packets over UDP still slows the API**, since nothing holds back who sends them. On a server with two processors 10 000 packets a second for a service of 10 000 instances made a read take some 40 ms and a write some 130, against 1 and 5 without a flood; 1000 a second made it 2 and 17. For a service with 199 instances and some 800 checks, which is seen to be large only once it is read, they made it 55 and 260. **With a CPU quota** (`CPUQuota=`, or the limit of a container) of two processors instead, 1000 a second were enough for 80 and 360. Let only the resolvers reach the DNS port.
 
+- **128 clients can wait for `recursors` over UDP, and 128 over TCP,** but never more than a thirty-second of the files the agent may open each, and half of them for one address. One more gets `SERVFAIL`, over TCP after a second. They hold none of the 16 places, so names under `consul.` go on when all recursors are dead. **A resolver or forwarder in front of unsu is one address:** its 65th query that waits is `SERVFAIL`. With one dead recursor and the default of 2 seconds that is some 32 queries a second for it, with 500 ms some 128. Many programs ask for A and AAAA at the same time, which counts twice. A host counts by address, so one that owns a whole IPv6 network can take all places for other names. `consul.` goes on then too.
+
 ### What differs from Consul
 
 unsu follows Consul 2.1.1 here, but for what stands under "Not there yet" and these points:
@@ -188,13 +229,17 @@ unsu follows Consul 2.1.1 here, but for what stands under "Not there yet" and th
 - **A service whose address is a name under `domain`** gives that name alone. Consul adds the address behind it.
 - **Keys of `service_ttl` have no case**, and a negative TTL is 0. In Consul a key with a capital letter counts for no lookup, and a negative TTL becomes 136 years.
 - **An empty `domain`, or one that is no DNS name, refuses the start.**
+- **`recursors` serve only clients of inner networks,** without `compat_mode = true`. Consul serves everybody.
+- **`recursors` takes no host names.** Consul looks them up at the start, and does not start without an answer.
+- **An answer of a recursor that is larger than the client takes** comes empty and asks for TCP.
+- **A recursor gets no options of EDNS,** such as the client's subnet or a cookie. Zone transfers and classes other than `IN` are not passed on.
 - **The client-subnet option of EDNS is ignored**, so it does not change what `Near = "_ip"` means.
 - A query of a type that DNS does not know, for a node that is not there, is `NXDOMAIN`, and the operation NOTIFY is `NOTIMP`.
 - **TCP has other limits**, see above. Consul closes a connection after 128 queries, or after 8 seconds without one.
 
 ### Keep port 8600 off the internet
 
-**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It passes nothing on, answers no answer, and gives clients without EDNS 504 bytes unless a single record is larger, but that only makes the attack smaller.
+**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It answers no answer, passes names on only with `recursors` and for clients of inner networks (see above), and gives clients without EDNS 504 bytes unless a single record is larger, but that only makes the attack smaller.
 
 So leave DNS on 127.0.0.1. If other machines need it, name the address of the inner network instead of `0.0.0.0`, and let a firewall pass only those machines:
 
@@ -272,7 +317,7 @@ Four risks to know, as long as there are no ACLs:
 - **Large answers: 1 GiB for those that are finished**, all clients together. An answer above 64 KiB counts from the moment it is made until its client has read all of it. One that does not fit any more gets a 503, small answers go on. **A transaction that has written gets a 500 instead, which says that it was applied and only its answer is missing: do not send it again.** Clients that ask for large lists and then do not read them can use this up: one connection for up to 15 minutes, but the client can come back at once and take the place again. Ask for less: a prefix, or `?keys` instead of `?recurse`.
 - **Memory of the process: more than that 1 GiB.** Up to four large answers are in work at the same time, each with several copies of its data. With lists of 139 MB the process reached 5.2 GiB, and some 3 GiB stayed with it afterwards. Give a machine or a container that holds such lists more than that, or it can be killed by a single client.
 - **Memory of open connections: up to 3.1 GiB** beside all that. A blocking query keeps its headers while it waits, and what its client sends behind them, some 400 KiB for each connection. That takes 41 addresses with 200 connections each, all of which mean harm; without an ACL nothing else stops them. Let only machines you trust reach the port. A lower `LimitNOFILE=` lowers the number of connections, and with it this memory.
-- **Memory of DNS:** with a flood of lookups over UDP of a service with 10 000 instances the process had some 770 MiB. With a service close to the limit of 64 MiB for one reply, 1850 instances with as much metadata as fits, it had **up to 2.2 GiB** under floods over TCP and UDP together, and kept 1.6 GiB of that afterwards.
+- **Memory of DNS:** with a flood of lookups over UDP of a service with 10 000 instances the process had some 770 MiB. With a service close to the limit of 64 MiB for one reply, 1850 instances with as much metadata as fits, it had **up to 2.2 GiB** under floods over TCP and UDP together, and kept 1.6 GiB of that afterwards. What waits for `recursors` takes little beside that: 256 answers at the most, one of up to 64 KiB each over TCP.
 - **All of it together: some 17 GiB at the defaults**, beside the state itself. That is 2.2 GiB for DNS, 5.2 GiB for large lists in work, 3.1 GiB for connections, 0.5 GiB for large bodies and 0.2 GiB for small ones, 0.7 GiB for port 8300, and for a restore 1 GiB of upload and some 4 GiB to read it. The parts are measured or calculated, the sum was only added up. It takes clients that mean harm to reach it. **Set a memory limit for the service that leaves the rest of the machine alive**, for example in the systemd unit `MemoryMax=` with 2 GiB less than the machine has. Without one the kernel may end another program instead.
   - **A known limit: large answers for one object.** After the crafted snapshot of 68 KiB below, one `GET /v1/catalog/node/<name>` has 137 MB of JSON, and eight of them at once took the process to some 15 GiB. With 8 GiB it was killed. The state stays, so ordinary readers can cause that again after the next start.
 - **One request body: 512 KiB** (524 288 bytes). Three keys of `limits` change that: `kv_max_value_size` for a value of `/v1/kv`, `txn_max_req_len` for `/v1/txn`, which follows `kv_max_value_size` if it is not set, and `http_max_request_body_size` for all others. **Look at them in a config from an earlier version of unsu, which ignored the first two: they count now.** A longer body gets a 413 that says `too large` with the limit, nothing is written and the connection is closed. A client that is still sending, over a slow line for instance, may see `connection reset` instead of the 413.
