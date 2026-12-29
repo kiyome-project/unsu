@@ -27,7 +27,9 @@ jobs:
   mutants:
     needs: image
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # GitHub ends a job at 360 minutes. When a run gets near (the last took 229), split the job into
+    # shards: `mutants.sh --shard`.
+    timeout-minutes: 350
     container:
       image: ${{ needs.image.outputs.ref }}
       credentials:
