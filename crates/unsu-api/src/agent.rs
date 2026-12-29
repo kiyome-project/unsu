@@ -30,6 +30,14 @@ pub struct AgentConfig {
     pub version: String,
 }
 
+/// Whether [`Client::service_deregister`] would send a request for `id`.
+///
+/// # Errors
+/// [`Error::Settings`] if not.
+pub fn check_service_id(id: &str) -> Result<(), Error> {
+    segment(id).map(drop)
+}
+
 impl Client {
     /// The agent that answers.
     ///
@@ -72,8 +80,8 @@ impl Client {
         datacenter: Option<&str>,
     ) -> Result<(), Error> {
         let path = "/v1/agent/service/register";
-        self.put(path, dc(datacenter), Body::json(service)?).await?;
-        Ok(())
+        let answer = self.put(path, dc(datacenter), Body::json(service)?);
+        answer.await?.empty().await
     }
 
     /// Takes the service with this ID from the agent.
@@ -86,7 +94,7 @@ impl Client {
         datacenter: Option<&str>,
     ) -> Result<(), Error> {
         let path = format!("/v1/agent/service/deregister/{}", segment(id)?);
-        self.put(&path, dc(datacenter), Body::None).await?;
-        Ok(())
+        let answer = self.put(&path, dc(datacenter), Body::None);
+        answer.await?.empty().await
     }
 }

@@ -287,10 +287,7 @@ fn exit_codes() {
     }
     let (exit, _, err) = run_with(PROBES, &["kv", "probe", "-name"], &[]);
     assert_eq!(exit, Some(Exit::Error));
-    assert!(
-        err.starts_with("a value is required for '--name <NAME>'"),
-        "{err}"
-    );
+    assert!(err.starts_with("-name needs a value\n"), "{err}");
     // The value of a flag may look like another one; the last of two counts.
     let args = ["kv", "probe", "-name", "-h", "-name=x"];
     assert_eq!(run_with(PROBES, &args, &[]).0, Some(Exit::NoMatch));
@@ -389,7 +386,7 @@ fn an_empty_argument_has_no_words_of_the_parser() {
         let vars = [("CONSUL_HTTP_ADDR", "ftp://x")];
         let (exit, _, err) = run_with(TREE, &[&*words, &[""]].concat(), &vars);
         assert_eq!(exit, Some(Exit::Error), "{words:?}");
-        assert!(!err.contains("a value is required"), "{words:?}: {err}");
+        assert!(!err.contains(" needs a value"), "{words:?}: {err}");
     }
 }
 
@@ -427,6 +424,10 @@ fn the_help_says_more_than_one_line() {
             &["Keys that `kv import` cannot write are named on standard error"],
         ),
         // rulings M7-Q24 and Q26
+        (
+            &["operator", "raft", "transfer-leader", "-h"],
+            &["an empty one is refused", "`list-peers` shows which"],
+        ),
         (
             &["snapshot", "save", "-h"],
             &["its checksums are right", "holds all values of the KV"],

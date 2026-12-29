@@ -462,7 +462,8 @@ pub(crate) fn check_type(path: &str, ty: Ty, node: &mut Node) -> Result<(), Conf
 fn check_item(path: &str, ty: Ty, item: &mut Node) -> Result<(), ConfigError> {
     unwrap(item, 1);
     match (ty, &*item) {
-        (Ty::Str, Node::Str(_)) | (Ty::Obj, Node::Map(_)) => Ok(()),
+        // A null is there only in a map of a service that is sent on.
+        (Ty::Str, Node::Str(_) | Node::Null) | (Ty::Obj, Node::Map(_)) => Ok(()),
         (Ty::Str, _) => Err(wrong_type(path.to_owned(), "string", item)),
         _ => Err(wrong_type(path.to_owned(), "map", item)),
     }

@@ -175,6 +175,10 @@ pub fn flag_error_text(e: &clap::Error) -> String {
             }
         }
         // unsu text
+        ErrorKind::InvalidValue if text(ContextKind::InvalidValue).is_empty() => {
+            format!("-{name} needs a value")
+        }
+        // unsu text
         ErrorKind::TooManyValues => format!("-{name} takes no value"),
         _ => {
             let rendered = e.render().to_string();
@@ -406,10 +410,7 @@ mod tests {
                 &["--count=x"],
                 "invalid value \"x\" for flag -count: invalid digit found in string",
             ),
-            (
-                &["--job"],
-                "a value is required for '--job <JOB>' but none was supplied",
-            ),
+            (&["--job"], "-job needs a value"),
         ] {
             assert_eq!(flag_error_text(&clap_error(args)), want);
         }

@@ -264,6 +264,140 @@ fn a_write_whose_end_nobody_sees() {
         assert_eq!((ran.exit, ran.requests.len()), (Exit::Error, 2));
         let want = format!("2 of 2 services were {done}");
         assert_eq!(ran.err.lines().nth(1), Some(&*want));
+
+        // The second one fails, and nobody saw what was said of the first.
+        for kind in [
+            std::io::ErrorKind::StorageFull,
+            std::io::ErrorKind::BrokenPipe,
+        ] {
+            let answers = vec![ok(""), Some((400, "no".to_owned()))];
+            let ran = talk(&args, b"", &mut Broken(kind), answers);
+            assert_eq!((ran.exit, ran.requests.len()), (Exit::Error, 2));
+            let want = format!("1 of 2 services were {done}");
+            assert!(ran.err.starts_with("Error "), "{}", ran.err);
+            assert_eq!(ran.err.lines().last(), Some(&*want), "{}", ran.err);
+        }
+        // Who could read it is not told twice.
+        let (ran, out) = services(&[word, file], vec![ok(""), Some((400, "no".to_owned()))]);
+        assert!(out.ends_with(" service: s1\n"), "{out}");
+        assert_eq!(ran.err.lines().count(), 1, "{}", ran.err);
+    }
+}
+
+// req: CLI-003: a gateway, or a wrong address (`http-api.md` §4.2: the true answers are empty).
+#[test]
+fn the_answer_of_somebody_else_is_no_success() {
+    for args in [&["register", "-name=a"][..], &["deregister", "-id=a"]] {
+        let (ran, out) = services(args, vec![ok("<html>")]);
+        assert_eq!((ran.exit, &*out), (Exit::Error, ""));
+        assert!(ran.err.contains(NO_AGENT), "{}", ran.err);
+        let maybe = "The write may have been done: read before you write again.\n";
+        assert!(ran.err.ends_with(maybe), "{}", ran.err);
+    }
+}
+/// Of `unsu-api`.
+const NO_AGENT: &str = ": this is not the answer of an agent, which is empty\n";
+
+// req: CLI-003 (ruling M7-Q19): all of them before the first request.
+#[test]
+fn deregister_checks_every_id_first() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join("a.json");
+    let path = file.to_str().expect("UTF-8");
+    for (bad, shown) in [(r#"{"port":1}"#, "\"\""), (r#"{"name":".."}"#, "\"..\"")] {
+        let text = format!(r#"{{"services":[{{"name":"a"}},{bad},{{"name":"c"}}]}}"#);
+        fs::write(&file, text).expect("written");
+        let (ran, out) = services(&["deregister", path], vec![ok(""), ok("")]);
+        assert_eq!((ran.exit, &*out, ran.requests.len()), (Exit::Error, "", 0));
+        let want = format!("{shown} cannot be used as a name\n");
+        assert!(ran.err.ends_with(&want), "{}", ran.err);
+    }
+}
+
+// req: CLI-003 (config.md §6): such a check belongs to the agent's config.
+#[test]
+fn a_check_beside_the_service_is_named() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join("a.hcl");
+    let path = file.to_str().expect("UTF-8");
+    for name in ["check", "checks"] {
+        let text = format!("{name} {{ name = \"top\" ttl = \"5s\" }}\nservice {{ name = \"a\" }}");
+        fs::write(&file, text).expect("written");
+        let (ran, out) = services(&["register", path], vec![ok("")]);
+        assert_eq!((ran.exit, &*out), (Exit::Ok, "Registered service: a\n"));
+        let want = format!("[WARN] {path}: `{name}` beside the services is not registered\n");
+        assert_eq!(ran.err, want);
+        // Nothing of the kind is to be said there.
+        let (ran, _) = services(&["deregister", path], vec![ok("")]);
+        assert_eq!((ran.exit, &*ran.err), (Exit::Ok, ""));
+    }
+}
+
+/// The body that `text`, a file with this extension, leads to.
+fn sent(extension: &str, text: &str) -> Value {
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join(format!("a.{extension}"));
+    fs::write(&file, text).expect("written");
+    let (ran, _) = services(&["register", file.to_str().expect("UTF-8")], vec![ok("")]);
+    assert_eq!(ran.exit, Exit::Ok, "{}", ran.err);
+    serde_json::from_slice(&ran.requests[0].1).expect("JSON")
+}
+
+// req: CLI-003 (config.md §6: 1 and 1; over HTTP a missing one is 0, `http-api.md` §9.20)
+#[test]
+fn weights_are_whole() {
+    let got = sent(
+        "hcl",
+        r#"service {
+  name = "a"
+  weights { warning = 3 }
+  connect { sidecar_service {
+    weights { passing = 2 }
+    connect { sidecar_service { weights {} } }
+  } }
+}"#,
+    );
+    assert_eq!(got["Weights"], json!({"Passing": 1, "Warning": 3}));
+    let sidecar = &got["Connect"]["SidecarService"];
+    assert_eq!(sidecar["Weights"], json!({"Passing": 2, "Warning": 1}));
+    let inner = &sidecar["Connect"]["SidecarService"];
+    assert_eq!(inner["Weights"], json!({"Passing": 1, "Warning": 1}));
+}
+
+// req: CLI-003: what is free in form is sent as it stands.
+#[test]
+fn null_stays() {
+    let got = sent(
+        "json",
+        r#"{"service": {"name": "a", "port": null, "tags": ["x", null], "meta": {"n": null, "k": "v"},
+            "proxy": {"config": {"a": null, "b": [null, 1], "c": {"d": null}},
+                      "upstreams": [{"config": {"e": null}}],
+                      "envoy_extensions": [{"arguments": {"f": null}}]}},
+            "datacenter": null, "retry_join": [null], "check": null}"#,
+    );
+    let want = json!({
+        "Name": "a", "Tags": ["x", ""], "Meta": {"n": null, "k": "v"},
+        "Proxy": {"Config": {"a": null, "b": [null, 1], "c": {"d": null}},
+                  "Upstreams": [{"Config": {"e": null}}],
+                  "EnvoyExtensions": [{"Arguments": {"f": null}}]},
+        "Weights": {"Passing": 1, "Warning": 1}, "Check": null, "Checks": null,
+    });
+    assert_eq!(got, want);
+    // What has a form of its own cannot hold one.
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join("a.json");
+    for (field, at) in [
+        (
+            r#""tagged_addresses":{"lan":null}"#,
+            "service.tagged_addresses.lan",
+        ),
+        (r#""check":{"header":{"X":null}}"#, "service.check.header.X"),
+        (r#""checks":[null]"#, "service.checks[0]"),
+    ] {
+        fs::write(&file, format!(r#"{{"service":{{"name":"a",{field}}}}}"#)).expect("written");
+        let path = file.to_str().expect("UTF-8");
+        let (exit, _, err) = unsu(&["services", "register", path]);
+        assert!(exit == Exit::Error && err.contains(at), "{err}");
     }
 }
 

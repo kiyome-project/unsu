@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
-use unsu_api::Error;
+use unsu_api::{Error, check_service_id};
 use unsu_structs::go::quote;
 
 use crate::command::Run;
@@ -98,7 +98,14 @@ impl Run for Register {
             return Err(both("registration"));
         }
         let all = if !self.files.is_empty() {
-            read(self.files)?
+            let (all, beside) = read(self.files)?;
+            for (file, name) in beside {
+                // unsu text
+                io.err(&format!(
+                    "[WARN] {file}: `{name}` beside the services is not registered"
+                ));
+            }
+            all
         } else if name.is_empty() {
             let why = "Service registration requires at least one argument or flags.";
             return Err(Stop::Failed(why.to_owned()));
@@ -147,7 +154,7 @@ impl Run for Deregister {
                 return Err(Stop::Failed(why.to_owned()));
             }
             None => {
-                let ids = read(self.files)?.into_iter().map(|service| {
+                let ids = read(self.files)?.0.into_iter().map(|service| {
                     let name = field(&service, "Name").to_owned();
                     let id = Some(field(&service, "ID")).filter(|id| !id.is_empty());
                     (id.unwrap_or(&name).to_owned(), name)
@@ -158,9 +165,13 @@ impl Run for Deregister {
         let client = self.connection.client(env, io)?;
         let dc = self.connection.query().dc;
         let count = all.len();
+        let failed = |name: &str, e| refused("deregistering", name, "/v1/catalog/deregister", &e);
+        for (id, name) in &all {
+            check_service_id(id).map_err(|e| failed(name, e))?;
+        }
         for (done, (id, name)) in all.iter().enumerate() {
             let sent = client.service_deregister(id, dc.as_deref()).await;
-            sent.map_err(|e| refused("deregistering", name, "/v1/catalog/deregister", &e))?;
+            sent.map_err(|e| failed(name, e))?;
             let note = format!("{} of {count} services were deregistered", done + 1);
             io.written(
                 &format!("Deregistered service: {}", unsu_api::escape(id)),
@@ -197,8 +208,8 @@ fn refused(what: &str, name: &str, instead: &str, e: &Error) -> Stop {
     Stop::write_and(&format!("Error {what} service {}: ", quote(name)), e, &more)
 }
 
-/// All services in the files, before anything is sent.
-fn read(files: Vec<OsString>) -> Result<Vec<Value>, Stop> {
+/// All services in the files, before anything is sent, and the checks beside them.
+fn read(files: Vec<OsString>) -> Result<unsu_config::Services, Stop> {
     let paths: Vec<_> = files.into_iter().map(PathBuf::from).collect();
     unsu_config::services(&paths).map_err(|e| Stop::Failed(format!("Error: {}", why(&e))))
 }

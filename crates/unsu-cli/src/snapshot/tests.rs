@@ -405,6 +405,11 @@ fn restore_says_whether_it_was_done() {
         }
         assert_eq!(err, want);
     }
+    // A 200 of a gateway.
+    let (address, _requests) = serving(200, b"<html>".to_vec());
+    let (exit, out, err) = unsu(&["snapshot", "restore", &address, text(&file)]);
+    assert_eq!((exit, &*out), (Exit::Error, ""));
+    assert_eq!(err.lines().nth(1), Some(maybe), "{err}");
     let (_, _, err) = unsu(&["snapshot", "restore", "-http-addr=127.0.0.1:1", text(&file)]);
     assert_eq!(err.lines().count(), 1, "{err}");
 }
@@ -414,15 +419,15 @@ fn restore_says_whether_it_was_done() {
 fn a_full_output_does_not_hide_the_end() {
     let dir = tempfile::tempdir().expect("a directory");
     let file = dir.path().join("a.snap");
-    for (command, done) in [
-        ("save", "The snapshot was saved."),
-        ("restore", "The restore was done."),
+    for (command, body, done) in [
+        ("save", reference(), "The snapshot was saved."),
+        ("restore", Vec::new(), "The restore was done."),
     ] {
         let ran = crate::command::tests::talk_bytes(
             &["snapshot", command, text(&file)].map(OsStr::new),
             &[],
             &mut Broken(io::ErrorKind::StorageFull),
-            vec![Some((200, reference()))],
+            vec![Some((200, body))],
         );
         assert_eq!(ran.exit, Exit::Error);
         assert!(ran.err.starts_with("cannot write to standard output: "));

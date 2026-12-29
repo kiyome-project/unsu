@@ -105,18 +105,16 @@ impl Client {
         let query = dc(query.dc.as_deref());
         let answer = self.call(Method::PUT, SNAPSHOT, query, body, None);
         tokio::pin!(answer);
-        loop {
+        let answer = loop {
             tokio::select! {
-                answer = &mut answer => {
-                    let failed = progress.failed.get();
-                    return match (answer, failed) {
-                        (Err(_), Some(why)) => Err(Error::File(why.clone())),
-                        (answer, _) => answer.map(drop),
-                    };
-                }
+                answer = &mut answer => break answer,
                 () = progress.read.notified() => {}
                 () = sleep(SILENCE) => return Err(self.silent("Put")),
             }
+        };
+        match (answer, progress.failed.get()) {
+            (Err(_), Some(why)) => Err(Error::File(why.clone())),
+            (answer, _) => answer?.empty().await,
         }
     }
 }

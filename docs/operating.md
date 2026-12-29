@@ -302,7 +302,7 @@ A flag counts over its variable, and an empty one counts as not given.
 - `kv put -cas` beside `-acquire` or `-release` is refused. Consul looks at `-cas` only, takes no lock and says `Success!`.
 - `kv put -modify-index=N` without `-cas` is refused, as with `kv delete`. Consul writes without a condition then.
 - **`kv export` and `kv get -recurse` or `-keys` fail if it is not the KV that answers**, as with a wrong address. Consul gives an empty list, and so an empty backup, with exit code 0.
-- `kv export` names on standard error each key that `kv import` and `kv put` cannot write: a transaction can store such as `a//b` or one with a tab, and the server refuses them in a path. It also names a key with U+FFFD (`�`): JSON has that in place of bytes that are no UTF-8, so the key in the store may be another one. The exit code stays 0. Such a key stops a `kv import` of the whole file: take it out first.
+- `kv export` names on standard error each key that `kv import` and `kv put` cannot write: a transaction can store such as `a//b` or one with a tab, and the server refuses them in a path. It also names a key with U+FFFD (`�`): JSON has that in place of bytes that are no UTF-8, so the key in the store may be another one. The exit code stays 0. Take these keys out before you import the file. One with `//`, `.` or `..` stops `kv import` before it writes anything. One with a tab or another character that cannot be printed is refused by the server, so the import stops there, and the keys before it are written.
 - `kv get -detailed` leaves tabs and form feeds as they are, Consul puts blanks and newlines there.
 
 **`The write may have been done: read before you write again.`** This line stands below an error if the command cannot know what became of the write: the connection broke, no answer came, or the server lost its leader. Read the key with `unsu kv get -detailed KEY` and see whether the value is yours. To put or delete it again does no harm if nobody else writes this key; otherwise use `-cas -modify-index=N` with the `ModifyIndex` that you read before. After `-acquire`, look whether `Session` is yours. An error without this line has as a rule changed nothing, but for the entries that `kv import` counts; after a 500 look all the same, since `unsu` does not know every text of a Consul server.
@@ -315,12 +315,15 @@ More is under "Writes that fail" below.
 
 `unsu services` and `unsu operator` do what those of `consul` do, but for this:
 
-- `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, the services before it stay registered; their names are on standard output.
+- `services register` looks into every file before it registers anything. A key that no service has, a value of the wrong type or a wrong duration is refused, with the file and the place, and so is `namespace`. A `check` or `checks` beside the services belongs to the config of an agent: a warning says that it is not registered. A `weights` with one of its two values gets 1 for the other. A `token` in the file is not sent, as in Consul: use `-token-file`. If the agent refuses a service, the services before it stay registered; their names are on standard output, and if that cannot be written, their number is on standard error. `services deregister FILE` looks at every ID before it takes the first service away.
 - A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
 - `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
 - An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
 - `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
-- After a lost answer to `remove-peer` or `transfer-leader`, look at `unsu operator raft list-peers` before you try again.
+- `transfer-leader -id=` with an empty ID, as of `-id="$X"` when `X` is not set, is refused. Consul lets any server lead then. Without `-id` unsu does so too.
+- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
+- `services register`, `services deregister`, `remove-peer` and `snapshot restore` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
+- `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
 
 ### Exit codes
 

@@ -157,7 +157,7 @@ impl<'a> Io<'a> {
 
     /// Writes `line` to standard output after a write to the cluster. If that fails the command still
     /// goes on, and [`finish`](Self::finish) says `done` beside the error, so that nobody takes it for
-    /// that of the write.
+    /// that of the write, and also if a later write failed.
     pub fn written(&mut self, line: &str, done: &str) {
         done.clone_into(&mut self.done);
         let _ = self.out(format!("{line}\n").as_bytes());
@@ -176,7 +176,12 @@ impl<'a> Io<'a> {
             self.broken = self.stdout.flush().err().map(|e| stop(&e));
         }
         match self.broken.take() {
-            Some(_) if exit == Exit::Error => exit,
+            Some(_) if exit == Exit::Error => {
+                if !self.done.is_empty() {
+                    self.err(&self.done.clone());
+                }
+                exit
+            }
             Some(Stop::ClosedPipe) => Exit::ClosedPipe,
             Some(Stop::Failed(why)) => {
                 self.err(format!("{why}\n{}", self.done).trim_end());

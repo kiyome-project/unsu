@@ -314,6 +314,7 @@ fn at<'a>(tree: &'a Map, path: &str) -> Option<&'a Node> {
 /// a map without a schema").
 fn value(node: &Node, in_list: bool) -> Value {
     match node {
+        Node::Null => json!(null),
         Node::Bool(b) => json!(b),
         Node::Int(i) => json!(i),
         // JSON does not tell 5 from 5.0.

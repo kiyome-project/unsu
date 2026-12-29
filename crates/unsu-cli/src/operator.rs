@@ -42,10 +42,15 @@ pub(crate) struct RemovePeer {
 }
 
 #[derive(clap::Args)]
+#[command(
+    after_help = "`Success` does not say which server leads now: `list-peers` shows which. With -id it can be \
+                  another one than you named."
+)]
 pub(crate) struct TransferLeader {
     #[command(flatten)]
     connection: Connection,
-    /// The ID of the server that is to lead; without it, or if it is empty, any other one
+    /// The ID of the server that is to lead; without this flag any other one, but an empty one is
+    /// refused
     #[arg(long, value_name = "ID")]
     id: Option<String>,
     #[arg(hide = true)]
@@ -180,7 +185,13 @@ impl Run for TransferLeader {
     async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
         no_arguments(&self.arguments)?;
         let client = self.connection.client(env, io)?;
-        let id = self.id.as_deref().filter(|id| !id.is_empty());
+        let id = self.id.as_deref();
+        if id.is_some_and(|id| id.trim().is_empty()) {
+            // Of the review of M7 Task 8. unsu text: `-id="$X"` without an `X`.
+            let why =
+                "Error transfering leadership: -id is empty. Without -id any other server may lead";
+            return Err(Stop::Failed(why.to_owned()));
+        }
         let dc = self.connection.query().dc;
         let done = client.raft_transfer_leader(id, dc.as_deref()).await;
         // No colon behind it, as recorded.

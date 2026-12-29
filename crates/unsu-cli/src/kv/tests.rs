@@ -609,6 +609,12 @@ fn import_checks_all_first() {
     );
     let want = "Error! Failed writing data for key : Missing key name\n";
     assert_eq!((&*ran.err, ran.requests.len()), (want, 0));
+    // Slashes at the start do not count.
+    for key in ["/", "//"] {
+        let list = format!(r#"[{{"key":"a"}},{{"key":"{key}"}}]"#);
+        let (ran, _) = kv(&["import", "-prefix=p", &list], b"", vec![]);
+        assert_eq!((&*ran.err, ran.requests.len()), (want, 0));
+    }
     // An empty namespace is none.
     let list = r#"[{"key":"a","namespace":""},{"key":"b","namespace":null}]"#;
     assert_eq!(

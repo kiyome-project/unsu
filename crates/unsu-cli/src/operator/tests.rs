@@ -141,6 +141,40 @@ fn set_config_keeps_the_rest() {
     }
 }
 
+// req: CLI-003 (ruling M7-Q22): 0 would be written for it, or shown as if it were true.
+#[test]
+fn a_field_that_the_server_leaves_out() {
+    for name in [
+        "CleanupDeadServers",
+        "LastContactThreshold",
+        "MaxTrailingLogs",
+        "MinQuorum",
+        "ServerStabilizationTime",
+        "ModifyIndex",
+    ] {
+        let mut config = config();
+        config.as_object_mut().expect("an object").remove(name);
+        for line in ["autopilot set-config -min-quorum=3", "autopilot get-config"] {
+            let answers = vec![ok(&config.to_string()), ok("true")];
+            let (ran, out) = operator(line, answers);
+            assert_eq!((ran.exit, &*out), (Exit::Error, ""), "{name}");
+            assert_eq!(ran.requests.len(), 1, "{name}");
+            let want = format!("the answer has no {name}\n");
+            assert!(ran.err.ends_with(&want), "{}", ran.err);
+        }
+    }
+}
+
+// req: CLI-003 (`http-api.md` §7.3: the true answer is empty)
+#[test]
+fn the_answer_of_somebody_else_is_no_success() {
+    let (ran, out) = operator("raft remove-peer -id=a", vec![ok("<html>")]);
+    assert_eq!((ran.exit, &*out), (Exit::Error, ""));
+    let want = ": this is not the answer of an agent, which is empty\n";
+    assert!(ran.err.contains(want), "{}", ran.err);
+    assert!(ran.err.contains("The write may have been done"));
+}
+
 // req: CLI-003 (`fixtures/cli/more/f13-operator.txt`; ruling M7-Q22)
 #[test]
 fn two_at_once_lose_nothing() {
@@ -156,6 +190,9 @@ fn two_at_once_lose_nothing() {
         "PUT /v1/operator/autopilot/configuration?cas=9"
     );
 }
+
+const NO_ID: &str =
+    "Error transfering leadership: -id is empty. Without -id any other server may lead";
 
 // req: CLI-001 (`fixtures/cli/more/f13-operator.txt`; rulings M7-Q8 and Q23): nothing is sent.
 #[test]
@@ -202,6 +239,12 @@ fn what_is_refused() {
             "autopilot set-config min-quorum=3",
             "Too many arguments (expected 0, got 1)",
         ),
+        // A shell variable that is not set.
+        ("raft transfer-leader -id=", NO_ID),
+        (
+            "autopilot set-config -cleanup-dead-servers",
+            "-cleanup-dead-servers needs a value",
+        ),
         (
             "raft transfer-leader s2",
             "Too many arguments (expected 0, got 1)",
@@ -214,6 +257,15 @@ fn what_is_refused() {
             "{line}"
         );
         assert_eq!(ran.err.lines().next(), Some(want));
+    }
+    // As `"$X"` with a blank in it, or nothing.
+    for id in ["", " "] {
+        let args = ["operator", "raft", "transfer-leader", "-id", id];
+        let ((exit, _, err), line) = asked(&args, 200, r#"{"Success":true}"#);
+        assert_eq!(
+            (exit, &*err, &*line),
+            (Exit::Error, &*format!("{NO_ID}\n"), "")
+        );
     }
 }
 

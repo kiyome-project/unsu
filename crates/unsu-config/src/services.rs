@@ -9,8 +9,8 @@ use serde_json::{Map as Object, Value, json};
 
 use crate::error::ConfigError;
 use crate::keys::{self, Report, Ty, check_type};
-use crate::tree::{Map, Node};
-use crate::{dir_files, format_of, read, read_error};
+use crate::tree::{self, Map, Node};
+use crate::{Format, dir_files, format_of, read_error, read_text};
 
 /// What stands under a key.
 enum Shape {
@@ -169,12 +169,16 @@ static EXTENSION: [Field; 5] = [
     Field("EnvoyVersion", Of(Str)),
 ];
 
-/// The services in the files and directories `paths`, those of a file in the order `services`, then `service`. All files are
-/// read, and a key that no service has is refused (cli.md §6.3).
+/// The services, and the name of each file with a `check` or `checks` beside them, which belong to the
+/// agent, with this key.
+pub type Services = (Vec<Value>, Vec<(String, &'static str)>);
+
+/// The services in the files and directories `paths`, those of a file in the order `services`, then
+/// `service`. All files are read, and a key that no service has is refused (cli.md §6.3).
 ///
 /// # Errors
 /// The first problem found, as [`ConfigError`].
-pub fn services(paths: &[PathBuf]) -> Result<Vec<Value>, ConfigError> {
+pub fn services(paths: &[PathBuf]) -> Result<Services, ConfigError> {
     let mut maps = Vec::new();
     for path in paths {
         let files = if path.is_dir() {
@@ -189,12 +193,22 @@ pub fn services(paths: &[PathBuf]) -> Result<Vec<Value>, ConfigError> {
             let format = format_of(&path, None)
                 .ok_or_else(|| ConfigError::UnknownExtension(path.clone()))?;
             let name = path.display().to_string();
-            let map = read(&path, &name, format)?;
+            let text = read_text(&path)?;
+            let map = match format {
+                Format::Hcl => tree::parse_hcl(&text, &name)?,
+                Format::Json => tree::parse_json_nulls(&text, &name)?,
+            };
             maps.push((name, map));
         }
     }
-    let mut all = Vec::new();
+    let (mut all, mut beside) = (Vec::new(), Vec::new());
     for (name, map) in maps {
+        for key in ["check", "checks"] {
+            let given = |(k, v): (&String, &Node)| k.eq_ignore_ascii_case(key) && !v.is_null();
+            if map.iter().any(given) {
+                beside.push((name.clone(), key));
+            }
+        }
         let of_file = in_file(map).map_err(|e| ConfigError::Key {
             source_name: name,
             error: Box::new(e),
@@ -204,10 +218,21 @@ pub fn services(paths: &[PathBuf]) -> Result<Vec<Value>, ConfigError> {
             all.push(service);
         }
     }
-    Ok(all)
+    Ok((all, beside))
 }
 
-fn in_file(mut map: Map) -> Result<Vec<Value>, ConfigError> {
+fn in_file(map: Map) -> Result<Vec<Value>, ConfigError> {
+    // Only what is sent keeps its `null`s.
+    let kept = map.into_iter().filter_map(|(key, node)| {
+        let ours = ["service", "services"].contains(&&*key.to_ascii_lowercase());
+        let node = if ours && !node.is_null() {
+            Some(node)
+        } else {
+            node.settled()
+        };
+        Some((key, node?))
+    });
+    let mut map: Map = kept.collect();
     keys::check(&mut map, "", &mut Report::default())?;
     let mut all = Vec::new();
     if let Some(Node::List(items)) = map.remove("services") {
@@ -229,13 +254,8 @@ fn service(path: &str, node: Node) -> Result<Value, ConfigError> {
         _ => Vec::new(),
     };
     checks.extend(body.remove("Check"));
-    let mut weights = json!({"Passing": 1, "Warning": 1});
-    if let (Some(Value::Object(given)), Some(all)) =
-        (body.remove("Weights"), weights.as_object_mut())
-    {
-        all.extend(given);
-    }
-    body.insert("Weights".to_owned(), weights);
+    body.entry("Weights")
+        .or_insert_with(|| json!({"Passing": 1, "Warning": 1}));
     body.insert("Check".to_owned(), Value::Null);
     let checks = (!checks.is_empty()).then_some(checks);
     body.insert("Checks".to_owned(), json!(checks));
@@ -293,6 +313,9 @@ fn object(
     let map = members(path, node)?;
     let mut out = Object::new();
     for (key, node) in map {
+        if node.is_null() {
+            continue;
+        }
         let plain = key.replace('_', "").to_lowercase();
         let path = format!("{path}.{key}");
         let known = fields.iter().find(|f| f.0.to_lowercase() == plain);
@@ -312,12 +335,24 @@ fn object(
             return Err(ConfigError::Invalid(format!("{path} is there twice")));
         }
     }
+    if std::ptr::eq(fields, WEIGHTS.as_slice()) {
+        // config.md §6. The agent would take 0 for what is missing (http-api.md §9.20).
+        for name in ["Passing", "Warning"] {
+            out.entry(name).or_insert_with(|| 1.into());
+        }
+    }
     Ok(out)
 }
 
 fn value(path: &str, mut node: Node, shape: &'static Shape) -> Result<Option<Value>, ConfigError> {
     let value = match shape {
+        // Free in form: a `null` is sent as it stands.
+        Of(ty @ (Any | StrMap)) => {
+            check_type(path, *ty, &mut node)?;
+            plain(node)
+        }
         Of(ty) => {
+            let mut node = node.settled().unwrap_or(Node::Null);
             check_type(path, *ty, &mut node)?;
             plain(node)
         }
@@ -339,6 +374,7 @@ fn value(path: &str, mut node: Node, shape: &'static Shape) -> Result<Option<Val
                 let value = if let Named(fields) = shape {
                     Value::Object(object(&path, node, fields)?)
                 } else {
+                    node = node.settled().unwrap_or(Node::Null);
                     check_type(&path, List, &mut node)?;
                     plain(node)
                 };
@@ -362,6 +398,7 @@ fn value(path: &str, mut node: Node, shape: &'static Shape) -> Result<Option<Val
 
 fn plain(node: Node) -> Value {
     match node {
+        Node::Null => Value::Null,
         Node::Bool(b) => b.into(),
         Node::Int(i) => i.into(),
         Node::Float(f) => f.into(),

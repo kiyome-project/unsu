@@ -631,7 +631,7 @@ fn read_entry(fields: Vec<(String, Node)>, prefix: &str) -> Result<Entry, Stop> 
             _ => {}
         }
     }
-    if key.is_empty() {
+    if key.is_empty() || (!prefix.is_empty() && key.trim_start_matches('/').is_empty()) {
         // The server's own text. With the prefix all of them would be the same key.
         let why = "Error! Failed writing data for key : Missing key name";
         return Err(failed(why.to_owned()));

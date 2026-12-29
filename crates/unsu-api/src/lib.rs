@@ -14,7 +14,7 @@ mod session;
 mod settings;
 mod snapshot;
 
-pub use agent::{AgentConfig, AgentSelf};
+pub use agent::{AgentConfig, AgentSelf, check_service_id};
 pub use client::{Client, Query};
 pub use error::{Error, escape, os_text};
 pub use kv::{KvDelete, KvPut, check_key};
