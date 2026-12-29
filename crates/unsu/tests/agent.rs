@@ -96,7 +96,10 @@ impl Agent {
 
     /// How many TCP ports the process listens on (proc(5), Linux).
     fn listening(&self) -> usize {
-        let fds = fs::read_dir(format!("/proc/{}/fd", self.child.id())).unwrap();
+        // Refused for one that has ended, as on a port that was taken.
+        let Ok(fds) = fs::read_dir(format!("/proc/{}/fd", self.child.id())) else {
+            return 0;
+        };
         let links = fds.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
         let own: Vec<String> = links.map(|l| l.display().to_string()).collect();
         let listens = |s: &Vec<String>| s[3] == "0A" && own.contains(&format!("socket:[{}]", s[9]));
