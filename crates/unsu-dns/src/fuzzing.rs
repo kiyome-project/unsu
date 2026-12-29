@@ -1,17 +1,20 @@
-//! What `fuzz/fuzz_targets/dns_query.rs` runs: all that a packet passes but the lookup in the state.
+//! What the targets of `fuzz/fuzz_targets/` run: `dns_query.rs` all that a packet passes but the lookup
+//! in the state, and `dns_reply.rs` all that one from a recursor passes.
 #![allow(clippy::unwrap_used)] // no part of the product
 
 use std::sync::LazyLock;
 
 use hickory_proto::op::Message;
 use hickory_proto::rr::RecordType;
+use hickory_proto::serialize::binary::BinDecoder;
 use kiyome_core::Rng;
 use unsu_config::{Dns, Source, Sources, load};
 use unsu_structs::{CheckServiceNode, Node, NodeService};
 
 use crate::answer::{Answering, Found, answer};
 use crate::lookup::{Lookup, Zone, dns_name, lookup};
-use crate::packet::{Read, encode, read};
+use crate::packet::{Read, encode, question, read};
+use crate::recurse::{Question, Verdict, accept, relay};
 
 /// The defaults, three of `fixtures/dns/variants/`, and what those leave out.
 static CONFIGS: LazyLock<[Dns; 5]> = LazyLock::new(|| {
@@ -206,6 +209,67 @@ pub fn query(data: &[u8]) {
     assert_eq!(Message::from_vec(&bytes).unwrap(), m);
 }
 
+/// What a recursor sent, without the first three bytes: how the client asked, and its size. The
+/// client asks what stands in the packet, as another question would only be ignored.
+///
+/// # Panics
+/// If an answer passes that is none, or if the client gets one that it cannot take.
+pub fn reply(data: &[u8]) {
+    const HEADER: usize = 12;
+    let Some((&[how, high, low], packet)) = data.split_first_chunk() else {
+        return;
+    };
+    // A name and four bytes at most, so that nothing is too long for a query over UDP.
+    let rest = packet.iter().skip(HEADER).take(259);
+    // Its ID, which is not the one of the packet to the recursor, and one question.
+    let mut client = [0xab, 0xcd, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0].to_vec();
+    client.extend(rest);
+    if how & 4 != 0 {
+        client
+            .iter_mut()
+            .skip(HEADER)
+            .for_each(u8::make_ascii_uppercase);
+    }
+    let Read::Asked(mut asked) = read(&client, false) else {
+        return;
+    };
+    asked.tcp = how & 1 != 0;
+    asked.edns = (how & 2 != 0).then_some(u16::from_be_bytes([high, low]));
+    let Some(sent) = Question::of(&asked) else {
+        return;
+    };
+    if accept(&sent, 0x1234, packet) != Verdict::Answer {
+        return;
+    }
+    // RFC 1035 §4.1.1: the ID, QR, opcode 0, one question; dns.md §19: NOERROR or NXDOMAIN.
+    let mut head = *packet.first_chunk::<6>().unwrap();
+    head[2] &= 0xf8;
+    head[3] &= 0xf;
+    assert!(matches!(head, [0x12, 0x34, 0x80, 0 | 3, 0, 1]), "{head:?}");
+
+    let got = relay(&asked, packet);
+    // The figures stand here again, as above.
+    let room = match asked.edns {
+        _ if asked.tcp => 65_535,
+        Some(size) => usize::from(size.clamp(512, 4096)),
+        None => 512,
+    };
+    assert_eq!(got.get(..2), client.get(..2), "the ID");
+    let mut decoder = BinDecoder::new(&got);
+    decoder.read_slice(HEADER).unwrap();
+    let theirs = question(&mut decoder).unwrap();
+    assert_eq!(theirs, asked.query);
+    assert!(theirs.name.eq_case(&asked.query.name), "{theirs}");
+    if packet.len() <= room {
+        let end = decoder.index();
+        assert_eq!(got.get(2..HEADER), packet.get(2..HEADER));
+        assert_eq!(got.get(end..), packet.get(end..));
+    } else {
+        assert!(got.len() <= 512 && decoder.is_empty());
+        assert_eq!(got.get(2).unwrap() & 2, 2, "TC");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // req: SEC-009, ARC-6
@@ -226,5 +290,28 @@ mod tests {
             count += 1;
         }
         assert!(count >= 20);
+    }
+
+    // req: SEC-009, ARC-6
+    #[test]
+    fn the_seeds_of_replies_do_not_panic() {
+        let seeds = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/seeds/dns_reply");
+        let mut count = 0;
+        for seed in std::fs::read_dir(seeds).unwrap() {
+            let mut seed = std::fs::read(seed.unwrap().path()).unwrap();
+            for end in 0..=seed.len() {
+                super::reply(&seed[..end]);
+            }
+            // Too large for some of these clients.
+            seed.resize(3 + 5000, 0);
+            for how in 0..8 {
+                seed[0] = how;
+                for len in [512, 513, 1232, 1233, 4096, 4097, 5000] {
+                    super::reply(&seed[..3 + len]);
+                }
+            }
+            count += 1;
+        }
+        assert!(count >= 10);
     }
 }

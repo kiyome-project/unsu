@@ -2,6 +2,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)] // each test crate uses a different part
 
 pub mod recording;
+pub mod recursor;
 #[path = "../../../unsu-server/tests/support/mod.rs"]
 pub mod support;
 

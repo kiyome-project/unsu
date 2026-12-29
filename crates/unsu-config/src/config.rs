@@ -651,7 +651,7 @@ fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
 }
 
 /// The most time for all recursors of a query together (unsu value; ruling: REC-Q4).
-const RECURSION_TIME: Duration = Duration::from_secs(10);
+pub const RECURSION_TIME: Duration = Duration::from_secs(10);
 
 /// `recursors`, each once (ruling: REC-Q11).
 fn recursors(t: &Tree) -> Result<Vec<SocketAddr>, ConfigError> {

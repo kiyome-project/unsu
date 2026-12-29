@@ -6,6 +6,7 @@ mod common;
 
 use std::time::Duration;
 
+use common::recursor::{Recursor, open_files, recursors};
 use common::{dns, on_loopback, query, register};
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::RecordType;
@@ -19,6 +20,8 @@ use unsu_dns::DnsServer;
 const CLIENTS: usize = 32;
 /// The clients of the flood.
 const FLOOD: usize = 64;
+/// The queries that wait for a recursor: one for each place there is.
+const WAITING: usize = 128;
 const TIME: Duration = Duration::from_secs(5);
 const HUGE: usize = 10_000;
 
@@ -27,6 +30,25 @@ fn memory(field: &str) -> String {
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
     let line = status.lines().find_map(|l| l.strip_prefix(field));
     line.unwrap().trim().to_owned()
+}
+
+/// The sockets of as many queries that wait for `recursor`, half of them of each of two clients.
+async fn wait(count: usize, to: (&str, u16), recursor: &Recursor) -> Vec<UdpSocket> {
+    let mut all = Vec::new();
+    for i in 0..count {
+        let client = ["127.0.0.2:0", "127.0.0.3:0"][i % 2];
+        let io = UdpSocket::bind(client).await.unwrap();
+        let query = query(&format!("slow.n{i}.test"), RecordType::A);
+        io.send_to(&query, to).await.unwrap();
+        all.push(io);
+    }
+    let asked = async {
+        while recursor.got().len() < count {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), asked).await.unwrap();
+    all
 }
 
 // req: DNS-006
@@ -57,17 +79,23 @@ async fn queries_a_second() {
     let udp = UdpSocket::bind("0.0.0.0:0").await.unwrap();
     unsu_sys::local_addresses(&udp).unwrap();
     let to = ("127.0.0.1", udp.local_addr().unwrap().port());
-    let _dns = DnsServer::start(vec![udp], vec![], dns(&server, ""));
+    // It answers nothing within a case.
+    open_files(4096);
+    let silent = Recursor::start(1).await;
+    let hcl = recursors(&[silent.addr], "recursor_timeout = \"10s\"");
+    let _dns = DnsServer::start(vec![udp], vec![], dns(&server, &hcl));
 
     println!("{CLIENTS} clients, memory before: {}", memory("VmRSS:"));
-    for (name, kind, flood) in [
-        ("web-1.node.consul", RecordType::A, 0),
-        ("web.service.consul", RecordType::SRV, 0),
-        ("primary.web.service.consul", RecordType::A, 0),
-        ("1.0.9.10.in-addr.arpa", RecordType::PTR, 0),
-        ("huge.service.consul", RecordType::A, 0),
-        ("web-1.node.consul", RecordType::A, FLOOD),
+    for (name, kind, flood, waiting) in [
+        ("web-1.node.consul", RecordType::A, 0, 0),
+        ("web.service.consul", RecordType::SRV, 0, 0),
+        ("primary.web.service.consul", RecordType::A, 0, 0),
+        ("1.0.9.10.in-addr.arpa", RecordType::PTR, 0, 0),
+        ("huge.service.consul", RecordType::A, 0, 0),
+        ("web-1.node.consul", RecordType::A, FLOOD, 0),
+        ("web-1.node.consul", RecordType::A, 0, WAITING),
     ] {
+        let _waiting = wait(waiting, to, &silent).await;
         // Those that ask for the large service again and again, whatever they are told.
         let mut flooding = JoinSet::new();
         for _ in 0..flood {
@@ -119,7 +147,7 @@ async fn queries_a_second() {
         took.sort();
         let [lost, refused] = [0, 1].map(|i| not.iter().map(|n| n[i]).sum::<i32>());
         println!(
-            "{name} {kind}, {flood} flooding: {} queries/s, median {:?}, 99th percentile {:?}, lost {lost}, SERVFAIL {refused}, memory {}, at most {}",
+            "{name} {kind}, {flood} flooding, {waiting} waiting: {} queries/s, median {:?}, 99th percentile {:?}, lost {lost}, SERVFAIL {refused}, memory {}, at most {}",
             took.len() as u64 / TIME.as_secs(),
             took[took.len() / 2],
             took[took.len() * 99 / 100],

@@ -6,6 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
+use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
 use kiyome_core::Env;
 use kiyome_gotypes::duration::parse_go_signed;
@@ -24,6 +25,7 @@ use unsu_structs::{
 use crate::answer::{Answering, Found, answer, seconds};
 use crate::lookup::{BadDomain, Lookup, Zone, lookup};
 use crate::packet::{Asked, Read, encode, read};
+use crate::recurse::{NoAnswer, Question, Recursion, relay};
 
 /// The default of `max_stale` (config.md §5.5).
 const MAX_STALE: Duration = Duration::from_hours(87600);
@@ -57,6 +59,8 @@ struct Inner {
     failed: Rare,
     /// The places for long work, of UDP and of TCP.
     long: [Arc<Semaphore>; 2],
+    /// `None` without `recursors`.
+    recursion: Option<Recursion>,
 }
 
 fn zone(config: &Config) -> Result<Zone, BadDomain> {
@@ -72,6 +76,7 @@ impl Dns {
         Ok(Self(Arc::new(Inner {
             server,
             zone: zone(&config)?,
+            recursion: Recursion::new(&config, env.clone()),
             config,
             env,
             names: Names::default(),
@@ -90,21 +95,33 @@ impl Dns {
 
     /// The reply to `packet`, or none (dns.md §14).
     pub async fn answer(&self, packet: &[u8], client: SocketAddr, tcp: bool) -> Option<Vec<u8>> {
-        self.reply(packet, client, tcp).await.0
+        self.reply(packet, client, tcp, ()).await.0
     }
 
-    /// As [`Dns::answer`], and whether it is a refusal for want of a place for long work.
+    /// As [`Dns::answer`], and whether it is a refusal for want of a place, for long work or for
+    /// those who wait for a recursor. `place` is what a lookup holds; it goes back before a recursor
+    /// is asked (ruling: REC-Q3).
     pub(crate) async fn reply(
         &self,
         packet: &[u8],
         client: SocketAddr,
         tcp: bool,
+        place: impl Send,
     ) -> (Option<Vec<u8>>, bool) {
+        let recursion = self.0.recursion.as_ref();
+        let recursion = recursion.filter(|r| r.serves(client.ip()));
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
-            Read::Refuse(m) => return (encode(&m, true), false),
+            Read::Refuse(mut m) => {
+                m.metadata.recursion_available = recursion.is_some();
+                return (encode(&m, true), false);
+            }
             Read::Ignore => return (None, false),
         };
+        // ruling: REC-Q2: a name of unsu's own goes to nobody else, there or not.
+        let is_ours = self.0.zone.of(&asked.query.name).is_some();
+        let outgoing = recursion.filter(|_| !is_ours);
+        let outgoing = outgoing.and_then(|r| Some((r, Question::of(&asked)?)));
         let (dns, env) = (&self.0.config.dns, &self.0.env);
         let with = Answering {
             dns,
@@ -112,20 +129,44 @@ impl Dns {
             serial: u32::try_from(env.clock().now().as_second()).unwrap_or_default(),
             rng: &**env.rng(),
         };
-        let reply = |found| encode(&answer(&asked, found, &with), !dns.disable_compression);
+        let bytes = |mut m: Message| {
+            // dns.md §19: in every reply.
+            m.metadata.recursion_available = recursion.is_some();
+            encode(&m, !dns.disable_compression)
+        };
+        let reply = |found| bytes(answer(&asked, found, &with));
         let work = Box::pin(async {
             let (found, permit) = self.0.find(&asked, client).await;
-            permit.run(|| reply(found))
+            match &outgoing {
+                Some(outgoing) if matches!(found, Found::Outside | Found::Nothing) => Err(outgoing),
+                _ => Ok(permit.run(|| reply(found))),
+            }
         });
         let [of_udp, of_tcp] = &self.0.long;
         let places = Arc::clone(if tcp { of_tcp } else { of_udp });
-        match with_places(places, work).await {
-            Some(reply) => (reply, false),
+        let (recursion, question) = match with_places(places, work).await {
+            Some(Ok(reply)) => return (reply, false),
+            Some(Err(outgoing)) => outgoing,
             // unsu text
-            None => (
-                reply(self.0.failed(&asked, "too many lookups with long work")),
-                true,
-            ),
+            None => {
+                let failed = self.0.failed(&asked, "too many lookups with long work");
+                return (reply(failed), true);
+            }
+        };
+        drop(place);
+        // Apart, as few tasks need its room.
+        match Box::pin(recursion.ask(question, client.ip())).await {
+            Ok(answer) => (Some(relay(&asked, &answer)), false),
+            Err(why) => {
+                if why == NoAnswer::NoPlace {
+                    // unsu text
+                    self.0.failed(&asked, "too many queries wait for recursors");
+                }
+                // dns.md §19: without AA, unlike a lookup that fails.
+                let mut m = answer(&asked, Found::Outside, &with);
+                m.metadata.response_code = ResponseCode::ServFail;
+                (bytes(m), why == NoAnswer::NoPlace)
+            }
         }
     }
 }

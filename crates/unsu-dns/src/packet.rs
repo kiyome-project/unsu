@@ -24,6 +24,7 @@ pub(crate) const LARGEST_UDP_QUERY: usize = 1232;
 
 /// A query to answer: opcode QUERY and one question, of whatever class (dns.md §14).
 #[derive(Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(crate) struct Asked {
     pub id: u16,
     pub rd: bool,
@@ -31,7 +32,15 @@ pub(crate) struct Asked {
     pub query: Query,
     /// The size its OPT names; `None` without one.
     pub edns: Option<u16>,
+    /// DO in its OPT (RFC 3225).
+    pub dnssec_ok: bool,
     pub tcp: bool,
+}
+
+/// Bytes of the largest answer over UDP to a client with this size in its OPT (dns.md §13; ruling:
+/// M6-Q30).
+pub(crate) fn udp_size(edns: Option<u16>) -> u16 {
+    edns.unwrap_or(SMALL).clamp(SMALL, LARGE)
 }
 
 impl Asked {
@@ -40,7 +49,7 @@ impl Asked {
         let size = if self.tcp {
             u16::MAX
         } else {
-            self.edns.unwrap_or(SMALL).clamp(SMALL, LARGE)
+            udp_size(self.edns)
         };
         usize::from(size) - SPARE
     }
@@ -107,13 +116,14 @@ pub(crate) fn read(packet: &[u8], tcp: bool) -> Read {
     let Ok(query) = question else {
         return refuse(ResponseCode::FormErr, None);
     };
-    match client_size(&header, &mut decoder) {
-        Ok(edns) => Read::Asked(Asked {
+    match client_opt(&header, &mut decoder) {
+        Ok(opt) => Read::Asked(Asked {
             id,
             rd,
             cd: more & 0x10 != 0,
             query,
-            edns,
+            edns: opt.map(|(size, _)| size),
+            dnssec_ok: opt.is_some_and(|(_, dnssec_ok)| dnssec_ok),
             tcp,
         }),
         Err(_) => refuse(ResponseCode::FormErr, Some(query)),
@@ -126,7 +136,7 @@ fn number(decoder: &mut BinDecoder<'_>) -> Result<u16, DecodeError> {
 }
 
 /// One that ends after its name has type 0 and class 0 (dns.md §14).
-fn question(decoder: &mut BinDecoder<'_>) -> Result<Query, DecodeError> {
+pub(crate) fn question(decoder: &mut BinDecoder<'_>) -> Result<Query, DecodeError> {
     let name = Name::read(decoder)?;
     let (kind, class) = if decoder.is_empty() {
         (0, 0)
@@ -138,25 +148,26 @@ fn question(decoder: &mut BinDecoder<'_>) -> Result<Query, DecodeError> {
     Ok(query)
 }
 
-/// The size in the OPT of the additional section, if there is one: nothing else in the records
+/// The size and DO in the OPT of the additional section, if there is one: nothing else in the records
 /// matters, not even that there are as many as `header` says (dns.md §13.2, §14).
-fn client_size(
+fn client_opt(
     header: &[u8; 12],
     decoder: &mut BinDecoder<'_>,
-) -> Result<Option<u16>, DecodeError> {
+) -> Result<Option<(u16, bool)>, DecodeError> {
     let [.., a1, a0, n1, n0, r1, r0] = *header;
     let [answers, authorities, additionals] =
         [[a1, a0], [n1, n0], [r1, r0]].map(|n| u32::from(u16::from_be_bytes(n)));
     let before = answers + authorities;
-    let mut size = None;
+    let mut opt = None;
     for i in 0..before + additionals {
         if decoder.is_empty() {
             break;
         }
         Name::read(decoder)?;
         let (kind, class) = (number(decoder)?, number(decoder)?);
-        // The TTL.
-        decoder.read_slice(4)?;
+        // The TTL. RFC 6891 §6.1.3: code, version, and flags that begin with DO.
+        number(decoder)?;
+        let flags = number(decoder)?;
         let len = usize::from(number(decoder)?);
         let data = decoder.read_slice(len)?.unverified();
         if i >= before && RecordType::from(kind) == RecordType::OPT {
@@ -167,10 +178,20 @@ fn client_size(
                 let len = usize::from(number(&mut options)?);
                 options.read_slice(len)?;
             }
-            size = Some(class);
+            opt = Some((class, flags & 0x8000 != 0));
         }
     }
-    Ok(size)
+    Ok(opt)
+}
+
+/// A question as it stands in a packet, its name without a pointer.
+pub(crate) fn question_bytes(query: &Query) -> Vec<u8> {
+    let mut out = Writer {
+        bytes: Vec::new(),
+        names: None,
+    };
+    out.question(query);
+    out.bytes
 }
 
 /// The OPT of every reply to a query that had one (dns.md §2).
@@ -216,9 +237,7 @@ pub(crate) fn write(
         names: compress.then(HashMap::new),
     };
     for query in &m.queries {
-        out.name(&query.name, false);
-        out.u16(query.query_type.into());
-        out.u16(query.query_class.into());
+        out.question(query);
     }
     for record in sections.iter().flatten().copied().chain(&opt) {
         out.record(record)?;
@@ -271,6 +290,12 @@ impl Writer {
             rest = after;
         }
         self.bytes.push(0);
+    }
+
+    fn question(&mut self, query: &Query) {
+        self.name(&query.name, false);
+        self.u16(query.query_type.into());
+        self.u16(query.query_class.into());
     }
 
     /// `None` for data that is too long (RFC 1035 §4.1.3).

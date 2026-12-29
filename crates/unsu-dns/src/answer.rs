@@ -655,6 +655,7 @@ pub(crate) mod tests {
             cd: false,
             query: Query::query(name(asked), kind),
             edns: None,
+            dnssec_ok: false,
             tcp: false,
         }
     }
