@@ -156,3 +156,56 @@ async fn queries_a_second() {
         );
     }
 }
+
+// req: DNS-006
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement"]
+async fn relayed_queries_a_second() {
+    let (server, _dir) = on_loopback(true).await;
+    // It answers with what it got, as fast as a recursor can.
+    let recursor = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let direct = recursor.local_addr().unwrap();
+    let _recursor = tokio::spawn(async move {
+        let mut packet = [0; 4096];
+        loop {
+            let (len, from) = recursor.recv_from(&mut packet).await.unwrap();
+            packet[2] |= 0x80;
+            recursor.send_to(&packet[..len], from).await.unwrap();
+        }
+    });
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let relayed = udp.local_addr().unwrap();
+    let dns = dns(&server, &recursors(&[direct], ""));
+    let _dns = DnsServer::start(vec![udp], vec![], dns);
+    for (what, to) in [("asked directly", direct), ("through unsu", relayed)] {
+        for count in [1, CLIENTS] {
+            let end = Instant::now() + TIME;
+            let mut clients = JoinSet::new();
+            for i in 0..count {
+                clients.spawn(async move {
+                    let io = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                    io.connect(to).await.unwrap();
+                    // Of its own, as equal questions share a search.
+                    let query = query(&format!("n{i}.test"), RecordType::A);
+                    let (mut took, mut reply) = (Vec::new(), [0; 4096]);
+                    while Instant::now() < end {
+                        let at = Instant::now();
+                        io.send(&query).await.unwrap();
+                        let len = timeout(TIME, io.recv(&mut reply)).await.unwrap().unwrap();
+                        assert_eq!(reply[3] & 0xf, 0, "{len} bytes");
+                        took.push(at.elapsed());
+                    }
+                    took
+                });
+            }
+            let mut took = clients.join_all().await.concat();
+            took.sort();
+            println!(
+                "{count} clients, a recursor {what}: {} queries/s, median {:?}, 99th percentile {:?}",
+                took.len() as u64 / TIME.as_secs(),
+                took[took.len() / 2],
+                took[took.len() * 99 / 100],
+            );
+        }
+    }
+}
