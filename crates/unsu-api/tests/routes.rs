@@ -379,7 +379,6 @@ async fn session() {
         })
     });
     let c = client(&server);
-    let any = Query::default();
     for (behavior, want) in [
         (None, r#"{"Name":"n","TTL":"15s"}"#),
         (
@@ -408,8 +407,6 @@ async fn session() {
     // Not every 404 says that the session is gone.
     let e = c.session_renew("proxy", None).await.expect_err("404");
     assert!(matches!(e, Error::Status { code: 404, .. }), "{e:?}");
-    assert!(c.session_info("s1", &any).await.expect("read").is_some());
-    assert!(c.session_info("gone", &any).await.expect("read").is_none());
     c.session_destroy("s1", None).await.expect("destroyed");
     assert_eq!(
         server.lines()[2..],
@@ -417,8 +414,6 @@ async fn session() {
             "PUT /v1/session/renew/s1",
             "PUT /v1/session/renew/gone",
             "PUT /v1/session/renew/proxy",
-            "GET /v1/session/info/s1",
-            "GET /v1/session/info/gone",
             "PUT /v1/session/destroy/s1",
         ]
     );
@@ -669,4 +664,16 @@ async fn a_restore_sends_the_file() {
         assert_eq!(e.to_string(), want);
     }
     assert_eq!(server.seen().len(), count);
+}
+
+// req: CLI-002: Go writes an empty list or map as `null`.
+#[tokio::test]
+async fn null_is_empty() {
+    let any = Query::default();
+    let server = Server::answering(ok("{\"Servers\":null,\"Voters\":null}"));
+    let state = client(&server).autopilot_state(&any).await.expect("read");
+    assert!(state.servers.is_empty() && state.voters.is_none());
+    let server = Server::answering(ok("{\"Config\":null,\"Stats\":null}"));
+    let agent = client(&server).agent_self().await.expect("read");
+    assert!(agent.stats.is_empty() && agent.config.version.is_empty());
 }

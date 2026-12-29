@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use unsu_structs::AgentMember;
 
-use crate::client::{Body, dc, segment};
+use crate::client::{Body, dc, or_empty, segment};
 use crate::{Client, Error, Query};
 
 /// What the commands need of `/v1/agent/self`.
@@ -13,8 +13,10 @@ use crate::{Client, Error, Query};
 #[serde(default, rename_all = "PascalCase")]
 pub struct AgentSelf {
     /// The agent itself.
+    #[serde(deserialize_with = "or_empty")]
     pub config: AgentConfig,
     /// Its figures, by section and name.
+    #[serde(deserialize_with = "or_empty")]
     pub stats: BTreeMap<String, BTreeMap<String, String>>,
 }
 

@@ -25,16 +25,15 @@ pub(crate) fn proxy(
     let host = url.host_str().unwrap_or_default();
     let ip = host.trim_matches(['[', ']']).parse::<IpAddr>();
     let ip = ip.ok().map(|ip| ip.to_canonical());
-    // In a CGI script `HTTP_PROXY` is a header of whoever called it: he would get the token.
-    if host == "localhost"
-        || ip.is_some_and(|ip| ip.is_loopback())
-        || env("REQUEST_METHOD").is_some()
-    {
+    if host == "localhost" || ip.is_some_and(|ip| ip.is_loopback()) {
         return Ok(None);
     }
     let set = |large: &str, small: &str| {
         let given = |name| env(name).filter(|v| !v.is_empty());
-        given(large).or_else(|| given(small))
+        // In a CGI script it is a header of whoever called it: he would get the token.
+        let foreign = large == "HTTP_PROXY" && env("REQUEST_METHOD").is_some();
+        let large = given(large).filter(|_| !foreign);
+        large.or_else(|| given(small))
     };
     let (large, small) = if url.scheme() == "https" {
         ("HTTPS_PROXY", "https_proxy")
@@ -197,7 +196,14 @@ mod tests {
             (agent, &[("HTTP_PROXY", "p:1")], p),
             (agent, &[("ALL_PROXY", "http://p:1")], None),
             (agent, &[("all_proxy", "http://p:1")], None),
+            // in a CGI script only the capital one can come from a caller
             (agent, &[P, ("REQUEST_METHOD", "GET")], None),
+            (
+                agent,
+                &[P, ("http_proxy", "http://q:1"), ("REQUEST_METHOD", "GET")],
+                Some("http://q:1/"),
+            ),
+            ("https://10.0.0.5:8501/", &[S, ("REQUEST_METHOD", "GET")], s),
             // never for loopback
             ("http://127.0.0.1:8500/", &[P], None),
             ("http://127.9.9.9:8500/", &[P], None),

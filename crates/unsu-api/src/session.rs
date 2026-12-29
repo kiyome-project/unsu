@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use unsu_structs::Session;
 
 use crate::client::{Body, dc, segment};
-use crate::{Client, Error, Query};
+use crate::{Client, Error};
 
 /// A session to create. What it does not name is the server's default.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -69,15 +69,5 @@ impl Client {
         let path = format!("/v1/session/destroy/{}", segment(id)?);
         self.put(&path, dc(datacenter), Body::None).await?;
         Ok(())
-    }
-
-    /// A session; `None` if there is no such session.
-    ///
-    /// # Errors
-    /// Any of [`Error`].
-    pub async fn session_info(&self, id: &str, query: &Query) -> Result<Option<Session>, Error> {
-        let path = format!("/v1/session/info/{}", segment(id)?);
-        let all: Option<Vec<Session>> = self.get(&path, Vec::new(), query).await?.json().await?;
-        Ok(all.unwrap_or_default().into_iter().next())
     }
 }

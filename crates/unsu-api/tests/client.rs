@@ -957,3 +957,45 @@ fn no_text_shows_the_credentials_of_a_proxy() {
         assert!(got.starts_with("unsent ") && got.contains(want), "{got}");
     }
 }
+
+// req: CLI-002 (ruling M7-Q14)
+#[tokio::test]
+async fn a_slow_answer_may_take_its_time() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    // In the runtime of the test, whose time jumps.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = listener.expect("a port");
+    let c = Client::new(at(&listener.local_addr().expect("its address"))).expect("a client");
+    tokio::spawn(async move {
+        for last in ["\"]", ""] {
+            let (mut stream, _) = listener.accept().await.expect("a connection");
+            let mut request = [0; 1024];
+            assert!(stream.read(&mut request).await.expect("a request") > 0);
+            for part in [
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n",
+                "[",
+                "\"a",
+                last,
+            ] {
+                tokio::time::sleep(Duration::from_secs(40)).await;
+                stream.write_all(part.as_bytes()).await.expect("written");
+            }
+            if last.is_empty() {
+                // Silent, with the connection open.
+                std::future::pending::<()>().await;
+            }
+        }
+    });
+    tokio::time::pause();
+    let any = Query::default();
+    let start = tokio::time::Instant::now();
+    assert_eq!(c.catalog_datacenters(&any).await.expect("read"), ["a"]);
+    assert!(start.elapsed() > Duration::from_secs(150));
+
+    let text = lost(c.catalog_datacenters(&any).await);
+    assert!(
+        text.ends_with("/v1/catalog/datacenters\": no byte for 60 s"),
+        "{text}"
+    );
+}

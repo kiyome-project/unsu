@@ -168,11 +168,8 @@ pub(crate) fn why(e: &reqwest::Error, peer: &str, host: &str, reading: bool) -> 
         let dial = peer.rsplit_once(' ').map_or(peer, |(dial, _)| dial);
         format!("{dial}: lookup {host}: {}", lookup(&chain(e)))
     } else if e.is_timeout() {
-        if unsent {
-            format!("{peer}: no connection in time")
-        } else {
-            "no answer in time".to_owned()
-        }
+        // `Client::call` looks at the other times.
+        format!("{peer}: no connection in time")
     } else if find(io::ErrorKind::UnexpectedEof)
         || all
             .iter()

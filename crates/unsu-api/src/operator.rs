@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use unsu_structs::{RaftConfigurationResponse, TransferLeaderResponse};
 
-use crate::client::{ANSWER, Body, dc};
+use crate::client::{ANSWER, Body, dc, or_empty};
 use crate::{Client, Error, Query};
 
 /// The configuration of autopilot. The type in `unsu-structs` is that of the RPC, where a duration is
@@ -68,6 +68,7 @@ pub struct AutopilotState {
     /// The same with the servers that could be made voters.
     pub optimistic_failure_tolerance: i64,
     /// By ID.
+    #[serde(deserialize_with = "or_empty")]
     pub servers: BTreeMap<String, AutopilotServer>,
     /// The ID of the leader.
     pub leader: String,

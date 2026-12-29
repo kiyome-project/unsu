@@ -11,8 +11,8 @@ use reqwest::header::{
     AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, HeaderMap, HeaderValue,
 };
 use reqwest::{Method, Proxy, Url};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use tokio::time::timeout;
 
 use crate::error::{BODY, chain, escape, why};
@@ -22,7 +22,7 @@ use crate::{Error, Secret, Settings};
 
 /// Until a connection stands, with the handshake of TLS (this and the next two: ruling M7-Q14).
 const CONNECT: Duration = Duration::from_secs(10);
-/// Until an ordinary answer is here.
+/// Until the header of an ordinary answer is here, and then until its next bytes are.
 pub(crate) const ANSWER: Duration = Duration::from_secs(60);
 /// What a blocking read may take beyond its wait.
 const BEYOND_WAIT: Duration = Duration::from_secs(30);
@@ -82,6 +82,15 @@ impl Query {
         let wait = |wait: Duration| wait.saturating_add(wait / 16 + BEYOND_WAIT);
         self.wait.map_or(ANSWER, |(_, time)| wait(time))
     }
+}
+
+/// Reads `null` as empty: Go writes an empty list or map so.
+pub(crate) fn or_empty<'de, D, T>(from: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Option::deserialize(from).map(Option::unwrap_or_default)
 }
 
 /// `?dc=`, if one is given.
@@ -301,8 +310,8 @@ impl Client {
         })
     }
 
-    /// Sends a request, once. `path` begins with `/v1` and is encoded already. Without a `limit` the
-    /// caller has to look at the time.
+    /// Sends a request, once. `path` begins with `/v1` and is encoded already. `limit` is the time
+    /// until the header of the answer; without one the caller has to look at the time.
     pub(crate) async fn call(
         &self,
         method: Method,
@@ -345,9 +354,6 @@ impl Client {
                 .header(CONTENT_LENGTH, len)
                 .body(body),
         };
-        if let Some(limit) = limit {
-            request = request.timeout(limit);
-        }
         // cli.md §4.1: `Get "http://…"`
         let method = match method {
             Method::GET => "Get",
@@ -356,7 +362,15 @@ impl Client {
             _ => "Put",
         };
         let what = format!("{method} \"{url}\"");
-        match request.send().await {
+        let sent = request.send();
+        let sent = match limit {
+            Some(limit) => match timeout(limit, sent).await {
+                Ok(sent) => sent,
+                Err(_) => return Err(Error::Lost(format!("{what}: no answer in time"))),
+            },
+            None => sent.await,
+        };
+        match sent {
             Ok(response) => {
                 let answer = Answer {
                     client: self,
@@ -485,9 +499,18 @@ impl Answer<'_> {
         &self.what
     }
 
-    pub(crate) async fn json<T: DeserializeOwned>(self) -> Result<T, Error> {
-        let body = self.response.bytes().await;
-        let body = body.map_err(|e| self.client.failed(&self.what, &e, true))?;
+    pub(crate) async fn json<T: DeserializeOwned>(mut self) -> Result<T, Error> {
+        // shortcut: a body without an end fills the memory, as the CLI trusts its agent. If the
+        // client is to ask others, it needs a limit.
+        let mut body = Vec::new();
+        loop {
+            match timeout(ANSWER, self.chunk()).await {
+                Ok(Ok(Some(bytes))) => body.extend_from_slice(&bytes),
+                Ok(Ok(None)) => break,
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err(Error::Lost(format!("{}: no byte for 60 s", self.what))),
+            }
+        }
         // Not the text of the error: it shows what it found, and that may be a value.
         serde_json::from_slice(&body).map_err(|e| {
             Error::Decode(format!(
