@@ -2,7 +2,7 @@
 //! Q106). Client agents come later.
 
 use std::fs::{self, Permissions};
-use std::io;
+use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr};
 use std::os::fd::{AsFd as _, BorrowedFd};
 use std::os::unix::fs::PermissionsExt as _;
@@ -31,7 +31,6 @@ use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
 
 use crate::logging::{self, Stderr};
-use crate::say;
 
 /// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
 /// (unsu value).
@@ -328,7 +327,7 @@ pub(crate) fn run(sources: Sources) -> ExitCode {
     let err = match Stderr::new(io::stderr()) {
         Ok(err) => err,
         Err(e) => {
-            let _ = say(io::stderr(), &format!("==> cannot start a thread: {e}"));
+            let _ = writeln!(io::stderr(), "==> cannot start a thread: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -766,25 +765,20 @@ mod tests {
     use std::collections::BTreeSet;
     use std::ffi::OsString;
 
-    use clap::CommandFactory as _;
+    use unsu_cli::Io;
 
     use super::*;
     use crate::logging::captured::Log;
-    use crate::{Cli, Command, parse, support};
+    use crate::{agent_command, agent_sources, support};
 
     /// Shows one setting.
     type Shown = fn(&Config) -> String;
 
     /// What `unsu agent <args>` loads.
     fn sources(args: &[&str]) -> Sources {
-        let args = ["unsu", "agent"].iter().chain(args);
-        let Ok((cli, given)) = parse(args.map(OsString::from).collect()) else {
-            panic!("refused");
-        };
-        let Command::Agent(args) = cli.command else {
-            panic!("another command");
-        };
-        args.sources(given.subcommand_matches("agent").unwrap())
+        let (mut stdin, mut out, mut err) = (io::empty(), Vec::new(), Vec::new());
+        let mut io = Io::new(&mut stdin, &mut out, &mut err);
+        agent_sources(args.iter().map(OsString::from).collect(), &mut io).unwrap()
     }
 
     fn config(args: &[&str]) -> Config {
@@ -1076,9 +1070,8 @@ mod tests {
             assert!(e.to_string().starts_with("raft_protocol version 2"), "{e}");
         }
 
-        let mut cmd = Cli::command();
-        cmd.build();
-        let agent = cmd.find_subcommand("agent").unwrap();
+        let mut agent = agent_command();
+        agent.build();
         let known: BTreeSet<&str> = agent
             .get_arguments()
             .filter_map(clap::Arg::get_long)

@@ -1,0 +1,266 @@
+//! The tree of the commands: it finds the one that a command line names, reads its flags and runs it
+//! (cli.md §4 and §5, rulings M7-Q5 to Q7). Help is unsu's own text (CLI-004).
+
+use std::ffi::OsString;
+use std::fmt::Write as _;
+
+use clap::ArgMatches;
+
+use crate::flags::{flag_error_text, go_flags, value_flags};
+use crate::global::Env;
+use crate::io::{Exit, Io, Stop};
+use crate::table::columns;
+use crate::version::Version;
+
+/// A command, with its flags and arguments as its fields.
+pub(crate) trait Run: clap::Args {
+    /// Runs it. The runtime has one thread.
+    async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop>;
+}
+
+type Start = fn(&ArgMatches, Env<'_>, &mut Io<'_>) -> Result<Exit, Stop>;
+
+/// What a word leads to.
+enum Node {
+    /// More words.
+    Group(&'static [Entry]),
+    /// A command: its flags, and how it is run.
+    Leaf(fn(clap::Command) -> clap::Command, Start),
+    /// A command of Consul that unsu does not have yet, and what it needs (ruling M7-Q6).
+    Waits(&'static str),
+    /// `agent`, which the binary runs.
+    Agent,
+}
+
+/// The word, what it does in a few words, and where it leads.
+type Entry = (&'static str, &'static str, Node);
+
+const fn leaf<T: Run>() -> Node {
+    Node::Leaf(T::augment_args, start::<T>)
+}
+
+const fn waits(name: &'static str, needs: &'static str) -> Entry {
+    (name, "", Node::Waits(needs))
+}
+
+const ACLS: &str = "ACLs";
+const CLIENTS: &str = "client agents and their routes";
+const CONNECT: &str = "Connect";
+const ENTRIES: &str = "config entries";
+const PEERING: &str = "cluster peering";
+const RECORDING: &str = "a recording of its flags and output";
+
+/// All commands but those of Consul Enterprise, by name: `license`, `namespace` and `partition` are
+/// unknown to Consul too (cli.md §5).
+const TREE: &[Entry] = &[
+    waits("acl", ACLS),
+    ("agent", "Run a server", Node::Agent),
+    waits("config", ENTRIES),
+    waits("connect", CONNECT),
+    waits("debug", CLIENTS),
+    waits("event", CLIENTS),
+    waits("exec", CLIENTS),
+    waits("force-leave", CLIENTS),
+    waits("intention", CONNECT),
+    waits("join", CLIENTS),
+    waits("keygen", CLIENTS),
+    waits("keyring", CLIENTS),
+    waits("leave", CLIENTS),
+    waits("login", ACLS),
+    waits("logout", ACLS),
+    waits("maint", CLIENTS),
+    waits("monitor", CLIENTS),
+    (
+        "operator",
+        "Look after the servers as a whole",
+        Node::Group(&[
+            waits("feature", RECORDING),
+            waits("usage", RECORDING),
+            waits("utilization", RECORDING),
+        ]),
+    ),
+    waits("peering", PEERING),
+    waits("reload", CLIENTS),
+    waits("resource", RECORDING),
+    waits("rtt", CLIENTS),
+    (
+        "services",
+        "Work with the services of an agent",
+        Node::Group(&[
+            waits("export", PEERING),
+            waits("exported-services", PEERING),
+            waits("imported-services", PEERING),
+        ]),
+    ),
+    (
+        "snapshot",
+        "Save, restore and look into the state of the servers",
+        Node::Group(&[waits("decode", RECORDING)]),
+    ),
+    waits("tls", "the certificate helpers"),
+    waits("troubleshoot", CONNECT),
+    (
+        "version",
+        "Print the unsu and Consul compatibility versions",
+        leaf::<Version>(),
+    ),
+    waits("watch", CLIENTS),
+];
+
+/// Runs the command line `args`, without the name of the program. `None` for `agent` and
+/// `help agent`, which the binary runs: nothing was written then.
+pub fn run(args: Vec<OsString>, env: Env<'_>, io: Io<'_>) -> Option<Exit> {
+    run_in(TREE, args, env, io)
+}
+
+fn run_in(
+    tree: &'static [Entry],
+    args: Vec<OsString>,
+    env: Env<'_>,
+    mut io: Io<'_>,
+) -> Option<Exit> {
+    let mut words = args.into_iter();
+    let mut entries = tree;
+    let mut path = "unsu".to_owned();
+    let mut help = false;
+    let exit = loop {
+        let top = path == "unsu";
+        let unknown = Exit::Error;
+        let Some(word) = words.next() else {
+            break if help {
+                let _ = io.out(usage(&path, entries).as_bytes());
+                Exit::Ok
+            } else {
+                io.err(usage(&path, entries).trim_end());
+                unknown
+            };
+        };
+        let word = match word.to_str().unwrap_or_default() {
+            "-h" | "-help" | "--help" => {
+                help = true;
+                words = Vec::new().into_iter();
+                continue;
+            }
+            "help" if top && !help => {
+                help = true;
+                continue;
+            }
+            "-version" | "--version" if top => "version",
+            word => word,
+        };
+        let Some((name, about, node)) = entries.iter().find(|e| e.0 == word) else {
+            let plain = |c| matches!(c, 'a'..='z' | '-');
+            // ruling: M7-Q5. unsu text
+            let why =
+                if top && !word.is_empty() && !word.starts_with('-') && word.chars().all(plain) {
+                    format!("unknown command: {word}")
+                } else {
+                    "unknown command (it is not shown, as it may be a secret)".to_owned()
+                };
+            io.err(&format!("{why}\n{}", usage(&path, entries).trim_end()));
+            break unknown;
+        };
+        let _ = write!(path, " {name}");
+        match node {
+            Node::Group(inner) => entries = inner,
+            Node::Waits(needs) => {
+                // unsu text
+                io.err(&format!("{path} is not supported yet: it needs {needs}"));
+                break Exit::Error;
+            }
+            Node::Agent => return None,
+            Node::Leaf(flags_of, start) => {
+                // After the flags: the comments of flattened structs would take its place.
+                let cmd = flags_of(clap::Command::new("unsu").bin_name(&path)).about(*about);
+                let cmd = cmd.args_override_self(true);
+                let args = if help {
+                    vec!["-h".into()]
+                } else {
+                    words.collect()
+                };
+                break match parse(cmd, args, str::to_owned, &mut io) {
+                    Ok(given) => start(&given, env, &mut io).unwrap_or_else(|stop| match stop {
+                        Stop::ClosedPipe => Exit::ClosedPipe,
+                        Stop::Failed(why) => {
+                            io.err(&why);
+                            Exit::Error
+                        }
+                    }),
+                    Err(exit) => exit,
+                };
+            }
+        }
+    };
+    Some(io.finish(exit))
+}
+
+/// The help of a word that more words follow.
+fn usage(path: &str, entries: &[Entry]) -> String {
+    let mut waiting = Vec::new();
+    let mut rows = Vec::new();
+    for (name, about, node) in entries {
+        match node {
+            Node::Waits(_) => waiting.push(*name),
+            _ => rows.push(vec![format!("  {name}"), (*about).to_owned()]),
+        }
+    }
+    let mut text = format!("Usage: {path} <command> [options] [args]\n");
+    if !rows.is_empty() {
+        let _ = write!(text, "\nCommands:\n{}", columns(&rows));
+    }
+    if !waiting.is_empty() {
+        let _ = write!(text, "\nNot supported yet: {}\n", waiting.join(", "));
+    }
+    let _ = write!(
+        text,
+        "\n`{path} <command> -h` shows the flags of a command.\n"
+    );
+    text
+}
+
+/// Reads `args`, the words after the name of the command `cmd`, the Go way (cli.md §4). `why` may
+/// put another text in place of that of an unknown flag.
+///
+/// # Errors
+/// The exit code if the command is not to run: help was asked for, or `args` are refused. The text is
+/// written then.
+pub fn parse(
+    cmd: clap::Command,
+    args: Vec<OsString>,
+    why: fn(&str) -> String,
+    io: &mut Io<'_>,
+) -> Result<ArgMatches, Exit> {
+    let mut cmd = cmd.no_binary_name(true);
+    let values = value_flags(&cmd);
+    let values: Vec<&str> = values.iter().map(String::as_str).collect();
+    let given = cmd.try_get_matches_from_mut(go_flags(args, &values));
+    given.map_err(|e| {
+        if e.use_stderr() {
+            let help = cmd.render_help().to_string();
+            io.err(&format!(
+                "{}\n{}",
+                why(&flag_error_text(&e)),
+                help.trim_end()
+            ));
+            Exit::Error
+        } else {
+            // `finish` knows of an error here.
+            let _ = io.out(format!("{}\n", e.render().to_string().trim_end()).as_bytes());
+            Exit::Ok
+        }
+    })
+}
+
+fn start<T: Run>(given: &ArgMatches, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
+    let failed = |why: String| Stop::Failed(why);
+    let command = T::from_arg_matches(given).map_err(|e| failed(flag_error_text(&e)))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    // unsu text
+    let runtime = runtime.map_err(|e| failed(format!("cannot start the runtime: {e}")))?;
+    runtime.block_on(command.run(env, io))
+}
+
+#[cfg(test)]
+mod tests;

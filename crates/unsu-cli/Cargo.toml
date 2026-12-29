@@ -10,6 +10,11 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+tokio.workspace = true
+unsu-api.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

@@ -1,3 +1,14 @@
 //! CLI subcommands; see `docs/spec/03-architecture.md` section 2.
+//!
+//! A command is a file with a struct of its flags and arguments that implements `command::Run`, and
+//! one line in the tree of `command.rs`.
 
+pub mod command;
 pub mod flags;
+pub mod global;
+pub mod io;
+pub mod table;
+mod version;
+
+pub use command::run;
+pub use io::{Exit, Io};

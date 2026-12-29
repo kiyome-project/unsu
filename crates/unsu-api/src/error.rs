@@ -87,7 +87,8 @@ fn was_proposed(text: &str) -> bool {
 }
 
 /// The error of an operation of the system as Go writes it (cli.md §4.1): without its number.
-pub(crate) fn os_text(e: &io::Error) -> String {
+#[must_use]
+pub fn os_text(e: &io::Error) -> String {
     let text = e.to_string();
     let text = text.split(" (os error").next().unwrap_or_default();
     let mut chars = text.chars();
@@ -100,7 +101,8 @@ pub(crate) fn os_text(e: &io::Error) -> String {
 }
 
 /// `text` with its control characters as escapes: a terminal obeys them.
-pub(crate) fn escape(text: &str) -> String {
+#[must_use]
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

@@ -1,0 +1,574 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+
+use unsu_api::KvPut;
+
+use super::*;
+use crate::flags::go_bool;
+use crate::global::Connection;
+
+/// Reads or writes the key `k`: a command as the later ones are, to test what all have in common.
+#[derive(clap::Args)]
+struct Probe {
+    #[command(flatten)]
+    connection: Connection,
+    #[arg(long, value_parser = go_bool, num_args = 0..=1, require_equals = true,
+          default_missing_value = "true")]
+    cleanup_dead_servers: Option<bool>,
+    #[arg(long)]
+    name: Option<String>,
+    words: Vec<OsString>,
+}
+
+impl Run for Probe {
+    async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
+        if self.name.is_some() || self.cleanup_dead_servers.is_some() {
+            return Ok(Exit::NoMatch);
+        }
+        let client = self.connection.client(env, io)?;
+        let failed = |e| Stop::Failed(format!("Error querying Consul agent: {e}"));
+        if self.words.len() > 1 {
+            let put = client.kv_put("k", b"v".to_vec(), KvPut::default());
+            put.await.map_err(failed)?;
+            return Ok(Exit::Ok);
+        }
+        let query = self.connection.query();
+        let found = client.kv_get("k", &query).await.map_err(failed)?;
+        let (index, _) = found.ok_or(Stop::Failed("nothing".to_owned()))?;
+        io.out(format!("{index}\n").as_bytes())?;
+        Ok(Exit::Ok)
+    }
+}
+
+const PROBES: &[Entry] = &[(
+    "kv",
+    "Keys",
+    Node::Group(&[("probe", "Reads a key", leaf::<Probe>())]),
+)];
+
+type Vars<'a> = &'a [(&'a str, &'a str)];
+
+/// The exit code, standard output and standard error of a command line.
+fn run_os(
+    tree: &'static [Entry],
+    args: Vec<OsString>,
+    vars: Vars<'_>,
+) -> (Option<Exit>, String, String) {
+    let env = |name: &str| {
+        let found = vars.iter().find(|(n, _)| *n == name);
+        found.map(|(_, v)| OsString::from(v))
+    };
+    let (mut stdin, mut out, mut err) = (std::io::empty(), Vec::new(), Vec::new());
+    let exit = run_in(tree, args, &env, Io::new(&mut stdin, &mut out, &mut err));
+    let text = |bytes| String::from_utf8(bytes).expect("UTF-8");
+    (exit, text(out), text(err))
+}
+
+fn run_with(
+    tree: &'static [Entry],
+    args: &[&str],
+    vars: Vars<'_>,
+) -> (Option<Exit>, String, String) {
+    run_os(tree, args.iter().map(OsString::from).collect(), vars)
+}
+
+fn golden(name: &str) -> String {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/golden");
+    fs::read_to_string(format!("{dir}/{name}")).expect(name)
+}
+
+/// A server on loopback; its address and the requests.
+fn server(answer: fn(&str) -> String) -> (String, Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address").to_string();
+    let (tx, rx) = channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.expect("a connection");
+            let (mut head, mut byte) = (Vec::new(), [0]);
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
+                head.push(byte[0]);
+            }
+            let head = String::from_utf8(head).expect("UTF-8");
+            let _ = stream.write_all(answer(&head).as_bytes());
+            let _ = tx.send(head);
+        }
+    });
+    (address, rx)
+}
+
+const FOUND: &str = "[{\"Key\":\"k\",\"Value\":\"dg==\",\"Flags\":0,\"LockIndex\":0,\
+                     \"CreateIndex\":7,\"ModifyIndex\":7}]";
+
+fn found(_: &str) -> String {
+    let len = FOUND.len();
+    format!("HTTP/1.1 200 OK\r\nX-Consul-Index: 7\r\nContent-Length: {len}\r\n\r\n{FOUND}")
+}
+
+// req: CLI-001, CLI-002, CLI-004 (cli.md §4, rulings M7-Q5 and Q7)
+#[test]
+fn exit_codes() {
+    // Beside a recorded case: the same code and the same stream.
+    for (args, case) in [
+        (&[][..], "help-none"),
+        (&["bogus"], "help-unknown"),
+        (&["license"], "help-license"),
+        (&["namespace"], "help-namespace"),
+        (&["partition"], "help-partition"),
+        (&["-h"], "help-top"),
+        (&["--help"], "help-top"),
+        (&["-help"], "help-top"),
+        (&["help"], "help-top"),
+        (&["--version"], "help-version-flag"),
+        (&["-version"], "help-version-flag"),
+        (&["operator"], "usage-kv"),
+        (&["operator", "bogus"], "usage-kv-unknown"),
+        (&["operator", "-h"], "help-operator"),
+        (&["help", "operator"], "help-operator"),
+        (&["version", "-h"], "help-version"),
+        (&["help", "version"], "help-version"),
+        (&["help", "bogus"], "help-unknown"),
+        (&["version"], "version"),
+        (&["version", "-bogus"], "members-bad-flag"),
+        (&["version", "x"], "members-bad-flag"),
+    ] {
+        let (exit, out, err) = run_with(TREE, args, &[]);
+        let code = match exit.expect("not `agent`") {
+            Exit::Ok => "0",
+            Exit::Error => "1",
+            Exit::NoMatch => "2",
+            Exit::Unknown => "",
+            Exit::ClosedPipe => "141",
+        };
+        let want = golden(&format!("{case}.code"));
+        assert_eq!(code, want.trim().replace("127", "1"), "{args:?}");
+        let silent = |stream| golden(&format!("{case}.{stream}")).is_empty();
+        assert_eq!(out.is_empty(), silent("stdout"), "{args:?}: {out}");
+        assert_eq!(err.is_empty(), silent("stderr"), "{args:?}: {err}");
+        if !err.is_empty() {
+            assert!(err.contains("Usage: unsu"), "{err}");
+        }
+    }
+
+    // The first line of a flag error is the recorded one.
+    let first = |text: &str| text.lines().next().map(str::to_owned);
+    for (args, case) in [
+        (&["kv", "probe", "-bogus"][..], "members-bad-flag"),
+        (&["kv", "probe", "k", "-bogus"], ""),
+        (
+            &["kv", "probe", "-cleanup-dead-servers=maybe"],
+            "autopilot-set-config-bad-bool",
+        ),
+    ] {
+        let (exit, out, err) = run_with(PROBES, args, &[("CONSUL_HTTP_ADDR", "x://")]);
+        assert_eq!((exit, &*out), (Some(Exit::Error), ""), "{args:?}");
+        if case.is_empty() {
+            // Behind an argument it is an argument, as with Go.
+            assert!(!err.contains("Usage"), "{err}");
+        } else {
+            assert_eq!(first(&err), first(&golden(&format!("{case}.stderr"))));
+            assert!(err.contains("Usage: unsu kv probe"), "{err}");
+        }
+    }
+    let (exit, _, err) = run_with(PROBES, &["kv", "probe", "-name"], &[]);
+    assert_eq!(exit, Some(Exit::Error));
+    assert!(
+        err.starts_with("a value is required for '--name <NAME>'"),
+        "{err}"
+    );
+    // The value of a flag may look like another one; the last of two counts.
+    let args = ["kv", "probe", "-name", "-h", "-name=x"];
+    assert_eq!(run_with(PROBES, &args, &[]).0, Some(Exit::NoMatch));
+}
+
+// req: CLI-001, SEC-004 (ruling M7-Q5)
+#[test]
+fn an_unknown_command_is_named_unless_it_may_be_a_secret() {
+    let hidden = "unknown command (it is not shown, as it may be a secret)";
+    for (args, want) in [
+        (&["bogus"][..], "unknown command: bogus"),
+        (&["force-lave"], "unknown command: force-lave"),
+        (&["-bogus"], hidden),
+        (&["c2VjcmV0"], hidden),
+        (&["b3aa1c5e-0000"], hidden),
+        (&["operator", "bogus"], hidden),
+        (&["help", "bogus"], "unknown command: bogus"),
+    ] {
+        let (_, _, err) = run_with(TREE, args, &[]);
+        assert_eq!(err.lines().next(), Some(want), "{args:?}");
+    }
+}
+
+// req: CLI-001 (ruling M7-Q6)
+#[test]
+fn commands_that_wait_say_so() {
+    fn waiting(tree: &'static [Entry], before: &[&'static str], all: &mut Vec<Vec<&'static str>>) {
+        for (name, _, node) in tree {
+            let words = [before, &[*name]].concat();
+            match node {
+                Node::Waits(_) => all.push(words),
+                Node::Group(tree) => waiting(tree, &words, all),
+                Node::Leaf(..) | Node::Agent => {}
+            }
+        }
+    }
+    let mut all = Vec::new();
+    waiting(TREE, &[], &mut all);
+    let names: Vec<_> = all.iter().map(|w| w.join(" ")).collect();
+    // The table of the plan (`docs/superpowers/plans/2026-12-29-m7-cli.md`).
+    let mut want: Vec<_> = "connect,intention,peering,config,services export,\
+        services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
+        event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
+        resource,operator feature,operator usage,operator utilization,snapshot decode"
+        .split(',')
+        .collect();
+    want.sort_unstable();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, want);
+    for (words, name) in all.iter().zip(names) {
+        let start = format!("unsu {name} is not supported yet: it needs ");
+        for args in [
+            words.clone(),
+            [&**words, &["-h"]].concat(),
+            [&**words, &["list", "-x"]].concat(),
+            [&["help"], &**words].concat(),
+        ] {
+            let (exit, out, err) = run_with(TREE, &args, &[]);
+            assert_eq!((exit, &*out), (Some(Exit::Error), ""), "{args:?}");
+            assert!(err.starts_with(&start), "{err}");
+            assert_eq!(err.lines().count(), 1, "{err}");
+        }
+    }
+    let (_, top, _) = run_with(TREE, &["-h"], &[]);
+    assert!(
+        top.contains("Not supported yet: acl, config, connect, "),
+        "{top}"
+    );
+    assert!(
+        top.contains("  version ") && !top.contains("  acl "),
+        "{top}"
+    );
+}
+
+/// The words of the golden files whose command is not here or lacks a flag. A task that adds one
+/// takes it from this list.
+const NOT_YET: &[&str] = &[
+    "catalog",
+    "catalog datacenters",
+    "catalog nodes",
+    "catalog services",
+    "info",
+    "kv",
+    "kv delete",
+    "kv export",
+    "kv get",
+    "kv import",
+    "kv put",
+    "lock",
+    "members",
+    "operator autopilot",
+    "operator autopilot get-config",
+    "operator autopilot set-config",
+    "operator autopilot state",
+    "operator raft",
+    "operator raft list-peers",
+    "operator raft remove-peer",
+    "operator raft transfer-leader",
+    "services deregister",
+    "services register",
+    "snapshot inspect",
+    "snapshot restore",
+    "snapshot save",
+    "validate",
+    "version",
+];
+
+/// Taken to refuse them, but not shown in the help (ruling M7-Q7).
+const ENTERPRISE: &[&str] = &[
+    "disable-upgrade-migration",
+    "namespace",
+    "partition",
+    "redundancy-zone-tag",
+    "segment",
+    "upgrade-version-tag",
+];
+
+// req: CLI-001 (cli.md §5), CLI-004: the names are read, not the texts.
+#[test]
+fn every_flag_is_there() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/golden");
+    let mut missing = BTreeSet::new();
+    for entry in fs::read_dir(dir).expect("the golden files") {
+        let name = entry.expect("a file").file_name();
+        let name = name.to_str().expect("UTF-8");
+        let Some(case) = name.strip_suffix(".cmd").filter(|n| n.starts_with("help-")) else {
+            continue;
+        };
+        let line = golden(name);
+        let words: Vec<_> = line.split_whitespace().skip(1).collect();
+        // Not the unknown ones, and not `consul -h` itself.
+        let Some((&"-h", words)) = words.split_last() else {
+            continue;
+        };
+        if words.is_empty() || golden(&format!("{case}.code")).trim() != "0" {
+            continue;
+        }
+        let mut node = Some(&Node::Group(TREE));
+        for word in words {
+            node = match node {
+                Some(Node::Group(tree)) => tree.iter().find(|e| e.0 == *word).map(|e| &e.2),
+                other => other,
+            };
+        }
+        let help = golden(&format!("{case}.stdout"));
+        let mut flags = help.lines().filter_map(|l| l.strip_prefix("  -"));
+        let there = match node {
+            None => false,
+            Some(Node::Leaf(flags_of, _)) => {
+                let cmd = flags_of(clap::Command::new("x"));
+                let ours: Vec<_> = cmd.get_arguments().filter_map(|a| a.get_long()).collect();
+                flags.all(|line| {
+                    let flag = line.split(['=', ' ']).next().unwrap_or_default();
+                    ours.contains(&flag) || ENTERPRISE.contains(&flag)
+                })
+            }
+            Some(_) => true,
+        };
+        if !there {
+            missing.insert(words.join(" "));
+        }
+    }
+    assert_eq!(
+        missing.iter().map(String::as_str).collect::<Vec<_>>(),
+        NOT_YET
+    );
+}
+
+// req: CLI-002 (cli.md §3.3, `fixtures/cli/more/f4-settings.txt`; ruling M7-Q9)
+#[test]
+fn the_first_token_counts() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, text).expect("written");
+        path.to_str().expect("UTF-8").to_owned()
+    };
+    let one = file("one", " \n file1\t\n");
+    let two = file("two", "file2");
+    let empty = file("empty", " \n");
+    let (address, requests) = server(found);
+    let flag = "-token=flag";
+    let var = ("CONSUL_HTTP_TOKEN", "var");
+    let file_flag = &*format!("-token-file={one}");
+    let empty_flag = &*format!("-token-file={empty}");
+    let file_var = ("CONSUL_HTTP_TOKEN_FILE", &*two);
+    let empty_var = ("CONSUL_HTTP_TOKEN_FILE", &*empty);
+    for (flags, vars, want) in [
+        (&[][..], &[][..], None),
+        (&[flag], &[], Some("flag")),
+        (&["-token", "flag"], &[], Some("flag")),
+        (&[], &[var], Some("var")),
+        (&[file_flag], &[], Some("file1")),
+        (&[], &[file_var], Some("file2")),
+        (&[flag], &[var], Some("flag")),
+        (&[flag, file_flag], &[], Some("file1")),
+        (&[], &[var, file_var], Some("file2")),
+        (&[flag], &[file_var], Some("flag")),
+        (&[file_flag], &[var, file_var], Some("file1")),
+        (&["-token="], &[var], Some("var")),
+        (&[empty_flag], &[var], Some("var")),
+        (&[empty_flag, flag], &[var], Some("flag")),
+        (&[], &[var, empty_var], Some("var")),
+        (&[], &[("CONSUL_HTTP_TOKEN", "")], None),
+    ] {
+        let args = [&["kv", "probe"], flags].concat();
+        let vars = [&[("CONSUL_HTTP_ADDR", &*address)], vars].concat();
+        let (exit, out, err) = run_with(PROBES, &args, &vars);
+        assert_eq!(
+            (exit, &*out, &*err),
+            (Some(Exit::Ok), "7\n", ""),
+            "{args:?}"
+        );
+        let head = requests.recv().expect("a request").to_lowercase();
+        let got = head
+            .lines()
+            .find_map(|l| l.strip_prefix("x-consul-token: "));
+        assert_eq!(got, want, "{args:?} {vars:?}");
+    }
+
+    let args = ["kv", "probe", "-datacenter=dc9", "-stale", "k"];
+    let vars = [
+        ("CONSUL_HTTP_ADDR", &*address),
+        ("CONSUL_HTTP_AUTH", "user:pass"),
+    ];
+    assert_eq!(run_with(PROBES, &args, &vars).0, Some(Exit::Ok));
+    let head = requests.recv().expect("a request");
+    assert!(head.starts_with("GET /v1/kv/k?dc=dc9&stale= "), "{head}");
+    assert!(head.contains("Basic dXNlcjpwYXNz"), "{head}");
+}
+
+// req: CLI-002 (cli.md §3.3 and §3.5; ruling M7-Q8): what Consul's agent refuses, unsu refuses itself.
+#[test]
+fn settings_that_cannot_be_used() {
+    for (vars, want) in [
+        (
+            [("CONSUL_HTTP_ADDR", "HTTP://x")],
+            "Error connecting to Consul agent: Unknown protocol scheme: HTTP",
+        ),
+        (
+            [("CONSUL_HTTP_TOKEN_FILE", "/nofile")],
+            "Error connecting to Consul agent: Error loading token file /nofile : \
+             open /nofile: no such file or directory",
+        ),
+        (
+            [("CONSUL_NAMESPACE", "x")],
+            "CONSUL_NAMESPACE needs Consul Enterprise",
+        ),
+        (
+            [("CONSUL_PARTITION", "default")],
+            "CONSUL_PARTITION needs Consul Enterprise",
+        ),
+    ] {
+        let got = run_with(PROBES, &["kv", "probe"], &vars);
+        let want = (Some(Exit::Error), String::new(), format!("{want}\n"));
+        assert_eq!(got, want);
+    }
+}
+
+// req: SEC-004 (ruling M7-Q10)
+#[test]
+fn no_output_holds_the_token() {
+    const TOKEN: &str = "s3cr3t-T0ken";
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = dir.path().join("token");
+    fs::write(&file, TOKEN).expect("written");
+    let file = file.to_str().expect("UTF-8");
+    // It sends back what it got.
+    let (echo, requests) = server(|head| {
+        let len = head.len();
+        format!("HTTP/1.1 500 X\r\nContent-Length: {len}\r\n\r\n{head}")
+    });
+    // Bound, but nobody listens.
+    let closed = {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let _in = runtime.enter();
+        let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+        let any = "127.0.0.1:0".parse().expect("an address");
+        socket.bind(any).expect("a port");
+        socket
+    };
+    let closed_at = closed.local_addr().expect("its address").to_string();
+    let user_part = format!("http://user:{TOKEN}@127.0.0.1:1");
+
+    let given = [
+        (vec![format!("-token={TOKEN}")], vec![]),
+        (vec!["-token".to_owned(), TOKEN.to_owned()], vec![]),
+        (vec![format!("-token-file={file}")], vec![]),
+        (vec![], vec![("CONSUL_HTTP_TOKEN", TOKEN.to_owned())]),
+        (vec![], vec![("CONSUL_HTTP_TOKEN_FILE", file.to_owned())]),
+        (vec![], vec![("CONSUL_HTTP_AUTH", format!("user:{TOKEN}"))]),
+        // cut off, or glued to its flag
+        (vec!["-token=".to_owned(), TOKEN.to_owned()], vec![]),
+        (vec![format!("-token{TOKEN}")], vec![]),
+        (vec![format!("--Token-{TOKEN}=x")], vec![]),
+        (vec![format!("-token:{TOKEN}")], vec![]),
+        (vec![format!("-http-addr={user_part}")], vec![]),
+        (vec![], vec![("CONSUL_HTTP_ADDR", user_part.clone())]),
+    ];
+    let mut texts = 0;
+    for (flags, vars) in &given {
+        for (more, address) in [
+            (&[][..], &*echo),
+            (&["-bogus"], &*echo),
+            (&["-stale=maybe"], &*echo),
+            (&[], "ftp://x"),
+            (&[], &*closed_at),
+            (&["-h"], &*echo),
+            // a write
+            (&["k", "v"], &*closed_at),
+        ] {
+            let flags = flags.iter().map(String::as_str);
+            let args: Vec<&str> = ["kv", "probe"]
+                .into_iter()
+                .chain(flags)
+                .chain(more.iter().copied())
+                .collect();
+            let mut vars: Vec<_> = vars.iter().map(|(n, v)| (*n, v.as_str())).collect();
+            vars.push(("CONSUL_HTTP_ADDR", address));
+            let (exit, out, err) = run_with(PROBES, &args, &vars);
+            let want = if more == ["-h"] && !err.contains("flag provided") && out.contains("Usage")
+            {
+                Exit::Ok
+            } else {
+                Exit::Error
+            };
+            assert_eq!(exit, Some(want), "{args:?}: {err}");
+            assert!(!format!("{out}{err}").contains("s3cr3t"), "{out}{err}");
+            // Base64 of `user:s3cr3t-T0ken`
+            assert!(!format!("{out}{err}").contains("dXNlcjpz"), "{out}{err}");
+            texts += 1;
+        }
+    }
+    assert_eq!(texts, 12 * 7);
+    // The server got the token in all ways that there are.
+    let sent = requests
+        .try_iter()
+        .filter(|head| head.contains("s3cr3t") || head.contains("dXNlcjpz"));
+    assert_eq!(sent.count(), 6);
+    // Before the command, or in its place.
+    for args in [
+        &[TOKEN][..],
+        &["operator", TOKEN],
+        &["help", TOKEN],
+        &["help", "version", TOKEN],
+        &["version", TOKEN],
+        &["acl", TOKEN],
+    ] {
+        let (_, out, err) = run_with(TREE, args, &[]);
+        assert!(!format!("{out}{err}").contains("s3cr3t"), "{out}{err}");
+    }
+}
+
+// req: CLI-001
+#[test]
+fn the_binary_runs_the_agent() {
+    for args in [
+        &["agent"][..],
+        &["agent", "-h"],
+        &["agent", "-dev"],
+        &["help", "agent"],
+        &["help", "agent", "x"],
+    ] {
+        let got = run_with(TREE, args, &[]);
+        assert_eq!(got, (None, String::new(), String::new()), "{args:?}");
+    }
+}
+
+// req: CLI-002
+#[test]
+fn arguments_that_are_no_text() {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let bad = |start: &str| OsString::from_vec([start.as_bytes(), &[0xff]].concat());
+    let words = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
+    let (exit, _, err) = run_os(TREE, vec![bad("")], &[]);
+    assert_eq!(exit, Some(Exit::Error));
+    assert!(err.starts_with("unknown command (it is not shown"), "{err}");
+    // An argument may be any bytes, a path as well, but not a text.
+    let probe = |arg| [words(&["kv", "probe"]), vec![arg]].concat();
+    let vars = [("CONSUL_HTTP_ADDR", "ftp://x")];
+    let scheme = "Error connecting to Consul agent: Unknown protocol scheme: ftp\n";
+    assert_eq!(run_os(PROBES, probe(bad("k")), &vars).2, scheme);
+    assert_eq!(run_os(PROBES, probe(bad("-ca-path=/x")), &vars).2, scheme);
+    let (exit, _, err) = run_os(PROBES, probe(bad("-datacenter=x")), &vars);
+    assert_eq!(exit, Some(Exit::Error));
+    assert!(err.starts_with("invalid UTF-8"), "{err}");
+}

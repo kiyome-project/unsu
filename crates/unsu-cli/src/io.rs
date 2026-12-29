@@ -1,0 +1,188 @@
+//! The streams of a command (ruling M7-Q15): all output goes through [`Io`], and it decides the exit
+//! code if standard output does not take it.
+
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+use unsu_api::os_text;
+
+/// How `unsu` ends (cli.md §4, ruling M7-Q5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// 0.
+    Ok,
+    /// 1: any error.
+    Error,
+    /// 2: `members` without a match; the child of `lock -child-exit-code` failed.
+    NoMatch,
+    /// 127: no command, or one that does not exist.
+    Unknown,
+    /// 141: nobody reads standard output any more. A shell shows this for SIGPIPE (cli.md §4.2).
+    ClosedPipe,
+}
+
+impl From<Exit> for ExitCode {
+    fn from(exit: Exit) -> Self {
+        Self::from(match exit {
+            Exit::Ok => 0,
+            Exit::Error => 1,
+            Exit::NoMatch => 2,
+            Exit::Unknown => 127,
+            Exit::ClosedPipe => 141,
+        })
+    }
+}
+
+/// Why a command ends early.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// Nobody reads standard output any more: no text, exit 141.
+    ClosedPipe,
+    /// A line for standard error, exit 1.
+    Failed(String),
+}
+
+/// Standard input, output and error.
+pub struct Io<'a> {
+    /// Standard input.
+    pub stdin: &'a mut dyn Read,
+    stdout: &'a mut dyn Write,
+    stderr: &'a mut dyn Write,
+    /// Why standard output takes nothing any more.
+    broken: Option<Stop>,
+}
+
+impl<'a> Io<'a> {
+    /// The three streams of a process, or those of a test.
+    pub fn new(
+        stdin: &'a mut dyn Read,
+        stdout: &'a mut dyn Write,
+        stderr: &'a mut dyn Write,
+    ) -> Self {
+        Self {
+            stdin,
+            stdout,
+            stderr,
+            broken: None,
+        }
+    }
+
+    /// Writes `bytes` to standard output. A command that writes to the cluster goes on after an
+    /// error; [`finish`](Self::finish) knows of it.
+    ///
+    /// # Errors
+    /// [`Stop`], also for each call after the first that failed.
+    pub fn out(&mut self, bytes: &[u8]) -> Result<(), Stop> {
+        if self.broken.is_none() {
+            self.broken = self.stdout.write_all(bytes).err().map(|e| stop(&e));
+        }
+        self.broken.clone().map_or(Ok(()), Err)
+    }
+
+    /// Writes `line` and a newline to standard error. If that fails there is nobody to tell.
+    pub fn err(&mut self, line: &str) {
+        let _ = writeln!(self.stderr, "{line}");
+    }
+
+    /// Flushes standard output and gives the exit code for a command that ended with `exit`.
+    #[must_use]
+    pub fn finish(mut self, exit: Exit) -> Exit {
+        if self.broken.is_none() {
+            self.broken = self.stdout.flush().err().map(|e| stop(&e));
+        }
+        match self.broken.take() {
+            Some(_) if exit == Exit::Error => exit,
+            Some(Stop::ClosedPipe) => Exit::ClosedPipe,
+            Some(Stop::Failed(why)) => {
+                self.err(&why);
+                Exit::Error
+            }
+            None => exit,
+        }
+    }
+}
+
+fn stop(e: &io::Error) -> Stop {
+    match e.kind() {
+        io::ErrorKind::BrokenPipe => Stop::ClosedPipe,
+        // unsu text
+        _ => Stop::Failed(format!("cannot write to standard output: {}", os_text(e))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fails, if `lazy` only when it is flushed.
+    struct Broken {
+        kind: io::ErrorKind,
+        lazy: bool,
+    }
+
+    impl Write for Broken {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.lazy {
+                Ok(bytes.len())
+            } else {
+                Err(self.kind.into())
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(self.kind.into())
+        }
+    }
+
+    /// What a command gives whose output breaks, that ends with `exit`, and standard error.
+    fn end(kind: io::ErrorKind, lazy: bool, exit: Exit) -> (Result<(), Stop>, Exit, String) {
+        let (mut out, mut err) = (Broken { kind, lazy }, Vec::new());
+        let mut stdin = io::empty();
+        let mut io = Io::new(&mut stdin, &mut out, &mut err);
+        let first = io.out(b"a line\n");
+        assert_eq!(io.out(b"another\n"), first);
+        let exit = io.finish(exit);
+        (first, exit, String::from_utf8(err).expect("UTF-8"))
+    }
+
+    // req: CLI-002 (ruling M7-Q15; `fixtures/cli/more/f10-output.txt`)
+    #[test]
+    fn a_closed_pipe_is_quiet() {
+        let pipe = io::ErrorKind::BrokenPipe;
+        for (lazy, first) in [(false, Err(Stop::ClosedPipe)), (true, Ok(()))] {
+            for exit in [Exit::Ok, Exit::NoMatch] {
+                let want = (first.clone(), Exit::ClosedPipe, String::new());
+                assert_eq!(end(pipe, lazy, exit), want);
+            }
+            // An error that the command told of counts more.
+            assert_eq!(end(pipe, lazy, Exit::Error).1, Exit::Error);
+        }
+    }
+
+    // req: CLI-002 (ruling M7-Q15)
+    #[test]
+    fn a_full_disk_is_an_error() {
+        let full = io::ErrorKind::StorageFull;
+        let text = "cannot write to standard output: no storage space";
+        let (first, exit, err) = end(full, false, Exit::Ok);
+        assert_eq!(first, Err(Stop::Failed(text.to_owned())));
+        assert_eq!((exit, err), (Exit::Error, format!("{text}\n")));
+        let (first, exit, err) = end(full, true, Exit::Ok);
+        assert_eq!(first, Ok(()));
+        assert_eq!((exit, err), (Exit::Error, format!("{text}\n")));
+        // The command has told of an error already.
+        let (_, exit, err) = end(full, false, Exit::Error);
+        assert_eq!((exit, err), (Exit::Error, String::new()));
+    }
+
+    // req: CLI-002
+    #[test]
+    fn output_goes_where_it_belongs() {
+        let (mut stdin, mut out, mut err) = (io::empty(), Vec::new(), Vec::new());
+        let mut io = Io::new(&mut stdin, &mut out, &mut err);
+        assert_eq!(io.out(b"\xff\n"), Ok(()));
+        io.err("a line");
+        assert_eq!(io.finish(Exit::NoMatch), Exit::NoMatch);
+        assert_eq!((&*out, &*err), (&b"\xff\n"[..], &b"a line\n"[..]));
+    }
+}
