@@ -25,7 +25,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{error, info, warn};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
-use unsu_config::{Config, ConfigError, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
 use unsu_dns::{Dns, DnsServer};
 use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
@@ -87,14 +87,6 @@ pub(crate) fn unsupported(text: &str) -> String {
     }
 }
 
-fn format(v: &str) -> Result<Format, &'static str> {
-    match v {
-        "hcl" => Ok(Format::Hcl),
-        "json" => Ok(Format::Json),
-        _ => Err("must be 'hcl' or 'json'"),
-    }
-}
-
 /// The flags of cli.md §5.1 that unsu has. As with Go's `flag`, the last of a repeated one counts.
 #[derive(clap::Args)]
 #[command(args_override_self = true)]
@@ -113,7 +105,7 @@ pub(crate) struct Args {
     #[arg(long, value_name = "PATH", value_parser = PathBufValueParser::new().map(Source::Dir))]
     config_dir: Vec<Source>,
     /// The format of all config files, whatever their extension: hcl or json
-    #[arg(long, value_name = "FORMAT", value_parser = format)]
+    #[arg(long, value_name = "FORMAT", value_parser = str::parse::<Format>)]
     config_format: Option<Format>,
     /// A piece of HCL config, which counts over files and flags; repeatable
     #[arg(long, value_name = "FRAGMENT", value_parser = StringValueParser::new().map(Source::Hcl))]
@@ -437,7 +429,7 @@ async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Ag
 /// # Errors
 /// Why the agent cannot run with it.
 fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> {
-    let mut loaded = load(sources).map_err(|e| refusal(&e))?;
+    let mut loaded = load(sources).map_err(|e| e.refusal())?;
     let config = &mut loaded.config;
     if !config.server {
         // unsu text
@@ -449,7 +441,7 @@ fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> 
     }
     let private = unsu_sys::private_ipv4()
         .map_err(|e| format!("cannot list the addresses of this host: {e}"))?;
-    unsu_config::resolve_advertise(config, &private).map_err(|e| refusal(&e))?;
+    unsu_config::resolve_advertise(config, &private).map_err(|e| e.refusal())?;
     if let Some(dev) = dev
         && let Some(given) = config.data_dir.replace(dev)
     {
@@ -460,20 +452,6 @@ fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> 
         ));
     }
     Ok(loaded)
-}
-
-/// `e` as the agent prints it: with its file, and in the wrapper of config.md §9.8 for an unknown
-/// key and of §3.1 for a wrong type (ruling M4c-Q35).
-fn refusal(e: &ConfigError) -> String {
-    match e {
-        ConfigError::Key { source_name, error } => match **error {
-            ConfigError::WrongType { .. } => format!(
-                "failed to parse {source_name}: decoding failed due to the following error(s):\n\n{error}"
-            ),
-            _ => format!("failed to parse {source_name}: 1 error occurred:\n\t* {error}\n\n"),
-        },
-        _ => e.to_string(),
-    }
 }
 
 /// Logs what the operator should know of a config, never a value of an ignored key.
