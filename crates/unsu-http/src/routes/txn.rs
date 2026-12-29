@@ -16,7 +16,7 @@ use unsu_structs::{
     TxnServiceOp,
 };
 
-use super::kv::{ABSOLUTE, TRAVERSAL};
+use super::kv::{ABSOLUTE, BLANK, TRAVERSAL, has_blank_end};
 use super::{PUT, WriteArgs};
 use crate::body::{Cap, bytes};
 use crate::budget::{Charge, no_room};
@@ -201,6 +201,8 @@ fn check_key(key: &str) -> Result<(), Response> {
         ABSOLUTE
     } else if key.split('/').any(|segment| segment == "..") {
         TRAVERSAL
+    } else if has_blank_end(key) {
+        BLANK
     } else {
         return Ok(());
     };

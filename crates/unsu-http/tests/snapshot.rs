@@ -201,6 +201,22 @@ fn a_restore_replaces_the_state() {
     });
 }
 
+// req: KV-001, SNAP-001
+#[test]
+fn keys_that_the_routes_refuse_are_restored() {
+    on_host("", async |host| {
+        for key in [" lead", "trail "] {
+            put(&host.server, key, 0, b"v").await;
+        }
+        let archive = get(&host.app, PATH).await.body;
+        let deleted = send(&host.app, request("DELETE", "/v1/kv/?recurse")).await;
+        assert_eq!((deleted.status.as_u16(), deleted.text()), (200, "true"));
+        assert_eq!(restore(&host.app, "", archive).await, (200, String::new()));
+        let keys = get(&host.app, "/v1/kv/?keys").await.json();
+        assert_eq!(keys, json!([" lead", "trail "]));
+    });
+}
+
 // req: API-001, SNAP-001
 #[test]
 fn a_refused_restore_changes_nothing() {

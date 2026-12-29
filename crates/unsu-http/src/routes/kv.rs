@@ -25,6 +25,8 @@ const SEPARATOR_MAX: usize = 512;
 /// http-api.md §9.3, also for the keys of a transaction.
 pub(super) const ABSOLUTE: &str = "invalid key name, must not begin with '/'";
 pub(super) const TRAVERSAL: &str = "invalid key name, path traversal is not allowed";
+/// `fixtures/cli/more/f8-keys.txt`, `f17-txn.txt`.
+pub(super) const BLANK: &str = "invalid key name, leading/trailing spaces are not allowed";
 
 pub(super) fn router() -> Router<Api> {
     route_below(KV, METHODS, get(entries).put(put).delete(delete))
@@ -37,6 +39,21 @@ pub(super) fn router() -> Router<Api> {
 pub(crate) fn key(uri: &Uri) -> Result<String, Response> {
     let sent = rest(uri, KV)?;
     cleaned(&sent).map_err(|problem| text(StatusCode::INTERNAL_SERVER_ERROR, problem))
+}
+
+/// Whether `key` has a blank in front or behind. The routes refuse such a key and the store does not:
+/// an old log or a snapshot can have one.
+pub(super) fn has_blank_end(key: &str) -> bool {
+    key.starts_with(' ') || key.ends_with(' ')
+}
+
+/// Refuses a `key` that [`has_blank_end`]. Not for a prefix, which is not recorded: only so can a
+/// stored key of this kind be read and deleted.
+fn refuse_blank_end(key: &str) -> Result<(), Response> {
+    if has_blank_end(key) {
+        return Err(text(StatusCode::INTERNAL_SERVER_ERROR, BLANK));
+    }
+    Ok(())
 }
 
 /// http-api.md §3.7, §9.10.
@@ -80,8 +97,11 @@ async fn entries(
 ) -> Result<Response, Response> {
     let key = key(&uri)?;
     let (keys, recurse) = (query.flag("keys"), query.flag("recurse"));
-    if key.is_empty() && !keys && !recurse {
-        return Err(missing_key());
+    if !keys && !recurse {
+        if key.is_empty() {
+            return Err(missing_key());
+        }
+        refuse_blank_end(&key)?;
     }
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     if keys {
@@ -133,6 +153,7 @@ async fn put(
     if key.is_empty() {
         return Err(missing_key());
     }
+    refuse_blank_end(&key)?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     refuse_two_of(&query, &["cas", "acquire", "release"])?;
     let flags = number(&query, "flags")?.unwrap_or_default();
@@ -164,8 +185,11 @@ async fn delete(
 ) -> Result<Response, Response> {
     let key = key(&uri)?;
     let recurse = query.flag("recurse");
-    if key.is_empty() && !recurse {
-        return Err(missing_key());
+    if !recurse {
+        if key.is_empty() {
+            return Err(missing_key());
+        }
+        refuse_blank_end(&key)?;
     }
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     refuse_two_of(&query, &["cas", "recurse"])?;
