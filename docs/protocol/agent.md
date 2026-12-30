@@ -621,7 +621,7 @@ Why tests of phase 1 fail with the help (51):
 | Tests | Reason |
 |---|---|
 | 34 | a route that is not there yet: `agent/service/...`, `agent/check/...`, `agent/services`, `agent/checks`, `agent/monitor` and the like |
-| 11 | the server's own node: Consul's has `TaggedAddresses` `lan`, `lan_ipv4`, `wan`, `wan_ipv4` and in `Meta` also `consul-network-segment` (empty) and what `node_meta` says; unsu's only `consul-version` |
+| 11 | the server's own node: Consul's has `TaggedAddresses` `lan`, `lan_ipv4`, `wan`, `wan_ipv4` and in `Meta` also `consul-network-segment` (empty) and what `node_meta` says; unsu's had only `consul-version` when this was measured. Since M8-Q29 only `node_meta` is missing; the tests were not run again |
 | 2 | `operator/raft/peer` with `DELETE`: 500 `a Raft configuration change is in progress; try again`; passed in one earlier run |
 | 1 | `?cached` on `catalog/service`: no sign of a cache in the answer |
 | 1 | a transaction with writes (`TestAPI_ClientTxnWrite`); why was not looked into |

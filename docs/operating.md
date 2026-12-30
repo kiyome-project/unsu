@@ -495,7 +495,7 @@ unsu snapshot restore /var/backups/unsu/today.snap
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. A new leader, or one that restarts, gives them the whole 60 seconds again. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined. Their sessions are those of the backup.
+- **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. A new leader, or one that restarts, gives them the whole 60 seconds again. A single server that no agent has joined waits 10 minutes instead. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined. Their sessions are those of the backup.
 - **The settings of autopilot are those of the backup afterwards**, `min_quorum` too, and the config files do not count any more. Consul has 0 by default. So after a restore from Consul: `unsu operator autopilot set-config -min-quorum=3`, and look with `get-config`.
 - **End what runs under a lock before**, with `unsu lock`, `consul lock` or a client of your own: see "Locks".
 - **The file is checked first**, and one that is cut, damaged or followed by more bytes, as by a tar program that pads its archives, is not sent: `Nothing was sent to the server.`
@@ -528,7 +528,7 @@ Four risks to know, as long as there are no ACLs:
 
 ### Coming from Consul
 
-Set up the unsu servers in the same datacenter and wait until they have a leader. Stop what writes to Consul, then `consul snapshot save` there and `unsu snapshot restore` here. Set `min_quorum` again (above), and let the agents join within 60 seconds. Config entries, intentions, ACLs and the CA are kept, but have no effect in unsu.
+Set up the unsu servers in the same datacenter and wait until they have a leader. Stop what writes to Consul, then `consul snapshot save` there and `unsu snapshot restore` here. **Stop the Consul servers after the backup, before the first agent changes**: an agent remembers its old servers, and with the same datacenter and `encrypt` it can join both clusters into one. Set `min_quorum` again (above), and let the agents join within 60 seconds. Config entries, intentions, ACLs and the CA are kept, but have no effect in unsu.
 
 ### Going back to Consul
 
@@ -597,7 +597,8 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 
 ### When the leader fails
 
-- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`; one that the old leader may have taken already fails at once or after up to 14 s. Let programs try again for 30 s.
+- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`; one that the old leader may have taken already fails at once or after up to 14 s. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
+- `the leader is heard from, but refuses the connections of this server` in the log of another server: it can hear the leader and not reach it, so what clients ask there waits 7 s and fails with `No cluster leader`. Look for a firewall on port 8300 of the leader. At most one line a minute.
 - **Before a planned stop move the leadership**, which takes a moment: `unsu operator raft transfer-leader`.
 - `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` ends it.
 - **What differs from Consul:** a server that was frozen or cut off for longer than some seconds can cost the leader its place when it comes back. Nothing is lost, but there are no writes for 6 to 17 s until the next leader is there.
