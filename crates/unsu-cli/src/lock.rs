@@ -379,17 +379,7 @@ impl Lock {
             self.say(io, "Child terminated");
         }
         if !ended.left.is_empty() {
-            let left: Vec<_> = ended.left.iter().map(ToString::to_string).collect();
-            let lost = if lost.is_some() {
-                "The lock was lost, but "
-            } else {
-                ""
-            };
-            // unsu text
-            return Err(Stop::Failed(format!(
-                "{lost}the command could not be ended: still running: {}",
-                left.join(", ")
-            )));
+            return Err(Stop::Failed(not_ended(&ended.left, lost.is_some())));
         }
         if let Some(why) = lost {
             // unsu text (ruling M7-Q32: not only with -verbose)
@@ -479,6 +469,21 @@ impl Signals {
 #[expect(clippy::needless_pass_by_value, reason = "for `map_err`")]
 fn cannot_end(e: io::Error) -> Stop {
     Stop::Failed(format!("Error running handler: {}", os_text(&e)))
+}
+
+/// Who goes on.
+fn not_ended(left: &[i32], is_lost: bool) -> String {
+    let left: Vec<_> = left.iter().map(ToString::to_string).collect();
+    let lost = if is_lost {
+        "The lock was lost, but "
+    } else {
+        ""
+    };
+    // unsu text
+    format!(
+        "{lost}the command could not be ended: still running: {}",
+        left.join(", ")
+    )
 }
 
 /// Why `program` did not start (cli.md §6.5.7).

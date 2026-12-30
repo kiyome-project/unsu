@@ -307,6 +307,10 @@ fn an_unknown_command_is_named_unless_it_may_be_a_secret() {
         (&["b3aa1c5e-0000"], hidden),
         (&["operator", "bogus"], hidden),
         (&["help", "bogus"], "unknown command: bogus"),
+        // These have a meaning only as the first word.
+        (&["help", "help"], "unknown command: help"),
+        (&["kv", "help"], hidden),
+        (&["kv", "-version"], hidden),
     ] {
         let (_, _, err) = run_with(TREE, args, &[]);
         assert_eq!(err.lines().next(), Some(want), "{args:?}");

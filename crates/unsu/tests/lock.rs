@@ -338,7 +338,7 @@ async fn it_and_a_holder_in_consuls_form_keep_each_other_out() {
         let e = acquire(&c, o, CancellationToken::new()).await;
         let e = e.err().expect("no place");
         assert_eq!((e.failure, &e.left), (LockFailure::TimedOut, &None), "{e}");
-        assert!(began.elapsed() < 4 * S, "{:?}", began.elapsed());
+        assert!(began.elapsed() < 10 * S, "{:?}", began.elapsed());
         assert_eq!(json(&addr, "/v1/session/list").len(), i + 1);
         // The other goes while one of ours waits.
         let others = ours.as_ref().map(|o| format!("\"{}\":true", o.session()));

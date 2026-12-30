@@ -69,3 +69,12 @@ fn why_a_child_failed() {
     };
     assert_eq!(why, "Error running handler: no child processes");
 }
+
+// req: LOCK-001: never that a command was ended if it was not.
+#[test]
+fn a_command_that_goes_on_is_named() {
+    let why = "the command could not be ended: still running: ";
+    assert_eq!(not_ended(&[7], false), format!("{why}7"));
+    let want = format!("The lock was lost, but {why}7, 12");
+    assert_eq!(not_ended(&[7, 12], true), want);
+}
