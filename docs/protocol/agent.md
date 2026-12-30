@@ -544,6 +544,24 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 
 **For M10.** An agent of ours needs nothing at a leader change; must take `grpc-status` 10 as "start anew without an index"; must drop its state at `{3: 1}`. A server of ours may answer every index with `{3: 1}` and a snapshot: Consul's does so too in most cases.
 
+### 11.5 The datacenter of a subscription (B6)
+
+`m10/b6.py`: a server and a client agent of `dc1`, a server of `dc2` in the WAN pool; `other` is a datacenter that nobody knows.
+
+| Field 5 at a server of `dc1` | What comes |
+|---|---|
+| absent, empty, `dc1` | the instances of `dc1` |
+| `dc2` | the instances of `dc2`, with its indexes, and later events; with an index in field 4 first `{3: 1}`. The server fetches them |
+| `other`, but also `DC1` and `DC2`: **the case of the letters counts** | nothing for 11 to 13 s, then `grpc-status` 14 `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses` |
+
+| Read at the client agent | `dc=dc2` | `dc=other`, `DC1`, `DC2` |
+|---|---|---|
+| plain | RPC through the server of `dc1` | 500 `rpc error making call: No path to datacenter`, at once |
+| `?index=1&wait=2s` | `Subscribe` with `dc2` in field 5 at a server of `dc1`, `streaming` | **200, `[]`, index 1 after 2 s**; the agent subscribes again and again as in 11.4 |
+| `?cached` | the same | **no answer for a long time**: none in 60 s, or 503 at the next failure. It takes five times the server's 11 s until the agent counts one |
+
+**Rulings of the M10 plan.** Q16 (another datacenter: `grpc-status` 2 `No path to datacenter`) is not what Consul does: it is status 14 after some 12 s, and the text belongs to the RPC.
+
 ## 12. consul-template and envconsul as clients (S2)
 
 `s2.py`: the released images of consul-template v0.43.1 and envconsul v0.14.1 with `-consul-addr` only, each through `proxy.py`, which writes down every request, to one server without ACLs.

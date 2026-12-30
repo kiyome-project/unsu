@@ -1,0 +1,187 @@
+   6.999    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=APIGateway
+   7.000    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=HTTPRoute
+   7.000    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=TCPRoute
+   7.000    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=BoundAPIGateway
+   7.000    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=InlineCertificate
+   7.000    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=FileSystemCertificate
+   7.000    log s1 [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: controller=apiGatewayController topic=JWTProvider
+   9.429 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+  10.941 d1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 2}} -> 200 true
+  12.451    [absent] subscribes at s1: {1: 1, 10: {1: "web"}}
+  12.451    [empty] subscribes at s1: {1: 1, 5: {}, 10: {1: "web"}}
+  12.451    [dc1] subscribes at s1: {1: 1, 5: "dc1", 10: {1: "web"}}
+  12.451    [DC1] subscribes at s1: {1: 1, 5: "DC1", 10: {1: "web"}}
+  12.451    [dc2] subscribes at s1: {1: 1, 5: "dc2", 10: {1: "web"}}
+  12.451    [DC2] subscribes at s1: {1: 1, 5: "DC2", 10: {1: "web"}}
+  12.451    [other] subscribes at s1: {1: 1, 5: "other", 10: {1: "web"}}
+  12.451    [dc2, index 1] subscribes at s1: {1: 1, 4: 1, 5: "dc2", 10: {1: "web"}}
+  12.451    [other, index 1] subscribes at s1: {1: 1, 4: 1, 5: "other", 10: {1: "web"}}
+  12.614    [empty] message {1: 20, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 20}, 16: {}}}}}
+  12.615    [empty] message {1: 20, 2: 1}
+  12.615    [absent] message {1: 20, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 20}, 16: {}}}}}
+  12.616    [dc1] message {1: 20, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 20}, 16: {}}}}}
+  12.617    [dc1] message {1: 20, 2: 1}
+  12.620    [absent] message {1: 20, 2: 1}
+  12.625    [dc2] message {1: 18, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc2", 7: {1: 18, 2: 18}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 18, 2: 18}, 16: {}}}}}
+  12.625    [dc2] message {1: 18, 2: 1}
+  12.625    [dc2, index 1] message {3: 1}
+  12.625    [dc2, index 1] message {1: 18, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc2", 7: {1: 18, 2: 18}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 18, 2: 18}, 16: {}}}}}
+  12.625    [dc2, index 1] message {1: 18, 2: 1}
+  15.452 === a change in each datacenter
+  15.453 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 3}} -> 200 true
+  15.460    [dc1] message {1: 23, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 23}, 16: {}}}}}
+  15.460    [absent] message {1: 23, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 23}, 16: {}}}}}
+  15.461    [empty] message {1: 23, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 23}, 16: {}}}}}
+  16.963 d1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 4}} -> 200 true
+  16.972    [dc2] message {1: 21, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc2", 7: {1: 18, 2: 18}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 18, 2: 21}, 16: {}}}}}
+  16.974    [dc2, index 1] message {1: 21, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc2", 7: {1: 18, 2: 18}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 18, 2: 21}, 16: {}}}}}
+  19.473 c1: GET health/service/web dc=dc1 -> 200, blocking-query, index 23, X-Cache None, after 0.00 s: ports [3]
+  19.475       c1 -> s1 Health.ServiceNodes {"Datacenter": "dc1", "MinQueryIndex": 0}
+  20.477 c1: GET health/service/web dc=DC1 -> 500, None, index None, X-Cache None, after 0.00 s: rpc error making call: No path to datacenter
+  20.479       c1 -> s1 Health.ServiceNodes {"Datacenter": "DC1", "MinQueryIndex": 0}
+  21.481 c1: GET health/service/web dc=dc2 -> 200, blocking-query, index 21, X-Cache None, after 0.00 s: ports [4]
+  21.482       c1 -> s1 Health.ServiceNodes {"Datacenter": "dc2", "MinQueryIndex": 0}
+  21.483       s1 -> d1 Health.ServiceNodes {"Datacenter": "dc2", "MinQueryIndex": 0}
+  22.485 c1: GET health/service/web dc=DC2 -> 500, None, index None, X-Cache None, after 0.00 s: rpc error making call: No path to datacenter
+  22.486       c1 -> s1 Health.ServiceNodes {"Datacenter": "DC2", "MinQueryIndex": 0}
+  23.478    [other, index 1] headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  23.488 c1: GET health/service/web dc=other -> 500, None, index None, X-Cache None, after 0.00 s: rpc error making call: No path to datacenter
+  23.491       c1 -> s1 Health.ServiceNodes {"Datacenter": "other", "MinQueryIndex": 0}
+  24.492 c1: GET health/service/web?index=1&wait=2s dc=dc1 -> 200, streaming, index 23, X-Cache None, after 0.00 s: ports [3]
+  24.495    gRPC c1 -> s1, stream 1: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  24.495    gRPC c1 -> s1, stream 1: end
+  24.495    gRPC s1 -> c1, stream 1: message {1: 23, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 20, 2: 20}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 20, 2: 23}, 16: {}}}}}
+  24.495    gRPC s1 -> c1, stream 1: message {1: 23, 2: 1}
+  24.781    [other] headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  24.940    [DC1] headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  25.498 c1: GET health/service/web?index=1&wait=2s dc=DC1 -> 200, streaming, index 1, X-Cache None, after 2.00 s: ports []
+  25.500    gRPC c1 -> s1, stream 3: message {1: 1, 5: "DC1", 10: {1: "web"}}
+  25.500    gRPC c1 -> s1, stream 3: end
+  25.512    [DC2] headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  28.502 c1: GET health/service/web?index=1&wait=2s dc=dc2 -> 200, streaming, index 21, X-Cache None, after 0.00 s: ports [4]
+  28.504    gRPC c1 -> s1, stream 5: message {1: 1, 5: "dc2", 10: {1: "web"}}
+  28.504    gRPC c1 -> s1, stream 5: end
+  28.504    gRPC s1 -> c1, stream 5: message {1: 21, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc2", 7: {1: 18, 2: 18}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 18, 2: 21}, 16: {}}}}}
+  28.504    gRPC s1 -> c1, stream 5: message {1: 21, 2: 1}
+  29.506 c1: GET health/service/web?index=1&wait=2s dc=DC2 -> 200, streaming, index 1, X-Cache None, after 2.00 s: ports []
+  29.508    gRPC c1 -> s1, stream 7: message {1: 1, 5: "DC2", 10: {1: "web"}}
+  29.508    gRPC c1 -> s1, stream 7: end
+  32.510 c1: GET health/service/web?index=1&wait=2s dc=other -> 200, streaming, index 1, X-Cache None, after 2.00 s: ports []
+  32.512    gRPC c1 -> s1, stream 9: message {1: 1, 5: "other", 10: {1: "web"}}
+  32.512    gRPC c1 -> s1, stream 9: end
+  35.514 c1: GET health/service/web?cached dc=dc1 -> 200, streaming, index 23, X-Cache HIT, after 0.00 s: ports [3]
+  36.516 c1: GET health/service/web?cached dc=DC1 -> 0, None, index None, X-Cache None, after 60.10 s: no answer: timed out
+  38.788    gRPC s1 -> c1, stream 3: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  38.789    gRPC s1 -> c1, stream 3: end
+  39.890    gRPC c1 -> s1, stream 11: message {1: 1, 5: "DC1", 10: {1: "web"}}
+  39.890    gRPC c1 -> s1, stream 11: end
+  41.021    gRPC s1 -> c1, stream 7: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  41.021    gRPC s1 -> c1, stream 7: end
+  42.083    gRPC c1 -> s1, stream 13: message {1: 1, 5: "DC2", 10: {1: "web"}}
+  42.083    gRPC c1 -> s1, stream 13: end
+  44.837    gRPC s1 -> c1, stream 9: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  44.837    gRPC s1 -> c1, stream 9: end
+  45.803    gRPC c1 -> s1, stream 15: message {1: 1, 5: "other", 10: {1: "web"}}
+  45.803    gRPC c1 -> s1, stream 15: end
+  51.728    gRPC s1 -> c1, stream 11: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  51.729    gRPC s1 -> c1, stream 11: end
+  54.080    gRPC c1 -> s1, stream 17: message {1: 1, 5: "DC1", 10: {1: "web"}}
+  54.080    gRPC c1 -> s1, stream 17: end
+  54.788    gRPC s1 -> c1, stream 13: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  54.788    gRPC s1 -> c1, stream 13: end
+  57.126    gRPC c1 -> s1, stream 19: message {1: 1, 5: "DC2", 10: {1: "web"}}
+  57.126    gRPC c1 -> s1, stream 19: end
+  58.871    gRPC s1 -> c1, stream 15: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  58.871    gRPC s1 -> c1, stream 15: end
+  60.893    gRPC c1 -> s1, stream 21: message {1: 1, 5: "other", 10: {1: "web"}}
+  60.893    gRPC c1 -> s1, stream 21: end
+  64.779    gRPC s1 -> c1, stream 17: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  64.779    gRPC s1 -> c1, stream 17: end
+  68.006    gRPC c1 -> s1, stream 23: message {1: 1, 5: "DC1", 10: {1: "web"}}
+  68.006    gRPC c1 -> s1, stream 23: end
+  69.277    gRPC s1 -> c1, stream 19: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  69.277    gRPC s1 -> c1, stream 19: end
+  72.512    gRPC s1 -> c1, stream 21: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  72.512    gRPC s1 -> c1, stream 21: end
+  73.884    gRPC c1 -> s1, stream 25: message {1: 1, 5: "DC2", 10: {1: "web"}}
+  73.884    gRPC c1 -> s1, stream 25: end
+  76.767    gRPC c1 -> s1, stream 27: message {1: 1, 5: "other", 10: {1: "web"}}
+  76.767    gRPC c1 -> s1, stream 27: end
+  80.391    gRPC s1 -> c1, stream 23: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  80.391    gRPC s1 -> c1, stream 23: end
+  85.815    gRPC s1 -> c1, stream 25: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  85.815    gRPC s1 -> c1, stream 25: end
+  86.014    gRPC c1 -> s1, stream 29: message {1: 1, 5: "DC1", 10: {1: "web"}}
+  86.014    gRPC c1 -> s1, stream 29: end
+  89.020    gRPC s1 -> c1, stream 27: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  89.020    gRPC s1 -> c1, stream 27: end
+  91.747    gRPC c1 -> s1, stream 31: message {1: 1, 5: "DC2", 10: {1: "web"}}
+  91.747    gRPC c1 -> s1, stream 31: end
+  93.539    gRPC c1 -> s1, stream 33: message {1: 1, 5: "other", 10: {1: "web"}}
+  93.539    gRPC c1 -> s1, stream 33: end
+  97.616 c1: GET health/service/web?cached dc=dc2 -> 200, streaming, index 21, X-Cache HIT, after 0.00 s: ports [4]
+  98.355    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses" failure_count=1 key=web topic=ServiceHealth error="max retries exhausted: failed after 5 attempts: rpc error: code = Unava
+  98.355    gRPC s1 -> c1, stream 29: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+  98.356    gRPC s1 -> c1, stream 29: end
+  98.356    gRPC c1 -> s1, stream 35: message {1: 1, 5: "DC1", 10: {1: "web"}}
+  98.356    gRPC c1 -> s1, stream 35: end
+  98.619 c1: GET health/service/web?cached dc=DC2 -> 503, None, index None, X-Cache None, after 5.18 s: max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses
+ 103.797    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses" failure_count=1 key=web topic=ServiceHealth error="max retries exhausted: failed after 5 attempts: rpc error: code = Unava
+ 103.797    gRPC s1 -> c1, stream 31: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 103.797    gRPC s1 -> c1, stream 31: end
+ 103.798    gRPC c1 -> s1, stream 37: message {1: 1, 5: "DC2", 10: {1: "web"}}
+ 103.798    gRPC c1 -> s1, stream 37: end
+ 104.487    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses" failure_count=1 key=web topic=ServiceHealth error="max retries exhausted: failed after 5 attempts: rpc error: code = Unava
+ 104.488    gRPC s1 -> c1, stream 33: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 104.488    gRPC s1 -> c1, stream 33: end
+ 104.488    gRPC c1 -> s1, stream 39: message {1: 1, 5: "other", 10: {1: "web"}}
+ 104.488    gRPC c1 -> s1, stream 39: end
+ 104.799 c1: GET health/service/web?cached dc=other -> 0, None, index None, X-Cache None, after 60.10 s: no answer: timed out
+ 109.731    gRPC s1 -> c1, stream 35: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 109.731    gRPC s1 -> c1, stream 35: end
+ 110.649    gRPC c1 -> s1, stream 41: message {1: 1, 5: "DC1", 10: {1: "web"}}
+ 110.649    gRPC c1 -> s1, stream 41: end
+ 114.902    gRPC s1 -> c1, stream 39: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 114.902    gRPC s1 -> c1, stream 39: end
+ 114.948    gRPC s1 -> c1, stream 37: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 114.949    gRPC s1 -> c1, stream 37: end
+ 115.854    gRPC c1 -> s1, stream 43: message {1: 1, 5: "DC2", 10: {1: "web"}}
+ 115.854    gRPC c1 -> s1, stream 43: end
+ 116.047    gRPC c1 -> s1, stream 45: message {1: 1, 5: "other", 10: {1: "web"}}
+ 116.047    gRPC c1 -> s1, stream 45: end
+ 122.918    gRPC s1 -> c1, stream 41: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 122.919    gRPC s1 -> c1, stream 41: end
+ 125.012    gRPC c1 -> s1, stream 47: message {1: 1, 5: "DC1", 10: {1: "web"}}
+ 125.012    gRPC c1 -> s1, stream 47: end
+ 127.219    gRPC s1 -> c1, stream 45: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 127.219    gRPC s1 -> c1, stream 45: end
+ 128.666    gRPC s1 -> c1, stream 43: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 128.666    gRPC s1 -> c1, stream 43: end
+ 129.198    gRPC c1 -> s1, stream 49: message {1: 1, 5: "other", 10: {1: "web"}}
+ 129.198    gRPC c1 -> s1, stream 49: end
+ 130.888    gRPC c1 -> s1, stream 51: message {1: 1, 5: "DC2", 10: {1: "web"}}
+ 130.888    gRPC c1 -> s1, stream 51: end
+ 137.329    gRPC s1 -> c1, stream 47: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 137.329    gRPC s1 -> c1, stream 47: end
+ 141.859    gRPC c1 -> s1, stream 53: message {1: 1, 5: "DC1", 10: {1: "web"}}
+ 141.859    gRPC c1 -> s1, stream 53: end
+ 141.901    gRPC s1 -> c1, stream 49: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 141.901    gRPC s1 -> c1, stream 49: end
+ 143.223    gRPC s1 -> c1, stream 51: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 143.223    gRPC s1 -> c1, stream 51: end
+ 146.405    gRPC c1 -> s1, stream 55: message {1: 1, 5: "other", 10: {1: "web"}}
+ 146.405    gRPC c1 -> s1, stream 55: end
+ 147.643    gRPC c1 -> s1, stream 57: message {1: 1, 5: "DC2", 10: {1: "web"}}
+ 147.643    gRPC c1 -> s1, stream 57: end
+ 153.250    gRPC s1 -> c1, stream 53: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 153.250    gRPC s1 -> c1, stream 53: end
+ 158.661    gRPC s1 -> c1, stream 57: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 158.661    gRPC s1 -> c1, stream 57: end
+ 158.778    gRPC c1 -> s1, stream 59: message {1: 1, 5: "DC1", 10: {1: "web"}}
+ 158.778    gRPC c1 -> s1, stream 59: end
+ 159.147    gRPC s1 -> c1, stream 55: headers {":status": "200", "content-type": "application/grpc", "grpc-status": "14", "grpc-message": "max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses"}
+ 159.147    gRPC s1 -> c1, stream 55: end
+ 163.153    gRPC c1 -> s1, stream 61: message {1: 1, 5: "other", 10: {1: "web"}}
+ 163.153    gRPC c1 -> s1, stream 61: end
+ 163.979    gRPC c1 -> s1, stream 63: message {1: 1, 5: "DC2", 10: {1: "web"}}
+ 163.979    gRPC c1 -> s1, stream 63: end
