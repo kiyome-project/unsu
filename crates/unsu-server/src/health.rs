@@ -513,14 +513,15 @@ async fn tick(
 /// first of them a new leader may only not have heard the others yet. After another server's
 /// election the line of the new leader says enough.
 fn log_majority(server: &Server, servers: &[ServerHealth], unled: &mut u32) {
-    let (leads, quorum) = {
+    let (leader, leads) = {
         let m = server.0.raft.metrics();
         let m = m.borrow();
-        (m.state == ServerState::Leader, server.has_quorum(&m))
+        // Not `has_quorum`: during a transfer the leader is silent on purpose.
+        (m.state == ServerState::Leader, server.leads(&m))
     };
-    if !leads || quorum {
+    if !leader || leads {
         // unsu text
-        if leads && *unled > 1 {
+        if leader && *unled > 1 {
             info!("a majority of the voters answers again: this server leads");
         }
         *unled = 0;
@@ -1596,6 +1597,42 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_transfer_is_no_lost_majority() {
+        // ruling: M8-Q29: the leader is silent on purpose then, and leads on if it fails.
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        const GONE: &str = "no majority of the voters answers";
+        let logs = capture::Logs::default();
+        let seen = logs.clone();
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            isolate(l, &others);
+            let quorum = || s.has_quorum(&s.0.raft.metrics().borrow());
+            wait_until("no quorum", || !quorum()).await?;
+            let exempt = |until| s.0.transfers.send_modify(|t| t.exempt_until = until);
+            let mut unled = 0;
+            exempt(Some(tokio::time::Instant::now() + Duration::from_secs(5)));
+            for _ in 0..3 {
+                log_majority(&s, &[], &mut unled);
+            }
+            assert_eq!(seen.count(tracing::Level::WARN, GONE), 0);
+            exempt(None);
+            for _ in 0..3 {
+                log_majority(&s, &[], &mut unled);
+            }
+            assert_eq!(seen.count(tracing::Level::WARN, GONE), 1);
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs, || sim.run()).unwrap();
     }
 
     // req: RFT-005

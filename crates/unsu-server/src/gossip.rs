@@ -1267,6 +1267,7 @@ mod tests {
         let options = |dc: &str| {
             let hcl = format!(
                 "node_name = \"{}\"\ndatacenter = \"{dc}\"\nbootstrap_expect = 2147483647\n\
+                 advertise_addr_wan = \"2001:db8:1111:2222:3333:4444:5555:6666\"\n\
                  ports {{\n  server = 65535\n  grpc = 65534\n  grpc_tls = 65533\n  serf_wan = 65532\n}}\n\
                  tls {{\n  internal_rpc {{\n    ca_file = \"ca.pem\"\n  }}\n}}",
                 "n".repeat(63)
@@ -1278,6 +1279,7 @@ mod tests {
         // gossip.md §8.7: 512 bytes.
         let mut lan = options(&"d".repeat(63)).unwrap().lan.serf;
         assert_eq!(lan.tags.get(GROUP_TAG), None);
+        assert!(lan.tags.contains_key(WAN_TAG));
         lan.tags.insert(GROUP_TAG.into(), "f".repeat(32));
         lan.validate().unwrap();
         let used = encode_tags(&lan.tags, 512).unwrap().len();
