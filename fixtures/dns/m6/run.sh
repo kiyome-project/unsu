@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Records the DNS facts F1 to F19 of docs/superpowers/plans/2026-12-28-m6-dns.md from Consul 2.1.1, a black box.
+# Records the DNS facts F1 to F19 of docs/superpowers/plans/2026-12-28-m6-dns.md and R1 to R9 of 2026-12-29-dns-recursors.md
+# from Consul 2.1.1, a black box. R1 to R9 were recorded with P=10.92.84 and P2=10.92.85.
 # Usage: run.sh [f1 f2 ...]   (default: all). Needs podman, python3 and the two images below; no port is published.
 # Each case runs twice on fresh agents; the runs must agree after normalising (probe.py compare). The first is kept as
 # recorded/fN.jsonl, the second stays as recorded/fN.second.jsonl only when they differ.
@@ -12,7 +13,7 @@ NET=unsu_m6dns NET2=unsu_m6dns2
 P=10.89.222 # the first three bytes of every address on NET
 P2=10.89.223
 LABEL=unsu-m6dns
-ALL=(f1 f1b f1c f1d f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19)
+ALL=(f1 f1b f1c f1d f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 r1 r2 r3 r4 r5 r6 r7 r8 r9)
 
 clear_agents() {
     podman ps -aq --filter "label=$LABEL" | xargs -r podman rm -f --depend -t 0 >/dev/null
@@ -297,6 +298,117 @@ f19() {
     agent nolimit 14 "${ONE[@]}" -hcl 'dns_config { enable_truncate = true }'
     agent on5 15 "${ONE[@]}" -hcl 'dns_config { a_record_limit = 5, enable_truncate = true }'
     probe f19 on=$P.11 on20=$P.12 off=$P.13 nolimit=$P.14 on5=$P.15
+}
+
+# odd N [PORT] [NETWORK OPTION]: a resolver whose answers are not in order, at $P.6N
+odd() {
+    podman run -d --label $LABEL --name "m6-odd$1" --memory 256m "${3:---network=$NET:ip=$P.6$1}" -e "PORT=${2:-53}" \
+        -v "$PWD/probe.py:/m6/probe.py:ro,z" -v "$PWD/../query.py:/m6/query.py:ro,z" "$PYTHON" python -B /m6/probe.py odd "$1=0" >/dev/null
+}
+# got N...: what the resolvers got, each line once with its number
+# shellcheck disable=SC2031
+got() {
+    local i
+    for i in "$@"; do podman logs "m6-odd$i" 2>&1 | sort | uniq -c | python3 -c '
+import json, sys
+for x in sys.stdin:
+    n, rec = x.strip().split(" ", 1)
+    print(json.dumps({**json.loads(rec), "times": int(n)}))' >>"$OUT"; done
+}
+BOTH="recursors = [\"$P.61\", \"$P.62\"]"
+
+# two_odd CASE: one agent with two such resolvers
+two_odd() {
+    odd 1
+    odd 2
+    agent def 11 "${ONE[@]}" -hcl "$BOTH"
+    probe "$1" def=$P.11
+    got 1 2
+}
+r1() { two_odd r1; }
+r2() { two_odd r2; }
+r3() { two_odd r3; }
+r5() { two_odd r5; }
+r7() { two_odd r7; }
+r8() { two_odd f4; }
+
+r4() {
+    odd 1
+    odd 2
+    agent closed 11 "${ONE[@]}" -hcl "recursors = [\"$P.61:5999\", \"$P.62\"]"
+    agent only 12 "${ONE[@]}" -hcl "recursors = [\"$P.61:5999\"]"
+    agent twice 13 "${ONE[@]}" -hcl "recursors = [\"$P.61:5999\", \"$P.62:5999\"]"
+    probe r4 closed=$P.11 only=$P.12 twice=$P.13
+    got 1 2
+}
+
+# shellcheck disable=SC2031
+r6() {
+    local a n=10 up=()
+    odd 1
+    odd 2
+    while IFS='|' read -r a hcl; do
+        n=$((n + 1))
+        agent "$a" $n "${ONE[@]}" -hcl "$hcl"
+        case $a in v6*) odd "$n" "$([ "$a" = v6port ] && echo 5300 || echo 53)" "--network=container:m6-$a" ;; esac
+        [ "$a" != name ] || sleep 1
+    done <<END
+name|recursors = ["m6-odd1"]
+nameport|recursors = ["m6-odd1:53"]
+v6|recursors = ["::1"]
+v6brackets|recursors = ["[::1]"]
+v6port|recursors = ["[::1]:5300"]
+port0|recursors = ["$P.61:0"]
+port99999|recursors = ["$P.61:99999"]
+double|recursors = ["$P.61", "$P.61"]
+empty|recursors = [""]
+template|recursors = ["{{ GetPrivateIP }}:5301"]
+templatelist|recursors = ["{{ GetAllInterfaces | include \"name\" \"eth0|lo\" | join \"address\" \" \" }}"]
+two-in-one|recursors = ["$P.61 $P.62"]
+unspecified|recursors = ["0.0.0.0"]
+multicast|recursors = ["224.0.0.1"]
+strategy|$BOTH dns_config { recursor_strategy = "other" }
+strategyempty|$BOTH dns_config { recursor_strategy = "" }
+strategycase|$BOTH dns_config { recursor_strategy = "Random" }
+timeout0|$BOTH dns_config { recursor_timeout = "0s" }
+timeoutneg|$BOTH dns_config { recursor_timeout = "-1s" }
+brackets|recursors = ["[fd00::61]", "$P.61"]
+END
+    sleep 30
+    n=10
+    local listens
+    for a in name nameport v6 v6brackets v6port port0 port99999 double empty template templatelist two-in-one unspecified multicast strategy strategyempty strategycase timeout0 timeoutneg brackets; do
+        n=$((n + 1))
+        listens=false
+        if podman exec "m6-$a" netstat -ltn 2>/dev/null | grep -q ':8500 '; then up+=("$a=$P.$n") listens=true; fi
+        podman logs "m6-$a" 2>&1 | python3 -c '
+import json, re, sys
+keep = {re.sub(r"^\S+T\S+Z? +", "", x.strip()) for x in sys.stdin if re.search(r"ecursor|==> .*(?i:error|invalid)|esolver", x)}
+print(json.dumps({"case": "start", "agent": sys.argv[1], "running": sys.argv[2] == "true", "listens": sys.argv[3] == "true", "log": sorted(keep)}))' "$a" "$(podman inspect --format '{{.State.Running}}' "m6-$a")" $listens >>"$OUT"
+    done
+    probe r6 "${up[@]}"
+    for a in "${up[@]}"; do case $a in v6*) got "${a#*="$P".}" ;; esac; done
+    got 1 2
+}
+
+# shellcheck disable=SC2031
+r9() {
+    local NETX=(--log-driver k8s-file) # journald drops lines
+    agent self 11 "${ONE[@]}" -hcl "recursors = [\"$P.11:8600\"]"
+    agent ping 12 "${ONE[@]}" -hcl "recursors = [\"$P.13:8600\"]"
+    agent pong 13 "${ONE[@]}" -hcl "recursors = [\"$P.12:8600\"]"
+    probe r9 self=$P.11 ping=$P.12
+    local a
+    for a in self ping pong; do
+        podman logs "m6-$a" 2>&1 | python3 -c '
+import json, re, sys
+seen = {}
+for x in sys.stdin:
+    if re.search(r"agent\.dns", x):
+        k = re.sub(r"^\S+T\S+Z? +|\S*:\d{2,}\S*|0x\w+", "", x.strip())
+        seen[k] = seen.get(k, 0) + 1
+print(json.dumps({"case": "loop-log", "agent": sys.argv[1], "running": sys.argv[2] == "true", "lines": seen}))' "$a" "$(podman inspect --format '{{.State.Running}}' "m6-$a")" >>"$OUT"
+    done
 }
 
 podman network exists $NET && { echo "network $NET exists: another run?" >&2; exit 1; }

@@ -1,0 +1,216 @@
+# g5-lost, run 1: the leader is s2; seconds; the servers' answers when they change (* marks `Leader`)
+   0.259   s1 /v1/agent/self: Follower term 2
+   0.261   s2 /v1/agent/self: Leader term 2
+   0.267   s1 /v1/status/leader: s2
+   0.285   s2 /v1/status/leader: s2
+   0.301   s3 /v1/agent/self: Follower term 2
+   0.303   s3 /v1/status/leader: s2
+   0.360   s1 /v1/agent/self: no answer
+   0.367   s1 /v1/status/leader: no answer
+   0.387 === kill s1
+   5.666 s2 -> s1, asked at s2: 500 leadership transfer timeout after 5.051 s
+  15.908 === start s1
+  20.016   s1 /v1/status/leader: s2  (after 19.5 s)
+  20.017   s1 /v1/agent/self: Follower term 2  (after 19.6 s)
+  31.133   s1 /v1/status/leader: no answer
+  31.158   s1 /v1/agent/self: no answer
+  31.214 === kill s1
+  39.385 s2 -> s1, asked at s2: 500 Could not find address for server id 00000000-0000-4000-8000-0000000000f1 after 0.017 s
+  49.561 === start s1
+  50.732   s1 /v1/status/leader: ''  (after 19.4 s)
+  50.733   s1 /v1/agent/self: Follower term 2  (after 19.5 s)
+  51.349   s1 /v1/status/leader: s2
+  64.893 === freeze s1
+  89.689 s2 -> s1, asked at s2: 503 keepalive ping failed to receive ACK within timeout after 24.627 s
+  89.995   s1 /v1/status/leader: no answer  (after 25.1 s)
+  90.003   s1 /v1/agent/self: no answer  (after 25.1 s)
+ 100.165   s1 /v1/status/leader: s2  (after 10.1 s)
+ 100.166   s1 /v1/agent/self: Follower term 2  (after 10.1 s)
+ 100.261 === wake s1
+ 115.716 === freeze s1
+ 123.913 s2 -> s1, asked at s2: 500 Could not find address for server id 00000000-0000-4000-8000-0000000000f1 after 0.021 s
+ 134.005   s1 /v1/status/leader: ''  (after 18.3 s)
+ 134.093 === wake s1
+ 134.108   s1 /v1/status/leader: s2
+ 149.295   s1 /v1/agent/self: no answer
+ 149.334 === kill s1
+ 154.538 s2 -> s1, asked at s3: 500 leadership transfer timeout after 5.024 s
+ 154.674 === start s1
+ 156.529   s1 /v1/agent/self: Follower term 2  (after 7.1 s)
+ 156.631   s1 /v1/agent/self: Candidate term 3
+ 156.673   s3 /v1/agent/self: Follower term 3
+ 156.673   s2 /v1/agent/self: Follower term 3
+ 156.688   s2 /v1/status/leader: s1
+ 156.699   s1 /v1/status/leader: s1
+ 156.711   s3 /v1/status/leader: s1
+ 156.734   s1 /v1/agent/self: Leader term 3
+ 169.998 === freeze s2
+ 194.532 s1 -> s2, asked at s3: 503 keepalive ping failed to receive ACK within timeout after 24.405 s
+ 194.675 === wake s2
+ 210.023 === freeze s2
+ 215.191 s1 -> s2, asked at s3: 500 leadership transfer timeout after 5.014 s
+ 225.290   s2 /v1/status/leader: ''  (after 15.3 s)
+ 225.294   s2 /v1/agent/self: Candidate term 4  (after 15.3 s)
+ 225.317   s3 /v1/agent/self: Follower term 4
+ 225.351   s3 /v1/status/leader: s2
+ 225.352   s1 /v1/status/leader: s2
+ 225.355 === wake s2
+ 225.392   s2 /v1/status/leader: s2
+ 225.397   s2 /v1/agent/self: Leader term 4
+ 225.401   s1 /v1/agent/self: Follower term 4
+## the logs of the servers (raft, autopilot, members; a line that repeats stands once for each server and step)
+   0.314 s2 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error=EOF
+   0.317 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+   2.817 s2 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f1 time=2.500224007s
+   3.545 s2 [WARN]  agent: Syncing node info failed.: error="leadership transfer in progress"
+   3.545 s2 [ERROR] agent.anti_entropy: failed to sync remote state: error="leadership transfer in progress"
+   5.627 s2 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f1 from=10.92.83.1:58790 error="rpc error: code = Unknown desc = leadership transfer timeout"
+   5.730 s2 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+   5.730 s2 [INFO]  agent.server: member failed, marking health critical: member=s1 partition=default
+   5.731 s2 [ERROR] agent.server: failed to reconcile member: member="{s1 10.92.83.11 8301 map[acls:0 build:2.1.1:294ca169 dc:dc1 expect:3 ft_fs:1 ft_si:1 grpc_tls_port:8503 id:00000000-0000-4000-8000-0000000000f1 port:8300 raft_vsn:3 role:consul segment: vsn:2 vsn_max:3
+   5.928 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  10.396 s2 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout"
+  10.490 s2 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f1 fallback=10.92.83.11:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f1"
+  11.221 s2 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error="dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout"
+  15.997 s1 [INFO]  agent.server.raft: initial configuration: index=1 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.92.83.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.92.83.12:8300} {Suffrage:Voter ID:00000000-
+  15.997 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+  15.999 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  16.000 s1 [INFO]  agent.server: Raft data found, disabling bootstrap mode
+  16.000 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+  16.008 s2 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  16.011 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  17.611 s2 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+  31.134 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+  31.185 s2 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error=EOF
+  33.635 s2 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f1 time=2.500430439s
+  37.729 s2 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  37.729 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  37.730 s2 [INFO]  agent.server: member failed, marking health critical: member=s1 partition=default
+  39.344 s2 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f1 from=10.92.83.1:43692 error="rpc error: code = Unknown desc = Could not find address for server id 00000000-0000-4000-8000-0000000000f1
+  41.263 s2 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout"
+  41.273 s2 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f1 fallback=10.92.83.11:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f1"
+  41.855 s2 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error="dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout"
+  49.640 s1 [INFO]  agent.server.raft: initial configuration: index=1 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.92.83.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.92.83.12:8300} {Suffrage:Voter ID:00000000-
+  49.640 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+  49.641 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  49.641 s1 [INFO]  agent.server: Raft data found, disabling bootstrap mode
+  49.641 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+  49.650 s2 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  49.652 s2 [INFO]  agent.server: member joined, marking health alive: member=s1 partition=default
+  49.654 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  51.274 s2 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout"
+  51.302 s2 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+  51.867 s2 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error="dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout"
+  67.237 s2 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f1 time=2.50033288s
+  71.088 s2 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  71.088 s2 [INFO]  agent.server: member failed, marking health critical: member=s1 partition=default
+  71.088 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  74.828 s2 [ERROR] agent.server.raft: failed to pipeline appendEntries: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="write tcp 10.92.83.12:47669->10.92.83.11:8300: use of closed network connection"
+  74.828 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+  74.880 s2 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f1 fallback=10.92.83.11:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f1"
+  75.171 s2 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error="msgpack decode error [pos 2214]: read tcp 10.92.83.12:33641->10.92.83.11:8300: i/o timeout"
+  84.882 s2 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="msgpack decode error [pos 0]: read tcp 10.92.83.12:53955->10.92.83.11:8300: i/o timeout"
+  89.655 s2 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f1 from=10.92.83.1:43548 error="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout"
+ 100.157 s1 [ERROR] agent.server.raft: failed to flush response: error="write tcp 10.92.83.11:8300->10.92.83.12:47669: write: broken pipe"
+ 100.167 s2 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 100.168 s2 [INFO]  agent.server: member joined, marking health alive: member=s1 partition=default
+ 100.171 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 100.175 s2 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+ 118.107 s2 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f1 time=2.500857241s
+ 120.727 s2 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+ 120.728 s2 [INFO]  agent.server: member failed, marking health critical: member=s1 partition=default
+ 120.728 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+ 123.876 s2 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f1 from=10.92.83.1:48036 error="rpc error: code = Unknown desc = Could not find address for server id 00000000-0000-4000-8000-0000000000f1
+ 125.693 s2 [ERROR] agent.server.raft: failed to pipeline appendEntries: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="write tcp 10.92.83.12:39057->10.92.83.11:8300: use of closed network connection"
+ 125.693 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+ 125.746 s2 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f1 fallback=10.92.83.11:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f1"
+ 126.186 s2 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error="msgpack decode error [pos 2706]: read tcp 10.92.83.12:50657->10.92.83.11:8300: i/o timeout"
+ 134.002 s1 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr=10.92.83.12:8300 last-leader-id=00000000-0000-4000-8000-0000000000f2
+ 134.003 s1 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.11:8300 [Candidate]" term=3
+ 134.006 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+ 134.008 s2 [WARN]  agent.server.raft: rejecting pre-vote request since we have a leader: from=10.92.83.11:8300 leader=10.92.83.12:8300 leader-id=00000000-0000-4000-8000-0000000000f2
+ 134.009 s2 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 134.009 s2 [INFO]  agent.server: member joined, marking health alive: member=s1 partition=default
+ 134.010 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 134.011 s3 [WARN]  agent.server.raft: rejecting pre-vote request since we have a leader: from=10.92.83.11:8300 leader=10.92.83.12:8300 leader-id=00000000-0000-4000-8000-0000000000f2
+ 134.019 s1 [ERROR] agent.server.raft: failed to flush response: error="write tcp 10.92.83.11:8300->10.92.83.12:39057: write: broken pipe"
+ 134.019 s2 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+ 149.281 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+ 149.344 s2 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error=EOF
+ 151.782 s2 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f1 time=2.500265267s
+ 154.502 s3 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f1 from=10.92.83.1:42010 error="rpc error: code = Unknown desc = leadership transfer timeout"
+ 154.735 s1 [INFO]  agent.server.raft: initial configuration: index=1 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.92.83.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.92.83.12:8300} {Suffrage:Voter ID:00000000-
+ 154.736 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+ 154.737 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 154.737 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+ 154.738 s1 [INFO]  agent.server: Raft data found, disabling bootstrap mode
+ 154.744 s2 [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: s1
+ 154.746 s3 [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: s1
+ 154.798 s1 [WARN]  agent: Syncing node info failed.: error="rpc error making call: leadership transfer in progress"
+ 154.798 s1 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: leadership transfer in progress"
+ 156.559 s2 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+ 156.619 s1 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.11:8300 [Candidate]" term=3
+ 156.633 s2 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.12:8300 [Follower]" leader-address= leader-id=
+ 156.633 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+ 156.634 s1 [INFO]  agent.server.raft: election won: term=3 tally=2
+ 156.634 s1 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.11:8300 [Leader]"
+ 156.634 s1 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f2
+ 156.634 s1 [INFO]  agent.server: cluster leadership acquired
+ 156.634 s1 [INFO]  agent.server: New leader elected: payload=s1
+ 156.634 s1 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+ 156.634 s2 [INFO]  agent.server.autopilot: reconciliation now disabled
+ 156.634 s2 [INFO]  agent.server: cluster leadership lost
+ 156.634 s3 [ERROR] agent.server.raft: failed to decode incoming command: error="read tcp 10.92.83.13:8300->10.92.83.12:54253: read: connection reset by peer"
+ 156.649 s1 [INFO]  agent.server.autopilot: reconciliation now enabled
+ 156.738 s2 [INFO]  agent.server: New leader elected: payload=s1
+ 156.738 s3 [INFO]  agent.server: New leader elected: payload=s1
+ 172.392 s1 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f2 time=2.501029056s
+ 175.087 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.92.83.12
+ 175.287 s1 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.92.83.12
+ 175.287 s1 [INFO]  agent.server: member failed, marking health critical: member=s2 partition=default
+ 179.945 s1 [ERROR] agent.server.raft: failed to pipeline appendEntries: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="write tcp 10.92.83.11:45697->10.92.83.12:8300: use of closed network connection"
+ 179.945 s1 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+ 180.013 s1 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f2 fallback=10.92.83.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f2"
+ 180.168 s1 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.12:8300 backoff time=10ms error="msgpack decode error [pos 2337]: read tcp 10.92.83.11:41109->10.92.83.12:8300: i/o timeout"
+ 190.014 s1 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="msgpack decode error [pos 0]: read tcp 10.92.83.11:43913->10.92.83.12:8300: i/o timeout"
+ 194.503 s3 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f2 from=10.92.83.1:48594 error="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout"
+ 194.607 s1 [WARN]  agent.server.raft: rejecting pre-vote request since we have a leader: from=10.92.83.12:8300 leader=10.92.83.11:8300 leader-id=00000000-0000-4000-8000-0000000000f1
+ 194.607 s2 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr=10.92.83.11:8300 last-leader-id=00000000-0000-4000-8000-0000000000f1
+ 194.607 s2 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.12:8300 [Candidate]" term=4
+ 194.607 s3 [WARN]  agent.server.raft: rejecting pre-vote request since we have a leader: from=10.92.83.12:8300 leader=10.92.83.11:8300 leader-id=00000000-0000-4000-8000-0000000000f1
+ 194.610 s2 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.12:8300 [Follower]" leader-address=10.92.83.11:8300 leader-id=00000000-0000-4000-8000-0000000000f1
+ 194.612 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+ 194.612 s1 [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+ 194.612 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+ 194.616 s1 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+ 194.616 s2 [ERROR] agent.server.raft: failed to flush response: error="write tcp 10.92.83.12:8300->10.92.83.11:45697: write: broken pipe"
+ 194.616 s2 [ERROR] agent.server: error performing anti-entropy sync of federation state: error="node is not the leader"
+ 212.432 s1 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f2 time=2.500706178s
+ 214.796 s1 [WARN]  agent.server.coordinate: Batch update failed: error="leadership transfer in progress"
+ 215.088 s1 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.92.83.12
+ 215.088 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.92.83.12
+ 215.089 s1 [INFO]  agent.server: member failed, marking health critical: member=s2 partition=default
+ 215.089 s1 [ERROR] agent.server: failed to reconcile member: member="{s2 10.92.83.12 8301 map[acls:0 build:2.1.1:294ca169 dc:dc1 expect:3 ft_fs:1 ft_si:1 grpc_tls_port:8503 id:00000000-0000-4000-8000-0000000000f2 port:8300 raft_vsn:3 role:consul segment: vsn:2 vsn_max:3
+ 215.148 s3 [ERROR] agent.http: Request error: method=POST url=/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000f2 from=10.92.83.1:52760 error="rpc error: code = Unknown desc = leadership transfer timeout"
+ 216.635 s1 [ERROR] agent.server: failed to wait for barrier: error="leadership transfer in progress"
+ 219.994 s1 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+ 220.094 s1 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f2 fallback=10.92.83.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f2"
+ 220.094 s1 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.12:8300 backoff time=10ms error="msgpack decode error [pos 2706]: read tcp 10.92.83.11:53473->10.92.83.12:8300: i/o timeout"
+ 225.282 s2 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.12:8300 [Candidate]" term=4
+ 225.293 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+ 225.294 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+ 225.296 s1 [ERROR] agent.server.raft: peer has newer term, stopping replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+ 225.297 s2 [ERROR] agent.server.raft: failed to flush response: error="write tcp 10.92.83.12:8300->10.92.83.11:45403: write: broken pipe"
+ 225.305 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+ 225.305 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+ 225.305 s1 [INFO]  agent.server: cluster leadership lost
+ 225.305 s2 [INFO]  agent.server.raft: election won: term=4 tally=2
+ 225.305 s2 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.12:8300 [Leader]"
+ 225.305 s2 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f1
+ 225.305 s2 [INFO]  agent.server: cluster leadership acquired
+ 225.306 s2 [INFO]  agent.server: New leader elected: payload=s2
+ 225.307 s2 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+ 225.318 s2 [INFO]  agent.server.autopilot: reconciliation now enabled
+ 225.328 s1 [INFO]  agent.server: New leader elected: payload=s2
+ 225.328 s3 [INFO]  agent.server: New leader elected: payload=s2
+ 229.799 s1 [WARN]  agent.server.coordinate: Batch update failed: error="node is not the leader"

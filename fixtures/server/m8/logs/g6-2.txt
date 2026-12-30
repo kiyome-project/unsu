@@ -1,0 +1,167 @@
+# g6, run 2: the leader is s2; seconds; the servers' answers when they change (* marks `Leader`)
+   0.300   s2 /v1/agent/self: Leader term 2
+   0.301   s2 /v1/status/leader: s2
+   0.303   s3 /v1/kv/a?consistent: 404
+   0.333   s2 /v1/operator/raft/configuration?stale: s1 s2* s3
+   0.363   s1 /v1/agent/self: Follower term 2
+   0.364   s3 /v1/operator/raft/configuration?stale: s1 s2* s3
+   0.365   s1 /v1/kv/a?consistent: 404
+   0.375   s3 /v1/agent/self: Follower term 2
+   0.378   s3 /v1/status/leader: s2
+   0.386   s1 /v1/operator/raft/configuration?stale: s1 s2* s3
+   0.405   s1 /v1/status/leader: s2
+   0.427   s2 /v1/kv/a?consistent: 404
+   3.365 === freeze s2
+   9.081   s3 /v1/agent/self: Candidate term 2
+   9.130   s3 /v1/operator/raft/configuration?stale: s1 s2 s3
+   9.155   s3 /v1/status/leader: ''
+  12.648   s3 /v1/agent/self: Follower term 3
+  12.663   s1 /v1/agent/self: Leader term 3
+  12.678   s1 /v1/operator/raft/configuration?stale: s1* s2 s3
+  12.679   s1 /v1/status/leader: s1
+  12.680   s3 /v1/status/leader: s1
+  12.738   s3 /v1/operator/raft/configuration?stale: s1* s2 s3
+  20.999   s1 /v1/operator/raft/configuration?stale: s1* s3
+  21.057   s3 /v1/operator/raft/configuration?stale: s1* s3
+  28.301   s1 /v1/kv/a?consistent: no answer  (after 25.1 s)
+  28.305   s2 /v1/operator/raft/configuration?stale: no answer  (after 25.1 s)
+  28.317   s2 /v1/agent/self: no answer  (after 25.1 s)
+  28.329   s3 /v1/kv/a?consistent: no answer  (after 25.1 s)
+  28.335   s2 /v1/kv/a?consistent: no answer  (after 25.1 s)
+  28.400   s2 /v1/status/leader: no answer  (after 25.1 s)
+  28.408   s1 /v1/kv/a?consistent: 404
+  28.445   s3 /v1/kv/a?consistent: 404
+  44.705   s2 /v1/status/leader: ''  (after 16.2 s)
+  44.710   s2 /v1/operator/raft/configuration?stale: s1 s2 s3  (after 16.3 s)
+  44.717   s2 /v1/agent/self: Follower term 2  (after 16.3 s)
+  44.785   s2 /v1/kv/a?consistent: 404   (after 16.3 s)
+  44.809   s2 /v1/status/leader: s1
+  44.813   s2 /v1/operator/raft/configuration?stale: s1* s2(non-voter) s3
+  44.821   s2 /v1/agent/self: Follower term 3
+  44.828   s1 /v1/operator/raft/configuration?stale: s1* s2(non-voter) s3
+  44.867   s3 /v1/operator/raft/configuration?stale: s1* s2(non-voter) s3
+  44.872 === wake s2
+  47.013   s1 /v1/operator/raft/configuration?stale: no answer
+  47.037   s3 /v1/kv/a?consistent: 500 rpc error getting client: failed to get conn: dial tcp 10.92.83.13:0->10.92.83.11:8300: connect: connection refused
+  47.058   s1 /v1/agent/self: no answer
+  47.073   s1 /v1/status/leader: no answer
+  47.078   s1 /v1/kv/a?consistent: no answer
+  47.133 === kill s1
+  53.637   s2 /v1/status/leader: ''
+  53.677   s2 /v1/operator/raft/configuration?stale: s1 s2(non-voter) s3
+  57.252   s3 /v1/kv/a?consistent: 500 rpc error getting client: failed to get conn: dial tcp 10.92.83.13:0->10.92.83.11:8300: i/o timeout  (after 10.0 s)
+  57.337   s2 /v1/kv/a?consistent: 500 rpc error getting client: failed to get conn: dial tcp 10.92.83.12:0->10.92.83.11:8300: i/o timeout  (after 10.2 s)
+  57.354   s3 /v1/kv/a?consistent: 500 Raft leader not found in server lookup mapping
+  57.766   s3 /v1/status/leader: ''
+  57.799   s3 /v1/agent/self: Candidate term 3
+  57.848   s3 /v1/operator/raft/configuration?stale: s1 s2(non-voter) s3
+  65.157   s2 /v1/kv/a?consistent: 500 No cluster leader  (after 7.7 s)
+  67.420   s3 /v1/kv/a?consistent: 500 No cluster leader  (after 9.6 s)
+ 137.445 === start s1
+ 137.643   s1 /v1/status/leader: ''
+ 137.645   s1 /v1/agent/self: Follower term 3
+ 142.006   s3 /v1/agent/self: Leader term 4
+ 142.014   s1 /v1/agent/self: Follower term 4
+ 142.064   s1 /v1/status/leader: s3
+ 142.065   s2 /v1/operator/raft/configuration?stale: s1 s2(non-voter) s3*
+ 142.082   s3 /v1/operator/raft/configuration?stale: s1 s2(non-voter) s3*
+ 142.085   s3 /v1/status/leader: s3
+ 142.097   s2 /v1/agent/self: Follower term 4
+ 142.102   s2 /v1/status/leader: s3
+ 142.189   s1 /v1/operator/raft/configuration?stale: s1 s2(non-voter) s3*  (after 4.5 s)
+ 142.549   s1 /v1/kv/a?consistent: 404   (after 4.9 s)
+ 142.726   s3 /v1/kv/a?consistent: 404   (after 10.0 s)
+ 143.231   s2 /v1/kv/a?consistent: 404   (after 2.1 s)
+ 152.092   s3 /v1/operator/raft/configuration?stale: s1 s2 s3*
+ 152.096   s2 /v1/operator/raft/configuration?stale: s1 s2 s3*
+ 152.136   s1 /v1/operator/raft/configuration?stale: s1 s2 s3*
+## the logs of the servers (raft, autopilot, members; a line that repeats stands once for each server and step)
+   8.963 s1 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.92.83.12
+   8.964 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.92.83.12
+   9.068 s3 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr=10.92.83.12:8300 last-leader-id=00000000-0000-4000-8000-0000000000f2
+   9.068 s3 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.13:8300 [Candidate]" term=3
+   9.068 s3 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f2 fallback=10.92.83.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f2"
+   9.082 s1 [WARN]  agent.server.raft: rejecting pre-vote request since we have a leader: from=10.92.83.13:8300 leader=10.92.83.12:8300 leader-id=00000000-0000-4000-8000-0000000000f2
+  10.928 s1 [WARN]  agent.server: Raft has a leader but other tracking of the node would indicate that the node is unhealthy or does not exist. The network may be misconfigured.: leader=10.92.83.12:8300
+  10.928 s1 [ERROR] agent: Coordinate update error: error="Raft leader not found in server lookup mapping"
+  12.624 s1 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr=10.92.83.12:8300 last-leader-id=00000000-0000-4000-8000-0000000000f2
+  12.624 s1 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.11:8300 [Candidate]" term=3
+  12.624 s1 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f2 fallback=10.92.83.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f2"
+  12.626 s1 [INFO]  agent.server.raft: pre-vote successful, starting election: term=3 tally=2 refused=0 votesNeeded=2
+  12.645 s3 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.13:8300 [Follower]" leader-address= leader-id=
+  12.646 s1 [INFO]  agent.server.raft: election won: term=3 tally=2
+  12.646 s1 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.11:8300 [Leader]"
+  12.646 s1 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f3
+  12.648 s1 [INFO]  agent.server: cluster leadership acquired
+  12.648 s1 [INFO]  agent.server: New leader elected: payload=s1
+  12.648 s1 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+  12.693 s1 [INFO]  agent.server.autopilot: reconciliation now enabled
+  12.699 s1 [INFO]  agent.server: member failed, marking health critical: member=s2 partition=default
+  12.761 s3 [INFO]  agent.server: New leader elected: payload=s1
+  15.157 s1 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f2 time=2.51104834s
+  19.080 s3 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="msgpack decode error [pos 0]: read tcp 10.92.83.13:38999->10.92.83.12:8300: i/o timeout" term=3
+  20.975 s1 [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-0000000000f2 name=s2 address=10.92.83.12:8300
+  20.976 s1 [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s2 10.92.83.12
+  20.978 s1 [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-0000000000f2 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.92.83.13:8300} {Suffrage:Voter ID:00000000-0000-400
+  20.993 s1 [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-0000000000f2 last-index=31
+  21.004 s1 [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-0000000000f2
+  21.005 s1 [INFO]  agent.server: deregistering member: member=s2 partition=default reason=left
+  21.162 s3 [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s2 10.92.83.12
+  22.626 s1 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="msgpack decode error [pos 0]: read tcp 10.92.83.11:34593->10.92.83.12:8300: i/o timeout" term=3
+  22.648 s1 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="msgpack decode error [pos 0]: read tcp 10.92.83.11:53147->10.92.83.12:8300: i/o timeout"
+  22.697 s1 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.12:8300 backoff time=10ms error="msgpack decode error [pos 0]: read tcp 10.92.83.11:41359->10.92.83.12:8300: i/o timeout"
+  44.709 s2 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.12:8300 [Follower]" leader-address= leader-id=
+  44.710 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+  44.714 s2 [INFO]  agent.server.autopilot: reconciliation now disabled
+  44.724 s2 [INFO]  agent.server: cluster leadership lost
+  44.725 s2 [INFO]  agent.server: New leader elected: payload=s1
+  44.726 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+  44.726 s1 [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000f2 server-addr=10.92.83.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.92.83.13:8300} {Suffrage:Voter ID:00
+  44.726 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+  44.760 s2 [WARN]  agent.server.raft: rejecting pre-vote request since our last term is greater: candidate=10.92.83.11:8300 last-term=3 last-candidate-term=2
+  44.761 s1 [WARN]  agent.server.raft: appendEntries rejected, sending older logs: peer="{Nonvoter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" next=32
+  44.761 s2 [WARN]  agent.server.raft: rejecting vote request since our last term is greater: candidate=10.92.83.11:8300 last-term=3 last-candidate-term=2
+  44.761 s2 [WARN]  agent.server.raft: failed to get previous log: previous-index=35 last-index=31 error="log not found"
+  44.764 s1 [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+  44.781 s1 [INFO]  agent.server.raft: pipelining replication: peer="{Nonvoter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+  53.041 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  53.042 s2 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  53.625 s2 [WARN]  agent.server.raft: not part of stable configuration, aborting election
+  57.253 s3 [WARN]  agent.server: Raft has a leader but other tracking of the node would indicate that the node is unhealthy or does not exist. The network may be misconfigured.: leader=10.92.83.11:8300
+  57.254 s3 [WARN]  agent.cache: handling error in Cache.Notify: cache-type=connect-ca-root error="Raft leader not found in server lookup mapping" index=11
+  57.353 s3 [ERROR] agent.http: Request error: method=GET url=/v1/kv/a?consistent from=10.92.83.1:50960 error="Raft leader not found in server lookup mapping"
+  57.753 s3 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr=10.92.83.11:8300 last-leader-id=00000000-0000-4000-8000-0000000000f1
+  57.753 s3 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.13:8300 [Candidate]" term=4
+  57.753 s3 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f1 fallback=10.92.83.11:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f1"
+  57.753 s3 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error=EOF term=4
+  63.531 s3 [WARN]  agent.server.raft: Election timeout reached, restarting election
+  65.155 s2 [ERROR] agent.http: Request error: method=GET url=/v1/kv/a?consistent from=10.92.83.1:36542 error="No cluster leader"
+  67.417 s3 [ERROR] agent.http: Request error: method=GET url=/v1/kv/a?consistent from=10.92.83.1:51114 error="No cluster leader"
+  73.533 s3 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.13:0->10.92.83.11:8300: i/o timeout" term=4
+  75.028 s3 [ERROR] agent: Coordinate update error: error="No cluster leader"
+  76.814 s2 [ERROR] agent: Coordinate update error: error="No cluster leader"
+  79.450 s3 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.13:0->10.92.83.11:8300: connect: no route to host" term=4
+ 137.599 s1 [INFO]  agent.server.raft: initial configuration: index=35 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.92.83.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.92.83.11:8300} {Suffrage:Nonvoter ID:00000
+ 137.600 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+ 137.603 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 137.605 s1 [INFO]  agent.server: Raft data found, disabling bootstrap mode
+ 137.607 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+ 137.608 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 137.624 s2 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+ 141.015 s2 [ERROR] agent.http: Request error: method=GET url=/v1/kv/a?consistent from=10.92.83.1:43022 error="No cluster leader"
+ 141.957 s3 [WARN]  agent.server.raft: Election timeout reached, restarting election
+ 141.957 s3 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.13:8300 [Candidate]" term=4
+ 141.958 s3 [INFO]  agent.server.raft: pre-vote successful, starting election: term=4 tally=2 refused=0 votesNeeded=2
+ 141.979 s3 [INFO]  agent.server.raft: election won: term=4 tally=2
+ 141.979 s3 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.13:8300 [Leader]"
+ 141.980 s3 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f1
+ 141.980 s3 [INFO]  agent.server: cluster leadership acquired
+ 141.980 s3 [INFO]  agent.server: New leader elected: payload=s3
+ 141.987 s3 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+ 142.003 s3 [INFO]  agent.server.raft: pipelining replication: peer="{Nonvoter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+ 142.035 s3 [INFO]  agent.server.autopilot: reconciliation now enabled
+ 142.040 s1 [INFO]  agent.server: New leader elected: payload=s3
+ 142.040 s2 [INFO]  agent.server: New leader elected: payload=s3
+ 142.045 s3 [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+ 152.045 s3 [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000f2 address=10.92.83.12:8300 name=s2
+ 152.052 s3 [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000f2 server-addr=10.92.83.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.92.83.13:8300} {Suffrage:Voter ID:00000

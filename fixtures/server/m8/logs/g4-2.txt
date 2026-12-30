@@ -1,0 +1,121 @@
+# g4, run 2: the leader is s3; seconds; the servers' answers when they change (* marks `Leader`)
+   0.360   s1 /v1/status/leader: s3
+   0.362   s3 /v1/operator/raft/configuration?stale: s1 s2 s3*
+   0.364   s1 /v1/operator/raft/configuration: s1 s2 s3*
+   0.370   s2 /v1/agent/self: Follower term 2
+   0.378   s3 /v1/operator/raft/configuration: s1 s2 s3*
+   0.381   s2 /v1/operator/raft/configuration: s1 s2 s3*
+   0.381   s3 /v1/status/leader: s3
+   0.382   s2 /v1/operator/raft/configuration?stale: s1 s2 s3*
+   0.398   s2 /v1/status/leader: s3
+   0.411   s3 /v1/agent/self: Leader term 2
+   0.422   s1 /v1/operator/raft/configuration?stale: s1 s2 s3*
+   0.438   s1 /v1/agent/self: Follower term 2
+   3.420 $ consul operator raft list-peers -stale, at s3: exit 0
+           | Node  ID                                    Address           State     Voter  RaftProtocol  Commit Index  Trails Leader By
+           | s1    00000000-0000-4000-8000-0000000000f1  10.92.83.11:8300  follower  true   3             23            0 commits
+           | s3    00000000-0000-4000-8000-0000000000f3  10.92.83.13:8300  leader    true   3             23            -
+           | s2    00000000-0000-4000-8000-0000000000f2  10.92.83.12:8300  follower  true   3             23            0 commits
+   3.547   s1 /v1/operator/raft/configuration: no answer
+   3.547   s1 /v1/operator/raft/configuration?stale: no answer
+   3.560   s1 /v1/status/leader: no answer
+   3.604   s1 /v1/agent/self: no answer
+   3.684 === kill s1
+   3.814   s2 /v1/operator/raft/configuration?stale: no answer
+   3.820   s2 /v1/status/leader: no answer
+   3.836   s2 /v1/agent/self: no answer
+   3.851   s2 /v1/operator/raft/configuration: no answer
+   3.947 === kill s2
+   4.837 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+   6.370   s3 /v1/status/leader: ''
+   6.371   s3 /v1/agent/self: Follower term 2
+   6.377   s3 /v1/operator/raft/configuration?stale: s1 s2 s3
+  10.442 $ consul operator raft list-peers -stale, at s3: exit 0
+           | Node  ID                                    Address           State     Voter  RaftProtocol  Commit Index  Trails Leader By
+           | s1    00000000-0000-4000-8000-0000000000f1  10.92.83.11:8300  follower  true   3             23            18446744073709551593 commits
+           | s3    00000000-0000-4000-8000-0000000000f3  10.92.83.13:8300  follower  true   3             27            18446744073709551589 commits
+           | s2    00000000-0000-4000-8000-0000000000f2  10.92.83.12:8300  follower  true   3             26            18446744073709551590 commits
+  14.727   s3 /v1/agent/self: Candidate term 2
+  16.200   s3 /v1/operator/raft/configuration: 500 No cluster leader  (after 9.8 s)
+  18.880 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+  24.358 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+  29.752 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+  35.188 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+  40.627 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+  46.301 $ consul operator raft list-peers -stale, at s3: exit 0, as before
+  52.007 === start s1
+  52.244   s1 /v1/status/leader: ''
+  52.571 === start s2
+  54.208   s1 /v1/agent/self: Follower term 2
+  54.931   s2 /v1/status/leader: ''
+  54.948   s2 /v1/agent/self: Follower term 2
+  57.239   s1 /v1/agent/self: Follower term 3
+  57.248   s2 /v1/agent/self: Follower term 3
+  57.249   s3 /v1/agent/self: Leader term 3
+  57.260   s3 /v1/operator/raft/configuration?stale: s1 s2 s3*
+  57.283   s1 /v1/status/leader: s3
+  57.304   s2 /v1/status/leader: s3
+  57.305   s3 /v1/status/leader: s3
+  57.316   s2 /v1/operator/raft/configuration: s1 s2 s3*  (after 2.4 s)
+  58.204   s1 /v1/operator/raft/configuration?stale: s1 s2 s3*  (after 6.0 s)
+  58.859   s3 /v1/operator/raft/configuration: s1 s2 s3*  (after 4.4 s)
+  58.861   s1 /v1/operator/raft/configuration: s1 s2 s3*  (after 4.7 s)
+  60.149   s2 /v1/operator/raft/configuration?stale: s1 s2 s3*  (after 5.2 s)
+## the logs of the servers (raft, autopilot, members; a line that repeats stands once for each server and step)
+   3.562 s3 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+   3.658 s3 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error=EOF
+   3.816 s3 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+   3.907 s3 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error=EOF
+   3.998 s3 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="dial tcp 10.92.83.13:0->10.92.83.12:8300: connect: connection refused"
+   4.239 s3 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.12:8300 backoff time=10ms error="dial tcp 10.92.83.13:0->10.92.83.12:8300: connect: connection refused"
+   6.063 s3 [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-0000000000f1 time=2.500899098s
+   6.317 s3 [WARN]  agent.server.raft: failed to contact quorum of nodes, stepping down
+   6.317 s3 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.13:8300 [Follower]" leader-address= leader-id=
+   6.317 s3 [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="error computing next serial number: leadership lost while committing log" total_failures=1 suggested_action="Check CA availability, network connectivity, and ACL permissions. Ce
+   6.317 s3 [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="error computing next serial number: leadership lost while committing log" index=1
+   6.318 s3 [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: error computing next serial number: leadership lost while committing log"
+   6.318 s3 [ERROR] agent.server: error performing anti-entropy sync of federation state: error="leadership lost while committing log"
+   6.318 s3 [INFO]  agent.server.autopilot: reconciliation now disabled
+   6.318 s3 [INFO]  agent.server: cluster leadership lost
+   8.735 s3 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s1 10.92.83.11
+  13.735 s3 [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.13:0->10.92.83.11:8300: i/o timeout"
+  14.094 s3 [ERROR] agent.server.raft: failed to heartbeat to: peer=10.92.83.11:8300 backoff time=10ms error="dial tcp 10.92.83.13:0->10.92.83.11:8300: i/o timeout"
+  14.668 s3 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  14.668 s3 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.13:8300 [Candidate]" term=3
+  14.668 s3 [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-0000000000f2 fallback=10.92.83.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-0000000000f2"
+  15.685 s3 [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="No cluster leader" total_failures=2 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate may expire if renewal continues to fail."
+  15.687 s3 [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+  16.189 s3 [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=10.92.83.1:52376 error="No cluster leader"
+  20.925 s3 [WARN]  agent.server.raft: Election timeout reached, restarting election
+  24.668 s3 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}" error="dial tcp 10.92.83.13:0->10.92.83.12:8300: i/o timeout" term=3
+  29.563 s3 [ERROR] agent: Coordinate update error: error="No cluster leader"
+  43.835 s3 [ERROR] agent.server.raft: failed to make requestVote RPC: target="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" error="dial tcp 10.92.83.13:0->10.92.83.11:8300: connect: no route to host" term=3
+  44.022 s3 [INFO]  agent.server.raft: pre-vote campaign failed, waiting for election timeout: term=3 tally=1 refused=2 votesNeeded=2
+  52.135 s1 [INFO]  agent.server.raft: initial configuration: index=1 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.92.83.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.92.83.12:8300} {Suffrage:Voter ID:00000000-
+  52.136 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  52.136 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+  52.139 s1 [INFO]  agent.server: Raft data found, disabling bootstrap mode
+  52.141 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+  52.871 s2 [INFO]  agent.server.raft: initial configuration: index=1 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.92.83.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.92.83.11:8300} {Suffrage:Voter ID:00000000-
+  52.871 s2 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.12:8300 [Follower]" leader-address= leader-id=
+  52.873 s2 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+  52.874 s2 [INFO]  agent.server.autopilot: reconciliation now disabled
+  52.875 s2 [INFO]  agent.server: Raft data found, disabling bootstrap mode
+  52.878 s1 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.92.83.12
+  52.887 s3 [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.92.83.11
+  54.318 s3 [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=10.92.83.1:39540 error="No cluster leader"
+  57.184 s3 [WARN]  agent.server.raft: Election timeout reached, restarting election
+  57.184 s3 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.13:8300 [Candidate]" term=3
+  57.186 s3 [INFO]  agent.server.raft: pre-vote successful, starting election: term=3 tally=2 refused=0 votesNeeded=2
+  57.218 s3 [INFO]  agent.server.raft: election won: term=3 tally=2
+  57.218 s3 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.13:8300 [Leader]"
+  57.218 s3 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f1
+  57.218 s3 [INFO]  agent.server: New leader elected: payload=s3
+  57.218 s3 [INFO]  agent.server: cluster leadership acquired
+  57.220 s1 [WARN]  agent.server.raft: failed to get previous log: previous-index=27 last-index=26 error="log not found"
+  57.220 s3 [WARN]  agent.server.raft: appendEntries rejected, sending older logs: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}" next=27
+  57.237 s2 [WARN]  agent.server.raft: failed to get previous log: previous-index=27 last-index=26 error="log not found"
+  57.240 s3 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+  57.278 s3 [INFO]  agent.server.autopilot: reconciliation now enabled
+  57.335 s1 [INFO]  agent.server: New leader elected: payload=s3
+  57.337 s2 [INFO]  agent.server: New leader elected: payload=s3
