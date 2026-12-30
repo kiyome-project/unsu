@@ -1,0 +1,8 @@
+#!/bin/sh
+# notes how the suite calls its agent, and the agent's log, which has every request; a file for each start
+R=${REAL:-/bin/consul}
+T=$(echo "$*" | sed -n 's#^agent -config-file /tmp/\(Test[^/]*\)/.*#\1#p')
+{ echo "ARGS $*"; for a; do case $a in *.json|*.hcl) [ -f "$a" ] && { echo "CONFIG"; cat "$a"; echo; } ;; esac; done; } >> /out/calls.$RUN
+[ -n "$T" ] || exec $R "$@"
+mkdir -p /out/agents.$RUN; F=/out/agents.$RUN/$T.$$
+mkfifo /tmp/f.$$ && { tee $F < /tmp/f.$$ & } && exec $R "$@" > /tmp/f.$$ 2>&1

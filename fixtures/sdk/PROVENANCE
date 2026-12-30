@@ -1,0 +1,11 @@
+The tests of the Go module github.com/hashicorp/consul/api v1.35.1 (published 2026-11-26, the last before the 2.1.1 build),
+sum h1:fVlGFvYSiNUcHfMLDpMxQypK0xlo7SUB8Y8vcTV6YOc=, with sdk v0.19.1, both MPL-2.0, from proxy.golang.org.
+Recorded by the protocol team on 2026-12-30 with run.sh (spec 02, CR-5: run as a black box, not opened and not kept here).
+
+results.tsv: only names, phases and results.
+  consul-1..3  Consul 2.1.1, the whole suite in one process
+  unsu-1, 2    unsu v0.1.0, built 2026-12-30 (branch m8c-gate, cd79f93), as it is; a process for each test
+  unsu-3, 4    the same with shim-helped: without the config keys it refuses, and with an answer for /v1/agent/connect/ca/roots
+  phase        the highest phase of docs/spec/11 among the routes that the test asked Consul for, and 3 at least if its agent
+               has ACLs. "-": no request to an agent was seen (no agent, or /debug/pprof, or it ends before)
+Made with: python3 phases.py DIR/out consul-1 consul-2 consul-3 unsu-1 unsu-2 unsu-3 unsu-4 > results.tsv

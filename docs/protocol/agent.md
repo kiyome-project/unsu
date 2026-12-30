@@ -476,3 +476,45 @@ Run in containers without a network, with Consul 2.1.1 in the path.
 They cannot be told to use an agent that is there; a program named `consul` in the path works, as with the `api` suite (section 13), and has to take the same config file. Today's unsu refuses that file, so both packages end with `failed to start consul server: api unavailable`.
 
 **Rulings.** P2-Q4: our own templates with the released programs come first. Of the tools' suites only `manager` and the root package of consul-template say anything about Consul; `dependency` would say most and needs Nomad and Vault.
+
+## 13. The test suite of the Go `api` module (S1)
+
+`fixtures/sdk/`: the tests of `github.com/hashicorp/consul/api` v1.35.1 (MPL-2.0), run as a black box in containers without a network. `results.tsv` has each of the 233 tests with its phase and its results; no code of the suite is kept.
+
+### 13.1 How it gets its agent
+
+- It starts **`consul` from the path**: first `consul version -format=json`, then for nearly every test `consul agent -config-file /tmp/TestNAME.../config.json`. Two tests give a second `-config-file` and change it for a reload.
+- The config file is JSON with these keys: `node_name`, `node_id`, `performance.raft_multiplier`, `bootstrap`, `server`, `data_dir`, `segments` (null), `disable_update_check`, `log_level`, `bind_addr`, `addresses`, `ports` (`dns`, `http`, `https`, `serf_lan`, `serf_wan`, `server`, `grpc`, `grpc_tls`), `acl` (`enabled`, `default_policy`, `tokens.agent`, `tokens.master`), `connect` (`enabled`, `ca_config.cluster_id`), `skip_leave_on_interrupt`, `peering.enabled`, `version`; for some tests `primary_datacenter`, `datacenter`, `node_meta`, `ca_file`, `cert_file`, `key_file`.
+- `ports.https` is set in every file, a certificate in hardly any: Consul takes that.
+- It is ready for a test when `status/leader` names one **and `agent/connect/ca/roots` answers 200 with a root in it**; many tests also wait until `serfHealth` of the server is in the catalog. An agent without a CA runs no test at all.
+- It stops the agent with SIGINT.
+
+### 13.2 Results
+
+| Phase | Tests | Consul, runs 1 and 2 | unsu as it is | unsu, helped |
+|---|---|---|---|---|
+| 1 | 125 | 124 | 0 | 74 |
+| 2 | 15 | 15 | 0 | 1 |
+| 3 (ACLs) | 16 | 16 | 0 | 0 |
+| 4 (config entries, CA, connect, peering) | 34 | 34 | 0 | 0 |
+| none: no agent, or `/debug/pprof` | 43 | 39 | 30 | 34 |
+| **all** | **233** | **228** | **30** | **109** |
+
+- **Against Consul 4 always fail**: `TestAPI_SetupTLSConfig`, `TestAPI_ClientTLSOptions`, `TestAPI_Peering_List` and `TestAPI_Peering_Read_ErrorHandling` want certificates from outside the module. Two failed now and then on a busy machine: `TestAPI_OperatorRaftLeaderTransfer` (2 of 3 runs) and `TestAPI_LockLockUnlock` (1 of 3).
+- **unsu as it is refuses the config file**, so no test with an agent runs. In its way, one after the other: the keys `version` and `peering`; `ports.https` above 0 without a certificate; 404 for `agent/connect/ca/roots`; for 16 tests `acl.enabled`, for one a unix socket as `addresses.http`.
+- "Helped" is unsu without these keys and with an answer for the roots (`shim-helped/`), so 109 is what it could do, not what it does.
+
+Why tests of phase 1 fail with the help (51):
+
+| Tests | Reason |
+|---|---|
+| 34 | a route that is not there yet: `agent/service/...`, `agent/check/...`, `agent/services`, `agent/checks`, `agent/monitor` and the like |
+| 11 | the server's own node: Consul's has `TaggedAddresses` `lan`, `lan_ipv4`, `wan`, `wan_ipv4` and in `Meta` also `consul-network-segment` (empty) and what `node_meta` says; unsu's only `consul-version` |
+| 2 | `operator/raft/peer` with `DELETE`: 500 `a Raft configuration change is in progress; try again`; passed in one earlier run |
+| 1 | `?cached` on `catalog/service`: no sign of a cache in the answer |
+| 1 | a transaction with writes (`TestAPI_ClientTxnWrite`); why was not looked into |
+| 2 | a unix socket; `TestAPI_OperatorRaftLeaderTransfer`, which is not steady against Consul either |
+
+**Rulings.**
+- **P2-Q3 is confirmed**: a program named `consul` in the path is all that the suite needs. But unsu must then take `version`, `peering` and `ports.https` without a certificate, which Consul takes, or the job needs a wrapper; and it needs `agent/connect/ca/roots` with a root, a route of phase 4.
+- **O1**: 50 of the 229 tests that Consul passes belong to phases 3 and 4, 22 %. So 70 % of the whole suite is within reach of phase 2, with little to spare (78 % at most). Of what belongs to phases 1 and 2 and to none it is today 109 of 179, helped.
