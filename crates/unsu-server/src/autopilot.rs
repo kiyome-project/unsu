@@ -82,6 +82,8 @@ pub(crate) fn promotions(
 pub(crate) struct Prune {
     pub(crate) remove: Vec<u128>,
     pub(crate) refused: Option<&'static str>,
+    /// Voters are removed, and those left stand no further loss.
+    pub(crate) thin: bool,
 }
 
 /// Which of `server.md` §9.6's steps a prune runs: a kick after a learner is added runs only
@@ -164,6 +166,8 @@ pub(crate) fn removals(
         prune.remove.push(id);
         count -= 1;
         max -= 1;
+        // server.md §9.3: no `FailureTolerance`.
+        prune.thin = answering <= count / 2 + 1;
     }
     prune
 }
@@ -357,7 +361,8 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
 /// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4), if it shows
 /// this group's ID (ruling M4d-Q97); an `unknown` one has none, so a new member at its address or
 /// under its name stays (ruling M4d-Q57). The first removal that fails ends the prune (ruling
-/// M4d-Q72 (e)): the confirmation may be stale by then.
+/// M4d-Q72 (e)): the confirmation may be stale by then. After the last one it warns if the voters
+/// left stand no further loss (ruling M8-Q16).
 async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
     server.unpaused().await;
     let (_, p) = dead_now(server, lan, steps);
@@ -397,6 +402,20 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
             // unsu text
             warn!(id = %id, error = ?logged(&e.to_string()), "failed to remove the dead server");
             return;
+        }
+        // The reconciler may have removed it first, for the forced leave.
+        let gone = {
+            let m = server.metrics();
+            let m = m.borrow();
+            let membership = m.membership_config.membership();
+            membership.get_node(&s.id).is_none()
+        };
+        if gone && now.thin && now.remove.last() == Some(&s.id) {
+            // unsu text
+            // ruling: M8-Q16
+            warn!(
+                "the voters left stand no further loss: if one more stops, the cluster has no leader until it is back; with min_quorum of autopilot at the number of servers a failed one stays a voter"
+            );
         }
     }
 }
@@ -592,7 +611,7 @@ mod tests {
             p,
             Prune {
                 remove: vec![4, 5, 6, 7],
-                refused: None
+                ..Prune::default()
             }
         );
     }
@@ -676,6 +695,30 @@ mod tests {
         local.stats = None;
         let p = all(&state(vec![local, up(2), dead(3)]), 1, &defaults());
         assert_eq!((p.remove, p.refused), (vec![3], None));
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_removal_that_leaves_no_failure_tolerance_says_so() {
+        let up = |id| server(id, true, SerfState::Alive, true, 0);
+        let dead = |id| server(id, true, SerfState::Failed, false, 0);
+        // server.md §9.3: healthy voters − quorum of the voters left.
+        for (servers, removed, thin) in [
+            (vec![up(1), up(2), dead(3)], 1, true),
+            (vec![up(1), up(2), dead(3), dead(4)], 1, true),
+            (vec![up(1), up(2), up(3), dead(4)], 1, false),
+            (vec![up(1), up(2), up(3), dead(4), dead(5)], 2, false),
+            // Nothing is removed, so nothing is new.
+            (vec![up(1), up(2)], 0, false),
+            (vec![up(1), dead(2)], 0, false),
+        ] {
+            let p = all(&state(servers), 1, &defaults());
+            assert_eq!((p.remove.len(), p.thin), (removed, thin), "{p:?}");
+        }
+        // Only learners go.
+        let two = vec![up(1), up(2), server(3, false, SerfState::Failed, false, 0)];
+        let p = all(&state(two), 1, &defaults());
+        assert_eq!((p.remove, p.thin), (vec![3], false));
     }
 
     // req: RFT-005

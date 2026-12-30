@@ -495,6 +495,17 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 
 `?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it. It takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
 
+### One server failed, then another
+
+About 10 to 20 s after a server failed, the leader takes it out of the voters, as Consul does (`cleanup_dead_servers`). Of three voters two are left, and **both are needed**. When the failed server is back, it soon has all data, but it is a voter again only some 20 s later. If one of the two voters stops before that, no server leads, although two of three run.
+
+- **How to see it:** the leader logs `the voters left stand no further loss` when it takes the server out. `GET /v1/operator/autopilot/health` shows `"FailureTolerance": 0`, also while all three run again, until the third is a voter.
+- **This outage does not end by itself.** It ends some seconds after the voter that stopped last is back with its data directory. The server that is no voter yet cannot help.
+- **Before you stop a server**, also for an update of one after the other, wait for a `FailureTolerance` of 1 or more.
+- **With three servers, set `min_quorum = 3`:** `autopilot { min_quorum = 3 }` in the config of all servers before their first start, or `unsu operator autopilot set-config -min-quorum=3` on a running cluster, where the config file no longer counts. A failed server then stays a voter and counts again as soon as it is back. The cluster loses nothing by it: two of three are needed instead of two of two.
+
+`min_quorum = 3` has a price. A failed server is not taken out any more until there are four voters. If you put a new server at *another* address in its place, that happens by itself. A server that you **rebuild at its old address with an empty data directory** stays out: it answers `No cluster leader`, and `FailureTolerance` stays 0. `/v1/operator/raft/configuration` shows its address with the old ID and an empty `Node`. Remove that entry with `unsu operator raft remove-peer -id=<old ID>`, best before you start the new one. The new server is added within about a minute and is a voter some 20 s later. Until then two voters are left, so touch no other server.
+
 ## Addresses of a server
 
 - **`advertise_addr`** is what the other servers connect to. With `bind_addr = "0.0.0.0"`, the default, and no `advertise_addr`, unsu takes the machine's one private IPv4 address (RFC 1918 or 100.64.0.0/10). A VPN or a container bridge adds another one: then the agent does not start and says `Multiple private IPv4 addresses found`. If the VPN or the bridge has the *only* private address, unsu takes that one, and the other servers cannot reach it. Set `advertise_addr` on every machine that has either. With `bind_addr = "::"` it is always needed.
@@ -540,12 +551,13 @@ unsu does not need the memory for its unpacked snapshot, only the time to read i
 
 ## Changes to the config need a restart
 
-unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until both are true:
+unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until all three are true:
 
 - the restarted server answers `GET /v1/status/leader` with a leader, and
-- `GET /v1/status/peers`, asked of a server that **kept running**, lists the restarted server's address.
+- `GET /v1/status/peers`, asked of a server that **kept running**, lists the restarted server's address, and
+- `GET /v1/operator/autopilot/health` shows a `FailureTolerance` of 1 or more.
 
-A server that was down for longer is taken out of the voters and comes back as one some 20 s or more after its start; until then it knows a leader but does not count for the majority. If the next server stops in that time, the cluster can lose its quorum.
+A server that was down for longer is no voter at first: see "One server failed, then another".
 
 Keys that unsu knows but does not use yet are listed in the log at the start.
 

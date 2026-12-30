@@ -23,6 +23,7 @@ use support::{
     rpc, sim, transfer_leader, wait_until, within,
 };
 use tokio::time::Instant;
+use tracing::Level;
 use unsu_structs::go::GoTime;
 use unsu_structs::go::duration::parse_go;
 use unsu_structs::{
@@ -689,6 +690,10 @@ fn uid(h: usize) -> u128 {
     node_uuid(h).as_u128()
 }
 
+fn ids(hosts: &[usize]) -> BTreeSet<u128> {
+    hosts.iter().map(|h| uid(*h)).collect()
+}
+
 /// The simulated wall clock of the nodes, a [`SimClock`] without offset (Go time).
 fn go_now() -> GoTime {
     let t = SimClock::new(0).now();
@@ -887,9 +892,87 @@ fn min_quorum_blocks_cleanup() {
     assert!(count(&logs, refused) >= 3, "{:?}", logs.lines());
 }
 
+/// Three servers with `hcl`: the leader stops, comes back, and the next leader stops at once.
+/// What `then` finds is given the cluster, the server that came back, the one that never stopped
+/// and the one that is down.
+fn next_leader_stops<F: Future<Output = Result> + 'static>(
+    hcl: &str,
+    logs: &capture::Logs,
+    then: impl FnOnce(Cluster, [usize; 3]) -> F + 'static,
+) {
+    let mut sim = sim(240);
+    let c = Cluster::start_nodes(&mut sim, &three(hcl));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (first, followers) = up(&c).await?;
+        health_until(first, false, 4 * INTERVAL, all_healthy(3)).await?;
+        c.crash(first);
+        let next = c.wait_leader(&followers).await?;
+        serf_failed(&c, next, &[first]).await?;
+        // Two ticks of autopilot (server.md §10).
+        tokio::time::sleep(Duration::from_secs(21)).await;
+        c.restart_node(first);
+        within(Duration::from_secs(10), "the server is back", || {
+            let (voters, learners) = raft(&c, next);
+            let member = voters.contains(&uid(first)) || learners.contains(&uid(first));
+            member && c.starts(first) == 2
+        })
+        .await?;
+        c.crash(next);
+        let stayed = followers.into_iter().find(|h| *h != next).unwrap();
+        then(c, [first, stayed, next]).await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+}
+
+/// The warning after a removal that leaves the voters no further loss.
+const THIN: &str = "the voters left stand no further loss";
+
+// req: RFT-005
+#[test]
+fn a_second_loss_after_a_removal_ends_only_with_a_voter_back() {
+    let logs = capture::Logs::default();
+    next_leader_stops("", &logs, |c, [first, stayed, down]| async move {
+        // server.md §9.5, §9.6: one voter of two; the one that came back is a learner still.
+        assert_eq!(raft(&c, stayed), (ids(&[stayed, down]), ids(&[first])));
+        let end = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < end {
+            for h in [first, stayed] {
+                assert!(c.server(h).unwrap().leadership().borrow().is_none());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        c.restart_node(down);
+        within(Duration::from_secs(20), "a leader again", || {
+            c.leader(&c.all()).is_some()
+        })
+        .await
+    });
+    assert_eq!(logs.count(Level::WARN, THIN), 1, "{:?}", logs.lines());
+    assert_eq!(logs.count(Level::WARN, "min_quorum"), 1);
+}
+
+// req: RFT-005
+#[test]
+fn min_quorum_of_three_stands_a_second_loss() {
+    let logs = capture::Logs::default();
+    let hcl = "autopilot {\n  min_quorum = 3\n}";
+    next_leader_stops(hcl, &logs, |c, [first, stayed, _]| async move {
+        assert_eq!(raft(&c, stayed), (ids(&[1, 2, 3]), ids(&[])));
+        // An election, and one more if the server that came back stands first without the newest
+        // entries.
+        within(Duration::from_secs(20), "a leader", || {
+            c.leader(&[first, stayed]).is_some()
+        })
+        .await
+    });
+    assert_eq!(logs.count(Level::WARN, THIN), 0, "{:?}", logs.lines());
+}
+
 // req: RFT-005
 #[test]
 fn two_dead_of_five_are_removed_in_one_tick() {
+    let logs = capture::Logs::default();
     let mut sim = sim(120);
     let opts = NodeOpts {
         n: 5,
@@ -941,7 +1024,8 @@ fn two_dead_of_five_are_removed_in_one_tick() {
         .await?;
         Ok(())
     });
-    cc.run(&mut sim);
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(logs.count(Level::WARN, THIN), 0, "{:?}", logs.lines());
 }
 
 // req: RFT-005, RFT-004
