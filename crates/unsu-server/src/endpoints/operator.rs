@@ -322,6 +322,14 @@ impl Server {
             self.lease_after_pause()
         };
         let transfer = Transfer::begin(self, lease.saturating_add(TARGET_WAIT))?;
+        let changed = || {
+            let m = self.0.raft.metrics();
+            let m = m.borrow();
+            let mut voters = m.membership_config.membership().voter_ids();
+            m.state != ServerState::Leader
+                || m.current_term != term
+                || voters.all(|v| v != target.id)
+        };
         let ask = async {
             // Membership changes and entries that were taken before the hold: they renew leases,
             // and a target without the last one would lose the vote of this server. The guards keep
@@ -329,21 +337,16 @@ impl Server {
             let ready = async {
                 let change = self.membership_lock().lock().await;
                 let lane = self.0.lane.write().await;
-                self.has_the_log(target.id).await;
+                // A target that is removed never has it.
+                while self.is_behind(target.id) && !changed() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
                 (change, lane)
             };
             let Ok(_guards) = tokio::time::timeout(TARGET_WAIT, ready).await else {
                 return TRANSFER_TIMEOUT;
             };
-            let same = {
-                let m = self.0.raft.metrics();
-                let m = m.borrow();
-                let mut voters = m.membership_config.membership().voter_ids();
-                m.state == ServerState::Leader
-                    && m.current_term == term
-                    && voters.any(|v| v == target.id)
-            };
-            if !same || self.few_voters() != few {
+            if changed() || self.few_voters() != few {
                 return TRANSFER_CHANGED;
             }
             if !few {
@@ -374,7 +377,14 @@ impl Server {
                 Some(_) => Ok(()),
                 None => Err(self.not_transferred(TRANSFER_TIMEOUT.to_owned())),
             },
-            failed = ask => Err(failed.to_owned()),
+            failed = ask => {
+                if failed == TRANSFER_CHANGED {
+                    // Nothing was asked: the next one may come at once.
+                    drop(transfer);
+                    self.0.transfers.send_modify(|t| t.refused_until = None);
+                }
+                Err(failed.to_owned())
+            }
         }
     }
 
@@ -950,6 +960,37 @@ mod tests {
             tokio::time::sleep(2 * ELECTION_MAX).await;
             assert_eq!(c.leader(&c.all()), Some(l));
             assert_eq!(s.0.raft.metrics().borrow().current_term, term);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-001, RFT-005
+    #[test]
+    fn a_target_removed_while_a_transfer_waits_ends_it_at_once() {
+        use kiyome_raft::openraft::ChangeMembers;
+
+        use crate::support::{Cluster, ELECTION_MAX, Opts, node_id, sim, wait_until};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 5, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let (s, x) = (c.server(l).unwrap(), node_id(l % 5 + 1, 5));
+            tokio::time::sleep(2 * ELECTION_MAX).await;
+            let change = s.membership_lock().lock().await;
+            let (this, id) = (s.clone(), uuid::Uuid::from_u128(x).to_string());
+            let asked = tokio::spawn(async move { this.transfer_leader(Some(&id)).await });
+            wait_until("the hold", || s.transferring()).await?;
+            let removed = ChangeMembers::RemoveVoters(BTreeSet::from([x]));
+            s.0.raft.change_membership(removed, false).await?;
+            drop(change);
+            let start = Instant::now();
+            assert_eq!(asked.await?, Err(TRANSFER_CHANGED.to_owned()));
+            assert!(start.elapsed() <= Duration::from_millis(100));
+            // Nothing was asked, so the next one may come at once.
+            assert_eq!(s.transfer_leader(None).await, Ok(()));
             Ok(())
         });
         sim.run().unwrap();
