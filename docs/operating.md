@@ -446,7 +446,7 @@ It does not say either that other users can read a file with secrets in it: the 
 
 - With two or three voters it takes a moment, and up to 10 seconds more (2 × `raft_multiplier`) right after an election. With more voters it takes some 11 seconds at the default `raft_multiplier` of 5.
 - Writes and consistent reads wait until the new server leads. The usual ones of three servers do not notice it. With more voters they wait those 11 seconds, and then some fail with `No cluster leader`, as they wait no longer than 7 seconds: so choose a quiet moment.
-- **Some writes fail with `rpc error making call: the leader changed during the call`** instead of waiting, a few in a transfer if there are many clients. Such a write may have been done: read before you repeat it.
+- **Some writes fail with `rpc error making call: the leader changed during the call`** instead of waiting, a few in a transfer if there are many clients. Such a write had gone out to the old leader and may have been done: read before you repeat it. One that had not gone out yet is sent to the new leader.
 - The leader first asks the server whether it can take over. If there is no answer in 5 seconds, because it hangs or is down, the answer is a 500 `leadership transfer timeout`, and no write has waited. One that is known as failed is refused at once. Without `id` a server that hangs costs these 5 seconds too, even if another one answers, and then that one leads.
 - A large restore or a change of the servers that is under way is finished first, for which writes wait up to 5 seconds more. If it takes longer, nothing is changed and the answer is the same 500.
 - If it stops just after that answer, writes wait for at most 5 seconds longer. Then the old leader goes on and you get the same 500. **The server may still take over later**, when it runs again. If a third one leads, the 500 names it.
@@ -596,7 +596,7 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 
 ### When the leader fails
 
-- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`; one that the old leader may have taken already fails at once or after up to 14 s. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
+- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`, also those that still tried to reach the old one; a write that had gone out to it fails at once or after up to 14 s. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
 - `the leader is heard from, but refuses the connections of this server` in the log of another server: it can hear the leader and not reach it, so what clients ask there waits 7 s and fails with `No cluster leader`. Look for a firewall on port 8300 of the leader. At most one line a minute.
 - **Before a planned stop move the leadership**, which takes a moment: `unsu operator raft transfer-leader`.
 - `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` ends it.

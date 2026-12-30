@@ -571,9 +571,10 @@ impl Server {
     /// The leader's reply to the client's `body`, or the call's failure with one prefix
     /// (`rpc.md` §9.4, ruling M4c-Q60), ended at `until` (ruling M4c-Q82). `None` when this
     /// server sees another leader first: the sessions to `leader` are dropped, and so is the
-    /// call. While the leader refuses connections nothing is sent, and the answer is [`LEAVING`]
-    /// ([`Server::refuses`]). A client that goes away or resets its stream drops this future too,
-    /// and with it the stream to the leader, which drops its call in turn (ruling M4c-Q89).
+    /// call. The answer is [`LEAVING`] if that is a write of which nothing was sent, and while the
+    /// leader refuses connections ([`Server::refuses`]). A client that goes away or resets its
+    /// stream drops this future too, and with it the stream to the leader, which drops its call
+    /// in turn (ruling M4c-Q89).
     async fn forward(
         &self,
         leader: &Peer,
@@ -587,9 +588,9 @@ impl Server {
         }
         let addr = &leader.addr;
         // ruling: M4d-Q118: named by each call, as the server at `addr` may be a new one.
-        let method = format!("{}@{}", method.name(), self.target(leader));
+        let named = format!("{}@{}", method.name(), self.target(leader));
         let sent = AtomicBool::new(false);
-        let call = self.0.forward.call(addr, &method, body, blocking, &sent);
+        let call = self.0.forward.call(addr, &named, body, blocking, &sent);
         let called: Result<HeldReply, CallError> = tokio::select! {
             called = tokio::time::timeout_at(until, call) => {
                 // ruling: M4c-Q82: the session may have gone silent, which the pool, without a
@@ -601,7 +602,9 @@ impl Server {
             }
             true = self.led_by_other(leader, until) => {
                 self.0.forward.forget(addr);
-                return None;
+                // ruling: M8-Q28: a write that never went out is no lost one.
+                let unsent = method.class() == Class::Write && !sent.load(Ordering::Acquire);
+                return unsent.then(|| Err(prefixed(CallError::Remote(LEAVING.to_owned()))));
             }
         };
         let refused = |e| {
@@ -624,8 +627,7 @@ impl Server {
 
     /// Whether a call to `leader` is to be held without a dial of its own, as `leader` refused the
     /// last one: every [`ASK_AGAIN`] one call dials for all. Many calls would wait for each other's
-    /// dials else, and one that waits so when the next leader comes, for all it knows was sent
-    /// (ruling M8-Q28).
+    /// dials else (ruling M8-Q28).
     async fn refuses(&self, leader: &Peer) -> bool {
         match &mut *self.refusal() {
             Some((by, asked)) if by == leader => {
@@ -1580,6 +1582,61 @@ mod tests {
             Ok(())
         });
         tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+    }
+
+    // req: WIRE-004, ARC-6
+    #[test]
+    fn a_write_that_still_dials_goes_to_the_next_leader() {
+        // ruling: M8-Q28: the leader's host is gone, so its followers get no answer to a dial.
+        use std::time::Duration;
+
+        use unsu_state::KvRead as _;
+        use unsu_structs::{DirEntry, KVSRequest};
+
+        use crate::support::{Cluster, Opts, addr, enc, host, rpc, sim, wait_until};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let leader = c.wait_leader(&c.all()).await?;
+            let rest: Vec<_> = c.all().into_iter().filter(|i| *i != leader).collect();
+            let f = rest[0];
+            let s = c.server(f).unwrap();
+            wait_until("the leader", || s.leader_addr() == Some(addr(leader))).await?;
+            for i in &rest {
+                turmoil::hold(host(*i), host(leader));
+            }
+            s.0.forward.forget(&addr(leader));
+            let start = Instant::now();
+            let writes: Vec<_> = (0..5)
+                .map(|n| {
+                    let set = KVSRequest {
+                        op: "set".into(),
+                        dir_ent: DirEntry {
+                            key: format!("k{n}"),
+                            ..DirEntry::default()
+                        },
+                        ..KVSRequest::default()
+                    };
+                    tokio::spawn(async move { rpc(&addr(f), "KVS.Apply", &enc(&set)).await })
+                })
+                .collect();
+            for write in writes {
+                write.await??;
+            }
+            // config.md §5.7: the hold
+            assert!(
+                start.elapsed() < Duration::from_secs(7),
+                "{:?}",
+                start.elapsed()
+            );
+            let new = c.wait_leader(&rest).await?;
+            let snap = c.server(new).unwrap().reader().snapshot();
+            assert!((0..5).all(|n| snap.kv_get(&format!("k{n}")).0.is_some()));
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: RFT-004
