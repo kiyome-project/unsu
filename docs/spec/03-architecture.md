@@ -72,7 +72,7 @@ unsu/
 
 The shared crates live in the separate repository `kiyome-project/kiyome-crates` with product-neutral names; ronin and unsu each pin a version (OQ-05, ADR-0006). unsu does not start crates that duplicate the table above, including the future ones.
 
-Dependency direction: `{shared core, codec, filter}` ← `structs` ← `{state, acl, connect, discochain, dns(answer builder)}` ← `{fsm, rpc, raft, xds}` ← `{server, agent, checks, grpc, peering, ca}` ← `{http, ui}` ← `unsu`. `unsu-connect`, `unsu-discochain`, `unsu-acl` and the `unsu-xds` resource generator MUST NOT depend on tokio or any I/O crate. CI enforces this with `cargo xtask layers` (map in `xtask/layers.toml`).
+Dependency direction: `{shared core, codec, filter}` ← `structs` ← `{state, acl, connect, discochain, dns(answer builder)}` ← `{fsm, rpc, raft, xds}` ← `{server, checks, grpc, peering, ca}` ← `agent` ← `{http, dns, ui}` ← `unsu`. `unsu-connect`, `unsu-discochain`, `unsu-acl` and the `unsu-xds` resource generator MUST NOT depend on tokio or any I/O crate. CI enforces this with `cargo xtask layers` (map in `xtask/layers.toml`).
 
 ## 3. Process model
 

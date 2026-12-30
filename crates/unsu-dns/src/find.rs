@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
+use unsu_agent::Upstream;
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
 use unsu_server::{Permit, Rare, Server, with_places};
@@ -47,12 +48,12 @@ const NAMES_EVERY: Duration = Duration::from_secs(1);
 /// M6-Q20); or the server's text.
 type Looked = Result<(Found, Permit), String>;
 
-/// Answers queries from a server. Clones share it.
+/// Answers queries from an agent. Clones share it.
 #[derive(Clone)]
 pub struct Dns(Arc<Inner>);
 
 struct Inner {
-    server: Server,
+    agent: Upstream,
     config: Arc<Config>,
     zone: Zone,
     env: Env,
@@ -69,13 +70,17 @@ fn zone(config: &Config) -> Result<Zone, BadDomain> {
 }
 
 impl Dns {
-    /// The DNS of `server`, which runs with `config`.
+    /// The DNS of `agent`, which runs with `config`.
     ///
     /// # Errors
     /// A `domain` or `alt_domain` that DNS cannot serve (ruling: M6-Q26).
-    pub fn new(server: Server, config: Arc<Config>, env: Env) -> Result<Self, BadDomain> {
+    pub fn new(
+        agent: impl Into<Upstream>,
+        config: Arc<Config>,
+        env: Env,
+    ) -> Result<Self, BadDomain> {
         Ok(Self(Arc::new(Inner {
-            server,
+            agent: agent.into(),
             zone: zone(&config)?,
             recursion: Recursion::new(&config, env.clone()).map(Arc::new),
             config,
@@ -275,7 +280,8 @@ impl Inner {
         let of_servers = self.is_of_servers(asked);
         // Before the lookup, which then sees all that this stands for. A name that cannot exist is
         // denied at any time.
-        let can_deny = (lookup == Lookup::Unknown && !of_servers) || self.server.caught_up();
+        let can_deny = (lookup == Lookup::Unknown && !of_servers)
+            || self.agent.server().is_none_or(Server::caught_up);
         let looked = async {
             if of_servers {
                 // dns.md §5
@@ -441,9 +447,10 @@ impl Inner {
     }
 
     async fn reverse(&self, ip: IpAddr) -> Result<Found, String> {
-        let (server, names) = (&self.server, &self.names);
+        let Upstream::Server(server) = &self.agent;
         let caught_up = server.caught_up();
-        let name = names
+        let name = self
+            .names
             .find(&server.reader(), &self.zone, ip, caught_up)
             .await?;
         Ok(name.map_or(Found::Nothing, Found::Name))
@@ -478,7 +485,7 @@ impl Inner {
         client: SocketAddr,
         request: Request,
     ) -> Result<(T, Permit), String> {
-        let reply = self.server.call(request, client).await?;
+        let reply = self.agent.call(request, client).await?;
         let permit = reply.permit().await;
         Ok((reply.decode(&permit)?, permit))
     }

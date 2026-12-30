@@ -117,7 +117,7 @@ async fn remove_peer(
 async fn transfer_leader(
     (State(api), _, Extension(query), ..): Args,
 ) -> Result<Response, Response> {
-    let moved = api.server.transfer_leadership(query.get("id")).await;
+    let moved = api.agent.transfer_leadership(query.get("id")).await;
     moved.map_err(|problem| text(StatusCode::INTERNAL_SERVER_ERROR, problem))?;
     Ok(json(
         serde_json::json!({ "Success": true }),

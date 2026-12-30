@@ -3179,6 +3179,9 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+ "unsu-rpc",
+ "unsu-server",
+ "unsu-structs",
 ]
 
 [[package]]
@@ -3296,6 +3299,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "turmoil",
+ "unsu-agent",
  "unsu-config",
  "unsu-fsm",
  "unsu-rpc",
@@ -3370,6 +3374,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "turmoil",
+ "unsu-agent",
  "unsu-config",
  "unsu-fsm",
  "unsu-rpc",

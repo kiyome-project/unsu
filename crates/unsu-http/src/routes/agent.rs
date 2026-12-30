@@ -63,7 +63,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
         "aarch64" => "arm64",
         other => other,
     };
-    let mut stats = api.server.stats();
+    let mut stats = api.agent.stats();
     stats.extend([
         (
             "agent",

@@ -47,7 +47,7 @@ fn failed(problem: String) -> Response {
 /// Sends the archive while it is read. One that breaks off is an error of the body, so the
 /// connection closes without the last chunk (ruling M5-Q77).
 async fn save((State(api), _, Extension(query), headers, _): Args) -> Result<Response, Response> {
-    let saved = api.server.save_snapshot(request(&query, &headers)).await;
+    let saved = api.agent.save_snapshot(request(&query, &headers)).await;
     let (reply, archive) = saved.map_err(failed)?;
     let meta = Meta {
         index: reply.index,
@@ -73,7 +73,7 @@ async fn restore(
     let cut = |_| io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF");
     let archive = StreamReader::new(body.map_err(cut).into_data_stream());
     let restored = api
-        .server
+        .agent
         .restore_snapshot(request(&query, &headers), archive)
         .await;
     restored.map_err(failed)?;

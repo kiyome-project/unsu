@@ -17,6 +17,7 @@ serde.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+unsu-agent.workspace = true
 unsu-config.workspace = true
 unsu-rpc.workspace = true
 unsu-server.workspace = true
