@@ -85,7 +85,7 @@ def serve(c):
                     h = heads.pop(sid)
                     got = answer(h["ServiceMethod"], v)
                     if h["ServiceMethod"] not in ("Coordinate.Update", "Status.Ping", "Operator.FeatureGateGet"):
-                        print(json.dumps({"at": time.time(), "method": h["ServiceMethod"], "body": v, "answer": "the connection is closed" if got is None else got[0] or "ok"}), flush=True)
+                        print(json.dumps({"at": time.time(), "method": h["ServiceMethod"], "body": v, "answer": "the connection is closed" if got is None else got[0] or "ok"}) + "\n", end="", flush=True)
                     if got is None:
                         return
                     msg = enc({"Error": got[0], "Seq": h["Seq"], "ServiceMethod": h["ServiceMethod"]}) + enc(got[1])
@@ -98,6 +98,7 @@ def serve(c):
         c.close()
 
 
-ls = socket.create_server((host, port))
-while True:
-    threading.Thread(target=serve, args=(ls.accept()[0],), daemon=True).start()
+if __name__ == "__main__":
+    ls = socket.create_server((host, port))
+    while True:
+        threading.Thread(target=serve, args=(ls.accept()[0],), daemon=True).start()

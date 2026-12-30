@@ -1,6 +1,6 @@
 # What a client agent does
 
-Status: M9r, 2026-12-30: recordings A1 to A9, B1 to B3, S1 and S2 of Consul 2.1.1, two runs each.
+Status: M10r, 2026-12-30: recordings A1 to A9, B1 to B7, S1 and S2 of Consul 2.1.1, two runs each.
 
 ## 1. Method
 
@@ -8,7 +8,9 @@ Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.ya
 
 `fixtures/server/m9/` has one script for each case, named after it (`a2.py RUN`), on top of `lab.py`; what a run saw is in `logs/CASE-RUN.txt`, with seconds since its start. Every run has an `--internal` podman network of its own with static addresses, 10.92.86.0/24 and up, joined by address, and removes it with its containers and their volumes. `fake.py` puts members into the pool that do not exist, `stub.py` is a server's RPC port without a server behind it, `sub.py` a client for `Subscribe`. `lab.py` reads the calls on port 8300 from the packets on the bridge, looks at `/v1/catalog/node-services/:node` and `/v1/health/node/:node` of a server ten times a second (*catalog*), and at the agent's own `/v1/agent/services` and `/v1/agent/checks` twenty times a second (*itself*).
 
-Every section ends with the rulings of the M9 plan that it confirms or refutes.
+`fixtures/server/m10/` has B4 to B7 in the same way, on 10.92.111.0/24 and up; `feed.py` plays servers whose `Subscribe` goes wrong on purpose.
+
+Every section ends with the rulings of the M9 or M10 plan that it confirms or refutes.
 
 ## 2. When an agent syncs (A1)
 
@@ -429,13 +431,29 @@ Field 3 is a text in the agent's request with a token (11.2). A field of a wrong
 
 **The snapshot** comes at once: for a service **one message for each instance**, never a batch (6 instances, 6 messages), then `{1: index, 2: 1}`. All carry the same index. A service without an instance: only `{1: index, 2: 1}`. The service list comes as one batch.
 
-**An instance** is `{1: node, 2: service, 3: check, 3: check, ...}`, the checks of the node and of the service together:
+**An instance** is `{1: node, 2: service, 3: check, 3: check, ...}`, the checks of the node and of the service together. `m10/b4.py` (B4) registered an instance with one field at a time, over RPC, for every field that `unsu-structs` has of a service, its proxy and a check; the numbers are what each event had more than the one without the field. Those of the node are from `b1.py`.
 
-| Node | Service | Check |
-|---|---|---|
-| 1 `ID`, 2 `Node`, 3 `Address`, 4 `Datacenter`, 5 `TaggedAddresses` `{1: key, 2: value}` repeated, 6 `Meta` the same, 7 `{1: CreateIndex, 2: ModifyIndex}`, 10 `Locality` `{1: region, 2: zone}` | 1 `Kind`, 2 `ID`, 3 `Service`, 4 `Tags` repeated, 5 `Address`, 6 `Meta`, 7 `Port`, 8 `Weights` `{1: passing, 2: warning}`, 9 `EnableTagOverride`, 11 `Proxy` (`{1: destination}` and the empty 7, 8, 10, 13), 12 `Connect` `{1: native}`, 14 the indexes, 15 `TaggedAddresses` `{1: key, 2: {1: address, 2: port}}`, 16 `{}`, 17 `SocketPath`, 19 `Locality`, 20 `Ports` `{1: port, 2: name, 3: default}` repeated | 1 `Node`, 2 `CheckID`, 3 `Name`, 4 `Status`, 5 `Notes`, 6 `Output`, 7 `ServiceID`, 8 `ServiceName`, 9 `ServiceTags`, 10 `Definition` (1 `HTTP`, 2 `TLSSkipVerify`, 3 `Header` `{1: key, 2: {1: value, ...}}`, 4 `Method`, 5 `TCP`, 6 `Interval`, 7 `Timeout`, 8 `DeregisterCriticalServiceAfter`, each `{1: seconds}`, 17 a fourth duration, 18 `Body`, 19 `TLSServerName`, 23 `UDP`, 24 `OSService`), 11 the indexes, 12 `Type`, 13 `{}`, 14 `ExposedPort`, 15 `Interval`, 16 `Timeout` as text |
+| Message | Fields |
+|---|---|
+| node | 1 `ID`, 2 `Node`, 3 `Address`, 4 `Datacenter`, 5 `TaggedAddresses` `{1: key, 2: value}` repeated, 6 `Meta` the same, 7 the indexes `{1: CreateIndex, 2: ModifyIndex}`, 10 `Locality` `{1: Region, 2: Zone}` |
+| service | 1 `Kind`, 2 `ID`, 3 `Service`, 4 `Tags` repeated, 5 `Address`, 6 `Meta`, 7 `Port`, 8 `Weights` `{1: Passing, 2: Warning}`, 9 `EnableTagOverride`, 11 `Proxy`, 12 `Connect`, 14 the indexes, 15 `TaggedAddresses` `{1: key, 2: {1: Address, 2: Port}}`, 16 `{}`, 17 `SocketPath`, 19 `Locality`, 20 `Ports` `{1: Port, 2: Name, 3: Default}` repeated |
+| `Connect` (service, 12) | 1 `Native`, 3 `SidecarService`, 4 `PeerMeta` `{1: SNI repeated, 2: SpiffeID repeated, 3: Protocol}` |
+| `Proxy` (service, 11) | 1 `DestinationServiceName`, 2 `DestinationServiceID`, 3 `LocalServiceAddress`, 4 `LocalServicePort`, 5 `Config`, 6 `Upstreams` repeated, 7 `MeshGateway` `{1: Mode}`, 8 `Expose`, 9 `Mode`, 10 `TransparentProxy` `{1: OutboundListenerPort, 2: DialedDirectly}`, 11 `LocalServiceSocketPath`, 12 `EnvoyExtensions` repeated, 13 `AccessLogs`, 14 `LocalServicePorts` `{1: Port, 2: Name, 3: Default}` repeated |
+| `Expose` (`Proxy`, 8) | 1 `Checks`, 2 `Paths` `{1: ListenerPort, 2: Path, 3: LocalPathPort, 4: Protocol, 5: ParsedFromCheck}` repeated |
+| `AccessLogs` (`Proxy`, 13) | 1 `Enabled`, 2 `DisableListenerLogs`, 3 `Type`, 4 `Path`, 5 `JSONFormat`, 6 `TextFormat` |
+| an entry of `EnvoyExtensions` (`Proxy`, 12) | 1 `Name`, 2 `Required`, 3 `Arguments`, 4 `ConsulVersion`, 5 `EnvoyVersion` |
+| an entry of `Upstreams` (`Proxy`, 6) | 1 `DestinationType`, 2 `DestinationNamespace`, 3 `DestinationName`, 4 `Datacenter`, 5 `LocalBindAddress`, 6 `LocalBindPort`, 7 `Config`, 8 `MeshGateway` `{1: Mode}`, 9 `CentrallyConfigured`, 10 `LocalBindSocketPath`, 11 `LocalBindSocketMode`, 12 `DestinationPartition`, 13 `DestinationPeer`, 14 `DestinationPort` |
+| check | 1 `Node`, 2 `CheckID`, 3 `Name`, 4 `Status`, 5 `Notes`, 6 `Output`, 7 `ServiceID`, 8 `ServiceName`, 9 `ServiceTags`, 10 `Definition`, 11 the indexes, 12 `Type`, 13 `{}`, 14 `ExposedPort`, 15 `Interval` and 16 `Timeout` as text |
+| `Definition` (check, 10) | 1 `HTTP`, 2 `TLSSkipVerify`, 3 `Header` `{1: key, 2: {1: value, 1: value}}`, 4 `Method`, 5 `TCP`, 6 `Interval`, 7 `Timeout`, 8 `DeregisterCriticalServiceAfter`, 9 `OutputMaxSize`, 10 `ScriptArgs` repeated, 11 `DockerContainerID`, 12 `Shell`, 13 `GRPC`, 14 `GRPCUseTLS`, 15 `AliasNode`, 16 `AliasService`, 17 `TTL`, 18 `Body`, 19 `TLSServerName`, 20 `H2PING`, 21 `H2PingUseTLS`, 22 `DisableRedirects`, 23 `UDP`, 24 `OSService`, 25 `TCPUseTLS`, 26 `SessionName` |
 
-Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a service and 10, 11, 13 of a check are always there. The first message of the log has every field that the catalog's route takes.
+- **Fields with an empty value are absent**, but some messages are always there, empty or not: 7, 11 (with 7, 8, 10, 13 in it), 12, 14, 16 of a service; 8 of each upstream; 10 (with 6, 7, 8, 17 in it), 11, 13 of a check.
+- **Not in the message**: `MutualTLSMode` of a proxy, `IngressHosts` of an upstream, `LocallyRegisteredAsSidecar`. The catalog's HTTP answer does not show them either.
+- **A duration** is `{1: seconds, 2: nanoseconds}`, each absent if 0: `1500ms` is `{1: 1, 2: 500000000}`, `1ns` is `{2: 1}`, 0 is `{}`. A negative one is negative in both parts.
+- **Numbers are varints; a negative one takes ten bytes** (a `Port` of -1 is 2^64 - 1). `Port` has 32 bits: of 2^40, which the catalog's HTTP answer still has, nothing is left.
+- **`Config` of a proxy and of an upstream, and `Arguments`**, are a map `{1: key, 2: value}` repeated, and a value is one of: `{1: 0}` null, `{2: number}` as a double, whole numbers too, `{3: text}`, `{4: 0 or 1}`, `{5: {1: {1: key, 2: value}}}` a map, `{6: {1: value, 1: value}}` a list. **Here empty values are there**: `false` is `{4: 0}`, an empty list `{6: {}}`, an empty map `{5: {}}`.
+- **`Weights`**: 0 for `Passing` is replaced by the default in the catalog already, whatever `Warning` is: `{1: 1, 2: 1}`. With a `Passing` of 77 a `Warning` of 0 stays, and is absent.
+- An empty text in `Tags` stays, as an empty field 4; an empty value in `Meta` as `{1: key, 2: empty}`.
+- **A check that an agent has registered comes with an empty `Definition`**: HTTP, TCP, UDP, GRPC, H2PING, TTL and alias checks alike have only `Type`, and `Interval` and `Timeout` as text (`1.5s`, `1m30s`). A definition gets there only through `Catalog.Register`; without a `Type`, the server sets `ttl`, `alias` or `script` if the definition has `TTL`, an alias or `ScriptArgs`.
 
 **What makes an event:**
 
@@ -459,7 +477,7 @@ Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a s
 | 3 mesh, 4 service-resolver, 5 ingress-gateway, 6 service-intentions, 8 service-defaults, 9 api-gateway, 10 tcp-route, 11 http-route, 13 the bound gateway, 16 jwt-provider, 17 exported-services | config entries | all, or one key |
 | 12, 15, 18 | nothing seen; an empty snapshot | |
 | 14 `IPRateLimit` | nothing seen | all; one key is refused |
-| 0 `Unknown`, 19 `GlobalRateLimit`, 20 `InferenceGateway`, 99 | not looked into | one key is refused: `grpc-status` 3 `cannot construct subject for topic Unknown` |
+| 0 `Unknown`, 19 `GlobalRateLimit`, 20 `InferenceGateway`, 99 | not looked into | one key is refused: `grpc-status` 3 `cannot construct subject for topic NAME`, with the name of the topic, or its number if it has none (`99`) |
 
 Neither field 9 nor 10: `grpc-status` 3 `either WildcardSubject or NamedSubject.Key is required`. Every refusal comes as headers alone, with status 200, `grpc-status` and `grpc-message`.
 
@@ -527,6 +545,97 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 - c1 opens its new `0x08` connection to one server and all its streams go there.
 
 **For M10.** An agent of ours needs nothing at a leader change; must take `grpc-status` 10 as "start anew without an index"; must drop its state at `{3: 1}`. A server of ours may answer every index with `{3: 1}` and a snapshot: Consul's does so too in most cases.
+
+### 11.4 When a subscription fails (B5)
+
+`m10/b5.py`: agents with the defaults, and servers that `m10/feed.py` plays: each key fails in its own way, then goes well. A client asks for each key once a second for 5 min, then once a minute; for some a second one waits. `m10/b5cut.py`: three Consul servers, one of them cut off from the others.
+
+**The agent never gives up.** A key that always failed was tried 24 to 27 times in 26 min, to the end of the run.
+
+| Failure in a row (`failure_count` in the log) | Seconds until the next try |
+|---|---|
+| 1 | 0 |
+| 2, 3, 4, 5 | 0.2 to 0.4, 0.4 to 0.8, 0.8 to 1.6, 1.6 to 3.2 |
+| 6, 7, 8, 9 | 3 to 6.4, 6 to 13, 13 to 26, 26 to 52 |
+| 10 and more | 50 to 120 |
+
+- **A read does not start a try**: with one read a second the tries came by this table alone. A read with other parameters (`&passing`) has a stream of its own and tries at once.
+- A snapshot sets the count back: the next failure is number 1.
+- After a failure the agent keeps its state, and the next request has the last index (field 4).
+
+**What counts as a failure**
+
+| The server's answer to the request | What the agent does |
+|---|---|
+| closes the connection; `grpc-status` 14, 8, 10 or 2 before any message | **5 tries make one failure**, about 1, 2, 4 and 5 s apart, 9 to 14 s in all: `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = error reading from server: EOF` |
+| `grpc-status` 12; any status after the first message; a message that is too large or out of place | a failure at once |
+
+- With three servers each try goes over a new connection, as a rule to another server; with one server all go there, at the same intervals.
+- Closed once, the snapshot came 0.9 s after the first request; closed 5 times, after 12 s; 20 times, 52 s; 60 times, about 6 min.
+
+**What a read gets meanwhile**
+
+| Read | Answer |
+|---|---|
+| the agent has a state | the last state, at once |
+| none yet, and a failure falls into the wait | the error: **503** for a closed connection and status 14, **429** for 8, **500** for the others, with the text of the log |
+| none yet, and the wait ends first | **200, `[]`, `X-Consul-Index: 1`** |
+| one that waits with the index of the state when a failure comes | the error |
+
+**The third row is a trap**: a client with a short `wait` takes a service whose stream does not come for one without instances.
+
+**Odd streams**
+
+| The server | The agent |
+|---|---|
+| sends nothing for 20 s, then a snapshot | takes it |
+| never sends anything | keeps the stream and does not subscribe again; reads get `[]` as above |
+| sends half of a snapshot, the other half 10 s later | shows nothing until the end of the snapshot |
+| `{3: 1}` after a snapshot | **a failure**: `unexpected event type for service health view: *pbsubscribe.Event_NewSnapshotToFollow`. The waiting read gets a 500, the agent subscribes again at once |
+| a snapshot without `{3: 1}` to a request with an index | a failure as well: `... *pbsubscribe.Event_EndOfSnapshot` |
+| two messages with the same index after the snapshot, 10 s apart | takes both; **a read that waits with that index is not woken by the second**, new reads show it |
+| an event with a lower index | takes it, the index goes down; a waiting read is not woken |
+| a message of 1, 4, 5, 8 MiB (8388608 bytes) | takes it |
+| one byte more, or 20 MiB | a failure, again and again: `ResourceExhausted desc = grpc: received message larger than max (8388609 vs. 8388608)` |
+
+**PINGs** (`m10/b5ping.py`). The agent sends an HTTP/2 PING every 30 s on a connection with a stream. **One without an answer for 10 s ends the connection**: at most 40 s after the server fell silent. It is a failure at once (no 5 tries), `keepalive ping failed to receive ACK within timeout`; a waiting read gets a 503 with that text, and the agent subscribes at another server in the same moment, with its last index. It is the same whether only the PINGs stay without an answer or every packet of the server is lost.
+
+**A server without a leader** (port 8300 between it and the other two dropped for 60 s, once as a follower, once as the leader):
+
+- **No stream ends**, neither that of the agent nor those of `sub.py`; nothing comes.
+- A new `Subscribe` there is answered as always, with the old state and the end of the snapshot. So are `?index=1`, with and without `&passing`.
+- After the cut the event that was missed came within 0.3 to 2.3 s, on all streams.
+- The agent's RPCs go to another server meanwhile (`cycled away from server`), its streams stay.
+
+**Rulings of the M10 plan.** Q7 (a server without a leader goes on with its state): confirmed. Q9 (close the connection instead of refusing): the agent treats it as it treats `grpc-status` 14, and "ten of them and the agent says `[]`" is wrong, it always comes back. Q10: 1 MiB is fine; **of a message above 8 MiB an agent of Consul never gets anything**, so 64 MiB is too much. Q13: `{3: 1}` first is right for a request with an index, and only there. The risk of an agent that gives up is none. Q12: PINGs must be answered within 10 s. Q4: `grpc-status` 10 is one more failure; a slow reader was not looked at.
+
+### 11.5 The datacenter of a subscription (B6)
+
+`m10/b6.py`: a server and a client agent of `dc1`, a server of `dc2` in the WAN pool; `other` is a datacenter that nobody knows.
+
+| Field 5 at a server of `dc1` | What comes |
+|---|---|
+| absent, empty, `dc1` | the instances of `dc1` |
+| `dc2` | the instances of `dc2`, with its indexes, and later events; with an index in field 4 first `{3: 1}`. The server fetches them |
+| `other`, but also `DC1` and `DC2`: **the case of the letters counts** | nothing for 11 to 13 s, then `grpc-status` 14 `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses` |
+
+| Read at the client agent | `dc=dc2` | `dc=other`, `DC1`, `DC2` |
+|---|---|---|
+| plain | RPC through the server of `dc1` | 500 `rpc error making call: No path to datacenter`, at once |
+| `?index=1&wait=2s` | `Subscribe` with `dc2` in field 5 at a server of `dc1`, `streaming` | **200, `[]`, index 1 after 2 s**; the agent subscribes again and again as in 11.4 |
+| `?cached` | the same | **no answer for a long time**: none in 60 s, or 503 at the next failure. It takes five times the server's 11 s until the agent counts one |
+
+**Rulings of the M10 plan.** Q16 (another datacenter: `grpc-status` 2 `No path to datacenter`) is not what Consul does: it is status 14 after some 12 s, and the text belongs to the RPC.
+
+### 11.6 Several changes in one transaction (B7)
+
+`m10/b7.py`: `/v1/txn` with two changes of one service, so with one Raft index.
+
+- **All events of one index that a stream gets come in one message**: `{1: index, 4: {1: event, 1: event}}`, for instances on one node and on several, and for one that changes beside one that goes. A single event comes without the batch.
+- **An instance is in it once, as it is at the end of the transaction**: changed twice, changed together with its check, or gone and come again (one event, not a `1: 1`). One that comes and goes again within the transaction makes no message.
+- **The order in a batch is not that of the transaction** and differs from run to run.
+- The address of a node with three instances and one of these instances: three events, one batch.
+- Two topics are two messages, each on its stream. A new stream gets the instances one by one, never as a batch.
 
 ## 12. consul-template and envconsul as clients (S2)
 
