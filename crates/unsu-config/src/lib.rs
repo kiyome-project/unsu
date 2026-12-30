@@ -35,8 +35,8 @@ pub use advertise::resolve_advertise;
 pub use checks::check_acls;
 pub use config::{
     Addresses, Autopilot, Cidr, Config, Dns, HttpConfig, Limits, Performance, Ports,
-    RECURSION_TIME, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
-    RESTORE_USER_MAX_BYTES, RecursorStrategy, Soa, Tls, TlsKeys,
+    RECURSION_TIME, RESTORE_DECODED_CEILING, RESTORE_MAX_BYTES_CEILING,
+    RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RecursorStrategy, Soa, Tls, TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;

@@ -194,6 +194,29 @@ fn restore_limits_come_from_config() {
     assert_eq!(defaults, DEFAULT_RESTORE_LIMITS);
 }
 
+// req: RFT-003, FSM-2
+#[test]
+fn the_apply_takes_what_the_largest_keys_let_through() {
+    // ruling: M8-Q18: a restore that the proposer accepted must not fail on every server. The
+    // decoded bytes are counted by the size of Rust types, so there it takes twice as much.
+    let tmp = tempfile::tempdir().unwrap();
+    let hcl = format!(
+        "limits {{\n  restore_max_bytes = {}\n  restore_max_elements = {}\n}}",
+        unsu_config::RESTORE_USER_MAX_BYTES,
+        unsu_config::RESTORE_MAX_ELEMENTS_CEILING,
+    );
+    let user = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default())
+        .unwrap()
+        .restore_limits();
+    let apply = unsu_server::raft::APPLY_RESTORE_LIMITS;
+    assert_eq!(apply.decoded_bytes, 2 * user.decoded_bytes);
+    assert!(user.archive.state_bin <= apply.archive.state_bin);
+    assert!(user.archive.small_member <= apply.archive.small_member);
+    assert!(user.max_elements <= apply.max_elements);
+    // What the cluster can hold (M4d-Q100), at the two and a half times of small checks.
+    assert!(user.decoded_bytes / 5 * 2 > unsu_fsm::STATE_CEILING.archive.state_bin / 4 * 3);
+}
+
 // req: RFT-002
 #[test]
 fn oversized_entry_is_refused_before_propose() {

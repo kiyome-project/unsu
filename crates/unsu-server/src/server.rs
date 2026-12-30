@@ -246,13 +246,14 @@ impl ServerOptions {
     }
 
     /// The limits of user restores: `limits.restore_max_bytes` and `restore_max_elements`, and
-    /// the fixed 1 MiB of the small members (ruling M4c-Q10). The node's own snapshots and Raft
+    /// the fixed 1 MiB of the small members (ruling M4c-Q10), never above what the apply takes
+    /// (ruling M8-Q18). The node's own snapshots and Raft
     /// installs are not held to them (ruling M4c-Q51).
     #[must_use]
     pub fn restore_limits(&self) -> RestoreLimits {
         let r = self.config.restore();
         let mut limits = DEFAULT_RESTORE_LIMITS;
-        limits.archive.state_bin = r.max_bytes;
+        limits.archive.state_bin = r.max_bytes.min(APPLY_RESTORE_LIMITS.archive.state_bin);
         limits.max_elements = r.max_elements;
         limits.decoded_bytes = r.max_bytes;
         limits

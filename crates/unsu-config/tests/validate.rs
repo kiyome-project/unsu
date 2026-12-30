@@ -224,7 +224,7 @@ fn multiplier_out_of_range_is_refused() {
 // req: RFT-003, ARC-7
 #[test]
 fn config_restore_limits_above_the_ceiling_are_refused() {
-    // rulings: M4d-Q58, M5-Q91.
+    // rulings: M4d-Q58, M5-Q91, M8-Q6.
     let limits = |key: &str, n: u64| server_hcl(&format!("limits {{\n  {key} = {n}\n}}"));
     for (key, max) in [
         ("restore_max_bytes", unsu_config::RESTORE_USER_MAX_BYTES),
@@ -239,7 +239,7 @@ fn config_restore_limits_above_the_ceiling_are_refused() {
         );
         load(&limits(key, max)).unwrap();
     }
-    assert_eq!(unsu_config::RESTORE_USER_MAX_BYTES, 8 << 30);
+    assert_eq!(unsu_config::RESTORE_USER_MAX_BYTES, 64 << 30);
     assert_eq!(unsu_config::RESTORE_MAX_BYTES_CEILING, 16 << 30);
     assert_eq!(unsu_config::RESTORE_MAX_ELEMENTS_CEILING, 1 << 28);
 }

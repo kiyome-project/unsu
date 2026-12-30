@@ -912,6 +912,12 @@ impl Machine {
         let gate = tests::take_gate();
         let path = self.dir.join(STAGING);
         let io = |e: io::Error| format!("restore staging {}: {e}", path.display());
+        // The last word of a server that the kernel ends for its memory (ruling M8-Q6).
+        // unsu text
+        tracing::info!(
+            bytes = len,
+            "applying a restore: it takes two to three times the memory of its state"
+        );
         let limits = apply_limits();
         let decode = move || {
             #[cfg(test)]
