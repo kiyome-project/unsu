@@ -402,7 +402,7 @@ More is under "Writes that fail" below.
 
 **`Configuration is valid!` does not mean that the server starts.** Only the start finds:
 
-- certificate files that are missing or cannot be read, and `verify_incoming`, `verify_outgoing` or `verify_server_hostname` without them
+- certificate files that are missing or cannot be read, and `verify_incoming`, `verify_outgoing` or `verify_server_hostname` without them (a client agent needs none for `verify_outgoing`)
 - an `encrypt` key of a wrong length, a `node_id` that is no UUID, a `domain` that is no DNS name, and an unknown `log_level`
 - a `retry_join` with `provider=`, as unsu has no cloud auto-join
 - several private addresses, or none, with neither `bind_addr` nor `advertise_addr` set
@@ -732,7 +732,7 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
 
 - **Ports:** 8301, TCP and UDP, for the LAN gossip, and 8500 and 8600 on 127.0.0.1 for programs on the machine. It opens neither 8300 nor 8302. It has to reach port 8300 of every server, and port 8301 of every agent.
 - **Files:** `data_dir` has the `node-id`, and the gossip keys in `serf/`. An agent that was a server has Raft data there: it starts as a client only under the same node ID.
-- **TLS to the servers** has the settings of a server: with `verify_outgoing` in `tls.internal_rpc` it needs `ca_file`, `cert_file` and `key_file`, and the certificate of a server has to be valid for `server.<datacenter>.<domain>`. Consul also takes a client agent with a `ca_file` alone.
+- **TLS to the servers** has the settings of a server: the certificate of a server has to be valid for `server.<datacenter>.<domain>`. A client agent may do without `cert_file` and `key_file`: `ca_file` and `verify_outgoing` in `tls.internal_rpc` are enough if the servers do not set `verify_incoming`. If they do, the log says each minute that they refuse an agent without a certificate.
 - **Which server it asks:** one, until that does not answer, then the next, in an order of its own. A read goes on at the next server. **A write that was sent is not repeated**: it ends with a 500, whose text says `the write may have been done`, so read before you write again. When gossip calls a server failed or left, the agent closes its connection at once: reads go on at the next server, and writes under way there end with that error.
 - **Without a server** it answers `No known Consul servers` with a 500 at once, and DNS with SERVFAIL. On purpose that also counts for the name of an address (PTR), where Consul says that there is none (NXDOMAIN). With servers that it knows but cannot reach it tries for up to `performance.rpc_hold_timeout`, 7 s.
 - **DNS asks twice for a name that is not there.** With `dns_config.allow_stale = true`, the default, any server answers what it finds. A server that has just started can lack a name that exists, so before the agent says that there is none, it asks the leader; without a leader it is SERVFAIL. It asks the leader once a second for the same name, and **for at most 64 names a second for one client and 512 for all**, together with the addresses of the next point: more names that are not there are SERVFAIL. Names that are there are still answered then. All programs on the machine that ask 127.0.0.1 are one client, and so are all addresses of an IPv6 /64.

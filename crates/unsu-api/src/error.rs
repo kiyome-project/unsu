@@ -364,6 +364,11 @@ mod tests {
             // Not sent: `dial` and `Session::open` of kiyome-rpc
             ("rpc error making call: dial timed out", false),
             ("rpc error making call: RPC session closed", false),
+            // `Dialler::connect` of unsu-agent
+            (
+                "rpc error making call: 10.0.0.1:8300: Connection refused",
+                false,
+            ),
             // refused
             ("", false),
             (

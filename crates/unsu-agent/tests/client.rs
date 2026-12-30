@@ -734,6 +734,43 @@ fn it_speaks_tls_as_a_follower_does() {
     });
 }
 
+// req: WIRE-006 (ruling M9-Q4)
+#[test]
+fn a_client_with_the_ca_alone_is_served_unless_the_servers_want_a_certificate() {
+    for (extra, served) in [
+        ("verify_server_hostname = true", true),
+        ("verify_incoming = true", false),
+    ] {
+        let pki = Pki::new();
+        let own = pki.ca_only("verify_server_hostname = true");
+        let mut sim = sim(120);
+        let opts = NodeOpts {
+            n: 1,
+            hcl: pki.hcl(extra),
+            ..NodeOpts::default()
+        };
+        let c = Cluster::start_nodes(&mut sim, &opts);
+        let cluster = c.clone();
+        let logs = support::capture::Logs::default();
+        let seen = logs.clone();
+        sim.client(C1, async move {
+            let dir = tempfile::tempdir()?;
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let a = agent(C1, config(dir.path(), C1, &[1], &own), None).await?;
+            let known = || a.client().server().is_some();
+            wait_until("the agent to know the server", known).await?;
+            let read = a.client().call(kv_read("a", 0, S)).await;
+            let said = seen.count(tracing::Level::WARN, "this agent has no certificate");
+            let want = if served { (true, 0) } else { (false, 1) };
+            assert_eq!((read.is_ok(), said), want, "{:?}", read.err());
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs, || cluster.run(&mut sim));
+        drop(pki);
+    }
+}
+
 // req: WIRE-001, SEC-004
 #[test]
 fn a_wrong_key_joins_nobody() {
@@ -788,6 +825,8 @@ fn a_start_that_cannot_work_is_refused() {
         let e = options("node_id = \"x\"").err();
         assert!(matches!(e, Some(StartError::NodeId(_))), "{e:?}");
         let e = options("tls { internal_rpc { verify_outgoing = true } }").err();
+        assert!(e.unwrap().to_string().contains("ca_file or ca_path"));
+        let e = options("tls { internal_rpc { verify_incoming = true } }").err();
         assert!(matches!(e, Some(StartError::TlsMaterial(_))), "{e:?}");
         // The Raft data that a server left here belongs to its ID.
         std::fs::create_dir_all(dir.path().join("raft"))?;

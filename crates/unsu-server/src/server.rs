@@ -31,7 +31,9 @@ use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
+use unsu_config::{
+    Config, ConfigError, RaftTimings, RpcTls, no_own_certificate, raft_timings, rpc_tls,
+};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{
     Endpoints, GROUP_LEN, LISTENER_BUDGET, RaftConnector, Request, Target, dispatch_table,
@@ -274,7 +276,7 @@ impl Identity {
         }
         let t = &cfg.tls.internal_rpc;
         // Before `rpc_tls`, which refuses a half pair in its own words.
-        if t.cert_file.is_none() || t.key_file.is_none() {
+        if (t.cert_file.is_none() || t.key_file.is_none()) && !no_own_certificate(cfg) {
             refuse_verify_without_material(t)?;
         }
         let tls = rpc_tls(cfg)?;

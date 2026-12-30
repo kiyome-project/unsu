@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
-use rustls::server::WebPkiClientVerifier;
+use rustls::server::{ResolvesServerCertUsingSni, WebPkiClientVerifier};
 use rustls::version::{TLS12, TLS13};
 use rustls::{ClientConfig, RootCertStore, ServerConfig, SupportedProtocolVersion};
 
@@ -44,8 +44,21 @@ impl fmt::Debug for RpcTls {
     }
 }
 
+/// Whether `c` is that of a client agent which checks the servers and has no certificate to show
+/// (ruling M9-Q4).
+#[must_use]
+pub fn no_own_certificate(c: &Config) -> bool {
+    let t = &c.tls.internal_rpc;
+    !c.server
+        && t.verify_outgoing
+        && !t.verify_incoming
+        && t.cert_file.is_none()
+        && t.key_file.is_none()
+}
+
 /// The RPC TLS configs of `c`, or `None` unless `tls.internal_rpc` (with
-/// what it inherits) sets both `cert_file` and `key_file`.
+/// what it inherits) sets both `cert_file` and `key_file`, or [`no_own_certificate`]: then the
+/// client shows none, and the server accepts nobody.
 ///
 /// # Errors
 /// Only one of `cert_file` and `key_file`, a `tls_min_version` other than
@@ -54,6 +67,9 @@ impl fmt::Debug for RpcTls {
 /// not form a pair.
 pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     let t = &c.tls.internal_rpc;
+    if no_own_certificate(c) {
+        return without_certificate(c).map(Some);
+    }
     // ruling: M4c-Q45. Outgoing Raft TLS verifies the server even with
     // `verify_outgoing = false` (M4c-Q22): Raft runs only between unsu
     // servers (WIRE-005), so the CA is required.
@@ -69,19 +85,45 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
         .with_root_certificates(m.roots)
         .with_client_auth_cert(m.chain, m.key)
         .map_err(|e| m.pair.invalid(&e))?;
+    named(c, server, client).map(Some)
+}
 
+/// `server` and `client` with what `c` says beside.
+fn named(c: &Config, server: ServerConfig, client: ClientConfig) -> Result<RpcTls, ConfigError> {
     let name = format!("server.{}.{}", c.datacenter, c.domain.trim_end_matches('.'));
     let server_name = ServerName::try_from(name.as_str())
         // unsu text
         .map_err(|_| ConfigError::Invalid(format!("RPC server name {name} is not a DNS name")))?
         .to_owned();
-    Ok(Some(RpcTls {
+    let t = &c.tls.internal_rpc;
+    Ok(RpcTls {
         server: Arc::new(server),
         client: Arc::new(client),
         server_name,
         verify_incoming: t.verify_incoming,
         verify_server_hostname: t.verify_server_hostname,
-    }))
+    })
+}
+
+/// The RPC TLS configs of a client agent with [`no_own_certificate`].
+fn without_certificate(c: &Config) -> Result<RpcTls, ConfigError> {
+    const BLOCK: &str = "tls.internal_rpc";
+    let t = &c.tls.internal_rpc;
+    let versions = versions(BLOCK, t)?;
+    let roots = roots(BLOCK, t, "verify_outgoing")?;
+    let invalid = |e: rustls::Error| ConfigError::Invalid(format!("{BLOCK}: {e}")); // unsu text
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let client = ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(versions)
+        .map_err(invalid)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .map_err(invalid)?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(ResolvesServerCertUsingSni::new()));
+    named(c, server, client)
 }
 
 /// The TLS config of the HTTPS listeners of `c`, or `None` when `ports.https` is 0 or below
@@ -209,30 +251,11 @@ fn material<'a>(
     let Some(pair) = pair(block, t)? else {
         return Ok(None);
     };
-    // ruling: M4c-Q44, checked again: `Config` fields are public, so this one
-    // may not have come from `load` (its warning was given there).
-    check_tls_min_version(
-        &format!("{block}.tls_min_version"),
-        &t.tls_min_version,
-        &mut Vec::new(),
-    )?;
-    let mut roots = RootCertStore::empty();
-    if let Some(keys) = ca_for {
-        for (file, ders) in ca(t)? {
-            for der in ders {
-                roots
-                    .add(der)
-                    // unsu text
-                    .map_err(|e| refuse(&file, format!("invalid CA certificate: {e}")))?;
-            }
-        }
-        if roots.is_empty() {
-            // unsu text
-            return Err(ConfigError::Invalid(format!(
-                "{block}: ca_file or ca_path must be set with {keys}"
-            )));
-        }
-    }
+    let versions = versions(block, t)?;
+    let roots = match ca_for {
+        Some(keys) => roots(block, t, keys)?,
+        None => RootCertStore::empty(),
+    };
     let chain = certs(pair.cert_file)?;
     let bytes = read_bytes(pair.key_file)?;
     // The PEM error can quote the file, so only the path is reported.
@@ -242,17 +265,52 @@ fn material<'a>(
     Ok(Some(Material {
         pair,
         provider: Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
-        // ruling: M4c-Q44. Other values were refused above; rustls has no
-        // TLS 1.0 or 1.1, so those mean 1.2.
-        versions: if t.tls_min_version == "TLSv1_3" {
-            FROM_1_3
-        } else {
-            FROM_1_2
-        },
+        versions,
         roots: Arc::new(roots),
         chain,
         key,
     }))
+}
+
+/// The TLS versions of the block `t`, which errors call `block`.
+fn versions(
+    block: &str,
+    t: &Tls,
+) -> Result<&'static [&'static SupportedProtocolVersion], ConfigError> {
+    // ruling: M4c-Q44, checked again: `Config` fields are public, so this one
+    // may not have come from `load` (its warning was given there).
+    check_tls_min_version(
+        &format!("{block}.tls_min_version"),
+        &t.tls_min_version,
+        &mut Vec::new(),
+    )?;
+    // ruling: M4c-Q44. Other values were refused above; rustls has no
+    // TLS 1.0 or 1.1, so those mean 1.2.
+    Ok(if t.tls_min_version == "TLSv1_3" {
+        FROM_1_3
+    } else {
+        FROM_1_2
+    })
+}
+
+/// The CAs of the TLS block `t`, which errors call `block`; at least one, as `keys` need it.
+fn roots(block: &str, t: &Tls, keys: &str) -> Result<RootCertStore, ConfigError> {
+    let mut roots = RootCertStore::empty();
+    for (file, ders) in ca(t)? {
+        for der in ders {
+            roots
+                .add(der)
+                // unsu text
+                .map_err(|e| refuse(&file, format!("invalid CA certificate: {e}")))?;
+        }
+    }
+    if roots.is_empty() {
+        // unsu text
+        return Err(ConfigError::Invalid(format!(
+            "{block}: ca_file or ca_path must be set with {keys}"
+        )));
+    }
+    Ok(roots)
 }
 
 /// The CA certificates of `t`, by file; perhaps none.
