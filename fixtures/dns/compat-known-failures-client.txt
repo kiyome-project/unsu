@@ -8,5 +8,3 @@ queries/nat.connect.consul A udp # `.connect` comes with the mesh in Phase 4; un
 queries/nat.connect.consul SRV udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
 queries/nat.connect.unsu-ref.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
 queries/nat.connect.unsu-ref.dc.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
-
-queries/client-1.node.consul A udp # the metadata `consul-network-segment` of a client agent comes with its first sync (M9 Task 9)
