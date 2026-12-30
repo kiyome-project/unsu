@@ -376,6 +376,29 @@ Neither field 9 nor 10: `grpc-status` 3 `either WildcardSubject or NamedSubject.
 
 service-router, service-splitter, proxy-defaults and terminating-gateway show up in no topic.
 
+### 11.2 When an agent subscribes (B2)
+
+`b2.py`: c1 has the defaults, c2 `dns_config.use_cache`.
+
+| Read at c1 | How |
+|---|---|
+| `health/service/:name` with `?index=` above 0 or `?cached` | **`Subscribe`, topic 1** |
+| `health/connect/:name`, the same | **`Subscribe`, topic 2** |
+| the same with `?near=` | blocking RPC |
+| either without `?index=` and `?cached` | one RPC, though a stream for the name may run |
+| everything else: `health/ingress`, `/checks`, `/state`, `/node`, all of `catalog/`, `kv/`, `query/`, `config/`, `internal/ui/`, `coordinate/` | RPC, blocking with `?index=` |
+| `?cached` on `catalog/service`, `/connect`, `/services`, `health/ingress`, `discovery-chain`; `agent/connect/ca/roots` always | one RPC for the answer and at once a blocking one that keeps the cache fresh |
+| DNS | c1: RPC for each question. **c2: `Subscribe` for service and connect names, also for one that does not exist**; prepared queries by RPC |
+
+**One stream for each set of parameters, shared by all who ask**: the name, connect or not, `tag`, `passing`, `filter`, `node-meta` and the token make a stream each, though the request on the wire is the same: the server sends everything and the agent filters. `?stale`, `?consistent`, `?dc=` with the own datacenter, `?cached` and `WEB` instead of `web` join the stream that is there; they do not reach the server.
+
+- `X-Consul-Query-Backend: streaming` marks the answers from a stream. `?cached` says `X-Cache: HIT` if the stream runs already.
+- **The token** goes in field 3 of the request, as text; without one the field is absent.
+- **A stream ends 20 min after its last reader**: each was ended by the agent 1200 s after the last request for it, by `RST_STREAM` with code 8 (cancel). One that was asked for once a minute went on until 1200 s after the last time.
+- The next request after that begins anew, without an index.
+
+**For M10.** Streaming is an optimisation of the agent alone: no answer needs it, as the same route goes by RPC with `near`. What a client can see are the header, the index of a service without an instance (11.3) and the behaviour when a server goes (11.3).
+
 ### 11.3 The index, and what ends a stream (B3)
 
 `b3.py`: three servers, a client agent c1, and `sub.py` at every server; a client waits at c1 on `health/service/web?index=N&wait=60s` all the time.

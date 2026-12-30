@@ -1,0 +1,144 @@
+  11.765 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.7", "NodeMeta": {"k": "v"}, "Service": {"Service": "web", "Port": 80, "Tags": ["t"]}, "Check": {"CheckID": "c", "Name": "c", "ServiceID": "web", "Status": "passing"}} -> 200 true
+  12.673 s1: POST /v1/query {"Name": "q", "Service": {"Service": "web"}} -> 200 {"ID":"d46db176-5e30-9e7f-aedc-4d5f3f1dc29b"}
+  12.983 s1: GET /v1/connect/ca/configuration  -> 200 {"Provider":"consul","Config":{"IntermediateCertTTL":"8760h","LeafCertTTL":"72h","RootCertTTL":"87600h"},"State":null,"ForceWithoutCrossSigning":false,"CreateIndex":6,"ModifyIndex":11}
+  12.989 c1: GET /v1/health/service/web -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 659 bytes
+  12.992       Health.ServiceNodes index 0
+  13.300 c1: GET /v1/health/service/web?index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.01 s, 659 bytes
+  13.305    gRPC c1 -> s1, stream 1: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  13.305    gRPC c1 -> s1, stream 1: end
+  13.611 c1: GET /v1/health/service/web?index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  13.916 c1: GET /v1/health/service/web?cached -> 200, streaming, index 22, X-Cache HIT, 0.00 s, 659 bytes
+  14.221 c1: GET /v1/health/service/web?passing&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  14.225    gRPC c1 -> s1, stream 3: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  14.225    gRPC c1 -> s1, stream 3: end
+  14.528 c1: GET /v1/health/service/web?tag=t&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.01 s, 659 bytes
+  14.532    gRPC c1 -> s1, stream 5: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  14.532    gRPC c1 -> s1, stream 5: end
+  14.839 c1: GET /v1/health/service/web?filter=Service.Port==80&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.19 s, 659 bytes
+  15.024    gRPC c1 -> s1, stream 7: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  15.025    gRPC c1 -> s1, stream 7: end
+  15.329 c1: GET /v1/health/service/web?near=_agent&index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 659 bytes
+  15.336       Health.ServiceNodes index 1
+  15.640 c1: GET /v1/health/service/web?node-meta=k:v&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.02 s, 659 bytes
+  15.650    gRPC c1 -> s1, stream 9: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  15.650    gRPC c1 -> s1, stream 9: end
+  15.958 c1: GET /v1/health/service/web?stale&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  16.263 c1: GET /v1/health/service/web?consistent&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  16.569 c1: GET /v1/health/service/web?dc=dc1&index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  16.873 c1: GET /v1/health/service/WEB?index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  17.178 c1: GET /v1/health/service/none?index=1&wait=1s -> 200, streaming, index 23, X-Cache None, 0.00 s, 2 bytes
+  17.182    gRPC c1 -> s1, stream 11: message {1: 1, 5: "dc1", 10: {1: "none"}}
+  17.182    gRPC c1 -> s1, stream 11: end
+  17.486 c1: GET /v1/health/connect/web?index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 2 bytes
+  17.490    gRPC c1 -> s1, stream 13: message {1: 2, 5: "dc1", 10: {1: "web"}}
+  17.490    gRPC c1 -> s1, stream 13: end
+  17.796 c1: GET /v1/health/connect/web?cached -> 200, streaming, index 22, X-Cache HIT, 0.00 s, 2 bytes
+  18.101 c1: GET /v1/health/ingress/web?index=1&wait=1s -> 200, blocking-query, index 1, X-Cache None, 1.02 s, 2 bytes
+  18.103       Health.ServiceNodes index 1
+  19.426 c1: GET /v1/health/ingress/web?cached -> 200, blocking-query, index 1, X-Cache MISS, 0.01 s, 2 bytes
+  19.433       Health.ServiceNodes index 0
+  19.434       Health.ServiceNodes index 1
+  19.736 c1: GET /v1/catalog/service/web?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 506 bytes
+  19.739       Catalog.ServiceNodes index 1
+  20.045 c1: GET /v1/catalog/service/web?cached -> 200, blocking-query, index 22, X-Cache MISS, 0.00 s, 506 bytes
+  20.052       Catalog.ServiceNodes index 0
+  20.053       Catalog.ServiceNodes index 22
+  20.353 c1: GET /v1/catalog/connect/web?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.00 s, 2 bytes
+  20.357       Catalog.ServiceNodes index 1
+  20.661 c1: GET /v1/catalog/connect/web?cached -> 200, blocking-query, index 22, X-Cache MISS, 0.01 s, 2 bytes
+  20.667       Catalog.ServiceNodes index 0
+  20.668       Catalog.ServiceNodes index 22
+  20.970 c1: GET /v1/catalog/services?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.00 s, 25 bytes
+  20.974       Catalog.ListServices index 1
+  21.277 c1: GET /v1/catalog/services?cached -> 200, blocking-query, index 22, X-Cache MISS, 0.01 s, 25 bytes
+  21.280       Catalog.ListServices index 0
+  21.282       Catalog.ListServices index 22
+  21.584 c1: GET /v1/catalog/nodes?index=1&wait=1s -> 200, blocking-query, index 23, X-Cache None, 0.01 s, 1074 bytes
+  21.587       Catalog.ListNodes index 1
+  21.897 c1: GET /v1/catalog/node/n1?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 413 bytes
+  21.901       Catalog.NodeServices index 1
+  22.209 c1: GET /v1/health/checks/web?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 243 bytes
+  22.215       Health.ServiceChecks index 1
+  22.518 c1: GET /v1/health/checks/web?cached -> 200, blocking-query, index 22, X-Cache None, 0.00 s, 243 bytes
+  22.522       Health.ServiceChecks index 0
+  22.824 c1: GET /v1/health/state/any?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 1095 bytes
+  22.829       Health.ChecksInState index 1
+  23.132 c1: GET /v1/health/node/n1?index=1&wait=1s -> 200, blocking-query, index 22, X-Cache None, 0.01 s, 243 bytes
+  23.134       Health.NodeChecks index 1
+  23.439 c1: GET /v1/query/q/execute?cached -> 200, blocking-query, index 1, X-Cache MISS, 0.01 s, 884 bytes
+  23.445       PreparedQuery.Execute index 0
+  23.752 c1: GET /v1/internal/ui/services?index=1&wait=1s -> 200, blocking-query, index 23, X-Cache None, 0.00 s, 563 bytes
+  23.759       Internal.ServiceDump index 1
+  24.059 c1: GET /v1/internal/ui/nodes?index=1&wait=1s -> 200, blocking-query, index 23, X-Cache None, 0.01 s, 2741 bytes
+  24.062       Internal.NodeDump index 1
+  24.367 c1: GET /v1/agent/connect/ca/roots?index=1&wait=1s -> 200, blocking-query, index 11, X-Cache MISS, 0.00 s, 1427 bytes
+  24.369       ConnectCA.Roots index 0
+  24.371       ConnectCA.Roots index 11
+  24.674 c1: GET /v1/agent/connect/ca/leaf/web -> 200, None, index 28, X-Cache MISS, 0.05 s, 1302 bytes
+  24.690       ConnectCA.Sign index 0
+  25.025 c1: GET /v1/discovery-chain/web?cached -> 200, blocking-query, index 12, X-Cache MISS, 0.01 s, 806 bytes
+  25.030       DiscoveryChain.Get index 0
+  25.034       DiscoveryChain.Get index 12
+  25.337 c1: GET /v1/config/service-defaults/web?index=1&wait=1s -> 404, blocking-query, index 12, X-Cache None, 0.00 s, 53 bytes
+  25.340       ConfigEntry.Get index 1
+  25.645 c1: GET /v1/catalog/gateway-services/tg?cached -> 200, blocking-query, index 1, X-Cache None, 0.00 s, 2 bytes
+  25.652       Catalog.GatewayServices index 0
+  25.952 c1: GET /v1/kv/x?index=1&wait=1s -> 404, blocking-query, index 1, X-Cache None, 1.03 s, 0 bytes
+  25.954       KVS.Get index 1
+  27.281 c1: GET /v1/coordinate/nodes?index=1&wait=1s -> 200, blocking-query, index 29, X-Cache None, 0.00 s, 983 bytes
+  27.286       Coordinate.ListNodes index 1
+  27.589 === with a token
+  27.589 c1: GET /v1/health/service/web?index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+  27.596    gRPC c1 -> s1, stream 15: message {1: 1, 3: "not-a-secret", 5: "dc1", 10: {1: "web"}}
+  27.596    gRPC c1 -> s1, stream 15: end
+  27.898 === DNS at c1
+  27.898 c1: DNS web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7
+  28.323       Health.ServiceNodes index 0
+  28.685 c1: DNS web.service.consul 33 -> NOERROR web.service.consul SRV 80 n1.node.dc1.consul; n1.node.dc1.consul A 192.0.2.7; n1.node.dc1.consul type 16
+  29.003       Health.ServiceNodes index 0
+  29.351 c1: DNS t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7
+  29.603       Health.ServiceNodes index 0
+  29.952 c1: DNS web.connect.consul 1 -> NXDOMAIN consul type 6
+  30.297       Health.ServiceNodes index 0
+  30.666 c1: DNS q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7
+  30.871       PreparedQuery.Execute index 0
+  31.210 c1: DNS n1.node.consul 1 -> NOERROR n1.node.consul A 192.0.2.7; n1.node.consul type 16
+  31.402       Catalog.NodeServices index 0
+  31.758 c1: DNS nope.service.consul 1 -> NXDOMAIN consul type 6
+  32.083       Health.ServiceNodes index 0
+  32.446 === DNS at c2
+  32.446 c2: DNS web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7
+  32.709    gRPC c2 -> s1, stream 1: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  32.709    gRPC c2 -> s1, stream 1: end
+  33.058 c2: DNS web.service.consul 33 -> NOERROR web.service.consul SRV 80 n1.node.dc1.consul; n1.node.dc1.consul A 192.0.2.7; n1.node.dc1.consul type 16
+  33.616 c2: DNS t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7
+  33.830    gRPC c2 -> s1, stream 3: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  33.830    gRPC c2 -> s1, stream 3: end
+  34.176 c2: DNS web.connect.consul 1 -> NXDOMAIN consul type 6
+  34.816    gRPC c2 -> s1, stream 5: message {1: 2, 5: "dc1", 10: {1: "web"}}
+  34.816    gRPC c2 -> s1, stream 5: end
+  35.156 c2: DNS q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7
+  35.378       PreparedQuery.Execute index 0
+  35.723 c2: DNS n1.node.consul 1 -> NOERROR n1.node.consul A 192.0.2.7; n1.node.consul type 16
+  35.973       Catalog.NodeServices index 0
+  35.977       Catalog.NodeServices index 22
+  36.324 c2: DNS nope.service.consul 1 -> NXDOMAIN consul type 6
+  36.524    gRPC c2 -> s1, stream 7: message {1: 1, 5: "dc1", 10: {1: "nope"}}
+  36.524    gRPC c2 -> s1, stream 7: end
+  36.864 === the last request was now; one key is asked again every minute at c1 for 5 min, then 25 min of silence
+ 336.901    that was the last one
+1214.228    gRPC c1 -> s1, stream 3: RST_STREAM 00000008
+1214.537    gRPC c1 -> s1, stream 5: RST_STREAM 00000008
+1215.027    gRPC c1 -> s1, stream 7: RST_STREAM 00000008
+1215.656    gRPC c1 -> s1, stream 9: RST_STREAM 00000008
+1217.188    gRPC c1 -> s1, stream 11: RST_STREAM 00000008
+1217.800    gRPC c1 -> s1, stream 13: RST_STREAM 00000008
+1227.596    gRPC c1 -> s1, stream 15: RST_STREAM 00000008
+1233.269    gRPC c2 -> s1, stream 1: RST_STREAM 00000008
+1233.833    gRPC c2 -> s1, stream 3: RST_STREAM 00000008
+1234.818    gRPC c2 -> s1, stream 5: RST_STREAM 00000008
+1236.526    gRPC c2 -> s1, stream 7: RST_STREAM 00000008
+1536.901    gRPC c1 -> s1, stream 1: RST_STREAM 00000008
+1837.130 c1: GET /v1/health/service/web?index=1&wait=1s -> 200, streaming, index 22, X-Cache None, 0.00 s, 659 bytes
+1837.134    gRPC c1 -> s1, stream 17: message {1: 1, 5: "dc1", 10: {1: "web"}}
+1837.134    gRPC c1 -> s1, stream 17: end
