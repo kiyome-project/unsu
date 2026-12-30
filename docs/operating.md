@@ -168,7 +168,7 @@ dns_config {
 
 Each entry is an IP address, with port 53 if it names no other. An IPv6 address with a port needs brackets: `[2001:db8::1]:5300`. A link-local one (`fe80::`) needs the number of its interface and the port too: `[fe80::1%2]:53`. `-recursor` on the command line can be repeated, and those come first.
 
-- **What is passed on:** names outside of `domain` and `alt_domain`, and addresses (PTR) that unsu does not know, once the server has caught up (see "Old answers, and no leader"). A name under `domain` never goes out, there or not. What the first recursor answers goes to the client as it came, also "there is no such name". After any other failure, or none within `recursor_timeout` (2 seconds), the next one is asked, each once. If all fail, the client gets `SERVFAIL`.
+- **What is passed on:** names outside of `domain` and `alt_domain`, and addresses (PTR) that unsu does not know, once the server has caught up (see "Old answers, and no leader"). A name under `domain` never goes out, there or not, whatever the type. What the first recursor answers goes to the client as it came, also "there is no such name". After any other failure, or none within `recursor_timeout` (2 seconds), the next one is asked, each once. If all fail, the client gets `SERVFAIL`.
 - **A node or service whose address is a host name:** unsu asks for the A record of that name and puts it beside the CNAME or the SRV record, for at most 8 names of an answer. If the recursors do not know it, the CNAME stands alone, as without `recursors`.
 - **Every query goes out.** unsu keeps no answer, so the recursors should have a cache. Only a failure is kept: if no recursor had an answer, the same question is `SERVFAIL` for another 5 seconds, also if a recursor is back by then.
 - **A dead first recursor makes each query wait** for its `recursor_timeout`, as unsu does not remember who failed. So name only resolvers that run, and set `recursor_timeout = "500ms"`, as above. `recursor_strategy = "random"` begins with another one each time, so only a part of the queries wait. The log names each recursor that does not answer, or answers with a failure and which, at most once a minute.
@@ -233,6 +233,7 @@ unsu follows Consul 2.1.1 here, but for what stands under "Not there yet" and th
 - **Keys of `service_ttl` have no case**, and a negative TTL is 0. In Consul a key with a capital letter counts for no lookup, and a negative TTL becomes 136 years.
 - **An empty `domain`, or one that is no DNS name, refuses the start.**
 - **`recursors` serve only clients of inner networks,** without `compat_mode = true`. Consul serves everybody.
+- **Queries of type DS for names under `domain` are not passed to `recursors`** but answered as those of any other type. Consul passes them on, and so tells the recursor the names of the inner network.
 - **`recursors` takes no host names.** Consul looks them up at the start, and does not start without an answer.
 - **An answer of a recursor that is larger than the client takes** comes empty and asks for TCP.
 - **A recursor gets no options of EDNS,** such as the client's subnet or a cookie. Zone transfers and classes other than `IN` are not passed on.
