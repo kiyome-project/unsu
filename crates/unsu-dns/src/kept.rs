@@ -1,8 +1,8 @@
 //! What a client agent asks its servers once for all queries (ruling: M9-Q16).
 //!
-//! The bound at the servers, beside the one read of each lookup: within any second 258 reads for all
-//! clients and 34 for one (an IPv6 one with its /64), which are two for each of 128 or 16 questions,
-//! of any server and of the leader, and the list of all nodes from both; so 16 MiB or some 2 MiB in
+//! The bound at the servers, beside the one read of each lookup: within any second 1026 reads for all
+//! clients and 130 for one (an IPv6 one with its /64), which are two for each of 512 or 64 questions,
+//! of any server and of the leader, and the list of all nodes from both; so 64 MiB or 8 MiB in
 //! replies below [`unsu_server::LARGE`], and of larger ones 8 at a time for UDP and 8 for TCP, those
 //! of the lookups included, and the two lists.
 //!
@@ -28,8 +28,8 @@ use crate::lookup::Lookup;
 
 /// The questions of all clients within [`NAMES_EVERY`], and those of one client (unsu
 /// values).
-const QUESTIONS: u64 = 128;
-const OF_CLIENT: u32 = 16;
+const QUESTIONS: u64 = 512;
+const OF_CLIENT: u32 = 64;
 
 enum State<T> {
     Asked,
@@ -261,16 +261,16 @@ mod tests {
             IpAddr::V6(bits.into())
         };
         // One host with many addresses.
-        assert_eq!(asked(&q, &mut new, |i| v6(0, i)).await, 16);
+        assert_eq!(asked(&q, &mut new, |i| v6(0, i)).await, 64);
         // Many networks have what is left.
-        assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 112);
-        assert_eq!(q.asked.lock().unwrap().len(), 128);
+        assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 448);
+        assert_eq!(q.asked.lock().unwrap().len(), 512);
         // One that is kept is answered.
         let kept = q.get(Some(address(1)), v6(0, 1), pending());
         assert_eq!(kept.await, Ok(None));
         for _ in 0..3 {
             a_moment_later().await;
-            assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 128);
+            assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 512);
         }
         sleep(NAMES_EVERY / 2).await;
         assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 0);
