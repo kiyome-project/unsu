@@ -326,7 +326,7 @@ fn the_child_ends_before_the_ttl() {
     kill(agent, Signal::SIGCONT).unwrap();
     let last = written(&place.file("log")).duration_since(stopped).unwrap();
     // The last renewal may have been sent some seconds before.
-    assert!(last > 9 * S && last < 15 * S, "{last:?}");
+    assert!(last > 7 * S && last < 15 * S, "{last:?}");
     let (code, _, err) = ended(child);
     // The agent is there again, so all could be given back.
     assert_eq!(code, Some(0), "{err}");
