@@ -349,12 +349,16 @@ async fn a_full_disk_leaves_all_as_it_was() {
     store.full = Some(Arc::clone(&full));
     *store.db.lock().unwrap() = None;
     let store: Arc<dyn Store> = Arc::new(store);
+    let mut unstored = Unstored::default();
     let new = |l: &mut Local| put(l, service("new", "new", &["new"]));
 
     let before = all(&l);
     full.store(true, Ordering::SeqCst);
     for _ in 0..2 {
-        let e = change(&store, &mut l, true, new).await.err().unwrap();
+        let e = change(&store, &mut l, &mut unstored, new)
+            .await
+            .err()
+            .unwrap();
         let ChangeError::Store(e @ StoreError::Io { .. }) = e else {
             panic!("{e}");
         };
@@ -364,12 +368,15 @@ async fn a_full_disk_leaves_all_as_it_was() {
     // There is room again, without a restart.
     full.store(false, Ordering::SeqCst);
     assert_eq!(all(&Local::restore(store.load(at(5)).unwrap())), before);
-    let done = change(&store, &mut l, true, new).await;
+    let done = change(&store, &mut l, &mut unstored, new).await;
     assert!(done.unwrap().services.contains_key("new"));
     assert_eq!(all(&Local::restore(store.load(at(5)).unwrap())), all(&l));
 
     let refused = |l: &mut Local| l.deregister("nope");
-    let e = change(&store, &mut l, true, refused).await.err().unwrap();
+    let e = change(&store, &mut l, &mut unstored, refused)
+        .await
+        .err()
+        .unwrap();
     assert!(matches!(e, ChangeError::Refused(_)));
 }
 
@@ -380,17 +387,21 @@ async fn a_store_that_stops_does_so_before_or_after_its_commit() {
         let dir = TempDir::new().unwrap();
         let store = RedbStore::open(dir.path()).unwrap();
         let store: Arc<dyn Store> = Arc::new(StopsAt::new(store, 2, after));
-        let mut l = Local::default();
+        let (mut l, mut unstored) = (Local::default(), Unstored::default());
         for (name, works) in [("a", true), ("b", false), ("c", false)] {
-            let made = change(&store, &mut l, true, |l| put(l, service("", name, &[]))).await;
+            let made = change(&store, &mut l, &mut unstored, |l| {
+                put(l, service("", name, &[]))
+            })
+            .await;
             assert_eq!(made.is_ok(), works);
         }
         // Without a change nothing is committed.
-        let nothing = change(&store, &mut l, true, |l| {
+        let nothing = change(&store, &mut l, &mut unstored, |l| {
             l.maintenance(Target::Node, None, false)
         });
         assert!(nothing.await.unwrap().is_empty());
         assert_eq!(l.services().count(), 1);
+        assert!(unstored.services.contains("b") && unstored.services.contains("c"));
         drop(store);
         let l = load(&dir, at(0)).unwrap();
         let there: Vec<_> = l.services().map(|(key, _)| &**key).collect();
@@ -428,4 +439,41 @@ fn ten_thousand_services_load_in_a_moment() {
         "{took:?}, {} bytes",
         fs::metadata(path(&dir)).unwrap().len()
     );
+}
+
+/// A store whose commits are on the disk and fail all the same, while `fails`.
+struct Unsure(RedbStore, AtomicBool);
+
+impl Store for Unsure {
+    fn load(&self, now: Now) -> Result<Saved, StoreError> {
+        self.0.load(now)
+    }
+
+    fn commit(&self, change: &Change, synced: bool) -> Result<(), StoreError> {
+        self.0.commit(change, synced)?;
+        if self.1.load(Ordering::SeqCst) {
+            return Err(StoreError::Stopped);
+        }
+        Ok(())
+    }
+}
+
+// req: AGT-003
+#[tokio::test]
+async fn a_refused_change_that_the_disk_has_is_taken_back() {
+    let dir = TempDir::new().unwrap();
+    let redb = RedbStore::open(dir.path()).unwrap();
+    let unsure = Arc::new(Unsure(redb, AtomicBool::new(false)));
+    let store: Arc<dyn Store> = Arc::<Unsure>::clone(&unsure);
+    let (mut l, mut unstored) = (Local::default(), Unstored::default());
+    let web = |l: &mut Local| put(l, service("", "web", &["c"]));
+    change(&store, &mut l, &mut unstored, web).await.unwrap();
+    unsure.1.store(true, Ordering::SeqCst);
+    let gone = change(&store, &mut l, &mut unstored, |l| l.deregister("web"));
+    assert!(gone.await.is_err() && l.service("web").is_some());
+    // The answer was that it is still there.
+    unsure.1.store(false, Ordering::SeqCst);
+    assert_eq!(unstored.store(&store, &l).await.unwrap().len(), 1);
+    assert!(unstored.is_empty());
+    assert_eq!(all(&Local::restore(store.load(at(0)).unwrap())), all(&l));
 }

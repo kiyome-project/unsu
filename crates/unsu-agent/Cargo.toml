@@ -17,6 +17,7 @@ kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
 redb.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -32,7 +33,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 kiyome-testkit.workspace = true
-serde_json.workspace = true
+
 # whose `Error::may_have_been_done` knows the texts of this one
 unsu-api.workspace = true
 # What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).

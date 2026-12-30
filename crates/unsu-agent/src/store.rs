@@ -1,5 +1,6 @@
 //! What an agent owns, on the disk (AGT-003, ADR-0003, ruling M9-Q6).
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -45,7 +46,8 @@ pub trait Store: Send + Sync {
     /// unnoticed; without, for states of checks alone, it costs half as much.
     ///
     /// # Errors
-    /// It is not committed.
+    /// The disk may have it all the same, if only its last sync failed. So what it changed has to be
+    /// committed again, as it is then: see [`Unstored`].
     fn commit(&self, change: &Change, synced: bool) -> Result<(), StoreError>;
 }
 
@@ -92,7 +94,7 @@ pub enum StoreError {
         /// The error.
         error: io::Error,
     },
-    /// A [`StopsAt`] has stopped.
+    /// The agent has stopped, or a [`StopsAt`].
     #[error("the store has stopped")]
     Stopped,
 }
@@ -108,23 +110,90 @@ pub enum ChangeError {
     Store(#[from] StoreError),
 }
 
-/// Makes a change of `local` once `store` has it, on a thread that may block. If that fails, `local` is
-/// as it was. The future must not be dropped halfway: `store` could have what `local` has not.
+/// The [`fold`]ed IDs of what `Local` has otherwise than the store does or may. Only the IDs: what is
+/// committed is always the entry of that moment.
+#[derive(Default)]
+pub struct Unstored {
+    services: BTreeSet<String>,
+    checks: BTreeSet<String>,
+    synced: bool,
+}
+
+impl Unstored {
+    /// Whether the store has all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.services.is_empty() && self.checks.is_empty()
+    }
+
+    /// Adds what `change` has, which is more than states of checks if it is to be `synced`.
+    pub fn add(&mut self, change: &Change, synced: bool) {
+        self.services.extend(change.services.keys().cloned());
+        self.checks.extend(change.checks.keys().cloned());
+        self.synced |= synced && !change.is_empty();
+    }
+
+    /// Adds the check `key`.
+    pub fn add_check(&mut self, key: String) {
+        self.checks.insert(key);
+    }
+
+    /// Whether the check `key` is in it.
+    #[must_use]
+    pub fn has_check(&self, key: &str) -> bool {
+        self.checks.contains(key)
+    }
+
+    /// Commits all of it as `local` has it, and gives the IDs of its checks. If that fails, it stays.
+    ///
+    /// # Errors
+    /// The store fails.
+    pub async fn store(
+        &mut self,
+        store: &Arc<dyn Store>,
+        local: &Local,
+    ) -> Result<BTreeSet<String>, StoreError> {
+        if self.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let change = local.entries(&self.services, &self.checks);
+        commit(store, change, self.synced).await?;
+        Ok(std::mem::take(self).checks)
+    }
+}
+
+/// Commits `change` on a thread that may block.
+async fn commit(store: &Arc<dyn Store>, change: Change, synced: bool) -> Result<(), StoreError> {
+    let store = Arc::clone(store);
+    let commit = tokio::task::spawn_blocking(move || store.commit(&change, synced));
+    commit.await.map_err(|_| StoreError::Stopped)?
+}
+
+/// Makes a change of `local` once `store` has it. If that fails, `local` is as it was, and `unstored`
+/// has the change. The future must not be dropped halfway: `store` could have what `local` has not.
 ///
 /// # Errors
 /// `make` refuses it, or the store fails.
 pub async fn change(
     store: &Arc<dyn Store>,
     local: &mut Local,
-    synced: bool,
+    unstored: &mut Unstored,
     make: impl FnOnce(&mut Local) -> Result<Change, Refusal>,
 ) -> Result<Change, ChangeError> {
     let mut next = local.clone();
     let change = make(&mut next)?;
     if !change.is_empty() {
-        let (store, stored) = (Arc::clone(store), change.clone());
-        let commit = tokio::task::spawn_blocking(move || store.commit(&stored, synced));
-        commit.await.map_err(|_| StoreError::Stopped)??;
+        if let Err(e) = commit(store, change.clone(), true).await {
+            unstored.add(&change, true);
+            return Err(e.into());
+        }
+        for key in change.services.keys() {
+            unstored.services.remove(key);
+        }
+        for key in change.checks.keys() {
+            unstored.checks.remove(key);
+        }
+        unstored.synced &= !unstored.is_empty();
     }
     *local = next;
     Ok(change)
@@ -188,6 +257,15 @@ impl RedbStore {
             error,
         })?;
         let there = store.file.try_exists().map_err(|e| store.io(e))?;
+        if !there && data_dir.join("node-id").exists() {
+            // unsu text. A lost file cannot be told from the first start of a version that has one.
+            tracing::warn!(
+                "{} is not there, though this agent has run before: what was registered at it over \
+                 its API is gone, and so are these services from the catalog. That is right once, \
+                 after an update from a version without this file",
+                store.file.display()
+            );
+        }
         let db = match (!there).then(|| store.create(&dir)).transpose()?.flatten() {
             Some(new) => new,
             None => store.open_file()?,

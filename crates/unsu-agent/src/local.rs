@@ -1,6 +1,6 @@
 //! The services and checks that an agent owns, and the rules for a change of them (AE-002).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -230,6 +230,9 @@ pub struct Change {
     /// Whether the catalog should have it at once: more than a new output of a check, which waits
     /// (`agent.md` §2.2), or a new time to store.
     pub urgent: bool,
+    /// Whether nothing is new but when checks run out. That is stored now and then only (ruling
+    /// M9-Q7).
+    pub quiet: bool,
 }
 
 impl Change {
@@ -244,6 +247,7 @@ impl Change {
         self.services.extend(later.services);
         self.checks.extend(later.checks);
         self.urgent |= later.urgent;
+        self.quiet &= later.quiet;
     }
 }
 
@@ -313,7 +317,8 @@ impl Local {
             Definition::Service(def) => next.add_service(*def, replace_checks, source, now)?,
             Definition::Check(def) => next.add_own_check(*def, source, now)?,
         };
-        if next.size > SIZE_MAX {
+        // Maintenance can bring it above: what makes it smaller is taken all the same.
+        if next.size > SIZE_MAX.max(self.size) {
             // unsu text
             return Err(Refusal::Invalid(format!(
                 "the services and checks of this agent would take {} bytes, the most is {SIZE_MAX}",
@@ -467,6 +472,13 @@ impl Local {
             let text = format!("the check ID {id} is that of a maintenance mode");
             return Err(Refusal::Invalid(text));
         }
+        if def.deregister_critical_service_after != 0 {
+            // unsu text
+            tracing::warn!(
+                check = ?def.check_id,
+                "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays"
+            );
+        }
         let first = match &*def.status {
             // http-api.md §4.2
             "" => Status::Critical,
@@ -571,7 +583,7 @@ impl Local {
             output = format!("{output} ... (captured {cut} of {all} bytes)");
         }
         let room = SIZE_MAX.saturating_sub(self.size);
-        let fits = output.len() <= old.output().len().saturating_add(room);
+        let fits = text_size(&output) <= text_size(old.output()).saturating_add(room);
         if !fits {
             output.clear();
         }
@@ -585,6 +597,7 @@ impl Local {
         };
         self.put_check(&mut change, key, Some(next));
         change.urgent = update == Update::Status;
+        change.quiet = update == Update::None;
         Ok(change)
     }
 
@@ -675,8 +688,12 @@ impl Local {
             kind: Kind::Maintenance,
         };
         let room = SIZE_MAX.saturating_sub(self.size + self.check_size(&check));
-        check.notes = notes;
-        check.notes.truncate(check.notes.floor_char_boundary(room));
+        let mut left = room;
+        let fits = |c: &char| {
+            let rest = left.checked_sub(text_size(c.encode_utf8(&mut [0; 4])));
+            rest.inspect(|rest| left = *rest).is_some()
+        };
+        check.notes = notes.chars().take_while(fits).collect();
         self.put_check(&mut change, key, on.then_some(check));
         Ok(change)
     }
@@ -745,6 +762,17 @@ impl Local {
         self.checks.get(&fold(id)).map(|c| &**c)
     }
 
+    /// The services and checks with these [`fold`]ed IDs as they are now, for the store.
+    pub(crate) fn entries(&self, services: &BTreeSet<String>, checks: &BTreeSet<String>) -> Change {
+        let service = |key: &String| (key.clone(), self.services.get(key).cloned());
+        let check = |key: &String| (key.clone(), self.checks.get(key).cloned());
+        Change {
+            services: services.iter().map(service).collect(),
+            checks: checks.iter().map(check).collect(),
+            ..Change::default()
+        }
+    }
+
     fn checks_of(&self, service: &str) -> Vec<String> {
         let of = |c: &Check| c.service.as_deref() == Some(service);
         let checks = self.checks.iter().filter(|(_, c)| of(c));
@@ -790,10 +818,11 @@ impl Local {
         const KEYS: usize = 700;
         let service = c.service.as_ref().and_then(|key| self.services.get(key));
         let copies = service.map_or(0, |s| {
-            let tags = s.service.tags.iter().flatten().map(|t| t.len() + 5);
-            s.service.id.len() + s.service.service.len() + tags.sum::<usize>()
+            let tags = s.service.tags.iter().flatten().map(|t| text_size(t) + 5);
+            text_size(&s.service.id) + text_size(&s.service.service) + tags.sum::<usize>()
         });
-        KEYS + c.id.len() + c.name.len() + c.notes.len() + c.output().len() + copies
+        let own = [&*c.id, &c.name, &c.notes, c.output()].map(text_size);
+        KEYS + own.iter().sum::<usize>() + copies
     }
 
     /// The service `key` as `GET /v1/agent/service/:id` shows it, without `ContentHash`.
@@ -894,8 +923,21 @@ fn unknown(what: &str, id: &str) -> Refusal {
     ))
 }
 
+/// The larger of its two forms: unsu's servers bound an answer by the size of its JSON (ruling
+/// M8-Q10).
 fn service_size(s: &Service) -> usize {
-    kiyome_codec::to_vec(&s.service).map_or(0, |b| b.len())
+    let json = serde_json::to_vec(&s.service).map_or(0, |b| b.len());
+    kiyome_codec::to_vec(&s.service).map_or(0, |b| b.len().max(json))
+}
+
+/// The bytes of `text` in JSON, without its quotes; never less than it has itself.
+fn text_size(text: &str) -> usize {
+    let size = |c: char| match c {
+        '"' | '\\' => 2,
+        c if c < ' ' => 6,
+        c => c.len_utf8(),
+    };
+    text.chars().map(size).sum()
 }
 
 pub(crate) fn tags(s: &NodeService) -> &[String] {

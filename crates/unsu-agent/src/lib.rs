@@ -18,5 +18,5 @@ pub use local::{
 pub use node::{ClientNode, ClientOptions};
 pub use plan::{Op, Own, Remote, Unread, plan};
 pub use servers::{Choice, Group, choose};
-pub use store::{ChangeError, RedbStore, StopsAt, Store, StoreError, change};
+pub use store::{ChangeError, RedbStore, StopsAt, Store, StoreError, Unstored, change};
 pub use upstream::Upstream;
