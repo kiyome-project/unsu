@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use client::{Status, Stream, call, connect, framed, service, up};
 use serde_json::{Value as Json, json};
-use support::{Cluster, Opts, Result, TICK, addr, enc, rpc, wait_until, within};
+use support::{Cluster, Opts, Result, TICK, addr, enc, host, rpc, wait_until, within};
 use tokio::time::{Instant, timeout};
 use unsu_rpc::subscribe::{
     Event, Indexes, Message as _, Named, Payload, SUBSCRIBE, ServiceHealth, SubscribeRequest,
@@ -430,13 +430,18 @@ fn a_change_arrives_at_once() {
 
 /// A stream of `web` that takes nothing more after its window: 16 KiB.
 async fn slow_reader(i: usize) -> Result<Stream> {
+    reader_of(i, &service("web"), 16 << 10).await
+}
+
+/// The stream of `request` for a client that takes `window` bytes and nothing more.
+async fn reader_of(i: usize, request: &SubscribeRequest, window: u32) -> Result<Stream> {
     let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
     tokio::io::AsyncWriteExt::write_all(&mut io, &[0x08]).await?;
     let mut builder = h2::client::Builder::new();
-    builder.initial_window_size(16 << 10);
+    builder.initial_window_size(window);
     let (mut send, conn) = builder.handshake(io).await?;
     tokio::spawn(conn);
-    let mut stream = Stream::open(&mut send, &service("web")).await?.unwrap();
+    let mut stream = Stream::open(&mut send, request).await?.unwrap();
     stream.reads = false;
     Ok(stream)
 }
@@ -560,6 +565,80 @@ fn the_streams_furthest_behind_make_room() {
         let first = ended.iter().take_while(|ended| **ended).count();
         assert!((18..21).contains(&first), "{ended:?}");
         assert!(!ended[first..].contains(&true), "{ended:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, ARC-6
+#[test]
+fn a_dead_client_is_noticed() {
+    let mut sim = support::sim(400);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    // The client that lives has a host of its own.
+    sim.client("lives", async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let mut stream = open(1, &service("db")).await?;
+        snapshot(&mut stream).await?;
+        assert!(silent(&mut stream, Duration::from_secs(200)).await);
+        Ok(())
+    });
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut stream = open(1, &service("web")).await?;
+        snapshot(&mut stream).await?;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let open = || c.server(1).unwrap().subscriptions().views;
+        assert_eq!(open(), 2);
+        // agent.md §11.4: an agent answers PINGs. ruling: M10-Q12
+        turmoil::hold("test", host(1));
+        within(Duration::from_secs(61), "the end of the stream", || {
+            open() == 1
+        })
+        .await?;
+        tokio::time::sleep(Duration::from_secs(100)).await;
+        assert_eq!(open(), 1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5, ARC-6
+#[test]
+fn a_client_without_a_window_makes_room_too() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        for i in 0..100 {
+            let id = format!("a{i}");
+            let mut request = instance("n1", &id, "web", 1);
+            request["Check"] = json!({"Node": "n1", "CheckID": id, "ServiceID": id,
+                "Output": "x".repeat(40 << 10)});
+            register(1, &request).await?;
+        }
+        // Each waits already with the message that it has to forget what it knows.
+        let mut slow = Vec::new();
+        for i in 0..12 {
+            let request = SubscribeRequest {
+                index: 7,
+                ..service("web")
+            };
+            slow.push(reader_of(1, &request, 0).await?);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let address = json!({"Node": "n1", "Address": format!("192.0.2.{i}")});
+            register(1, &address).await?;
+        }
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let open = c.server(1).unwrap().subscriptions();
+        assert!(open.old_bytes <= 64 << 20, "{open:?}");
+        let end = timeout(Duration::from_millis(100), end(&mut slow[0])).await?;
+        assert_eq!(end?.0, "14");
+        assert!(
+            timeout(Duration::from_millis(100), slow[11].next())
+                .await
+                .is_err()
+        );
         Ok(())
     });
     sim.run().unwrap();

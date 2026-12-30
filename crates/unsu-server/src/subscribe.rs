@@ -157,13 +157,11 @@ impl Stream {
     }
 
     async fn send_all(mut self, out: &mut SendStream<Bytes>) -> Result<(), Option<Status>> {
-        if self.anew {
-            let anew = Payload::StartAnew(true).encoded();
-            send(out, 0, anew).await?;
-        }
+        let anew = self.anew.then(|| (0, Payload::StartAnew(true).encoded()));
         let mut seen = self.first;
         let too_old = seen.too_old.cancelled();
-        send_of(&self.subscription, seen.snapshot().map(Ok), too_old, out).await?;
+        let first = anew.into_iter().chain(seen.snapshot()).map(Ok);
+        send_of(&self.subscription, first, too_old, out).await?;
         loop {
             tokio::select! {
                 () = self.subscription.changed() => {}

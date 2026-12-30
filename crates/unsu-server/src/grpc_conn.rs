@@ -2,13 +2,14 @@
 //! Q139): HTTP/2 with prior knowledge, serving `OperatorService/TransferLeader` and `Subscribe`
 //! ([`crate::subscribe`]).
 
-use std::future::poll_fn;
+use std::future::{pending, poll_fn};
+use std::net::SocketAddr;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use h2::server::SendResponse;
-use h2::{Reason, RecvStream};
+use h2::server::{Connection, SendResponse};
+use h2::{Ping, PingPong, Reason, RecvStream};
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Uri};
 use kiyome_rpc::{BoxIo, Conn};
@@ -50,6 +51,10 @@ const MAX_MESSAGE: usize = 4 << 10;
 /// How long the end of a stream may wait for what was sent before (unsu value).
 // ruling: M10-Q20
 const TRAILERS: Duration = Duration::from_secs(1);
+
+/// How often a client is asked whether it still reads, and how long it has to answer (unsu value).
+// ruling: M10-Q12
+const PING: Duration = Duration::from_secs(30);
 
 /// The 5-byte prefix of a gRPC message: the compressed flag and the big-endian length
 /// (`rpc.md` §8.2).
@@ -133,11 +138,26 @@ fn success() -> Answer {
     }
 }
 
+/// Waits until a PING, one each [`PING`], has no answer for as long: the client is dead, or takes
+/// nothing from its socket. Such a connection keeps what HTTP/2 was about to write, whether it has
+/// streams or not.
+async fn gone(ping: Option<PingPong>) {
+    let Some(mut ping) = ping else {
+        return pending().await;
+    };
+    loop {
+        sleep(PING).await;
+        // An error is the end of the connection, which `serve` sees.
+        if timeout(PING, ping.ping(Ping::opaque())).await.is_err() {
+            return;
+        }
+    }
+}
+
 /// Serves one `0x08` connection (ruling M4c-Q138): the preface within
 /// `limits.rpc_handshake_timeout`, then calls until it is idle for `limits.rpc_client_timeout`.
 pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
-    let limits = &server.0.config.limits;
-    let (handshake, idle) = (limits.rpc_handshake_timeout, limits.rpc_client_timeout);
+    let handshake = server.0.config.limits.rpc_handshake_timeout;
     let peer = conn.peer;
     let mut builder = h2::server::Builder::new();
     builder
@@ -150,6 +170,21 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
         // unsu text
         Err(_) => return tracing::debug!("gRPC connection from {peer}: no preface in time"),
     };
+    tokio::select! {
+        // unsu text
+        () = gone(h2.ping_pong()) => tracing::debug!("gRPC connection from {peer}: no PONG in time"),
+        () = serve(&server, peer, &conn.draining, h2) => {}
+    }
+}
+
+/// Serves the calls of a connection until it ends.
+async fn serve(
+    server: &Server,
+    peer: SocketAddr,
+    stops: &CancellationToken,
+    mut h2: Connection<BoxIo, Bytes>,
+) {
+    let idle = server.0.config.limits.rpc_client_timeout;
     // Dropped with the connection, so no call outlives it.
     let mut calls = JoinSet::new();
     let others = Arc::new(Semaphore::new(MAX_CALLS));
@@ -157,7 +192,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     loop {
         let next = tokio::select! {
             next = timeout(idle, h2.accept()) => next,
-            () = conn.draining.cancelled(), if !draining => {
+            () = stops.cancelled(), if !draining => {
                 h2.graceful_shutdown();
                 draining = true;
                 continue;
@@ -166,10 +201,10 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
         match next {
             Ok(Some(Ok((request, respond)))) => {
                 let (head, body) = request.into_parts();
-                note_authority(&server, &head.uri);
+                note_authority(server, &head.uri);
                 if head.uri.path() == SUBSCRIBE {
-                    let draining = conn.draining.clone();
-                    calls.spawn(subscribe(server.clone(), draining, body, respond));
+                    let stops = stops.clone();
+                    calls.spawn(subscribe(server.clone(), stops, body, respond));
                 } else {
                     let place = Arc::clone(&others).try_acquire_owned().ok();
                     let path = head.uri.path().to_owned();
@@ -482,7 +517,127 @@ async fn relay(
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll};
+
+    use serde_json::json;
+    use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
+    use unsu_rpc::subscribe::{Message as _, Named, SubscribeRequest};
+    use unsu_structs::RegisterRequest;
+
     use super::*;
+    use crate::support::{self, Cluster, Opts, addr, enc, rpc, within};
+
+    /// A socket that nobody reads any more once `deaf` is set.
+    struct Deaf {
+        io: DuplexStream,
+        deaf: Arc<AtomicBool>,
+    }
+
+    impl AsyncRead for Deaf {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            if self.deaf.load(Ordering::Relaxed) {
+                return Poll::Pending;
+            }
+            Pin::new(&mut self.io).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for Deaf {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.io).poll_write(cx, buf)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.io).poll_flush(cx)
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.io).poll_shutdown(cx)
+        }
+    }
+
+    // req: WIRE-001, STS-5, ARC-6
+    #[test]
+    fn who_reads_nothing_from_its_socket_is_cut_off() {
+        let mut sim = support::sim(200);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let request = json!({"Node": "n1", "Address": "192.0.2.1",
+                "Service": {"ID": "a", "Service": "web"},
+                "Check": {"Node": "n1", "CheckID": "c", "ServiceID": "a",
+                    "Output": "x".repeat(1 << 20)}});
+            let request: RegisterRequest = serde_json::from_value(request)?;
+            rpc(&addr(1), "Catalog.Register", &enc(&request)).await?;
+            let server = c.server(1).unwrap();
+            let (io, client) = tokio::io::duplex(1 << 10);
+            let conn = Conn {
+                route: Route::Grpc,
+                io: Box::new(io),
+                peer: "192.0.2.7:1".parse()?,
+                tls: None,
+                draining: CancellationToken::new(),
+            };
+            let serving = tokio::spawn(serve_grpc(server.clone(), conn));
+            let deaf = Arc::new(AtomicBool::new(false));
+            let io = Deaf {
+                io: client,
+                deaf: Arc::clone(&deaf),
+            };
+            let (mut send, conn) = h2::client::handshake(io).await?;
+            tokio::spawn(conn);
+            let mut open = async |name: &str| -> support::Result<_> {
+                let request = SubscribeRequest {
+                    topic: 1,
+                    one: Some(Named { key: name.into() }),
+                    ..SubscribeRequest::default()
+                };
+                let request = request.encode_to_vec();
+                let length = u32::try_from(request.len())?.to_be_bytes();
+                let message = [&[0][..], &length, &request].concat();
+                let (answer, mut stream) = send.send_request(
+                    Request::post(format!("http://s{SUBSCRIBE}")).body(())?,
+                    false,
+                )?;
+                stream.send_data(message.into(), true)?;
+                Ok((answer.await?, stream))
+            };
+            // One without a word to say keeps the connection from being idle.
+            let _db = open("db").await?;
+            let (_web, mut web) = open("web").await?;
+            deaf.store(true, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            web.send_reset(Reason::CANCEL);
+            let open = || server.subscriptions();
+            within(Duration::from_secs(1), "the end of the stream", || {
+                open().views == 1
+            })
+            .await?;
+            // The view is gone, and HTTP/2 still has its row in a frame.
+            assert!(open().bytes > 1 << 20, "{:?}", open());
+            within(2 * PING, "the end of the connection", || {
+                serving.is_finished()
+            })
+            .await?;
+            within(Duration::from_secs(1), "the end of the bytes", || {
+                (open().bytes, open().old_bytes) == (0, 0)
+            })
+            .await
+        });
+        sim.run().unwrap();
+    }
 
     // req: WIRE-007
     #[test]
