@@ -1,0 +1,23 @@
+   2 s  three servers with 4g, the leader is s1: s1 23 MiB s2 21 MiB s3 21 MiB
+  37 s  1g for 2 3 ; the leader is s1: s1 25 MiB s2 21 MiB s3 22 MiB
+  55 s  restore:  200
+  75 s  s1: running true, killed for memory false, exit code 0
+  75 s  s2: running false, killed for memory true, exit code 137
+  75 s  s3: running false, killed for memory true, exit code 137
+  83 s  the leader says: No cluster leader, and ?stale before= after=
+ 273 s  all three started with 1g:
+ 273 s  s1: running false, killed for memory true, exit code 137
+ 273 s  s2: running false, killed for memory true, exit code 137
+ 273 s  s3: running false, killed for memory true, exit code 137
+        s1 log: 2026-12-30T03:35:33.560222Z  WARN unsu::agent: the HTTP API listens on 10.92.85.11, and unsu has no ACLs yet: any host that reaches it can read and write all data
+        s2 log: 2026-12-30T03:35:35.141041Z  INFO unsu_server::raft::machine: applying a restore: it takes two to three times the memory of its state bytes=203252033
+        s3 log: 2026-12-30T03:35:35.942785Z  INFO unsu_server::raft::machine: applying a restore: it takes two to three times the memory of its state bytes=203252033
+ 274 s  old2/data/raft/snapshots/00000000000000000004.snap: index 61
+ 274 s  old2/data/raft/snapshots/00000000000000000005.snap: index 87
+ 274 s  old3/data/raft/snapshots/00000000000000000004.snap: index 61
+ 275 s  old3/data/raft/snapshots/00000000000000000005.snap: index 87
+ 276 s  three new servers with 1g, restore of old2/data/raft/snapshots/00000000000000000005.snap: Restored snapshot
+ 280 s  s1: Register 9, KVS 52, kv/big e3b0c44298fc, health/state/passing 868e5ec79401, before=2 after=1
+ 280 s  s2: Register 9, KVS 52, kv/big e3b0c44298fc, health/state/passing 868e5ec79401, before=2 after=1
+ 281 s  s3: Register 9, KVS 52, kv/big e3b0c44298fc, health/state/passing 868e5ec79401, before=2 after=1
+END 0

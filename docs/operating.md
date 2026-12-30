@@ -481,7 +481,7 @@ Four risks to know, as long as there are no ACLs:
 - **`?separator=` takes at most 512 bytes**, more is a 400.
 - **The state of the cluster: 12 GiB**, counted as its snapshot unpacked. Beyond that every write that adds something fails with `the cluster state has reached its size limit: delete data before writing more`, the registrations of agents too. Deletes and checks that change go on. In a snapshot each service and each check repeats the fields of its node, so one node with the largest fields allowed, some 100 KiB, and 130 000 checks reaches the limit, with less than 3 MB of requests. Delete such a node with `/v1/catalog/deregister`.
 - **A start needs about as much memory as the running server takes**, whatever its snapshot has unpacked. A server that gets a snapshot from the leader should need about twice that for a moment (not measured), for the old state and the new one, and in addition the compressed snapshot. How long a start takes goes by the unpacked size, see below.
-- **A restore needs two to three times the memory of its state** on every server, as the old state stays until the new one is in place. The memory may stay with the process afterwards, but the next restore uses it again. Measured with 600 000 small checks: 1004 MiB after the first restore, at most 3054 MiB with eleven more in a row, 7 to 15 s for each. The server that you ask also holds the compressed snapshot meanwhile.
+- **A restore needs two to three times the memory of its state** on every server, as the old state stays until the new one is in place. The memory may stay with the process afterwards, but the next restore uses it again. What happens with less: "A restore that needs more memory than there is". Measured with 600 000 small checks: 1004 MiB after the first restore, at most 3054 MiB with eleven more in a row, 7 to 15 s for each. The server that you ask also holds the compressed snapshot meanwhile.
 - **What a restore may contain:** `limits.restore_max_bytes`, 1 GiB by default and at most 64 GiB, holds for the unpacked snapshot and for what its state takes in memory, as unsu counts it before it stores anything. That is more than the unpacked size where the objects are small: the 600 000 checks above are 371 MiB unpacked and count as 880 MiB, so some 700 000 such checks fit into the default. **Set it higher on every server before you need it if your state is larger**, or your own backup is refused with a text that names the key. Three limits stay whatever the key says: 16 GiB for the unpacked snapshot, 4 GiB for the upload and `limits.restore_max_elements`. The text of the first two names `limits.restore_max_bytes` as well, but a higher value does not help there. Only the server that leads asks these keys: once it has sent the restore to the others, none of them refuses it for its own. `limits.restore_max_elements`, 67 108 864 by default and at most 268 435 456, limits the work; a small check has some 62 elements. The count is not exact: at the defaults a crafted snapshot of 68 KiB, one service with 36 million tags, took a server to 2.0 GiB, and to 4 GiB when it was sent again. After twelve in a row it was still 4 GiB. **An `Index` above 2^62 in the snapshot is refused**, unless the cluster itself is there already, so its own backups always fit into it. **A new cluster refuses them, though a save still answers 200:** this happens once somebody has restored a snapshot with an index close to 2^62. You notice it by an `X-Consul-Index` above 4 * 10^18, on any list such as `/v1/catalog/nodes`. For such a cluster copy the data itself to a new one, not the snapshot. Refused too are more than 240 lists, maps and objects inside each other, as in a registration.
 - **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. Restores do not add up in it: it keeps a restore only until the snapshot after it is written. The next restore waits for that snapshot, for 60 s at most, so the log has one or two restores at a time as long as a snapshot is written in less than that. With a slower one it can have more. The file seldom shrinks, but uses the space again: with a snapshot of 57 MiB restored 40 times without a pause it had at most 127 MiB, and the data directory at most 259 MiB, some four and a half times the snapshot. A server that is slower than the leader can have more restores in its log for a while: of three servers, restored 20 times without a pause, one that was not the leader reached 323 MiB. **Keep six times the size of your compressed snapshot free on every server.** If that snapshot cannot be written, as on a full disk, the log keeps that restore and those after it until a later one is. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
 - **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
@@ -501,8 +501,9 @@ About 10 to 20 s after a server failed, the leader takes it out of the voters, a
 
 - **How to see it:** the leader logs `the voters left stand no further loss` when it takes the server out. `GET /v1/operator/autopilot/health` shows `"FailureTolerance": 0`, also while all three run again, until the third is a voter.
 - **This outage does not end by itself.** It ends some seconds after the voter that stopped last is back with its data directory. The server that is no voter yet cannot help.
-- **Before you stop a server**, also for an update of one after the other, wait for a `FailureTolerance` of 1 or more.
+- **Before you stop a server** of three or more, also for an update of one after the other, wait for a `FailureTolerance` of 1 or more. With one or two servers it is always 0.
 - **With three servers, set `min_quorum = 3`:** `autopilot { min_quorum = 3 }` in the config of all servers before their first start, or `unsu operator autopilot set-config -min-quorum=3` on a running cluster, where the config file no longer counts. A failed server then stays a voter and counts again as soon as it is back. The cluster loses nothing by it: two of three are needed instead of two of two.
+- **With five servers, set 3 as well, not 5.** Failed servers are then taken out until three voters are left, and of those three two are enough. With 5 none is ever taken out: two may fail, but the third ends the cluster, however long ago the first two failed. Without `min_quorum` the leader also goes from three voters to two.
 
 `min_quorum = 3` has a price. A failed server is not taken out any more until there are four voters. If you put a new server at *another* address in its place, that happens by itself. A server that you **rebuild at its old address with an empty data directory** stays out: it answers `No cluster leader`, and `FailureTolerance` stays 0. `/v1/operator/raft/configuration` shows its address with the old ID and an empty `Node`. Remove that entry with `unsu operator raft remove-peer -id=<old ID>`, best before you start the new one. The new server is added within about a minute and is a voter some 20 s later. Until then two voters are left, so touch no other server.
 
@@ -526,7 +527,7 @@ A server does not start if the disk fails to read its newest snapshot. The error
 1. Check the disk and the rights of the file, and start the server again. If it starts, nothing is lost.
 2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader.
    1. Stop its service, so that nothing starts it in between.
-   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`). Often the leader has done it already: it takes a failed server out by itself within seconds. The answer is then a 500 `… was not found in the Raft configuration`, and that is fine.
+   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`). Often the leader has done it already: it takes a failed server out by itself after 10 to 20 s, but never below `min_quorum` voters, so with `min_quorum` at the number of servers you must send it. If it was done, the answer is a 500 `… was not found in the Raft configuration`, and that is fine.
    3. Look at `/v1/operator/raft/configuration`. **Go on only when this server is not in the list any more.** Otherwise it comes back as a voter that has forgotten its votes, and acknowledged writes can be lost.
    4. Take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it.
 
@@ -537,15 +538,47 @@ A server does not start if the disk fails to read its newest snapshot. The error
 
 A snapshot that can be read but is damaged does not stop the start: the server logs it and takes the older one by itself, if that one loads and the log reaches back to it.
 
-### A restore that a server cannot read
+### A restore that a server cannot take
 
-A restore goes to all servers through the log, and each keeps it in the file `raft/snapshots/staging` until all of it is there. The leader has checked it before. If a server cannot read it then, its file or its memory is damaged. That server stops itself, for it would go on with other data than the rest: `the server halted: restore staging /var/lib/unsu/raft/snapshots/staging is damaged: …`. Its data are the old ones until then, and the other servers go on with the new ones.
+A restore goes to all servers through the log, and each keeps it in the file `raft/snapshots/staging` until all of it is there. The leader has checked it before it sends anything: what it refuses is an error for you and changes nothing. If a server cannot take it after that, unsu ends there with exit code 1, for it would go on with other data than the rest. The reason is in the log, first in a line of `openraft::core::sm::worker`, then at every start after `the agent does not start:`. A client that still waits gets it as `the server halted: …`. Its data are the old ones until then, and the other servers go on with the new ones.
 
-1. Check the disk and the memory, and start the server again. It takes the restore from its log, or a snapshot from the leader, and has the same data as the others.
-2. If it stops again, and the others have a leader, let it start empty, as in "A snapshot that cannot be read", step 2.
-3. If **all** servers stop with this error, the restore was damaged in the leader, and it is in every log. The snapshots from before do not help while that log is applied after them. Take the newest `.snap` in `raft/snapshots`, which is an ordinary snapshot, and restore it, or the backup itself, on new, empty servers. Without the backup the writes since that snapshot are missing. Keep the old data directories, but do not start them again.
+- **`this server cannot take a restore that its leader took: …`:** it runs another version of unsu than the leader. Update it. The new version takes the restore at its start, and nothing is lost. Better do not restore while the servers run different versions.
+- **`restore staging …: No space left on device`:** the disk is full; the log may name only the `snapshot directory`. Make room and start the server again.
+- **`restore staging … is damaged: …`:** its disk or its memory has changed the file.
+  1. Check the disk and the memory, and start the server again. It takes the restore from its log, or a snapshot from the leader, and has the same data as the others.
+  2. If it stops again, and the others have a leader, let it start empty, as in "A snapshot that cannot be read", step 2.
+  3. If it stops again, and the servers that are left have **no** leader or **all** stop, the damage is in what they sent each other, and no start helps. Go on with a new cluster, see below.
 
-A restore that is over a limit, or that holds a type unsu does not know, stops no server: it is refused with an error, and nothing changes.
+**A new cluster from what is left.** Take the first of these that you have:
+
+- The backup that you restored. That was the state you wanted; only the writes after it are missing.
+- What a server that still runs has: `unsu snapshot save -stale <file>` on it works without a leader.
+- The newest `.snap` in `raft/snapshots` of **all** servers. It is an ordinary snapshot. The file names do not tell which is the newest, as each server counts for itself: `unsu snapshot inspect <file>` shows an `Index`, and the highest counts. A server that had finished the restore has the restored state in it; if none had, the newest is the state from before, without the last writes. A cluster that is young and has never had a restore may have no `.snap` yet: then only a backup helps.
+
+Then:
+
+1. Stop unsu on all servers, so that nothing starts it in between.
+2. Move the data directory away **on every server**. Keep them, but never start them again.
+3. Start all servers with `bootstrap_expect` at their number in the config, and wait until `/v1/status/leader` gives a leader.
+4. `unsu snapshot restore <file>` on one of them.
+
+Followed with three servers and a backup of 200 MB, this took a minute.
+
+### A restore that needs more memory than there is
+
+unsu does not ask how much memory is free. If it is too little, the kernel ends the process: `dmesg` says `Out of memory: Killed process … (unsu)`, or `Memory cgroup out of memory` under a limit, systemd `oom-kill`, and a container has exit code 137. In the log of unsu, `applying a restore: it takes two to three times the memory of its state` is among the last lines then. A server that had finished the restore and is too small to load its data at a start ends without that line.
+
+- **The leader is killed while it checks:** the others do not have the restore yet. Another one leads, nothing is lost, and the restore has not happened. When all servers have the same memory, it is usually the leader, as it needs the most.
+- **Others are killed while they apply it:** the restore is in the log, so **they are killed again at every start**, and with too few servers left there is no leader. **Give all servers more memory and start them.** Each applies the restore and has all of it. If the machines have no more, move the data directories to larger ones, under the same addresses, or give the service a higher limit only until the restore is done.
+- **If more memory cannot be had,** lowering `limits.restore_max_bytes` does not help any more, nor does the older snapshot in the same data directory: the log brings the restore again. Only a new cluster with a smaller state does, see above: an older backup, or the newest `.snap` of a server that did **not** finish the restore. The highest `Index` of all is that of a server that did, and that one needs the same memory again. The writes since are missing.
+
+Measured with a backup of 200 MB of values and 600 000 small checks, which takes some 1.7 GiB in a running server:
+
+| Three servers of 4 GiB | Leader | Others |
+|---|---|---|
+| into an empty cluster | 1.7 GiB | 1.5 GiB |
+| into a cluster that has the same data already | 2.8 GiB | 2.7 GiB |
+| the same again | 2.8 GiB | 2.7 GiB |
 
 ### A large snapshot
 
@@ -561,11 +594,11 @@ unsu does not need the memory for its unpacked snapshot, only the time to read i
 
 ## Changes to the config need a restart
 
-unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until all three are true:
+unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until all of these are true:
 
 - the restarted server answers `GET /v1/status/leader` with a leader, and
 - `GET /v1/status/peers`, asked of a server that **kept running**, lists the restarted server's address, and
-- `GET /v1/operator/autopilot/health` shows a `FailureTolerance` of 1 or more.
+- with three or more servers, `GET /v1/operator/autopilot/health` shows a `FailureTolerance` of 1 or more. With one or two it is always 0.
 
 A server that was down for longer is no voter at first: see "One server failed, then another".
 

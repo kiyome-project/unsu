@@ -1,0 +1,20 @@
+   1 s  three servers with 4g, the leader is s3: s1 23 MiB s2 21 MiB s3 23 MiB
+  28 s  1g for 1 2 ; the leader is s3: s1 21 MiB s2 21 MiB s3 24 MiB
+  48 s  restore:  200
+  68 s  s1: running false, killed for memory true, exit code 137
+  69 s  s2: running false, killed for memory true, exit code 137
+  69 s  s3: running true, killed for memory false, exit code 0
+  76 s  the leader says: No cluster leader, and ?stale before= after=
+ 139 s  all three started with 1g:
+ 139 s  s1: running false, killed for memory true, exit code 137
+ 139 s  s2: running false, killed for memory true, exit code 137
+ 139 s  s3: running false, killed for memory true, exit code 137
+        s1 log: 2026-12-30T03:25:50.535458Z  INFO unsu_server::raft::machine: applying a restore: it takes two to three times the memory of its state bytes=203252033
+        s2 log: 2026-12-30T03:25:50.753643Z  INFO unsu_server::raft::machine: applying a restore: it takes two to three times the memory of its state bytes=203252033
+        s3 log: 2026-12-30T03:25:49.593837Z  WARN unsu::agent: the HTTP API listens on 10.92.85.13, and unsu has no ACLs yet: any host that reaches it can read and write all data
+ 150 s  all three started with 4g, the leader is s3
+ 180 s  peaks since the start: s1 1591 MiB s2 1584 MiB s3 1191 MiB
+ 199 s  s1: Register 601209, KVS 401, kv/big 375fc4df4d4f, health/state/passing 31e732ad7afb, before= after=1
+ 215 s  s2: Register 601209, KVS 401, kv/big 375fc4df4d4f, health/state/passing 31e732ad7afb, before= after=1
+ 233 s  s3: Register 601209, KVS 401, kv/big 375fc4df4d4f, health/state/passing 31e732ad7afb, before= after=1
+END 0

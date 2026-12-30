@@ -1,0 +1,24 @@
+   1 s  three servers with 4g, the leader is s3: s1 23 MiB s2 21 MiB s3 23 MiB
+  20 s  restore: the server halted: restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md 500
+  30 s  s1: running false, killed for memory false, exit code 1; 2026-12-30T03:13:26.290329Z ERROR openraft::core::sm::worker: when Write Apply(LogId { leader_id: LeaderId { term: 1, node_id: 309109890426532299398938219643854942564 }, index: 109 }): restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md while execute state machine command
+  30 s  s2: running false, killed for memory false, exit code 1; 2026-12-30T03:13:26.448687Z ERROR openraft::core::sm::worker: when Write Apply(LogId { leader_id: LeaderId { term: 1, node_id: 309109890426532299398938219643854942564 }, index: 109 }): restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md while execute state machine command
+  31 s  s3: running false, killed for memory false, exit code 1; 2026-12-30T03:13:26.504837Z ERROR openraft::core::sm::worker: when Write Apply(LogId { leader_id: LeaderId { term: 1, node_id: 309109890426532299398938219643854942564 }, index: 109 }): restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md while execute state machine command
+  52 s  all three started again:
+  52 s  s1: running false, killed for memory false, exit code 1; 2026-12-30T03:13:39.264096Z ERROR unsu::agent: the agent does not start: raft: when Write Apply(LogId { leader_id: LeaderId { term: 1, node_id: 309109890426532299398938219643854942564 }, index: 109 }): restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md
+  52 s  s2: running false, killed for memory false, exit code 1; 2026-12-30T03:13:39.719350Z ERROR unsu::agent: the agent does not start: raft: when Write Apply(LogId { leader_id: LeaderId { term: 1, node_id: 309109890426532299398938219643854942564 }, index: 109 }): restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md
+  53 s  s3: running false, killed for memory false, exit code 1; 2026-12-30T03:13:40.434627Z ERROR unsu::agent: the agent does not start: raft: when Write Apply(LogId { leader_id: LeaderId { term: 1, node_id: 309109890426532299398938219643854942564 }, index: 109 }): restore staging /d/data/raft/snapshots/staging is damaged: snapshot state.bin does not match its SHA-256 checksum; check the disk and the memory, then start this server again; if it stops again, see "A restore that a server cannot take" in docs/operating.md
+  53 s  old1/data/raft/snapshots/00000000000000000004.snap: index 58
+  53 s  old1/data/raft/snapshots/00000000000000000005.snap: index 58
+  54 s  old2/data/raft/snapshots/00000000000000000004.snap: index 58
+  54 s  old2/data/raft/snapshots/00000000000000000005.snap: index 58
+  54 s  old3/data/raft/snapshots/00000000000000000004.snap: index 58
+  54 s  old3/data/raft/snapshots/00000000000000000005.snap: index 58
+  56 s  three new servers with 4g, restore of old1/data/raft/snapshots/00000000000000000004.snap: Restored snapshot
+  59 s  s1: Register 9, KVS 52, kv/big e3b0c44298fc, health/state/passing fbc4894ae95b, before=2 after=1
+  60 s  s2: Register 9, KVS 52, kv/big e3b0c44298fc, health/state/passing fbc4894ae95b, before=2 after=1
+  61 s  s3: Register 9, KVS 52, kv/big e3b0c44298fc, health/state/passing fbc4894ae95b, before=2 after=1
+  81 s  restore of the backup itself: Restored snapshot
+ 112 s  s1: Register 601209, KVS 401, kv/big 375fc4df4d4f, health/state/passing 63c21529307c, before= after=2
+ 128 s  s2: Register 601209, KVS 401, kv/big 375fc4df4d4f, health/state/passing 63c21529307c, before= after=2
+ 148 s  s3: Register 601209, KVS 401, kv/big 375fc4df4d4f, health/state/passing 63c21529307c, before= after=2
+END 0
