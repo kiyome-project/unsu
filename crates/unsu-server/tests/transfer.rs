@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
-use kiyome_rpc::{CallError, EMPTY_MAP};
+use kiyome_rpc::{CallError, ClientTls, EMPTY_MAP, Pool, PoolConfig, Preamble, TurmoilNet};
 use support::{
     Cluster, ELECTION_MAX, NodeOpts, Opts, Result, addr, enc, host, isolate, kv_set, node_id,
     node_uuid, rpc, transfer_to, wait_until, within,
@@ -265,8 +265,20 @@ fn a_target_frozen_before_the_transfer_costs_no_write() {
                 let before = term(&c, l);
                 freeze(&c, x);
                 let start = Instant::now();
-                let refused = transfer_to(l, Some(&uuid(x, 3))).await?;
-                assert_eq!(refused, Err(TIMEOUT.into()));
+                let id = uuid(x, 3);
+                let second = async {
+                    tokio::time::sleep(S).await;
+                    let asked = Instant::now();
+                    let refused = transfer_to(l, None).await?;
+                    Result::Ok((refused, asked.elapsed()))
+                };
+                let (refused, second) = tokio::join!(transfer_to(l, Some(&id)), second);
+                assert_eq!(refused?, Err(TIMEOUT.into()));
+                // One call at a time asks the voters.
+                let (refused, at_once) = second?;
+                let running = "another leadership transfer is in progress";
+                assert_eq!(refused, Err(running.into()));
+                assert!(at_once <= SLACK, "{at_once:?}");
                 let took = start.elapsed();
                 assert!(
                     took >= TARGET_WAIT && took <= TARGET_WAIT + SLACK,
@@ -532,6 +544,59 @@ fn a_foreign_elect_is_refused() {
         let method = format!("Unsu.Elect@{:032x}{:032x}", 0, node_uuid(x).as_u128());
         rpc(&addr(x), &method, &elect(own, before)).await?;
         wait_until("the election", || term(&c, x) > before).await
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-001, WIRE-006, SEC-001
+#[test]
+fn only_a_server_certificate_hands_over() {
+    // As for Raft (rpc.md §8.3): a client agent has a certificate of the same CA.
+    let pki = support::Pki::new();
+    let hcl = pki.hcl("verify_incoming = true\n    verify_server_hostname = true");
+    let certs = ["client.dc1.consul", "server.dc1.consul"].map(|name| pki.client(name));
+    let mut sim = sim(1);
+    // Each Raft connection has a TLS handshake over slow links.
+    let c = Cluster::start(&mut sim, 3, &Opts { hcl, ..opts(5) });
+    sim.client("test", async move {
+        let l = up(&c, Duration::ZERO).await?;
+        let x = l % 3 + 1;
+        let before = term(&c, l);
+        // These servers have no gossip, and so no group ID.
+        let target = format!("@{:032x}{:032x}", 0, node_id(x, 3));
+        let elect = Request::UnsuElect(Elect {
+            leader: node_id(l, 3).to_be_bytes(),
+            term: before,
+            now: true,
+        });
+        let sent = elect.encode().unwrap();
+        let [client, server] = certs.map(|config| {
+            let mut cfg = PoolConfig::new(Preamble {
+                tls: Some(ClientTls {
+                    byte: Some(0x03),
+                    config,
+                    server_name: "server.dc1.consul".try_into().unwrap(),
+                }),
+                byte: 0x04,
+            });
+            cfg.header_options = kiyome_codec::Options::consul();
+            Pool::new(TurmoilNet, cfg)
+        });
+        let method = format!("Unsu.Elect{target}");
+        let refused = client.call(&addr(x), &method, &sent).await;
+        let unknown = format!("rpc: can't find service {method}");
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if *e == unknown),
+            "{refused:?}"
+        );
+        // What it may ask is answered.
+        client.call(&addr(x), "Status.Leader", &EMPTY_MAP).await?;
+        tokio::time::sleep(5 * ELECTION_MAX).await;
+        assert_eq!(term(&c, x), before);
+        server.call(&addr(x), &method, &sent).await?;
+        wait_until("the election", || term(&c, x) > before).await?;
+        drop(pki);
+        Ok(())
     });
     sim.run().unwrap();
 }

@@ -31,7 +31,7 @@ Both keys hold only for the server that has them in its config. Set them on ever
 What to do:
 
 - Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
-- For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip.
+- For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip. Then only a holder of a server certificate can speak Raft, forward calls as a server, or ask a server to take the leadership.
 
 ### What the agent tells about itself
 
