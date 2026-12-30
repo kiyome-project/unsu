@@ -431,10 +431,25 @@ fn servers_that_cannot_be_reached_are_tried_for_the_hold() {
     });
 }
 
+/// The only server of the group `own` of `a` goes: it asks no server of the others, and says so.
+async fn asks_nobody_else(a: &Agent, logs: &support::capture::Logs, own: &Group) -> Result {
+    let said = || logs.count(tracing::Level::WARN, "only servers of another cluster");
+    assert_eq!(said(), 0);
+    let none = || a.client().server().is_none();
+    within(30 * S, "its server to fail", none).await?;
+    for _ in 0..20 {
+        assert!(none());
+        tokio::time::sleep(S).await;
+    }
+    assert_eq!(said(), 1);
+    assert_eq!(a.group().borrow().as_ref(), Some(own));
+    Ok(())
+}
+
 // req: AGT-001 (ruling M9-Q3)
 #[test]
 fn an_agent_stays_with_its_group() {
-    let mut sim = sim(200);
+    let mut sim = sim(300);
     // Three clusters of one server; the first and the third meet the second later.
     let opts = NodeOpts {
         n: 3,
@@ -524,7 +539,8 @@ fn an_agent_stays_with_its_group() {
                     .is_none()
             );
         }
-        Ok(())
+        c.crash(2);
+        asks_nobody_else(&a, &seen, &own).await
     });
     tracing::subscriber::with_default(logs, || cluster.run(&mut sim));
 }

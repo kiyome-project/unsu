@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use unsu_server::{
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::dial::{Dialler, is_unsent};
-use crate::servers::Servers;
+use crate::servers::{Group, Servers};
 
 /// `agent.md` §7.1: what a client agent that knows no server answers to a leadership transfer.
 pub const NO_ADDRESSES: &str = "resolver error: resolver produced no addresses";
@@ -44,6 +45,28 @@ struct Inner {
     servers: Arc<Servers>,
     forward: Arc<dyn Forward>,
     snapshots: Snapshots,
+}
+
+/// A plain request to the server `addr` since an instant, until its end is known. If the caller
+/// drops it unanswered after more than the hold, which a server may need to find a leader, the next
+/// request goes to another server: a caller with a shorter patience than [`Client::call`] would ask
+/// a server that never answers again and again.
+struct Asked<'a> {
+    client: &'a Client,
+    addr: &'a str,
+    since: Option<Instant>,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        if self
+            .since
+            .is_some_and(|at| at.elapsed() > self.client.hold())
+        {
+            self.client.0.servers.failed(self.addr);
+            self.client.0.forward.forget(self.addr);
+        }
+    }
 }
 
 /// What became of a request to one server.
@@ -110,8 +133,17 @@ impl Client {
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
         let mut search = self.search();
+        // That of the server asked before, if it was known.
+        let mut before: Option<Group> = None;
         loop {
-            let addr = search.next().await?;
+            let (addr, group) = search.next().await?;
+            if blocking.is_some() && group.is_some() && before.is_some() && group != before {
+                // Another cluster counts its own indexes (ruling M9-Q3).
+                blocking = None;
+                request.answer_at_once();
+                body = request.encode().map_err(|e| e.text)?;
+            }
+            before = group.or(before);
             // The hold of the server, that of a leader it asks (ruling M4c-Q82), and the wait.
             let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
             let until = Instant::now() + self.hold() * 2 + wait;
@@ -122,10 +154,17 @@ impl Client {
                     .await
                     .unwrap_or(Err(CallError::Timeout))
             };
-            let answer = tokio::select! {
-                answer = answer => sorted(answer)?,
-                () = self.0.servers.gone(&addr) => Err(Lost::Sent(GONE.to_owned())),
+            let mut asked = Asked {
+                client: self,
+                addr: &addr,
+                since: blocking.is_none().then(Instant::now),
             };
+            let answer = tokio::select! {
+                answer = answer => answer,
+                () = self.0.servers.gone(&addr) => Err(CallError::Io(io::Error::other(GONE))),
+            };
+            asked.since = None;
+            let answer = sorted(answer, write)?;
             let lost = match answer {
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
                 Err(lost) => lost,
@@ -156,7 +195,7 @@ impl Client {
     /// A new connection of the type `byte` to a server, and the server.
     async fn dial(&self, search: &mut Search<'_>, byte: u8) -> Result<(BoxIo, String), String> {
         loop {
-            let addr = search.next().await?;
+            let (addr, _) = search.next().await?;
             match self.0.forward.dial(&addr, byte).await {
                 Ok(io) => return Ok((io, addr)),
                 Err(e) => search.lost(&addr, Lost::Unsent(e.to_string()), false)?,
@@ -261,13 +300,21 @@ impl Client {
 ///
 /// # Errors
 /// The server's answer, or a reply that another server would give as well.
-fn sorted(answer: Result<HeldReply, CallError>) -> Result<Result<HeldReply, Lost>, String> {
+fn sorted(
+    answer: Result<HeldReply, CallError>,
+    write: bool,
+) -> Result<Result<HeldReply, Lost>, String> {
     match answer {
         Ok(reply) => Ok(Ok(reply)),
         Err(e) if is_unsent(&e) => Ok(Err(Lost::Unsent(e.to_string()))),
         Err(e @ (CallError::Io(_) | CallError::Timeout)) => Ok(Err(Lost::Sent(e.to_string()))),
         // rpc.md §9.4: once more than the server.
-        Err(e) => Err(format!("{FORWARDED}{e}")),
+        Err(e @ CallError::Remote(_)) => Err(format!("{FORWARDED}{e}")),
+        // A reply that cannot be read.
+        Err(e) => Err(format!(
+            "{FORWARDED}{e}{}",
+            if write { MAYBE_DONE } else { "" }
+        )),
     }
 }
 
@@ -283,14 +330,15 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// The server to ask; the error of the last one, or [`NO_SERVERS`], if there is none.
-    async fn next(&mut self) -> Result<String, String> {
+    /// The server to ask and its group; the error of the last one, or [`NO_SERVERS`], if there is
+    /// none.
+    async fn next(&mut self) -> Result<(String, Option<Group>), String> {
         let servers = &self.client.0.servers;
         if self.unsent > 0 && self.unsent.is_multiple_of(servers.len().max(1)) {
             sleep(ROUND).await;
         }
         let none = || self.last.clone().unwrap_or_else(|| NO_SERVERS.to_owned());
-        servers.current().ok_or_else(none)
+        servers.asked().ok_or_else(none)
     }
 
     /// Notes that `addr` did not answer; the error if that ends the search: its time is over, or the
@@ -345,7 +393,7 @@ mod tests {
 
     use super::*;
 
-    /// The servers `a` and `b`: `a` answers no write.
+    /// The servers `a` and `b`: `a` answers no write and no blocking read.
     #[derive(Clone, Default)]
     struct Fake {
         /// What was called, and which connections ended.
@@ -366,9 +414,18 @@ mod tests {
     }
 
     impl Router for At {
-        async fn call(&self, method: String, _: Vec<u8>, _: SocketAddr) -> Reply {
-            self.1.note(format!("{} {method}", self.0));
-            if self.0 == "a" && method == "KVS.Apply" {
+        async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> Reply {
+            let index = match kiyome_codec::from_slice::<KeyRequest>(&body) {
+                Ok(r) if method == "KVS.Get" && r.min_query_index > 0 => r.min_query_index,
+                _ => 0,
+            };
+            let index = if index > 0 {
+                format!(" {index}")
+            } else {
+                String::new()
+            };
+            self.1.note(format!("{} {method}{index}", self.0));
+            if self.0 == "a" && (method == "KVS.Apply" || !index.is_empty()) {
                 std::future::pending::<()>().await;
             }
             Ok(vec![0x80])
@@ -402,20 +459,93 @@ mod tests {
         Request::KvsGet(Box::<KeyRequest>::default())
     }
 
-    // req: WIRE-002 (rulings of Phase 2 after A7: a server that gossip marks as gone)
-    #[tokio::test(start_paused = true)]
-    async fn a_connection_to_a_server_that_is_gone_is_closed() {
-        const SOON: Duration = Duration::from_secs(1);
+    const SOON: Duration = Duration::from_secs(1);
+
+    fn both() -> Vec<String> {
+        vec!["a".to_owned(), "b".to_owned()]
+    }
+
+    /// A client of `a` and `b`, which asks `a` first.
+    fn client() -> (Client, Fake, Arc<Servers>) {
         let net = Fake::default();
         let mut sources = Sources::default();
         let hcl = "data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"";
         sources.sources.push(Source::Hcl(hcl.into()));
         let cfg = Arc::new(load(&sources).unwrap().config);
-        let both = || vec!["a".to_owned(), "b".to_owned()];
         let servers = Arc::new(Servers::fixed(both()));
         let client = Client::new(net.clone(), cfg, None, Arc::clone(&servers));
+        (client, net, servers)
+    }
+
+    // req: WIRE-002 (ruling M9-Q5)
+    #[test]
+    fn a_reply_that_cannot_be_read_leaves_a_write_open() {
+        let seq = || CallError::Seq { sent: 1, got: 2 };
+        let text = |e, write| sorted(Err(e), write).err().unwrap();
+        let read = "rpc error making call: reply Seq 2 to call Seq 1";
+        assert_eq!(text(seq(), false), read);
+        assert_eq!(text(seq(), true), format!("{read}{MAYBE_DONE}"));
+        let refused = || CallError::Remote("x".to_owned());
+        assert_eq!(text(refused(), true), "rpc error making call: x");
+    }
+
+    // req: WIRE-002 (ruling M9-Q5)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_whose_answer_nobody_waited_for_is_passed_over() {
+        let (client, net, _servers) = client();
+        let write = || Request::KvsApply(Box::<KVSRequest>::default());
+        // As long as a server may need to find a leader it is the caller's impatience.
+        let hold = client.hold();
+        for (patience, next) in [(hold, "a"), (hold + SOON, "b")] {
+            assert!(timeout(patience, client.call(write())).await.is_err());
+            assert_eq!(client.server().as_deref(), Some(next));
+        }
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a KVS.Apply", "a KVS.Apply", "a closed"]);
+        // A blocking read may take its time.
+        client.0.servers.failed("b");
+        assert!(timeout(hold * 2, client.call(waits())).await.is_err());
+        assert_eq!(client.server().as_deref(), Some("a"));
+    }
+
+    fn waits() -> Request {
+        Request::KvsGet(Box::new(KeyRequest {
+            min_query_index: 5,
+            ..KeyRequest::default()
+        }))
+    }
+
+    // req: WIRE-002 (rulings M9-Q3 and Q5)
+    #[tokio::test(start_paused = true)]
+    async fn a_blocking_read_takes_its_index_to_its_own_group_only() {
+        for (other, want) in [
+            ("consul", "b KVS.Get 5"),
+            ("0000000000000000000000000000000a", "b KVS.Get"),
+        ] {
+            let (client, net, servers) = client();
+            // `both` is what it has, so the order stays.
+            servers.set(both(), Group::parse("consul"), &SeededRng::new(1));
+            let reader = client.clone();
+            let read = tokio::spawn(async move { reader.call(waits()).await.map(drop) });
+            sleep(SOON).await;
+            servers.set(
+                vec!["b".to_owned()],
+                Group::parse(other),
+                &SeededRng::new(1),
+            );
+            read.await.unwrap().unwrap();
+            let mut took = net.took();
+            took.retain(|what| what != "a closed");
+            assert_eq!(took, ["a KVS.Get 5", want]);
+        }
+    }
+
+    // req: WIRE-002 (rulings of Phase 2 after A7: a server that gossip marks as gone)
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_to_a_server_that_is_gone_is_closed() {
+        let (client, net, servers) = client();
         let closing = tokio::spawn(client.clone().close_gone(CancellationToken::new()));
-        let gone = || servers.set(vec!["b".to_owned()], &SeededRng::new(1));
+        let gone = || servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
 
         // One without a call under way.
         client.call(read()).await.unwrap();
@@ -426,7 +556,7 @@ mod tests {
         assert_eq!(net.took(), ["a closed"]);
 
         // One with a write: it ends, and is not sent again.
-        servers.set(both(), &SeededRng::new(1));
+        servers.set(both(), None, &SeededRng::new(1));
         if client.server().as_deref() == Some("b") {
             servers.failed("b");
         }

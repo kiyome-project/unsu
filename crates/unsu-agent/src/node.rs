@@ -110,7 +110,10 @@ impl<T: Transport> ClientNode<T> {
             Arc::clone(&group),
             env.clone(),
         );
-        let pool = lan();
+        let (pool, all, clock) = (lan(), Arc::clone(&servers), env.clone());
+        drop(work.spawn(|stop| async move {
+            stop.run_until_cancelled(all.redraw_often(&clock)).await;
+        }));
         drop(work.spawn(|stop| follow(pool, events, dc, servers, known, e, stop)));
         drop(work.spawn(|stop| client.clone().close_gone(stop)));
         let (pool, call, e, c) = (lan(), caller(client.clone()), env.clone(), Arc::clone(&cfg));
