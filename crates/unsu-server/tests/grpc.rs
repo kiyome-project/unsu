@@ -20,8 +20,7 @@ use http::{HeaderMap, Request, StatusCode};
 use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{ClientTls, EMPTY_MAP, Preamble, TurmoilNet};
 use support::{
-    Cluster, ELECTION_MAX, ELECTION_MIN, NodeOpts, Opts, Result, TICK, addr, enc, host, node_id,
-    rpc, wait_until,
+    Cluster, ELECTION_MAX, NodeOpts, Opts, Result, TICK, addr, enc, host, node_id, rpc, wait_until,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
@@ -413,38 +412,26 @@ fn cooling(left: &str) -> String {
 // req: RFT-005, ARC-6
 #[test]
 fn one_transfer_runs_at_a_time_and_a_failed_one_starts_a_cooldown() {
-    // So slow that the target can crash between its answer and the call for the election.
-    let latency = Duration::from_millis(30);
-    let mut sim = turmoil::Builder::new()
-        .simulation_duration(Duration::from_secs(120))
-        .min_message_latency(latency)
-        .max_message_latency(latency)
-        .build();
+    let mut sim = support::sim(120);
     let c = Cluster::start(&mut sim, 3, &Opts::default());
-    let cc = c.clone();
     sim.client("test", async move {
         let leader = up(&c).await?;
-        let f = leader % 3 + 1;
         let s = c.server(leader).unwrap();
-        let first = tokio::spawn(async move { transfer(leader, Some(&id(f, 3))).await.unwrap() });
+        // A membership change that does not end within the bound.
+        let change = s.membership_lock().lock().await;
+        let first = tokio::spawn(async move { transfer(leader, None).await.unwrap() });
         wait_until("the step-down", || s.transferring()).await?;
         let start = Instant::now();
-        c.crash(f);
-        wait_until("the crash", || c.server(f).is_none()).await?;
         // ruling M4d-Q87: refused at once, and the first one's deadline stays.
-        while start.elapsed() + Duration::from_millis(500) < BOUND {
+        while start.elapsed() + Duration::from_millis(200) < BOUND {
             let at = Instant::now();
             transfer(leader, None).await?.refused("2", IN_PROGRESS);
-            assert!(at.elapsed() <= 10 * latency, "{:?}", at.elapsed());
+            assert!(at.elapsed() <= 10 * TICK, "{:?}", at.elapsed());
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         first.await?.refused("2", TIMEOUT);
         let failed = Instant::now();
-        assert!(
-            failed - start <= BOUND + 10 * latency,
-            "{:?}",
-            failed - start
-        );
+        assert!(failed - start <= BOUND + 10 * TICK, "{:?}", failed - start);
         // Refused for one bound, which a refusal does not extend.
         transfer(leader, None).await?.refused("2", &cooling("5s"));
         assert!(!s.transferring());
@@ -452,18 +439,14 @@ fn one_transfer_runs_at_a_time_and_a_failed_one_starts_a_cooldown() {
         transfer(leader, Some(&id(leader, 3)))
             .await?
             .refused("2", "cannot transfer leadership to itself");
-        c.restart(f);
-        wait_until("the follower to follow the old leader", || {
-            c.server(f).and_then(|s| s.leader_addr()) == Some(addr(leader))
-        })
-        .await?;
+        drop(change);
         tokio::time::sleep_until(failed + BOUND - Duration::from_millis(500)).await;
         transfer(leader, None).await?.refused("2", &cooling("1s"));
         tokio::time::sleep_until(failed + BOUND).await;
         transfer(leader, None).await?.succeeded();
         Ok(())
     });
-    cc.run(&mut sim);
+    sim.run().unwrap();
 }
 
 // req: RFT-005, ARC-6
@@ -514,7 +497,7 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
     let c = Cluster::start_nodes(
         &mut sim,
         &NodeOpts {
-            n: 5,
+            n: 3,
             performance: "raft_multiplier = 1".into(),
             ..NodeOpts::default()
         },
@@ -538,18 +521,17 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
         });
         let session: String =
             kiyome_codec::from_slice(&rpc(&addr(leader), "Session.Apply", &create).await?)?;
-        // Three clients that go away while the leases run, and call again at once, so calls always
-        // overlap and no transfer completes.
+        // A membership change that does not end, so each transfer runs to its bound: it holds what
+        // the leader does as long as one whose target hangs.
+        let _change = s.membership_lock().lock().await;
+        // Three clients that call again at once, half a bound apart, so calls always overlap.
         let mut loops = tokio::task::JoinSet::new();
         for i in 0..3 {
             loops.spawn(async move {
-                tokio::time::sleep(i * LONG_BOUND / 2).await;
+                tokio::time::sleep(i * BOUND / 2).await;
                 loop {
-                    let call = tokio::time::timeout(ELECTION_MIN, transfer(leader, None));
-                    if let Ok(a) = call.await {
-                        let a = a.unwrap();
-                        assert_eq!(a.grpc().0, "2", "{a:?}");
-                    }
+                    let a = transfer(leader, None).await.unwrap();
+                    assert_eq!(a.grpc().0, "2", "{a:?}");
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             });
@@ -559,7 +541,7 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
         let start = Instant::now();
         let (mut paused, mut samples) = (0, 0);
         let mut expired = None;
-        while start.elapsed() < 8 * LONG_BOUND {
+        while start.elapsed() < 8 * BOUND {
             samples += 1;
             paused += u32::from(s.transferring());
             if expired.is_none() && s.reader().snapshot().session(&session).is_none() {
@@ -568,12 +550,12 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(
-            expired.is_some_and(|t| t <= Duration::from_secs(21) + LONG_BOUND),
+            expired.is_some_and(|t| t <= Duration::from_secs(21) + BOUND),
             "{expired:?}"
         );
-        // A second, and then a bound without.
+        // Of eight bounds, every second one is paused.
         assert!(
-            (8..=15).contains(&(paused * 100 / samples)),
+            (40..=55).contains(&(paused * 100 / samples)),
             "{paused} of {samples}"
         );
         assert_eq!(c.leader(&c.all()), Some(leader));

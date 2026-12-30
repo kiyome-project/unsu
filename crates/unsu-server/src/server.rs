@@ -1740,7 +1740,7 @@ impl Server {
         }
     }
 
-    /// The membership lock (ruling M4d-Q61), for the tests.
+    /// The membership lock (ruling M4d-Q61).
     #[doc(hidden)]
     #[must_use]
     pub fn membership_lock(&self) -> &tokio::sync::Mutex<()> {

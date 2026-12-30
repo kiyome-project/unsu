@@ -24,6 +24,7 @@ use support::{
     node_uuid, rpc, transfer_to, wait_until, within,
 };
 use tokio::time::Instant;
+use unsu_rpc::{Elect, Request};
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -407,6 +408,38 @@ fn a_target_that_is_down_leaves_the_leader() {
 
 // req: RFT-001, RFT-005
 #[test]
+fn a_target_that_stops_after_its_answer_ends_the_transfer() {
+    let mut sim = sim(1);
+    let nodes = NodeOpts {
+        n: 5,
+        performance: "raft_multiplier = 1".into(),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &nodes);
+    sim.client("test", async move {
+        let l = up(&c, ELECTION_MAX).await?;
+        let x = l % 5 + 1;
+        let s = c.server(l).unwrap();
+        let id = node_uuid(x).to_string();
+        let asked = tokio::spawn(async move { transfer_to(l, Some(&id)).await.unwrap() });
+        wait_until("the pause", || s.transferring()).await?;
+        let start = Instant::now();
+        c.shutdown_node(x, false).await?;
+        assert_eq!(asked.await?, Err(TIMEOUT.into()));
+        // The leases, and not the 5 s for a target that hangs.
+        assert!(
+            start.elapsed() <= ELECTION_MAX + SLACK,
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(c.leader(&but(&c, x)), Some(l));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-001, RFT-005
+#[test]
 fn a_foreign_elect_is_refused() {
     let mut sim = sim(1);
     let nodes = NodeOpts {
@@ -428,9 +461,16 @@ fn a_foreign_elect_is_refused() {
         let x = l % 3 + 1;
         let before = term(&c, l);
         let group = u128::from_be_bytes(c.server(l).unwrap().group().unwrap());
+        let elect = move |leader: u128, term: u64| {
+            let (leader, now) = (leader.to_be_bytes(), true);
+            Request::UnsuElect(Elect { leader, term, now })
+                .encode()
+                .unwrap()
+        };
+        let own = node_uuid(l).as_u128();
         let call = |to: usize, target: String| async move {
-            // The body says: now.
-            match rpc(&addr(to), &format!("Unsu.Elect{target}"), &[0xc3]).await {
+            let sent = elect(own, before);
+            match rpc(&addr(to), &format!("Unsu.Elect{target}"), &sent).await {
                 Err(CallError::Remote(e)) => e,
                 other => panic!("{other:?}"),
             }
@@ -451,6 +491,28 @@ fn a_foreign_elect_is_refused() {
             call(l, leader).await,
             "this server cannot take the leadership"
         );
+        // ruling: M8-Q25: nor by a voter for anybody but its leader now, under a steady load.
+        let writers = Writers::start(&c, &[1, 2, 3]);
+        for group in [group, 0] {
+            let method = format!("Unsu.Elect@{group:032x}{id:032x}");
+            for sent in [
+                elect(node_uuid(6 - l - x).as_u128(), before),
+                elect(id, before),
+                elect(0, before),
+                elect(own, before - 1),
+                elect(own, before + 1),
+                vec![0xc3],
+                vec![0x80],
+                vec![0xc0],
+            ] {
+                let answer = rpc(&addr(x), &method, &sent).await;
+                assert!(matches!(answer, Err(CallError::Remote(_))), "{answer:?}");
+            }
+        }
+        tokio::time::sleep(2 * ELECTION_MAX).await;
+        let longest = writers.end(&c, &[1, 2, 3]).await?;
+        assert!(longest <= SLACK, "{longest:?}");
+        assert_eq!((c.leader(&[1, 2, 3]), term(&c, x)), (Some(l), before));
         // The fourth server is a learner until it has been healthy for 10 s.
         let id = node_uuid(4);
         wait_until("the learner", || {
@@ -466,7 +528,10 @@ fn a_foreign_elect_is_refused() {
         assert_eq!(transfer_to(l, Some(&id.to_string())).await?, Err(unknown));
         tokio::time::sleep(2 * ELECTION_MAX).await;
         assert_eq!((c.leader(&c.all()), term(&c, x)), (Some(l), before));
-        Ok(())
+        // ruling: M4d-Q95: a leader that has lost its group ID sends zeros.
+        let method = format!("Unsu.Elect@{:032x}{:032x}", 0, node_uuid(x).as_u128());
+        rpc(&addr(x), &method, &elect(own, before)).await?;
+        wait_until("the election", || term(&c, x) > before).await
     });
     sim.run().unwrap();
 }

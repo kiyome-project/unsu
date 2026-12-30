@@ -41,6 +41,18 @@ pub const SNAPSHOT_READ_FAILED: &str = "failed to read snapshot file: ";
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EmptyRequest {}
 
+/// The request of `Unsu.Elect` (rulings M8-Q7, Q25). A server obeys only the leader that it follows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Elect {
+    /// The caller's node ID, big-endian.
+    pub leader: [u8; 16],
+    /// The term in which it leads.
+    pub term: u64,
+    /// Whether to call an election now, or only to say that this server could.
+    pub now: bool,
+}
+
 /// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -50,9 +62,8 @@ pub enum Request {
     StatusPeers(Box<DCSpecificRequest>),
     /// `Status.RaftStats`: any body, ignored (`rpc.md` §9.19; ruling M4d-Q52).
     StatusRaftStats,
-    /// `Unsu.Elect` (ruling M8-Q7): whether to call an election now, or only to say that this server
-    /// could.
-    UnsuElect(bool),
+    /// `Unsu.Elect`.
+    UnsuElect(Elect),
     /// `Catalog.Register`.
     CatalogRegister(Box<RegisterRequest>),
     /// `Catalog.Deregister`.
@@ -359,7 +370,7 @@ impl Request {
             | Self::OperatorServerHealth(r)
             | Self::OperatorAutopilotState(r) => encode_reply(method, r),
             Self::StatusRaftStats => encode_reply(method, &EmptyRequest {}),
-            Self::UnsuElect(now) => encode_reply(method, now),
+            Self::UnsuElect(r) => encode_reply(method, r),
             Self::CatalogRegister(r) => encode_reply(method, r),
             Self::CatalogDeregister(r) => encode_reply(method, r),
             Self::CatalogListDatacenters(r) => encode_reply(method, r),

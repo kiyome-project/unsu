@@ -414,9 +414,11 @@ It does not say either that other users can read a file with secrets in it: the 
 
 - With two or three voters it takes a moment, and up to 10 seconds more (2 × `raft_multiplier`) right after an election. With more voters it takes some 11 seconds at the default `raft_multiplier` of 5.
 - Writes and consistent reads wait until the new server leads. The usual ones of three servers do not notice it. With more voters they wait those 11 seconds, and then some fail with `No cluster leader`, as they wait no longer than 7 seconds: so choose a quiet moment.
-- The leader first asks the server whether it can take over. If there is no answer in 5 seconds, because it hangs or is down, the answer is a 500 `leadership transfer timeout`, and no write has waited. One that is known as failed is refused at once.
+- **Some writes fail with `rpc error making call: the leader changed during the call`** instead of waiting, a few in a transfer if there are many clients. Such a write may have been done: read before you repeat it.
+- The leader first asks the server whether it can take over. If there is no answer in 5 seconds, because it hangs or is down, the answer is a 500 `leadership transfer timeout`, and no write has waited. One that is known as failed is refused at once. Without `id` a server that hangs costs these 5 seconds too, even if another one answers, and then that one leads.
+- A large restore or a change of the servers that is under way is finished first, for which writes wait up to 5 seconds more. If it takes longer, nothing is changed and the answer is the same 500.
 - If it stops just after that answer, writes wait for at most 5 seconds longer. Then the old leader goes on and you get the same 500. **The server may still take over later**, when it runs again. If a third one leads, the 500 names it.
-- After a transfer that failed the leader refuses the next one for some seconds and says for how long.
+- After a transfer that failed the leader refuses the next one for some seconds and says for how long. **Anybody who may call the API can start one again after that**, and with more than three voters the writes then wait for about half of the time. A script should not try again in a loop.
 
 `PUT /v1/internal/service-virtual-ip`, which consul-k8s calls for its transparent proxy, always answers a 200 with `"Found":false` and stores nothing: unsu has no virtual IPs for services yet.
 

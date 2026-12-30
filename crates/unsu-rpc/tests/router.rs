@@ -18,9 +18,9 @@ use support::{Calls, LEADER, Stub, TARGET, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
-    BODY_MAX_ELEMENTS, Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request,
-    RpcRouter, Target, decode_body, decode_request, encode_reply, parse_method, session_config,
-    status_leader_reply, status_peers_reply,
+    BODY_MAX_ELEMENTS, Class, Elect, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions,
+    Request, RpcRouter, Target, decode_body, decode_request, encode_reply, parse_method,
+    session_config, status_leader_reply, status_peers_reply,
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
@@ -123,7 +123,14 @@ async fn a_forwarded_call_is_for_its_target_only() {
     }
     // ruling: M8-Q7
     let mine = format!("{}@{TARGET}", Method::UnsuElect.name());
-    let (head, _) = s.call(4, &mine, &[0xc3]).await;
+    let elect = Request::UnsuElect(Elect {
+        leader: [7; 16],
+        term: 300,
+        now: true,
+    });
+    let sent = elect.encode().unwrap();
+    assert_eq!(decode_request(Method::UnsuElect, &sent), Ok(elect));
+    let (head, _) = s.call(4, &mine, &sent).await;
     assert_eq!(head, reply(4, &mine, ""));
     // The longest name fits the header's 512 bytes with it.
     let longest = Method::ALL.map(|m| m.name().len()).into_iter().max();

@@ -602,7 +602,7 @@ impl Server {
             Request::StatusRaftStats => {
                 Ok(encode_reply(Method::StatusRaftStats, &self.raft_stats())?)
             }
-            Request::UnsuElect(now) => self.elect_me(*now).await,
+            Request::UnsuElect(r) => self.elect_me(r).await,
             Request::CatalogRegister(r) => self.catalog_register(r).await,
             Request::CatalogDeregister(r) => self.catalog_deregister(r).await,
             Request::CatalogListDatacenters(_) => Ok(self.catalog_datacenters()?),

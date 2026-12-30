@@ -66,10 +66,12 @@
 //!   election: with two or three voters at once, or when its own lease since its election has
 //!   ended; with more voters when it has sent no heartbeats for `election_timeout_max` (10 s by
 //!   default) and one `heartbeat_interval`, as they refuse their votes before that. First the
-//!   server has to answer a probe, for which it has 5 s and which costs nothing. Then the leader
-//!   holds client writes and consistent reads, and its own subsystems: session expiry, tombstone
-//!   reaps, coordinate flushes, the reconciler, autopilot and its default configuration. All go on
-//!   when another server leads, when the one that was asked refuses, or 5 s after it was asked.
+//!   server has to answer a probe and have the log, for which it has 5 s and which costs nothing.
+//!   Then the leader holds client writes and consistent reads, and its own subsystems: session
+//!   expiry, tombstone reaps, coordinate flushes, the reconciler, autopilot and its default
+//!   configuration. Entries and membership changes that are under way end, for 5 s at most. All go
+//!   on when another server leads, when the one that was asked refuses or is gone, or 5 s after it
+//!   was asked. A server obeys the call only from the leader that it follows (ruling M8-Q25).
 //!   Member events past 256 in that time wait for the next full reconcile (60 s). What is left:
 //!   - A server that hangs after its answer to the probe gets the request when it runs again, and
 //!     then takes the leadership, though its transfer has failed.
@@ -77,8 +79,8 @@
 //!     answer is then an error that names it.
 //!   - One transfer runs at a time, and after one that ended without another leader the leader
 //!     refuses the next for as long as that one could have taken, so failing calls in a loop leave
-//!     its subsystems at least about half of the time; they also keep an operator's own transfer
-//!     refused. A transfer that succeeds sets no such wait: calls that follow the leadership around
+//!     its subsystems and the clients' writes at least about half of the time; they also keep an
+//!     operator's own transfer refused. A transfer that succeeds sets no such wait: calls that follow the leadership around
 //!     move it again and again, and as each new leader starts its work anew (a session gets its
 //!     whole 2 × TTL again), that work can wait for as long as the calls go on.
 //! - **A leave** (`server.md` §9.7; ruling M4d-Q107). A leader that leaves
