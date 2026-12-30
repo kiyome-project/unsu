@@ -44,6 +44,12 @@
 #               published. Each compat.sh gives it a compose project of its own, `unsu-compat`,
 #               `unsu-compat-dns` or `unsu-compat-cli`, so that its `down -v` leaves the volumes and networks of the other
 #               profiles alone. Never up twice, nor beside `reference`: the addresses are the same.
+#   snapshot    `compat-snapshot` (fixtures/snapshot/compat.sh): one `unsu agent -server` and one Consul 2.1.1
+#               server, each a cluster of its own that joins nobody. The binary is mounted from
+#               target/snapshot/bin; unsu keeps its data and its log in target/snapshot/snap-unsu/. The files in
+#               target/snapshot/conf add to the config of Consul.
+#               Isolation: as `reference`, on its own internal network `snapshot` (10.89.246.0/24), and
+#               no port is published. compat.sh gives it the compose project `unsu-compat-snapshot`.
 
 name: unsu
 
@@ -301,6 +307,34 @@ services:
       ref:
         ipv4_address: 10.89.240.31
 
+  snap-unsu:
+    profiles: ["snapshot"]
+    image: ghcr.io/kiyome-project/kiyome-dev@sha256:27ececd1a8f032bb319e2c5bebdc4eb83af9b9dab2c857c44c3a80234813e318 # devenv/image.lock
+    hostname: snap-unsu
+    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=snap-unsu -bind=10.89.246.11 -config-file=/etc/unsu.hcl 2>/consul/log"]
+    dns_search: ["."]
+    volumes:
+      - ../target/snapshot/bin:/opt/unsu:ro,z
+      - ./snapshot/server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/snapshot/snap-unsu:/consul:z
+    networks:
+      snapshot:
+        ipv4_address: 10.89.246.11
+
+  snap-consul:
+    profiles: ["snapshot"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: snap-consul
+    command: ["agent", "-node=snap-consul", "-bind=10.89.246.12", "-config-file=/consul/config/server.hcl", "-config-dir=/consul/extra"]
+    dns_search: ["."]
+    volumes:
+      - ./snapshot/server.hcl:/consul/config/server.hcl:ro,z
+      - ../target/snapshot/conf:/consul/extra:ro,z
+      - snap-consul-data:/consul/data
+    networks:
+      snapshot:
+        ipv4_address: 10.89.246.12
+
 networks:
   ref:
     internal: true
@@ -317,6 +351,11 @@ networks:
     ipam:
       config:
         - subnet: 10.89.253.0/24
+  snapshot:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.246.0/24
   default: {}
 volumes:
   consul-server-1-data:
@@ -331,3 +370,4 @@ volumes:
   mixed-go-2-data:
   mixed-go-3-data:
   compat-client-data:
+  snap-consul-data:
