@@ -22,7 +22,7 @@ const MAX_WAIT: u64 = 600_000_000_000;
 
 /// A rerun after a run of this length is long work (unsu value).
 // ruling: M5-Q40
-const LONG_RUN: Duration = Duration::from_millis(1);
+pub(crate) const LONG_RUN: Duration = Duration::from_millis(1);
 
 /// A rerun begins at the earliest this many times the length of the last run after its end, but
 /// at most [`PAUSE_MAX`]: under steady writes a read spends a tenth of its time running (unsu
@@ -30,6 +30,11 @@ const LONG_RUN: Duration = Duration::from_millis(1);
 // ruling: M5-Q40
 const PAUSE: u32 = 10;
 const PAUSE_MAX: Duration = Duration::from_secs(1);
+
+/// The pause after a run that `took` so long.
+pub(crate) fn pause(took: Duration) -> Duration {
+    (took * PAUSE).min(PAUSE_MAX)
+}
 
 /// The timer of a blocking read whose `MaxQueryTime` is `max_query_time` nanoseconds: the
 /// wait clamped to 600 s, or 300 s when it is 0 or negative, plus a jitter of up to 1/16 of
@@ -109,7 +114,7 @@ pub(crate) async fn block<T>(
         let restored_at = last.restored_at;
         let rerun = async {
             reader.watch(&last.set, last.index).await;
-            let next = last.ended + (last.took * PAUSE).min(PAUSE_MAX);
+            let next = last.ended + pause(last.took);
             let kind = if kind == Kind::Short {
                 (last.took >= LONG_RUN).into()
             } else {

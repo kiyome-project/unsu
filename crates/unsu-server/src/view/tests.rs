@@ -1,0 +1,546 @@
+use std::collections::BTreeMap;
+
+use proptest::prelude::*;
+use serde_json::{Value as Json, json};
+use unsu_rpc::subscribe::{Event, Message as _, head};
+use unsu_state::{Restore, Store, write};
+use unsu_structs::{KVSRequest, RegisterRequest};
+
+use super::*;
+use crate::support::capture::Logs;
+
+/// Registers `request` at `index`; whether that worked.
+fn register(store: &mut Store, index: u64, request: &Json) -> bool {
+    let request: RegisterRequest = serde_json::from_value(request.clone()).unwrap();
+    let mut w = write(store, index).unwrap();
+    let done = w.ensure_registration(&request).is_ok();
+    if done {
+        w.commit();
+    }
+    done
+}
+
+fn deregister(store: &mut Store, index: u64, request: &Json) {
+    let mut w = write(store, index).unwrap();
+    w.deregister(&serde_json::from_value(request.clone()).unwrap())
+        .unwrap();
+    w.commit();
+}
+
+fn set_key(store: &mut Store, index: u64) {
+    let mut w = write(store, index).unwrap();
+    let set = json!({"Op": "set", "DirEnt": {"Key": "k", "Flags": index}});
+    w.kvs_apply(&serde_json::from_value::<KVSRequest>(set).unwrap())
+        .unwrap();
+    w.commit();
+}
+
+/// An instance `id` of `name` on `node`.
+fn instance(node: &str, id: &str, name: &str) -> Json {
+    json!({"Node": node, "Address": "192.0.2.1", "Service": {"ID": id, "Service": name}})
+}
+
+fn events((index, payload): &Message) -> Vec<Event> {
+    let message = [head(*index, payload.len()), payload.clone()].concat();
+    let event = Event::decode(&message[5..]).unwrap();
+    assert_eq!(event.index, *index);
+    match event.payload {
+        Some(Payload::Batch(batch)) => {
+            assert!(batch.events.len() > 1, "one alone is no batch");
+            assert!(batch.events.iter().all(|e| e.index == *index));
+            batch.events
+        }
+        _ => vec![event],
+    }
+}
+
+/// What a client knows: instances by node and service ID.
+#[derive(Default, Debug, PartialEq, Clone)]
+struct Client(BTreeMap<(String, String), ServiceHealth>);
+
+impl Client {
+    /// Takes a message, and gives what it said as `+node/id` or `-node/id`.
+    fn take(&mut self, message: &Message) -> Vec<String> {
+        let said = events(message)
+            .into_iter()
+            .map(|event| match event.payload {
+                Some(Payload::Health(health)) => {
+                    let instance = health.instance.as_ref().unwrap();
+                    let node = instance.node.as_ref().unwrap().name.clone();
+                    let id = instance.service.as_ref().unwrap().id.clone();
+                    let said = format!("{}{node}/{id}", if health.gone { '-' } else { '+' });
+                    if health.gone {
+                        assert!(self.0.remove(&(node, id)).is_some(), "{said}");
+                    } else {
+                        self.0.insert((node, id), *health);
+                    }
+                    said
+                }
+                Some(Payload::EndOfSnapshot(true)) => "end".to_owned(),
+                other => panic!("{other:?}"),
+            });
+        said.collect()
+    }
+
+    fn knows(version: &Version) -> Self {
+        let mut client = Self::default();
+        for message in version.snapshot() {
+            assert_eq!(message.0, version.index);
+            client.take(&message);
+        }
+        client
+    }
+}
+
+/// The next version of `web`, by itself.
+fn next(store: &Store, last: &Version) -> Option<Version> {
+    next_of("web", store, last)
+}
+
+fn next_of(name: &str, store: &Store, last: &Version) -> Option<Version> {
+    let s = store.snapshot();
+    look(&s, name, s.service_index(name), last, &Arc::default()).unwrap()
+}
+
+// req: STS-5
+#[test]
+fn what_makes_an_event_follows_section_11_1() {
+    let mut store = Store::new();
+    let mut web = Version::default();
+    let mut other = Version::default();
+    let mut client = Client::default();
+    let mut index = 0;
+    let check = |fields: Json| {
+        let mut check = json!({"Node": "n1", "CheckID": "c", "Status": "passing"});
+        check
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        json!({"Node": "n1", "Address": "192.0.2.1", "Check": check})
+    };
+    let mut changed = instance("n1", "a", "web");
+    changed["Service"]["Port"] = 81.into();
+    let address = json!({"Node": "n1", "Address": "192.0.2.9"});
+    let renamed = json!({"Node": "n1", "Address": "192.0.2.9",
+        "Service": {"ID": "a", "Service": "other"}});
+    // A line of the table, the write, and what web is told.
+    let cases: [(&str, Json, &[&str]); 12] = [
+        (
+            "the first look",
+            instance("n1", "a", "web"),
+            &["+n1/a", "end"],
+        ),
+        ("another comes", instance("n2", "b", "WEB"), &["+n2/b"]),
+        ("the same again", instance("n2", "b", "WEB"), &[]),
+        ("another service", instance("n2", "x", "db"), &[]),
+        ("a field", changed, &["+n1/a"]),
+        (
+            "a check comes",
+            check(json!({"ServiceID": "a"})),
+            &["+n1/a"],
+        ),
+        (
+            "its output",
+            check(json!({"ServiceID": "a", "Output": "new"})),
+            &["+n1/a"],
+        ),
+        ("a second one on n1", instance("n1", "b", "web"), &["+n1/b"]),
+        (
+            "a check of the node",
+            check(json!({"CheckID": "of-node"})),
+            &["+n1/a", "+n1/b"],
+        ),
+        ("the node's address", address, &["+n1/a", "+n1/b"]),
+        ("another name", renamed.clone(), &["-n1/a"]),
+        ("the same name again", renamed, &[]),
+    ];
+    for (what, request, told) in cases {
+        index += 1;
+        assert!(register(&mut store, index, &request), "{what}");
+        let version = next(&store, &web);
+        let messages: Vec<_> = match &version {
+            Some(first) if web.number == 0 => first.snapshot().collect(),
+            Some(version) => version.from(&web).collect(),
+            None => Vec::new(),
+        };
+        if web.number > 0 {
+            assert!(messages.len() <= 1, "{what}");
+        }
+        let said: Vec<_> = messages.iter().flat_map(|m| client.take(m)).collect();
+        assert_eq!(said, told, "{what}");
+        assert!(messages.iter().all(|m| m.0 == index), "{what}");
+        web = version.unwrap_or(web);
+        other = next_of("other", &store, &other).unwrap_or(other);
+    }
+    // What the renamed one is under its new name.
+    let new = Client::knows(&other).0;
+    let service = new.values().next().unwrap().instance.clone().unwrap();
+    assert_eq!(service.checks.len(), 2);
+    for (what, request, told) in [
+        (
+            "a check goes",
+            json!({"Node": "n1", "CheckID": "of-node"}),
+            "+n1/b",
+        ),
+        (
+            "an instance goes",
+            json!({"Node": "n1", "ServiceID": "b"}),
+            "-n1/b",
+        ),
+        ("a node goes", json!({"Node": "n2"}), "-n2/b"),
+    ] {
+        index += 1;
+        deregister(&mut store, index, &request);
+        let version = next(&store, &web).unwrap();
+        let messages: Vec<_> = version.from(&web).collect();
+        assert_eq!(messages.len(), 1, "{what}");
+        assert_eq!(
+            (messages[0].0, client.take(&messages[0])),
+            (index, vec![told.to_owned()])
+        );
+        web = version;
+    }
+    assert_eq!(client, Client::default());
+}
+
+// req: STS-5
+#[test]
+fn a_large_step_wakes_a_waiting_client_at_its_end() {
+    // agent.md §11.4: a second message with the same index wakes nobody. ruling: M10-Q10
+    let mut store = Store::new();
+    for i in 0..10 {
+        let mut request = instance("n1", &format!("s{i}"), "web");
+        request["Check"] = json!({"Node": "n1", "CheckID": format!("c{i}"),
+            "ServiceID": format!("s{i}"), "Output": "x".repeat(300_000)});
+        assert!(register(&mut store, i + 1, &request));
+    }
+    let old = next(&store, &Version::default()).unwrap();
+    let mut client = Client::knows(&old);
+    assert!(register(
+        &mut store,
+        11,
+        &json!({"Node": "n1", "Address": "192.0.2.9"})
+    ));
+    let new = next(&store, &old).unwrap();
+    let messages: Vec<_> = new.from(&old).collect();
+    assert_eq!(messages.len(), 4);
+    for (i, message) in messages.iter().enumerate() {
+        assert!(message.1.len() + AROUND <= PART_MAX);
+        assert_eq!(message.0, if i == 3 { 11 } else { 10 });
+        client.take(message);
+    }
+    assert_eq!(client, Client::knows(&new));
+}
+
+#[derive(Debug, Clone)]
+enum Write {
+    Service(u8, u8, bool, u8),
+    Check(u8, u8, bool),
+    NoService(u8, u8),
+    NoNode(u8),
+}
+
+fn any_write() -> impl Strategy<Value = Write> {
+    prop_oneof![
+        4 => (0..3u8, 0..3u8, any::<bool>(), 0..2u8)
+            .prop_map(|(node, id, web, port)| Write::Service(node, id, web, port)),
+        2 => (0..3u8, 0..4u8, any::<bool>()).prop_map(|(n, id, ok)| Write::Check(n, id, ok)),
+        1 => (0..3u8, 0..3u8).prop_map(|(node, id)| Write::NoService(node, id)),
+        1 => (0..3u8).prop_map(Write::NoNode),
+    ]
+}
+
+proptest! {
+    // req: STS-5
+    #[test]
+    fn any_way_leads_to_the_latest(
+        writes in prop::collection::vec((any_write(), any::<bool>(), any::<bool>()), 1..40),
+    ) {
+        let mut store = Store::new();
+        let mut last = Arc::new(next(&store, &Version::default()).unwrap());
+        let mut seen = Arc::clone(&last);
+        let mut client = Client::knows(&seen);
+        // The first entry of a log is no write.
+        for (index, (write, view_looks, client_looks)) in (2..).zip(writes) {
+            match write {
+                Write::Service(node, id, web, port) => {
+                    let name = if web { "web" } else { "other" };
+                    let mut request = instance(&format!("n{node}"), &format!("s{id}"), name);
+                    request["Service"]["Port"] = port.into();
+                    register(&mut store, index, &request);
+                }
+                // Of the node for `s3`.
+                Write::Check(node, id, ok) => {
+                    let of = if id == 3 { String::new() } else { format!("s{id}") };
+                    let status = if ok { "passing" } else { "critical" };
+                    register(&mut store, index, &json!({"Node": format!("n{node}"),
+                        "Address": "192.0.2.1", "Check": {"Node": format!("n{node}"),
+                        "CheckID": format!("c{id}"), "ServiceID": of, "Status": status}}));
+                }
+                Write::NoService(node, id) => {
+                    let of = json!({"Node": format!("n{node}"), "ServiceID": format!("s{id}")});
+                    deregister(&mut store, index, &of);
+                }
+                Write::NoNode(node) => {
+                    deregister(&mut store, index, &json!({"Node": format!("n{node}")}));
+                }
+            }
+            if view_looks && let Some(version) = next(&store, &last) {
+                prop_assert!(version.index > last.index);
+                last = Arc::new(version);
+            }
+            if client_looks && seen.number != last.number {
+                for message in last.from(&seen) {
+                    prop_assert_eq!(message.0, last.index);
+                    client.take(&message);
+                }
+                seen = Arc::clone(&last);
+                prop_assert_eq!(&client, &Client::knows(&last));
+            }
+        }
+        // The rows are what a first look finds.
+        if let Some(version) = next(&store, &last) {
+            last = Arc::new(version);
+        }
+        let fresh = next(&store, &Version::default()).unwrap();
+        prop_assert_eq!(Client::knows(&last), Client::knows(&fresh));
+    }
+}
+
+async fn settled() {
+    tokio::time::sleep(Duration::from_secs(1)).await;
+}
+
+fn version(subscription: &mut Subscription) -> Arc<Version> {
+    subscription.latest().unwrap()
+}
+
+fn held(views: &Views) -> usize {
+    views.0.held.load(Ordering::Relaxed)
+}
+
+// req: STS-5
+#[tokio::test(start_paused = true)]
+async fn two_subscribers_share_the_bytes() {
+    let mut store = Store::new();
+    register(&mut store, 1, &instance("n1", "a", "web"));
+    let (views, reader) = (Views::default(), store.reader());
+    let mut a = views.subscribe(&reader, "web").await.unwrap();
+    let mut b = views.subscribe(&reader, "WEB").await.unwrap();
+    let (first_a, first_b) = (version(&mut a), version(&mut b));
+    let bodies = |v: &Version| v.snapshot().map(|m| m.1.as_ptr()).next();
+    assert_eq!(bodies(&first_a), bodies(&first_b));
+    for (index, node) in [(2, "n2"), (3, "n1")] {
+        // One event, then a batch.
+        let mut request = instance(node, "b", "web");
+        request["Address"] = "192.0.2.7".into();
+        let (seen_a, seen_b) = (version(&mut a), version(&mut b));
+        register(&mut store, index, &request);
+        tokio::join!(a.changed(), b.changed());
+        let (now_a, now_b) = (version(&mut a), version(&mut b));
+        let (a, b): (Vec<_>, Vec<_>) =
+            (now_a.from(&seen_a).collect(), now_b.from(&seen_b).collect());
+        assert_eq!((a.len(), a[0].0), (1, index));
+        assert_eq!(a[0].1.as_ptr(), b[0].1.as_ptr());
+    }
+    assert_eq!(views.0.views.lock().unwrap().len(), 1);
+}
+
+// req: STS-5
+#[tokio::test(start_paused = true)]
+async fn the_last_one_out_ends_the_view() {
+    let mut store = Store::new();
+    register(&mut store, 1, &instance("n1", "a", "web"));
+    let (views, reader) = (Views::default(), store.reader());
+    let a = views.subscribe(&reader, "web").await.unwrap();
+    let mut b = views.subscribe(&reader, "web").await.unwrap();
+    drop(a);
+    register(&mut store, 2, &instance("n1", "b", "web"));
+    b.changed().await;
+    assert_eq!(version(&mut b).index, 2);
+    assert!(held(&views) > 0);
+    drop(b);
+    settled().await;
+    assert!(views.0.views.lock().unwrap().is_empty());
+    assert_eq!(held(&views), 0);
+}
+
+// req: STS-5, ARC-6
+#[tokio::test(start_paused = true)]
+async fn a_skipped_version_costs_nothing_but_the_way() {
+    // ruling: M10-Q3
+    let mut store = Store::new();
+    for i in 0..20 {
+        register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
+    }
+    let (views, reader) = (Views::default(), store.reader());
+    let mut slow = views.subscribe(&reader, "web").await.unwrap();
+    let seen = version(&mut slow);
+    let mut client = Client::knows(&seen);
+    let once = held(&views);
+    for i in 0..1000 {
+        let mut request = instance(&format!("n{}", i % 20), "a", "web");
+        request["Service"]["Port"] = (i + 1).into();
+        register(&mut store, 100 + i, &request);
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        // The ports take some bytes.
+        assert!(held(&views) <= 2 * once + 200, "{}", held(&views));
+    }
+    slow.changed().await;
+    let now = version(&mut slow);
+    assert_eq!((now.number, now.index), (seen.number + 1000, 1099));
+    let messages: Vec<_> = now.from(&seen).collect();
+    assert_eq!((messages.len(), messages[0].0), (1, 1099));
+    assert_eq!(client.take(&messages[0]).len(), 20);
+    assert_eq!(client, Client::knows(&now));
+    drop(seen);
+    assert!(held(&views) <= once + 200);
+}
+
+// req: STS-5
+#[tokio::test(start_paused = true)]
+async fn other_services_wake_nobody() {
+    let mut store = Store::new();
+    register(&mut store, 1, &instance("n1", "a", "web"));
+    let (views, reader) = (Views::default(), store.reader());
+    let mut web = views.subscribe(&reader, "web").await.unwrap();
+    let mut none = views.subscribe(&reader, "none").await.unwrap();
+    version(&mut web);
+    version(&mut none);
+    for index in (2..1002).step_by(2) {
+        register(
+            &mut store,
+            index,
+            &instance("n2", &format!("s{index}"), "db"),
+        );
+        set_key(&mut store, index + 1);
+        tokio::task::yield_now().await;
+    }
+    settled().await;
+    for subscription in [&mut web, &mut none] {
+        assert!(!subscription.latest.has_changed().unwrap());
+        assert_eq!(version(subscription).number, 1);
+    }
+}
+
+// req: STS-5, BQ-4
+#[tokio::test(start_paused = true)]
+async fn an_empty_service_has_the_index_of_the_catalog() {
+    // agent.md §11.3; ruling: M10-Q14
+    let mut store = Store::new();
+    let (views, reader) = (Views::default(), store.reader());
+    let mut early = views.subscribe(&reader, "early").await.unwrap();
+    assert_eq!(version(&mut early).index, 1);
+    register(&mut store, 5, &instance("n1", "a", "db"));
+    set_key(&mut store, 6);
+    let mut web = views.subscribe(&reader, "web").await.unwrap();
+    let empty = version(&mut web);
+    let end: Vec<_> = empty
+        .snapshot()
+        .map(|m| (m.0, Client::default().take(&m)))
+        .collect();
+    assert_eq!(end, [(5, vec!["end".to_owned()])]);
+    register(&mut store, 7, &instance("n1", "b", "web"));
+    web.changed().await;
+    assert_eq!(version(&mut web).index, 7);
+    set_key(&mut store, 8);
+    deregister(&mut store, 9, &json!({"Node": "n1", "ServiceID": "b"}));
+    web.changed().await;
+    let gone = version(&mut web);
+    assert_eq!((gone.index, gone.rows.len()), (9, 0));
+}
+
+// req: STS-5
+#[tokio::test(start_paused = true)]
+async fn a_restore_ends_it_and_a_new_view_begins() {
+    // ruling: M10-Q6
+    let mut store = Store::new();
+    register(&mut store, 50, &instance("n1", "old", "web"));
+    let (views, reader) = (Views::default(), store.reader());
+    let mut a = views.subscribe(&reader, "web").await.unwrap();
+    version(&mut a);
+    Restore::new().install(&mut store, 51).unwrap();
+    // In the same moment: the old view runs still.
+    assert_eq!(views.0.views.lock().unwrap().len(), 1);
+    let mut b = views.subscribe(&reader, "web").await.unwrap();
+    assert!(version(&mut b).rows.is_empty());
+    a.changed().await;
+    assert_eq!(a.latest().err(), Some(End::Restored));
+    // It is another view, which goes on.
+    drop(a);
+    register(&mut store, 52, &instance("n1", "new", "web"));
+    b.changed().await;
+    assert_eq!(version(&mut b).index, 52);
+}
+
+// req: STS-5, ARC-6
+#[tokio::test(start_paused = true)]
+async fn what_no_agent_takes_ends_the_view() {
+    // ruling: M10-Q10
+    let logs = Logs::default();
+    let _guard = tracing::subscriber::set_default(logs.clone());
+    let mut store = Store::new();
+    let with_output = |i: usize, bytes: usize| {
+        let mut request = instance("n1", &format!("s{i:02}"), "web");
+        request["Check"] = json!({"Node": "n1", "CheckID": format!("c{i}"),
+            "ServiceID": format!("s{i:02}"), "Output": "x".repeat(bytes)});
+        request
+    };
+    let (views, reader) = (Views::default(), store.reader());
+    let near = MESSAGE_MAX - 1000;
+    for i in 0..8 {
+        register(&mut store, i as u64 + 1, &with_output(i, near));
+    }
+    // Just within both limits: 8 of nearly 8 MiB.
+    let mut a = views.subscribe(&reader, "web").await.unwrap();
+    assert_eq!(version(&mut a).rows.len(), 8);
+    register(&mut store, 9, &with_output(8, 8000));
+    a.changed().await;
+    let above = End::TooLarge(above_limit(""));
+    assert_eq!(a.latest().err(), Some(above.clone()));
+    // Whoever asks again hears the same.
+    let mut b = views.subscribe(&reader, "web").await.unwrap();
+    assert_eq!(b.latest().err(), Some(above));
+    for i in 1..9 {
+        deregister(
+            &mut store,
+            9 + i,
+            &json!({"Node": "n1", "ServiceID": format!("s{i:02}")}),
+        );
+    }
+    let mut c = views.subscribe(&reader, "web").await.unwrap();
+    assert_eq!(version(&mut c).rows.len(), 1);
+    register(&mut store, 20, &with_output(0, MESSAGE_MAX));
+    c.changed().await;
+    let Err(End::TooLarge(why)) = c.latest() else {
+        panic!("a row of 8 MiB");
+    };
+    assert_eq!(
+        why,
+        "one instance is larger than 8 MiB by itself, which no agent takes"
+    );
+    // One line a minute.
+    assert_eq!(
+        logs.count(
+            tracing::Level::WARN,
+            "agents cannot subscribe to the service"
+        ),
+        1
+    );
+}
+
+// req: STS-5, ARC-6
+#[tokio::test(start_paused = true)]
+async fn a_full_server_begins_no_view() {
+    // ruling: M10-Q11
+    let mut store = Store::new();
+    register(&mut store, 1, &instance("n1", "a", "web"));
+    register(&mut store, 2, &instance("n1", "b", "db"));
+    let (views, reader) = (Views::new(1), store.reader());
+    let a = views.subscribe(&reader, "web").await.unwrap();
+    assert!(views.subscribe(&reader, "db").await.is_none());
+    assert!(views.subscribe(&reader, "WEB").await.is_some());
+    drop(a);
+    settled().await;
+    assert!(views.subscribe(&reader, "db").await.is_some());
+}

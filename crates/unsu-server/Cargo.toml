@@ -48,6 +48,7 @@ kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-testkit.workspace = true
 nix.workspace = true
+proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 tempfile.workspace = true
 # Paused time for the blocking unit tests.

@@ -56,9 +56,9 @@ fn indexed(health_checks: Option<Vec<HealthCheck>>, meta: &QueryMeta) -> Indexed
 type Checks = Arc<[Arc<HealthCheck>]>;
 
 /// An instance with its checks.
-pub(super) struct Instance {
-    pub(super) node: Arc<Node>,
-    service: Arc<NodeService>,
+pub(crate) struct Instance {
+    pub(crate) node: Arc<Node>,
+    pub(crate) service: Arc<NodeService>,
     /// One list for all instances of the node: there can be thousands of either.
     node_checks: Checks,
     own_checks: Checks,
@@ -69,6 +69,27 @@ impl Instance {
     pub(super) fn fits(&self, room: &mut Room) -> bool {
         let mut checks = self.node_checks.iter().chain(&*self.own_checks);
         room.takes(&*self.node) && room.takes(&*self.service) && checks.all(|c| room.takes(&**c))
+    }
+
+    /// Its checks, by check ID.
+    pub(crate) fn checks(&self) -> Vec<&Arc<HealthCheck>> {
+        let own = &*self.own_checks;
+        let mut checks: Vec<_> = self.node_checks.iter().chain(own).collect();
+        if !own.is_empty() {
+            checks.sort_by_cached_key(|c| fold(&c.check_id));
+        }
+        checks
+    }
+
+    /// Whether the store holds the same for both.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        let same = |a: &Checks, b: &Checks| {
+            a.len() == b.len() && a.iter().zip(&**b).all(|(a, b)| Arc::ptr_eq(a, b))
+        };
+        Arc::ptr_eq(&self.node, &other.node)
+            && Arc::ptr_eq(&self.service, &other.service)
+            && same(&self.node_checks, &other.node_checks)
+            && same(&self.own_checks, &other.own_checks)
     }
 
     /// Whether the reply with `rows` is a [`LARGE`] one.
@@ -85,7 +106,7 @@ const MANY_FOR_DNS: usize = 200;
 
 /// Whether the service `name` has [`many`] instances and checks of theirs, those of a node once for
 /// each instance. The instances alone come first: they are counted for each refused lookup of DNS too.
-pub(super) fn many_checked(s: &Data, name: &str) -> bool {
+pub(crate) fn many_checked(s: &Data, name: &str) -> bool {
     let instances = || s.service_nodes(name);
     (needs_place() && instances().nth(MANY_FOR_DNS - 1).is_some())
         || many(instances())
@@ -99,7 +120,7 @@ pub(super) fn many_checked(s: &Data, name: &str) -> bool {
 
 /// The `rows` with their checks, but for those with a check that is not `kept`. The checks of a node
 /// are looked at once, not again for each of its instances.
-pub(super) fn with_checks<'a>(
+pub(crate) fn with_checks<'a>(
     s: &'a Data,
     rows: impl IntoIterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)>,
     kept: impl Fn(&HealthCheck) -> bool,
@@ -123,11 +144,7 @@ pub(super) fn with_checks<'a>(
 
 /// `instance` as the reads answer it, its checks by check ID.
 pub(super) fn check_service_node(instance: &Instance) -> CheckServiceNode {
-    let own = &*instance.own_checks;
-    let mut checks: Vec<_> = instance.node_checks.iter().chain(own).collect();
-    if !own.is_empty() {
-        checks.sort_by_cached_key(|c| fold(&c.check_id));
-    }
+    let checks = instance.checks();
     CheckServiceNode {
         node: Some(Box::new(copied(&instance.node))),
         service: Some(Box::new(copied(&instance.service))),

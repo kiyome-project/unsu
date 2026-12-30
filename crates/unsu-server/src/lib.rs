@@ -826,6 +826,11 @@ mod snapshots;
 #[path = "../tests/support/mod.rs"]
 mod support;
 mod tombstone_gc;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the stream of Subscribe uses it")
+)]
+mod view;
 
 /// Whether the command line takes `text`, the 500 of a write, for one that may have been done.
 #[cfg(test)]

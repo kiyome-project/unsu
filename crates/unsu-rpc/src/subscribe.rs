@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use bytes::{BufMut as _, Bytes, BytesMut};
-use prost::Message as _;
+pub use prost::Message;
 use prost::encoding::{encode_varint, encoded_len_varint};
 use unsu_structs as state;
 use unsu_structs::go::Opaque;

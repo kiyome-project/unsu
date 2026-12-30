@@ -42,10 +42,13 @@ use crate::offload::{Kind, LARGE, offload};
 use crate::raft::logged;
 use crate::{ProposeError, Server};
 pub use catalog::{check_service, fill_service};
+pub(crate) use catalog::watch_service;
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
+pub(crate) use health::{Instance, many_checked, with_checks};
 pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
+pub(crate) use read::{LONG_RUN, pause};
 use read::{WithMeta, block, query_meta, wait_time};
 pub use read::{least_wait, longest_wait};
 
@@ -918,7 +921,7 @@ async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
 /// each between servers and many times that in memory (unsu value: the longest reply that a server
 /// takes from the leader, so both answer alike).
 // ruling: M5-Q73
-const INSTANCES_MAX: usize = 64 << 20;
+pub(crate) const INSTANCES_MAX: usize = 64 << 20;
 
 /// [`encode`] of a list of what the store holds: `reply` of a copy of each of `rows`. The copies are
 /// made with the permit, so what waits for one is small (ruling M5-Q43).
@@ -1020,11 +1023,16 @@ fn too_large<R>(
     if let Some(Err(alone)) = over.map(|row| fits_alone(row, parts)) {
         return alone;
     }
+    ErrorReply::from(above_limit(way_out))
+}
+
+/// The text for an answer above [`INSTANCES_MAX`]; `way_out` is what helps beside a filter.
+pub(crate) fn above_limit(way_out: &str) -> String {
     // unsu text
-    ErrorReply::from(format!(
+    format!(
         "the answer is larger than {} MiB; a filter makes it smaller{way_out}",
         INSTANCES_MAX >> 20
-    ))
+    )
 }
 
 /// Refuses a `row` that is above [`INSTANCES_MAX`] as JSON by itself, without a copy of it.

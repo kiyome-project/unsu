@@ -3506,6 +3506,7 @@ dependencies = [
  "kiyome-testkit",
  "nix",
  "percent-encoding",
+ "proptest",
  "rcgen",
  "serde",
  "serde_json",
