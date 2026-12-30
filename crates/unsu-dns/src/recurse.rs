@@ -54,7 +54,8 @@ pub(crate) struct Question {
 }
 
 impl Question {
-    /// `None` for what is not passed on: zone transfers, and classes other than IN (ruling: REC-Q7).
+    /// `None` for what is not passed on: zone transfers, and classes other than IN. Consul passes on
+    /// both (dns.md §19.1; ruling: REC-Q7).
     pub(crate) fn of(asked: &Asked) -> Option<Self> {
         let query = &asked.query;
         let is_transfer = matches!(query.query_type, RecordType::AXFR | RecordType::IXFR);
@@ -68,7 +69,8 @@ impl Question {
         })
     }
 
-    /// Built anew, so that no EDNS option of the client goes out (ruling: REC-Q7).
+    /// Built anew, so that no EDNS option of the client goes out; Consul passes them on (dns.md
+    /// §19.1; ruling: REC-Q7).
     fn packet(&self, id: u16) -> Option<Vec<u8>> {
         let mut m = Message::query();
         m.metadata.id = id;
@@ -95,8 +97,8 @@ pub(crate) enum Verdict {
     Ignored,
 }
 
-/// Whether `packet` answers `question` that was sent with `id` (ruling: REC-Q5). It is read up to
-/// the end of its question (ruling: REC-Q14).
+/// Whether `packet` answers `question` that was sent with `id`. Consul takes one to another question
+/// too (dns.md §19.2; ruling: REC-Q5). It is read up to the end of its question (ruling: REC-Q14).
 pub(crate) fn accept(question: &Question, id: u16, packet: &[u8]) -> Verdict {
     let Some((&header, rest)) = packet.split_first_chunk::<HEADER>() else {
         return Verdict::Ignored;
@@ -106,7 +108,7 @@ pub(crate) fn accept(question: &Question, id: u16, packet: &[u8]) -> Verdict {
     if u16::from_be_bytes([i1, i0]) != id || flags & 0xf8 != 0x80 {
         return Verdict::Ignored;
     }
-    // dns.md §19: NOERROR and NXDOMAIN.
+    // dns.md §19.2: NOERROR and NXDOMAIN.
     let is_answer = matches!(more & 0xf, 0 | 3);
     match (u16::from_be_bytes([q1, q0]), is_answer) {
         (1, _) if !begins_with(rest, &question.query) => Verdict::Ignored,
@@ -131,7 +133,8 @@ fn begins_with(bytes: &[u8], query: &Query) -> bool {
 }
 
 /// `reply` for the client that asked `asked`: with its ID and its spelling of the name, and over UDP
-/// not larger than it takes (ruling: REC-Q8). [`accept`] has taken `reply`.
+/// not larger than it takes: then TC=1, where Consul fails (dns.md §19.2; ruling: REC-Q8).
+/// [`accept`] has taken `reply`.
 pub(crate) fn relay(asked: &Asked, reply: &[u8]) -> Vec<u8> {
     let Some((&[_, _, flags, more, counts @ ..], rest)) = reply.split_first_chunk::<HEADER>()
     else {
@@ -154,7 +157,7 @@ const LINKS: usize = 8;
 const LONGEST: usize = 4096;
 
 /// The records of `reply` from `target` on: CNAMEs, then addresses; and whether it was cut short, and
-/// then none (ruling: REC-Q10).
+/// then none (dns.md §19.4).
 pub(crate) fn chain(reply: &[u8], target: &Name) -> (Vec<Record>, bool) {
     // RFC 1035 §4.1.1: TC and the code.
     let Some(&[_, _, flags, more]) = reply.first_chunk() else {
@@ -295,7 +298,7 @@ impl Recursion {
         }
     }
 
-    /// One try each (dns.md §19); who failed is not remembered (ruling: REC-Q9).
+    /// One try each, and who failed is not remembered (dns.md §19).
     async fn ask_all(&self, question: &Question) -> Option<Arc<[u8]>> {
         let mut recursors = self.recursors.clone();
         if self.strategy == RecursorStrategy::Random {

@@ -1,6 +1,6 @@
 //! Whether a server has caught up since its start (ruling M8-Q9): it has applied all that the
 //! leader had when this server first asked it, or it leads itself. Until then what is missing here
-//! can be there.
+//! can be there, which Consul does not say (`dns.md` §15.1).
 
 use std::future::{Future, pending};
 use std::sync::Arc;

@@ -166,7 +166,7 @@ async fn the_next_is_asked_after_a_failure() {
         let reply = dns.answer(&query, common::client(), is_tcp).await;
         let m = Message::from_vec(&reply.unwrap()).unwrap();
         assert_eq!(data(&m), found("10.60.0.2"));
-        // ruling: REC-Q9
+        // dns.md §19.3
         let took = start.elapsed();
         assert!(took < Duration::from_millis(100), "{took:?}");
     }
@@ -583,7 +583,7 @@ async fn strangers_get_no_recursion() {
 // req: DNSS-003, SEC-007
 #[tokio::test]
 async fn what_a_recursor_gets() {
-    // ruling: REC-Q7
+    // dns.md §19.1, but for the options, the largest size, transfers and classes (ruling: REC-Q7).
     let (server, _dir) = server().await;
     let one = Recursor::start(1).await;
     let dns = dns(&server, &recursors(&[one.addr], ""));
@@ -770,7 +770,7 @@ async fn host_names_are_followed() {
             format!("ok.alias.test. {last} 10.60.0.1"),
         ]
     };
-    // dns.md §19; ruling: REC-Q10 for the prepared query.
+    // dns.md §19.4
     for (name, kind, want) in [
         (
             "alias.node.consul",

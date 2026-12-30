@@ -689,7 +689,7 @@ fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
 /// The most time for all recursors of a query together (unsu value; ruling: REC-Q4).
 pub const RECURSION_TIME: Duration = Duration::from_secs(10);
 
-/// `recursors`, each once (ruling: REC-Q11).
+/// `recursors`, each once (dns.md §19.5). More is refused than there (ruling: REC-Q11).
 fn recursors(t: &Tree) -> Result<Vec<SocketAddr>, ConfigError> {
     let mut all = Vec::new();
     for s in t.strings("recursors") {
@@ -730,7 +730,8 @@ fn recursor(s: &str) -> Result<SocketAddr, &'static str> {
     Ok(addr)
 }
 
-/// Refuses a recursor that is the DNS of this agent, which would ask itself (ruling: REC-Q6).
+/// Refuses a recursor that is the DNS of this agent, which would ask itself until the timeout
+/// (dns.md §19.6; ruling: REC-Q6).
 pub(crate) fn check_recursors(c: &Config) -> Result<(), ConfigError> {
     let on: Vec<IpAddr> = c.addresses.dns.iter().map(IpAddr::to_canonical).collect();
     // Whether DNS listens on every address of the kind of `ip`. `::` takes IPv4 too, but not beside
