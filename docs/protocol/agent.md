@@ -10,6 +10,64 @@ Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.ya
 
 Every section ends with the rulings of the M9 plan that it confirms or refutes.
 
+## 2. When an agent syncs (A1)
+
+`a1.py`: a server and three client agents with a `check_update_interval` of 5 min (the default), 10 s and 0; members that do not exist (`fake.py`) make the pool larger. 55 minutes a run.
+
+### 2.1 A change
+
+- **A change over HTTP is sent at once**, before or within some milliseconds of the 200 of its request: the call is on the wire 2 to 16 ms after the request came in. Three changes one after the other are three calls. Nothing is collected.
+- **A request that changes nothing sends nothing**: the same registration, the same status with the same `Output`.
+
+| Change | Call |
+|---|---|
+| a service with a check | **one `Catalog.Register` with `Service` and `Check`** |
+| with several checks | one, with `Service` and the list `Checks` |
+| a field of the service | one with `Service` alone, its checks are not in it; if checks change as well, they are |
+| status or `Output` of a service's check, a check that comes for a service that is there | one with `Check` **and its `Service`** |
+| a check of the node | one with `Check` alone |
+| a service goes | one `Catalog.Deregister` with `ServiceID`; no call for its checks |
+| a check goes | one with `CheckID` |
+
+A maintenance mode is a check like others (`_service_maintenance:ID`).
+
+### 2.2 A new `Output` with the same status
+
+Sent once a second for 11 min, the status always `passing`:
+
+| `check_update_interval` | Calls |
+|---|---|
+| 0 | every beat, at once |
+| 10 s | 59 and 62, 5 to 16 s apart |
+| 5 min | one in run 1, 7 min after the first beat; two in run 2, 3 min after it and 4 min after that |
+
+- So the wait is **the interval, half of it more or less**, drawn anew each time (5 to 15 s, 150 to 450 s).
+- What is sent is the newest `Output`, not the one that started the wait.
+- **The full syncs in between do not send it either**, though the catalog has another `Output`.
+- A new status goes at once, with the `Output` of that moment (2.1).
+
+### 2.3 The full sync
+
+| Alive members | Seconds from one full sync to the next, three agents, two runs |
+|---|---|
+| 4 | 61 to 119 (46 gaps) |
+| 128 | 62 to 118 |
+| 129 | 64 to 175 |
+| 257 | 77 to 237 |
+
+- That is 60 s and a random part on top: **up to 60 s with 128 members or less, up to 120 s from 129 on, up to 180 s with 257**. The least time stays 60 s: it is the spread that grows, not the interval. A change of the member count counts from the next draw on.
+- After the start: at once, if a server is known (section 5.2).
+- After a sync that failed: 15 to 29 s after its last try (section 8.3); without a reachable server the errors come 16 to 61 s apart, as each try takes some seconds of its own.
+- When a server is found again: 1 to 4 s after it (section 7.2).
+
+### 2.4 The tag that says "protocol 3"
+
+`a1tags.py`: one client agent for each set of tags of a server that does not exist.
+
+**It is `vsn_max`.** With `vsn_max` 2 the agent sends no `Coordinate.Update` and logs `[DEBUG] agent: Skipping coordinate updates until servers are upgraded` every 15 to 30 s, also with `vsn` 3. With `vsn_max` 3 it sends them, whatever `vsn` (3), `vsn_min` (3), `raft_vsn` (2) and `build` (1.0.0) say. Without `vsn_max` neither a call nor the line was seen within 70 s.
+
+**Rulings.** M9-Q8 is confirmed in the change at once, the 60 s with a random part of as much again, and the 15 to 30 s after a refusal. The scaling of AE-001 is above. An unsu server must show `vsn_max` 3 to get coordinates.
+
 ## 3. What a sync repairs and what it removes (A2)
 
 `a2.py`: a server s1 and a client agent c1 have the same services and checks over HTTP. Then somebody changes the entries of both nodes through `/v1/catalog/register` and `/v1/catalog/deregister`, with `SkipNodeUpdate`, and once without it for the node. The next full sync of each agent repairs all of it in one go; a server's agent works like a client's.
