@@ -612,14 +612,17 @@ impl Server {
                 // ruling: M8-Q28: a write that never went out is no lost one.
                 return (method.class() == Class::Write && unsent()).then(held);
             }
-            () = never_sent => return Some(held()),
+            () = never_sent => {
+                // unsu text
+                self.unreached(leader, "no connection or no free stream within the hold".to_owned());
+                return Some(held());
+            }
         };
         let refused = |e| {
             // ruling: M8-Q28: held as a call that the leader puts off, whatever is in the way.
             let e = match e {
                 CallError::Io(e) if unsent() => {
-                    let refusal = (leader.clone(), Instant::now(), e.to_string());
-                    *self.refusal() = Some(refusal);
+                    self.unreached(leader, e.to_string());
                     CallError::Remote(LEAVING.to_owned())
                 }
                 e => e,
@@ -629,14 +632,18 @@ impl Server {
         Some(called.map(HeldReply::into_charged).map_err(refused))
     }
 
+    fn unreached(&self, leader: &Peer, why: String) {
+        *self.refusal() = Some((leader.clone(), Instant::now(), why));
+    }
+
     fn refusal(&self) -> MutexGuard<'_, Option<(Peer, Instant, String)>> {
         let refused = self.0.refused.lock();
         refused.unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether a call to `leader` is to be held without a dial of its own, as `leader` refused the
-    /// last one: every [`ASK_AGAIN`] one call dials for all. Many calls would wait for each other's
-    /// dials else (ruling M8-Q28).
+    /// Whether a call to `leader` is to be held without a dial of its own, as the last one did
+    /// not reach it: every [`ASK_AGAIN`] one call dials for all. Many calls would wait for each
+    /// other's dials else (ruling M8-Q28).
     async fn refuses(&self, leader: &Peer) -> bool {
         match &mut *self.refusal() {
             Some((by, asked, _)) if by == leader => {
@@ -668,7 +675,7 @@ impl Server {
             && let Some(left_out) = self.0.refused_line.due()
         {
             // unsu text
-            tracing::warn!(leader = ?logged(&leader.addr), ?error, left_out, "the leader is heard from, but refuses the connections of this server: look for a firewall on the way to its RPC port");
+            tracing::warn!(leader = ?logged(&leader.addr), ?error, left_out, "the leader is heard from, but cannot be reached by this server: a firewall may be in the way to its RPC port");
         }
     }
 
@@ -1502,9 +1509,6 @@ mod tests {
         use crate::support::{Cluster, Opts, addr, capture, enc, rpc, sim, wait_until};
 
         const HOLD: Duration = Duration::from_secs(7); // config.md §5.7
-        // unsu text
-        const REFUSED: &str =
-            "the leader is heard from, but refuses the connections of this server";
         let logs = capture::Logs::default();
         let seen = logs.clone();
         let mut sim = sim(120);
@@ -1515,7 +1519,7 @@ mod tests {
             let f = c.all().into_iter().find(|i| *i != leader).unwrap();
             let s = c.server(f).unwrap();
             wait_until("the leader", || s.leader_addr() == Some(addr(leader))).await?;
-            c.dials(f).lock().unwrap().0 = Some(addr(leader));
+            c.dials(f).lock().unwrap().fails = Some((addr(leader), Duration::ZERO));
             s.0.forward.forget(&addr(leader));
             let call = |n: u32| {
                 let key = format!("k{n}");
@@ -1541,7 +1545,7 @@ mod tests {
                     (rpc(&addr(f), method, &body).await, start.elapsed())
                 })
             };
-            let warned = || seen.count(tracing::Level::WARN, REFUSED);
+            let warned = || seen.count(tracing::Level::WARN, UNREACHABLE);
             let mut calls = vec![call(1)];
             tokio::time::sleep(Duration::from_millis(100)).await;
             calls.extend((0..200).map(call));
@@ -1554,13 +1558,13 @@ mod tests {
                 assert!(took >= HOLD && took < HOLD + ASK_AGAIN, "{took:?}");
             }
             // Every 250 ms for 7.1 s.
-            let dials = c.dials(f).lock().unwrap().1;
+            let dials = c.dials(f).lock().unwrap().failed;
             assert!((20..=30).contains(&dials), "{dials}");
             assert_eq!(warned(), 1);
             // Those that wait as the way opens are answered soon.
             let calls: Vec<_> = (0..200).map(call).collect();
             tokio::time::sleep(Duration::from_secs(1)).await;
-            c.dials(f).lock().unwrap().0 = None;
+            c.dials(f).lock().unwrap().fails = None;
             for call in calls {
                 let (answer, took) = call.await?;
                 answer?;
@@ -1570,6 +1574,97 @@ mod tests {
             Ok(())
         });
         tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+    }
+
+    // unsu text
+    const UNREACHABLE: &str = "the leader is heard from, but cannot be reached by this server";
+
+    /// Writes at a follower that hears its leader, and whose dials to it fail after `secs`.
+    fn unreachable_leader(secs: u64) {
+        use std::time::Duration;
+
+        use crate::support::{Cluster, Opts, addr, capture, sim, wait_until};
+
+        const HOLD: Duration = Duration::from_secs(7); // config.md §5.7
+        let after = Duration::from_secs(secs);
+        let logs = capture::Logs::default();
+        let seen = logs.clone();
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let leader = c.wait_leader(&c.all()).await?;
+            let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+            let s = c.server(f).unwrap();
+            wait_until("the leader", || s.leader_addr() == Some(addr(leader))).await?;
+            c.dials(f).lock().unwrap().fails = Some((addr(leader), after));
+            s.0.forward.forget(&addr(leader));
+            let start = Instant::now();
+            let writes: Vec<_> = (0..20)
+                .map(|n| tokio::spawn(write(f, format!("k{n}"))))
+                .collect();
+            for write in writes {
+                let e = write.await?.unwrap_err();
+                assert_eq!(e.to_string(), NO_LEADER);
+            }
+            let took = start.elapsed();
+            assert!(took >= HOLD && took < HOLD + ASK_AGAIN, "{took:?}");
+            let warned = seen.count(tracing::Level::WARN, UNREACHABLE);
+            assert_eq!(warned, 1, "dials fail after {secs} s");
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+    }
+
+    // req: WIRE-004, ARC-6
+    #[test]
+    fn the_log_says_that_the_leader_refuses() {
+        unreachable_leader(0);
+    }
+
+    // req: WIRE-004, ARC-6
+    #[test]
+    fn the_log_says_that_dials_to_the_leader_fail_late() {
+        // As with `No route to host`.
+        unreachable_leader(3);
+    }
+
+    // req: WIRE-004, ARC-6
+    #[test]
+    fn the_log_says_that_dials_to_the_leader_get_no_answer() {
+        // As when a firewall drops the packets.
+        unreachable_leader(1000);
+    }
+
+    // req: WIRE-004, ARC-6
+    #[test]
+    fn a_write_that_went_out_is_not_sent_again_as_its_connection_breaks() {
+        // ruling: M8-Q28: the leader has done it, and leads on.
+        use unsu_state::KvRead as _;
+
+        use crate::support::{Cluster, Opts, addr, sim, wait_until};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let leader = c.wait_leader(&c.all()).await?;
+            let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+            let s = c.server(f).unwrap();
+            wait_until("the leader", || s.leader_addr() == Some(addr(leader))).await?;
+            write(f, "first".into()).await?;
+            c.dials(f).lock().unwrap().breaks = true;
+            let answer = write(f, "done".into()).await;
+            assert!(!c.dials(f).lock().unwrap().breaks);
+            let state = c.server(leader).unwrap().reader().snapshot();
+            assert!(state.kv_get("done").0.is_some());
+            // The second time it would be answered.
+            let e = answer.unwrap_err().to_string();
+            assert!(e != NO_LEADER && !e.ends_with(LEADER_CHANGED), "{e}");
+            assert_eq!(s.leader_addr(), Some(addr(leader)));
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     /// Writes `key` at server `at`.

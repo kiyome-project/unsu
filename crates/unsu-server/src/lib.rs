@@ -412,8 +412,8 @@
 //!   the write of another client waited 4.2 s. Reads go on. Only the number of keys bounds it.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
-//!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
-//!   flight on one session (`rpc.md` §9.6). Only the blocking sessions have a reply budget
+//!   forwarded call waits for a stream until its hold ends (ruling M8-Q28). Consul
+//!   showed 201 calls in flight on one session (`rpc.md` §9.6). Only the blocking sessions have a reply budget
 //!   (M4c-Q90): the session for other forwarded calls reads replies of up to 64 MiB (M4-Q4) on
 //!   its 256 streams with none, so a follower can hold about 16 GiB of them in flight, up to
 //!   twice that while they are read.
