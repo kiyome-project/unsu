@@ -282,7 +282,8 @@ pub enum SnapshotError {
 
 impl SnapshotError {
     /// Whether an archive that was read whole before can give this only when it was damaged since
-    /// (ruling M8-Q5). The limits and the refused types are the same on every server.
+    /// (ruling M8-Q5). A limit or a refused type is the same on every server with one version of
+    /// unsu.
     #[must_use]
     pub fn is_damage(&self) -> bool {
         match self {

@@ -414,7 +414,7 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
             // unsu text
             // ruling: M8-Q16
             warn!(
-                "the voters left stand no further loss: if one more stops, the cluster has no leader until it is back; with min_quorum of autopilot at the number of servers a failed one stays a voter"
+                "the voters left stand no further loss: if one more stops, the cluster has no leader until it is back; with three servers, min_quorum = 3 of autopilot keeps a failed one a voter"
             );
         }
     }

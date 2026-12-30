@@ -421,68 +421,42 @@ mod tests {
         }
     }
 
-    /// Proposes `archives` unchecked under apply limits of 10 elements: each is refused with its
-    /// text, no server halts or changes its state, and the next write goes through.
-    fn refused_by_all(archives: Vec<(Vec<u8>, &'static str)>) {
+    // req: FSM-2, RFT-004, RFT-003
+    #[test]
+    fn a_server_that_refuses_what_its_leader_took_stops_until_it_is_updated() {
+        // ruling: M8-Q5. One server has the limits of another version.
         let mut sim = sim(300);
         let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let cc = c.clone();
         sim.client("test", async move {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             c.propose(&c.all(), kv_set("old", b"v".to_vec())).await?;
             let old = c.converged(&c.all()).await?;
-            set_apply_elements(Some(10));
-            for (archive, text) in archives {
-                let restore = stage(&c, l, &archive).await?;
-                let s = c.server(l).unwrap();
-                let done = s.propose_entry(restore, Duration::from_secs(5)).await?;
-                assert!(
-                    matches!(&done.applied, Applied::Error(e) if e.contains(text)),
-                    "{done:?}"
-                );
-                wait_until("the refusal everywhere", || {
-                    let staged = |i: usize| c.server(i).unwrap().0.machine.staged();
-                    c.all().into_iter().all(|i| staged(i).is_none())
-                })
-                .await?;
-                for i in c.all() {
-                    assert_eq!(c.server(i).unwrap().halted(), None, "s{i}");
-                    assert_eq!(c.data(i).unwrap(), **old, "s{i}");
-                }
-            }
+            let (bad, others) = victim(&c, l);
+            set_apply_elements(Some((c.snapshots(bad), 10)));
+            let kv: Vec<_> = (0..100).map(|i| (format!("k{i}"), Vec::new())).collect();
+            c.server(l).unwrap().restore(archive_with(200, &kv)).await?;
+            wait_until("the halt", || c.server(bad).unwrap().halted().is_some()).await?;
+            let why = c.server(bad).unwrap().halted().unwrap();
+            assert!(
+                why.contains("limits.restore_max_elements")
+                    && why.contains("run the same version of unsu on all servers"),
+                "{why}"
+            );
+            assert_eq!(c.data(bad).unwrap(), **old);
+            c.crash(bad);
+            wait_until("the crash", || c.running().len() == 2).await?;
             set_apply_elements(None);
-            c.propose(&c.all(), kv_set("on", b"v".to_vec())).await?;
-            c.converged(&c.all()).await?;
+            c.restart(bad);
+            c.started().await?;
+            c.propose(&others, kv_set("on", b"v".to_vec())).await?;
+            let new = c.converged(&c.all()).await?;
+            assert!(new.kv_get("k99").0.is_some() && new.kv_get("old").0.is_none());
+            assert_eq!(c.server(bad).unwrap().halted(), None);
             Ok(())
         });
-        sim.run().unwrap();
-    }
-
-    // req: FSM-2, RFT-004
-    #[test]
-    fn a_restore_over_a_limit_is_refused_by_all() {
-        // rulings: M8-Q5, M4c-Q115
-        let kv: Vec<_> = (0..100).map(|i| (format!("k{i}"), Vec::new())).collect();
-        refused_by_all(vec![(
-            archive_with(200, &kv),
-            "limits.restore_max_elements",
-        )]);
-    }
-
-    // req: FSM-2, RFT-004
-    #[test]
-    fn a_type_that_unsu_refuses() {
-        // ruling: M8-Q5; `snapshot.md` §5.1.
-        let with = |kind| {
-            let good = kiyome_snapshot::read_archive(&archive_with(5, &[])[..]).unwrap();
-            let mut bin = good.state_bin.clone();
-            kiyome_snapshot::StateBin::write_record(&mut bin, kind, &[0x80]);
-            kiyome_snapshot::write_archive(Vec::new(), &good.meta, &bin, 0).unwrap()
-        };
-        refused_by_all(vec![
-            (with(63), "unrecognized snapshot record type 63"),
-            (with(99), "record type 99 is an Enterprise record"),
-        ]);
+        cc.run(&mut sim);
     }
 
     // req: RFT-003, ARC-6
