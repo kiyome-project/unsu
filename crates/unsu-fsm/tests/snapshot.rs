@@ -259,7 +259,7 @@ fn canonical(raw: &[u8]) -> Vec<u8> {
     kiyome_codec::to_vec(&v).unwrap()
 }
 
-// req: FSM-3, SNAP-002
+// req: FSM-3, SNAP-002, SNAP-004
 #[test]
 fn unmodelled_records_round_trip() {
     // Per snapshot: how many Register records (of 21, 5 and 12) come back

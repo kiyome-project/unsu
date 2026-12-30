@@ -40,7 +40,6 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   | DNS-003, DNSS-002 | `use_cache` and `cache_max_age`: Phase 2, with the agent cache |
   | DNS-006 | what depends on ACLs: Phase 3, as DNS-005 |
   | FSM-1 | the entries of ACLs, config entries, the CA and peering come with their phases; their records are kept (FSM-3) |
-  | LOCK-001 | *open: comes with another branch of M8* |
   | PQ-001 | ACLs: Phase 3; failover to other datacenters and to peers: Phase 4 |
   | RFT-004 | `retry_join_wan`: Phase 4 |
   | SEC-001 | gRPC, and a reload of certificates: Phase 2; auto-encrypt: Phase 3 |
@@ -48,7 +47,6 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   | SEC-005 | checks and remote exec: Phase 2 |
   | SEC-009, DNSS-004 | targets for DNS queries, replies of recursors and HTTP bodies. Those of the other parsers, and the campaign: Phase 5 |
   | SNAP-003 | `snapshot decode` waits for a recording |
-  | SNAP-004 | *open: comes with another branch of M8* |
   | STS-2 | the tables of ACLs, config entries, intentions, peering and the CA come with their phases |
   | WIRE-001 | tokens: Phase 3; leaf certificates and proxies: Phase 4; the streaming backend: Phase 2 |
   | WIRE-002, WIRE-003 | only gossip is tested: Phase 2 and Phase 4 |
