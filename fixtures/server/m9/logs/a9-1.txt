@@ -1,0 +1,150 @@
+  11.778 s1: PUT /v1/catalog/register {"Node": "node", "Address": "192.0.2.7", "Service": {"Service": "web", "Address": "192.0.2.8", "Port": 80, "Tags": ["t"]}} -> 200 true
+  11.806 c1: POST /v1/query {"Name": "q", "Service": {"Service": "web"}} -> 200 {"ID":"b434f50e-e700-9d1a-1ae2-7506ea529eb7"}
+  14.816 DNS node.node.consul A -> NOERROR node.node.consul A 192.0.2.7
+  15.118    Catalog.NodeServices {"AllowStale": true, "Datacenter": "dc1", "Node": "node"}
+  15.590 DNS web.service.consul A -> NOERROR web.service.consul A 192.0.2.8
+  15.840    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "web", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  16.166    Catalog.NodeServiceList {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+  16.168    Health.NodeChecks {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+  16.290 DNS web.service.consul SRV -> NOERROR web.service.consul SRV 80 c0000208.addr.dc1.consul; c0000208.addr.dc1.consul A 192.0.2.8
+  16.512    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "web", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  16.960 DNS t.web.service.consul A -> NOERROR t.web.service.consul A 192.0.2.8
+  17.143    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "web", "ServiceTags": ["t"], "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}, "TagFilter": true}
+  17.583 DNS consul.service.consul A -> NOERROR consul.service.consul A 10.92.106.11
+  17.862    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "consul", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  18.312 DNS nope.service.consul A -> NXDOMAIN consul type 6
+  18.548    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "nope", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  18.986 DNS nope.node.consul A -> NXDOMAIN consul type 6
+  19.254    Catalog.NodeServices {"AllowStale": true, "Datacenter": "dc1", "Node": "nope"}
+  19.715 DNS q.query.consul A -> NOERROR q.query.consul A 192.0.2.8
+  19.934    PreparedQuery.Execute {"Agent": {"Datacenter": "dc1", "DisableNode": false, "Ip": "", "Node": "c1", "NodePartition": "", "Segment": ""}, "AllowStale": true, "Datacenter": "dc1", "QueryIDOrName": "q", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  20.378 DNS web.connect.consul A -> NXDOMAIN consul type 6
+  20.597    Health.ServiceNodes {"AllowStale": true, "Connect": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "web", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  21.043 DNS web.virtual.consul A -> NOERROR
+  21.241    Catalog.VirtualIPForService {"ServiceName": "web", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  21.686 DNS 7.2.0.192.in-addr.arpa PTR -> NOERROR 7.2.0.192.in-addr.arpa PTR node.node.dc1.consul
+  22.027    Catalog.ListNodes {"AllowStale": true, "Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  22.517 DNS 8.2.0.192.in-addr.arpa PTR -> NOERROR 8.2.0.192.in-addr.arpa PTR web.service.dc1.consul
+  22.740    Catalog.ListNodes {"AllowStale": true, "Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  22.743    Catalog.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "ServiceAddress": "192.0.2.8", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  23.199 DNS 99.2.0.192.in-addr.arpa PTR -> NXDOMAIN consul type 6
+  23.432    Catalog.ListNodes {"AllowStale": true, "Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  23.433    Catalog.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "ServiceAddress": "192.0.2.99", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  23.879 DNS 1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa PTR -> NXDOMAIN consul type 6
+  24.257    Catalog.ListNodes {"AllowStale": true, "Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  24.261    Catalog.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "ServiceAddress": "2001:db8::1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  24.710 DNS consul NS -> NOERROR consul NS s1.node.dc1.consul; s1.node.dc1.consul A 10.92.106.11
+  25.196    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "consul", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  25.667 DNS consul SOA -> NOERROR consul type 6; consul NS s1.node.dc1.consul; s1.node.dc1.consul A 10.92.106.11
+  26.054    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "HealthFilterType": 1, "MaxStaleDuration": 315360000000000000, "ServiceName": "consul", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  26.531 DNS example.com A -> REFUSED
+  27.163 GET /v1/status/leader -> 200 '"10.92.106.11:8300"' after 0.00 s
+  27.168    Status.Leader {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  27.573 GET /v1/status/leader?dc=dc1 -> 200 '"10.92.106.11:8300"' after 0.00 s
+  27.577    Status.Leader {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  27.979 GET /v1/status/peers -> 200 '["10.92.106.11:8300"]' after 0.01 s
+  27.983    Status.Peers {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  28.387 GET /v1/agent/self -> 200 '{"Config":{"Datacenter":"dc1","PrimaryDatacenter":"dc1","NodeName":"c1","NodeID":"00000000-0000-4000-8000-000000000902","Revision":"294ca169","Server"' after 0.00 s
+  28.792 GET /v1/agent/members -> 200 '[{"Name":"c1","Addr":"10.92.106.21","Port":8301,"Tags":{"build":"2.1.1:294ca169","dc":"dc1","id":"00000000-0000-4000-8000-000000000902","role":"node",' after 0.00 s
+  29.197 GET /v1/agent/metrics -> 200 '{"Timestamp":"2026-12-30 11:13:00 +0000 UTC","Gauges":[{"Name":"consul.c1.runtime.alloc_bytes","Value":9019848,"Labels":{}},{"Name":"consul.c1.runtime' after 0.00 s
+  29.603 GET /v1/agent/services -> 200 '{}' after 0.00 s
+  30.011 GET /v1/agent/service/web -> 404 'unknown service ID: web' after 0.00 s
+  30.418 GET /v1/agent/health/service/name/web -> 404 '[]' after 0.00 s
+  30.824 GET /v1/catalog/datacenters -> 200 '["dc1"]' after 0.01 s
+  30.831    Catalog.ListDatacenters {}
+  31.233 GET /v1/catalog/nodes -> 200 '[{"ID":"00000000-0000-4000-8000-000000000902","Node":"c1","Address":"10.92.106.21","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.106.21","lan_ipv' after 0.01 s
+  31.237    Catalog.ListNodes {"Datacenter": "dc1", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  31.645 GET /v1/catalog/services -> 200 '{"consul":[],"web":["t"]}' after 0.00 s
+  31.649    Catalog.ListServices {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  32.053 GET /v1/catalog/service/web -> 200 '[{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"web","ServiceNam' after 0.01 s
+  32.057    Catalog.ServiceNodes {"Datacenter": "dc1", "ServiceName": "web", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  32.467 GET /v1/catalog/node/node -> 200 '{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,"ModifyIndex":21},"Service' after 0.01 s
+  32.470    Catalog.NodeServices {"Datacenter": "dc1", "Node": "node"}
+  32.876 GET /v1/health/service/web -> 200 '[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,"ModifyIndex":21},"Servic' after 0.00 s
+  32.880    Health.ServiceNodes {"Datacenter": "dc1", "ServiceName": "web", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  33.284 GET /v1/health/service/web?passing -> 200 '[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,"ModifyIndex":21},"Servic' after 0.01 s
+  33.288    Health.ServiceNodes {"Datacenter": "dc1", "HealthFilterType": 2, "ServiceName": "web", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  33.697 GET /v1/health/service/web?stale -> 200 '[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,"ModifyIndex":21},"Servic' after 0.01 s
+  33.702    Health.ServiceNodes {"AllowStale": true, "Datacenter": "dc1", "ServiceName": "web", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  34.113 GET /v1/health/service/web?cached -> 200 '[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,"ModifyIndex":21},"Servic' after 0.11 s
+  34.622 GET /v1/health/node/node -> 200 '[]' after 0.00 s
+  34.625    Health.NodeChecks {"Datacenter": "dc1", "Node": "node"}
+  35.029 GET /v1/health/state/any -> 200 '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","Se' after 0.00 s
+  35.035    Health.ChecksInState {"Datacenter": "dc1", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}, "State": "any"}
+  35.435 GET /v1/catalog/services?cached -> 200 '{"consul":[],"web":["t"]}' after 0.01 s
+  35.441    Catalog.ListServices {"AllowStale": true, "Datacenter": "dc1", "MaxQueryTime": 600000000000, "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}, "UseCache": true}
+  35.446    Catalog.ListServices {"AllowNotModifiedResponse": true, "AllowStale": true, "Datacenter": "dc1", "MaxQueryTime": 600000000000, "MinQueryIndex": 21, "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}, "UseCache": true}
+  35.846 GET /v1/coordinate/nodes -> 200 '[{"Node":"c1","Segment":"","Coord":{"Vec":[-0.000017699069316139936,0.000011706926336465008,-0.00003223886916676358,0.000006844533115877594,0.00000593' after 0.00 s
+  35.848    Coordinate.ListNodes {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  36.252 GET /v1/event/list -> 200 '[]' after 0.00 s
+  36.660 GET /v1/query -> 200 '[{"ID":"b434f50e-e700-9d1a-1ae2-7506ea529eb7","Name":"q","Session":"","Token":"","Template":{"Type":"","Regexp":"","RemoveEmptyTags":false},"Service":' after 0.00 s
+  36.663    PreparedQuery.List {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  37.066 GET /v1/query/q/execute -> 200 '{"Service":"web","Nodes":[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,' after 0.00 s
+  37.071    PreparedQuery.Execute {"Agent": {"Datacenter": "dc1", "DisableNode": false, "Ip": "", "Node": "c1", "NodePartition": "", "Segment": ""}, "Datacenter": "dc1", "QueryIDOrName": "q", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  37.475 GET /v1/query/q/execute?cached -> 200 '{"Service":"web","Nodes":[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,' after 0.01 s
+  37.478    PreparedQuery.Execute {"Agent": {"Datacenter": "dc1", "DisableNode": false, "Ip": "", "Node": "c1", "NodePartition": "", "Segment": ""}, "AllowStale": true, "Datacenter": "dc1", "QueryIDOrName": "q", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}, "UseCache": true}
+  37.883 GET /v1/query/q/explain -> 200 '{"Query":{"ID":"b434f50e-e700-9d1a-1ae2-7506ea529eb7","Name":"q","Session":"","Token":"","Template":{"Type":"","Regexp":"","RemoveEmptyTags":false},"S' after 0.01 s
+  37.886    PreparedQuery.Explain {"Agent": {"Datacenter": "dc1", "DisableNode": false, "Ip": "", "Node": "c1", "NodePartition": "", "Segment": ""}, "Datacenter": "dc1", "QueryIDOrName": "q", "Source": {"Datacenter": "dc1", "DisableNode": false, "Ip": "10.92.106.1", "Node": "", "NodePartition": "", "Segment": ""}}
+  38.290 GET /v1/operator/raft/configuration -> 200 '{"Servers":[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"10.92.106.11:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"L' after 0.01 s
+  38.295    Operator.RaftGetConfiguration {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  38.699 GET /v1/operator/autopilot/health -> 200 '{"Healthy":true,"FailureTolerance":0,"Servers":[{"ID":"00000000-0000-4000-8000-000000000901","Name":"s1","Address":"10.92.106.11:8300","SerfStatus":"a' after 0.00 s
+  38.705    Operator.ServerHealth {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  39.109 GET /v1/session/list -> 200 '[]' after 0.01 s
+  39.113    Session.List {"Datacenter": "dc1"}
+  39.519 GET /v1/kv/x -> 404 '' after 0.01 s
+  39.523    KVS.Get {"Datacenter": "dc1", "Key": "x"}
+  39.928 GET /v1/internal/ui/services -> 200 '[{"Name":"consul","Datacenter":"dc1","Tags":null,"Nodes":["s1"],"ExternalSources":null,"InstanceCount":1,"ChecksPassing":1,"ChecksWarning":0,"ChecksCr' after 0.01 s
+  39.932    Internal.ServiceDump {"Datacenter": "dc1", "Source": {"Datacenter": "", "DisableNode": false, "Ip": "", "Node": "", "NodePartition": "", "Segment": ""}}
+  40.337 === KILL to s1
+  43.272    s1 has ended, exit code 137
+  55.272 
+=== without a server
+  55.272 DNS node.node.consul A -> SERVFAIL
+  55.919 DNS web.service.consul A -> SERVFAIL
+  56.552 DNS web.service.consul SRV -> SERVFAIL
+  57.365 DNS t.web.service.consul A -> SERVFAIL
+  58.065 DNS consul.service.consul A -> SERVFAIL
+  58.960 DNS nope.service.consul A -> SERVFAIL
+  59.641 DNS nope.node.consul A -> SERVFAIL
+  60.403 DNS q.query.consul A -> SERVFAIL
+  61.026 DNS web.connect.consul A -> SERVFAIL
+  61.774 DNS web.virtual.consul A -> SERVFAIL
+  62.704 DNS 7.2.0.192.in-addr.arpa PTR -> NXDOMAIN consul type 6
+  63.431 DNS 8.2.0.192.in-addr.arpa PTR -> NXDOMAIN consul type 6
+  64.315 DNS 99.2.0.192.in-addr.arpa PTR -> NXDOMAIN consul type 6
+  65.101 DNS 1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa PTR -> NXDOMAIN consul type 6
+  65.801 DNS consul NS -> NOERROR
+  66.494 DNS consul SOA -> NOERROR consul type 6
+  67.375 DNS example.com A -> REFUSED
+  68.176 GET /v1/status/leader -> 500 'No known Consul servers' after 0.00 s
+  68.583 GET /v1/status/leader?dc=dc1 -> 500 'No known Consul servers' after 0.00 s
+  68.986 GET /v1/status/peers -> 500 'No known Consul servers' after 0.00 s
+  69.389 GET /v1/agent/self -> 200 '{"Config":{"Datacenter":"dc1","PrimaryDatacenter":"dc1","NodeName":"c1","NodeID":"00000000-0000-4000-8000-000000000902","Revision":"294ca169","Server"' after 0.00 s
+  69.797 GET /v1/agent/members -> 200 '[{"Name":"c1","Addr":"10.92.106.21","Port":8301,"Tags":{"build":"2.1.1:294ca169","dc":"dc1","id":"00000000-0000-4000-8000-000000000902","role":"node",' after 0.00 s
+  70.202 GET /v1/agent/metrics -> 200 '{"Timestamp":"2026-12-30 11:13:40 +0000 UTC","Gauges":[{"Name":"consul.c1.runtime.alloc_bytes","Value":9909904,"Labels":{}},{"Name":"consul.c1.runtime' after 0.00 s
+  70.606 GET /v1/agent/services -> 200 '{}' after 0.00 s
+  71.009 GET /v1/agent/service/web -> 404 'unknown service ID: web' after 0.00 s
+  71.420 GET /v1/agent/health/service/name/web -> 404 '[]' after 0.00 s
+  71.826 GET /v1/catalog/datacenters -> 500 'No known Consul servers' after 0.01 s
+  72.235 GET /v1/catalog/nodes -> 500 'No known Consul servers' after 0.00 s
+  72.641 GET /v1/catalog/services -> 500 'No known Consul servers' after 0.00 s
+  73.045 GET /v1/catalog/service/web -> 500 'No known Consul servers' after 0.00 s
+  73.451 GET /v1/catalog/node/node -> 500 'No known Consul servers' after 0.00 s
+  73.855 GET /v1/health/service/web -> 500 'No known Consul servers' after 0.00 s
+  74.264 GET /v1/health/service/web?passing -> 500 'No known Consul servers' after 0.00 s
+  74.669 GET /v1/health/service/web?stale -> 500 'No known Consul servers' after 0.00 s
+  75.073 GET /v1/health/service/web?cached -> 200 '[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,"ModifyIndex":21},"Servic' after 0.00 s
+  75.479 GET /v1/health/node/node -> 500 'No known Consul servers' after 0.00 s
+  75.884 GET /v1/health/state/any -> 500 'No known Consul servers' after 0.00 s
+  76.288 GET /v1/catalog/services?cached -> 200 '{"consul":[],"web":["t"]}' after 0.00 s
+  76.695 GET /v1/coordinate/nodes -> 500 'No known Consul servers' after 0.00 s
+  77.100 GET /v1/event/list -> 200 '[]' after 0.00 s
+  77.506 GET /v1/query -> 500 'No known Consul servers' after 0.01 s
+  77.919 GET /v1/query/q/execute -> 500 'No known Consul servers' after 0.00 s
+  78.326 GET /v1/query/q/execute?cached -> 200 '{"Service":"web","Nodes":[{"Node":{"ID":"","Node":"node","Address":"192.0.2.7","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":21,' after 0.00 s
+  78.733 GET /v1/query/q/explain -> 500 'No known Consul servers' after 0.00 s
+  79.139 GET /v1/operator/raft/configuration -> 500 'No known Consul servers' after 0.00 s
+  79.544 GET /v1/operator/autopilot/health -> 500 'No known Consul servers' after 0.00 s
+  79.949 GET /v1/session/list -> 500 'No known Consul servers' after 0.00 s
+  80.356 GET /v1/kv/x -> 500 'No known Consul servers' after 0.00 s
+  80.759 GET /v1/internal/ui/services -> 500 'No known Consul servers' after 0.00 s
