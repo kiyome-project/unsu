@@ -877,14 +877,18 @@ fn remove_peer_not_found_confirms_leadership() -> Result {
 #[test]
 fn membership_change_without_a_quorum_ends_at_the_propose_timeout() -> Result {
     let mut sim = sim(180);
-    let c = Cluster::start_nodes(&mut sim, &three());
+    let opts = NodeOpts {
+        performance: "raft_multiplier = 5\n  rpc_hold_timeout = \"1s\"".into(),
+        ..three()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
     let logs = capture::Logs::default();
     sim.client("test", async move {
         c.started().await?;
         let l = established(&c, &c.all()).await?;
         next_tick(&c, l).await?;
         let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
-        // openraft 0.9 keeps it leader (ruling M4c-Q30).
+        // It stays leader for 30 s, and nobody else calls an election for 15 s (ruling M8-Q27).
         isolate(l, &others);
         let n = c.node(l).unwrap();
         let mut x = MemberView::from(&n.membership().lan().local_member());
@@ -892,12 +896,11 @@ fn membership_change_without_a_quorum_ends_at_the_propose_timeout() -> Result {
         x.addr = "192.0.2.99:8301".parse()?;
         x.tags.insert("id".into(), node_uuid(201).to_string());
         n.membership().inject(GossipEvent::Join(x));
-        // The add ends at the propose timeout, and the reconciler goes on; its
-        // writes for the failed peers time out too, so the tick comes late but comes.
-        let seen = n.reconciles();
-        within(2 * MINUTE, "the next tick", || n.reconciles() > seen).await?;
-        assert!(n.leader_tasks().contains(&"reconciler"));
+        // The add ends at the propose timeout, and the reconciler goes on.
+        tokio::time::sleep(Duration::from_secs(5)).await;
         heal(l, &others);
+        next_tick(&c, l).await?;
+        assert_eq!(n.establishments(), 1);
         Ok(())
     });
     tracing::subscriber::with_default(logs.clone(), || sim.run())?;

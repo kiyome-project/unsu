@@ -262,13 +262,23 @@ fn a_restarted_leader_and_an_added_node_start_without_subsystems() {
 // req: RFT-004
 #[test]
 fn a_leader_logs_that_its_majority_is_gone_and_back() {
-    // ruling: M8-Q29
+    // ruling: M8-Q29. With the first it steps down before the line (ruling M8-Q27).
+    for multiplier in [1, 5] {
+        majority_gone_and_back(multiplier);
+    }
+}
+
+fn majority_gone_and_back(multiplier: u32) {
     const GONE: &str = "no majority of the voters answers: this server no longer leads";
     const BACK: &str = "a majority of the voters answers again: this server leads";
     let logs = capture::Logs::default();
     let seen = logs.clone();
     let mut sim = sim(200);
-    let c = Cluster::start_nodes(&mut sim, &three());
+    let opts = NodeOpts {
+        performance: format!("raft_multiplier = {multiplier}"),
+        ..three()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
     let cc = c.clone();
     sim.client("test", async move {
         c.started().await?;
@@ -290,12 +300,12 @@ fn a_leader_logs_that_its_majority_is_gone_and_back() {
         let line = lines.iter().find(|x| x.contains(GONE)).unwrap();
         assert!(line.contains(&host(others[1])), "{line}");
         c.restart(others[1]);
-        within(Duration::from_secs(20), "the majority is back", || {
-            count() == (1, 1)
-        })
-        .await?;
+        // The line of another leader says enough.
+        let back = || usize::from(c.leader(&[l, others[1]]) == Some(l));
+        c.wait_leader(&[l, others[1]]).await?;
         tokio::time::sleep(Duration::from_secs(20)).await;
-        assert_eq!(count(), (1, 1));
+        assert_eq!(count(), (1, back()));
+        assert!(multiplier == 1 || back() == 1);
         Ok(())
     });
     tracing::subscriber::with_default(logs, || cc.run(&mut sim));
@@ -355,7 +365,7 @@ fn isolated_leader_revokes_every_subsystem_at_once() -> Result {
         let others: Vec<usize> = c.all().into_iter().filter(|f| *f != l).collect();
         isolate(l, &others);
         established(&c, &others).await?;
-        // openraft 0.9 has no check-quorum: the old leader is deposed once it hears the new
+        // Before 6 s without a quorum the old leader is deposed once it hears the new
         // term (ruling M4d-Q16).
         heal(l, &others);
         wait_until("the old leader steps down", || {

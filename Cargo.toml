@@ -22,7 +22,7 @@ kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag
 kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0" }
 kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0" }
 kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0" }
-kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0" }
+kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0", features = ["pre-vote"] }
 kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0" }
 kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.20.0" }
 

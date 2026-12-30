@@ -108,8 +108,7 @@ fn without_a_leader() {
         create_query(server, query).await;
         t.converged().await;
         t.cut_off();
-        let metrics = t.follower.metrics();
-        let none = || metrics.borrow().current_leader.is_none();
+        let none = || t.follower.leader_addr().is_none();
         support::wait_until("no leader", none).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         // All at once, as each waits.

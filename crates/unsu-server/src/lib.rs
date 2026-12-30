@@ -83,6 +83,13 @@
 //!     operator's own transfer refused. A transfer that succeeds sets no such wait: calls that follow the leadership around
 //!     move it again and again, and as each new leader starts its work anew (a session gets its
 //!     whole 2 × TTL again), that work can wait for as long as the calls go on.
+//! - **Elections** (ruling M8-Q27). Before a server calls one it asks the other voters whether they
+//!   would vote for it, so one that was frozen, cut off or removed deposes no leader that has its
+//!   quorum. openraft's own timer is off; if ours ends while Raft runs, the server halts. A leader
+//!   that no quorum has answered for 3 × `election_timeout_max` (30 s by default) steps down, but
+//!   not while it leaves, hands over or sends a snapshot. What is left:
+//!   - A server that reaches every voter but the leader has no leader until that link works again.
+//!   - A term still rises when a majority said yes and the election then fails.
 //! - **A leave** (`server.md` §9.7; ruling M4d-Q107). A leader that leaves
 //!   ([`ServerNode::shutdown`]) hands over as above first; for it alone the wait after a failed
 //!   transfer does not hold. The server then leaves gossip, and serves Raft until it is out of the
@@ -106,9 +113,6 @@
 //!     too: the removals need the votes of leaving servers, which may have stopped by then.
 //!   - A leader that is removed from the membership as it leaves does not step down: it answers
 //!     default reads from its own state until it stops, which the bounds of the leave limit.
-//!   - A server that comes back with its data directory is a voter in its own log. If it is not
-//!     taken back within an election timeout it calls elections. It wins none, but its term rises,
-//!     and once it is back it deposes the leader once.
 //! - **A slow link between servers** (rulings M4c-Q29, M4d-Q69). One `AppendEntries` has
 //!   `performance.raft_multiplier` × 100 ms for a frame of up to 4 MiB, so at the default of 5
 //!   (500 ms) the link needs about 70 Mbit/s (calculated). Below that a large entry, such as a
@@ -164,9 +168,8 @@
 //!   below `MinQuorum`; the prune after a
 //!   learner is added removes learners only. Learners have no such guard: a forged failure
 //!   removes one. A live server removed this way refutes the forced leave, which sends no member
-//!   event, so only the next full reconcile (60 s) adds it back as a learner; by then it has
-//!   raised its term in failed elections, so it deposes the leader once, and it is promoted
-//!   after the stabilisation time. A voter whose gossip is broken for good but that answers in
+//!   event, so only the next full reconcile (60 s) adds it back as a learner; it is
+//!   promoted after the stabilisation time. A voter whose gossip is broken for good but that answers in
 //!   time stays until `operator raft remove-peer`. Set `min_quorum` to the cluster size to stop
 //!   voter removals. Only a leader that a quorum confirms at that moment removes anything, so an
 //!   isolated leader does not.
@@ -662,9 +665,8 @@
 //!   chunks (ruling M4c-Q119), so up to 1 KiB of an archive is read with it: a refused archive
 //!   that fits there closes with a FIN, not the reset Consul's does. A restore keeps the slot
 //!   until its apply ends, past the deadline of its answer (ruling M4c-Q123), so a leader that
-//!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
-//!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
-//!   server restarts. A restore that waits for the snapshot of the one before (M5-Q94) keeps it for
+//!   loses quorum while a `Restore` entry is pending refuses every save and restore until the
+//!   entry is applied or truncated or the server restarts. A restore that waits for the snapshot of the one before (M5-Q94) keeps it for
 //!   up to 60 s longer. A caller of [`Server::restore_snapshot`] that goes away ends that wait; a
 //!   client on port 8300 cannot be seen to go.
 //! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44, Q47; WIRE-006). The
@@ -690,9 +692,10 @@
 //!   - A follower hears nobody, and the leader does not move its entry. Dead-server cleanup removes
 //!     that, then the server is added as a learner and promoted after the stabilisation time. With
 //!     cleanup off, or refused for `min_quorum`, it takes `operator raft remove-peer`. Meanwhile
-//!     it calls elections. Measured under load at the default timings: 60 to 100 s until it is a
-//!     voter again, one or two elections, gaps of 7 to 17 s between writes, and 32 to 56 s in
-//!     which its own clients find no leader. If it wins an election, it is the leader below.
+//!     its own clients find no leader. Measured under load at the default timings, when it still
+//!     called elections (before ruling M8-Q27): 60 to 100 s until it is a voter again, and 32 to
+//!     56 s without a leader for its clients. If the leader is lost then, it can win the election,
+//!     and is the leader below.
 //!   - The leader corrects its own entry as soon as it leads, also a lone server, and one that
 //!     starts so quickly that nobody was elected meanwhile. If the entry of another server has the
 //!     new address, that one goes first, by cleanup or by hand; until then every call that the
@@ -780,12 +783,11 @@
 //!   until the pause ends, `raft_multiplier` × 6 s at most.
 //! - **Bounded stale reads beside an isolated leader** (ruling M5-Q38). With four or more servers,
 //!   a follower on its side still gets its heartbeats. A stale read there says that a leader is
-//!   known and was heard just now, so it passes every `max_stale` for as long as the partition
-//!   lasts, though the majority has moved on. Its default reads go to that leader, which refuses
+//!   known and was heard just now, so it passes every `max_stale` until that leader steps down
+//!   (next item), though the majority has moved on. Its default reads go to that leader, which refuses
 //!   them.
-//! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
-//!   check-quorum step-down, so an isolated leader runs its subsystems until it hears a higher
-//!   term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change
+//! - **An isolated leader keeps its subsystems** (ruling M4d-Q16) until it steps down, after 3
+//!   election timeouts without the answer of a quorum (ruling M8-Q27), or hears a higher term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change
 //!   nothing, and its dead-server cleanup, which sees every other server failed, removes
 //!   nothing: it first asks a quorum to confirm the leadership.
 

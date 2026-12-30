@@ -405,7 +405,7 @@ impl Serving {
         let me = raft.metrics().borrow().id;
         let vote = match request {
             RaftRequest::Append(rpc) => rpc.vote,
-            RaftRequest::Vote(rpc) => rpc.vote,
+            RaftRequest::Vote(rpc) | RaftRequest::PreVote(rpc) => rpc.vote,
             RaftRequest::Snapshot(rpc) => rpc.vote,
         };
         let state = raft.with_raft_state(|st| {
@@ -732,7 +732,7 @@ async fn run(
             let matches = rpc.prev_log_id.is_some() || !rpc.entries.is_empty();
             (matches.then_some(rpc.vote), None, rpc.vote)
         }
-        RaftRequest::Vote(rpc) => (None, None, rpc.vote),
+        RaftRequest::Vote(rpc) | RaftRequest::PreVote(rpc) => (None, None, rpc.vote),
         RaftRequest::Snapshot(rpc) => (None, Some(rpc.meta.clone()), rpc.vote),
     };
     // ruling: M4d-Q114: a chunk comes behind a heartbeat with its vote. That names no log ID, so

@@ -283,7 +283,7 @@ impl Server {
 
     /// Whether `m`, the metrics as they are now, shows this server as a leader that a quorum has
     /// answered within openraft's lease, before whose end no other server can lead (ruling
-    /// M5-Q38). openraft itself never deposes a leader that hears nobody.
+    /// M5-Q38). One that none answers steps down only after three leases (ruling M8-Q27).
     ///
     /// No answer at all (`None`) is no quorum either. After an election the first one comes before
     /// the entry that [`leading`] waits for can commit. A leader that restarts goes on as the
@@ -312,18 +312,27 @@ impl Server {
     }
 
     /// Whether this server leads ([`Server::leads`]), and the time since it last heard what makes
-    /// it answer: as the leader a quorum, else a leader's accepted request. `None` before any.
+    /// it answer: as the leader a quorum, else a leader's accepted request, or the quorum that it
+    /// had until it stepped down. `None` before any.
     pub(crate) fn heard(&self, m: &RaftMetrics<u128, BasicNode>) -> (bool, Option<Duration>) {
         if m.state == ServerState::Leader {
             (self.leads(m), self.0.quorum_ack.age(m))
         } else {
-            (false, self.last_contact_age())
+            let ages = [self.last_contact_age(), self.0.quorum_ack.age(m)];
+            (false, ages.into_iter().flatten().min())
         }
+    }
+
+    /// The leader that `m` names, unless this server has waited for it in vain: openraft names it
+    /// until another vote comes, and a server without a majority gives none (ruling M8-Q27).
+    pub(crate) fn known_leader(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<u128> {
+        m.current_leader
+            .filter(|_| *self.0.lost.borrow() != Some(m.vote))
     }
 
     /// The leader that `m` shows, if one takes calls now.
     pub(crate) fn leader_of(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<Leader> {
-        let id = m.current_leader?;
+        let id = self.known_leader(m)?;
         if id == m.id {
             return leading(m).filter(|_| self.leads(m)).map(|_| Leader::Me);
         }
@@ -373,14 +382,14 @@ impl Server {
     pub(crate) async fn await_synced(&self, deadline: Instant) -> bool {
         self.wait_for(deadline, |m| {
             let term = m.last_applied.map(|id| id.leader_id.term);
-            (m.current_leader.is_some() && term == Some(m.current_term)).then_some(())
+            (self.known_leader(m).is_some() && term == Some(m.current_term)).then_some(())
         })
         .await
         .is_some()
     }
 
     /// Waits until `deadline` for openraft's metrics to differ from `seen`, or for a new quorum
-    /// ack; `false` when neither came. openraft publishes its metrics after every event,
+    /// ack, or for its leader to be lost or back; `false` when none came. openraft publishes its metrics after every event,
     /// changed or not, and the lease timer grows on each, so neither counts. An ack shrinks the
     /// timer, measured against the last value looked at: `seen` was taken before the attempt,
     /// and the timer may have grown and shrunk back to it since.
@@ -395,10 +404,11 @@ impl Server {
         };
         let seen_rest = rest(seen);
         let mut lease = self.0.raft.metrics().borrow().millis_since_quorum_ack;
+        let lost = *self.0.lost.borrow();
         self.wait_for(deadline, |m| {
             let acked = m.millis_since_quorum_ack < lease;
             lease = m.millis_since_quorum_ack;
-            (acked || rest(m) != seen_rest).then_some(())
+            (acked || *self.0.lost.borrow() != lost || rest(m) != seen_rest).then_some(())
         })
         .await
         .is_some()
@@ -448,7 +458,7 @@ impl Server {
         if leads {
             return (true, 0);
         }
-        let follows = m.state != ServerState::Leader && m.current_leader.is_some();
+        let follows = m.state != ServerState::Leader && self.known_leader(&m).is_some();
         let nanos = |d: Duration| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX);
         (follows && age.is_some(), age.map_or(0, nanos))
     }
@@ -492,7 +502,10 @@ impl QuorumAck {
             let ago = m
                 .millis_since_quorum_ack
                 .map(|ms| Duration::from_millis(ms + 1));
-            looks.answered = ago.and_then(|ago| looks.last.checked_sub(ago));
+            // One that has stepped down still tells how old its data can be.
+            if ago.is_some() || m.state == ServerState::Leader {
+                looks.answered = ago.and_then(|ago| looks.last.checked_sub(ago));
+            }
         }
         looks.last = Instant::now();
         looks.answered.map(|at| at.elapsed())
@@ -531,5 +544,14 @@ mod tests {
             publish(Some(3));
             assert!(age().unwrap() < 2 * TICK, "{:?}", age());
         }
+        // It steps down, then leads again: only an answer in the new term counts for that.
+        let was = age().unwrap();
+        metrics.send_modify(|m| {
+            (m.state, m.millis_since_quorum_ack) = (ServerState::Follower, None);
+        });
+        tokio::time::sleep(TICK).await;
+        assert_eq!(age(), Some(was + TICK));
+        metrics.send_modify(|m| m.state = ServerState::Leader);
+        assert_eq!(age(), None);
     }
 }

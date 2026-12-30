@@ -131,7 +131,7 @@ fn call_without_a_leader_holds_then_refuses() {
         let last = c.all().into_iter().find(|i| ![leader, f].contains(i));
         let s = c.server(last.unwrap()).unwrap();
         wait_until("the last server to know no leader", || {
-            s.metrics().borrow().current_leader.is_none()
+            s.leader_addr().is_none()
         })
         .await?;
         // rpc.md §9.3; ruling: M4c-Q61.

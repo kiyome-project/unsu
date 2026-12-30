@@ -225,7 +225,7 @@ impl Drop for Transfer {
         let moved = {
             let m = inner.raft.metrics();
             let m = m.borrow();
-            m.current_leader.is_some_and(|l| l != m.id)
+            self.server.known_leader(&m).is_some_and(|l| l != m.id)
         };
         let rest = self.longest.max(self.begun.elapsed());
         let until = (!moved).then(|| Instant::now() + rest);
@@ -515,7 +515,10 @@ impl Server {
                 .voter_ids()
                 .any(|v| v == m.id);
             let leader = u128::from_be_bytes(r.leader);
-            voter && leader != m.id && m.current_leader == Some(leader) && m.current_term == r.term
+            voter
+                && leader != m.id
+                && self.known_leader(&m) == Some(leader)
+                && m.current_term == r.term
         };
         if !follows || self.0.leaving.load(Ordering::SeqCst) || self.halted().is_some() {
             // unsu text
@@ -532,7 +535,7 @@ impl Server {
 
     /// Waits until `deadline` for another leader; `None` also when Raft stops.
     async fn another_leads(&self, deadline: Instant) -> Option<u128> {
-        self.wait_for(deadline, |m| m.current_leader.filter(|l| *l != m.id))
+        self.wait_for(deadline, |m| self.known_leader(m).filter(|l| *l != m.id))
             .await
     }
 
@@ -558,8 +561,8 @@ impl Server {
     /// No other server leads within the bound.
     pub(crate) async fn hand_over(&self) -> Result<(), String> {
         self.0.leaving.store(true, Ordering::SeqCst);
-        // Not `elect(false)`: that switch is `kiyome_raft::respond`'s, which sets it back after an
-        // install. The tick drives elections, heartbeats and the step-down of a removed leader.
+        // The tick drives heartbeats and the step-down of a removed leader. `leaving` holds the
+        // elections back.
         self.0.raft.runtime_config().tick(false);
         let paused = Instant::now();
         let bound = self.transfer_bound();
@@ -640,7 +643,7 @@ impl Server {
                     id: uuid::Uuid::from_u128(*id).to_string(),
                     last_index: m.last_log_index.unwrap_or(0),
                     // http-api.md §7.3; ruling: M8-Q8
-                    leader: m.current_leader == Some(*id) && (*id != m.id || self.leads(&m)),
+                    leader: self.known_leader(&m) == Some(*id) && (*id != m.id || self.leads(&m)),
                     node: if *id == m.id {
                         self.0.config.node_name.clone()
                     } else {

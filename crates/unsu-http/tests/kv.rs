@@ -845,8 +845,7 @@ fn writes_without_a_leader() {
         for i in gone {
             cluster.crash(i);
         }
-        let metrics = follower.server.metrics();
-        wait_until("no leader", || metrics.borrow().current_leader.is_none())
+        wait_until("no leader", || follower.server.leader_addr().is_none())
             .await
             .unwrap();
         for method in ["PUT", "DELETE"] {

@@ -1014,7 +1014,7 @@ mod tests {
         let logs = with_naming(false, vec![], async |c, _, s| {
             let id = s.0.group.proposal(&*s.0.rng);
             let leader = c.leader(&c.all()).unwrap();
-            // Without a quorum openraft 0.9 keeps the leader, and what it appended.
+            // Without a quorum the leader stays leader for 6 s, and keeps what it appended.
             for i in c.all().into_iter().filter(|i| *i != leader) {
                 c.crash(i);
             }
@@ -1127,6 +1127,8 @@ mod tests {
         let mut sim = sim(300);
         let opts = Opts {
             hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+            // Well below the time for which a leader without a quorum stays leader.
+            propose_timeout: Some(Duration::from_secs(1)),
             ..Opts::default()
         };
         let c = Cluster::start(&mut sim, 3, &opts);

@@ -110,12 +110,14 @@ fn append(
     })
 }
 
-/// An append, a vote and a snapshot chunk of `node` in `term`.
-fn every_kind(term: u64, node: u128) -> [Request<TypeConfig>; 3] {
+/// An append, a vote, the question before one and a snapshot chunk of `node` in `term`.
+fn every_kind(term: u64, node: u128) -> [Request<TypeConfig>; 4] {
     let leader = Vote::new_committed(term, node);
+    let vote = || VoteRequest::new(Vote::new(term, node), None);
     [
         append(leader, None, Vec::new()),
-        Request::Vote(VoteRequest::new(Vote::new(term, node), None)),
+        Request::Vote(vote()),
+        Request::PreVote(vote()),
         Request::Snapshot(InstallSnapshotRequest {
             vote: leader,
             meta: SnapshotMeta::default(),
@@ -388,6 +390,34 @@ fn a_frame_without_an_id_needs_a_member() {
         let of_s1 = |l: &&String| l.contains(text);
         assert_eq!(lines.iter().filter(of_s1).count(), 1, "{text}: {lines:?}");
     }
+}
+
+// One of the two voters left does not know its group ID, and the leader that both followed is no
+// member any more. Each needs the other, so the question must name its sender, as a vote does.
+// req: RFT-004, WIRE-005
+#[test]
+fn two_voters_elect_when_one_knows_no_id_and_the_last_leader_was_removed() {
+    // ruling: M8-Q27
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cluster = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+        gone(&c, rest[0]).await?;
+        std::fs::write(group_file(&c.dir(rest[0])), as_file(G))?;
+        c.restart(rest[0]);
+        c.started().await?;
+        c.server(l).unwrap().remove_server(node_id(l, 3)).await?;
+        c.converged(&rest).await?;
+        gone(&c, l).await?;
+        assert_eq!(c.server(rest[0]).unwrap().group(), Some(G));
+        assert_eq!(c.server(rest[1]).unwrap().group(), None);
+        c.wait_leader(&rest).await?;
+        Ok(())
+    });
+    cluster.run(&mut sim);
 }
 
 // req: RFT-004
@@ -2518,6 +2548,9 @@ fn a_go_member_has_no_part_in_naming() {
 
 const HELD: &str = "this server joins no Raft group";
 
+/// The line of a server without a leader, one for each voter that it cannot ask.
+const SILENT: &str = "a voter did not say whether it would vote for it";
+
 /// The node ID of a stray in the tests of ruling M4d-Q119: above all others, so that its vote wins
 /// over the live leader's of the same term.
 const STRAY: uuid::Uuid = uuid::Uuid::from_u128(u128::MAX >> 1);
@@ -3115,7 +3148,7 @@ fn a_voter_rebuilt_empty_beside_a_stray_waits_for_its_end() {
 #[test]
 fn a_voter_held_while_there_is_no_leader_says_so_once() {
     // ruling: M4d-Q119: the leader is dead and a forged tag holds the voter that was rebuilt
-    // empty, so only the vote requests of the third reach it, at the default timings.
+    // empty, so only what the third asks before an election reaches it, at the default timings.
     let mut sim = sim(400);
     let join = ["s1", "s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
     let opts = NodeOpts {
@@ -3141,19 +3174,12 @@ fn a_voter_held_while_there_is_no_leader_says_so_once() {
         c.shutdown_node(l, false).await?;
         wait_until("the new start", || c.starts(1) == 2).await?;
         wait_until("the pool", || alive(&c, 1) == 3).await?;
-        let me = node_uuid(follower).as_u128();
         let vote = || vote_of(&c.server(follower).unwrap());
-        within(Duration::from_secs(60), "the first election", || {
-            vote().leader_id().voted_for() == Some(me)
-        })
-        .await?;
-        let first = vote();
-        for _ in 0..120 {
-            // A candidate, which sends no appends.
-            assert!(!vote().committed && vote().leader_id().voted_for() == Some(me));
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        assert!(vote() > first);
+        let last = vote();
+        tokio::time::sleep(Duration::from_secs(180)).await;
+        // ruling: M8-Q27: nobody answers its question, so it calls no election.
+        assert_eq!(vote(), last);
+        assert_eq!(count(&lines, SILENT), 2);
         assert_eq!(group_of(&c, 1), None);
         assert_eq!(count(&lines, HELD), 1);
         Ok(())

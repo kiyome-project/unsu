@@ -76,7 +76,7 @@ Three routes tell about the server itself, to everybody who can connect and with
 
 Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
 
-Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term. For a leader that has lost its majority, `Stats.raft.state` says `Follower`, while `Leader` in `/v1/operator/raft/configuration` still marks it.
+Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term. For a leader that has lost its majority, `Stats.raft.state` says `Follower`, and `/v1/operator/raft/configuration` marks no server as `Leader`.
 
 Do not use these routes as a health check. `self` and `members` wait their turn behind large lists that other clients ask for, which can take 10 to 15 seconds on a healthy server. `/v1/status/leader` does not wait for them.
 
@@ -590,9 +590,11 @@ The job `compat-snapshot` tests this for every change of unsu, with one server o
 
 A leader that has not heard from a majority of the servers for a while (10 s at the default `raft_multiplier`) no longer answers as a leader. Ordinary reads and `?consistent` then fail with `No cluster leader`, as on every server without one. `?stale` still answers, with `X-Consul-Knownleader: false`. Bring the majority back, and the leader or a new one answers again.
 
+After 30 s (at that same default) such a leader steps down, so that the other servers can elect one, for example when it still reaches one of them and that one would refuse its vote to every other. It does not step down while it sends a snapshot to a server. **When a server does not reach the leader but does reach the other servers, it has no leader until that connection works again:** they still hear the leader, so they elect no other. If no server leads although a majority runs, look for `a voter did not say whether it would vote for it` in the logs: that line names the server that did not answer, and why.
+
 This holds for blocking queries too. A read with `?index=` that waits on such a leader ends with the same error, up to 7 seconds after its wait, and not with old data. Clients of Consul ask again after an error. If the leadership only moves to another server, as when you stop the leader with a leave, waiting reads go on at the new leader and end when they would have ended anyway.
 
-`?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it. It takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
+`?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it, until that one steps down after 30 s. For so long it takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
 
 ### When the leader fails
 

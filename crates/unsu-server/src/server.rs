@@ -16,7 +16,7 @@ use std::time::Duration;
 use kiyome_core::{Clock, Env, IdGen, Rng};
 use kiyome_raft::durable;
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
-use kiyome_raft::network::StreamNetworkFactory;
+use kiyome_raft::network::{Connector, StreamNetworkFactory};
 use kiyome_raft::openraft::error::{
     ChangeMembershipError, ClientWriteError, Fatal, InitializeError, RaftError,
 };
@@ -715,6 +715,8 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
         // install, it may not, and if the newest pair is then lost the server does not start.
         max_in_snapshot_log_to_keep: t.trailing_logs.saturating_add(t.snapshot_threshold),
         snapshot_max_chunk_size: t.chunk_bytes,
+        // ruling: M8-Q27: `call_elections` does it.
+        enable_elect: false,
         ..RaftConfig::default()
     }
     .validate()
@@ -775,6 +777,8 @@ pub(crate) struct Inner {
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     /// When a quorum last answered this server as the leader (ruling M5-Q38).
     pub(crate) quorum_ack: Arc<QuorumAck>,
+    /// The vote of the leader that this server lost: see [`Server::known_leader`].
+    pub(crate) lost: watch::Sender<Option<Vote<u128>>>,
     /// When the Raft server started (ruling M4d-Q62).
     pub(crate) raft_started: tokio::time::Instant,
     /// The servers' health after the health loop's last tick (ruling M4d-Q53).
@@ -899,7 +903,7 @@ impl Server {
             durable::StartError::Storage(_) => StartError::Raft(e.to_string()),
             _ => StartError::LogPurged(e.to_string()),
         })?;
-        let raft = Raft::new(opts.node_id, config, network, log, wrapped)
+        let raft = Raft::new(opts.node_id, config, network.clone(), log, wrapped)
             .await
             .map_err(|e| StartError::Raft(e.to_string()))?;
         machine.remove_unreadable();
@@ -952,6 +956,7 @@ impl Server {
             writes: Arc::new(Semaphore::new(crate::endpoints::WRITES_MAX)),
             blocking_reads: AtomicUsize::new(0),
             listener_budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
+            lost: watch::Sender::new(None),
             stop: CancellationToken::new(),
             raft_requests: TaskTracker::new(),
             listener: Mutex::new(None),
@@ -975,6 +980,8 @@ impl Server {
             server.0.stop.clone(),
         );
         *server.listener() = Some(tokio::spawn(listening));
+        // Before anything waits for a leader.
+        call_elections(&server, network);
         // ruling: M4d-Q77: on every server, until Raft stops or the server does.
         crate::snapshots::spawn(&server, &opts);
         crate::catch_up::spawn(&server);
@@ -994,7 +1001,7 @@ impl Server {
         self.0.machine.reader()
     }
 
-    /// openraft's metrics.
+    /// openraft's metrics. The leader that they name can be gone: see [`Server::leader_addr`].
     #[must_use]
     pub fn metrics(&self) -> watch::Receiver<RaftMetrics<u128, BasicNode>> {
         self.0.raft.metrics()
@@ -1006,7 +1013,7 @@ impl Server {
     pub fn leader_addr(&self) -> Option<String> {
         let m = self.0.raft.metrics();
         let m = m.borrow();
-        let leader = m.current_leader?;
+        let leader = self.known_leader(&m)?;
         if leader == m.id && !self.leads(&m) {
             return None;
         }
@@ -1423,6 +1430,37 @@ async fn open_group(
     }
     keep_node_id(data_dir, configured, opts.node_id, false)?;
     Ok(GroupFile::unknown(&raft_dir))
+}
+
+/// Runs the election timer of `server` (ruling M8-Q27): openraft's own is off. A server that leaves
+/// or hands its leadership over calls no election and does not step down.
+fn call_elections<K: Connector>(server: &Server, network: StreamNetworkFactory<TypeConfig, K>) {
+    let inner = Arc::downgrade(&server.0);
+    let may_elect = move || {
+        inner.upgrade().is_some_and(|inner| {
+            !inner.leaving.load(Ordering::SeqCst) && !inner.transfers.borrow().running
+        })
+    };
+    let raft = server.0.raft.clone();
+    let elections = kiyome_raft::elections(raft, network, may_elect, server.0.lost.clone());
+    let halt = server.0.halt.clone();
+    let elections = tokio::spawn(elections);
+    tokio::spawn(halt_without(elections, server.metrics(), halt));
+}
+
+/// Halts the server when `elections` ends, or panics, while Raft runs: it would never call another
+/// election, and nobody would know.
+async fn halt_without(
+    elections: JoinHandle<()>,
+    metrics: watch::Receiver<RaftMetrics<u128, BasicNode>>,
+    halt: HaltCell,
+) {
+    let ended = elections.await;
+    if stopped(&metrics).is_none() {
+        let why = ended.err().map(|e| format!(": {e}")).unwrap_or_default();
+        // unsu text
+        halt.set(format!("the election timer of this server ended{why}"));
+    }
 }
 
 /// Initialises an empty log with the members of `opts.bootstrap` (ruling M4c-Q17).
@@ -1872,7 +1910,7 @@ impl Server {
         let stop = self.0.stop.clone();
         let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
         let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
-        // A leader without a quorum stays leader (M4c-Q30), so the caller waits
+        // A leader without a quorum stays leader for a while (M4c-Q30, M8-Q27), so the caller waits
         // at most the propose timeout; the task goes on and may still commit.
         let Ok(done) = tokio::time::timeout_at(deadline, task).await else {
             return Err(ProposeError::Timeout.into());
@@ -1961,6 +1999,32 @@ mod tests {
 
     fn mode(path: &Path) -> u32 {
         fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    // req: RFT-004
+    #[tokio::test]
+    async fn a_server_halts_when_its_election_timer_ends_while_raft_runs() {
+        // ruling: M8-Q27
+        let (raft, metrics) = watch::channel(RaftMetrics::new_initial(1));
+        let halt = HaltCell::default();
+        halt_without(tokio::spawn(async {}), metrics.clone(), halt.clone()).await;
+        assert_eq!(halt.get(), Some("the election timer of this server ended"));
+
+        let halt = HaltCell::default();
+        halt_without(
+            tokio::spawn(async { panic!("why") }),
+            metrics.clone(),
+            halt.clone(),
+        )
+        .await;
+        let why = halt.get().unwrap();
+        assert!(why.contains("ended: ") && why.contains("panicked"), "{why}");
+
+        // As in each shutdown.
+        raft.send_modify(|m| m.running_state = Err(Fatal::Stopped));
+        let halt = HaltCell::default();
+        halt_without(tokio::spawn(async {}), metrics, halt.clone()).await;
+        assert_eq!(halt.get(), None);
     }
 
     // req: SEC-004
@@ -2192,8 +2256,6 @@ mod tests {
             tokio::time::sleep(deadline * 2).await;
             set_install_delay(Duration::ZERO);
             assert_eq!(s.group(), Some(id));
-            // By now it votes for itself, so its vote is not the leader's any more.
-            assert_eq!(s.metrics().borrow().vote.leader_id.node_id, me);
             // The request that still waited at its deadline has not run.
             assert!(s.metrics().borrow().current_term < 5000);
             assert_eq!(s.raft_budget_free(), free);

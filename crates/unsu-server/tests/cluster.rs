@@ -694,8 +694,8 @@ fn deposed_leader_does_not_refuse_from_stale_state() {
         assert_eq!(destroyed, "");
         c.converged(&c.all()).await?;
 
-        // The followers elect a new leader; the old one still believes it leads (ruling
-        // M4c-Q30: openraft 0.9 has no check-quorum step-down).
+        // The followers elect a new leader; the old one still believes it leads, for
+        // 6 s (ruling M8-Q27).
         let followers = but(&c, old);
         isolate(old, &followers);
         let new = c.wait_leader(&followers).await?;

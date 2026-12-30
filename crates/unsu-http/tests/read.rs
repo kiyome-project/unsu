@@ -100,10 +100,9 @@ fn max_stale_falls_back_to_the_leader() {
     });
 }
 
-/// Waits until the server's Raft names no leader.
+/// Waits until the server knows no leader.
 async fn no_leader(host: &Host) {
-    let metrics = host.server.metrics();
-    let none = || metrics.borrow().current_leader.is_none();
+    let none = || host.server.leader_addr().is_none();
     wait_until("no leader", none).await.unwrap();
 }
 
