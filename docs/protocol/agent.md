@@ -562,6 +562,16 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 
 **Rulings of the M10 plan.** Q16 (another datacenter: `grpc-status` 2 `No path to datacenter`) is not what Consul does: it is status 14 after some 12 s, and the text belongs to the RPC.
 
+### 11.6 Several changes in one transaction (B7)
+
+`m10/b7.py`: `/v1/txn` with two changes of one service, so with one Raft index.
+
+- **All events of one index that a stream gets come in one message**: `{1: index, 4: {1: event, 1: event}}`, for instances on one node and on several, and for one that changes beside one that goes. A single event comes without the batch.
+- **An instance is in it once, as it is at the end of the transaction**: changed twice, changed together with its check, or gone and come again (one event, not a `1: 1`). One that comes and goes again within the transaction makes no message.
+- **The order in a batch is not that of the transaction** and differs from run to run.
+- The address of a node with three instances and one of these instances: three events, one batch.
+- Two topics are two messages, each on its stream. A new stream gets the instances one by one, never as a batch.
+
 ## 12. consul-template and envconsul as clients (S2)
 
 `s2.py`: the released images of consul-template v0.43.1 and envconsul v0.14.1 with `-consul-addr` only, each through `proxy.py`, which writes down every request, to one server without ACLs.
