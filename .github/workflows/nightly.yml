@@ -49,6 +49,8 @@ jobs:
         with:
           name: mutants-${{ matrix.shard }}
           path: mutants.out/
+          # A failed job that is run again.
+          overwrite: true
 
   # COV-8: the score over all shards. Over three of them it would look like one.
   mutation-score:
