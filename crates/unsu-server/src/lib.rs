@@ -356,7 +356,7 @@
 //!   for a blocking read (M4c-Q86); a read served here is as large as what it answers and holds no
 //!   budget. Only an answer that repeats a node's data for each instance of a service, or that lists
 //!   what one node has, has a limit, the same 64 MiB, so that a follower answers what the leader
-//!   answers (M5-Q73, M8-Q10): the others are in proportion to the state.
+//!   answers (M5-Q73, M8-Q10, M8-Q21): the others are in proportion to the state.
 //! - **In-process calls** (rulings M5-Q2, Q3). [`Server::call`] takes the path of an RPC client and
 //!   counts against the same write slots and forwarded blocking reads per IP, with these
 //!   differences, which its caller must bound:

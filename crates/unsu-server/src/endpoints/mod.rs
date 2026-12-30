@@ -38,7 +38,7 @@ use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
-use crate::offload::{Kind, LARGE, offload};
+use crate::offload::{Kind, LARGE, needs_place, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
@@ -815,9 +815,11 @@ async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
     offload(large, move || encode_reply(method, &reply)).await
 }
 
-/// The most bytes of a reply with the instances of a service, or with what one node has. Each instance
-/// repeats the data of its node, so a small store can make a list that no server has the memory for (unsu value: the longest reply that
-/// a server takes from the leader, so both answer alike).
+/// The most bytes of a reply with the instances of a service, or with what one node has, between
+/// servers and as JSON. Each instance repeats the data of its node, so a small store can make a list
+/// that no server has the memory for; and a service can have millions of short tags, which take a byte
+/// each between servers and many times that in memory (unsu value: the longest reply that a server
+/// takes from the leader, so both answer alike).
 // ruling: M5-Q73
 const INSTANCES_MAX: usize = 64 << 20;
 
@@ -836,7 +838,7 @@ async fn encode_list<T: Serialize + Clone, U: Serialize>(
 
 /// Whether the reply with `rows` is a [`LARGE`] one.
 fn are_large<T: Serialize>(rows: Option<&[Arc<T>]>) -> bool {
-    !Room::json(LARGE).takes_all(rows, |row, room| room.takes(&**row))
+    !Room::json(LARGE).takes_all(rows, whole)
 }
 
 /// About what an entry of a list takes beside its texts: the names of its fields.
@@ -859,7 +861,7 @@ fn encode_rows<R, T, U: Serialize>(
 }
 
 /// [`encode_rows`] of the instances of a service, refused above [`INSTANCES_MAX`]. Their `parts` are
-/// counted one by one before the list is made (ruling M5-Q73).
+/// counted one by one before the list is made, without a copy of them (rulings M5-Q73, M8-Q21).
 fn encode_instances<R, T, U: Serialize>(
     method: Method,
     rows: Option<Vec<R>>,
@@ -867,44 +869,86 @@ fn encode_instances<R, T, U: Serialize>(
     item: impl Fn(&R) -> T,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    // To count exactly is as much work as to encode. An answer far below as JSON needs it not.
-    let fits = Room::json(INSTANCES_MAX / 16).takes_all(rows.as_deref(), &parts)
-        || Room::instances().takes_all(rows.as_deref(), &parts);
-    limited(
-        fits.then(|| encode_rows(method, rows, item, reply)),
-        ", and so does the limit of a prepared query",
-    )
+    // unsu text
+    let way_out = ", and so does the limit of a prepared query";
+    let fits = |mut room: Room| room.takes_all(rows.as_deref(), &parts);
+    // A lookup of DNS makes no JSON, so it is held to the bytes between servers alone. One that is
+    // passed on to the leader cannot be told from others there.
+    if !within_limit(fits, !needs_place()) {
+        return Err(too_large(rows.as_deref(), parts, way_out));
+    }
+    limited(encode_rows(method, rows, item, reply)?, way_out)
 }
 
 /// [`encode_rows`] of the services or checks of one `node`, refused above [`INSTANCES_MAX`] as
-/// [`encode_instances`] is, and above as much JSON: a service can have millions of short tags, which
-/// take a byte each between servers and many times that in memory. JSON is counted without a copy.
+/// [`encode_instances`] is.
 // ruling: M8-Q10
 fn encode_of_node<T: Serialize + Clone, U: Serialize>(
     method: Method,
     node: Option<&impl Serialize>,
     rows: Option<Vec<Arc<T>>>,
+    parts: impl Fn(&Arc<T>, &mut Room) -> bool,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    let fits = |mut room: Room| {
-        room.takes(&node) && room.takes_all(rows.as_deref(), |row, room| room.takes(&**row))
-    };
-    let fits = fits(Room::json(INSTANCES_MAX / 16))
-        || (fits(Room::json(INSTANCES_MAX)) && fits(Room::instances()));
-    limited(fits.then(|| encode_rows(method, rows, copied, reply)), "")
+    let fits = |mut room: Room| room.takes(&node) && room.takes_all(rows.as_deref(), &parts);
+    if !within_limit(fits, true) {
+        return Err(too_large(rows.as_deref(), parts, ""));
+    }
+    limited(encode_rows(method, rows, copied, reply)?, "")
 }
 
-/// `reply`, which is none if its parts do not fit; `way_out` is what helps beside a filter.
-fn limited(reply: Option<Reply>, way_out: &str) -> Reply {
-    match reply.transpose()? {
-        // What is around the parts is not counted with them.
-        Some(reply) if reply.len() <= INSTANCES_MAX => Ok(reply),
-        // unsu text
-        _ => Err(ErrorReply::from(format!(
-            "the answer is larger than {} MiB; a filter makes it smaller{way_out}",
-            INSTANCES_MAX >> 20
-        ))),
+/// Whether what `fits` counts is within [`INSTANCES_MAX`], also as JSON if that counts.
+fn within_limit(fits: impl Fn(Room) -> bool, json_counts: bool) -> bool {
+    // To count exactly is as much work as to encode. An answer far below as JSON needs it not.
+    fits(Room::json(INSTANCES_MAX / 16))
+        || ((!json_counts || fits(Room::json(INSTANCES_MAX))) && fits(Room::instances()))
+}
+
+/// `reply` unless it is too large: what is around the parts was not counted with them.
+fn limited(reply: Vec<u8>, way_out: &str) -> Reply {
+    if reply.len() <= INSTANCES_MAX {
+        return Ok(reply);
     }
+    Err(too_large::<()>(None, |(), _| true, way_out))
+}
+
+/// The refusal of an answer with `rows`; `way_out` is what helps beside a filter. Only the row that
+/// goes beyond the limit is looked at alone: to do so for all could take very long.
+fn too_large<R>(
+    rows: Option<&[R]>,
+    parts: impl Fn(&R, &mut Room) -> bool,
+    way_out: &str,
+) -> ErrorReply {
+    let mut room = Room::json(INSTANCES_MAX);
+    let mut rows = rows.into_iter().flatten();
+    let over = rows.find(|row| !parts(row, &mut room));
+    if let Some(Err(alone)) = over.map(|row| fits_alone(row, parts)) {
+        return alone;
+    }
+    // unsu text
+    ErrorReply::from(format!(
+        "the answer is larger than {} MiB; a filter makes it smaller{way_out}",
+        INSTANCES_MAX >> 20
+    ))
+}
+
+/// Refuses a `row` that is above [`INSTANCES_MAX`] as JSON by itself, without a copy of it.
+// ruling: M8-Q23
+fn fits_alone<R>(row: &R, parts: impl Fn(&R, &mut Room) -> bool) -> Result<(), ErrorReply> {
+    if parts(row, &mut Room::json(INSTANCES_MAX)) {
+        return Ok(());
+    }
+    // unsu text
+    Err(ErrorReply::from(format!(
+        "one entry of the list is larger than {} MiB by itself, so it cannot be read, with or \
+         without a filter",
+        INSTANCES_MAX >> 20
+    )))
+}
+
+/// The part of a list of what the store holds.
+fn whole<T: Serialize>(row: &Arc<T>, room: &mut Room) -> bool {
+    room.takes(&**row)
 }
 
 /// A copy of what the store holds: the `item` of a list of it.

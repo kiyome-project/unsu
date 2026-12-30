@@ -481,6 +481,27 @@ fn a_node_too_large_to_answer_is_servfail() {
     });
 }
 
+// req: DNS-001, ARC-6
+#[test]
+fn a_service_too_large_for_http_is_found() {
+    // ruling: M8-Q21
+    on_server(async |server| {
+        // 72 MB as JSON.
+        for i in 0..24 {
+            let tags = [format!("t{i}"), "\u{1}".repeat(500_000)];
+            let service = json!({"ID": format!("s{i}"), "Service": "s", "Tags": tags});
+            let body = json!({"Node": "one", "Address": "10.0.0.9", "Service": service});
+            register(&server, body).await;
+        }
+        create_query(&server, json!({"Name": "q", "Service": {"Service": "s"}})).await;
+        let dns = dns(&server, "");
+        for name in ["s.service.consul", "t7.s.service.consul", "q.query.consul"] {
+            let found = data(&dns, name, A).await;
+            assert_eq!(found, (NoError, vec!["10.0.0.9".to_owned()]), "{name}");
+        }
+    });
+}
+
 // req: DNS-004, SEC-007
 #[test]
 fn a_failure_is_logged_once_a_minute_without_its_reason() {

@@ -19,7 +19,7 @@ use super::catalog::{instances, listed, node_meta_matches, watch_service};
 use super::filter::compile;
 use super::{
     Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_of_node, encode_rows,
-    many,
+    many, whole,
 };
 use crate::Server;
 use crate::offload::{Kind, LARGE, needs_place};
@@ -149,7 +149,7 @@ impl Server {
             |s, set| (checks_index(s, set), many(s.node_checks(&r.node))),
             |s| {
                 let checks = s.node_checks(&r.node).cloned();
-                listed(s, checks, copied, filter.as_ref(), "", |_| "")
+                listed(s, checks, whole, copied, filter.as_ref(), "", |_| "")
             },
             |found| are_large(found.as_deref()),
             |found, meta| {
@@ -157,6 +157,7 @@ impl Server {
                     Method::HealthNodeChecks,
                     None::<&()>,
                     found,
+                    whole,
                     |health_checks| indexed(health_checks, meta),
                 )
             },
@@ -185,7 +186,7 @@ impl Server {
                     })
                     .cloned();
                 let near = &r.source.node;
-                listed(s, checks, copied, filter.as_ref(), near, |c| &c.node)
+                listed(s, checks, whole, copied, filter.as_ref(), near, |c| &c.node)
             },
             |found| are_large(found.as_deref()),
             |found, meta| checks_reply(Method::HealthServiceChecks, found, meta),
@@ -210,7 +211,7 @@ impl Server {
                     .filter(|c| node_meta_matches(s, &c.node, r.node_meta_filters.as_ref()))
                     .cloned();
                 let near = &r.source.node;
-                listed(s, checks, copied, filter.as_ref(), near, |c| &c.node)
+                listed(s, checks, whole, copied, filter.as_ref(), near, |c| &c.node)
             },
             |found| are_large(found.as_deref()),
             |found, meta| checks_reply(Method::HealthChecksInState, found, meta),
@@ -234,7 +235,15 @@ impl Server {
                 let kept = |c: &_| health_kept(r.health_filter_type, c);
                 let entries = with_checks(s, instances(s, r), kept);
                 let (item, near) = (check_service_node, &r.source.node);
-                listed(s, entries, item, filter.as_ref(), near, |x| &x.node.node)
+                listed(
+                    s,
+                    entries,
+                    Instance::fits,
+                    item,
+                    filter.as_ref(),
+                    near,
+                    |x| &x.node.node,
+                )
             },
             |found| Instance::are_large(found.as_deref()),
             |found, meta| {

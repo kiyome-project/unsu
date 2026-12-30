@@ -6,12 +6,14 @@
 mod support;
 
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 use support::{Cluster, Opts, Result, enc, raw, sim};
+use tokio::sync::Semaphore;
 use unsu_fsm::{Applied, Fsm};
 use unsu_rpc::Request;
-use unsu_server::{Permit, Server};
+use unsu_server::{Permit, Server, with_places};
 use unsu_structs::{
     ChecksInStateRequest, DCSpecificRequest, DirEntry, HealthCheck, IndexedCheckServiceNodes,
     IndexedHealthChecks, IndexedNodeServiceList, IndexedNodeServices, IndexedServiceNodes,
@@ -195,6 +197,85 @@ fn leader_and_follower_limit_the_same_answer() {
     sim.run().unwrap();
 }
 
+// req: CAT-003, PQ-001, DNS-001, ARC-6
+#[test]
+fn a_service_with_large_tags_is_refused_without_a_copy() {
+    // ruling: M8-Q21
+    on_leader(async |s| {
+        let requests = |service: &str| {
+            [
+                Request::CatalogServiceNodes(of_service(service, 0)),
+                Request::HealthServiceNodes(of_service(service, 0)),
+                execute(service, 0),
+            ]
+        };
+        // One instance too large alone; no write is as long. The other comes in the 12 MB that it has
+        // between servers, and has 72 MB as JSON.
+        let long = NodeService {
+            id: "t".into(),
+            service: "t".into(),
+            tags: Some(vec!["t".repeat(100); 700_000]),
+            ..NodeService::default()
+        };
+        let escaped = |i| NodeService {
+            id: format!("j{i}"),
+            service: "j".into(),
+            tags: Some(vec!["\u{1}".repeat(3_000_000)]),
+            ..NodeService::default()
+        };
+        let mut fsm = Fsm::new();
+        fsm.apply(1, 0, &with_service("tags", long)).unwrap();
+        s.restore(support::archive_of(1, &fsm)).await?;
+        drop(fsm);
+        for i in 0..4 {
+            s.propose(with_service("json", escaped(i))).await?;
+        }
+        // The queries.
+        node(&s, "more", 0, (0, ""), (0, "t")).await?;
+        node(&s, "more", 0, (0, ""), (0, "j")).await?;
+        let filtered = || ServiceSpecificRequest {
+            filter: "Node.Node == none".into(),
+            ..*of_service("t", 0)
+        };
+        let named = ServiceSpecificRequest {
+            filter: "Node == none".into(),
+            ..filtered()
+        };
+        let all = DCSpecificRequest {
+            filter: "ServiceID == none".into(),
+            ..DCSpecificRequest::default()
+        };
+        let with_filter = [
+            Request::CatalogServiceNodes(Box::new(named)),
+            Request::HealthServiceNodes(Box::new(filtered())),
+            Request::CatalogListServices(Box::new(all)),
+        ];
+        let alone = requests("t").into_iter().chain(with_filter);
+        let alone = alone.map(|r| (r, ONE_TOO_LARGE));
+        for (request, text) in alone.chain(requests("j").map(|r| (r, TOO_LARGE))) {
+            let method = request.method();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let refused = called(&s, request).await.err();
+            let peak = dhat::HeapStats::get().max_bytes;
+            assert_eq!(refused.as_deref(), Some(text), "{method:?}");
+            assert!(peak < 16 << 20, "{method:?}: {peak} bytes");
+        }
+        // DNS makes no JSON: the limit of its lookups is that between servers alone.
+        for request in &requests("j")[1..] {
+            let places = Arc::new(Semaphore::new(1));
+            let call = Box::pin(called(&s, request.clone()));
+            let reply = with_places(places, call).await;
+            let len = reply.unwrap()?.len();
+            assert!((12_000_000..13_000_000).contains(&len), "{len}");
+        }
+        Ok(())
+    });
+}
+
+/// Of one that is too large alone, with a filter too.
+const ONE_TOO_LARGE: &str = "one entry of the list is larger than 64 MiB by itself, so it cannot be \
+                             read, with or without a filter";
+
 const NODE_TOO_LARGE: &str = "the answer is larger than 64 MiB; a filter makes it smaller";
 
 /// The three reads of one node: its services, as a map and as a list, and its checks.
@@ -295,12 +376,16 @@ fn a_large_answer_for_one_node_is_refused() {
         let [services, list, _] = reads_of_node("services", "");
         let [one, one_list, _] = reads_of_node("tags", "");
         let [json, json_list, _] = reads_of_node("json", "");
-        for request in [checks, services, list, one, one_list, json, json_list] {
+        // A filter would copy the service first (ruling M8-Q23).
+        let [filtered, filtered_list, _] = reads_of_node("tags", "ID == none");
+        let alone = [one, one_list, filtered, filtered_list].map(|r| (r, ONE_TOO_LARGE));
+        let all = [checks, services, list, json, json_list].map(|r| (r, NODE_TOO_LARGE));
+        for (request, text) in alone.into_iter().chain(all) {
             let method = request.method();
             let _profiler = dhat::Profiler::builder().testing().build();
             let refused = called(&s, request).await.err();
             let peak = dhat::HeapStats::get().max_bytes;
-            assert_eq!(refused.as_deref(), Some(NODE_TOO_LARGE), "{method:?}");
+            assert_eq!(refused.as_deref(), Some(text), "{method:?}");
             assert!(peak < 16 << 20, "{method:?}: {peak} bytes");
         }
         // The way out.
