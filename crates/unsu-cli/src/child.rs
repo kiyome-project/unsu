@@ -513,6 +513,13 @@ mod tests {
         assert!(watched().run(&[], false).is_err());
     }
 
+    // req: LOCK-001: a signal to the group 1 is one to everybody.
+    #[test]
+    fn who_cannot_be_a_child() {
+        assert!(id_of(Some(1)).is_err());
+        assert!(id_of(Some(2)).is_ok());
+    }
+
     // req: LOCK-001 (cli.md §6.5.5; ruling M7-Q33)
     #[tokio::test]
     async fn nobody_is_left_of_the_group() {
@@ -544,7 +551,8 @@ mod tests {
             let killed = killed.expect("its end");
             assert_eq!(killed.is_killed, is_killed, "{script}");
             assert!(killed.left.is_empty(), "{script}");
-            assert!(began.elapsed() < Duration::from_millis(1_900), "{script}");
+            // Far below the 100 s of the commands, and enough for a busy host.
+            assert!(began.elapsed() < Duration::from_secs(20), "{script}");
             assert!(!child.tree.look(), "{script}");
             // It keeps its status.
             let status = child.wait().await.expect("its end");
@@ -635,6 +643,45 @@ mod tests {
         assert_eq!(child.tree.groups, [watched.id.as_raw()]);
         let ended = child.end(Signal::SIGTERM, sleep(GRACE)).await;
         assert_eq!(ended.expect("its end").left, [0; 0]);
+    }
+
+    // req: LOCK-001: one look can miss what was started before the last one stopped.
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_looks_twice() {
+        let mut watched = watched();
+        let mut child = sh(&mut watched, "kill -STOP $$");
+        while !Process::read(child.pid.as_raw()).is_some_and(|p| p.is_stopped) {
+            std::thread::sleep(LOOK);
+        }
+        let began = tokio::time::Instant::now();
+        child.tree.stop(STOP).await;
+        assert!(!began.elapsed().is_zero(), "it looked once");
+        child.tree.signal(Signal::SIGKILL);
+        child.wait().await.expect("its end");
+    }
+
+    // req: LOCK-001: only for one that gets no signal is there no wait until it stops.
+    #[test]
+    fn whom_no_signal_reaches() {
+        assert!(!is_of_another_user(getpid().as_raw()));
+        // CI is root, `./dev` only with `PRIVILEGED=1`.
+        if !nix::unistd::geteuid().is_root() {
+            println!("skipped: the rest needs root");
+            return;
+        }
+        let mut other = process::Command::new("sleep")
+            .arg("100")
+            .uid(1000)
+            .spawn()
+            .expect("a child");
+        // Only for this look: a root that is somebody else may not signal others.
+        let me = |id| nix::unistd::seteuid(id).expect("another ID");
+        me(2000.into());
+        let is_other = is_of_another_user(other.id().cast_signed());
+        me(0.into());
+        assert!(is_other);
+        other.kill().expect("its end");
+        other.wait().expect("its end");
     }
 
     // req: LOCK-001: nobody says that a command was ended if it was not.

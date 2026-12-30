@@ -32,6 +32,7 @@ unsu-structs.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true
+nix = { workspace = true, features = ["user"] }
 percent-encoding.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
