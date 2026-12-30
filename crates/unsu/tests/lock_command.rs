@@ -584,8 +584,16 @@ fn a_guard_that_does_not_start() {
     let was_caught = |signal| {
         let child = place.lock(&["w", "true"]).spawn().unwrap();
         let unsu = Pid::from_raw(child.id().try_into().unwrap());
-        let guard = std::iter::repeat_with(|| find_guard(unsu)).flatten().next();
-        let guard = guard.unwrap();
+        let guard = loop {
+            if let Some(guard) = find_guard(unsu) {
+                break guard;
+            }
+            // On a busy host it can be over before anybody has looked.
+            if !is_there(unsu) {
+                ended(child);
+                return false;
+            }
+        };
         // It can be too late for that.
         let _ = kill(guard, Signal::SIGSTOP);
         std::thread::sleep(S);
