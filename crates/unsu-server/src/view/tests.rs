@@ -54,6 +54,10 @@ fn events((index, payload): &Message) -> Vec<Event> {
     }
 }
 
+/// More than most tests need.
+const NOW_MAX: usize = 192 << 20;
+const OLD_MAX: usize = 64 << 20;
+
 /// What a client knows: instances by node and service ID.
 #[derive(Default, Debug, PartialEq, Clone)]
 struct Client(BTreeMap<(String, String), ServiceHealth>);
@@ -107,7 +111,7 @@ fn none() -> Version {
 }
 
 fn unlimited() -> Arc<Budget> {
-    Arc::clone(&Views::default().0.budget)
+    Arc::clone(&Views::new(NOW_MAX, OLD_MAX).0.budget)
 }
 
 /// The next version of `web`, by itself.
@@ -350,7 +354,7 @@ fn held(views: &Views) -> usize {
 async fn two_subscribers_share_the_bytes() {
     let mut store = Store::new();
     register(&mut store, 1, &instance("n1", "a", "web"));
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut a = views.subscribe(&reader, "web").await.unwrap();
     let mut b = views.subscribe(&reader, "WEB").await.unwrap();
     let (first_a, first_b) = (version(&mut a), version(&mut b));
@@ -376,7 +380,7 @@ async fn two_subscribers_share_the_bytes() {
 async fn the_last_one_out_ends_the_view() {
     let mut store = Store::new();
     register(&mut store, 1, &instance("n1", "a", "web"));
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let a = views.subscribe(&reader, "web").await.unwrap();
     let mut b = views.subscribe(&reader, "web").await.unwrap();
     drop(a);
@@ -398,7 +402,7 @@ async fn a_skipped_version_costs_nothing_but_the_way() {
     for i in 0..20 {
         register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
     }
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut slow = views.subscribe(&reader, "web").await.unwrap();
     let seen = version(&mut slow);
     let mut client = Client::knows(&seen);
@@ -510,7 +514,7 @@ async fn who_is_slow_pays_and_nobody_else() {
 async fn other_services_wake_nobody() {
     let mut store = Store::new();
     register(&mut store, 1, &instance("n1", "a", "web"));
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut web = views.subscribe(&reader, "web").await.unwrap();
     let mut none = views.subscribe(&reader, "none").await.unwrap();
     version(&mut web);
@@ -536,7 +540,7 @@ async fn other_services_wake_nobody() {
 async fn an_empty_service_has_the_index_of_the_catalog() {
     // agent.md §11.3; ruling: M10-Q14
     let mut store = Store::new();
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut early = views.subscribe(&reader, "early").await.unwrap();
     assert_eq!(version(&mut early).index, 1);
     register(&mut store, 5, &instance("n1", "a", "db"));
@@ -564,7 +568,7 @@ async fn a_restore_ends_it_and_a_new_view_begins() {
     // ruling: M10-Q6
     let mut store = Store::new();
     register(&mut store, 50, &instance("n1", "old", "web"));
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut a = views.subscribe(&reader, "web").await.unwrap();
     version(&mut a);
     Restore::new().install(&mut store, 51).unwrap();
@@ -594,7 +598,7 @@ async fn what_no_agent_takes_ends_the_view() {
             "ServiceID": format!("s{i:02}"), "Output": "x".repeat(bytes)});
         request
     };
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let near = MESSAGE_MAX - 1000;
     for i in 0..8 {
         register(&mut store, i as u64 + 1, &with_output(i, near));
@@ -725,7 +729,7 @@ async fn many_writes_to_a_large_service_leave_pauses() {
     for i in 0..3000 {
         register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
     }
-    let (views, reader) = (Views::default(), store.reader());
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut web = views.subscribe(&reader, "web").await.unwrap();
     let (first, start) = (version(&mut web).number, Instant::now());
     let mut index = 3000;

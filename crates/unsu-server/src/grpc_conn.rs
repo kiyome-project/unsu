@@ -24,7 +24,7 @@ use unsu_rpc::{FORWARDED, NO_LEADER, Route};
 
 use crate::Server;
 use crate::forward::Leader;
-use crate::subscribe::{self, Out, PART};
+use crate::subscribe::{self, Out, PART, Place, Status};
 
 /// `rpc.md` §5.1, §9.14.
 pub(crate) const TRANSFER_LEADER: &str =
@@ -195,9 +195,11 @@ async fn serve(
                 let (head, body) = request.into_parts();
                 note_authority(server, &head.uri);
                 if head.uri.path() == SUBSCRIBE {
+                    let place = server.0.subscribers.place(peer.ip());
                     let stops = stops.clone();
                     calls.spawn(subscribe(
                         server.clone(),
+                        place,
                         Arc::clone(&room),
                         stops,
                         body,
@@ -263,17 +265,20 @@ async fn call(
 /// Serves one `Subscribe` until it ends, the client resets it or the listener stops.
 async fn subscribe(
     server: Server,
+    place: Result<Place, Status>,
     room: Arc<Semaphore>,
     draining: CancellationToken,
     body: RecvStream,
     mut respond: SendResponse<Bytes>,
 ) {
     let begun = async {
+        let place = place?;
         let idle = server.0.config.limits.rpc_client_timeout;
         let message = timeout(idle, read_message(body)).await;
         // ruling: M4c-Q146: status 2, unsu text.
         let message = message.unwrap_or_else(|_| Err((UNKNOWN, NO_REQUEST.to_owned())))?;
-        subscribe::begin(&server, payload(&message)).await
+        let stream = subscribe::begin(&server, payload(&message)).await?;
+        Ok((stream, place))
     };
     let begun = tokio::select! {
         begun = begun => begun,
@@ -282,7 +287,7 @@ async fn subscribe(
     };
     let ended = match begun {
         Err((code, text)) => send(&mut respond, refused(code, &text)),
-        Ok(stream) => {
+        Ok((stream, _place)) => {
             let mut response = Response::new(());
             *response.headers_mut() = grpc_head();
             async {

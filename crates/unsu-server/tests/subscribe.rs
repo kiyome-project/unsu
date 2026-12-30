@@ -19,13 +19,15 @@ use std::time::Duration;
 use client::{Status, Stream, call, connect, framed, service, up};
 use serde_json::{Value as Json, json};
 use support::{
-    Cluster, Opts, Result, TICK, addr, enc, heal, host, isolate, rpc, snapshot_call,
+    Cluster, Opts, Result, TICK, addr, capture, enc, heal, host, isolate, rpc, snapshot_call,
     snapshot_header, transfer_leader, wait_until, within,
 };
 use tokio::time::{Instant, timeout};
+use tracing::Level;
 use unsu_rpc::subscribe::{
     Event, Indexes, Message as _, Named, Payload, SUBSCRIBE, ServiceHealth, SubscribeRequest,
 };
+use unsu_server::StreamLimits;
 use unsu_structs::{DeregisterRequest, RegisterRequest, TxnRequest};
 use unsu_testkit::recorded_message;
 
@@ -956,4 +958,169 @@ fn a_stop_does_not_wait_for_streams() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+// req: WIRE-001, ARC-6
+#[test]
+fn a_connection_takes_many_streams() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut send = connect(1).await?;
+        let mut streams = Vec::new();
+        for i in 0..1000 {
+            let request = service(&format!("web-{i}"));
+            let mut stream = Stream::open(&mut send, &request).await?.unwrap();
+            assert_eq!(ports(&mut stream).await?, [0; 0]);
+            streams.push(stream);
+        }
+        let open = c.server(1).unwrap().subscriptions();
+        assert_eq!((open.streams, open.views), (1000, 1000));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A server with `limits` takes three streams of different services, and refuses a fourth with status
+/// 14 and `text` until one of them ends; the log has a `line` a minute at most.
+fn fourth_is_refused(limits: StreamLimits, text: &'static str, line: &'static str) {
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
+    tracing::subscriber::with_default(logs, || {
+        let mut sim = support::sim(200);
+        let opts = Opts {
+            stream_limits: Some(limits),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            up(&c).await?;
+            let mut send = connect(1).await?;
+            let mut streams = Vec::new();
+            for name in ["a", "b", "c"] {
+                let mut stream = Stream::open(&mut send, &service(name)).await?.unwrap();
+                snapshot(&mut stream).await?;
+                streams.push(stream);
+            }
+            // ruling: M10-Q9: at once, and the connection stays.
+            let refused = async |send: &mut _| {
+                let start = Instant::now();
+                let end = Stream::open(send, &service("d")).await.unwrap();
+                assert_eq!(end.err(), Some(("14".to_owned(), text.to_owned())));
+                assert!(start.elapsed() <= 10 * TICK);
+            };
+            for _ in 0..3 {
+                refused(&mut send).await;
+            }
+            assert_eq!(seen.count(Level::WARN, line), 1);
+            tokio::time::sleep(Duration::from_secs(61)).await;
+            refused(&mut send).await;
+            assert_eq!(seen.count(Level::WARN, line), 2);
+            assert!(silent(&mut streams[0], Duration::from_secs(1)).await);
+            streams[2].send.send_reset(h2::Reason::CANCEL);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let mut stream = Stream::open(&mut send, &service("d")).await?.unwrap();
+            snapshot(&mut stream).await?;
+            Ok(())
+        });
+        sim.run().unwrap();
+    });
+}
+
+// req: WIRE-001, ARC-6
+#[test]
+fn a_full_server_sends_agents_to_another() {
+    // rulings: M10-Q9, Q11; unsu texts.
+    let limits = StreamLimits::default();
+    fourth_is_refused(
+        StreamLimits {
+            of_one: 3,
+            ..limits
+        },
+        "this client has 3 subscriptions open at this server",
+        "a client has 3 subscriptions open",
+    );
+    fourth_is_refused(
+        StreamLimits { all: 3, ..limits },
+        "this server has 3 subscriptions open",
+        "3 subscriptions are open",
+    );
+    fourth_is_refused(
+        StreamLimits {
+            bytes: 3 * (4 << 10) + 1000,
+            ..limits
+        },
+        "this server holds as many subscribed services as it may",
+        "the services that agents subscribe to take more than",
+    );
+}
+
+// req: WIRE-001, WIRE-007, ARC-6
+#[test]
+fn other_calls_keep_their_sixteen() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut send = connect(1).await?;
+        let mut streams = Vec::new();
+        for _ in 0..20 {
+            streams.push(Stream::open(&mut send, &service("web")).await?.unwrap());
+        }
+        // agent.md §11.2 has both on one connection. The streams take no place of the calls.
+        for _ in 0..20 {
+            let (response, _stream) =
+                client::send_call(&mut send, "s", "/x/y", framed(&[])).await?;
+            let a = client::answer(response).await?;
+            a.refused("12", "unknown method /x/y");
+        }
+        for stream in &mut streams {
+            snapshot(stream).await?;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5, ARC-6
+#[test]
+fn a_large_service_is_refused_by_name() {
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
+    tracing::subscriber::with_default(logs, || {
+        let mut sim = support::sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            up(&c).await?;
+            register(1, &instance("n1", "a", "web", 1)).await?;
+            let mut send = connect(1).await?;
+            let mut web = Stream::open(&mut send, &service("web")).await?.unwrap();
+            assert_eq!(ports(&mut web).await?, [1]);
+            let mut huge = Stream::open(&mut send, &service("huge")).await?.unwrap();
+            assert_eq!(ports(&mut huge).await?, [0; 0]);
+            // Its checks take more than 8 MiB: the largest message that an agent takes.
+            register(1, &instance("n1", "h", "huge", 1)).await?;
+            assert_eq!(port(next(&mut huge).await?), 1);
+            for i in 0..3 {
+                let check = json!({"Node": "n1", "CheckID": format!("c{i}"), "ServiceID": "h",
+                    "Output": "x".repeat(3 << 20)});
+                let request = json!({"Node": "n1", "Address": "192.0.2.1", "Check": check});
+                register(1, &request).await?;
+            }
+            // ruling: M10-Q10; unsu text.
+            let why = "one instance is larger than 8 MiB by itself, which no agent takes: register fewer \
+                instances, or with less metadata and shorter check outputs";
+            let why = ("8".to_owned(), why.to_owned());
+            assert_eq!(end(&mut huge).await?, why);
+            let again = Stream::open(&mut send, &service("huge")).await?;
+            assert_eq!(again.err(), Some(why));
+            assert_eq!(seen.count(Level::WARN, "the service \"huge\""), 1);
+            // The other one goes on.
+            register(1, &instance("n1", "a", "web", 2)).await?;
+            assert_eq!(port(next(&mut web).await?), 2);
+            Ok(())
+        });
+        sim.run().unwrap();
+    });
 }

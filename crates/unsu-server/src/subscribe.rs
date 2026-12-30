@@ -6,6 +6,7 @@
 //! so a client that takes nothing holds one old version until it is told to end, and holds up nobody.
 
 use std::future::poll_fn;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ use unsu_rpc::subscribe::{Message as _, Payload, SubscribeRequest, head};
 
 use crate::Server;
 use crate::grpc_conn::{RESOURCE_EXHAUSTED, UNIMPLEMENTED, UNKNOWN};
+use crate::listen::{IpSlot, IpSlots};
+use crate::rare::Rare;
 use crate::view::{End, Latest, Message, Subscription, Version, way};
 
 /// How long a client may take nothing while something waits for it (unsu value).
@@ -43,6 +46,92 @@ const ROOM: usize = 1 << 20;
 const INVALID_ARGUMENT: u8 = 3;
 const ABORTED: u8 = 10;
 const UNAVAILABLE: u8 = 14;
+
+/// How much the streams of a server may take (unsu values).
+// rulings: M10-Q11, Q20
+#[derive(Clone, Copy, Debug)]
+pub struct StreamLimits {
+    /// The calls of one client address.
+    pub of_one: usize,
+    /// Those of all.
+    pub all: usize,
+    /// The bytes of all views with their rows.
+    pub bytes: usize,
+    /// Those that only slow streams still hold.
+    pub old_bytes: usize,
+}
+
+impl Default for StreamLimits {
+    fn default() -> Self {
+        Self {
+            of_one: 8192,
+            all: 32_768,
+            bytes: 192 << 20,
+            old_bytes: 64 << 20,
+        }
+    }
+}
+
+/// The subscriptions of all clients.
+pub(crate) struct Subscribers {
+    limits: StreamLimits,
+    ips: IpSlots,
+    free: Arc<Semaphore>,
+    /// The lines for one that asks too much, for all that do, and for this server being late.
+    of_one: Rare,
+    all: Rare,
+    late: Rare,
+}
+
+/// One of the subscriptions that there may be.
+pub(crate) struct Place {
+    _of_one: IpSlot,
+    _of_all: OwnedSemaphorePermit,
+}
+
+impl Subscribers {
+    pub(crate) fn new(limits: StreamLimits) -> Self {
+        Self {
+            limits,
+            ips: IpSlots::default(),
+            free: Arc::new(Semaphore::new(limits.all)),
+            of_one: Rare::default(),
+            all: Rare::default(),
+            late: Rare::default(),
+        }
+    }
+
+    pub(crate) fn open(&self) -> usize {
+        self.limits.all - self.free.available_permits()
+    }
+
+    /// A place for a client at `ip`.
+    ///
+    /// # Errors
+    /// A status that sends the client to another server (`agent.md` §11.4), and a line in the log.
+    // ruling: M10-Q9: unsu texts.
+    pub(crate) fn place(&self, ip: IpAddr) -> Result<Place, Status> {
+        let StreamLimits { of_one, all, .. } = self.limits;
+        let Some(slot) = IpSlot::take(&self.ips, ip, of_one) else {
+            if let Some(left_out) = self.of_one.due() {
+                tracing::warn!(%ip, left_out, "a client has {of_one} subscriptions open, the most that one address may have: further ones are sent to another server");
+            }
+            let text = format!("this client has {of_one} subscriptions open at this server");
+            return Err((UNAVAILABLE, text));
+        };
+        let Ok(permit) = Arc::clone(&self.free).try_acquire_owned() else {
+            if let Some(left_out) = self.all.due() {
+                tracing::warn!(%ip, left_out, "{all} subscriptions are open, the most that this server takes: further ones are sent to another server");
+            }
+            let text = format!("this server has {all} subscriptions open");
+            return Err((UNAVAILABLE, text));
+        };
+        Ok(Place {
+            _of_one: slot,
+            _of_all: permit,
+        })
+    }
+}
 
 /// `grpc-status` and `grpc-message`.
 pub(crate) type Status = (u8, String);
@@ -175,7 +264,7 @@ fn late(server: &Server) -> Status {
     } else {
         "this server has not caught up with the leader since its start"
     };
-    if let Some(left_out) = server.0.subscribe_late.due() {
+    if let Some(left_out) = server.0.subscribers.late.due() {
         tracing::warn!(left_out, "sent an agent to another server: {why}");
     }
     (UNAVAILABLE, why.to_owned())

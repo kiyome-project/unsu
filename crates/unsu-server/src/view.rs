@@ -28,11 +28,6 @@ use crate::offload::offload;
 use crate::raft::logged;
 use crate::rare::Rare;
 
-/// The bytes of all views with their rows, and those that only slow streams still hold (unsu values).
-// rulings: M10-Q11, Q20
-const NOW_MAX: usize = 192 << 20;
-const OLD_MAX: usize = 64 << 20;
-
 /// What helps when a service cannot be sent: an agent filters what it gets itself (unsu text).
 const WAY_OUT: &str = "register fewer instances, or with less metadata and shorter check outputs";
 
@@ -744,6 +739,8 @@ async fn run(
 /// What `Subscribe` takes at a server ([`crate::Server::subscriptions`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Subscriptions {
+    /// The calls that run.
+    pub streams: usize,
     /// The services that somebody subscribed to, each in one spelling.
     pub views: usize,
     /// The bytes held for them.
@@ -757,7 +754,7 @@ pub(crate) struct Views(Arc<Shared>);
 
 impl Views {
     /// Views that hold at most `now_max` bytes together, and old versions `old_max`.
-    fn new(now_max: usize, old_max: usize) -> Self {
+    pub(crate) fn new(now_max: usize, old_max: usize) -> Self {
         Self(Arc::new(Shared {
             views: Mutex::default(),
             budget: Arc::new(Budget::new(now_max, old_max)),
@@ -767,9 +764,10 @@ impl Views {
         }))
     }
 
-    pub(crate) fn subscriptions(&self) -> Subscriptions {
+    pub(crate) fn subscriptions(&self, streams: usize) -> Subscriptions {
         let views = &self.0.views;
         Subscriptions {
+            streams,
             views: views.lock().unwrap_or_else(PoisonError::into_inner).len(),
             bytes: self.0.budget.now.load(Ordering::Relaxed),
             old_bytes: self.0.budget.old.load(Ordering::Relaxed),
@@ -803,12 +801,6 @@ impl Views {
                 return Ok(Subscription { latest, view });
             }
         }
-    }
-}
-
-impl Default for Views {
-    fn default() -> Self {
-        Self::new(NOW_MAX, OLD_MAX)
     }
 }
 

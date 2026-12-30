@@ -316,6 +316,8 @@ pub struct Opts {
     pub chunk_bytes: Option<u64>,
     /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
     pub ip_addrs: bool,
+    /// Overrides `ServerOptions::stream_limits`.
+    pub stream_limits: Option<unsu_server::StreamLimits>,
     /// Further `performance` lines of host `i` at `i - 1`.
     pub host_performance: Vec<String>,
     /// Further top-level HCL of host `i` at `i - 1`.
@@ -414,7 +416,7 @@ impl Cluster {
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
             let (snapshot_limits, chunk_bytes) = (opts.snapshot_limits, opts.chunk_bytes);
-            let ip_addrs = opts.ip_addrs;
+            let (ip_addrs, stream_limits) = (opts.ip_addrs, opts.stream_limits);
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
                 Arc::clone(&cluster.frames[i - 1]),
@@ -444,6 +446,9 @@ impl Cluster {
                     }
                     if let Some(b) = chunk_bytes {
                         opts.timings.chunk_bytes = b;
+                    }
+                    if let Some(l) = stream_limits {
+                        opts.stream_limits = l;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),

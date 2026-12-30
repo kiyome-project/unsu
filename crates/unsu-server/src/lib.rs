@@ -866,4 +866,5 @@ pub use server::{
     start_warnings,
 };
 pub use snapshot_conn::{Archive, SNAPSHOT_BYTE, SnapshotSlot, Snapshots};
+pub use subscribe::StreamLimits;
 pub use view::Subscriptions;
