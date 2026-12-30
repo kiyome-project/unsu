@@ -1,38 +1,42 @@
 //! What a client agent asks its servers once for all queries (ruling: M9-Q16).
 //!
 //! The bound at the servers, beside the one read of each lookup: within any second 258 reads for all
-//! clients and 130 for one (an IPv6 one with its /64), which are two for each of 128 or 64
-//! questions, of any server and of the leader, and the list of all nodes from both; so 16 MiB or
-//! 8 MiB in replies below [`unsu_server::LARGE`], and of larger ones 8 at a time for UDP and 8 for
-//! TCP, those of the lookups included.
+//! clients and 34 for one (an IPv6 one with its /64), which are two for each of 128 or 16 questions,
+//! of any server and of the leader, and the list of all nodes from both; so 16 MiB or some 2 MiB in
+//! replies below [`unsu_server::LARGE`], and of larger ones 8 at a time for UDP and 8 for TCP, those
+//! of the lookups included, and the two lists.
 //!
 //! With a low `max_stale` a stale reply can cost one read more at the leader. Not in the bound: while
 //! a server lacks a name that the leader has, each lookup of it reads it there once.
 //!
-//! A question keeps its place until its answer is a second old, so the places are the bound: nothing
+//! A question keeps its place until a second after its answer, so the places are the bound: nothing
 //! is counted.
 
 use std::collections::HashMap;
 use std::future::poll_fn;
 use std::net::IpAddr;
 use std::pin::pin;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use hickory_proto::rr::Name;
-use tokio::sync::watch;
-use tokio::time::{Instant, timeout};
+use tokio::sync::{Semaphore, watch};
+use tokio::time::{Instant, sleep, timeout};
 use unsu_server::{Conn, Conns, has_place, place, places, with_places};
 
 use crate::find::{LOOKUP_TIME, NAMES_EVERY};
 use crate::lookup::Lookup;
 
-/// The questions of all clients within [`NAMES_EVERY`]; one client has half (unsu value).
-const QUESTIONS: u32 = 128;
+/// The questions of all clients within [`NAMES_EVERY`], and those of one client (unsu
+/// values).
+const QUESTIONS: u64 = 128;
+const OF_CLIENT: u32 = 16;
 
 enum State<T> {
     Asked,
     /// The reply is large.
     Long,
+    /// It was large, and there was no place for long work.
+    Refused,
     /// Since when it is there.
     Here(Instant, Result<T, String>),
 }
@@ -47,10 +51,13 @@ impl<T> Clone for Shared<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> Shared<T> {
-    /// Asks in a task of its own, so whoever waits for it may go. A large reply takes one of the
-    /// places of this caller, as if it had asked itself.
-    pub(crate) fn ask(ask: impl Future<Output = Result<T, String>> + Send + 'static) -> Self {
-        let long = places();
+    /// Asks in a task of its own, so whoever waits for it may go. A large reply takes one of `long`.
+    /// `place` goes back [`NAMES_EVERY`] after the answer, whatever that is.
+    pub(crate) fn ask(
+        long: Option<Arc<Semaphore>>,
+        place: Option<Conn>,
+        ask: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Self {
         let (tx, rx) = watch::channel(State::Asked);
         tokio::spawn(async move {
             let told = async {
@@ -76,19 +83,22 @@ impl<T: Clone + Send + Sync + 'static> Shared<T> {
                     None => Some(told.await),
                 }
             };
-            // unsu texts
-            let answer = match timeout(LOOKUP_TIME, told).await {
-                Ok(Some(answer)) => answer,
-                Ok(None) => Err("too many lookups with long work".to_owned()),
-                Err(_) => Err("the servers did not answer in time".to_owned()),
-            };
-            tx.send_replace(State::Here(Instant::now(), answer));
+            // unsu text
+            let late = |_| Some(Err("the servers did not answer in time".to_owned()));
+            let answer = timeout(LOOKUP_TIME, told).await.unwrap_or_else(late);
+            let here = |answer| State::Here(Instant::now(), answer);
+            tx.send_replace(answer.map_or(State::Refused, here));
+            if place.is_some() {
+                sleep(NAMES_EVERY).await;
+            }
+            drop(place);
         });
         Self(rx)
     }
 
-    /// The answer. Whoever waits for a large reply takes a place as well.
-    pub(crate) async fn get(mut self) -> Result<T, String> {
+    /// The answer; `None` if there was no place for a large reply. Whoever waits for one takes a place
+    /// as well.
+    pub(crate) async fn get(mut self) -> Option<Result<T, String>> {
         let is_long = {
             let state = self.0.wait_for(|s| !matches!(s, State::Asked)).await;
             matches!(state.as_deref(), Ok(State::Long))
@@ -96,19 +106,13 @@ impl<T: Clone + Send + Sync + 'static> Shared<T> {
         if is_long {
             place().await;
         }
-        let state = self.0.wait_for(|s| matches!(s, State::Here(..))).await;
+        let is_there = |s: &State<T>| matches!(s, State::Refused | State::Here(..));
+        let state = self.0.wait_for(is_there).await;
         match state.as_deref() {
-            Ok(State::Here(_, answer)) => answer.clone(),
+            Ok(State::Here(_, answer)) => Some(answer.clone()),
+            Ok(_) => None,
             // unsu text
-            _ => Err("the lookup ended without an answer".to_owned()),
-        }
-    }
-
-    /// The answer, if one is there and no error.
-    pub(crate) fn good(&self) -> Option<T> {
-        match &*self.0.borrow() {
-            State::Here(_, answer) => answer.as_ref().ok().cloned(),
-            _ => None,
+            Err(_) => Some(Err("the lookup ended without an answer".to_owned())),
         }
     }
 
@@ -116,7 +120,8 @@ impl<T: Clone + Send + Sync + 'static> Shared<T> {
     pub(crate) fn is_kept(&self) -> bool {
         match &*self.0.borrow() {
             State::Here(at, _) => at.elapsed() < NAMES_EVERY,
-            _ => self.0.has_changed().is_ok(),
+            State::Refused => false,
+            State::Asked | State::Long => self.0.has_changed().is_ok(),
         }
     }
 }
@@ -131,11 +136,12 @@ type Answer = Shared<Option<Name>>;
 #[derive(Default)]
 pub(crate) struct Questions {
     places: Conns,
-    asked: Mutex<HashMap<Question, (Answer, Conn)>>,
+    asked: Mutex<HashMap<Question, Answer>>,
 }
 
 impl Questions {
-    /// The answer to `question`: the one that is kept, else that of `ask`, as [`Shared::ask`].
+    /// The answer to `question`: the one that is kept, else that of `ask`, as [`Shared::ask`] with the
+    /// places of this lookup.
     ///
     /// # Errors
     /// That of `ask`, or there is no place.
@@ -145,23 +151,38 @@ impl Questions {
         client: IpAddr,
         ask: impl Future<Output = Result<Option<Name>, String>> + Send + 'static,
     ) -> Result<Option<Name>, String> {
-        let answer = {
-            let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
-            asked.retain(|_, (answer, _)| answer.is_kept());
-            if let Some((answer, _)) = asked.get(&question) {
-                answer.clone()
-            } else {
-                let place = self
-                    .places
-                    .take(network(client), QUESTIONS / 2, QUESTIONS.into());
+        let mut ask = Some(ask);
+        loop {
+            let answer = self.share(&question, client, &mut ask)?;
+            match (answer.get().await, &ask) {
+                (Some(answer), _) => return answer,
                 // unsu text
-                let place = place.map_err(|_| "too many names that a server does not know")?;
-                let answer = Shared::ask(ask);
-                asked.insert(question, (answer.clone(), place));
-                answer
+                (None, None) => return Err("too many lookups with long work".to_owned()),
+                // There was no place for another lookup. This one may have one.
+                (None, Some(_)) => {}
             }
-        };
-        answer.get().await
+        }
+    }
+
+    /// The answer that is kept, else that of `ask`, which is gone then.
+    fn share(
+        &self,
+        question: &Question,
+        client: IpAddr,
+        ask: &mut Option<impl Future<Output = Result<Option<Name>, String>> + Send + 'static>,
+    ) -> Result<Answer, String> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.retain(|_, answer| answer.is_kept());
+        if let Some(answer) = asked.get(question) {
+            return Ok(answer.clone());
+        }
+        let place = self.places.take(network(client), OF_CLIENT, QUESTIONS);
+        // unsu text
+        let place = place.map_err(|_| "too many names that a server does not know")?;
+        let ask = ask.take().ok_or("asked twice")?;
+        let answer = Shared::ask(places(), Some(place), ask);
+        asked.insert(question.clone(), answer.clone());
+        Ok(answer)
     }
 }
 
@@ -176,11 +197,7 @@ fn network(client: IpAddr) -> IpAddr {
 #[cfg(test)]
 mod tests {
     use std::future::{pending, ready};
-    use std::sync::Arc;
     use std::time::Duration;
-
-    use tokio::sync::Semaphore;
-    use tokio::time::{advance, sleep};
 
     use super::*;
 
@@ -206,7 +223,7 @@ mod tests {
         assert!(timeout(NAMES_EVERY, first).await.is_err());
         let get = |i, text| questions.get(Some(address(i)), ip(2), ready(Ok(Some(name(text)))));
         assert_eq!(get(1, "b").await, Ok(Some(name("a"))));
-        advance(NAMES_EVERY).await;
+        a_moment_later().await;
         assert_eq!(get(1, "c").await, Ok(Some(name("c"))));
 
         let start = Instant::now();
@@ -215,8 +232,13 @@ mod tests {
         assert_eq!(start.elapsed(), LOOKUP_TIME);
         // An error is kept too.
         assert!(get(2, "d").await.is_err());
-        advance(NAMES_EVERY).await;
+        a_moment_later().await;
         assert_eq!(get(2, "d").await, Ok(Some(name("d"))));
+    }
+
+    /// Until what was answered before is not kept, and its place is free.
+    async fn a_moment_later() {
+        sleep(NAMES_EVERY + Duration::from_millis(1)).await;
     }
 
     // req: SEC-007
@@ -239,18 +261,18 @@ mod tests {
             IpAddr::V6(bits.into())
         };
         // One host with many addresses.
-        assert_eq!(asked(&q, &mut new, |i| v6(0, i)).await, 64);
+        assert_eq!(asked(&q, &mut new, |i| v6(0, i)).await, 16);
         // Many networks have what is left.
-        assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 64);
+        assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 112);
         assert_eq!(q.asked.lock().unwrap().len(), 128);
         // One that is kept is answered.
         let kept = q.get(Some(address(1)), v6(0, 1), pending());
         assert_eq!(kept.await, Ok(None));
         for _ in 0..3 {
-            advance(NAMES_EVERY).await;
+            a_moment_later().await;
             assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 128);
         }
-        advance(NAMES_EVERY / 2).await;
+        sleep(NAMES_EVERY / 2).await;
         assert_eq!(asked(&q, &mut new, |i| v6(i, 1)).await, 0);
     }
 
@@ -258,28 +280,38 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_large_reply_takes_places() {
         // ruling: M6-Q20
-        let long = Arc::new(Semaphore::new(2));
+        let q = Questions::default();
         let large = async || {
-            let ask = async {
-                place().await;
-                sleep(Duration::from_secs(2)).await;
-                Ok(1)
-            };
-            let shared = with_places(Arc::clone(&long), async { Shared::ask(ask) });
-            shared.await.unwrap()
+            place().await;
+            sleep(Duration::from_secs(2)).await;
+            Ok(Some(name("a")))
         };
-        let wait = |answer: &Shared<i32>| with_places(Arc::clone(&long), answer.clone().get());
-        let answer = large().await;
-        let mut first = Box::pin(wait(&answer));
+        let client = |i: u8| IpAddr::from([10, 0, 0, i]);
+        let get = |long: &Arc<Semaphore>, i| {
+            let answer = q.get(Some(address(1)), client(i), large());
+            with_places(Arc::clone(long), answer)
+        };
+        let (none, two) = (Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(2)));
+        // Who has no place is refused, alone and at once.
+        let (refused, answered) = tokio::join!(get(&none, 1), get(&two, 2));
+        assert!(refused.unwrap().is_err());
+        assert_eq!(answered, Some(Ok(Some(name("a")))));
+        assert_eq!(two.available_permits(), 2);
+        a_moment_later().await;
+        // The servers were asked all the same.
+        assert!(get(&none, 1).await.unwrap().is_err());
+        assert!(q.places.take(client(1), 1, 9).is_err());
+        a_moment_later().await;
+        assert!(q.places.take(client(1), 1, 9).is_ok());
+
+        let mut first = Box::pin(get(&two, 1));
         assert!(timeout(NAMES_EVERY, &mut first).await.is_err());
         // The task and the first who waits have both places.
-        assert_eq!(long.available_permits(), 0);
-        assert_eq!(wait(&answer).await, None);
-        let refused = large().await;
-        assert!(refused.get().await.is_err());
-        assert_eq!(first.await, Some(Ok(1)));
-        assert_eq!(long.available_permits(), 2);
-        // Who comes later waits for nothing.
-        assert_eq!(wait(&answer).await, Some(Ok(1)));
+        assert_eq!(two.available_permits(), 0);
+        assert_eq!(get(&two, 2).await, None);
+        assert_eq!(first.await, Some(Ok(Some(name("a")))));
+        assert_eq!(two.available_permits(), 2);
+        // Who comes later needs none.
+        assert_eq!(get(&none, 2).await, Some(Ok(Some(name("a")))));
     }
 }

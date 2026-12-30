@@ -64,6 +64,11 @@ struct Inner {
     /// What a client agent has in place of `names`: the nodes, as the leader and as any server has
     /// them, and what it asks about other addresses and about names that a server lacks.
     nodes: [std::sync::Mutex<Option<Shared<Arc<Nodes>>>>; 2],
+    /// The last ones of any server.
+    last_nodes: std::sync::Mutex<Option<Arc<Nodes>>>,
+    /// The places for the two lists of nodes, if they are large: a lookup of others that has none
+    /// must not be without a list.
+    lists: Arc<Semaphore>,
     questions: Questions,
     failed: Rare,
     /// The places for long work, of UDP and of TCP.
@@ -94,6 +99,8 @@ impl Dns {
             env,
             names: Names::default(),
             nodes: Default::default(),
+            last_nodes: std::sync::Mutex::default(),
+            lists: Arc::new(Semaphore::new(2)),
             questions: Questions::default(),
             failed: Rare::default(),
             long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
@@ -543,24 +550,41 @@ impl Inner {
         client: SocketAddr,
         stale: bool,
     ) -> Result<Option<Name>, String> {
+        let last = || {
+            self.last_nodes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
         let nodes = {
             let [of_leader, of_any] = &self.nodes;
             let kept = if stale { of_any } else { of_leader };
             let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
             let now = kept.as_ref().filter(|nodes| nodes.is_kept()).cloned();
             now.unwrap_or_else(|| {
-                let last = kept.as_ref().and_then(Shared::good);
-                let last = last.filter(|_| stale);
                 let inner = Arc::clone(self);
-                let ask = async move {
-                    let nodes = inner.nodes(client, stale).await;
-                    let max = inner.config.dns.max_stale;
-                    nodes.or_else(|e| last.filter(|l| l.read_at.elapsed() <= max).ok_or(e))
-                };
-                kept.insert(Shared::ask(Box::pin(ask))).clone()
+                let ask = async move { inner.nodes(client, stale).await };
+                let lists = Some(Arc::clone(&self.lists));
+                kept.insert(Shared::ask(lists, None, Box::pin(ask))).clone()
             })
         };
-        Ok(nodes.get().await?.names.get(&ip).cloned())
+        // unsu text
+        let nodes = nodes.get().await;
+        let nodes = nodes.unwrap_or_else(|| Err("no place for the list of nodes".into()));
+        let nodes = match nodes {
+            Ok(nodes) => {
+                let mut last = last();
+                if stale && last.as_ref().is_none_or(|l| l.read_at < nodes.read_at) {
+                    *last = Some(Arc::clone(&nodes));
+                }
+                nodes
+            }
+            Err(e) => {
+                let last = last().clone().filter(|_| stale);
+                let max = self.config.dns.max_stale;
+                last.filter(|l| l.read_at.elapsed() <= max).ok_or(e)?
+            }
+        };
+        Ok(nodes.names.get(&ip).cloned())
     }
 
     async fn nodes(&self, client: SocketAddr, stale: bool) -> Result<Arc<Nodes>, String> {
