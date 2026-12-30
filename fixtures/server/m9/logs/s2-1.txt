@@ -1,0 +1,183 @@
+  12.853 === consul-template -once, key: {{ key "app/a" }}
+  18.735    GET /v1/kv/app/a?stale=&wait=60000ms -> 200, index 20, 0.00 s
+  18.735       its headers: {"Accept-Encoding": "gzip", "Content-Type": "application/json; charset=utf-8", "User-Agent": "Go-http-client/1.1"}
+  19.236    tool1: exit code 0, output: > /tmp/out
+  19.473 === consul-template -once, keyOrDefault, not there: {{ keyOrDefault "app/none" "d" }}
+  21.466    GET /v1/kv/app/none?stale=&wait=60000ms -> 404, index 22, 0.00 s
+  22.112    tool2: exit code 0, output: > /tmp/out
+  22.293 === consul-template -once, keyExists: {{ keyExists "app/a" }}
+  23.396    GET /v1/kv/app/a?stale=&wait=60000ms -> 200, index 20, 0.00 s
+  23.907    tool3: exit code 0, output: > /tmp/out
+  24.093 === consul-template -once, keyExistsGet: {{ with keyExistsGet "app/a" }}{{ .Value }}{{ end }}
+  25.473    tool4: exit code 14, output: 2026-12-30T11:48:42.129Z [ERR] (cli) /tmp/t.ctmpl: parse: template: :1: function "keyExistsGet" not defined
+  25.753 === consul-template -once, ls: {{ range ls "app" }}{{ .Key }}={{ .Value }} {{ end }}
+  27.815    GET /v1/kv/app?recurse=&stale=&wait=60000ms -> 200, index 22, 0.00 s
+  29.194    tool5: exit code 0, output: > /tmp/out
+  29.446 === consul-template -once, safeLs: {{ range safeLs "app" }}{{ .Key }} {{ end }}
+  30.789    GET /v1/kv/app?recurse=&stale=&wait=60000ms -> 200, index 22, 0.00 s
+  31.524    tool6: exit code 0, output: > /tmp/out
+  31.755 === consul-template -once, tree: {{ range tree "app" }}{{ .Key }} {{ end }}
+  33.226    GET /v1/kv/app?recurse=&stale=&wait=60000ms -> 200, index 22, 0.01 s
+  33.917    tool7: exit code 0, output: > /tmp/out
+  34.454 === consul-template -once, key of a datacenter: {{ key "app/a@dc1" }}
+  35.855    GET /v1/kv/app/a?dc=dc1&stale=&wait=60000ms -> 200, index 20, 0.00 s
+  36.504    tool8: exit code 0, output: > /tmp/out
+  36.689 === consul-template -once, service: {{ range service "web" }}{{ .Address }}:{{ .Port }} {{ .Status }} {{ end }}
+  37.755    GET /v1/health/service/web?passing=1&stale=&wait=60000ms -> 200, index 23, 0.00 s
+  38.124    tool9: exit code 0, output: > /tmp/out
+  38.332 === consul-template -once, service with a tag: {{ range service "t.web" }}{{ .ID }} {{ end }}
+  39.592    GET /v1/health/service/web?passing=1&stale=&tag=t&wait=60000ms -> 200, index 23, 0.00 s
+  40.348    tool10: exit code 0, output: > /tmp/out
+  40.624 === consul-template -once, service, near: {{ range service "web@dc1~_agent" }}{{ .ID }} {{ end }}
+  41.611    GET /v1/health/service/web?dc=dc1&near=_agent&passing=1&stale=&wait=60000ms -> 200, index 23, 0.00 s
+  42.240    tool11: exit code 0, output: > /tmp/out
+  42.408 === consul-template -once, service, any: {{ range service "web|any" }}{{ .ID }} {{ end }}
+  43.238    GET /v1/health/service/web?stale=&wait=60000ms -> 200, index 23, 0.00 s
+  43.400    tool12: exit code 0, output: > /tmp/out
+  43.599 === consul-template -once, service, passing and warning: {{ range service "web|passing,warning" }}{{ .ID }} {{ end }}
+  44.256    GET /v1/health/service/web?stale=&wait=60000ms -> 200, index 23, 0.00 s
+  44.593    tool13: exit code 0, output: > /tmp/out
+  44.698 === consul-template -once, services: {{ range services }}{{ .Name }} {{ .Tags }} {{ end }}
+  49.605    GET /v1/catalog/services?stale=&wait=60000ms -> 200, index 23, 0.00 s
+  50.028    tool14: exit code 0, output: > /tmp/out
+  50.248 === consul-template -once, nodes: {{ range nodes }}{{ .Node }} {{ end }}
+  51.428    GET /v1/catalog/nodes?stale=&wait=60000ms -> 200, index 23, 0.00 s
+  52.079    tool15: exit code 0, output: > /tmp/out
+  52.316 === consul-template -once, node, of the agent: {{ with node }}{{ .Node.Node }} {{ range .Services }}{{ .Service }} {{ end }}{{ end }}
+  53.810    GET /v1/agent/self -> 200, index None, 0.00 s
+  53.815    GET /v1/catalog/node/s1?stale=&wait=60000ms -> 200, index 19, 0.00 s
+  54.648    tool16: exit code 0, output: > /tmp/out
+  54.975 === consul-template -once, node: {{ with node "n1" }}{{ .Node.Address }}{{ end }}
+  56.526    GET /v1/catalog/node/n1?stale=&wait=60000ms -> 200, index 23, 0.00 s
+  57.021    tool17: exit code 0, output: > /tmp/out
+  57.481 === consul-template -once, datacenters: {{ datacenters }}
+  58.979    GET /v1/catalog/datacenters -> 200, index None, 0.00 s
+  67.445    tool18: exit code 0, output: > /tmp/out
+  67.802 === consul-template -once, connect: {{ range connect "web" }}{{ .ID }} {{ end }}
+  69.465    GET /v1/health/connect/web?passing=1&stale=&wait=60000ms -> 200, index 23, 0.00 s
+  69.866    tool19: exit code 0, output: > /tmp/out
+  70.304 === consul-template -once, caRoots: {{ range caRoots }}{{ .Name }}{{ end }}
+  72.039    GET /v1/agent/connect/ca/roots?stale=&wait=60000ms -> 200, index 11, 0.00 s
+  72.835    tool20: exit code 0, output: > /tmp/out
+  73.209 === consul-template -once, caLeaf: {{ with caLeaf "web" }}{{ .Service }}{{ end }}
+  74.799    GET /v1/agent/connect/ca/leaf/web?stale=&wait=60000ms -> 200, index 29, 0.04 s
+  75.255    tool21: exit code 0, output: > /tmp/out
+  75.574 === consul-template -once, partitions: {{ range partitions }}{{ .Name }}{{ end }}
+  77.819    GET /v1/partitions?stale=&wait=60000ms -> 404, index None, 0.01 s
+  78.077    GET /v1/partitions?stale=&wait=60000ms -> 404, index None, 0.00 s
+  78.582    GET /v1/partitions?stale=&wait=60000ms -> 404, index None, 0.00 s
+  79.591    GET /v1/partitions?stale=&wait=60000ms -> 404, index None, 0.00 s
+  81.606    GET /v1/partitions?stale=&wait=60000ms -> 404, index None, 0.00 s
+  85.621    GET /v1/partitions?stale=&wait=60000ms -> 404, index None, 0.00 s
+  93.079    tool22: exit code none, it still runs after 15 s, output: 2026-12-30T11:49:34.788Z [WARN] (view) list.partitions: Partitions are an enterprise feature: Unexpected response code: 404 (Invalid URL path: not a recognized HTTP API endpoint) (retry attempt 1 after "250ms") | 2026-12-30T11:49:34.788Z [ERR] (runner) sending server error back to caller | 2026-12-30T11:49:35.043Z [WARN] (view) list.partitions: Partitions are an enterprise feature: Unexpected response code: 404 (Invalid URL path: not a recognized HTTP API endpoint) (retry attempt 2 after "500ms"
+  95.662 === consul-template -once, exportedServices: {{ range exportedServices "default" }}{{ .Service }}{{ end }}
+  97.023    GET /v1/exported-services?partition=default&stale=&wait=60000ms -> 400, index None, 0.00 s
+  97.278    GET /v1/exported-services?partition=default&stale=&wait=60000ms -> 400, index None, 0.00 s
+  97.783    GET /v1/exported-services?partition=default&stale=&wait=60000ms -> 400, index None, 0.00 s
+  98.787    GET /v1/exported-services?partition=default&stale=&wait=60000ms -> 400, index None, 0.00 s
+ 100.799    GET /v1/exported-services?partition=default&stale=&wait=60000ms -> 400, index None, 0.00 s
+ 104.815    GET /v1/exported-services?partition=default&stale=&wait=60000ms -> 400, index None, 0.00 s
+ 112.272    tool23: exit code none, it still runs after 15 s, output: 2026-12-30T11:49:53.989Z [WARN] (view) list.exportedServices(default): Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature) (retry attempt 1 after "250ms") | 2026-12-30T11:49:53.989Z [ERR] (runner) sending server error back to caller | 2026-12-30T11:49:54.243Z [WARN] (view) list.exportedServices(default): Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature) (retry attempt 2 a
+ 114.680 === envconsul -once, -prefix
+ 115.405    GET /v1/kv/app?recurse=&stale= -> 200, index 22, 0.01 s
+ 116.223    tool24: exit code 0, output: PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin | HOME=/home/envconsul | HOSTNAME=804b6637c50f | b=2 | container=podman | PRODUCT_NAME=envconsul | a=1 | sub/c=3 | BIN_NAME=envconsul
+ 116.675 === envconsul -once, -service-query, whole prefix
+ 117.293    GET /v1/catalog/service/web?stale= -> 200, index 23, 0.00 s
+ 117.804    tool25: exit code 0, output: PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin | container=podman | HOSTNAME=859aa25d6996 | web/id=web | web/address= | web/port=80 | BIN_NAME=envconsul | PRODUCT_NAME=envconsul | HOME=/home/envconsul | web/name=web | web/tag=t
+ 118.381 === envconsul -once, -upcase -sanitize
+ 119.051    GET /v1/kv/app?recurse=&stale= -> 200, index 22, 0.00 s
+ 119.640    tool26: exit code 0, output: HOME=/home/envconsul | B=2 | SUB_C=3 | container=podman | PRODUCT_NAME=envconsul | PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin | HOSTNAME=72aa2a8c4d7b | A=1 | BIN_NAME=envconsul
+ 119.937 === envconsul -once, -prefix that is not there
+ 120.556    GET /v1/kv/none?recurse=&stale= -> 404, index 22, 0.00 s
+ 120.914    tool27: exit code 0, output: container=podman | HOME=/home/envconsul | HOSTNAME=0e41352fd121 | BIN_NAME=envconsul | PRODUCT_NAME=envconsul | PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ 121.174 === consul-template that stays: a key, a service, a list; then changes, 70 s of quiet, the server away for 10 s
+ 123.165    GET /v1/kv/app/none?stale=&wait=60000ms -> 404, index 22, 0.00 s
+ 123.166    GET /v1/kv/app/a?stale=&wait=60000ms -> 200, index 20, 0.01 s
+ 123.170    GET /v1/health/service/web?passing=1&stale=&wait=60000ms -> 200, index 23, 0.00 s
+ 123.175    GET /v1/kv/app/none?index=22&stale=&wait=60000ms -> 404, index 35, 62.05 s
+ 123.180    GET /v1/kv/app?recurse=&stale=&wait=60000ms -> 200, index 22, 0.01 s
+ 123.185    GET /v1/health/service/web?index=23&passing=1&stale=&wait=60000ms -> 200, index 36, 8.84 s
+ 123.192    GET /v1/kv/app/a?index=20&stale=&wait=60000ms -> 200, index 35, 5.82 s
+ 123.193    GET /v1/kv/app?index=22&recurse=&stale=&wait=60000ms -> 200, index 35, 5.82 s
+ 123.984    GET /v1/kv/app?recurse=&stale= -> 200, index 22, 0.00 s
+ 123.990    GET /v1/kv/app?index=22&recurse=&stale= -> 200, index 35, 5.02 s
+ 128.996 s1: PUT /v1/kv/app/a "changed" -> 200 true
+ 129.056    GET /v1/kv/app?index=35&recurse=&stale= -> the connection ends, index None, 77.89 s
+ 129.059    GET /v1/kv/app?index=35&recurse=&stale=&wait=60000ms -> 200, index 35, 62.03 s
+ 129.060    GET /v1/kv/app/a?index=35&stale=&wait=60000ms -> 200, index 35, 63.57 s
+ 132.011 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 81, "Tags": ["t"]}} -> 200 true
+ 132.072    GET /v1/health/service/web?index=36&passing=1&stale=&wait=60000ms -> 200, index 36, 60.00 s
+ 185.228    GET /v1/kv/app/none?index=35&stale=&wait=60000ms -> the connection ends, index None, 21.72 s
+ 191.136    GET /v1/kv/app?index=35&recurse=&stale=&wait=60000ms -> the connection ends, index None, 15.81 s
+ 192.121    GET /v1/health/service/web?index=36&passing=1&stale=&wait=60000ms -> the connection ends, index None, 14.83 s
+ 192.668    GET /v1/kv/app/a?index=35&stale=&wait=60000ms -> the connection ends, index None, 14.28 s
+ 202.027 === KILL to s1
+ 206.953    GET /v1/kv/app?index=35&recurse=&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 206.955    GET /v1/kv/app/none?index=35&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 206.957    GET /v1/health/service/web?index=36&passing=1&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 206.961    GET /v1/kv/app?index=35&recurse=&stale= -> the connection ends, index None, 0.00 s
+ 206.962    GET /v1/kv/app/a?index=35&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 207.207    GET /v1/kv/app?index=35&recurse=&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 207.209    GET /v1/health/service/web?index=36&passing=1&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 207.210    GET /v1/kv/app/none?index=35&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 207.216    GET /v1/kv/app/a?index=35&stale=&wait=60000ms -> the connection ends, index None, 0.00 s
+ 207.273    s1 has ended, exit code 137
+ 207.711    GET /v1/kv/app?index=35&recurse=&stale=&wait=60000ms -> 200, index 48, 39.91 s
+ 207.713    GET /v1/health/service/web?index=36&passing=1&stale=&wait=60000ms -> 200, index 36, 95.49 s
+ 207.716    GET /v1/kv/app/none?index=35&stale=&wait=60000ms -> 404, index 55, 98.10 s
+ 207.719    GET /v1/kv/app/a?index=35&stale=&wait=60000ms -> 200, index 48, 39.90 s
+ 217.273 === s1 starts
+ 247.602 s1: PUT /v1/kv/app/a "changed again" -> 200 true
+ 247.620    GET /v1/kv/app?index=48&recurse=&stale=&wait=60000ms -> 200, index 55, 33.17 s
+ 247.644    GET /v1/kv/app/a?index=48&stale=&wait=60000ms -> 200, index 55, 33.15 s
+ 262.821    tool28: SIGTERM does not end it
+ 264.600    tool28: exit code 12 after SIGINT, output: 2026-12-30T11:51:43.917Z [WARN] (view) kv.list(app): Get "http://10.92.110.1:8500/v1/kv/app?index=35&recurse=&stale=&wait=60000ms": EOF (retry attempt 1 after "250ms") | 2026-12-30T11:51:43.917Z [ERR] (runner) sending server error back to caller | 2026-12-30T11:51:43.920Z [WARN] (view) health.service(web|passing): Get "http://10.92.110.1:8500/v1/health/service/web?index=36&passing=1&stale=&wait=60000ms": EOF (retry attempt 1 after "250ms") | 2026-12-30T11:51:43.920Z [ERR] (runner) sending server
+ 266.479    tool29: exit code 255 after SIGTERM, output: 2026-12-30T11:52:42.394Z [ERROR] envconsul: unexpected exit from subprocess (-1)
+ 267.648 === two consul-templates with -dedup
+ 270.379    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?stale=&wait=60000ms -> 404, index 48, 0.00 s
+ 270.381    PUT /v1/session/create -> 200, index None, 0.02 s, body {"Behavior":"delete","LockDelay":"1ms","Name":"Consul-Template de-duplication","TTL":"15.000000s"}
+ 270.384    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=48&stale=&wait=60000ms -> 200, index 52, 0.04 s
+ 270.403    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?wait=15000ms -> 404, index 48, 0.00 s
+ 270.409    PUT /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?acquire=5dbb2833-70dd-36f5-db95-f3e28d8fbedd&flags=3304740253564472344 -> 200, index None, 0.02 s, body __NO_DATA__
+ 270.409       its headers: {"Accept-Encoding": "gzip", "Content-Type": "application/octet-stream", "User-Agent": "Go-http-client/1.1"}
+ 270.468    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent= -> 200, index 52, 0.00 s
+ 270.468    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=52&stale=&wait=60000ms -> 200, index 53, 0.03 s
+ 270.471    GET /v1/kv/app/a?stale=&wait=60000ms -> 200, index 48, 0.00 s
+ 270.477    GET /v1/kv/app/a?index=48&stale=&wait=60000ms -> 200, index 55, 10.32 s
+ 270.484    PUT /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?flags=3304740253564472344 -> 200, index None, 0.01 s, body (138 bytes)
+ 270.516    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent=&index=52 -> 200, index 53, 0.00 s
+ 270.571    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent=&index=53 -> 200, index 56, 10.29 s
+ 272.797    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?stale=&wait=60000ms -> 200, index 53, 0.00 s
+ 272.799    PUT /v1/session/create -> 200, index None, 0.03 s, body {"Behavior":"delete","LockDelay":"1ms","Name":"Consul-Template de-duplication","TTL":"15.000000s"}
+ 272.813    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=53&stale=&wait=60000ms -> 200, index 56, 8.05 s
+ 272.842    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?wait=15000ms -> 200, index 53, 0.01 s
+ 272.904    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=53&wait=15000ms -> 200, index 56, 7.96 s
+ 277.913    PUT /v1/session/renew/5dbb2833-70dd-36f5-db95-f3e28d8fbedd -> 200, index None, 0.00 s
+ 280.347    PUT /v1/session/renew/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.00 s
+ 280.786 s1: PUT /v1/kv/app/a "for both" -> 200 true
+ 280.842    PUT /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?flags=3304740253564472344 -> 200, index None, 0.02 s, body (134 bytes)
+ 280.904    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=56&stale=&wait=60000ms -> 404, index 60, 15.17 s
+ 280.907    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent=&index=56 -> 404, index 60, 15.18 s
+ 280.908    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=56&wait=15000ms -> 404, index 60, 15.17 s
+ 285.442    PUT /v1/session/renew/5dbb2833-70dd-36f5-db95-f3e28d8fbedd -> 200, index None, 0.00 s
+ 287.865    PUT /v1/session/renew/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.00 s
+ 292.967    PUT /v1/session/renew/5dbb2833-70dd-36f5-db95-f3e28d8fbedd -> 200, index None, 0.00 s
+ 295.379    PUT /v1/session/renew/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.00 s
+ 295.984    tool30: SIGTERM does not end it
+ 296.059    PUT /v1/session/destroy/5dbb2833-70dd-36f5-db95-f3e28d8fbedd -> 200, index None, 0.02 s
+ 296.063    PUT /v1/session/destroy/5dbb2833-70dd-36f5-db95-f3e28d8fbedd -> 200, index None, 0.02 s
+ 296.082    PUT /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?acquire=864af595-1abe-9917-fc32-21f8e9713131&flags=3304740253564472344 -> 200, index None, 0.01 s, body __NO_DATA__
+ 296.082    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=60&stale=&wait=60000ms -> 200, index 62, 0.01 s
+ 296.136    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent= -> 200, index 62, 0.00 s
+ 296.141    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?index=62&stale=&wait=60000ms -> 200, index 63, 0.03 s
+ 296.143    GET /v1/kv/app/a?stale=&wait=60000ms -> 200, index 55, 0.01 s
+ 296.156    PUT /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?flags=3304740253564472344 -> 200, index None, 0.02 s, body (134 bytes)
+ 296.180    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent=&index=62 -> 200, index 63, 0.00 s
+ 296.228    GET /v1/kv/consul-template/dedup/610e93522a5f2a77431ce5eacb0d258c091a85a6aea9e242100cb787f32672e4/data?consistent=&index=63 -> 404, index 64, 16.99 s
+ 301.959    tool30: exit code 12 after SIGINT, output: Cleaning up...
+ 302.889    PUT /v1/session/renew/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.00 s
+ 310.405    PUT /v1/session/renew/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.00 s
+ 313.069    tool31: SIGTERM does not end it
+ 313.187    PUT /v1/session/destroy/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.01 s
+ 313.190    PUT /v1/session/destroy/864af595-1abe-9917-fc32-21f8e9713131 -> 200, index None, 0.03 s
+ 314.078    tool31: exit code 12 after SIGINT, output: Cleaning up...

@@ -415,3 +415,64 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 - c1 opens its new `0x08` connection to one server and all its streams go there.
 
 **For M10.** An agent of ours needs nothing at a leader change; must take `grpc-status` 10 as "start anew without an index"; must drop its state at `{3: 1}`. A server of ours may answer every index with `{3: 1}` and a snapshot: Consul's does so too in most cases.
+
+## 12. consul-template and envconsul as clients (S2)
+
+`s2.py`: the released images of consul-template v0.43.1 and envconsul v0.14.1 with `-consul-addr` only, each through `proxy.py`, which writes down every request, to one server without ACLs.
+
+### 12.1 The requests
+
+All are `GET`, with `Accept-Encoding: gzip` and `User-Agent: Go-http-client/1.1`; **consul-template puts `?stale=&wait=60000ms` on every read that can block**, and `index=N` from the second on. In the table without the two.
+
+| consul-template | Request |
+|---|---|
+| `key`, `keyOrDefault`, `keyExists` | `kv/KEY`; with `@dc1` also `dc=dc1` |
+| `ls`, `safeLs`, `tree` | `kv/PREFIX?recurse=`: `ls` too fetches the whole tree and sorts out itself |
+| `service "web"` | `health/service/web?passing=1`; `"t.web"` also `tag=t`; `"web@dc1~_agent"` also `dc=dc1&near=_agent` |
+| `service "web\|any"`, `"web\|passing,warning"` | `health/service/web` without `passing` |
+| `services`, `nodes`, `node "n1"` | `catalog/services`, `catalog/nodes`, `catalog/node/n1` |
+| `node` | `agent/self`, then `catalog/node/OWN-NAME` |
+| `datacenters` | `catalog/datacenters`, without parameters |
+| `connect "web"` | `health/connect/web?passing=1` |
+| `caRoots`, `caLeaf "web"` | `agent/connect/ca/roots`, `agent/connect/ca/leaf/web` |
+| `partitions`, `exportedServices` | 404 and 400 from Consul CE too; tried again after 0.25, 0.5, 1, 2, 4 s |
+
+| envconsul | Request |
+|---|---|
+| `-prefix app` | `kv/app?recurse=&stale=`, **without `wait`**; when it stays, with `index=N` |
+| `-service-query web` | `catalog/service/web?stale=` |
+
+- **A key that is not there is a 404 with `X-Consul-Index`, and both wait on that index.** A 404 without the header would make them ask without a pause.
+- The one function that needs a route of phase 4 is `connect`, with the two of the CA.
+
+### 12.2 A tool that stays
+
+- One blocking read for each thing in the template, for ever; the next one goes out within a second of the answer.
+- **The agent goes away:** the waiting reads end; consul-template asks again at once, then after 0.25 s, 0.5 s and so on, with the *old* index and goes on where it was. The restarted server had the same or a higher index, so an index that goes back was not seen here.
+- **envconsul asked once more, at once, and after that no more**: a minute with the server back brought no request and no new start of its program (both runs).
+
+### 12.3 `-dedup`
+
+Two consul-templates with the same template use sessions, locks and `flags`, all of phase 1. The key is `consul-template/dedup/HASH/data`:
+
+1. `PUT session/create` with `{"Behavior":"delete","LockDelay":"1ms","Name":"Consul-Template de-duplication","TTL":"15.000000s"}`, `session/renew` every 7.5 s, `session/destroy` at the end, sent twice.
+2. The lock: `GET` with `wait=15000ms`, then `PUT ?acquire=SESSION&flags=3304740253564472344` with the body `__NO_DATA__`, then `GET ?consistent=` to watch it.
+3. The holder alone reads the things of the template and writes its data with `PUT ?flags=...`, **without `acquire`, on the key that it has locked**. The others wait on the key.
+4. When the holder ends, the session's `delete` removes the key; the other gets the lock some milliseconds later.
+
+### 12.4 Their own test suites
+
+Run in containers without a network, with Consul 2.1.1 in the path.
+
+| Suite | Needs | Against Consul |
+|---|---|---|
+| consul-template, the root package | starts `consul` from the path itself | 1 of 1 |
+| `manager` | the same | 13 of 14; `TestRunner_command` wants a program that the image does not have |
+| `dependency` | `consul`, `nomad`, `vault` | not run |
+| `watch` | `consul`, `vault` | not run |
+| `config`, `logging`, `renderer`, `signals`, `template`, `child`, `test` | no agent | not counted |
+| envconsul | no agent at all: 12 tests | 12 of 12 |
+
+They cannot be told to use an agent that is there; a program named `consul` in the path works, as with the `api` suite (section 13), and has to take the same config file. Today's unsu refuses that file, so both packages end with `failed to start consul server: api unavailable`.
+
+**Rulings.** P2-Q4: our own templates with the released programs come first. Of the tools' suites only `manager` and the root package of consul-template say anything about Consul; `dependency` would say most and needs Nomad and Vault.
