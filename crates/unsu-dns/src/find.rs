@@ -26,6 +26,7 @@ use unsu_structs::{
 };
 
 use crate::answer::{Answering, Found, answer, seconds};
+use crate::kept::{Kept, KeptBy};
 use crate::lookup::{BadDomain, Lookup, Zone, lookup};
 use crate::packet::{Asked, Read, encode, read};
 use crate::recurse::{NoAnswer, Question, Recursion, chain, relay};
@@ -45,6 +46,11 @@ const LONG_LOOKUPS: usize = 8;
 /// How often the names of addresses are read again at most (ruling: M6-Q14).
 const NAMES_EVERY: Duration = Duration::from_secs(1);
 
+/// The addresses that are no node's and the names that a client agent asks the servers for within
+/// [`NAMES_EVERY`]. For an address a server looks at all instances (unsu values; ruling: M9-Q16).
+const ADDRESSES: usize = 64;
+const DENIALS: usize = 256;
+
 /// What a lookup found, with the permit of a large reply for the rest of the work on it (ruling:
 /// M6-Q20); or the server's text.
 type Looked = Result<(Found, Permit), String>;
@@ -59,6 +65,12 @@ struct Inner {
     zone: Zone,
     env: Env,
     names: Names,
+    /// What a client agent has in place of `names`: the nodes, as any server and as the leader has
+    /// them, and the services at the other addresses.
+    nodes: [Kept<Arc<HashMap<IpAddr, Name>>>; 2],
+    services: KeptBy<IpAddr, Option<Name>>,
+    /// Whether the leader of a client agent lacks a name too; `None` are the servers.
+    denials: KeptBy<Option<Lookup>, bool>,
     failed: Rare,
     /// The places for long work, of UDP and of TCP.
     long: [Arc<Semaphore>; 2],
@@ -87,6 +99,9 @@ impl Dns {
             config,
             env,
             names: Names::default(),
+            nodes: Default::default(),
+            services: KeptBy::new(ADDRESSES, NAMES_EVERY),
+            denials: KeptBy::new(DENIALS, NAMES_EVERY),
             failed: Rare::default(),
             long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
         })))
@@ -284,7 +299,7 @@ impl Inner {
         let can_deny = (lookup == Lookup::Unknown && !of_servers)
             || match &self.agent {
                 Upstream::Server(server) => server.caught_up(),
-                // `confirmed` asks the leader.
+                // The leader is asked before.
                 Upstream::Client(_) => true,
             };
         let look = async |stale| {
@@ -298,15 +313,32 @@ impl Inner {
         };
         let confirmed = async {
             let stale = self.config.dns.allow_stale;
-            let looked = look(stale).await;
-            let denies = matches!(&looked, Ok((found, _)) if is_missing(found));
+            let looked = look(stale).await?;
             match &self.agent {
                 // ruling: M9-Q16: the server that was asked may lack what the leader has.
-                Upstream::Client(_) if stale && denies => {
-                    drop(looked);
-                    look(false).await
+                // `service_at` has asked it.
+                Upstream::Client(_)
+                    if stale && is_missing(&looked.0) && !matches!(lookup, Lookup::Reverse(_)) =>
+                {
+                    let (denial, permit) = looked;
+                    // Whoever has a permit waits for nothing.
+                    drop(permit);
+                    let key = (!of_servers).then(|| lookup.clone());
+                    let mut found = None;
+                    let ask = async {
+                        let looked = look(false).await?;
+                        let denies = is_missing(&looked.0);
+                        found = Some(looked);
+                        Ok(denies)
+                    };
+                    match (Box::pin(self.denials.get(key, ask)).await?, found) {
+                        (true, _) => Ok((denial, Permit::default())),
+                        (false, Some(looked)) => Ok(looked),
+                        // Another query found it there. Too large to be kept.
+                        (false, None) => Box::pin(look(false)).await,
+                    }
                 }
-                Upstream::Client(_) | Upstream::Server(_) => looked,
+                Upstream::Client(_) | Upstream::Server(_) => Ok(looked),
             }
         };
         let looked = timeout(LOOKUP_TIME, confirmed).await;
@@ -394,7 +426,8 @@ impl Inner {
             Lookup::Query(name) => return self.query(name, client, stale).await,
             Lookup::Reverse(ip) => match self.agent.server() {
                 Some(server) => self.reverse(server, *ip).await?,
-                None => return self.reverse_asked(*ip, client, stale).await,
+                // Apart, as few tasks need its room.
+                None => Box::pin(self.reverse_asked(*ip, client, stale)).await?,
             },
             Lookup::Address(ip) => Found::Address(*ip),
             Lookup::Virtual => Found::Empty,
@@ -478,29 +511,70 @@ impl Inner {
     }
 
     /// [`Self::reverse`] of a client agent, which has no store and asks a server as Consul does
-    /// (`agent.md` §10.1; ruling: M9-Q4).
-    // shortcut: every query asks for all nodes; keep them for `NAMES_EVERY` if a client agent gets
-    // many PTR queries in a large cluster.
-    async fn reverse_asked(&self, ip: IpAddr, client: SocketAddr, stale: bool) -> Looked {
-        let domain = &self.zone.domain.name;
-        let request = |allow_stale| {
-            Request::CatalogListNodes(Box::new(DCSpecificRequest {
-                datacenter: self.config.datacenter.clone(),
-                allow_stale,
-                ..DCSpecificRequest::default()
+    /// (`agent.md` §10.1; ruling: M9-Q4), but not for each query (ruling: M9-Q16).
+    async fn reverse_asked(
+        &self,
+        ip: IpAddr,
+        client: SocketAddr,
+        stale: bool,
+    ) -> Result<Found, String> {
+        if let Some(name) = self.node_at(ip, client, stale).await? {
+            return Ok(Found::Name(name));
+        }
+        let ask = async {
+            match self.service_at(ip, client, stale).await? {
+                None if stale => {}
+                name => return Ok(name),
+            }
+            match self.node_at(ip, client, false).await? {
+                None => self.service_at(ip, client, false).await,
+                name => Ok(name),
+            }
+        };
+        let name = Box::pin(self.services.get(ip, ask)).await?;
+        Ok(name.map_or(Found::Nothing, Found::Name))
+    }
+
+    /// The name of the first node with this address.
+    async fn node_at(
+        &self,
+        ip: IpAddr,
+        client: SocketAddr,
+        stale: bool,
+    ) -> Result<Option<Name>, String> {
+        let ask = async {
+            let request = |allow_stale| {
+                Request::CatalogListNodes(Box::new(DCSpecificRequest {
+                    datacenter: self.config.datacenter.clone(),
+                    allow_stale,
+                    ..DCSpecificRequest::default()
+                }))
+            };
+            let age = |r: &IndexedNodes| (r.known_leader, r.last_contact);
+            let (reply, permit) = self.read(client, stale, request, age).await?;
+            Ok(permit.run(|| {
+                let mut names = HashMap::new();
+                for node in reply.nodes.into_iter().flatten() {
+                    let name = self.zone.name(&node.node, "node", &self.zone.domain.name);
+                    if let (Ok(ip), Some(name)) = (node.address.parse(), name) {
+                        names.entry(ip).or_insert(name);
+                    }
+                }
+                Arc::new(names)
             }))
         };
-        let age = |r: &IndexedNodes| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, stale, request, age).await?;
-        let node = permit.run(|| {
-            let nodes = reply.nodes.iter().flatten();
-            let mut nodes = nodes.filter(|n| n.address.parse() == Ok(ip));
-            nodes.find_map(|n| self.zone.name(&n.node, "node", domain))
-        });
-        if let Some(name) = node {
-            return Ok((Found::Name(name), permit));
-        }
-        drop(permit);
+        let [of_leader, of_any] = &self.nodes;
+        let nodes = if stale { of_any } else { of_leader };
+        Ok(nodes.get(NAMES_EVERY, ask).await?.get(&ip).cloned())
+    }
+
+    /// The name of the first service with this address.
+    async fn service_at(
+        &self,
+        ip: IpAddr,
+        client: SocketAddr,
+        stale: bool,
+    ) -> Result<Option<Name>, String> {
         let request = |allow_stale| {
             Request::CatalogServiceNodes(Box::new(ServiceSpecificRequest {
                 datacenter: self.config.datacenter.clone(),
@@ -510,10 +584,10 @@ impl Inner {
             }))
         };
         let age = |r: &IndexedServiceNodes| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, stale, request, age).await?;
+        let (reply, _permit) = self.read(client, stale, request, age).await?;
         let mut services = reply.service_nodes.iter().flatten();
-        let name = services.find_map(|s| self.zone.name(&s.service_name, "service", domain));
-        Ok((name.map_or(Found::Nothing, Found::Name), permit))
+        let domain = &self.zone.domain.name;
+        Ok(services.find_map(|s| self.zone.name(&s.service_name, "service", domain)))
     }
 
     /// The reply to `request`, which gets `stale` for `AllowStale`; `age` gives its `KnownLeader` and

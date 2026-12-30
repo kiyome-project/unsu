@@ -12,11 +12,13 @@ use common::support::{self, EPOCH, wait_until};
 use common::{
     Three, ask, client, create_query, data, dns, dns_of_client, on_server, on_three, register,
 };
+use hickory_proto::op::ResponseCode;
 use hickory_proto::op::ResponseCode::{NXDomain, NoError, Refused, ServFail};
 use hickory_proto::rr::{RData, RecordType};
 use kiyome_rpc::{SessionConfig, serve_session};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt as _;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 use unsu_dns::{BadDomain, Dns};
 use unsu_fsm::Fsm;
@@ -161,6 +163,95 @@ fn a_client_agent_denies_only_what_the_leader_lacks() {
         let alone = fresh(None, true).serve(9003).await;
         for (name, kind, _) in FOUND.into_iter().chain([service, tagged]) {
             assert_failed(&alone, name, kind).await;
+        }
+    });
+}
+
+/// The codes of the replies to these queries, all asked at once.
+async fn codes(dns: &Dns, names: impl Iterator<Item = (String, RecordType)>) -> Vec<ResponseCode> {
+    let mut asked = JoinSet::new();
+    for (name, kind) in names {
+        let dns = dns.clone();
+        asked.spawn(async move { ask(&dns, &name, kind).await.metadata.response_code });
+    }
+    asked.join_all().await
+}
+
+fn count(codes: &[ResponseCode], code: ResponseCode) -> usize {
+    codes.iter().filter(|c| **c == code).count()
+}
+
+// req: DNS-001, AGT-004, SEC-007
+#[test]
+fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
+    // ruling: M9-Q16
+    on_server(async |server| {
+        const EVERY: Duration = Duration::from_secs(1);
+        with_web(&server).await;
+        let of_service = json!({"Service": "db", "Address": "10.0.1.1"});
+        let db = json!({"Node": "n2", "Address": "10.0.0.2", "Service": of_service});
+        register(&server, db).await;
+        let asked = Arc::<Mutex<[usize; 2]>>::default();
+        let took = || std::mem::take(&mut *asked.lock().unwrap());
+        let fresh = |leader| Fresh {
+            leader,
+            behind: false,
+            asked: Arc::clone(&asked),
+        };
+        let address = |i: usize| (format!("{}.{}.9.10.in-addr.arpa", i % 256, i / 256), PTR);
+        let same = |name: &str, kind| {
+            let name = name.to_owned();
+            (0..300).map(move |_| (name.clone(), kind))
+        };
+
+        let dns = fresh(Some(server.clone())).serve(9001).await;
+        // The nodes and the services, each from any server and from the leader.
+        let equal = codes(&dns, (0..300).map(|_| address(0))).await;
+        assert_eq!((count(&equal, NXDomain), took()), (300, [2, 2]));
+        let node = codes(&dns, same("1.0.0.10.in-addr.arpa", PTR)).await;
+        assert_eq!((count(&node, NoError), took()), (300, [0, 0]));
+        sleep(EVERY).await;
+        // What one of them has is not asked at the leader.
+        let service = codes(&dns, same("1.1.0.10.in-addr.arpa", PTR)).await;
+        assert_eq!((count(&service, NoError), took()), (300, [2, 0]));
+        sleep(EVERY).await;
+        // 64 addresses, and the nodes once.
+        let different = codes(&dns, (0..600).map(address)).await;
+        assert_eq!(count(&different, NXDomain), 64);
+        assert_eq!(count(&different, ServFail), 600 - 64);
+        assert_eq!(took(), [65, 65]);
+        assert_found(&dns).await;
+        assert_eq!(took(), [3, 0]);
+        sleep(EVERY).await;
+        // There is room again.
+        assert_eq!(codes(&dns, std::iter::once(address(700))).await, [NXDomain]);
+        assert_eq!(took(), [2, 2]);
+
+        // Any server is asked each time, the leader once for a name.
+        for (name, kind) in [
+            ("none.node.consul", A),
+            ("none.service.consul", SRV),
+            ("v9.web.service.consul", A),
+            ("none.query.consul", A),
+        ] {
+            let equal = codes(&dns, same(name, kind)).await;
+            assert_eq!((count(&equal, NXDomain), took()), (300, [300, 1]), "{name}");
+        }
+        sleep(EVERY).await;
+        let names = (0..600).map(|i| (format!("none{i}.node.consul"), A));
+        let different = codes(&dns, names).await;
+        assert_eq!(count(&different, NXDomain), 256);
+        assert_eq!(count(&different, ServFail), 600 - 256);
+        assert_eq!(took(), [600, 256]);
+        assert_found(&dns).await;
+        assert_eq!(took()[1], 0);
+
+        // A failure is asked for no more often.
+        let alone = fresh(None).serve(9002).await;
+        for (name, kind) in [("none.node.consul", A), ("1.0.0.10.in-addr.arpa", PTR)] {
+            let equal = codes(&alone, same(name, kind)).await;
+            assert_eq!(count(&equal, ServFail), 300, "{name}");
+            assert!(took()[1] <= 1, "{name}");
         }
     });
 }

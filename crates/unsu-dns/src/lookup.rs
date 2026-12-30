@@ -85,7 +85,7 @@ pub(crate) fn dns_name(s: &str) -> Option<Name> {
 }
 
 /// What a name asks for. Names are as they came (dns.md §21).
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Lookup {
     Node(String),
     Service {
