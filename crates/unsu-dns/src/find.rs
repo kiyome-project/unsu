@@ -26,7 +26,7 @@ use unsu_structs::{
 };
 
 use crate::answer::{Answering, Found, answer, seconds};
-use crate::kept::{Answers, Shared};
+use crate::kept::{Questions, Shared};
 use crate::lookup::{BadDomain, Lookup, Zone, lookup};
 use crate::packet::{Asked, Read, encode, read};
 use crate::recurse::{NoAnswer, Question, Recursion, chain, relay};
@@ -37,7 +37,7 @@ const MAX_STALE: Duration = Duration::from_hours(87600);
 /// The time for a lookup: a little more than the wait for a leader (config.md §5.7). A large reply
 /// waits behind the long reads of the API, and what waits holds a place (unsu value; ruling:
 /// M6-Q20).
-const LOOKUP_TIME: Duration = Duration::from_secs(10);
+pub(crate) const LOOKUP_TIME: Duration = Duration::from_secs(10);
 
 /// The lookups with long work at a time, as those with a large reply, once for UDP and once for TCP:
 /// half of the places, so that they leave the others to small names (unsu value; ruling: M6-Q20).
@@ -46,12 +46,6 @@ const LONG_LOOKUPS: usize = 8;
 /// How often the names of addresses are read again at most (ruling: M6-Q14), and how long a client
 /// agent keeps an answer after it came (ruling: M9-Q16).
 pub(crate) const NAMES_EVERY: Duration = Duration::from_secs(1);
-
-/// How many answers of its servers a client agent keeps: of addresses that are no node's, for each of
-/// which a server looks at all instances, and of names that are not there (unsu values; ruling:
-/// M9-Q16).
-const ADDRESSES: usize = 64;
-const DENIALS: usize = 256;
 
 /// What a lookup found, with the permit of a large reply for the rest of the work on it (ruling:
 /// M6-Q20); or the server's text.
@@ -68,11 +62,9 @@ struct Inner {
     env: Env,
     names: Names,
     /// What a client agent has in place of `names`: the nodes, as the leader and as any server has
-    /// them, and the services at the other addresses.
+    /// them, and what it asks about other addresses and about names that a server lacks.
     nodes: [std::sync::Mutex<Option<Shared<Arc<Nodes>>>>; 2],
-    services: Answers<IpAddr, Option<Name>>,
-    /// Whether the leader of a client agent lacks a name too; `None` are the servers.
-    denials: Answers<Option<Lookup>, bool>,
+    questions: Questions,
     failed: Rare,
     /// The places for long work, of UDP and of TCP.
     long: [Arc<Semaphore>; 2],
@@ -102,8 +94,7 @@ impl Dns {
             env,
             names: Names::default(),
             nodes: Default::default(),
-            services: Answers::new(ADDRESSES),
-            denials: Answers::new(DENIALS),
+            questions: Questions::default(),
             failed: Rare::default(),
             long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
         })))
@@ -318,15 +309,13 @@ impl Inner {
                     // Whoever has a permit waits for nothing.
                     drop(permit);
                     let (inner, key) = (Arc::clone(self), wanted.map(Lookup::folded));
-                    let asked = key.clone();
+                    let (question, name) = (key.clone(), name.clone());
                     let ask = async move {
-                        let looked = inner.look(asked.as_ref(), client, false).await?;
-                        Ok(is_missing(&looked.0))
+                        let looked = inner.look(key.as_ref(), client, false).await?;
+                        Ok((!is_missing(&looked.0)).then_some(name))
                     };
-                    let denies = self
-                        .denials
-                        .get(key, client.ip(), LOOKUP_TIME, Box::pin(ask));
-                    if denies.await? {
+                    let known = self.questions.get(question, client.ip(), Box::pin(ask));
+                    if known.await?.is_none() {
                         return Ok((denial, Permit::default()));
                     }
                     // Too large to be kept.
@@ -541,9 +530,8 @@ impl Inner {
                 name => Ok(name),
             }
         };
-        let name = self
-            .services
-            .get(ip, client.ip(), LOOKUP_TIME, Box::pin(ask));
+        let question = Some(Lookup::Reverse(ip));
+        let name = self.questions.get(question, client.ip(), Box::pin(ask));
         Ok(name.await?.map_or(Found::Nothing, Found::Name))
     }
 
@@ -569,7 +557,7 @@ impl Inner {
                     let max = inner.config.dns.max_stale;
                     nodes.or_else(|e| last.filter(|l| l.read_at.elapsed() <= max).ok_or(e))
                 };
-                kept.insert(Shared::ask(LOOKUP_TIME, Box::pin(ask))).clone()
+                kept.insert(Shared::ask(Box::pin(ask))).clone()
             })
         };
         Ok(nodes.get().await?.names.get(&ip).cloned())

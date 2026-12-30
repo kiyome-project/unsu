@@ -852,7 +852,7 @@ pub use node::{
     GossipSockets, NodeOptions, SHUTDOWN_GRACE, ServerNode, check_retry_join, report,
     start_retry_join,
 };
-pub use offload::{LARGE, Permit, with_places};
+pub use offload::{LARGE, Permit, has_place, place, places, with_places};
 pub use propose::ProposeError;
 pub use rare::Rare;
 pub use restore::RestoreError;

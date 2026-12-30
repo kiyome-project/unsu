@@ -130,9 +130,21 @@ pub(crate) fn needs_place() -> bool {
     PLACES.try_with(|_| ()).is_ok()
 }
 
+/// The places of [`with_places`] if this runs under it, for a task that works for this one.
+#[must_use]
+pub fn places() -> Option<Arc<Semaphore>> {
+    PLACES.try_with(|p| Arc::clone(&p.free)).ok()
+}
+
+/// Whether this runs under [`with_places`] and has its place.
+#[must_use]
+pub fn has_place() -> bool {
+    PLACES.try_with(|p| p.own.get().is_some()).unwrap_or(false)
+}
+
 /// Takes the place for long work, under [`with_places`]. Whoever waits for the long work of others
 /// asks for it too.
-pub(crate) async fn place() {
+pub async fn place() {
     let refused = PLACES.try_with(|p| {
         if p.own.get().is_none() {
             match Arc::clone(&p.free).try_acquire_owned() {

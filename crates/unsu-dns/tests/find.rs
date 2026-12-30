@@ -235,17 +235,16 @@ fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
         let service = codes(&dns, 1, same("1.1.0.10.in-addr.arpa", PTR)).await;
         assert_eq!((count(&service, NoError), took()), (300, [2, 0]));
         sleep(EVERY).await;
-        // 32 addresses of a client, and the nodes once.
+        // 64 addresses of a client, and the nodes once.
         let different = codes(&dns, 1, (0..600).map(address)).await;
-        assert_eq!(count(&different, NXDomain), 32);
-        assert_eq!(count(&different, ServFail), 600 - 32);
-        assert_eq!(took(), [33, 33]);
-        // Another client has its own, also when 64 are kept.
-        for of in 2..=3 {
-            let first = 1000 * usize::from(of);
-            let other = codes(&dns, of, (first..first + 32).map(address)).await;
-            assert_eq!((count(&other, NXDomain), took()), (32, [32, 32]));
-        }
+        assert_eq!(count(&different, NXDomain), 64);
+        assert_eq!(count(&different, ServFail), 600 - 64);
+        assert_eq!(took(), [65, 65]);
+        // Another client has its own 64, and that is all.
+        let other = codes(&dns, 2, (1000..1600).map(address)).await;
+        assert_eq!((count(&other, NXDomain), took()), (64, [64, 64]));
+        let other = codes(&dns, 3, (2000..2600).map(address)).await;
+        assert_eq!((count(&other, ServFail), took()), (600, [0, 0]));
         assert_found(&dns).await;
         assert_eq!(took(), [3, 0]);
         sleep(EVERY).await;
@@ -273,9 +272,9 @@ fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
         sleep(EVERY).await;
         let names = (0..600).map(|i| (format!("none{i}.node.consul"), A));
         let different = codes(&dns, 1, names).await;
-        assert_eq!(count(&different, NXDomain), 128);
-        assert_eq!(count(&different, ServFail), 600 - 128);
-        assert_eq!(took(), [600, 128]);
+        assert_eq!(count(&different, NXDomain), 64);
+        assert_eq!(count(&different, ServFail), 600 - 64);
+        assert_eq!(took(), [600, 64]);
         let other = codes(&dns, 2, std::iter::once(("other.node.consul".into(), A))).await;
         assert_eq!((other, took()), (vec![NXDomain], [1, 1]));
         assert_found(&dns).await;
