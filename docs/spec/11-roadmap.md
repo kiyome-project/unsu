@@ -20,6 +20,38 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 ## Phase 1 — Single-datacenter control plane
 - structs, state, FSM, openraft cluster, autopilot, catalog, health, KV, sessions, txn, coordinates, prepared queries (single DC), status/operator APIs, blocking queries and consistency modes, snapshot save/restore, DNS core (node/service/query/PTR, `recursors`), CLI core (`members`, `catalog`, `services`, `kv`, `lock`, `operator raft|autopilot`, `snapshot`, `info`, `version`, `validate`).
 - **Exit:** `compat-api` ≥ 80 % of scenarios pass for covered routes. `compat-dns` ≥ 90 % for covered lookup forms. SNAP-001 passes. Coverage gates hold.
+- **Requirements.** An ID belongs to this phase if its text names something of the first line above (M8-Q11). Each has a test with its tag (`cargo xtask trace`), but for `ARC-2`, `ARC-4`, `ARC-5`, `ARC-8`, `COV-*` and `DEP-*`, which the gates and the review check ([08 §4](08-testing.md#4-traceability)). `API-007`, `BQ-3`, `BQ-4` and `STS-5` are Phase 2, `RFT-007` and `API-011` Phase 5. These are built in part, all others of the phase whole:
+
+  | ID | What is left |
+  |---|---|
+  | ARC-1 | the client agent: Phase 2 |
+  | ARC-2 | ACL evaluation, intentions, discovery chain, xDS and check states come with their phases. That FSM, state, config merging and DNS answers are pure is kept by `xtask layers` and by review |
+  | AGT-001 | anti-entropy, checks, gRPC for clients and cloud auto-join: Phase 2; auto-encrypt and auto-config: Phase 3 |
+  | AGT-002 | `rejoin_after_leave` and the leave of a client agent: Phase 2 |
+  | AGT-004 | `node_id`, `bind_addr`, `advertise_addr`, `advertise_addr_wan` and `client_addr` are built. `node_meta` is read and shown, and named at the start as without effect: it reaches the catalog only with anti-entropy, Phase 2. Not built: go-sockaddr templates (refused), the node ID of the host, `translate_wan_addrs` |
+  | API-001 | the routes of later phases answer 404 |
+  | API-004 | `Age` and `X-Consul-ContentHash`: Phase 2; tokens and what ACLs add: Phase 3 |
+  | API-006 | the agent cache behind `cached`: Phase 2 |
+  | API-009 | `/v1/agent/metrics`: 404, Phase 2 with the other routes of the agent |
+  | CAT-001 | anti-entropy: Phase 2. Registrations of Go agents over RPC are taken |
+  | CLI-001 | the other commands say what they wait for |
+  | CLI-002, CLI-003 | for the commands that are there |
+  | DNS-001 | `connect`, `ingress`, `virtual` and the names of peers: Phase 4 |
+  | DNS-003, DNSS-002 | `use_cache` and `cache_max_age`: Phase 2, with the agent cache |
+  | DNS-006 | what depends on ACLs: Phase 3, as DNS-005 |
+  | FSM-1 | the entries of ACLs, config entries, the CA and peering come with their phases; their records are kept (FSM-3) |
+  | PQ-001 | ACLs: Phase 3; failover to other datacenters and to peers: Phase 4 |
+  | RFT-004 | `retry_join_wan`: Phase 4 |
+  | SEC-001 | gRPC, and a reload of certificates: Phase 2; auto-encrypt: Phase 3 |
+  | SEC-002 | rotation with `keyring`: Phase 2 |
+  | SEC-005 | checks and remote exec: Phase 2 |
+  | SEC-009, DNSS-004 | targets for DNS queries, replies of recursors and HTTP bodies. Those of the other parsers, and the campaign: Phase 5 |
+  | SNAP-003 | `snapshot decode` waits for a recording |
+  | STS-2 | the tables of ACLs, config entries, intentions, peering and the CA come with their phases |
+  | WIRE-001 | tokens: Phase 3; leaf certificates and proxies: Phase 4; the streaming backend: Phase 2 |
+  | WIRE-002, WIRE-003 | only gossip is tested: Phase 2 and Phase 4 |
+  | WIRE-006 | auto-encrypt: Phase 3 |
+  | WIRE-007 | the types of this phase |
 
 ## Phase 2 — Agents + mixed clusters
 - Client agent: local state, anti-entropy, all check types, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring.

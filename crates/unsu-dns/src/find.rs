@@ -270,6 +270,9 @@ impl Inner {
             return (Found::Transfer, Permit::default());
         }
         let of_servers = self.is_of_servers(asked);
+        // Before the lookup, which then sees all that this stands for. A name that cannot exist is
+        // denied at any time.
+        let can_deny = (lookup == Lookup::Unknown && !of_servers) || self.server.caught_up();
         let looked = async {
             if of_servers {
                 // dns.md §5
@@ -282,6 +285,13 @@ impl Inner {
         let looked = timeout(LOOKUP_TIME, looked).await;
         // unsu text
         let looked = looked.unwrap_or_else(|_| Err("no answer within 10 s".into()));
+        // ruling: M8-Q9. unsu text
+        let looked = looked.and_then(|(found, permit)| match found {
+            found if !can_deny && is_missing(&found) => {
+                Err("the server is still catching up".into())
+            }
+            found => Ok((found, permit)),
+        });
         looked.unwrap_or_else(|problem| (self.failed(asked, &problem), Permit::default()))
     }
 
@@ -428,8 +438,11 @@ impl Inner {
     }
 
     async fn reverse(&self, ip: IpAddr) -> Result<Found, String> {
-        let names = &self.names;
-        let name = names.find(&self.server.reader(), &self.zone, ip).await?;
+        let (server, names) = (&self.server, &self.names);
+        let caught_up = server.caught_up();
+        let name = names
+            .find(&server.reader(), &self.zone, ip, caught_up)
+            .await?;
         Ok(name.map_or(Found::Nothing, Found::Name))
     }
 
@@ -465,6 +478,15 @@ impl Inner {
         let reply = self.server.call(request, client).await?;
         let permit = reply.permit().await;
         Ok((reply.decode(&permit)?, permit))
+    }
+}
+
+/// Whether an answer from `found` denies what was asked for.
+fn is_missing(found: &Found) -> bool {
+    match found {
+        Found::Nothing => true,
+        Found::Instances { nodes, .. } | Found::Servers(Some(nodes)) => nodes.is_empty(),
+        _ => false,
     }
 }
 
@@ -513,6 +535,8 @@ struct Known {
     read_at: Instant,
     /// What they were read from.
     state: State,
+    /// Whether the server had caught up by then (ruling: M8-Q9).
+    caught_up: bool,
 }
 
 /// The restore mark, and the index of the nodes and services.
@@ -525,28 +549,40 @@ fn state(s: &Snapshot) -> State {
 
 impl Names {
     /// The name of `ip`. One query reads the names again when that is due; the others are answered
-    /// from those there are, and wait only if there are none yet.
-    async fn find(&self, reader: &Reader, zone: &Zone, ip: IpAddr) -> Result<Option<Name>, String> {
+    /// from those there are, and wait only if there are none yet. `caught_up` is that of the server.
+    async fn find(
+        &self,
+        reader: &Reader,
+        zone: &Zone,
+        ip: IpAddr,
+        caught_up: bool,
+    ) -> Result<Option<Name>, String> {
         if reader.snapshot().index() == 0 {
             // unsu text
             return Err("the server has no state yet".into());
         }
-        let name = |known: &Known| known.names.get(&ip).cloned();
+        let name = |known: &Known| match known.names.get(&ip) {
+            // unsu text
+            None if !known.caught_up => {
+                Err("the names are from before the server caught up".into())
+            }
+            name => Ok(name.cloned()),
+        };
         let _reading = match self.known() {
             None => self.reading.lock().await,
-            Some(known) if known.is_due(reader) => match self.reading.try_lock() {
+            Some(known) if known.is_due(reader, caught_up) => match self.reading.try_lock() {
                 Ok(reading) => reading,
-                Err(_) => return Ok(name(&known)),
+                Err(_) => return name(&known),
             },
-            Some(known) => return Ok(name(&known)),
+            Some(known) => return name(&known),
         };
         // Another query may have read them meanwhile.
-        if let Some(known) = self.known().filter(|k| !k.is_due(reader)) {
-            return Ok(name(&known));
+        if let Some(known) = self.known().filter(|k| !k.is_due(reader, caught_up)) {
+            return name(&known);
         }
         let permit = Permit::acquire(true).await;
-        Ok(permit.run(|| {
-            let known = Arc::new(Known::read(&reader.snapshot(), zone));
+        permit.run(|| {
+            let known = Arc::new(Known::read(&reader.snapshot(), zone, caught_up));
             // Freeing the old ones takes long too, so not under the lock.
             let old = self.lock().replace(Arc::clone(&known));
             drop(old);
@@ -554,7 +590,7 @@ impl Names {
             self.reads
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             name(&known)
-        }))
+        })
     }
 
     fn known(&self) -> Option<Arc<Known>> {
@@ -572,13 +608,14 @@ impl Names {
 }
 
 impl Known {
-    fn is_due(&self, reader: &Reader) -> bool {
-        self.read_at.elapsed() >= NAMES_EVERY && self.state != state(&reader.snapshot())
+    fn is_due(&self, reader: &Reader, caught_up: bool) -> bool {
+        let is_new = || self.caught_up != caught_up || self.state != state(&reader.snapshot());
+        self.read_at.elapsed() >= NAMES_EVERY && is_new()
     }
 
     /// The first node with an address has it, else the first service. What has no name in DNS is left
     /// out (ruling: M6-Q36).
-    fn read(s: &Snapshot, zone: &Zone) -> Self {
+    fn read(s: &Snapshot, zone: &Zone, caught_up: bool) -> Self {
         let mut names = HashMap::new();
         let domain = &zone.domain.name;
         let nodes = s
@@ -596,6 +633,7 @@ impl Known {
             names,
             read_at: Instant::now(),
             state: state(s),
+            caught_up,
         }
     }
 }
@@ -642,20 +680,20 @@ mod tests {
         let zone = zone();
         let mut store = Store::new();
         let (names, reader) = (Names::default(), store.reader());
-        assert!(names.find(&reader, &zone, ip(1)).await.is_err());
+        assert!(names.find(&reader, &zone, ip(1), true).await.is_err());
         let start = Instant::now();
         for i in 1..=1000 {
             move_to(&mut store, i, ip(i));
-            names.find(&reader, &zone, ip(i)).await.unwrap();
+            names.find(&reader, &zone, ip(i), true).await.unwrap();
             advance(Duration::from_millis(1)).await;
         }
         assert_eq!(start.elapsed(), Duration::from_secs(1));
         assert!(names.reads() <= 2, "{}", names.reads());
         // A second old at most, and then not read again without a change.
         for _ in 0..3 {
-            let found = names.find(&reader, &zone, ip(1000)).await.unwrap();
+            let found = names.find(&reader, &zone, ip(1000), true).await.unwrap();
             assert_eq!(found, node_name("n", &zone));
-            assert_eq!(names.find(&reader, &zone, ip(1)).await.unwrap(), None);
+            assert_eq!(names.find(&reader, &zone, ip(1), true).await.unwrap(), None);
             advance(NAMES_EVERY).await;
         }
         assert_eq!(names.reads(), 2);
@@ -674,7 +712,7 @@ mod tests {
         let before = state(&reader.snapshot());
         restore.install(&mut store, 1000).unwrap();
         assert_eq!(state(&reader.snapshot()).1, before.1);
-        let found = names.find(&reader, &zone, ip(2000)).await.unwrap();
+        let found = names.find(&reader, &zone, ip(2000), true).await.unwrap();
         assert_eq!(found, node_name("m", &zone));
     }
 
@@ -686,7 +724,7 @@ mod tests {
         let zone = zone();
         let mut store = Store::new();
         let (names, reader) = (Names::default(), store.reader());
-        let find = |i| names.find(&reader, &zone, ip(i));
+        let find = |i| names.find(&reader, &zone, ip(i), true);
         move_to(&mut store, 1, ip(1));
         let mut held = Vec::new();
         for _ in 0..4 {

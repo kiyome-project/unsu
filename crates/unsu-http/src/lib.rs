@@ -204,7 +204,7 @@ mod tests {
         }
     }
 
-    // req: ARC-6, SEC-003
+    // req: ARC-6
     #[test]
     fn a_large_reply_without_room_is_a_503() {
         let mut sim = sim(60);
@@ -496,7 +496,7 @@ mod tests {
         sim.run().unwrap();
     }
 
-    // req: ARC-6, SEC-003
+    // req: ARC-6
     #[test]
     fn a_write_holds_its_charge_until_the_call_returns() {
         let mut sim = sim(90);

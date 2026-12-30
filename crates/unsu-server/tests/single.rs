@@ -53,6 +53,8 @@ fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
         assert_eq!(c.wait_leader(&[1]).await?, 1);
         assert!(turmoil::sim_elapsed().unwrap() <= 2 * ELECTION_MAX);
         assert!(s.leadership().borrow().is_some());
+        // ruling: M8-Q9: a leader asks nobody.
+        support::within(2 * TICK, "the end of the start", || s.caught_up()).await?;
         assert_eq!(s.leader_addr().as_deref(), Some("s1:8300"));
         assert_eq!(s.peers(), ["s1:8300"]);
         // rpc.md §9.3: the leader's RPC address; the voters' addresses.
@@ -327,7 +329,7 @@ fn idle_raft_connection_is_closed() {
     sim.run().unwrap();
 }
 
-// req: ARC-7
+// req: ARC-7, AGT-004
 #[test]
 fn node_id_is_kept_in_the_data_dir() {
     // ruling: M4c-Q16.
@@ -430,7 +432,7 @@ fn options_refuse_what_they_cannot_use() {
     assert!(r.unwrap_err().to_string().starts_with("data_dir: "));
 }
 
-// req: WIRE-006
+// req: WIRE-006, SEC-001
 #[test]
 fn tls_verify_flags_without_material_refuse_start() {
     // ruling: M4c-Q47: fail closed rather than serve plain Raft.
@@ -1156,7 +1158,7 @@ fn node_id_refusal(r: Result<Server, StartError>) -> String {
     }
 }
 
-// req: RFT-001, RFT-003
+// req: RFT-001, RFT-003, AGT-004
 #[test]
 fn configured_node_id_is_kept_for_later_starts() {
     // ruling: M4d-Q104.

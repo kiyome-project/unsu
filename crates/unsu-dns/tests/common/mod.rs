@@ -69,6 +69,8 @@ fn on<T: Future<Output = ()> + 'static>(
             c.all().iter().all(knows)
         })
         .await?;
+        let caught_up = |i: &usize| c.server(*i).is_some_and(|s| s.caught_up());
+        support::wait_until("every server to catch up", || c.all().iter().all(caught_up)).await?;
         test(c, leader).await;
         Ok(())
     });

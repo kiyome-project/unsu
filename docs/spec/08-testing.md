@@ -44,6 +44,8 @@ Same gates as ronin (COV-1…COV-8), with these crate lists:
 
 `cargo xtask trace` scans for `req:` tags and produces `target/trace.html`: requirement → tests → last result. Every MUST requirement in `docs/spec` must have ≥ 1 test before its phase exit.
 
+Some requirements have a gate instead of a test: `ARC-4` the lint `unsafe_code`, `ARC-2` and `ARC-8` `cargo xtask layers` and the review, `ARC-5` the review, `COV-*` the coverage gate and the mutation tests, `DEP-*` `cargo deny`, `Cargo.lock` and the review.
+
 ## 5. Compatibility suites (differential testing)
 
 | Suite | Method |

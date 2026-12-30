@@ -294,7 +294,7 @@ fn follows(reply: &[u8], host: &Name) {
 
 #[cfg(test)]
 mod tests {
-    // req: SEC-009, ARC-6
+    // req: SEC-009, ARC-6, DNSS-004
     #[test]
     fn the_seeds_of_the_fuzzer_do_not_panic() {
         let seeds = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/seeds/dns_query");
@@ -314,7 +314,7 @@ mod tests {
         assert!(count >= 20);
     }
 
-    // req: SEC-009, ARC-6
+    // req: SEC-009, ARC-6, DNSS-004
     #[test]
     fn the_seeds_of_replies_do_not_panic() {
         let seeds = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/seeds/dns_reply");

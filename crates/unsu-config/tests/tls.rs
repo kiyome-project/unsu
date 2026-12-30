@@ -752,7 +752,7 @@ fn the_private_key_never_shows() {
     }
 }
 
-// req: AGT-001, WIRE-006
+// req: AGT-001, WIRE-006, SEC-001
 #[tokio::test]
 async fn https_checks_its_clients_with_its_own_ca() {
     // ruling: M4c-Q46: a block that names its own CA takes none from `defaults`.

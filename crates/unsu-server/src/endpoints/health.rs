@@ -17,7 +17,10 @@ use unsu_structs::{
 
 use super::catalog::{instances, listed, node_meta_matches, watch_service};
 use super::filter::compile;
-use super::{Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_rows, many};
+use super::{
+    Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_of_node, encode_rows,
+    many, whole,
+};
 use crate::Server;
 use crate::offload::{Kind, LARGE, needs_place};
 
@@ -39,13 +42,15 @@ fn checks_index(s: &Snapshot, set: &mut WatchSet<Table>) -> u64 {
 }
 
 fn checks_reply(method: Method, checks: Option<Vec<Arc<HealthCheck>>>, meta: &QueryMeta) -> Reply {
-    encode_rows(method, checks, copied, |health_checks| {
-        let reply = IndexedHealthChecks {
-            health_checks,
-            ..IndexedHealthChecks::default()
-        };
-        reply.with_meta(meta)
-    })
+    encode_rows(method, checks, copied, |checks| indexed(checks, meta))
+}
+
+fn indexed(health_checks: Option<Vec<HealthCheck>>, meta: &QueryMeta) -> IndexedHealthChecks {
+    let reply = IndexedHealthChecks {
+        health_checks,
+        ..IndexedHealthChecks::default()
+    };
+    reply.with_meta(meta)
 }
 
 type Checks = Arc<[Arc<HealthCheck>]>;
@@ -144,10 +149,18 @@ impl Server {
             |s, set| (checks_index(s, set), many(s.node_checks(&r.node))),
             |s| {
                 let checks = s.node_checks(&r.node).cloned();
-                listed(s, checks, copied, filter.as_ref(), "", |_| "")
+                listed(s, checks, whole, copied, filter.as_ref(), "", |_| "")
             },
             |found| are_large(found.as_deref()),
-            |found, meta| checks_reply(Method::HealthNodeChecks, found, meta),
+            |found, meta| {
+                encode_of_node(
+                    Method::HealthNodeChecks,
+                    None::<&()>,
+                    found,
+                    whole,
+                    |health_checks| indexed(health_checks, meta),
+                )
+            },
         )
         .await
     }
@@ -173,7 +186,7 @@ impl Server {
                     })
                     .cloned();
                 let near = &r.source.node;
-                listed(s, checks, copied, filter.as_ref(), near, |c| &c.node)
+                listed(s, checks, whole, copied, filter.as_ref(), near, |c| &c.node)
             },
             |found| are_large(found.as_deref()),
             |found, meta| checks_reply(Method::HealthServiceChecks, found, meta),
@@ -198,7 +211,7 @@ impl Server {
                     .filter(|c| node_meta_matches(s, &c.node, r.node_meta_filters.as_ref()))
                     .cloned();
                 let near = &r.source.node;
-                listed(s, checks, copied, filter.as_ref(), near, |c| &c.node)
+                listed(s, checks, whole, copied, filter.as_ref(), near, |c| &c.node)
             },
             |found| are_large(found.as_deref()),
             |found, meta| checks_reply(Method::HealthChecksInState, found, meta),
@@ -222,7 +235,15 @@ impl Server {
                 let kept = |c: &_| health_kept(r.health_filter_type, c);
                 let entries = with_checks(s, instances(s, r), kept);
                 let (item, near) = (check_service_node, &r.source.node);
-                listed(s, entries, item, filter.as_ref(), near, |x| &x.node.node)
+                listed(
+                    s,
+                    entries,
+                    Instance::fits,
+                    item,
+                    filter.as_ref(),
+                    near,
+                    |x| &x.node.node,
+                )
             },
             |found| Instance::are_large(found.as_deref()),
             |found, meta| {

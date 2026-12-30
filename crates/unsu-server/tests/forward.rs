@@ -149,6 +149,10 @@ async fn up(c: &Cluster) -> Result<(usize, usize)> {
     })
     .await?;
     c.converged(&c.all()).await?;
+    let caught_up = |i: &usize| c.server(*i).is_some_and(|s| s.caught_up());
+    wait_until("every server to catch up", || c.all().iter().all(caught_up)).await?;
+    // For that each follower asks the leader once (ruling M8-Q9), on a session that is not counted.
+    c.forget_sessions();
     for i in c.all() {
         rpc(&addr(i), "Status.Leader", &EMPTY_MAP).await?;
     }
@@ -1835,7 +1839,7 @@ fn stalled_replies_of_one_ip_are_capped_in_bytes() {
     sim.run().unwrap();
 }
 
-// req: WIRE-004, WIRE-006
+// req: WIRE-004, WIRE-006, SEC-001
 #[test]
 fn follower_forwards_over_tls() {
     let pki = support::Pki::new();

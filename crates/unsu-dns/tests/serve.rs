@@ -120,7 +120,7 @@ async fn connect(to: SocketAddr) -> TcpStream {
     TcpStream::connect(to).await.unwrap()
 }
 
-// req: DNS-006
+// req: DNS-006, DNSS-001
 #[tokio::test]
 async fn udp_and_tcp_answer() {
     let s = start(true, "").await;

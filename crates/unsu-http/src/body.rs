@@ -173,7 +173,7 @@ pub(crate) mod tests {
         (status, String::from_utf8(text.into()).unwrap())
     }
 
-    // req: API-003, ARC-6, SEC-003
+    // req: API-003, ARC-6
     #[tokio::test]
     async fn a_large_body_is_charged_until_it_is_dropped() {
         // ruling: M5-Q60

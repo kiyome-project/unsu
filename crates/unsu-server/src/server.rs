@@ -754,6 +754,8 @@ pub(crate) struct Inner {
     /// Asks the `reconciler` subsystem for a full reconcile at once; coalescing.
     pub(crate) reconcile_kick: Notify,
     leadership: watch::Receiver<Option<u64>>,
+    /// See [`Server::caught_up`].
+    pub(crate) caught_up: Arc<AtomicBool>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
     /// The Raft requests of peers that run, also past the deadline of their connection.
@@ -874,6 +876,7 @@ impl Server {
             membership_lock: tokio::sync::Mutex::new(()),
             autopilot_kick: Notify::new(),
             reconcile_kick: Notify::new(),
+            caught_up: Arc::default(),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -907,6 +910,7 @@ impl Server {
         *server.listener() = Some(tokio::spawn(listening));
         // ruling: M4d-Q77: on every server, until Raft stops or the server does.
         crate::snapshots::spawn(&server, &opts);
+        crate::catch_up::spawn(&server);
         Ok(server)
     }
 
@@ -1214,6 +1218,13 @@ impl Server {
     #[must_use]
     pub fn leadership(&self) -> watch::Receiver<Option<u64>> {
         self.0.leadership.clone()
+    }
+
+    /// Whether this server has had, at some time since its start, all that the leader had when it was
+    /// first asked, or has led (ruling M8-Q9). Before that, what it does not find can be there.
+    #[must_use]
+    pub fn caught_up(&self) -> bool {
+        self.0.caught_up.load(Ordering::Acquire)
     }
 
     /// The log index of the last user restore installed here since the start (ruling M4d-Q17).

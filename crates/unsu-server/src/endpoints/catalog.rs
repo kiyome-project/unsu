@@ -12,6 +12,7 @@ use kiyome_bexpr::Filter;
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use kiyome_state::WatchSet;
 use serde::Serialize;
+use tokio::time::Instant;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{
@@ -30,8 +31,8 @@ use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
 use super::{
-    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_rows,
-    entry, many, refused, sizes_are_large, unexpected,
+    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_of_node,
+    encode_rows, entry, fits_alone, many, refused, sizes_are_large, unexpected, whole,
 };
 use crate::offload::{Kind, LARGE};
 use crate::raft::MAX_ENTRY;
@@ -160,10 +161,11 @@ pub(super) fn instances<'a>(
 
 /// The `rows` whose `item` passes `filter`, sorted by their `node`'s distance from `source` (ruling
 /// M4c-Q128), nil when none is left (ruling M4c-Q129). Rows hold the store's `Arc`s: a read that
-/// waits keeps them and no copies.
+/// waits keeps them and no copies. `parts` counts a row as [`fits_alone`] has it.
 pub(super) fn listed<R, T: Serialize>(
     data: &Data,
     rows: impl IntoIterator<Item = R>,
+    parts: impl Fn(&R, &mut Room) -> bool,
     item: impl Fn(&R) -> T,
     filter: Option<&Filter>,
     source: &str,
@@ -172,12 +174,33 @@ pub(super) fn listed<R, T: Serialize>(
     let mut out = Vec::new();
     let until = evaluation_ends();
     for row in rows {
-        if filter.is_none() || keep(filter, until, &item(&row))? {
+        if passes(filter, until, &row, &parts, &item)? {
             out.push(row);
         }
     }
     by_distance(data, source, &mut out, node);
     Ok((!out.is_empty()).then_some(out))
+}
+
+/// Whether the `item` of `row` passes `filter`, which works on copies of it, so a row that is too
+/// large is refused before (ruling M8-Q23).
+fn passes<R, T: Serialize>(
+    filter: Option<&Filter>,
+    until: Instant,
+    row: &R,
+    parts: impl Fn(&R, &mut Room) -> bool,
+    item: impl Fn(&R) -> T,
+) -> Result<bool, ErrorReply> {
+    if filter.is_none() {
+        return Ok(true);
+    }
+    fits_alone(row, parts)?;
+    keep(filter, until, &item(row))
+}
+
+/// The parts of a [`service_node`], as they are stored: its names of fields are a little longer.
+fn parts<N: AsRef<Node>, S: AsRef<NodeService>>((node, service): &(N, S), room: &mut Room) -> bool {
+    room.takes(node.as_ref()) && room.takes(service.as_ref())
 }
 
 /// The answer to an applied catalog write: `{}`, or the state's refusal bare (`rpc.md` §9.12;
@@ -586,7 +609,7 @@ impl Server {
                     .filter(|n| meta_matches(n, r.node_meta_filters.as_ref()))
                     .cloned();
                 let near = &r.source.node;
-                listed(s, found, copied, filter.as_ref(), near, |n| &n.node)
+                listed(s, found, whole, copied, filter.as_ref(), near, |n| &n.node)
             },
             |nodes| are_large(nodes.as_deref()),
             |mut nodes, meta| {
@@ -657,7 +680,6 @@ impl Server {
         };
         let filter = compile::<ServiceNode>(&r.filter).await?;
         let name = &r.service_name;
-        let parts = |row: &_, room: &mut Room| room.takes(&item(row));
         self.read_list(
             Asked {
                 min_index: r.min_query_index,
@@ -669,7 +691,7 @@ impl Server {
                 let rows = instances(s, r).into_iter();
                 let rows = rows.map(|(n, svc)| (Arc::clone(n), Arc::clone(svc)));
                 let near = &r.source.node;
-                listed(s, rows, item, filter.as_ref(), near, |x| &x.0.node)
+                listed(s, rows, parts, item, filter.as_ref(), near, |x| &x.0.node)
             },
             |found| !Room::json(LARGE).takes_all(found.as_deref(), parts),
             |found, meta| {
@@ -690,12 +712,14 @@ impl Server {
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
         let method = Method::CatalogNodeServices;
         self.read_node(r, |node, services, meta| {
-            encode_rows(method, services, copied, |services| {
+            // The key of each in the map too.
+            let parts = |x: &Arc<NodeService>, room: &mut Room| room.takes(&x.id) && whole(x, room);
+            encode_of_node(method, node, services, parts, |services| {
                 let services = services.map(|l| {
                     let by_id = l.into_iter().map(|x| (x.id.clone(), Some(x)));
                     by_id.collect()
                 });
-                let node_services = node.map(|node| {
+                let node_services = node.cloned().map(|node| {
                     Box::new(NodeServices {
                         node: Some(Box::new(node)),
                         services,
@@ -715,10 +739,10 @@ impl Server {
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
         let method = Method::CatalogNodeServiceList;
         self.read_node(r, |node, services, meta| {
-            encode_rows(method, services, copied, |services| {
+            encode_of_node(method, node, services, whole, |services| {
                 let reply = IndexedNodeServiceList {
                     node_services: NodeServiceList {
-                        node: node.map(Box::new),
+                        node: node.cloned().map(Box::new),
                         services,
                     },
                     ..IndexedNodeServiceList::default()
@@ -733,7 +757,7 @@ impl Server {
     async fn read_node(
         &self,
         r: &NodeSpecificRequest,
-        encoded: impl FnOnce(Option<Node>, Option<Vec<Arc<NodeService>>>, &QueryMeta) -> Reply,
+        encoded: impl FnOnce(Option<&Node>, Option<Vec<Arc<NodeService>>>, &QueryMeta) -> Reply,
     ) -> Reply {
         let filter = compile::<NodeService>(&r.filter).await?;
         self.read_list(
@@ -745,7 +769,7 @@ impl Server {
             |s, set| (watch_node(s, &r.node, set), many(s.node_services(&r.node))),
             |s| node_services(s, &r.node, filter.as_ref()),
             |(_, services)| are_large(services.as_deref()),
-            |(node, services), meta| encoded(node.as_ref().map(copied), services, meta),
+            |(node, services), meta| encoded(node.as_deref(), services, meta),
         )
         .await
     }
@@ -769,7 +793,7 @@ fn node_services(
     filter: Option<&Filter>,
 ) -> Result<NodeAndServices, ErrorReply> {
     let services = s.node_services(name).cloned();
-    let services = listed(s, services, copied, filter, "", |_| "")?;
+    let services = listed(s, services, whole, copied, filter, "", |_| "")?;
     Ok((s.node(name).cloned(), services))
 }
 
@@ -795,10 +819,10 @@ fn union(
     // instances and their tags.
     let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
     let until = evaluation_ends();
-    for (node, service) in s.instances() {
-        let kept = meta_matches(node, filters)
-            && (filter.is_none() || keep(filter, until, &service_node(node, service))?);
-        if kept {
+    for row in s.instances() {
+        let (node, service) = row;
+        let item = |_: &_| service_node(node, service);
+        if meta_matches(node, filters) && passes(filter, until, &row, parts, item)? {
             let tags = sets.entry(&service.service).or_default();
             tags.extend(service.tags.iter().flatten().map(String::as_str));
         }
@@ -827,7 +851,9 @@ mod tests {
         let filtered = |items| {
             let items = std::iter::repeat_n(Node::default(), items)
                 .inspect(|_| pass_time(Duration::from_secs(1)));
-            listed(&snapshot, items, Node::clone, filter.as_ref(), "", |n| {
+            let parts = |n: &Node, room: &mut Room| room.takes(n);
+            let filter = filter.as_ref();
+            listed(&snapshot, items, parts, Node::clone, filter, "", |n| {
                 &n.node
             })
         };

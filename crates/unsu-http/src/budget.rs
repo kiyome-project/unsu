@@ -184,7 +184,7 @@ pub(crate) fn body_room() -> usize {
 mod tests {
     use super::*;
 
-    // req: ARC-6, SEC-003
+    // req: ARC-6
     #[test]
     fn a_charge_follows_the_size_of_its_answer() {
         // ruling: M5-Q43

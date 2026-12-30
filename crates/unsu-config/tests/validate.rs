@@ -619,7 +619,7 @@ fn no_private_address_keeps_the_refusal() {
     }
 }
 
-// req: AGT-001
+// req: AGT-001, AGT-004
 #[test]
 fn a_set_advertise_address_is_never_replaced() {
     for private in [&[][..], &[PRIVATE], &[PRIVATE, SHARED]] {
@@ -634,7 +634,7 @@ fn a_set_advertise_address_is_never_replaced() {
     }
 }
 
-// req: AGT-001
+// req: AGT-001, AGT-004
 #[test]
 fn http_addresses_follow_client_addr() {
     let addresses = |hcl: &str| load(&server_hcl(hcl)).unwrap().config.addresses;
