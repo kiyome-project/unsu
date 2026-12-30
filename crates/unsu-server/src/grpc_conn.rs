@@ -1,5 +1,6 @@
 //! Internal gRPC on `0x08` and ALPN `consul/rpc-grpc` (`rpc.md` §8.2, §9.14; rulings M4c-Q138,
-//! Q139): HTTP/2 with prior knowledge, serving `OperatorService/TransferLeader` only.
+//! Q139): HTTP/2 with prior knowledge, serving `OperatorService/TransferLeader` and `Subscribe`
+//! ([`crate::subscribe`]).
 
 use std::future::poll_fn;
 use std::sync::{Arc, PoisonError};
@@ -8,26 +9,40 @@ use bytes::Bytes;
 use h2::RecvStream;
 use h2::server::SendResponse;
 use http::header::CONTENT_TYPE;
-use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
+use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Uri};
 use kiyome_rpc::{BoxIo, Conn};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode, utf8_percent_encode};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
+use unsu_rpc::subscribe::SUBSCRIBE;
 use unsu_rpc::{FORWARDED, NO_LEADER, Route};
 
 use crate::Server;
 use crate::forward::Leader;
+use crate::subscribe;
 
-/// The one method served (`rpc.md` §5.1, §9.14).
+/// `rpc.md` §5.1, §9.14.
 pub(crate) const TRANSFER_LEADER: &str =
     "/hashicorp.consul.internal.operator.OperatorService/TransferLeader";
 
 /// rpc.md §1: the internal gRPC type byte.
 pub const RPC_GRPC: u8 = 0x08;
 
-// ruling: M4c-Q138: the bounds of one connection.
-const MAX_STREAMS: u32 = 16;
+// The bounds of one connection.
+/// Of all calls: an agent has all of its subscriptions on one connection (`agent.md` §11.2). The next
+/// one waits at the client, by HTTP/2's own rule.
+// ruling: M10-Q11
+const MAX_STREAMS: u32 = 4096;
+/// Of the calls other than `Subscribe`.
+// ruling: M4c-Q138
+const MAX_CALLS: usize = 16;
+/// What is handed to HTTP/2 at a time, and waits there, for each stream (unsu value).
+// ruling: M10-Q4
+pub(crate) const CHUNK: usize = 64 << 10;
+// ruling: M4c-Q138
 const MAX_HEADER_LIST: u32 = 16 << 10;
 const MAX_MESSAGE: usize = 4 << 10;
 
@@ -40,13 +55,16 @@ const SUCCESS: &[u8] = &[0, 0, 0, 0, 2, 0x08, 0x01];
 
 // rpc.md §5.1, §9.14: 0 and 2; ruling: M4c-Q138: 8 and 12; M4c-Q146: 2 for unsu's own failures.
 const OK: u8 = 0;
-const UNKNOWN: u8 = 2;
-const RESOURCE_EXHAUSTED: u8 = 8;
-const UNIMPLEMENTED: u8 = 12;
+pub(crate) const UNKNOWN: u8 = 2;
+pub(crate) const RESOURCE_EXHAUSTED: u8 = 8;
+pub(crate) const UNIMPLEMENTED: u8 = 12;
 
 /// rpc.md §5.1: what ends each reply.
 const GRPC_STATUS: &str = "grpc-status";
 const GRPC_MESSAGE: &str = "grpc-message";
+
+// unsu text
+const NO_REQUEST: &str = "no request message within the client timeout";
 
 /// The most `TransferLeader` calls a follower relays at once (ruling M4c-Q147).
 pub(crate) const RELAYS_MAX: usize = 4;
@@ -119,6 +137,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     let mut builder = h2::server::Builder::new();
     builder
         .max_concurrent_streams(MAX_STREAMS)
+        .max_send_buffer_size(CHUNK)
         .max_header_list_size(MAX_HEADER_LIST);
     let mut h2 = match timeout(handshake, builder.handshake::<_, Bytes>(conn.io)).await {
         Ok(Ok(h2)) => h2,
@@ -128,6 +147,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     };
     // Dropped with the connection, so no call outlives it.
     let mut calls = JoinSet::new();
+    let others = Arc::new(Semaphore::new(MAX_CALLS));
     let mut draining = false;
     loop {
         let next = tokio::select! {
@@ -140,7 +160,16 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
         };
         match next {
             Ok(Some(Ok((request, respond)))) => {
-                calls.spawn(call(server.clone(), request, respond));
+                let (head, body) = request.into_parts();
+                note_authority(&server, &head.uri);
+                if head.uri.path() == SUBSCRIBE {
+                    let draining = conn.draining.clone();
+                    calls.spawn(subscribe(server.clone(), draining, body, respond));
+                } else {
+                    let place = Arc::clone(&others).try_acquire_owned().ok();
+                    let path = head.uri.path().to_owned();
+                    calls.spawn(call(server.clone(), place, path, body, respond));
+                }
             }
             Ok(Some(Err(e))) => {
                 tracing::debug!("gRPC connection from {peer}: {e}");
@@ -159,14 +188,79 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     }
 }
 
-/// Answers one call; a client that resets the stream drops it, and with it any heartbeat
-/// pause (ruling M4c-Q139).
-async fn call(server: Server, request: Request<RecvStream>, mut respond: SendResponse<Bytes>) {
+/// Keeps the `:authority` of a call for [`Server::grpc_authorities`].
+fn note_authority(server: &Server, uri: &Uri) {
+    let authority = uri.authority().map_or("", |a| a.as_str()).to_owned();
+    let seen = &server.0.grpc_authorities;
+    let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+    if seen.len() >= AUTHORITIES_KEPT {
+        seen.remove(0);
+    }
+    seen.push(authority);
+}
+
+/// Answers one call that has a `place` among [`MAX_CALLS`], and refuses it without; a client that
+/// resets the stream drops it, and with it any heartbeat pause (ruling M4c-Q139).
+async fn call(
+    server: Server,
+    place: Option<OwnedSemaphorePermit>,
+    path: String,
+    body: RecvStream,
+    mut respond: SendResponse<Bytes>,
+) {
     let answer = tokio::select! {
-        answer = answer(&server, request) => answer,
-        _ = poll_fn(|cx| respond.poll_reset(cx)) => return,
+        answer = answer(&server, &path, body), if place.is_some() => answer,
+        _ = poll_fn(|cx| respond.poll_reset(cx)), if place.is_some() => return,
+        else => {
+            // unsu text
+            let text = format!("more than {MAX_CALLS} calls at once on this connection");
+            refused(RESOURCE_EXHAUSTED, &text)
+        }
     };
     if let Err(e) = send(&mut respond, answer) {
+        tracing::debug!("gRPC reply: {e}");
+    }
+}
+
+/// Serves one `Subscribe` until it ends, the client resets it or the listener stops.
+async fn subscribe(
+    server: Server,
+    draining: CancellationToken,
+    body: RecvStream,
+    mut respond: SendResponse<Bytes>,
+) {
+    let begun = async {
+        let idle = server.0.config.limits.rpc_client_timeout;
+        let message = timeout(idle, read_message(body)).await;
+        // ruling: M4c-Q146: status 2, unsu text.
+        let message = message.unwrap_or_else(|_| Err((UNKNOWN, NO_REQUEST.to_owned())))?;
+        subscribe::begin(&server, payload(&message)).await
+    };
+    let begun = tokio::select! {
+        begun = begun => begun,
+        () = draining.cancelled() => Err(subscribe::stopping()),
+        _ = poll_fn(|cx| respond.poll_reset(cx)) => return,
+    };
+    let ended = match begun {
+        Err((code, text)) => send(&mut respond, refused(code, &text)),
+        Ok(stream) => {
+            let mut response = Response::new(());
+            *response.headers_mut() = grpc_head();
+            async {
+                let mut out = respond.send_response(response, false)?;
+                let end = tokio::select! {
+                    end = stream.run(&mut out) => end,
+                    () = draining.cancelled() => Some(subscribe::stopping()),
+                };
+                match end {
+                    Some((code, text)) => out.send_trailers(grpc_status(code, &text)),
+                    None => Ok(()),
+                }
+            }
+            .await
+        }
+    };
+    if let Err(e) = ended {
         tracing::debug!("gRPC reply: {e}");
     }
 }
@@ -186,21 +280,7 @@ fn send(respond: &mut SendResponse<Bytes>, a: Answer) -> Result<(), h2::Error> {
     Ok(())
 }
 
-async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
-    let (head, body) = request.into_parts();
-    let authority = head.uri.authority().map_or("", |a| a.as_str()).to_owned();
-    {
-        let mut seen = server
-            .0
-            .grpc_authorities
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if seen.len() >= AUTHORITIES_KEPT {
-            seen.remove(0);
-        }
-        seen.push(authority);
-    }
-    let path = head.uri.path();
+async fn answer(server: &Server, path: &str, body: RecvStream) -> Answer {
     if path != TRANSFER_LEADER {
         // unsu text
         return refused(UNIMPLEMENTED, &format!("unknown method {path}"));
@@ -210,7 +290,7 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
         Ok(Ok(message)) => message,
         Ok(Err((code, text))) => return refused(code, &text),
         // ruling: M4c-Q146: status 2, unsu text.
-        Err(_) => return refused(UNKNOWN, "no request message within the client timeout"),
+        Err(_) => return refused(UNKNOWN, NO_REQUEST),
     };
     let Some(id) = payload(&message).and_then(transfer_id) else {
         // ruling: M4c-Q146: status 2, unsu text.

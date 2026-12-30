@@ -20,7 +20,8 @@ use unsu_rpc::subscribe::{Payload, ServiceHealth, batch};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _, fold, node_key};
 
 use crate::endpoints::{
-    INSTANCES_MAX, Instance, LONG_RUN, above_limit, many_checked, pause, watch_service, with_checks,
+    INSTANCES_MAX, Instance, LONG_RUN, above_limit, many, many_checked, pause, watch_service,
+    with_checks,
 };
 use crate::offload::offload;
 use crate::raft::logged;
@@ -55,7 +56,7 @@ struct Budget {
 }
 
 /// Bytes of a [`Budget`], given back when this is dropped.
-struct Held(Arc<Budget>, usize);
+pub(crate) struct Held(Arc<Budget>, usize);
 
 impl Held {
     fn new(budget: &Arc<Budget>, bytes: usize) -> Result<Self, End> {
@@ -116,13 +117,14 @@ impl Version {
         rows.chain(end).map(|payload| (self.index, payload))
     }
 
-    /// What a client that has `seen` needs to have this; nothing, if both are the same to it.
-    pub(crate) fn from<'a>(
+    /// What a client that has `seen` needs to have this, each message with the bytes that it holds
+    /// beside those of the versions; nothing, if both are the same to it.
+    fn from<'a>(
         &'a self,
         seen: &'a Self,
-    ) -> Box<dyn Iterator<Item = Message> + Send + 'a> {
+    ) -> Box<dyn Iterator<Item = (Message, usize)> + Send + 'a> {
         if seen.number + 1 == self.number {
-            Box::new(self.step.iter().cloned())
+            Box::new(self.step.iter().map(|message| (message.clone(), 0)))
         } else {
             Box::new(Steps::new(seen, self.index, diff(&seen.rows, &self.rows)))
         }
@@ -137,12 +139,15 @@ enum Change<'a> {
 }
 
 impl Change<'_> {
-    fn payload(self) -> Bytes {
+    /// Its payload, and how much of that is not the row's.
+    fn payload(self) -> (Bytes, usize) {
         match self {
-            Self::Present(row) => row.body.clone(),
+            Self::Present(row) => (row.body.clone(), 0),
             Self::Gone(Row { instance, .. }) => {
                 let gone = ServiceHealth::gone(&instance.node, &instance.service);
-                Payload::Health(gone.into()).encoded()
+                let payload = Payload::Health(gone.into()).encoded();
+                let own = payload.len();
+                (payload, own)
             }
         }
     }
@@ -176,7 +181,7 @@ struct Steps<'a> {
     index: u64,
     changes: Peekable<std::vec::IntoIter<Change<'a>>>,
     /// What did not fit in the last message.
-    left: Option<Bytes>,
+    left: Option<(Bytes, usize)>,
 }
 
 impl<'a> Steps<'a> {
@@ -191,32 +196,35 @@ impl<'a> Steps<'a> {
 }
 
 impl Iterator for Steps<'_> {
-    type Item = Message;
+    /// A message, and the bytes that were made for it.
+    type Item = (Message, usize);
 
-    fn next(&mut self) -> Option<Message> {
+    fn next(&mut self) -> Option<Self::Item> {
         let first = self.left.take();
-        let first = first.or_else(|| Some(self.changes.next()?.payload()))?;
+        let (first, own) = first.or_else(|| Some(self.changes.next()?.payload()))?;
         let mut size = first.len();
         let mut payloads = vec![first];
         for change in self.changes.by_ref() {
-            let payload = change.payload();
-            size += payload.len() + AROUND;
+            let next = change.payload();
+            size += next.0.len() + AROUND;
             if size > PART_MAX - AROUND {
-                self.left = Some(payload);
+                self.left = Some(next);
                 break;
             }
-            payloads.push(payload);
+            payloads.push(next.0);
         }
         let last = self.left.is_none();
         let index = if last { self.index } else { self.before };
-        let payload = match payloads.pop() {
-            Some(alone) if payloads.is_empty() => alone,
+        let (payload, own) = match payloads.pop() {
+            Some(alone) if payloads.is_empty() => (alone, own),
             one => {
                 payloads.extend(one);
-                batch(index, &payloads)
+                let all = batch(index, &payloads);
+                let own = all.len();
+                (all, own)
             }
         };
-        Some((index, payload))
+        Some(((index, payload), own))
     }
 }
 
@@ -295,10 +303,8 @@ fn look(
     let mut held = Held::new(budget, 0)?;
     let mut step = Vec::new();
     if !first {
-        // The body of a row is counted with the row.
-        let shared = matches!(*changes, [Change::Present(_)]);
-        for message in Steps::new(last, index, changes) {
-            held.grow(if shared { 0 } else { message.1.len() })?;
+        for (message, own) in Steps::new(last, index, changes) {
+            held.grow(own)?;
             step.push(message);
         }
     }
@@ -458,6 +464,15 @@ async fn run(
     latest.send_replace(Some(Err(end)));
 }
 
+/// What `Subscribe` takes at a server ([`crate::Server::subscriptions`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Subscriptions {
+    /// The services that somebody subscribed to, each in one spelling.
+    pub views: usize,
+    /// The bytes held for them.
+    pub bytes: usize,
+}
+
 /// The views of a server: one for each service that someone subscribed to.
 pub(crate) struct Views(Arc<Shared>);
 
@@ -473,6 +488,14 @@ impl Views {
             too_large: Rare::default(),
             full: Rare::default(),
         }))
+    }
+
+    pub(crate) fn subscriptions(&self) -> Subscriptions {
+        let views = &self.0.views;
+        Subscriptions {
+            views: views.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            bytes: self.0.budget.held.load(Ordering::Relaxed),
+        }
     }
 
     /// A subscription to the service `name`, in any spelling, once there is something to say.
@@ -499,10 +522,7 @@ impl Views {
                 _ => false,
             };
             if !old {
-                return Ok(Subscription {
-                    latest,
-                    _view: view,
-                });
+                return Ok(Subscription { latest, view });
             }
         }
     }
@@ -517,7 +537,7 @@ impl Default for Views {
 /// A place at a view, which runs while there is one.
 pub(crate) struct Subscription {
     latest: watch::Receiver<Option<Latest>>,
-    _view: Arc<View>,
+    view: Arc<View>,
 }
 
 impl Subscription {
@@ -534,6 +554,27 @@ impl Subscription {
     /// Waits until [`latest`](Self::latest) has something new.
     pub(crate) async fn changed(&mut self) {
         drop(self.latest.changed().await);
+    }
+
+    /// What a client that has `seen` needs to have `latest`: messages, each to be kept with its
+    /// [`Held`] until it is sent.
+    ///
+    /// # Errors
+    /// [`End::Full`] when a message that is made for this client alone has no room.
+    // ruling: M10-Q3: a client that skipped versions has a way of its own.
+    pub(crate) async fn way<'a>(
+        &'a self,
+        seen: &'a Version,
+        latest: &'a Version,
+    ) -> impl Iterator<Item = Latest<(Message, Held)>> + Send + 'a {
+        let shared = &self.view.shared;
+        // ruling: M10-Q3: a comparison of many rows is long work.
+        let way = offload(many(&latest.rows), || latest.from(seen)).await;
+        way.map(|(message, own)| {
+            let held = Held::new(&shared.budget, own);
+            let held = held.inspect_err(|end| shared.log(end, &self.view.key))?;
+            Ok((message, held))
+        })
     }
 }
 

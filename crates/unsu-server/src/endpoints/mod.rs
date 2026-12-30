@@ -874,8 +874,8 @@ struct Asked {
 const MANY: usize = 1000;
 
 /// Whether there are [`MANY`] of these; walks no further.
-fn many<T>(mut rows: impl Iterator<Item = T>) -> bool {
-    rows.nth(MANY - 1).is_some()
+pub(crate) fn many<T>(rows: impl IntoIterator<Item = T>) -> bool {
+    rows.into_iter().nth(MANY - 1).is_some()
 }
 
 /// One in a count, until dropped.

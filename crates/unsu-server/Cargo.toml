@@ -56,6 +56,8 @@ tokio = { workspace = true, features = ["test-util"] }
 turmoil.workspace = true
 # What the command line reads out of the texts of failed writes.
 unsu-api.workspace = true
+# The recorded messages of `Subscribe`.
+unsu-testkit.workspace = true
 yamux.workspace = true
 
 [lints]

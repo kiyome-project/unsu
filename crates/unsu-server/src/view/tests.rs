@@ -92,6 +92,11 @@ impl Client {
     }
 }
 
+/// What a client that has `seen` is sent to have `now`.
+fn way(now: &Version, seen: &Version) -> Vec<Message> {
+    now.from(seen).map(|(message, _)| message).collect()
+}
+
 fn unlimited() -> Arc<Budget> {
     Arc::clone(&Views::default().0.budget)
 }
@@ -164,7 +169,7 @@ fn what_makes_an_event_follows_section_11_1() {
         let version = next(&store, &web);
         let messages: Vec<_> = match &version {
             Some(first) if web.number == 0 => first.snapshot().collect(),
-            Some(version) => version.from(&web).collect(),
+            Some(version) => way(version, &web),
             None => Vec::new(),
         };
         if web.number > 0 {
@@ -196,7 +201,7 @@ fn what_makes_an_event_follows_section_11_1() {
         index += 1;
         deregister(&mut store, index, &request);
         let version = next(&store, &web).unwrap();
-        let messages: Vec<_> = version.from(&web).collect();
+        let messages: Vec<_> = way(&version, &web);
         assert_eq!(messages.len(), 1, "{what}");
         assert_eq!(
             (messages[0].0, client.take(&messages[0])),
@@ -226,7 +231,7 @@ fn a_large_step_wakes_a_waiting_client_at_its_end() {
         &json!({"Node": "n1", "Address": "192.0.2.9"})
     ));
     let new = next(&store, &old).unwrap();
-    let messages: Vec<_> = new.from(&old).collect();
+    let messages: Vec<_> = way(&new, &old);
     assert_eq!(messages.len(), 4);
     for (i, message) in messages.iter().enumerate() {
         assert!(message.1.len() + AROUND <= PART_MAX);
@@ -294,7 +299,7 @@ proptest! {
                 last = Arc::new(version);
             }
             if client_looks && seen.number != last.number {
-                for message in last.from(&seen) {
+                for message in way(&last, &seen) {
                     prop_assert_eq!(message.0, last.index);
                     client.take(&message);
                 }
@@ -342,8 +347,7 @@ async fn two_subscribers_share_the_bytes() {
         register(&mut store, index, &request);
         tokio::join!(a.changed(), b.changed());
         let (now_a, now_b) = (version(&mut a), version(&mut b));
-        let (a, b): (Vec<_>, Vec<_>) =
-            (now_a.from(&seen_a).collect(), now_b.from(&seen_b).collect());
+        let (a, b): (Vec<_>, Vec<_>) = (way(&now_a, &seen_a), way(&now_b, &seen_b));
         assert_eq!((a.len(), a[0].0), (1, index));
         assert_eq!(a[0].1.as_ptr(), b[0].1.as_ptr());
     }
@@ -393,10 +397,22 @@ async fn a_skipped_version_costs_nothing_but_the_way() {
     slow.changed().await;
     let now = version(&mut slow);
     assert_eq!((now.number, now.index), (seen.number + 1000, 1099));
-    let messages: Vec<_> = now.from(&seen).collect();
+    let messages: Vec<_> = way(&now, &seen);
     assert_eq!((messages.len(), messages[0].0), (1, 1099));
     assert_eq!(client.take(&messages[0]).len(), 20);
     assert_eq!(client, Client::knows(&now));
+    // ruling: M10-Q11: what is made for this client alone counts too, as long as it is kept.
+    let before = held(&views);
+    let mut own = slow.way(&seen, &now).await;
+    let (message, kept) = own.next().unwrap().unwrap();
+    assert_eq!(held(&views), before + message.1.len());
+    drop(kept);
+    assert_eq!(held(&views), before);
+    let budget = &views.0.budget;
+    let rest = Held::new(budget, budget.max - before - message.1.len() + 1).unwrap();
+    let full = slow.way(&seen, &now).await.next().unwrap();
+    assert_eq!(full.err(), Some(End::Full));
+    drop((own, rest));
     drop(seen);
     assert!(held(&views) <= once + 200);
 }
@@ -617,15 +633,14 @@ async fn many_writes_to_a_large_service_leave_pauses() {
     let mut web = views.subscribe(&reader, "web").await.unwrap();
     let (first, start) = (version(&mut web).number, Instant::now());
     let mut index = 3000;
-    while start.elapsed() < Duration::from_millis(500) {
+    while version(&mut web).number < first + 5 {
         index += 1;
         let mut request = instance("n0", "a", "web");
         request["Service"]["Port"] = index.into();
         register(&mut store, index, &request);
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
-    // A look takes 1 ms at least, and ten times that is the pause.
-    let most = start.elapsed().as_millis() / 11 + 2;
-    let looks = version(&mut web).number - first;
-    assert!(looks > 0 && u128::from(looks) <= most, "{looks} of {most}");
+    // A look takes 1 ms at least, and ten times that is the pause; the writes came 40 times as often.
+    let least = Duration::from_millis(4 * 11);
+    assert!(start.elapsed() > least, "{:?}", start.elapsed());
 }

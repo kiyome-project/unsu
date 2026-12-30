@@ -57,6 +57,7 @@ use crate::raft::{
 };
 use crate::rare::Rare;
 use crate::session_ttl::SessionTimers;
+use crate::view::{Subscriptions, Views};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
 /// never initialised again.
@@ -801,6 +802,8 @@ pub(crate) struct Inner {
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
     pub(crate) grpc_relays: Arc<Semaphore>,
+    /// What `Subscribe` tells of the services that somebody subscribed to (ruling M10-Q2).
+    pub(crate) views: Views,
     /// The session TTL timers, active while the `session-timers` subsystem runs (ruling M4d-Q49).
     pub(crate) session_timers: SessionTimers,
     /// The destroys the timers proposed.
@@ -943,6 +946,7 @@ impl Server {
             leaving: AtomicBool::new(false),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
+            views: Views::default(),
             session_timers: SessionTimers::default(),
             session_expiries: AtomicU64::new(0),
             coordinates: Arc::default(),
@@ -1115,6 +1119,12 @@ impl Server {
     #[must_use]
     pub fn grpc_relays(&self) -> usize {
         crate::grpc_conn::RELAYS_MAX - self.0.grpc_relays.available_permits()
+    }
+
+    /// What the streams of `Subscribe` take here (ruling M10-Q11).
+    #[must_use]
+    pub fn subscriptions(&self) -> Subscriptions {
+        self.0.views.subscriptions()
     }
 
     /// The Raft group ID, once known (ruling M4d-Q94).

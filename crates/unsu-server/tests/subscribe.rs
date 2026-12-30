@@ -1,0 +1,542 @@
+//! `Subscribe` on `0x08`: what its streams say, and what ends them (`agent.md` §11; rulings
+//! M10-Q3 to Q17).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+#[path = "support/grpc.rs"]
+mod client;
+mod support;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use client::{Status, Stream, call, connect, framed, service, up};
+use serde_json::{Value as Json, json};
+use support::{Cluster, Opts, Result, TICK, addr, enc, rpc, wait_until, within};
+use tokio::time::{Instant, timeout};
+use unsu_rpc::subscribe::{
+    Event, Indexes, Message as _, Named, Payload, SUBSCRIBE, ServiceHealth, SubscribeRequest,
+};
+use unsu_structs::{DeregisterRequest, RegisterRequest, TxnRequest};
+use unsu_testkit::recorded_message;
+
+const B1: &str = include_str!("../../../fixtures/server/m9/logs/b1-1.txt");
+const B6: &str = include_str!("../../../fixtures/server/m10/logs/b6-1.txt");
+
+/// Writes `body`, as the HTTP API takes it at `path`, through host `i`.
+async fn put(i: usize, path: &str, body: &Json) -> Result {
+    let body = body.clone();
+    let (method, request) = match path {
+        "/v1/catalog/register" => {
+            let request: RegisterRequest = serde_json::from_value(body)?;
+            ("Catalog.Register", enc(&request))
+        }
+        "/v1/catalog/deregister" => {
+            let request: DeregisterRequest = serde_json::from_value(body)?;
+            ("Catalog.Deregister", enc(&request))
+        }
+        "/v1/txn" => {
+            let request: TxnRequest = serde_json::from_value(json!({ "Ops": body }))?;
+            ("Txn.Apply", enc(&request))
+        }
+        _ => panic!("{path}"),
+    };
+    rpc(&addr(i), method, &request).await?;
+    Ok(())
+}
+
+/// An instance `id` of `name` with a port.
+fn instance(node: &str, id: &str, name: &str, port: u16) -> Json {
+    json!({"Node": node, "Address": "192.0.2.1",
+        "Service": {"ID": id, "Service": name, "Port": port}})
+}
+
+async fn register(i: usize, request: &Json) -> Result {
+    put(i, "/v1/catalog/register", request).await
+}
+
+/// The next message, which has to come within a second.
+async fn next(stream: &mut Stream) -> Result<Event> {
+    let next = timeout(Duration::from_secs(1), stream.next()).await;
+    next.map_err(|_| "no message")??
+        .map_err(|end| format!("{end:?}").into())
+}
+
+/// The end of a stream, whatever comes before.
+async fn end(stream: &mut Stream) -> Result<Status> {
+    loop {
+        if let Err(status) = stream.next().await? {
+            return Ok(status);
+        }
+    }
+}
+
+fn healths(event: Event) -> Vec<ServiceHealth> {
+    match event.payload.unwrap() {
+        Payload::Health(health) => vec![*health],
+        Payload::Batch(batch) => batch.events.into_iter().flat_map(healths).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The messages up to the end of the snapshot, all with one index, as instances; and the index.
+async fn snapshot(stream: &mut Stream) -> Result<(u64, Vec<ServiceHealth>)> {
+    let mut instances = Vec::new();
+    let mut index = None;
+    loop {
+        let event = next(stream).await?;
+        assert_eq!(*index.get_or_insert(event.index), event.index);
+        if event.payload == Some(Payload::EndOfSnapshot(true)) {
+            return Ok((event.index, instances));
+        }
+        instances.extend(healths(event));
+    }
+}
+
+async fn open(i: usize, request: &SubscribeRequest) -> Result<Stream> {
+    let opened = Stream::open(&mut connect(i).await?, request).await?;
+    opened.map_err(|end| format!("{end:?}").into())
+}
+
+/// The port of the one instance that `event` is about.
+fn port(event: Event) -> i32 {
+    let [health] = healths(event).try_into().unwrap();
+    health.instance.unwrap().service.unwrap().port
+}
+
+/// Whether nothing comes for `time`.
+async fn silent(stream: &mut Stream, time: Duration) -> bool {
+    timeout(time, stream.next()).await.is_err()
+}
+
+/// Compares messages of unsu with recorded ones: what differs are the indexes, but not which of them
+/// are the same.
+#[derive(Default)]
+struct Same(BTreeMap<u64, u64>);
+
+impl Same {
+    fn index(&mut self, recorded: u64, own: u64) {
+        assert_eq!(*self.0.entry(recorded).or_insert(own), own, "{recorded}");
+    }
+
+    fn indexes(&mut self, recorded: &mut Option<Indexes>, own: &mut Option<Indexes>) {
+        assert_eq!(recorded.is_some(), own.is_some());
+        if let (Some(recorded), Some(own)) = (recorded.take(), own.take()) {
+            for (recorded, own) in [(recorded.create, own.create), (recorded.modify, own.modify)] {
+                assert_eq!(recorded == 0, own == 0);
+                self.index(recorded, own);
+            }
+        }
+    }
+
+    fn message(&mut self, recorded: Event, own: Event) {
+        self.index(recorded.index, own.index);
+        let batch = |event: &Event| matches!(event.payload, Some(Payload::Batch(_)));
+        assert_eq!(batch(&recorded), batch(&own), "{own:?}");
+        // agent.md §11.6: the order in a batch is no fixed one.
+        let sorted = |event| {
+            let mut all = healths(event);
+            all.sort_by_key(|health| {
+                let instance = health.instance.as_ref().unwrap();
+                let node = instance.node.as_ref().unwrap().name.clone();
+                (node, instance.service.as_ref().unwrap().id.clone())
+            });
+            all
+        };
+        let (mut recorded, mut own) = (sorted(recorded), sorted(own));
+        assert_eq!(recorded.len(), own.len());
+        for (recorded, own) in recorded.iter_mut().zip(&mut own) {
+            let (a, b) = (&mut recorded.instance, &mut own.instance);
+            let (a, b) = (a.as_mut().unwrap(), b.as_mut().unwrap());
+            let (x, y) = (a.node.as_mut().unwrap(), b.node.as_mut().unwrap());
+            self.indexes(&mut x.indexes, &mut y.indexes);
+            let (x, y) = (a.service.as_mut().unwrap(), b.service.as_mut().unwrap());
+            self.indexes(&mut x.indexes, &mut y.indexes);
+            // A virtual address, which unsu gives none yet.
+            x.tagged_addresses.remove("consul-virtual");
+            // Consul has those of the node first; unsu all by ID, as in its plain read.
+            a.checks.sort_by(|x, y| x.check_id.cmp(&y.check_id));
+            for (x, y) in a.checks.iter_mut().zip(&mut b.checks) {
+                self.indexes(&mut x.indexes, &mut y.indexes);
+            }
+        }
+        assert_eq!(recorded, own);
+    }
+}
+
+/// What the log of B1 did between two of its headings, and what the stream `web` said.
+fn recorded(from: &str, to: &str) -> Vec<(String, Json, Vec<Event>)> {
+    let part = B1.split_once(from).unwrap().1.split_once(to).unwrap().0;
+    let mut steps = Vec::new();
+    for line in part.lines() {
+        if let Some((_, write)) = line.split_once(" s1: PUT ") {
+            let (path, body) = write.split_once(' ').unwrap();
+            let mut body = serde_json::Deserializer::from_str(body).into_iter::<Json>();
+            let mut body = body.next().unwrap().unwrap();
+            // The HTTP API makes numbers of the durations of this one definition.
+            if let Some(definition) = body.pointer_mut("/Checks/0/Definition") {
+                definition["Interval"] = 11_000_000_000_u64.into();
+                definition["Timeout"] = 12_000_000_000_u64.into();
+                definition["DeregisterCriticalServiceAfter"] = 780_000_000_000_u64.into();
+            }
+            steps.push((path.to_owned(), body, Vec::new()));
+        } else if let Some((_, message)) = line.split_once(" [web] message ") {
+            let message = recorded_message(message).unwrap();
+            let event = Event::decode(&*message).unwrap();
+            steps.last_mut().unwrap().2.push(event);
+        }
+    }
+    assert_ne!(steps.len(), 0);
+    steps
+}
+
+// req: WIRE-001
+#[test]
+fn snapshot_end_and_events_follow_section_11_1() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let first = recorded("=== one instance with every field", "=== a second instance");
+        let [(path, body, messages)] = first.try_into().unwrap();
+        put(leader, &path, &body).await?;
+        c.converged(&c.all()).await?;
+        let mut streams = Vec::new();
+        for i in c.all() {
+            let mut same = Same::default();
+            let mut stream = open(i, &service("web")).await?;
+            let [instance, end] = messages.clone().try_into().unwrap();
+            same.message(instance, next(&mut stream).await?);
+            let own = next(&mut stream).await?;
+            assert_eq!(own.payload, end.payload);
+            same.index(end.index, own.index);
+            streams.push((stream, same));
+        }
+        for (path, body, messages) in recorded("=== a second instance", "=== 6 instances") {
+            put(leader, &path, &body).await?;
+            for (stream, same) in &mut streams {
+                for recorded in messages.clone() {
+                    same.message(recorded, next(stream).await?);
+                }
+            }
+        }
+        for (stream, _) in &mut streams {
+            assert!(silent(stream, Duration::from_secs(5)).await);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The status and the text with which B1 refused the subscription `[name]`.
+fn refusal(log: &str, name: &str) -> Status {
+    let line = |l: &&str| l.contains(&format!("[{name}] headers ")) && l.contains("grpc-status");
+    let line = log.lines().find(line).unwrap();
+    let headers = line.split_once("headers ").unwrap().1;
+    let headers: Json = serde_json::from_str(headers).unwrap();
+    let text = |k: &str| headers[k].as_str().unwrap().to_owned();
+    (text("grpc-status"), text("grpc-message"))
+}
+
+// req: WIRE-001
+#[test]
+fn refusals_follow_section_11_1() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let key = Some(Named { key: "web".into() });
+        let ask = |topic, all, one: &Option<Named>| SubscribeRequest {
+            topic,
+            all,
+            one: one.clone(),
+            datacenter: "dc1".into(),
+            ..SubscribeRequest::default()
+        };
+        let mut cases = vec![
+            (ask(0, false, &key), refusal(B1, "topic 0")),
+            (ask(19, false, &key), refusal(B1, "topic 19 with a key")),
+            (ask(20, false, &key), refusal(B1, "topic 20 with a key")),
+            (ask(99, false, &key), refusal(B1, "topic 99")),
+            (ask(1, true, &None), refusal(B1, "all of health")),
+            (ask(1, false, &None), refusal(B1, "neither")),
+        ];
+        // ruling: M10-Q15: as for topic 1, with its own name; an empty key is none.
+        let (code, text) = refusal(B1, "all of health");
+        let text = text.replace("ServiceHealth", "ServiceHealthConnect");
+        cases.push((ask(2, true, &None), (code, text)));
+        let empty = Some(Named::default());
+        cases.push((ask(2, false, &empty), refusal(B1, "neither")));
+        // ruling: M10-Q15: everything is refused with the text for one key.
+        cases.push((ask(20, true, &None), refusal(B1, "topic 20 with a key")));
+        for topic in [3, 7, 18] {
+            // unsu text
+            let text = format!("unsu serves no events of topic {topic} yet");
+            cases.push((ask(topic, true, &None), ("12".into(), text)));
+        }
+        // ruling: M10-Q16: the text of §11.5, at once; the case of the letters counts.
+        let none = "resolver error: resolver produced no addresses";
+        assert!(B6.contains(none));
+        for name in ["other", "DC1"] {
+            let request = SubscribeRequest {
+                datacenter: name.into(),
+                ..service("web")
+            };
+            cases.push((request, ("14".into(), none.into())));
+        }
+        for (request, (code, text)) in cases {
+            let a = call(1, SUBSCRIBE, framed(&request.encode_to_vec())).await?;
+            assert!(a.data.is_empty() && a.trailers.is_none(), "{a:?}");
+            assert_eq!(a.grpc(), (code, text), "{request:?}");
+            assert_eq!(a.headers["content-type"], "application/grpc");
+        }
+        // ruling: M10-Q17: no message, a field of a wrong type, a length that is wrong.
+        for body in [vec![], framed(&[0x0a, 1, b'x']), vec![0, 0, 0, 0, 9, 1]] {
+            let a = call(1, SUBSCRIBE, body).await?;
+            // unsu text
+            a.refused("3", "malformed Subscribe request");
+        }
+        let long = service(&"x".repeat(4096));
+        let a = call(1, SUBSCRIBE, framed(&long.encode_to_vec())).await?;
+        a.refused("8", "request message larger than 4096 bytes");
+        // Served: another field that nobody knows, and no datacenter.
+        let request = SubscribeRequest {
+            datacenter: String::new(),
+            token: "t".into(),
+            ..service("web")
+        };
+        assert_eq!(snapshot(&mut open(1, &request).await?).await?.1, []);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, BQ-4
+#[test]
+fn connect_answers_as_its_plain_read() {
+    let mut sim = support::sim(200);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut native = instance("n1", "a", "web", 80);
+        native["Service"]["Connect"] = json!({"Native": true});
+        register(1, &native).await?;
+        let mut request = service("web");
+        request.topic = 2;
+        let mut stream = open(1, &request).await?;
+        // ruling: M10-Q15: none, and no event, as `health/connect/:name` has none.
+        let (index, instances) = snapshot(&mut stream).await?;
+        assert!(index > 0 && instances.is_empty());
+        native["Service"]["Port"] = 81.into();
+        register(1, &native).await?;
+        assert!(silent(&mut stream, Duration::from_secs(60)).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, BQ-4
+#[test]
+fn an_index_is_answered_with_start_anew() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        register(1, &instance("n1", "a", "web", 80)).await?;
+        let (last, _) = snapshot(&mut open(1, &service("web")).await?).await?;
+        // agent.md §11.3. ruling: M10-Q13
+        for index in [last, 1, 1_000_000] {
+            let request = SubscribeRequest {
+                index,
+                ..service("web")
+            };
+            let mut stream = open(1, &request).await?;
+            let first = next(&mut stream).await?;
+            assert_eq!(first.encode_to_vec(), recorded_message("{3: 1}").unwrap());
+            let (index, instances) = snapshot(&mut stream).await?;
+            assert_eq!((index, instances.len()), (last, 1));
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001
+#[test]
+fn any_spelling_is_one_view() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        register(1, &instance("n1", "a", "web", 80)).await?;
+        let mut streams = Vec::new();
+        for name in ["web", "WEB"] {
+            let mut stream = open(1, &service(name)).await?;
+            assert_eq!(snapshot(&mut stream).await?.1.len(), 1);
+            streams.push(stream);
+        }
+        assert_eq!(c.server(1).unwrap().subscriptions().views, 1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, BQ-4
+#[test]
+fn a_change_arrives_at_once() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        register(leader, &instance("n1", "a", "web", 1)).await?;
+        c.converged(&c.all()).await?;
+        for i in c.all() {
+            let mut stream = open(i, &service("web")).await?;
+            snapshot(&mut stream).await?;
+            let server = c.server(i).unwrap();
+            for port in [2, 3, 4] {
+                let write = instance("n1", "a", "web", port);
+                tokio::task::spawn_local(async move { register(leader, &write).await.unwrap() });
+                let applied = async {
+                    loop {
+                        let s = server.reader().snapshot();
+                        if s.service_nodes("web")
+                            .any(|(_, s)| s.port == i64::from(port))
+                        {
+                            return Instant::now();
+                        }
+                        tokio::time::sleep(TICK).await;
+                    }
+                };
+                let arrived = async {
+                    let event = next(&mut stream).await.unwrap();
+                    (self::port(event), Instant::now())
+                };
+                let (applied, (got, arrived)) = tokio::join!(applied, arrived);
+                assert_eq!(got, i32::from(port));
+                assert!(arrived - applied <= Duration::from_millis(50));
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5, ARC-6
+#[test]
+fn a_slow_reader_holds_up_nobody() {
+    let mut sim = support::sim(300);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // 20 instances of 4 KiB each, more than a small window.
+        let node = |i: u16, port: u16| {
+            let mut request = instance(&format!("n{i:02}"), "a", "web", port);
+            request["Check"] = json!({"Node": format!("n{i:02}"), "CheckID": "c",
+                "ServiceID": "a", "Output": "x".repeat(4096)});
+            request
+        };
+        for i in 0..20 {
+            register(1, &node(i, 1)).await?;
+        }
+        let ports = Arc::new(Mutex::new(vec![0; 98]));
+        let mut send = connect(1).await?;
+        for i in 0..98 {
+            if i % 10 == 0 {
+                send = connect(1).await?;
+            }
+            let mut stream = Stream::open(&mut send, &service("web")).await?.unwrap();
+            let ports = Arc::clone(&ports);
+            tokio::spawn(async move {
+                snapshot(&mut stream).await.unwrap();
+                while let Ok(event) = stream.next().await.unwrap() {
+                    ports.lock().unwrap()[i] = port(event);
+                }
+            });
+        }
+        // Two that take nothing more after their window: 16 KiB.
+        let slow = async || {
+            let mut io = turmoil::net::TcpStream::connect(addr(1)).await?;
+            tokio::io::AsyncWriteExt::write_all(&mut io, &[0x08]).await?;
+            let mut builder = h2::client::Builder::new();
+            builder.initial_window_size(16 << 10);
+            let (mut send, conn) = builder.handshake(io).await?;
+            tokio::spawn(conn);
+            let mut stream = Stream::open(&mut send, &service("web")).await?.unwrap();
+            stream.reads = false;
+            Result::Ok(stream)
+        };
+        let (mut never, mut late) = (slow().await?, slow().await?);
+        let once = c.server(1).unwrap().subscriptions().bytes;
+        let start = Instant::now();
+        let mut took = Vec::new();
+        for i in 0..200_u16 {
+            let write = Instant::now();
+            register(1, &node(i % 20, i + 2)).await?;
+            took.push(write.elapsed());
+            let held = c.server(1).unwrap().subscriptions().bytes;
+            // The version that the slow ones send, and the latest.
+            assert!(held <= 3 * once, "{held} of {once}");
+        }
+        assert!(took[199] <= took[0] + TICK, "{took:?}");
+        within(Duration::from_secs(1), "the last state", || {
+            ports.lock().unwrap().iter().all(|port| *port == 201)
+        })
+        .await?;
+        tokio::time::sleep_until(start + Duration::from_secs(30)).await;
+        late.read_again()?;
+        let (_, instances) = snapshot(&mut late).await?;
+        assert_eq!(instances.len(), 20);
+        let all = healths(next(&mut late).await?);
+        let port_of =
+            |h: &ServiceHealth| h.instance.as_ref().unwrap().service.as_ref().unwrap().port;
+        let mut all: Vec<_> = all.iter().map(port_of).collect();
+        all.sort_unstable();
+        assert_eq!(all, (182..=201).collect::<Vec<_>>());
+        // ruling: M10-Q4: 60 s, then the text of §11.3.
+        let status = timeout(Duration::from_secs(40), end(&mut never)).await??;
+        assert_eq!(status, client::restored());
+        assert!(start.elapsed() > Duration::from_secs(59));
+        // The one that reads again stays.
+        register(1, &node(0, 999)).await?;
+        assert_eq!(port(next(&mut late).await?), 999);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5
+#[test]
+fn a_reset_stream_is_gone() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut send = connect(1).await?;
+        let mut streams = Vec::new();
+        for name in ["web", "db"] {
+            let mut stream = Stream::open(&mut send, &service(name)).await?.unwrap();
+            snapshot(&mut stream).await?;
+            streams.push(stream);
+        }
+        let views = || c.server(1).unwrap().subscriptions().views;
+        assert_eq!(views(), 2);
+        // agent.md §11.2: code 8.
+        streams[0].send.send_reset(h2::Reason::CANCEL);
+        within(Duration::from_millis(50), "the end of the view", || {
+            views() == 1
+        })
+        .await?;
+        assert!(silent(&mut streams[1], Duration::from_secs(1)).await);
+        drop(send);
+        drop(streams);
+        wait_until("the end of the connection", || views() == 0).await
+    });
+    sim.run().unwrap();
+}

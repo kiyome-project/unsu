@@ -9,14 +9,14 @@
     clippy::indexing_slicing
 )] // test-only crate
 
+#[path = "support/grpc.rs"]
+mod client;
 mod support;
 
 use std::net::IpAddr;
 use std::time::Duration;
 
-use bytes::Bytes;
-use h2::client::SendRequest;
-use http::{HeaderMap, Request, StatusCode};
+use client::{Answer, answer, call, connect, send_call, up};
 use kiyome_rpc::{ClientTls, EMPTY_MAP, Preamble, TurmoilNet};
 use support::{
     Cluster, ELECTION_MAX, NodeOpts, Opts, Result, TICK, addr, enc, host, node_id, rpc, wait_until,
@@ -27,8 +27,6 @@ use unsu_structs::{Session, SessionRequest};
 
 /// rpc.md §5.1, §9.14: the method's path.
 const TRANSFER_LEADER: &str = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader";
-/// rpc.md §9.14: the success reply's one gRPC message, `success` true.
-const SUCCESS: [u8; 7] = [0, 0, 0, 0, 2, 0x08, 0x01];
 /// rpc.md §8.1: `limits.rpc_handshake_timeout` by default.
 const HANDSHAKE: Duration = Duration::from_secs(5);
 
@@ -51,113 +49,8 @@ fn message(id: Option<&str>) -> Vec<u8> {
     m
 }
 
-/// An h2 connection to host `i`'s `0x08`.
-async fn connect(i: usize) -> Result<SendRequest<Bytes>> {
-    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
-    // rpc.md §8.2: the type byte, then HTTP/2 with prior knowledge.
-    io.write_all(&[0x08]).await?;
-    let (send, conn) = h2::client::handshake(io).await?;
-    tokio::spawn(conn);
-    Ok(send)
-}
-
-/// What came back on a call's stream.
-#[derive(Debug)]
-struct Answer {
-    status: StatusCode,
-    headers: HeaderMap,
-    /// The DATA frames' payloads.
-    data: Vec<Bytes>,
-    /// `None` for a trailers-only reply.
-    trailers: Option<HeaderMap>,
-}
-
-impl Answer {
-    /// `grpc-status` and `grpc-message`, from the trailers or a trailers-only reply.
-    fn grpc(&self) -> (String, String) {
-        let h = self.trailers.as_ref().unwrap_or(&self.headers);
-        let text = |k: &str| h.get(k).map(|v| v.to_str().unwrap().to_owned()).unwrap();
-        (text("grpc-status"), text("grpc-message"))
-    }
-
-    /// Asserts a trailers-only reply (ruling M4c-Q138) of `status` and `message`.
-    fn refused(&self, status: &str, message: &str) {
-        assert_eq!(self.status, StatusCode::OK);
-        assert_eq!(self.headers["content-type"], "application/grpc");
-        assert!(self.data.is_empty() && self.trailers.is_none(), "{self:?}");
-        assert_eq!(self.grpc(), (status.to_owned(), message.to_owned()));
-    }
-
-    /// Asserts the success reply of rpc.md §9.14.
-    fn succeeded(&self) {
-        assert_eq!(self.status, StatusCode::OK);
-        assert_eq!(self.headers["content-type"], "application/grpc");
-        assert_eq!(self.data, [Bytes::from_static(&SUCCESS)]);
-        assert_eq!(self.grpc(), ("0".to_owned(), String::new()));
-    }
-}
-
-/// Sends `body` to `path` on `send`, with `:authority` `authority`.
-async fn send_call(
-    send: &mut SendRequest<Bytes>,
-    authority: &str,
-    path: &str,
-    body: Vec<u8>,
-) -> Result<(h2::client::ResponseFuture, h2::SendStream<Bytes>)> {
-    let request = Request::post(format!("http://{authority}{path}"))
-        .header("content-type", "application/grpc")
-        .header("te", "trailers")
-        .body(())?;
-    let mut ready = send.clone().ready().await?;
-    let (response, mut stream) = ready.send_request(request, false)?;
-    stream.send_data(Bytes::from(body), true)?;
-    Ok((response, stream))
-}
-
-/// Reads a call's reply to its end.
-async fn answer(response: h2::client::ResponseFuture) -> Result<Answer> {
-    let (head, mut body) = response.await?.into_parts();
-    let mut a = Answer {
-        status: head.status,
-        headers: head.headers,
-        data: Vec::new(),
-        trailers: None,
-    };
-    if body.is_end_stream() {
-        return Ok(a);
-    }
-    while let Some(chunk) = body.data().await {
-        let chunk = chunk?;
-        body.flow_control().release_capacity(chunk.len())?;
-        a.data.push(chunk);
-    }
-    a.trailers = body.trailers().await?;
-    Ok(a)
-}
-
-/// One call on a new connection to host `i`.
-async fn call(i: usize, path: &str, body: Vec<u8>) -> Result<Answer> {
-    let mut send = connect(i).await?;
-    let (response, _stream) = send_call(&mut send, &host(i), path, body).await?;
-    answer(response).await
-}
-
 async fn transfer(i: usize, id: Option<&str>) -> Result<Answer> {
     call(i, TRANSFER_LEADER, message(id)).await
-}
-
-/// Starts the cluster and waits until every server knows the leader; returns it.
-async fn up(c: &Cluster) -> Result<usize> {
-    c.started().await?;
-    let leader = c.wait_leader(&c.all()).await?;
-    c.converged(&c.all()).await?;
-    wait_until("every server to know the leader", || {
-        c.all()
-            .iter()
-            .all(|i| c.server(*i).and_then(|s| s.leader_addr()) == Some(addr(leader)))
-    })
-    .await?;
-    Ok(leader)
 }
 
 /// Waits until every running server names one leader other than `old`; returns it.
@@ -562,75 +455,6 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
     sim.run().unwrap();
 }
 
-/// An HTTP/2 frame (RFC 9113 §4.1): length, type, flags, stream ID, payload.
-fn frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
-    let len = u32::try_from(payload.len()).unwrap().to_be_bytes();
-    let mut f = len[1..].to_vec();
-    f.extend([kind, flags]);
-    f.extend(stream.to_be_bytes());
-    f.extend_from_slice(payload);
-    f
-}
-
-/// A header block of literal fields without indexing, new names (RFC 7541 §6.2.2).
-fn header_block(fields: &[(&str, &str)]) -> Vec<u8> {
-    let mut b = Vec::new();
-    for (name, value) in fields {
-        b.push(0);
-        b.push(u8::try_from(name.len()).unwrap());
-        b.extend_from_slice(name.as_bytes());
-        b.push(u8::try_from(value.len()).unwrap());
-        b.extend_from_slice(value.as_bytes());
-    }
-    b
-}
-
-/// Opens 17 `TransferLeader` streams on one raw connection to host `i`, none ending; the
-/// `RST_STREAM` error code of the 17th.
-async fn seventeen_streams(i: usize) -> Result<u32> {
-    const SETTINGS: u8 = 4;
-    const HEADERS: u8 = 1;
-    const RST_STREAM: u8 = 3;
-    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
-    let mut hello = vec![0x08];
-    hello.extend_from_slice(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
-    hello.extend(frame(SETTINGS, 0, 0, &[]));
-    io.write_all(&hello).await?;
-    let block = header_block(&[
-        (":method", "POST"),
-        (":scheme", "http"),
-        (":path", TRANSFER_LEADER),
-        (":authority", &host(i)),
-        ("content-type", "application/grpc"),
-        ("te", "trailers"),
-    ]);
-    let mut sent = false;
-    loop {
-        let mut head = [0u8; 9];
-        io.read_exact(&mut head).await?;
-        let len = u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize;
-        let mut payload = vec![0; len];
-        io.read_exact(&mut payload).await?;
-        let stream = u32::from_be_bytes(head[5..9].try_into()?);
-        match head[3] {
-            // The server's SETTINGS: acknowledged, then the streams, END_HEADERS only.
-            SETTINGS if head[4] & 1 == 0 && !sent => {
-                let mut out = frame(SETTINGS, 1, 0, &[]);
-                for s in (1..=33).step_by(2) {
-                    out.extend(frame(HEADERS, 0x4, s, &block));
-                }
-                io.write_all(&out).await?;
-                sent = true;
-            }
-            RST_STREAM => {
-                assert_eq!(stream, 33);
-                return Ok(u32::from_be_bytes(payload[..4].try_into()?));
-            }
-            _ => {}
-        }
-    }
-}
-
 // req: ARC-6, WIRE-007
 #[test]
 fn grpc_limits_hold() {
@@ -662,14 +486,22 @@ fn grpc_limits_hold() {
         let a = call(leader, TRANSFER_LEADER, big).await?;
         a.refused("8", "request message larger than 4096 bytes");
         answered().await;
-        // ruling M4c-Q138: any other path, `Subscribe` included, answers status 12.
-        for path in ["/subscribe.StateChangeSubscription/Subscribe", "/x/y"] {
-            let a = call(leader, path, message(None)).await?;
-            a.refused("12", &format!("unknown method {path}"));
-        }
+        // ruling M4c-Q138: any other path answers status 12.
+        let a = call(leader, "/x/y", message(None)).await?;
+        a.refused("12", "unknown method /x/y");
         answered().await;
-        // ruling M4c-Q138: at most 16 streams; HTTP/2 refuses the 17th (REFUSED_STREAM, 0x7).
-        assert_eq!(seventeen_streams(leader).await?, 0x7);
+        // rulings M4c-Q138, M10-Q11: at most 16 calls; the 17th is refused, unsu text.
+        let mut send = connect(leader).await?;
+        let mut open = Vec::new();
+        for _ in 0..16 {
+            let request = http::Request::post(format!("http://s{TRANSFER_LEADER}")).body(())?;
+            open.push(send.clone().ready().await?.send_request(request, false)?);
+        }
+        let (response, _stream) =
+            send_call(&mut send, "s", TRANSFER_LEADER, message(Some(&own))).await?;
+        let a = answer(response).await?;
+        a.refused("8", "more than 16 calls at once on this connection");
+        drop(open);
         answered().await;
         Ok(())
     });
