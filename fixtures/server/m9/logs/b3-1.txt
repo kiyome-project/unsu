@@ -1,0 +1,199 @@
+   8.938 === the index; s2 leads
+   8.940    nothing there yet: health/service/web?index=1&wait=1s -> 200, index 16, streaming, leader false, 0.01 s, ports []
+   8.956 s2: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+   9.534 s2: PUT /v1/catalog/register {"Node": "n2", "Address": "192.0.2.2", "Service": {"Service": "other"}} -> 200 true
+  10.474 s2: PUT /v1/kv/x "0" -> 200 true
+  10.794 s2: PUT /v1/kv/x "1" -> 200 true
+  10.925 s2: PUT /v1/kv/x "2" -> 200 true
+  10.975 s2: PUT /v1/kv/x "3" -> 200 true
+  11.008 s2: PUT /v1/kv/x "4" -> 200 true
+  11.049 s2: PUT /v1/catalog/register {"Node": "n3", "Address": "192.0.2.3", "Service": {"Service": "third"}} -> 200 true
+  11.093    plain: health/service/web -> 200, index 19, blocking-query, leader true, 0.01 s, ports [1]
+  11.104    stream: health/service/web?index=1&wait=1s -> 200, index 19, streaming, leader false, 0.00 s, ports [1]
+  11.110    a service without an instance, plain: health/service/none -> 200, index 32, blocking-query, leader true, 0.01 s, ports []
+  11.119    a service without an instance: health/service/none?index=1&wait=1s -> 200, index 28, streaming, leader false, 0.01 s, ports []
+  11.132    plain, another service has changed since: health/service/web -> 200, index 19, blocking-query, leader true, 0.01 s, ports [1]
+  11.142    stream: health/service/web?index=1&wait=1s -> 200, index 19, streaming, leader false, 0.00 s, ports [1]
+  11.147    the plain read's index: health/service/web?index=19&wait=3s -> 200, index 19, streaming, leader false, 3.00 s, ports [1]
+  14.154    the plain read's index, another key: health/service/other?index=19&wait=3s -> 200, index 23, streaming, leader false, 0.01 s, ports [None]
+  14.162    the plain read's index, not from the stream: catalog/service/web?index=19&wait=3s -> 200, index 19, blocking-query, leader true, 3.06 s, ports [1]
+  17.230    the stream's index: health/service/web?index=19&wait=3s -> 200, index 19, streaming, leader false, 3.00 s, ports [1]
+  20.237    the stream's index, another key: health/service/other?index=19&wait=3s -> 200, index 23, streaming, leader false, 0.00 s, ports [None]
+  20.241    the stream's index, not from the stream: catalog/service/web?index=19&wait=3s -> 200, index 19, blocking-query, leader true, 3.16 s, ports [1]
+  23.406    one less: health/service/web?index=18&wait=3s -> 200, index 19, streaming, leader false, 0.00 s, ports [1]
+  23.412    one less, another key: health/service/other?index=18&wait=3s -> 200, index 23, streaming, leader false, 0.00 s, ports [None]
+  23.417    one less, not from the stream: catalog/service/web?index=18&wait=3s -> 200, index 19, blocking-query, leader true, 0.01 s, ports [1]
+  23.424    an index far ahead: health/service/web?index=1000000&wait=3s -> 200, index 19, streaming, leader false, 3.00 s, ports [1]
+  26.429    an index far ahead, another key: health/service/other?index=1000000&wait=3s -> 200, index 23, streaming, leader false, 3.00 s, ports [None]
+  29.435    an index far ahead, not from the stream: catalog/service/web?index=1000000&wait=3s -> 200, index 19, blocking-query, leader true, 3.17 s, ports [1]
+  32.618    [index of the stream] subscribes at s2: {1: 1, 4: 19, 5: "dc1", 10: {1: "web"}}
+  32.618    [index one less] subscribes at s2: {1: 1, 4: 18, 5: "dc1", 10: {1: "web"}}
+  32.618    [index of the plain read] subscribes at s2: {1: 1, 4: 19, 5: "dc1", 10: {1: "web"}}
+  32.618    [index 1] subscribes at s2: {1: 1, 4: 1, 5: "dc1", 10: {1: "web"}}
+  32.618    [index far ahead] subscribes at s2: {1: 1, 4: 1000000, 5: "dc1", 10: {1: "web"}}
+  33.317    [index one less] message {3: 1}
+  33.317    [index one less] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  33.317    [index one less] message {1: 19, 2: 1}
+  33.319    [index 1] message {3: 1}
+  33.319    [index 1] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  33.319    [index 1] message {1: 19, 2: 1}
+  33.320    [index far ahead] message {3: 1}
+  33.320    [index far ahead] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  33.321    [index far ahead] message {1: 19, 2: 1}
+  33.323    [index of the stream] message {3: 1}
+  33.323    [index of the stream] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  33.323    [index of the stream] message {1: 19, 2: 1}
+  33.324    [index of the plain read] message {3: 1}
+  33.324    [index of the plain read] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  33.324    [index of the plain read] message {1: 19, 2: 1}
+  33.630 s2: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 2}} -> 200 true
+  33.657    [index one less] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  33.657    [index of the stream] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  33.657    [index far ahead] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  33.657    [index 1] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  33.658    [index of the plain read] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  35.673    [later, index of the last event] subscribes at s2: {1: 1, 4: 41, 5: "dc1", 10: {1: "web"}}
+  35.673    [later, index before the last event] subscribes at s2: {1: 1, 4: 19, 5: "dc1", 10: {1: "web"}}
+  35.985    [later, index before the last event] message {3: 1}
+  35.985    [later, index before the last event] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  35.985    [later, index before the last event] message {1: 19, 2: 1}
+  35.985    [later, index before the last event] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  37.674 === streams at each server, and a client that waits at c1
+  37.678    [own at s1] subscribes at s1: {1: 1, 5: "dc1", 10: {1: "web"}}
+  37.686    [own at s2] subscribes at s2: {1: 1, 5: "dc1", 10: {1: "web"}}
+  37.689    [own at s3] subscribes at s3: {1: 1, 5: "dc1", 10: {1: "web"}}
+  37.700    c1's waiting client: index=1 -> 200, index 41, [2], after 0.00 s
+  38.136    [own at s3] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  38.136    [own at s3] message {1: 41, 2: 1}
+  38.158    [own at s1] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  38.158    [own at s1] message {1: 41, 2: 1}
+  38.164    [own at s2] message {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 1, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}}}}
+  38.164    [own at s2] message {1: 19, 2: 1}
+  38.166    [own at s2] message {1: 41, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 2, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 41}, 16: {}}}}}
+  40.701 === a new leader; s2 leads
+  40.706 s2: POST /v1/operator/raft/transfer-leader  -> 200 {"Success":true}
+  43.741    now s1 leads
+  43.747 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 3}} -> 200 true
+  43.768    [own at s1] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.819    [index 1] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.820    [own at s2] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.820    [index one less] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.820    [later, index before the last event] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.824    [later, index of the last event] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.825    [index of the stream] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.825    [index far ahead] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.825    [index of the plain read] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.845    [own at s3] message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.846    gRPC s3 -> c1, stream 1: message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  43.849    c1's waiting client: index=41 -> 200, index 45, [3], after 5.95 s
+  58.964 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 4}} -> 200 true
+  58.988    [own at s1] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  58.998 s1: PUT /v1/catalog/register {"Node": "n3", "Address": "192.0.2.3", "Service": {"Service": "other", "Port": 4}} -> 200 true
+  59.030    [own at s3] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.034    [index one less] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.034    c1's waiting client: index=45 -> 200, index 48, [4], after 14.98 s
+  59.034    [index far ahead] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.034    [index of the plain read] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.035    [later, index of the last event] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.035    [own at s2] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.035    [later, index before the last event] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.036    [index of the stream] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  59.036    [index 1] message {1: 48, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 4, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 48}, 16: {}}}}}
+  61.032 === a restore of a snapshot with port 3; the catalog has port 4
+  61.086    [own at s1] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.241    [index one less] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.241    [own at s2] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.241    [index far ahead] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.241    [index of the plain read] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.242    [index 1] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.242    [later, index before the last event] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.243    [later, index of the last event] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.243    [index of the stream] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.264    gRPC s3 -> c1, stream 1: headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.264    [own at s3] headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.265    gRPC s3 -> c1, stream 1: end
+  61.265    gRPC s3 -> c1, stream 5: headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.265    gRPC s3 -> c1, stream 5: end
+  61.265    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="stream reset requested" failure_count=1 key=other topic=ServiceHealth error="stream reset requested"
+  61.265    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="stream reset requested" failure_count=1 key=web topic=ServiceHealth error="stream reset requested"
+  61.267    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="stream reset requested" failure_count=1 key=none topic=ServiceHealth error="stream reset requested"
+  61.269    gRPC s3 -> c1, stream 3: headers {"grpc-status": "10", "grpc-message": "subscription closed by server, client must reset state and resubscribe"}
+  61.269    gRPC s3 -> c1, stream 3: end
+  61.270    gRPC c1 -> s1, stream 1: message {1: 1, 5: "dc1", 10: {1: "other"}}
+  61.270    gRPC c1 -> s1, stream 1: end
+  61.271    gRPC c1 -> s1, stream 3: message {1: 1, 5: "dc1", 10: {1: "web"}}
+  61.271    gRPC c1 -> s1, stream 3: end
+  61.271    gRPC c1 -> s1, stream 5: message {1: 1, 5: "dc1", 10: {1: "none"}}
+  61.271    gRPC c1 -> s1, stream 5: end
+  61.271    gRPC s1 -> c1, stream 1: message {1: 23, 10: {2: {1: {2: "n2", 3: "192.0.2.2", 4: "dc1", 7: {1: 23, 2: 23}}, 2: {2: "other", 3: "other", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 23, 2: 23}, 16: {}}}}}
+  61.271    gRPC s1 -> c1, stream 1: message {1: 23, 2: 1}
+  61.271    gRPC s1 -> c1, stream 3: message {1: 45, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 3, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 45}, 16: {}}}}}
+  61.271    gRPC s1 -> c1, stream 3: message {1: 45, 2: 1}
+  61.272    gRPC s1 -> c1, stream 5: message {1: 45, 2: 1}
+  64.453    plain: health/service/web -> 200, index 45, blocking-query, leader true, 0.01 s, ports [3]
+  64.462    stream: health/service/web?index=1&wait=1s -> 200, index 45, streaming, leader false, 0.00 s, ports [3]
+  67.476 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 5}} -> 200 true
+  67.497    gRPC s1 -> c1, stream 3: message {1: 54, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 5, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 54}, 16: {}}}}}
+  67.498    c1's waiting client: index=48 -> 200, index 54, [5], after 8.26 s
+  82.652 === nothing for a while
+  87.766 === the server of c1's stream, s1, is killed; s1 leads
+  87.766 === KILL to s1
+  87.850    gRPC c1 -> s1, stream 0: GOAWAY 0000000500000000636c69656e74207472616e73706f72742073687574646f776e
+  87.851    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=other topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  87.852    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=web topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  87.852    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=none topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  87.859    gRPC c1 -> s2, stream 1: message {1: 1, 4: 23, 5: "dc1", 10: {1: "other"}}
+  87.859    gRPC c1 -> s2, stream 1: end
+  87.859    gRPC c1 -> s2, stream 3: message {1: 1, 4: 54, 5: "dc1", 10: {1: "web"}}
+  87.859    gRPC c1 -> s2, stream 3: end
+  87.860    gRPC s2 -> c1, stream 1: message {3: 1}
+  87.860    gRPC s2 -> c1, stream 1: message {1: 23, 10: {2: {1: {2: "n2", 3: "192.0.2.2", 4: "dc1", 7: {1: 23, 2: 23}}, 2: {2: "other", 3: "other", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 23, 2: 23}, 16: {}}}}}
+  87.861    gRPC s2 -> c1, stream 1: message {1: 23, 2: 1}
+  87.861    gRPC s2 -> c1, stream 3: message {3: 1}
+  87.862    gRPC s2 -> c1, stream 3: message {1: 54, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 5, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 54}, 16: {}}}}}
+  87.862    gRPC s2 -> c1, stream 3: message {1: 54, 2: 1}
+  87.867    c1's waiting client: index=54 -> 503, index None, error reading from server: EOF, after 20.16 s
+  87.868    gRPC c1 -> s2, stream 5: message {1: 1, 4: 45, 5: "dc1", 10: {1: "none"}}
+  87.868    gRPC c1 -> s2, stream 5: end
+  87.869    gRPC s2 -> c1, stream 5: message {3: 1}
+  87.869    gRPC s2 -> c1, stream 5: message {1: 54, 2: 1}
+  88.072    c1's waiting client: index=1 -> 200, index 54, [5], after 0.00 s
+  94.361    s1 has ended, exit code 137
+  98.027    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s3 (Addr: tcp/10.92.109.13:8300) (DC: dc1)"
+ 106.367 s3: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 6}} -> 200 true
+ 106.455    gRPC s2 -> c1, stream 3: message {1: 62, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 6, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 62}, 16: {}}}}}
+ 106.457    c1's waiting client: index=54 -> 200, index 62, [6], after 18.18 s
+ 123.286    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=2 active_server="s3 (Addr: tcp/10.92.109.13:8300) (DC: dc1)"
+ 131.532 === s1 starts
+ 146.880 === the server of c1's stream, s2, leaves; s3 leads
+ 146.880 === TERM to s2
+ 146.978    gRPC s2 -> c1, stream 1: headers {"grpc-status": "2", "grpc-message": "subscription closed by server, server is shutting down"}
+ 146.978    gRPC s2 -> c1, stream 1: end
+ 146.979    gRPC s2 -> c1, stream 3: headers {"grpc-status": "2", "grpc-message": "subscription closed by server, server is shutting down"}
+ 146.979    gRPC s2 -> c1, stream 3: end
+ 146.979    gRPC s2 -> c1, stream 5: headers {"grpc-status": "2", "grpc-message": "subscription closed by server, server is shutting down"}
+ 146.979    gRPC s2 -> c1, stream 5: end
+ 146.983    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unknown desc = subscription closed by server, server is shutting down" failure_count=1 key=none topic=ServiceHealth error="rpc error: code = Unknown desc = subscription closed by server, server is shutting down"
+ 146.983    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unknown desc = subscription closed by server, server is shutting down" failure_count=1 key=other topic=ServiceHealth error="rpc error: code = Unknown desc = subscription closed by server, server is shutting down"
+ 146.983    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unknown desc = subscription closed by server, server is shutting down" failure_count=1 key=web topic=ServiceHealth error="rpc error: code = Unknown desc = subscription closed by server, server is shutting down"
+ 146.983    log c1 [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=62&wait=60s" from=10.92.109.1:54880 error="rpc error: code = Unknown desc = subscription closed by server, server is shutting down"
+ 146.986    c1's waiting client: index=62 -> 500, index None, subscription closed by server, server is shutting down, after 40.33 s
+ 146.987    gRPC c1 -> s3, stream 1: message {1: 1, 4: 54, 5: "dc1", 10: {1: "none"}}
+ 146.987    gRPC c1 -> s3, stream 1: end
+ 146.987    gRPC c1 -> s3, stream 3: message {1: 1, 4: 23, 5: "dc1", 10: {1: "other"}}
+ 146.987    gRPC c1 -> s3, stream 3: end
+ 146.987    gRPC c1 -> s3, stream 5: message {1: 1, 4: 62, 5: "dc1", 10: {1: "web"}}
+ 146.987    gRPC c1 -> s3, stream 5: end
+ 146.987    gRPC s3 -> c1, stream 5: message {3: 1}
+ 146.987    gRPC s3 -> c1, stream 5: message {1: 62, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 6, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 62}, 16: {}}}}}
+ 146.987    gRPC s3 -> c1, stream 5: message {1: 62, 2: 1}
+ 146.987    gRPC s3 -> c1, stream 1: message {3: 1}
+ 146.987    gRPC s3 -> c1, stream 1: message {1: 70, 2: 1}
+ 146.987    gRPC s3 -> c1, stream 3: message {3: 1}
+ 146.987    gRPC s3 -> c1, stream 3: message {1: 23, 10: {2: {1: {2: "n2", 3: "192.0.2.2", 4: "dc1", 7: {1: 23, 2: 23}}, 2: {2: "other", 3: "other", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 23, 2: 23}, 16: {}}}}}
+ 146.987    gRPC s3 -> c1, stream 3: message {1: 23, 2: 1}
+ 147.191    c1's waiting client: index=1 -> 200, index 62, [6], after 0.00 s
+ 149.215    s2 has ended, exit code 1
+ 151.223 s3: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 7}} -> 200 true
+ 151.248    c1's waiting client: index=62 -> 200, index 76, [7], after 3.85 s
+ 151.250    gRPC s3 -> c1, stream 5: message {1: 76, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web", 3: "web", 7: 7, 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 76}, 16: {}}}}}

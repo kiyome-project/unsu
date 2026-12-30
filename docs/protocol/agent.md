@@ -375,3 +375,43 @@ Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a s
 Neither field 9 nor 10: `grpc-status` 3 `either WildcardSubject or NamedSubject.Key is required`. Every refusal comes as headers alone, with status 200, `grpc-status` and `grpc-message`.
 
 service-router, service-splitter, proxy-defaults and terminating-gateway show up in no topic.
+
+### 11.3 The index, and what ends a stream (B3)
+
+`b3.py`: three servers, a client agent c1, and `sub.py` at every server; a client waits at c1 on `health/service/web?index=N&wait=60s` all the time.
+
+**The index in HTTP answers**
+
+| Read | From the stream (`?index=`, `?cached`) | Plain read |
+|---|---|---|
+| a service with instances | the index of the last event of that service, the same as the plain read's here | the last change of the service |
+| a service without one | **the index at which the server made the snapshot: the last change of anything in the catalog, not of a key in the KV store** | the Raft index, KV writes included |
+
+So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a service without an instance the two always drift apart.
+
+- `?index=` below the stream's index: at once. Equal: waits. **Far ahead (1000000): waits the whole time and answers with the real, lower index**, as a plain blocking read does (`catalog/service`).
+
+**The index in a request (field 4)**
+
+| Index sent | What the server does |
+|---|---|
+| absent | snapshot, end, then events |
+| the index of the last event, and the server still has that event | **no message at all**, only later events |
+| any other: lower, far ahead, or the right one after which the server has kept no event | `{3: 1}` **first: forget all you have**; then snapshot, end, events |
+
+- **A snapshot can be an old one**: the server keeps it for a while and sends the events since then after it. A stream that began 4.5 s after a change started with the state before the change (index 19), its end, and then the change (41).
+
+**What happens to a stream**
+
+| Event | The stream | c1 | The client that waits at c1 |
+|---|---|---|---|
+| another server becomes leader | **nothing**, on the old leader, the new one and the third; events go on | nothing | nothing |
+| restore of a snapshot | **ends at every server** with `grpc-status` 10 `subscription closed by server, client must reset state and resubscribe` | subscribes again at once **without an index**, and has the restored state 10 ms later | **is not woken**: it had index 48, the restored state has 45. It came back at the next event (54). New reads show the restored state at once |
+| the server is killed | the connection ends | subscribes at another server within 10 ms, **with the last index**; gets `{3: 1}` and a snapshot | **503 `error reading from server: EOF`**, at once |
+| the server is stopped by SIGTERM | `grpc-status` 2 `subscription closed by server, server is shutting down` | the same as after a kill | **500 `subscription closed by server, server is shutting down`** |
+
+- After the two errors the next read of the client is answered at once and in full.
+- c1 logs each end as `[ERROR] agent.rpcclient.health: subscribe call failed: err=... failure_count=1 key=web topic=ServiceHealth`.
+- c1 opens its new `0x08` connection to one server and all its streams go there.
+
+**For M10.** An agent of ours needs nothing at a leader change; must take `grpc-status` 10 as "start anew without an index"; must drop its state at `{3: 1}`. A server of ours may answer every index with `{3: 1}` and a snapshot: Consul's does so too in most cases.
