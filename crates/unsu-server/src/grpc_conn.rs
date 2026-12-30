@@ -251,10 +251,10 @@ impl Server {
             // unsu text
             return Err("too many leadership transfers in flight".to_owned());
         };
-        // The leader's own bound (its hold, then the step-down), plus
+        // The leader's own bound (its hold, then the transfer), plus
         // one `rpc_client_timeout` for the exchange; same config on every server assumed.
         let deadline = hold
-            .saturating_add(self.transfer_bound())
+            .saturating_add(self.longest_transfer())
             .saturating_add(self.0.config.limits.rpc_client_timeout);
         let message = transfer_message(id.unwrap_or_default());
         // Not for a named target as other calls are (ruling M4d-Q118): it writes nothing, and

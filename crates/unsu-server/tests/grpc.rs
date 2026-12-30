@@ -20,8 +20,7 @@ use http::{HeaderMap, Request, StatusCode};
 use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{ClientTls, EMPTY_MAP, Preamble, TurmoilNet};
 use support::{
-    Cluster, ELECTION_MAX, NodeOpts, Opts, Result, TICK, addr, enc, host, kv_set, node_id, rpc,
-    wait_until,
+    Cluster, ELECTION_MAX, NodeOpts, Opts, Result, TICK, addr, enc, host, node_id, rpc, wait_until,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
@@ -180,7 +179,7 @@ async fn moved_from(c: &Cluster, old: usize) -> Result<usize> {
 
 fn paused(c: &Cluster) -> Vec<bool> {
     let servers = c.running().into_iter().map(|i| c.server(i).unwrap());
-    servers.map(|s| s.heartbeats_paused()).collect()
+    servers.map(|s| s.transferring()).collect()
 }
 
 fn turmoil_ip(i: usize) -> IpAddr {
@@ -228,14 +227,14 @@ fn follower_forwards_transfer_leader_with_authority_leader() {
 // req: RFT-005
 #[test]
 fn relay_waits_for_the_leaders_bound_not_the_client_timeout() {
-    // A step-down takes at least the election timeout (1 s), longer than
-    // this `rpc_client_timeout`; the relay waits for the leader's hold and bound besides.
+    // With five servers a transfer waits for their leases (2 s) first, longer than this
+    // `rpc_client_timeout`; the relay waits for the leader's hold and bound besides.
     let mut sim = support::sim(120);
     let opts = Opts {
         hcl: "limits {\n  rpc_client_timeout = \"500ms\"\n}".into(),
         ..Opts::default()
     };
-    let c = Cluster::start(&mut sim, 3, &opts);
+    let c = Cluster::start(&mut sim, 5, &opts);
     sim.client("test", async move {
         let leader = up(&c).await?;
         let f = c.all().into_iter().find(|i| *i != leader).unwrap();
@@ -344,28 +343,28 @@ fn transfer_leader_refusals_match_section_5_1() {
 fn transfer_leader_restores_heartbeats_on_every_path() {
     // A success, then a call reset during the step-down.
     let mut sim = support::sim(120);
-    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
     sim.client("test", async move {
         let leader = up(&c).await?;
         transfer(leader, None).await?.succeeded();
         let leader = moved_from(&c, leader).await?;
-        assert_eq!(paused(&c), [false; 3]);
+        assert_eq!(paused(&c), [false; 5]);
         let s = c.server(leader).unwrap();
         let mut send = connect(leader).await?;
         let (_response, mut stream) =
             send_call(&mut send, &host(leader), TRANSFER_LEADER, message(None)).await?;
-        wait_until("the step-down", || s.heartbeats_paused()).await?;
+        wait_until("the step-down", || s.transferring()).await?;
         stream.send_reset(h2::Reason::CANCEL);
         // ruling M4c-Q139: the guard is dropped with the call.
         let start = Instant::now();
-        wait_until("heartbeats again", || !s.heartbeats_paused()).await?;
+        wait_until("heartbeats again", || !s.transferring()).await?;
         assert!(start.elapsed() <= Duration::from_millis(10) + 10 * TICK);
-        assert_eq!(paused(&c), [false; 3]);
+        assert_eq!(paused(&c), [false; 5]);
         Ok(())
     });
     sim.run().unwrap();
 
-    // Two servers, the follower crashed: the transfer runs into its bound.
+    // Two servers, the follower crashed: it does not answer.
     let mut sim = support::sim(120);
     let c = Cluster::start(&mut sim, 2, &Opts::default());
     let cc = c.clone();
@@ -376,11 +375,11 @@ fn transfer_leader_restores_heartbeats_on_every_path() {
         wait_until("the crash", || c.server(f).is_none()).await?;
         let start = Instant::now();
         let a = transfer(leader, None).await?;
-        // ruling M4c-Q139: 3 × election_timeout_max, unsu text.
-        a.refused("2", "leadership transfer did not complete within 6s");
-        assert!(start.elapsed() >= 3 * ELECTION_MAX);
+        // http-api.md §7.3; ruling: M8-Q20
+        a.refused("2", TIMEOUT);
+        assert!(start.elapsed() >= Duration::from_secs(5));
         let s = c.server(leader).unwrap();
-        assert!(!s.heartbeats_paused());
+        assert!(!s.transferring());
         assert_eq!(s.metrics().borrow().state, ServerState::Leader);
         c.restart(f);
         wait_until("the follower to follow the old leader", || {
@@ -395,9 +394,13 @@ fn transfer_leader_restores_heartbeats_on_every_path() {
     cc.run(&mut sim);
 }
 
-/// ruling M4c-Q139: how long a transfer waits, and after a failed one how long the next is
-/// refused (ruling M4d-Q87): 6 s at `raft_multiplier` 1.
-const BOUND: Duration = Duration::from_secs(6);
+/// ruling: M8-Q20: how long a transfer waits with up to three voters, and after a failed one how
+/// long the next is refused (ruling M4d-Q87).
+const BOUND: Duration = Duration::from_secs(5);
+/// With more voters at `raft_multiplier` 1: the lease and a heartbeat come before that.
+const LONG_BOUND: Duration = Duration::from_millis(7_100);
+/// http-api.md §7.3
+const TIMEOUT: &str = "leadership transfer timeout";
 /// ruling M4d-Q87, unsu text.
 const IN_PROGRESS: &str = "another leadership transfer is in progress";
 
@@ -410,17 +413,15 @@ fn cooling(left: &str) -> String {
 #[test]
 fn one_transfer_runs_at_a_time_and_a_failed_one_starts_a_cooldown() {
     let mut sim = support::sim(120);
-    let c = Cluster::start(&mut sim, 2, &Opts::default());
-    let cc = c.clone();
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
     sim.client("test", async move {
         let leader = up(&c).await?;
-        let f = 3 - leader;
-        c.crash(f);
-        wait_until("the crash", || c.server(f).is_none()).await?;
         let s = c.server(leader).unwrap();
-        let start = Instant::now();
+        // A membership change that does not end within the bound.
+        let change = s.membership_lock().lock().await;
         let first = tokio::spawn(async move { transfer(leader, None).await.unwrap() });
-        wait_until("the step-down", || s.heartbeats_paused()).await?;
+        wait_until("the step-down", || s.transferring()).await?;
+        let start = Instant::now();
         // ruling M4d-Q87: refused at once, and the first one's deadline stays.
         while start.elapsed() + Duration::from_millis(200) < BOUND {
             let at = Instant::now();
@@ -428,50 +429,44 @@ fn one_transfer_runs_at_a_time_and_a_failed_one_starts_a_cooldown() {
             assert!(at.elapsed() <= 10 * TICK, "{:?}", at.elapsed());
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        first
-            .await?
-            .refused("2", "leadership transfer did not complete within 6s");
+        first.await?.refused("2", TIMEOUT);
         let failed = Instant::now();
         assert!(failed - start <= BOUND + 10 * TICK, "{:?}", failed - start);
         // Refused for one bound, which a refusal does not extend.
-        transfer(leader, None).await?.refused("2", &cooling("6s"));
-        assert!(!s.heartbeats_paused());
+        transfer(leader, None).await?.refused("2", &cooling("5s"));
+        assert!(!s.transferring());
         // rpc.md §5.1's refusals come first.
-        transfer(leader, Some(&id(leader, 2)))
+        transfer(leader, Some(&id(leader, 3)))
             .await?
             .refused("2", "cannot transfer leadership to itself");
-        c.restart(f);
-        wait_until("the follower to follow the old leader", || {
-            c.server(f).and_then(|s| s.leader_addr()) == Some(addr(leader))
-        })
-        .await?;
+        drop(change);
         tokio::time::sleep_until(failed + BOUND - Duration::from_millis(500)).await;
         transfer(leader, None).await?.refused("2", &cooling("1s"));
         tokio::time::sleep_until(failed + BOUND).await;
         transfer(leader, None).await?.succeeded();
         Ok(())
     });
-    cc.run(&mut sim);
+    sim.run().unwrap();
 }
 
 // req: RFT-005, ARC-6
 #[test]
 fn a_reset_transfer_starts_the_cooldown() {
     let mut sim = support::sim(120);
-    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
     sim.client("test", async move {
         let leader = up(&c).await?;
         let s = c.server(leader).unwrap();
         let mut send = connect(leader).await?;
         let (_response, mut stream) =
             send_call(&mut send, &host(leader), TRANSFER_LEADER, message(None)).await?;
-        wait_until("the step-down", || s.heartbeats_paused()).await?;
+        wait_until("the step-down", || s.transferring()).await?;
         stream.send_reset(h2::Reason::CANCEL);
-        wait_until("heartbeats again", || !s.heartbeats_paused()).await?;
+        wait_until("heartbeats again", || !s.transferring()).await?;
         let reset = Instant::now();
         // ruling M4d-Q87
-        transfer(leader, None).await?.refused("2", &cooling("6s"));
-        tokio::time::sleep_until(reset + BOUND).await;
+        transfer(leader, None).await?.refused("2", &cooling("8s"));
+        tokio::time::sleep_until(reset + LONG_BOUND).await;
         transfer(leader, None).await?.succeeded();
         Ok(())
     });
@@ -526,14 +521,9 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
         });
         let session: String =
             kiyome_codec::from_slice(&rpc(&addr(leader), "Session.Apply", &create).await?)?;
-        // Client writes keep the followers' leases, so no transfer completes.
-        let writer = s.clone();
-        let load = tokio::spawn(async move {
-            loop {
-                let _ = writer.propose(kv_set("k", b"v".to_vec())).await;
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        });
+        // A membership change that does not end, so each transfer runs to its bound: it holds what
+        // the leader does as long as one whose target hangs.
+        let _change = s.membership_lock().lock().await;
         // Three clients that call again at once, half a bound apart, so calls always overlap.
         let mut loops = tokio::task::JoinSet::new();
         for i in 0..3 {
@@ -553,7 +543,7 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
         let mut expired = None;
         while start.elapsed() < 8 * BOUND {
             samples += 1;
-            paused += u32::from(s.heartbeats_paused());
+            paused += u32::from(s.transferring());
             if expired.is_none() && s.reader().snapshot().session(&session).is_none() {
                 expired = Some(start.elapsed());
             }
@@ -569,9 +559,8 @@ fn looped_transfers_leave_the_leader_time_for_its_own_work() {
             "{paused} of {samples}"
         );
         assert_eq!(c.leader(&c.all()), Some(leader));
-        assert!(loops.try_join_next().is_none() && !load.is_finished());
+        assert!(loops.try_join_next().is_none());
         loops.abort_all();
-        load.abort();
         Ok(())
     });
     sim.run().unwrap();
@@ -736,7 +725,7 @@ fn follower_relays_at_most_four_transfers() {
 #[test]
 fn reset_during_a_relay_resumes_the_leaders_heartbeats() {
     let mut sim = support::sim(120);
-    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
     sim.client("test", async move {
         let leader = up(&c).await?;
         let f = c.all().into_iter().find(|i| *i != leader).unwrap();
@@ -744,15 +733,15 @@ fn reset_during_a_relay_resumes_the_leaders_heartbeats() {
         let mut send = connect(f).await?;
         let (_response, mut stream) =
             send_call(&mut send, &host(f), TRANSFER_LEADER, message(None)).await?;
-        wait_until("the leader's step-down", || on_leader.heartbeats_paused()).await?;
+        wait_until("the leader's step-down", || on_leader.transferring()).await?;
         stream.send_reset(h2::Reason::CANCEL);
         // ruling M4c-Q139: the follower drops the relay and its connection, so the leader
         // drops the call and its pause.
         let start = Instant::now();
-        wait_until("heartbeats again", || !on_leader.heartbeats_paused()).await?;
+        wait_until("heartbeats again", || !on_leader.transferring()).await?;
         assert!(start.elapsed() <= Duration::from_millis(20) + 10 * TICK);
         assert_eq!(c.server(f).unwrap().grpc_relays(), 0);
-        assert_eq!(paused(&c), [false; 3]);
+        assert_eq!(paused(&c), [false; 5]);
         Ok(())
     });
     sim.run().unwrap();
@@ -772,6 +761,9 @@ fn transfer_in_the_process() {
     sim.client("test", async move {
         let mut leader = up(&c).await?;
         let follower = |l: usize| c.all().into_iter().find(|i| *i != l).unwrap();
+        // These calls run on the clock of the test, which is not that of the server: it could end
+        // the wait for the leader's own lease too early.
+        let lease = || tokio::time::sleep(ELECTION_MAX + Duration::from_millis(100));
         // On the leader, then through a follower.
         for through in [false, true] {
             let i = if through { follower(leader) } else { leader };
@@ -788,11 +780,13 @@ fn transfer_in_the_process() {
                     Err(format!("Could not find address for server id {id}"))
                 );
             }
+            lease().await;
             assert_eq!(s.transfer_leadership(None).await, Ok(()));
             leader = moved_from(&c, leader).await?;
             let named = id((1..=3).find(|i| *i != leader).unwrap(), 3);
             let i = if through { follower(leader) } else { leader };
             let s = c.server(i).unwrap();
+            lease().await;
             assert_eq!(s.transfer_leadership(Some(&named)).await, Ok(()));
             leader = moved_from(&c, leader).await?;
         }

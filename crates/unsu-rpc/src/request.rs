@@ -19,11 +19,12 @@ use crate::router::Method;
 pub const NO_PATH: &str = "No path to datacenter";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
-/// What a leaving leader answers a call that a follower forwarded: not taken, nothing applied.
-/// The follower holds the call and does not pass the text on (ruling M4d-Q107). [`NO_LEADER`]
-/// does not say that: a write whose hold ended on the leader may still apply.
+/// What a leader that hands over, for a leave or not, answers a call that a follower forwarded: not
+/// taken, nothing applied. The follower holds the call and does not pass the text on (rulings
+/// M4d-Q107, M8-Q20). [`NO_LEADER`] does not say that: a write whose hold ended on the leader may
+/// still apply.
 // unsu text
-pub const LEAVING: &str = "No cluster leader: the server asked is leaving";
+pub const LEAVING: &str = "No cluster leader: the server asked hands over";
 /// `rpc.md` §9.4: the prefix a follower puts on the leader's error, once.
 pub const FORWARDED: &str = "rpc error making call: ";
 /// The largest `0x05` request header read: Consul answered headers up to exactly 4 MiB
@@ -40,6 +41,18 @@ pub const SNAPSHOT_READ_FAILED: &str = "failed to read snapshot file: ";
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EmptyRequest {}
 
+/// The request of `Unsu.Elect` (rulings M8-Q7, Q25). A server obeys only the leader that it follows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Elect {
+    /// The caller's node ID, big-endian.
+    pub leader: [u8; 16],
+    /// The term in which it leads.
+    pub term: u64,
+    /// Whether to call an election now, or only to say that this server could.
+    pub now: bool,
+}
+
 /// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -49,6 +62,8 @@ pub enum Request {
     StatusPeers(Box<DCSpecificRequest>),
     /// `Status.RaftStats`: any body, ignored (`rpc.md` §9.19; ruling M4d-Q52).
     StatusRaftStats,
+    /// `Unsu.Elect`.
+    UnsuElect(Elect),
     /// `Catalog.Register`.
     CatalogRegister(Box<RegisterRequest>),
     /// `Catalog.Deregister`.
@@ -161,6 +176,7 @@ impl Request {
             Self::StatusLeader(_) => Method::StatusLeader,
             Self::StatusPeers(_) => Method::StatusPeers,
             Self::StatusRaftStats => Method::StatusRaftStats,
+            Self::UnsuElect(_) => Method::UnsuElect,
             Self::CatalogRegister(_) => Method::CatalogRegister,
             Self::CatalogDeregister(_) => Method::CatalogDeregister,
             Self::CatalogListDatacenters(_) => Method::CatalogListDatacenters,
@@ -222,7 +238,8 @@ impl Request {
             // ruling: M4d-Q52: `Status.RaftStats` never reads its `Datacenter` (rpc.md §9.19).
             Self::CatalogListDatacenters(_)
             | Self::CoordinateListDatacenters(_)
-            | Self::StatusRaftStats => "",
+            | Self::StatusRaftStats
+            | Self::UnsuElect(_) => "",
             Self::CatalogServiceNodes(r)
             | Self::HealthServiceChecks(r)
             | Self::HealthServiceNodes(r) => &r.datacenter,
@@ -291,6 +308,7 @@ impl Request {
             Self::StatusLeader(_)
             | Self::StatusPeers(_)
             | Self::StatusRaftStats
+            | Self::UnsuElect(_)
             | Self::CatalogRegister(_)
             | Self::CatalogDeregister(_)
             | Self::CatalogListDatacenters(_)
@@ -352,6 +370,7 @@ impl Request {
             | Self::OperatorServerHealth(r)
             | Self::OperatorAutopilotState(r) => encode_reply(method, r),
             Self::StatusRaftStats => encode_reply(method, &EmptyRequest {}),
+            Self::UnsuElect(r) => encode_reply(method, r),
             Self::CatalogRegister(r) => encode_reply(method, r),
             Self::CatalogDeregister(r) => encode_reply(method, r),
             Self::CatalogListDatacenters(r) => encode_reply(method, r),
@@ -450,6 +469,7 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
             decode_body::<serde::de::IgnoredAny>(body)?;
             Request::StatusRaftStats
         }
+        Method::UnsuElect => Request::UnsuElect(decode_body(body)?),
     })
 }
 

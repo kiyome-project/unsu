@@ -18,9 +18,9 @@ use support::{Calls, LEADER, Stub, TARGET, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
-    BODY_MAX_ELEMENTS, Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request,
-    RpcRouter, Target, decode_body, decode_request, encode_reply, parse_method, session_config,
-    status_leader_reply, status_peers_reply,
+    BODY_MAX_ELEMENTS, Class, Elect, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions,
+    Request, RpcRouter, Target, decode_body, decode_request, encode_reply, parse_method,
+    session_config, status_leader_reply, status_peers_reply,
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
@@ -121,6 +121,17 @@ async fn a_forwarded_call_is_for_its_target_only() {
             (reply(seq, &sm, "No cluster leader"), EMPTY_MAP.to_vec())
         );
     }
+    // ruling: M8-Q7
+    let mine = format!("{}@{TARGET}", Method::UnsuElect.name());
+    let elect = Request::UnsuElect(Elect {
+        leader: [7; 16],
+        term: 300,
+        now: true,
+    });
+    let sent = elect.encode().unwrap();
+    assert_eq!(decode_request(Method::UnsuElect, &sent), Ok(elect));
+    let (head, _) = s.call(4, &mine, &sent).await;
+    assert_eq!(head, reply(4, &mine, ""));
     // The longest name fits the header's 512 bytes with it.
     let longest = Method::ALL.map(|m| m.name().len()).into_iter().max();
     assert!(longest.unwrap() + 1 + TARGET.to_string().len() < 128);
@@ -200,6 +211,15 @@ async fn rpc_layer_errors_match_section_9_2() {
         (
             format!("Foo.Bar@{other}"),
             format!("rpc: can't find service Foo.Bar@{other}"),
+        ),
+        // ruling: M8-Q7: only a call for this server finds it.
+        (
+            "Unsu.Elect".to_owned(),
+            "rpc: can't find service Unsu.Elect".to_owned(),
+        ),
+        (
+            format!("Unsu.Elect@{other}"),
+            format!("rpc: can't find service Unsu.Elect@{other}"),
         ),
         (
             ill.clone(),

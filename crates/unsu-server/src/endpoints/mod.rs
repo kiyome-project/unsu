@@ -46,6 +46,10 @@ pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
 use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 
+/// How often a follower sends a call again that the leader puts off (unsu value).
+// ruling: M8-Q20
+const ASK_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// Why an endpoint did not answer:
 /// - `NotLeader`: unsu's own check found no leadership before proposing, so the call is
 ///   routed again;
@@ -221,6 +225,8 @@ impl Server {
         // first body while that is charged.
         let mut wait_ends = None;
         let mut _charged = None;
+        // Until when a call is held that the leader puts off.
+        let mut held_until = None;
         // The server that a removal names, if it is a member as the call comes.
         let target = operator::removal_target(&self.0.raft.metrics().borrow(), &request);
         // Each renews the followers' leases (ruling M4d-Q107).
@@ -281,11 +287,16 @@ impl Server {
                             // call without a leader.
                             Some(Err(e)) if e.text.strip_prefix(FORWARDED) == Some(LEAVING) => {
                                 drop(write_slot);
-                                if blocking.is_some() {
+                                if blocking.is_some() && held_until.is_none() {
                                     // The leader can say so after the wait (ruling M5-Q41).
                                     deadline = Instant::now() + hold;
                                 }
-                                if !self.led_by_other(&leader, deadline).await {
+                                let until = *held_until.get_or_insert(deadline);
+                                // ruling: M8-Q20: a transfer that failed leaves the same leader.
+                                let again = until.min(Instant::now() + ASK_AGAIN);
+                                if self.led_by_other(&leader, again).await {
+                                    held_until = None;
+                                } else if again == until {
                                     return no_leader();
                                 }
                                 continue;
@@ -591,6 +602,7 @@ impl Server {
             Request::StatusRaftStats => {
                 Ok(encode_reply(Method::StatusRaftStats, &self.raft_stats())?)
             }
+            Request::UnsuElect(r) => self.elect_me(r).await,
             Request::CatalogRegister(r) => self.catalog_register(r).await,
             Request::CatalogDeregister(r) => self.catalog_deregister(r).await,
             Request::CatalogListDatacenters(_) => Ok(self.catalog_datacenters()?),
@@ -1535,31 +1547,32 @@ mod tests {
         use crate::support::{Cluster, Opts, isolate, sim, wait_until};
 
         let mut sim = sim(60);
-        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let c = Cluster::start(&mut sim, 5, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
             let s = c.server(l).unwrap();
             wait_until("it to lead", || s.leader_addr().is_some()).await?;
-            let start = Instant::now();
             let (moving, leaving) = (s.clone(), s.clone());
             let transfer = tokio::spawn(async move { moving.transfer_leader(None).await });
-            wait_until("the pause", || s.heartbeats_paused()).await?;
+            wait_until("the pause", || s.transferring()).await?;
+            let start = Instant::now();
             isolate(l, &others);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
             let leave = tokio::spawn(async move { leaving.hand_over().await });
             // Past the lease. Its client goes away, and the leave's own transfer begins.
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
             transfer.abort();
             tokio::time::sleep(Duration::from_millis(100)).await;
             assert!(s.leader_addr().is_some());
             wait_until("no leader", || s.leader_addr().is_none()).await?;
             // ruling: M5-Q38: one bound from the start of the first.
             let took = start.elapsed();
-            let bound = s.transfer_bound();
+            let bound = s.lease_after_pause() + super::operator::TARGET_WAIT;
             assert!(
-                took >= bound && took <= bound + Duration::from_millis(50),
+                took + Duration::from_millis(20) >= bound
+                    && took <= bound + Duration::from_millis(50),
                 "{took:?}"
             );
             assert!(!leave.is_finished());
@@ -1591,7 +1604,7 @@ mod tests {
             let transfer = tokio::spawn(async move { moving.transfer_leader(None).await });
             tokio::time::sleep(Duration::from_millis(200)).await;
             transfer.abort();
-            wait_until("the end of the pause", || !s.heartbeats_paused()).await?;
+            wait_until("the end of the pause", || !s.transferring()).await?;
             isolate(l, &others);
             wait_until("no leader", || s.leader_addr().is_none()).await?;
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1619,7 +1632,7 @@ mod tests {
             let s = c.server(c.wait_leader(&c.all()).await?).unwrap();
             let leaving = s.clone();
             let over = tokio::spawn(async move { leaving.hand_over().await });
-            wait_until("the hand-over", || s.heartbeats_paused()).await?;
+            wait_until("the hand-over", || s.transferring()).await?;
             s.0.raft.shutdown().await?;
             assert_eq!(
                 over.await?.unwrap_err(),

@@ -1,0 +1,14 @@
+3 servers, raft_multiplier 5, the leader is s1
+1: named s2, s2 leads: {"Success":true} 200 0.024682 s
+2: named s3, s3 leads: {"Success":true} 200 9.851822 s
+3: named s1, s1 leads: {"Success":true} 200 9.712713 s
+4: named s2, s2 leads: {"Success":true} 200 9.722475 s
+5: named s3, s3 leads: {"Success":true} 200 9.761034 s
+6: named s1, s1 leads: {"Success":true} 200 9.743870 s
+7: named s2, s2 leads: {"Success":true} 200 9.718588 s
+8: named s3, s3 leads: {"Success":true} 200 9.762522 s
+9: named s1, s1 leads: {"Success":true} 200 9.691850 s
+10: named s2, s2 leads: {"Success":true} 200 9.690470 s
+10 of 10; the longest time without a write: 64 ms
+frozen s3 named, s2 leads: leadership transfer timeout 500 5.003102 s; the longest time without a write since the start: 64 ms
+3261 writes acknowledged, 0 of them lost

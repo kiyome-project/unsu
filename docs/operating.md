@@ -319,9 +319,9 @@ More is under "Writes that fail" below.
 - A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
 - `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
 - An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
-- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with. Asked of the last leader, it still shows that server as `leader`, with `-` there, though it has lost its quorum.
+- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
 - `transfer-leader -id=` with an empty ID, as of `-id="$X"` when `X` is not set, is refused. Consul lets any server lead then. Without `-id` unsu does so too.
-- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won, even several times in a row, so trying again may not help. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
+- After a lost answer to `remove-peer` or `transfer-leader` look at `unsu operator raft list-peers` before you try again. `Success` of `transfer-leader -id=ID` means that this server leads.
 - `services register`, `services deregister`, `remove-peer`, `snapshot restore`, `kv put`, `kv delete` and `kv import` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
 - `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
 
@@ -410,7 +410,15 @@ It does not say either that other users can read a file with secrets in it: the 
 - **`DELETE /v1/operator/raft/peer`**, asked through a follower, answers 500 `rpc error making call: the leader changed during the call` if the leader is lost meanwhile and the follower cannot see that the server is out of the Raft configuration. If it can, as when the leader itself was removed, the answer is a 200. After the 500 look at `/v1/operator/raft/configuration` before you try again.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
 
-A 200 can mislead too: `POST /v1/operator/raft/transfer-leader?id=` answers `{"Success":true}` also when another server than the one you named leads afterwards. `/v1/operator/raft/configuration` shows which one does.
+**`POST /v1/operator/raft/transfer-leader`** answers a 200 only when the server that you named leads. Without `id` the leader chooses one that is healthy and has the most of the log.
+
+- With two or three voters it takes a moment, and up to 10 seconds more (2 × `raft_multiplier`) right after an election. With more voters it takes some 11 seconds at the default `raft_multiplier` of 5.
+- Writes and consistent reads wait until the new server leads. The usual ones of three servers do not notice it. With more voters they wait those 11 seconds, and then some fail with `No cluster leader`, as they wait no longer than 7 seconds: so choose a quiet moment.
+- **Some writes fail with `rpc error making call: the leader changed during the call`** instead of waiting, a few in a transfer if there are many clients. Such a write may have been done: read before you repeat it.
+- The leader first asks the server whether it can take over. If there is no answer in 5 seconds, because it hangs or is down, the answer is a 500 `leadership transfer timeout`, and no write has waited. One that is known as failed is refused at once. Without `id` a server that hangs costs these 5 seconds too, even if another one answers, and then that one leads.
+- A large restore or a change of the servers that is under way is finished first, for which writes wait up to 5 seconds more. If it takes longer, nothing is changed and the answer is the same 500.
+- If it stops just after that answer, writes wait for at most 5 seconds longer. Then the old leader goes on and you get the same 500. **The server may still take over later**, when it runs again. If a third one leads, the 500 names it.
+- After a transfer that failed the leader refuses the next one for some seconds and says for how long. **Anybody who may call the API can start one again after that**, and with more than three voters the writes then wait for about half of the time. A script should not try again in a loop.
 
 `PUT /v1/internal/service-virtual-ip`, which consul-k8s calls for its transparent proxy, always answers a 200 with `"Found":false` and stores nothing: unsu has no virtual IPs for services yet.
 
@@ -571,7 +579,7 @@ About 10 to 20 s after a server failed, the leader takes it out of the voters, a
 - **While a server starts, clients that connect wait, they are not refused.** The API and DNS have their ports open before the server is ready, and answer when the start is done. After that an ordinary read waits up to 7 seconds for a leader, then fails with `No cluster leader`. A health check or a load balancer that only opens a connection therefore takes a server for ready too early. Let it ask for `/v1/status/leader` with a timeout, and count an empty answer (`""`) as not ready.
 - The API and DNS close first. DNS gives lookups under way a second. In the API blocked reads are answered at once, other open requests get 5 s, new connections are refused. A filter that still works on a very long text after that is left without an answer, so that it cannot hold up the stop.
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
-- **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
+- **A leader that leaves needs time**, because it hands over the leadership first. With up to three voters that is a moment, with more about 11 s at the default `raft_multiplier`, and 30 s at most if nobody takes over. Then come the 5 s of `leave_drain_time`. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
 ### A snapshot that cannot be read
 
