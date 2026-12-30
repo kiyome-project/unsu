@@ -30,8 +30,8 @@ use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
 use super::{
-    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_rows,
-    entry, many, refused, sizes_are_large, unexpected,
+    Asked, ENTRY, Room, Served, WithMeta as _, are_large, copied, encode_instances, encode_of_node,
+    encode_rows, entry, many, refused, sizes_are_large, unexpected,
 };
 use crate::offload::{Kind, LARGE};
 use crate::raft::MAX_ENTRY;
@@ -690,12 +690,12 @@ impl Server {
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
         let method = Method::CatalogNodeServices;
         self.read_node(r, |node, services, meta| {
-            encode_rows(method, services, copied, |services| {
+            encode_of_node(method, node, services, |services| {
                 let services = services.map(|l| {
                     let by_id = l.into_iter().map(|x| (x.id.clone(), Some(x)));
                     by_id.collect()
                 });
-                let node_services = node.map(|node| {
+                let node_services = node.cloned().map(|node| {
                     Box::new(NodeServices {
                         node: Some(Box::new(node)),
                         services,
@@ -715,10 +715,10 @@ impl Server {
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
         let method = Method::CatalogNodeServiceList;
         self.read_node(r, |node, services, meta| {
-            encode_rows(method, services, copied, |services| {
+            encode_of_node(method, node, services, |services| {
                 let reply = IndexedNodeServiceList {
                     node_services: NodeServiceList {
-                        node: node.map(Box::new),
+                        node: node.cloned().map(Box::new),
                         services,
                     },
                     ..IndexedNodeServiceList::default()
@@ -733,7 +733,7 @@ impl Server {
     async fn read_node(
         &self,
         r: &NodeSpecificRequest,
-        encoded: impl FnOnce(Option<Node>, Option<Vec<Arc<NodeService>>>, &QueryMeta) -> Reply,
+        encoded: impl FnOnce(Option<&Node>, Option<Vec<Arc<NodeService>>>, &QueryMeta) -> Reply,
     ) -> Reply {
         let filter = compile::<NodeService>(&r.filter).await?;
         self.read_list(
@@ -745,7 +745,7 @@ impl Server {
             |s, set| (watch_node(s, &r.node, set), many(s.node_services(&r.node))),
             |s| node_services(s, &r.node, filter.as_ref()),
             |(_, services)| are_large(services.as_deref()),
-            |(node, services), meta| encoded(node.as_ref().map(copied), services, meta),
+            |(node, services), meta| encoded(node.as_deref(), services, meta),
         )
         .await
     }

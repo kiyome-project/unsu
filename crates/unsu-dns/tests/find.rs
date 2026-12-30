@@ -249,6 +249,25 @@ fn a_failed_lookup_is_servfail() {
     });
 }
 
+// req: DNS-001, ARC-6
+#[test]
+fn a_node_too_large_to_answer_is_servfail() {
+    // ruling: M8-Q10
+    on_server(async |server| {
+        with_web(&server).await;
+        // 20 services with 3.5 MB of tags each.
+        let tags = vec!["t".repeat(1000); 3500];
+        for i in 0..20 {
+            let service = json!({"ID": format!("s{i}"), "Service": "s", "Tags": tags});
+            let body = json!({"Node": "large", "Address": "10.0.0.9", "Service": service});
+            register(&server, body).await;
+        }
+        let dns = dns(&server, "");
+        assert_failed(&dns, "large.node.consul", A).await;
+        assert_found(&dns).await;
+    });
+}
+
 // req: DNS-004, SEC-007
 #[test]
 fn a_failure_is_logged_once_a_minute_without_its_reason() {

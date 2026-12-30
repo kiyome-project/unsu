@@ -17,7 +17,10 @@ use unsu_structs::{
 
 use super::catalog::{instances, listed, node_meta_matches, watch_service};
 use super::filter::compile;
-use super::{Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_rows, many};
+use super::{
+    Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_of_node, encode_rows,
+    many,
+};
 use crate::Server;
 use crate::offload::{Kind, LARGE, needs_place};
 
@@ -39,13 +42,15 @@ fn checks_index(s: &Snapshot, set: &mut WatchSet<Table>) -> u64 {
 }
 
 fn checks_reply(method: Method, checks: Option<Vec<Arc<HealthCheck>>>, meta: &QueryMeta) -> Reply {
-    encode_rows(method, checks, copied, |health_checks| {
-        let reply = IndexedHealthChecks {
-            health_checks,
-            ..IndexedHealthChecks::default()
-        };
-        reply.with_meta(meta)
-    })
+    encode_rows(method, checks, copied, |checks| indexed(checks, meta))
+}
+
+fn indexed(health_checks: Option<Vec<HealthCheck>>, meta: &QueryMeta) -> IndexedHealthChecks {
+    let reply = IndexedHealthChecks {
+        health_checks,
+        ..IndexedHealthChecks::default()
+    };
+    reply.with_meta(meta)
 }
 
 type Checks = Arc<[Arc<HealthCheck>]>;
@@ -147,7 +152,14 @@ impl Server {
                 listed(s, checks, copied, filter.as_ref(), "", |_| "")
             },
             |found| are_large(found.as_deref()),
-            |found, meta| checks_reply(Method::HealthNodeChecks, found, meta),
+            |found, meta| {
+                encode_of_node(
+                    Method::HealthNodeChecks,
+                    None::<&()>,
+                    found,
+                    |health_checks| indexed(health_checks, meta),
+                )
+            },
         )
         .await
     }

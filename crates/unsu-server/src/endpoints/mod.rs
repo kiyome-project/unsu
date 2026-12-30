@@ -815,8 +815,8 @@ async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
     offload(large, move || encode_reply(method, &reply)).await
 }
 
-/// The most bytes of a reply with the instances of a service. Each repeats the data of its node, so a
-/// small store can make a list that no server has the memory for (unsu value: the longest reply that
+/// The most bytes of a reply with the instances of a service, or with what one node has. Each instance
+/// repeats the data of its node, so a small store can make a list that no server has the memory for (unsu value: the longest reply that
 /// a server takes from the leader, so both answer alike).
 // ruling: M5-Q73
 const INSTANCES_MAX: usize = 64 << 20;
@@ -870,14 +870,38 @@ fn encode_instances<R, T, U: Serialize>(
     // To count exactly is as much work as to encode. An answer far below as JSON needs it not.
     let fits = Room::json(INSTANCES_MAX / 16).takes_all(rows.as_deref(), &parts)
         || Room::instances().takes_all(rows.as_deref(), &parts);
-    let reply = fits.then(|| encode_rows(method, rows, item, reply));
+    limited(
+        fits.then(|| encode_rows(method, rows, item, reply)),
+        ", and so does the limit of a prepared query",
+    )
+}
+
+/// [`encode_rows`] of the services or checks of one `node`, refused above [`INSTANCES_MAX`] as
+/// [`encode_instances`] is, and above as much JSON: a service can have millions of short tags, which
+/// take a byte each between servers and many times that in memory. JSON is counted without a copy.
+// ruling: M8-Q10
+fn encode_of_node<T: Serialize + Clone, U: Serialize>(
+    method: Method,
+    node: Option<&impl Serialize>,
+    rows: Option<Vec<Arc<T>>>,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    let fits = |mut room: Room| {
+        room.takes(&node) && room.takes_all(rows.as_deref(), |row, room| room.takes(&**row))
+    };
+    let fits = fits(Room::json(INSTANCES_MAX / 16))
+        || (fits(Room::json(INSTANCES_MAX)) && fits(Room::instances()));
+    limited(fits.then(|| encode_rows(method, rows, copied, reply)), "")
+}
+
+/// `reply`, which is none if its parts do not fit; `way_out` is what helps beside a filter.
+fn limited(reply: Option<Reply>, way_out: &str) -> Reply {
     match reply.transpose()? {
         // What is around the parts is not counted with them.
         Some(reply) if reply.len() <= INSTANCES_MAX => Ok(reply),
         // unsu text
         _ => Err(ErrorReply::from(format!(
-            "the answer is larger than {} MiB; a filter makes it smaller, and so does the limit of \
-             a prepared query",
+            "the answer is larger than {} MiB; a filter makes it smaller{way_out}",
             INSTANCES_MAX >> 20
         ))),
     }

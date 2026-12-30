@@ -354,9 +354,9 @@
 //!   by default, 0 for no cap), and at most 8192 connections of strangers per server, beside which
 //!   each Raft member has its own 100 (M5-Q87). A forwarded reply is at most 64 MiB (M4-Q4), 16 MiB
 //!   for a blocking read (M4c-Q86); a read served here is as large as what it answers and holds no
-//!   budget. Only an answer that repeats a node's data for each instance of a service has a limit,
-//!   the same 64 MiB, so that a follower answers what the leader answers (M5-Q73): the others are
-//!   in proportion to the state.
+//!   budget. Only an answer that repeats a node's data for each instance of a service, or that lists
+//!   what one node has, has a limit, the same 64 MiB, so that a follower answers what the leader
+//!   answers (M5-Q73, M8-Q10): the others are in proportion to the state.
 //! - **In-process calls** (rulings M5-Q2, Q3). [`Server::call`] takes the path of an RPC client and
 //!   counts against the same write slots and forwarded blocking reads per IP, with these
 //!   differences, which its caller must bound:

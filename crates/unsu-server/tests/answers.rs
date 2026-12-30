@@ -5,16 +5,19 @@
 
 mod support;
 
+use std::ops::Range;
 use std::time::Duration;
 
 use support::{Cluster, Opts, Result, enc, raw, sim};
+use unsu_fsm::{Applied, Fsm};
 use unsu_rpc::Request;
 use unsu_server::{Permit, Server};
 use unsu_structs::{
     ChecksInStateRequest, DCSpecificRequest, DirEntry, HealthCheck, IndexedCheckServiceNodes,
-    IndexedServiceNodes, KVSRequest, KeyListRequest, Node, NodeService, NodeSpecificRequest,
-    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryRequest,
-    QueryMeta, RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnNodeOp, TxnOp, TxnRequest,
+    IndexedHealthChecks, IndexedNodeServiceList, IndexedNodeServices, IndexedServiceNodes,
+    KVSRequest, KeyListRequest, Node, NodeService, NodeSpecificRequest, PreparedQuery,
+    PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryRequest, QueryMeta,
+    RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnNodeOp, TxnOp, TxnRequest,
 };
 
 #[global_allocator]
@@ -184,6 +187,165 @@ fn leader_and_follower_limit_the_same_answer() {
             assert_eq!(there.as_deref(), Some(TOO_LARGE), "{method:?}");
             // rpc.md §9.4: the prefix of a forwarded call.
             let text = format!("rpc error making call: {TOO_LARGE}");
+            let here = called(&follower, request).await.err();
+            assert_eq!(here, Some(text), "{method:?}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+const NODE_TOO_LARGE: &str = "the answer is larger than 64 MiB; a filter makes it smaller";
+
+/// The three reads of one node: its services, as a map and as a list, and its checks.
+fn reads_of_node(node: &str, filter: &str) -> [Request; 3] {
+    let of_node = || {
+        Box::new(NodeSpecificRequest {
+            node: node.into(),
+            filter: filter.into(),
+            ..NodeSpecificRequest::default()
+        })
+    };
+    [
+        Request::CatalogNodeServices(of_node()),
+        Request::CatalogNodeServiceList(of_node()),
+        Request::HealthNodeChecks(of_node()),
+    ]
+}
+
+/// Registers `ids` as services on `node`, or as checks if `service` is empty, each with `text` bytes
+/// in a tag or in `Output`.
+async fn many(s: &Server, node: &str, service: &str, ids: Range<usize>, text: usize) -> Result {
+    // A write holds 2000 small ones, or some 4 MB.
+    let part = (4_000_000 / (text + 500)).min(2000);
+    for from in ids.clone().step_by(part) {
+        let ids = from..ids.end.min(from + part);
+        if service.is_empty() {
+            let checks = ids.map(|i| HealthCheck {
+                node: node.into(),
+                check_id: format!("c{i:06}"),
+                status: "passing".into(),
+                output: "o".repeat(text),
+                ..HealthCheck::default()
+            });
+            let request = RegisterRequest {
+                node: node.into(),
+                address: "192.0.2.1".into(),
+                checks: Some(checks.collect()),
+                ..RegisterRequest::default()
+            };
+            s.propose(raw(0, &enc(&request))).await?;
+            continue;
+        }
+        for i in ids {
+            let one = NodeService {
+                id: format!("{service}{i:06}"),
+                service: service.into(),
+                tags: Some(vec!["v".repeat(text)]),
+                ..NodeService::default()
+            };
+            let done = s.propose(with_service(node, one)).await?;
+            assert!(matches!(done.applied, Applied::None), "{:?}", done.applied);
+        }
+    }
+    Ok(())
+}
+
+/// The entry that registers `service` on `node`.
+fn with_service(node: &str, service: NodeService) -> Vec<u8> {
+    let request = RegisterRequest {
+        node: node.into(),
+        address: "192.0.2.1".into(),
+        service: Some(Box::new(service)),
+        ..RegisterRequest::default()
+    };
+    raw(0, &enc(&request))
+}
+
+// req: API-001, ARC-6
+#[test]
+fn a_large_answer_for_one_node_is_refused() {
+    // ruling: M8-Q10
+    on_leader(async |s| {
+        // One service that is too large alone. No write is as long: it comes by a restore.
+        let tags = NodeService {
+            id: "t".into(),
+            service: "t".into(),
+            tags: Some(vec!["t".repeat(100); 700_000]),
+            ..NodeService::default()
+        };
+        let mut fsm = Fsm::new();
+        fsm.apply(1, 0, &with_service("tags", tags)).unwrap();
+        s.restore(support::archive_of(1, &fsm)).await?;
+        drop(fsm);
+        many(&s, "checks", "", 0..200_000, 0).await?;
+        many(&s, "services", "x", 0..80, 1 << 20).await?;
+        // 12 MB between servers and 72 MB as JSON: a tag of no byte has one there, three as JSON and 24
+        // in memory, so to count the bytes between servers alone would let 60 million of them through.
+        for i in 0..4 {
+            let escaped = NodeService {
+                id: format!("j{i}"),
+                service: "j".into(),
+                tags: Some(vec!["\u{1}".repeat(3_000_000)]),
+                ..NodeService::default()
+            };
+            s.propose(with_service("json", escaped)).await?;
+        }
+        let [_, _, checks] = reads_of_node("checks", "");
+        let [services, list, _] = reads_of_node("services", "");
+        let [one, one_list, _] = reads_of_node("tags", "");
+        let [json, json_list, _] = reads_of_node("json", "");
+        for request in [checks, services, list, one, one_list, json, json_list] {
+            let method = request.method();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let refused = called(&s, request).await.err();
+            let peak = dhat::HeapStats::get().max_bytes;
+            assert_eq!(refused.as_deref(), Some(NODE_TOO_LARGE), "{method:?}");
+            assert!(peak < 16 << 20, "{method:?}: {peak} bytes");
+        }
+        // The way out.
+        let [_, _, one] = reads_of_node("checks", "CheckID == c000007");
+        let one: IndexedHealthChecks = called(&s, one).await?.decode(&Permit::default())?;
+        assert_eq!(one.health_checks.map(|c| c.len()), Some(1));
+        let [map, list, _] = reads_of_node("services", "ID == x000007");
+        let map: IndexedNodeServices = called(&s, map).await?.decode(&Permit::default())?;
+        let map = map.node_services.and_then(|n| n.services);
+        assert_eq!(map.map(|l| l.len()), Some(1));
+        let list: IndexedNodeServiceList = called(&s, list).await?.decode(&Permit::default())?;
+        assert_eq!(list.node_services.services.map(|l| l.len()), Some(1));
+        Ok(())
+    });
+}
+
+// req: API-001, WIRE-004, ARC-6
+#[test]
+fn leader_and_follower_limit_the_answer_for_one_node_alike() {
+    // ruling: M8-Q10
+    let mut sim = sim(600);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let leader = c.server(l).unwrap();
+        let follower = c.server(if l == 1 { 2 } else { 1 }).unwrap();
+        // 63 MiB of checks and as much of services, then 65.
+        many(&leader, "a", "", 0..63, 1 << 20).await?;
+        many(&leader, "a", "x", 0..63, 1 << 20).await?;
+        for request in reads_of_node("a", "") {
+            let method = request.method();
+            let there = called(&leader, request.clone()).await?.len();
+            let here = called(&follower, request).await?.len();
+            assert_eq!(there, here, "{method:?}");
+            assert!((63 << 20..64 << 20).contains(&here), "{method:?}: {here}");
+        }
+        many(&leader, "a", "", 63..65, 1 << 20).await?;
+        many(&leader, "a", "x", 63..65, 1 << 20).await?;
+        for request in reads_of_node("a", "") {
+            let method = request.method();
+            let there = called(&leader, request.clone()).await.err();
+            assert_eq!(there.as_deref(), Some(NODE_TOO_LARGE), "{method:?}");
+            // rpc.md §9.4: the prefix of a forwarded call.
+            let text = format!("rpc error making call: {NODE_TOO_LARGE}");
             let here = called(&follower, request).await.err();
             assert_eq!(here, Some(text), "{method:?}");
         }
