@@ -1,0 +1,35 @@
+  20.504 === mute
+  20.523    server 1, connection 55347: try 1 for mute, index None
+  20.565    server 1, connection 55347: PING
+  20.569    c1: waits for mute with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"mute","Tags":[],"Address":""', after 0.06 s
+  50.565    server 1, connection 55347: PING
+  60.566    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout" failure_count=1 key=mute topic=ServiceHealth error="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout"
+  60.566    server 1, connection 55347: GOAWAY
+  60.566    server 1, connection 55347: the agent has closed the connection
+  60.567    c1: waits for mute with 10: 503, index None, 'keepalive ping failed to receive ACK within timeout', after 39.80 s
+  60.568    server 2, connection 52319: try 2 for mute, index 10
+  60.613    server 2, connection 52319: PING
+  60.770    c1: waits for mute with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.2","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"mute","Tags":[],"Address":""', after 0.00 s
+  90.615    server 2, connection 52319: PING
+ 120.605    c1: waits for mute with 10: 0, index None, 'no answer: timed out', after 59.63 s
+ 120.616    server 2, connection 52319: PING
+ 120.809    server 1, connection 41857: try 1 for cut, index None
+ 120.853    server 1, connection 41857: PING
+ 120.854    c1: waits for cut with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"cut","Tags":[],"Address":"",', after 0.05 s
+ 123.922 === cut: every packet between c1 and server 1 is dropped
+ 150.617    server 2, connection 52319: PING
+ 160.854    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout" failure_count=1 key=cut topic=ServiceHealth error="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout"
+ 160.856    c1: waits for cut with 10: 503, index None, 'keepalive ping failed to receive ACK within timeout', after 39.80 s
+ 160.857    server 3, connection 44873: try 2 for cut, index 10
+ 160.901    server 3, connection 44873: PING
+ 161.060    c1: waits for cut with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.3","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"cut","Tags":[],"Address":"",', after 0.00 s
+ 180.619    server 2, connection 52319: PING
+ 186.298    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.116.1:8301 error="rpc error getting client: failed to get conn: dial tcp 10.92.116.21:0->10.92.116.1:8301: i/o timeout"
+ 190.902    server 3, connection 44873: PING
+ 210.619    server 2, connection 52319: PING
+ 211.302    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.116.1:8301 error="rpc error getting client: failed to get conn: dial tcp 10.92.116.21:0->10.92.116.1:8301: i/o timeout"
+ 220.902    server 3, connection 44873: PING
+ 236.390    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.116.1:8301 error="rpc error getting client: failed to get conn: dial tcp 10.92.116.21:0->10.92.116.1:8301: i/o timeout"
+ 240.620    server 2, connection 52319: PING
+ 250.904    server 3, connection 44873: PING
+ 250.909    c1: waits for cut with 10: 0, index None, 'no answer: timed out', after 89.65 s

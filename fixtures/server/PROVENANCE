@@ -40,3 +40,12 @@ networks unsu_m4t3, unsu_m4t3b, unsu_m4t3c. Done at the end of each round.
 Reproduction: see docs/protocol/server.md section 12.
 
 Not kept (transcribed in docs/protocol/server.md, not committed): the output of the scripts/ss.py StableSince runs and of run SM (session_ttl_min = 30s on cluster A).
+
+M10 (m10/, 2026-12-30): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 111 (b5), 112 (b5cut), 113 (b4),
+114 (b6), 115 (b7), 116 (b5ping), and 10 more for run 2. Each script removes its containers with their volumes and its network when it ends.
+The scripts need `hpack` from PyPI. Known limits of the runs:
+- b5, b5ping: the servers are not Consul: members made by m9/fake.py, whose RPC ports m10/feed.py plays. Their 0x04 side refuses
+  Operator.FeatureGateGet, so the agent moves to another server for its RPCs every 5 s.
+- b5: the lines of agent.client and router.manager that this gives (about 4000 a run) were taken out of logs/b5-?.txt; b5.py no longer notes them.
+- b5: close-60, s8-60, s14-60 and o-close-60 were asked for with ?passing at the end, which counts tries of the same key; their last tries mix two streams.
+- b4: node fields are from m9/b1.py; the order of maps differs between runs.

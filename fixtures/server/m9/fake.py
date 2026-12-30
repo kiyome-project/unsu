@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Members of a gossip pool that do not exist, for A1: fake.py HOST PORT TAGS COUNT AGENT...
-COUNT members f0, f1, ... with these tags (JSON), all at HOST:PORT, are told to every AGENT (host:port) by a push/pull of their state
+COUNT members f0, f1, ... with these tags (JSON; a list has the tags of each), all at HOST:PORT, are told to every AGENT (host:port) by a push/pull of their state
 every 5 s, and pings are answered. The formats: docs/protocol/gossip.md 8 and 10.10. Runs in podman's network namespace."""
 import json, os, socket, struct, sys, threading, time
 
@@ -18,7 +18,7 @@ def tell(agent):
     h, p = agent.rsplit(":", 1)
     msg = b"\x06" + enc({"Join": True, "Nodes": count, "UserStateLen": 0})
     for i in range(count):
-        msg += enc({"Addr": socket.inet_aton(host), "Incarnation": 1, "Meta": tags_meta(tags | {"id": f"00000000-0000-4000-8000-00000001{i:04}"}), "Name": f"f{i}",
+        msg += enc({"Addr": socket.inet_aton(host), "Incarnation": 1, "Meta": tags_meta((tags[i] if isinstance(tags, list) else tags) | {"id": f"00000000-0000-4000-8000-00000001{i:04}"}), "Name": f"f{i}",
                     "Port": port, "State": 0, "Vsn": bytes([1, 5, 2, 2, 5, 4])})
     while True:
         try:

@@ -1,6 +1,6 @@
 # What a client agent does
 
-Status: M9r, 2026-12-30: recordings A1 to A9, B1 to B3, S1 and S2 of Consul 2.1.1, two runs each.
+Status: M10r, 2026-12-30: recordings A1 to A9, B1 to B7, S1 and S2 of Consul 2.1.1, two runs each.
 
 ## 1. Method
 
@@ -8,7 +8,9 @@ Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.ya
 
 `fixtures/server/m9/` has one script for each case, named after it (`a2.py RUN`), on top of `lab.py`; what a run saw is in `logs/CASE-RUN.txt`, with seconds since its start. Every run has an `--internal` podman network of its own with static addresses, 10.92.86.0/24 and up, joined by address, and removes it with its containers and their volumes. `fake.py` puts members into the pool that do not exist, `stub.py` is a server's RPC port without a server behind it, `sub.py` a client for `Subscribe`. `lab.py` reads the calls on port 8300 from the packets on the bridge, looks at `/v1/catalog/node-services/:node` and `/v1/health/node/:node` of a server ten times a second (*catalog*), and at the agent's own `/v1/agent/services` and `/v1/agent/checks` twenty times a second (*itself*).
 
-Every section ends with the rulings of the M9 plan that it confirms or refutes.
+`fixtures/server/m10/` has B4 to B7 in the same way, on 10.92.111.0/24 and up; `feed.py` plays servers whose `Subscribe` goes wrong on purpose.
+
+Every section ends with the rulings of the M9 or M10 plan that it confirms or refutes.
 
 ## 2. When an agent syncs (A1)
 
@@ -543,6 +545,69 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 - c1 opens its new `0x08` connection to one server and all its streams go there.
 
 **For M10.** An agent of ours needs nothing at a leader change; must take `grpc-status` 10 as "start anew without an index"; must drop its state at `{3: 1}`. A server of ours may answer every index with `{3: 1}` and a snapshot: Consul's does so too in most cases.
+
+### 11.4 When a subscription fails (B5)
+
+`m10/b5.py`: agents with the defaults, and servers that `m10/feed.py` plays: each key fails in its own way, then goes well. A client asks for each key once a second for 5 min, then once a minute; for some a second one waits. `m10/b5cut.py`: three Consul servers, one of them cut off from the others.
+
+**The agent never gives up.** A key that always failed was tried 24 to 27 times in 26 min, to the end of the run.
+
+| Failure in a row (`failure_count` in the log) | Seconds until the next try |
+|---|---|
+| 1 | 0 |
+| 2, 3, 4, 5 | 0.2 to 0.4, 0.4 to 0.8, 0.8 to 1.6, 1.6 to 3.2 |
+| 6, 7, 8, 9 | 3 to 6.4, 6 to 13, 13 to 26, 26 to 52 |
+| 10 and more | 50 to 120 |
+
+- **A read does not start a try**: with one read a second the tries came by this table alone. A read with other parameters (`&passing`) has a stream of its own and tries at once.
+- A snapshot sets the count back: the next failure is number 1.
+- After a failure the agent keeps its state, and the next request has the last index (field 4).
+
+**What counts as a failure**
+
+| The server's answer to the request | What the agent does |
+|---|---|
+| closes the connection; `grpc-status` 14, 8, 10 or 2 before any message | **5 tries make one failure**, about 1, 2, 4 and 5 s apart, 9 to 14 s in all: `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = error reading from server: EOF` |
+| `grpc-status` 12; any status after the first message; a message that is too large or out of place | a failure at once |
+
+- With three servers each try goes over a new connection, as a rule to another server; with one server all go there, at the same intervals.
+- Closed once, the snapshot came 0.9 s after the first request; closed 5 times, after 12 s; 20 times, 52 s; 60 times, about 6 min.
+
+**What a read gets meanwhile**
+
+| Read | Answer |
+|---|---|
+| the agent has a state | the last state, at once |
+| none yet, and a failure falls into the wait | the error: **503** for a closed connection and status 14, **429** for 8, **500** for the others, with the text of the log |
+| none yet, and the wait ends first | **200, `[]`, `X-Consul-Index: 1`** |
+| one that waits with the index of the state when a failure comes | the error |
+
+**The third row is a trap**: a client with a short `wait` takes a service whose stream does not come for one without instances.
+
+**Odd streams**
+
+| The server | The agent |
+|---|---|
+| sends nothing for 20 s, then a snapshot | takes it |
+| never sends anything | keeps the stream and does not subscribe again; reads get `[]` as above |
+| sends half of a snapshot, the other half 10 s later | shows nothing until the end of the snapshot |
+| `{3: 1}` after a snapshot | **a failure**: `unexpected event type for service health view: *pbsubscribe.Event_NewSnapshotToFollow`. The waiting read gets a 500, the agent subscribes again at once |
+| a snapshot without `{3: 1}` to a request with an index | a failure as well: `... *pbsubscribe.Event_EndOfSnapshot` |
+| two messages with the same index after the snapshot, 10 s apart | takes both; **a read that waits with that index is not woken by the second**, new reads show it |
+| an event with a lower index | takes it, the index goes down; a waiting read is not woken |
+| a message of 1, 4, 5, 8 MiB (8388608 bytes) | takes it |
+| one byte more, or 20 MiB | a failure, again and again: `ResourceExhausted desc = grpc: received message larger than max (8388609 vs. 8388608)` |
+
+**PINGs** (`m10/b5ping.py`). The agent sends an HTTP/2 PING every 30 s on a connection with a stream. **One without an answer for 10 s ends the connection**: at most 40 s after the server fell silent. It is a failure at once (no 5 tries), `keepalive ping failed to receive ACK within timeout`; a waiting read gets a 503 with that text, and the agent subscribes at another server in the same moment, with its last index. It is the same whether only the PINGs stay without an answer or every packet of the server is lost.
+
+**A server without a leader** (port 8300 between it and the other two dropped for 60 s, once as a follower, once as the leader):
+
+- **No stream ends**, neither that of the agent nor those of `sub.py`; nothing comes.
+- A new `Subscribe` there is answered as always, with the old state and the end of the snapshot. So are `?index=1`, with and without `&passing`.
+- After the cut the event that was missed came within 0.3 to 2.3 s, on all streams.
+- The agent's RPCs go to another server meanwhile (`cycled away from server`), its streams stay.
+
+**Rulings of the M10 plan.** Q7 (a server without a leader goes on with its state): confirmed. Q9 (close the connection instead of refusing): the agent treats it as it treats `grpc-status` 14, and "ten of them and the agent says `[]`" is wrong, it always comes back. Q10: 1 MiB is fine; **of a message above 8 MiB an agent of Consul never gets anything**, so 64 MiB is too much. Q13: `{3: 1}` first is right for a request with an index, and only there. The risk of an agent that gives up is none. Q12: PINGs must be answered within 10 s. Q4: `grpc-status` 10 is one more failure; a slow reader was not looked at.
 
 ### 11.5 The datacenter of a subscription (B6)
 

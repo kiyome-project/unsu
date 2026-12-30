@@ -1,0 +1,36 @@
+  20.517 === mute
+  20.534    server 1, connection 53355: try 1 for mute, index None
+  20.578    server 1, connection 53355: PING
+  20.582    c1: waits for mute with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"mute","Tags":[],"Address":""', after 0.06 s
+  50.578    server 1, connection 53355: PING
+  60.579    server 1, connection 53355: GOAWAY
+  60.579    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout" failure_count=1 key=mute topic=ServiceHealth error="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout"
+  60.579    server 1, connection 53355: the agent has closed the connection
+  60.580    server 2, connection 41971: try 2 for mute, index 10
+  60.581    c1: waits for mute with 10: 503, index None, 'keepalive ping failed to receive ACK within timeout', after 39.80 s
+  60.622    server 2, connection 41971: PING
+  60.785    c1: waits for mute with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.2","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"mute","Tags":[],"Address":""', after 0.00 s
+  90.622    server 2, connection 41971: PING
+ 120.618    c1: waits for mute with 10: 0, index None, 'no answer: timed out', after 59.63 s
+ 120.624    server 2, connection 41971: PING
+ 120.824    server 3, connection 34427: try 1 for cut, index None
+ 120.870    server 3, connection 34427: PING
+ 120.871    c1: waits for cut with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.3","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"cut","Tags":[],"Address":"",', after 0.05 s
+ 123.976 === cut: every packet between c1 and server 3 is dropped
+ 150.625    server 2, connection 41971: PING
+ 160.872    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout" failure_count=1 key=cut topic=ServiceHealth error="rpc error: code = Unavailable desc = keepalive ping failed to receive ACK within timeout"
+ 160.874    c1: waits for cut with 10: 503, index None, 'keepalive ping failed to receive ACK within timeout', after 39.80 s
+ 160.874    server 2, connection 36025: try 2 for cut, index 10
+ 160.918    server 2, connection 36025: PING
+ 161.078    c1: waits for cut with 1: 200, index 10, '[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.2","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":10,"ModifyIndex":10},"Service":{"ID":"x","Service":"cut","Tags":[],"Address":"",', after 0.00 s
+ 170.393    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.126.1:8303 error="rpc error getting client: failed to get conn: dial tcp 10.92.126.21:0->10.92.126.1:8303: i/o timeout"
+ 180.626    server 2, connection 41971: PING
+ 190.919    server 2, connection 36025: PING
+ 195.439    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.126.1:8303 error="rpc error getting client: failed to get conn: dial tcp 10.92.126.21:0->10.92.126.1:8303: i/o timeout"
+ 210.628    server 2, connection 41971: PING
+ 220.444    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.126.1:8303 error="rpc error getting client: failed to get conn: dial tcp 10.92.126.21:0->10.92.126.1:8303: i/o timeout"
+ 220.920    server 2, connection 36025: PING
+ 240.629    server 2, connection 41971: PING
+ 245.447    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.126.1:8303 error="rpc error getting client: failed to get conn: dial tcp 10.92.126.21:0->10.92.126.1:8303: i/o timeout"
+ 250.918    c1: waits for cut with 10: 0, index None, 'no answer: timed out', after 89.64 s
+ 250.922    server 2, connection 36025: PING
