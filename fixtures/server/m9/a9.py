@@ -30,7 +30,7 @@ with Lab("a9", 106, sys.argv[1]) as lab:
         for path in HTTP:
             at = time.time()
             a = lab.get("c1", "/v1/" + path)
-            lab.say(f"GET /v1/{path} -> {a.code} {a.text.strip()[:150]!r} after {a.took:.2f} s", at)
+            lab.say(f"GET /v1/{path} -> {a.code} {a.text.strip()[:140]!r} after {a.took:.2f} s", at)
             calls(at)
 
     lab.agent("s1", 11, "-bootstrap-expect=1", server=True)
