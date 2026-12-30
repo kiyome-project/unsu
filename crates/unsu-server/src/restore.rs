@@ -176,12 +176,13 @@ mod tests {
     use std::cell::RefCell;
 
     use tokio::sync::Notify;
+    use unsu_state::KvRead as _;
 
     use super::*;
-    use crate::raft::set_restore_delay;
+    use crate::raft::{set_apply_elements, set_restore_delay};
     use crate::snapshots::tests::set_delay;
     use crate::support::{
-        Cluster, Opts, addr, archive_with, random, sim, snapshot_call, snapshot_header,
+        Cluster, Opts, addr, archive_with, kv_set, random, sim, snapshot_call, snapshot_header,
         transfer_leader, wait_until,
     };
 
@@ -311,6 +312,177 @@ mod tests {
 
     fn one_key() -> Vec<u8> {
         archive_with(5, &[("k".into(), b"v".to_vec())])
+    }
+
+    /// Two servers of three, and the third.
+    fn victim(c: &Cluster, l: usize) -> (usize, Vec<usize>) {
+        let v = c.all().into_iter().find(|i| *i != l).unwrap();
+        (v, c.all().into_iter().filter(|i| *i != v).collect())
+    }
+
+    /// Stages `archive` in two parts on every server; the `Restore` entry for it.
+    async fn stage(c: &Cluster, l: usize, archive: &[u8]) -> crate::support::Result<LogEntry> {
+        let s = c.server(l).unwrap();
+        let (id, half) = (u128::from(last_log_index(&s)), archive.len() / 2);
+        for (offset, bytes) in [(0, &archive[..half]), (half, &archive[half..])] {
+            let part = LogEntry::RestorePart {
+                id,
+                offset: offset as u64,
+                bytes: bytes.to_vec(),
+            };
+            s.propose_entry(part, Duration::from_secs(5)).await?;
+        }
+        let len = archive.len() as u64;
+        wait_until("the parts everywhere", || {
+            let staged = |i: usize| c.server(i).unwrap().0.machine.staged();
+            c.all().into_iter().all(|i| staged(i) == Some((id, len)))
+        })
+        .await?;
+        Ok(LogEntry::Restore { id, len })
+    }
+
+    // req: FSM-2, RFT-004, RFT-003
+    #[test]
+    fn a_damaged_staging_file_stops_the_server() {
+        // ruling: M8-Q5. A byte is changed at the start, in the middle or in the checksums, or the file is
+        // cut short.
+        let damages: [fn(&mut Vec<u8>); 4] = [
+            |file| file[0] ^= 0x10,
+            |file| {
+                let middle = file.len() / 2;
+                file[middle] ^= 0x10;
+            },
+            |file| {
+                // The last byte that counts is of SHA256SUMS, the archive's last file.
+                let reads = |file: &[u8]| unsu_fsm::Fsm::new().restore(file).is_ok();
+                for at in (0..file.len()).rev() {
+                    file[at] ^= 0x10;
+                    if !reads(file) {
+                        break;
+                    }
+                    file[at] ^= 0x10;
+                }
+            },
+            |file| file.truncate(file.len() - 1),
+        ];
+        for (run, damage) in damages.into_iter().enumerate() {
+            let mut sim = sim(300);
+            let c = Cluster::start(&mut sim, 3, &Opts::default());
+            let cc = c.clone();
+            sim.client("test", async move {
+                c.started().await?;
+                let l = c.wait_leader(&c.all()).await?;
+                c.propose(&c.all(), kv_set("old", b"v".to_vec())).await?;
+                let old = c.converged(&c.all()).await?;
+                let (bad, others) = victim(&c, l);
+                let restore = stage(&c, l, &one_key()).await?;
+                let file = c.snapshots(bad).join("staging");
+                let mut bytes = std::fs::read(&file)?;
+                damage(&mut bytes);
+                std::fs::write(&file, bytes)?;
+                let leader = c.server(l).unwrap();
+                let done = leader
+                    .propose_entry(restore, Duration::from_secs(5))
+                    .await?;
+                assert_eq!(done.applied, Applied::None);
+                wait_until("the halt", || c.server(bad).unwrap().halted().is_some()).await?;
+                let why = c.server(bad).unwrap().halted().unwrap();
+                assert!(why.contains(file.to_str().unwrap()), "{run}: {why}");
+                // The old state, and the others go on with the new one.
+                assert_eq!(c.data(bad).unwrap(), **old);
+                c.propose(&others, kv_set("on", b"v".to_vec())).await?;
+                let new = c.converged(&others).await?;
+                assert!(new.kv_get("k").0.is_some() && new.kv_get("old").0.is_none());
+                c.crash(bad);
+                wait_until("the crash", || c.running().len() == 2).await?;
+                if run % 2 == 1 {
+                    // Its log is gone: the leader has purged the restore and sends its snapshot.
+                    wait_until("the purge", || {
+                        let purged = leader.metrics().borrow().purged;
+                        purged.is_some_and(|p| p.index >= *leader.restores().borrow())
+                    })
+                    .await?;
+                    for e in std::fs::read_dir(c.dir(bad))? {
+                        let e = e?.path();
+                        if e.is_dir() {
+                            std::fs::remove_dir_all(e)?;
+                        } else {
+                            std::fs::remove_file(e)?;
+                        }
+                    }
+                }
+                c.restart(bad);
+                c.started().await?;
+                assert_eq!(**c.converged(&c.all()).await?, **new);
+                assert_eq!(c.server(bad).unwrap().halted(), None);
+                Ok(())
+            });
+            cc.run(&mut sim);
+        }
+    }
+
+    /// Proposes `archives` unchecked under apply limits of 10 elements: each is refused with its
+    /// text, no server halts or changes its state, and the next write goes through.
+    fn refused_by_all(archives: Vec<(Vec<u8>, &'static str)>) {
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.propose(&c.all(), kv_set("old", b"v".to_vec())).await?;
+            let old = c.converged(&c.all()).await?;
+            set_apply_elements(Some(10));
+            for (archive, text) in archives {
+                let restore = stage(&c, l, &archive).await?;
+                let s = c.server(l).unwrap();
+                let done = s.propose_entry(restore, Duration::from_secs(5)).await?;
+                assert!(
+                    matches!(&done.applied, Applied::Error(e) if e.contains(text)),
+                    "{done:?}"
+                );
+                wait_until("the refusal everywhere", || {
+                    let staged = |i: usize| c.server(i).unwrap().0.machine.staged();
+                    c.all().into_iter().all(|i| staged(i).is_none())
+                })
+                .await?;
+                for i in c.all() {
+                    assert_eq!(c.server(i).unwrap().halted(), None, "s{i}");
+                    assert_eq!(c.data(i).unwrap(), **old, "s{i}");
+                }
+            }
+            set_apply_elements(None);
+            c.propose(&c.all(), kv_set("on", b"v".to_vec())).await?;
+            c.converged(&c.all()).await?;
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: FSM-2, RFT-004
+    #[test]
+    fn a_restore_over_a_limit_is_refused_by_all() {
+        // rulings: M8-Q5, M4c-Q115
+        let kv: Vec<_> = (0..100).map(|i| (format!("k{i}"), Vec::new())).collect();
+        refused_by_all(vec![(
+            archive_with(200, &kv),
+            "limits.restore_max_elements",
+        )]);
+    }
+
+    // req: FSM-2, RFT-004
+    #[test]
+    fn a_type_that_unsu_refuses() {
+        // ruling: M8-Q5; `snapshot.md` §5.1.
+        let with = |kind| {
+            let good = kiyome_snapshot::read_archive(&archive_with(5, &[])[..]).unwrap();
+            let mut bin = good.state_bin.clone();
+            kiyome_snapshot::StateBin::write_record(&mut bin, kind, &[0x80]);
+            kiyome_snapshot::write_archive(Vec::new(), &good.meta, &bin, 0).unwrap()
+        };
+        refused_by_all(vec![
+            (with(63), "unrecognized snapshot record type 63"),
+            (with(99), "record type 99 is an Enterprise record"),
+        ]);
     }
 
     // req: RFT-003, ARC-6

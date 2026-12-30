@@ -13,7 +13,9 @@ pub(crate) use machine::{has_pair, logged, not_gzip, sync_dir};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
-pub(crate) use machine::tests::{set_install_delay, set_restore_delay, set_sync_dir_fails};
+pub(crate) use machine::tests::{
+    set_apply_elements, set_install_delay, set_restore_delay, set_sync_dir_fails,
+};
 
 use kiyome_raft::openraft::BasicNode;
 use kiyome_snapshot::Limits;

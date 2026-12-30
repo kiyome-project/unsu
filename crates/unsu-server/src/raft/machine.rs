@@ -4,8 +4,8 @@
 //!   index `i + base`. Blank and membership entries, and a write the state
 //!   rejects, advance only the applied log ID. `base` travels in each
 //!   snapshot's openraft ID, `<base>-<term>-<index>-<n>`.
-//! - **Halts (FSM-2, M4c-Q26).** An entry `Fsm::apply` cannot apply, or a
-//!   snapshot install that fails, sets the [`HaltCell`] and returns a
+//! - **Halts (FSM-2, M4c-Q26, M8-Q5).** An entry `Fsm::apply` cannot apply, a
+//!   snapshot install that fails, or a damaged `staging` file, sets the [`HaltCell`] and returns a
 //!   `StorageError`, so openraft stops; a halted machine applies nothing.
 //! - **Snapshots (M4c-Q14, Q28, Q31, M4d-Q80).** The state is captured under
 //!   the lock, checked against the apply ceiling, and that capture written as
@@ -798,7 +798,8 @@ impl Machine {
         log_id: LogId<u128>,
         payload: EntryPayload<TypeConfig>,
     ) -> Result<Step, String> {
-        let io = |e: io::Error| format!("restore staging: {e}");
+        let path = self.dir.join(STAGING);
+        let io = |e: io::Error| format!("restore staging {}: {e}", path.display());
         let term = log_id.leader_id.term;
         // ruling: M4c-Q91, Q104: a blank entry, or any entry of another term, drops the
         // staging; so an open staging's term is always the last applied entry's.
@@ -831,7 +832,6 @@ impl Machine {
                 applied
             }
             EntryPayload::Normal(LogEntry::RestorePart { id, offset, bytes }) => {
-                let path = self.dir.join(STAGING);
                 let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 let continues = inner
                     .staging
@@ -875,7 +875,7 @@ impl Machine {
                     .as_ref()
                     .is_some_and(|s| s.id == id && s.len == len)
                 {
-                    let file = File::open(self.dir.join(STAGING)).map_err(io)?;
+                    let file = File::open(&path).map_err(io)?;
                     return Ok(Step::Decode { file, len });
                 }
                 self.drop_staging(inner).map_err(io)?;
@@ -899,8 +899,9 @@ impl Machine {
     }
 
     /// Decodes the staged archive off the apply path and outside the lock,
-    /// then installs it (rulings M4c-Q36, Q91). A decode failure answers an
-    /// [`Applied::Error`], the same on every server; an I/O failure halts.
+    /// then installs it (rulings M4c-Q36, Q91). An archive over a limit or with a type that unsu
+    /// refuses answers an [`Applied::Error`], the same on every server; an I/O failure halts, and
+    /// so does an archive that does not read: the leader has read it before (ruling M8-Q5).
     async fn restore(
         &self,
         log_id: LogId<u128>,
@@ -909,26 +910,35 @@ impl Machine {
     ) -> Result<Committed, String> {
         #[cfg(test)]
         let gate = tests::take_gate();
+        let path = self.dir.join(STAGING);
+        let io = |e: io::Error| format!("restore staging {}: {e}", path.display());
+        let limits = apply_limits();
         let decode = move || {
             #[cfg(test)]
             tests::set_gate(gate);
             // ruling: M4c-Q51, Q92, Q115: the proposer checked its own limits; the apply takes
             // the cluster-wide ceiling. M4d-Q75: and the saved size, as the proposer did.
-            let prepared = prepare_file(&file, len, APPLY_RESTORE_LIMITS)?;
-            Ok::<_, io::Error>(
-                prepared.and_then(|p| p.check_saved(APPLY_RESTORE_LIMITS).map(|_| p)),
-            )
+            let prepared = prepare_file(&file, len, limits)?;
+            Ok::<_, io::Error>(prepared.and_then(|p| p.check_saved(limits).map(|_| p)))
         };
         let thread = self.decodes.clone();
         let decoded = tokio::task::spawn_blocking(move || thread.run(decode))
             .await
             .map_err(|e| format!("restore decode: {e}"))?
-            .map_err(|e| format!("restore staging: {e}"))?;
+            .map_err(io)?;
+        if let Err(e) = &decoded
+            && e.is_damage()
+        {
+            // unsu text
+            return Err(format!(
+                "restore staging {} is damaged: {e}; check the disk and the memory, then start this server again: it takes the restore from its log",
+                path.display()
+            ));
+        }
         #[cfg(test)]
         tokio::time::sleep(tests::restore_delay()).await;
         let mut inner = lock(&self.inner);
-        self.drop_staging(&mut inner)
-            .map_err(|e| format!("restore staging: {e}"))?;
+        self.drop_staging(&mut inner).map_err(io)?;
         let applied = match decoded {
             Ok(prepared) => install(&mut inner, log_id.index, prepared)?,
             Err(e) => Applied::Error(e.to_string()),
@@ -1447,6 +1457,18 @@ fn raw_ceiling() -> u64 {
     RESTORE_ARCHIVE_CEILING
 }
 
+/// [`APPLY_RESTORE_LIMITS`], or a test's.
+fn apply_limits() -> RestoreLimits {
+    #[cfg(test)]
+    if let Some(max_elements) = tests::apply_elements() {
+        return RestoreLimits {
+            max_elements,
+            ..APPLY_RESTORE_LIMITS
+        };
+    }
+    APPLY_RESTORE_LIMITS
+}
+
 /// The length of a gzip header (RFC 1952).
 const GZIP_HEADER: usize = 10;
 
@@ -1859,6 +1881,20 @@ pub(crate) mod tests {
 
     pub(crate) fn raw_ceiling() -> Option<u64> {
         RAW_CEILING.with(Cell::get)
+    }
+
+    thread_local! {
+        /// The element budget of a `Restore` apply on this thread, if a test lowered it.
+        static APPLY_ELEMENTS: Cell<Option<u64>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn apply_elements() -> Option<u64> {
+        APPLY_ELEMENTS.with(Cell::get)
+    }
+
+    /// Makes each `Restore` apply on this thread refuse more than `max` elements, until `None`.
+    pub(crate) fn set_apply_elements(max: Option<u64>) {
+        APPLY_ELEMENTS.with(|c| c.set(max));
     }
 
     thread_local! {

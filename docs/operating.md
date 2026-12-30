@@ -537,6 +537,16 @@ A server does not start if the disk fails to read its newest snapshot. The error
 
 A snapshot that can be read but is damaged does not stop the start: the server logs it and takes the older one by itself, if that one loads and the log reaches back to it.
 
+### A restore that a server cannot read
+
+A restore goes to all servers through the log, and each keeps it in the file `raft/snapshots/staging` until all of it is there. The leader has checked it before. If a server cannot read it then, its file or its memory is damaged. That server stops itself, for it would go on with other data than the rest: `the server halted: restore staging /var/lib/unsu/raft/snapshots/staging is damaged: …`. Its data are the old ones until then, and the other servers go on with the new ones.
+
+1. Check the disk and the memory, and start the server again. It takes the restore from its log, or a snapshot from the leader, and has the same data as the others.
+2. If it stops again, and the others have a leader, let it start empty, as in "A snapshot that cannot be read", step 2.
+3. If **all** servers stop with this error, the restore was damaged in the leader, and it is in every log. The snapshots from before do not help while that log is applied after them. Take the newest `.snap` in `raft/snapshots`, which is an ordinary snapshot, and restore it, or the backup itself, on new, empty servers. Without the backup the writes since that snapshot are missing. Keep the old data directories, but do not start them again.
+
+A restore that is over a limit, or that holds a type unsu does not know, stops no server: it is refused with an error, and nothing changes.
+
 ### A large snapshot
 
 unsu does not need the memory for its unpacked snapshot, only the time to read it. Measured starts:
