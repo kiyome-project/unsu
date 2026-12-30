@@ -421,7 +421,7 @@ unsu snapshot restore /var/backups/unsu/today.snap
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. **A change of the leader ends this time early**: the new one looks at once. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined.
+- **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. **A change or a restart of the leader ends this time early**: whoever leads then looks at once. So restart no server in this minute; with one server alone its restart counts too. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined.
 - **The file is checked first**, and one that is cut, damaged or followed by more bytes, as by a tar program that pads its archives, is not sent: `Nothing was sent to the server.`
 - **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
 - **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, once all of the file has arrived. So Ctrl-C and SIGTERM end `unsu` with exit code 1 and `The restore may still be applied`. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.
@@ -466,7 +466,7 @@ consul snapshot restore back.snap  # asks Consul
 - **Let the agents join the Consul servers right after the restore**, as above: Consul too removes nodes that had an agent and are no members, at the latest 60 seconds later, with their sessions.
 - Do not restore into the old Consul servers while clients still use them: a restore replaces everything there.
 
-The job `compat-snapshot` tests this for every change of unsu, with one server on each side.
+The job `compat-snapshot` tests this for every change of unsu, with one server on each side: every record of two backups of Consul 2.1.1, one of them with ACLs, on the way through unsu and back. **Neither of them has a config entry or an intention.** unsu keeps these byte for byte like all it does not use, but their way back was never tried.
 
 ## Limits
 
