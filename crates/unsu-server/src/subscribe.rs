@@ -149,10 +149,14 @@ pub(crate) async fn begin(server: &Server, message: Option<&[u8]>) -> Result<Str
     let request = request.ok_or_else(malformed)?;
     let service = asked(&request, &server.0.config.datacenter)?;
     let reader = server.reader();
-    let subscription = timeout(FIRST, server.0.views.subscribe(&reader, service)).await;
-    // unsu text
-    let late = |_| (UNAVAILABLE, "this server is too busy".to_owned());
-    let mut subscription = subscription.map_err(late)??;
+    let mut caught_up = server.0.caught_up.subscribe();
+    let subscription = async {
+        // Before that, what is missing here can be there. `server` keeps the sender.
+        drop(caught_up.wait_for(|caught_up| *caught_up).await);
+        server.0.views.subscribe(&reader, service).await
+    };
+    let subscription = timeout(FIRST, subscription).await;
+    let mut subscription = subscription.map_err(|_| late(server))??;
     let first = subscription.latest()?;
     Ok(Stream {
         subscription,
@@ -160,6 +164,21 @@ pub(crate) async fn begin(server: &Server, message: Option<&[u8]>) -> Result<Str
         // ruling: M10-Q13: unsu never goes on from an index.
         anew: request.index != 0,
     })
+}
+
+/// The refusal of a subscription that has nothing to say within [`FIRST`]: the agent goes to another
+/// server (`agent.md` §11.4).
+// ruling: M10-Q9: unsu texts.
+fn late(server: &Server) -> Status {
+    let why = if server.caught_up() {
+        "this server is too busy to answer a subscription"
+    } else {
+        "this server has not caught up with the leader since its start"
+    };
+    if let Some(left_out) = server.0.subscribe_late.due() {
+        tracing::warn!(left_out, "sent an agent to another server: {why}");
+    }
+    (UNAVAILABLE, why.to_owned())
 }
 
 impl Stream {

@@ -18,7 +18,10 @@ use std::time::Duration;
 
 use client::{Status, Stream, call, connect, framed, service, up};
 use serde_json::{Value as Json, json};
-use support::{Cluster, Opts, Result, TICK, addr, enc, host, rpc, wait_until, within};
+use support::{
+    Cluster, Opts, Result, TICK, addr, enc, heal, host, isolate, rpc, snapshot_call,
+    snapshot_header, transfer_leader, wait_until, within,
+};
 use tokio::time::{Instant, timeout};
 use unsu_rpc::subscribe::{
     Event, Indexes, Message as _, Named, Payload, SUBSCRIBE, ServiceHealth, SubscribeRequest,
@@ -670,6 +673,287 @@ fn a_reset_stream_is_gone() {
         drop(send);
         drop(streams);
         wait_until("the end of the connection", || views() == 0).await
+    });
+    sim.run().unwrap();
+}
+
+/// The ports of `web` in the snapshot of `stream`.
+async fn ports(stream: &mut Stream) -> Result<Vec<i32>> {
+    let (_, instances) = snapshot(stream).await?;
+    let port = |h: ServiceHealth| h.instance.unwrap().service.unwrap().port;
+    Ok(instances.into_iter().map(port).collect())
+}
+
+// req: WIRE-001, STS-5
+#[test]
+fn a_restore_ends_every_stream() {
+    let mut sim = support::sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        register(leader, &instance("n1", "a", "web", 1)).await?;
+        let save = snapshot_header(0, false, "");
+        let (_, archive) = snapshot_call(&addr(leader), &save, None, true).await?;
+        let archive = Arc::new(archive);
+        // The state that comes back has a lower index each time.
+        for round in 0..100_u64 {
+            register(leader, &instance("n1", "a", "web", 2)).await?;
+            c.converged(&c.all()).await?;
+            let mut streams = Vec::new();
+            for i in c.all() {
+                for topic in [1, 2] {
+                    let mut request = service("web");
+                    request.topic = topic;
+                    let mut stream = open(i, &request).await?;
+                    let web = if topic == 1 { vec![2] } else { vec![] };
+                    assert_eq!(ports(&mut stream).await?, web);
+                    streams.push(stream);
+                }
+            }
+            let sent = Arc::clone(&archive);
+            let restore = tokio::task::spawn_local(async move {
+                let header = snapshot_header(1, false, "");
+                let reply = snapshot_call(&addr(leader), &header, Some(&sent), true).await;
+                assert_eq!(reply.unwrap().0.error, "");
+            });
+            // One more at each, some time before, in or after it.
+            tokio::time::sleep(Duration::from_millis(round * 7 % 23)).await;
+            let mut late = Vec::new();
+            for i in c.all() {
+                let mut stream = open(i, &service("web")).await?;
+                late.push((ports(&mut stream).await?, stream));
+            }
+            restore.await?;
+            for stream in &mut streams {
+                let end = timeout(Duration::from_secs(1), end(stream)).await??;
+                assert_eq!(end, client::restored());
+            }
+            for (ports, stream) in &mut late {
+                if *ports == [2] {
+                    let end = timeout(Duration::from_secs(1), end(stream)).await??;
+                    assert_eq!(end, client::restored(), "{round}");
+                } else {
+                    assert_eq!(*ports, [1]);
+                }
+            }
+            for i in c.all() {
+                assert_eq!(ports(&mut open(i, &service("web")).await?).await?, [1]);
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5
+#[test]
+fn a_new_leader_ends_nothing() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        // agent.md §11.3. ruling: M10-Q7
+        let mut leader = up(&c).await?;
+        register(leader, &instance("n1", "a", "web", 1)).await?;
+        c.converged(&c.all()).await?;
+        let mut streams = Vec::new();
+        for i in c.all() {
+            let mut stream = open(i, &service("web")).await?;
+            assert_eq!(ports(&mut stream).await?, [1]);
+            streams.push((i, stream));
+        }
+        for port in [2, 3] {
+            let old = leader;
+            if port == 2 {
+                transfer_leader(old).await?;
+            } else {
+                c.crash(old);
+                streams.retain(|(i, _)| *i != old);
+            }
+            wait_until("another leader", || {
+                let now = c.leader(&c.running());
+                leader = now.unwrap_or(old);
+                leader != old && c.server(leader).unwrap().leader_addr() == Some(addr(leader))
+            })
+            .await?;
+            register(leader, &instance("n1", "a", "web", port)).await?;
+            for (_, stream) in &mut streams {
+                assert_eq!(self::port(next(stream).await?), i32::from(port));
+            }
+        }
+        assert_eq!(streams.len(), 2);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+/// Each server keeps few entries, so that one that was away gets a snapshot.
+fn short_logs() -> Opts {
+    Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    }
+}
+
+// req: WIRE-001, STS-5
+#[test]
+fn a_snapshot_from_the_leader_ends_the_streams() {
+    let mut sim = support::sim(300);
+    let c = Cluster::start(&mut sim, 3, &short_logs());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        register(leader, &instance("n1", "a", "web", 1)).await?;
+        c.converged(&c.all()).await?;
+        let lag = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let rest: Vec<_> = c.all().into_iter().filter(|i| *i != lag).collect();
+        let mut stream = open(lag, &service("web")).await?;
+        assert_eq!(ports(&mut stream).await?, [1]);
+        isolate(lag, &rest);
+        for port in 2..50 {
+            register(leader, &instance("n1", "a", "web", port)).await?;
+        }
+        c.purged_past(&rest, lag).await?;
+        // ruling: M10-Q7: without a leader it stays, and a new one gets the last state.
+        wait_until("no leader", || {
+            c.server(lag).unwrap().leader_addr().is_none()
+        })
+        .await?;
+        assert!(silent(&mut stream, Duration::from_secs(5)).await);
+        assert_eq!(ports(&mut open(lag, &service("web")).await?).await?, [1]);
+        heal(lag, &rest);
+        let end = timeout(Duration::from_secs(20), end(&mut stream)).await??;
+        assert_eq!(end, client::restored());
+        // The last writes can come behind the snapshot.
+        c.converged(&c.all()).await?;
+        assert_eq!(ports(&mut open(lag, &service("web")).await?).await?, [49]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5
+#[test]
+fn a_cut_off_server_goes_on() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        register(leader, &instance("n1", "a", "web", 1)).await?;
+        c.converged(&c.all()).await?;
+        // agent.md §11.4, as the follower and as the leader. ruling: M10-Q7
+        let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let mut leader = leader;
+        for (cut, port) in [(follower, 2), (leader, 3)] {
+            let rest: Vec<_> = c.all().into_iter().filter(|i| *i != cut).collect();
+            let mut stream = open(cut, &service("web")).await?;
+            let before = ports(&mut stream).await?;
+            isolate(cut, &rest);
+            wait_until("a leader of the others", || {
+                leader = c.leader(&rest).unwrap_or(leader);
+                rest.contains(&leader) && c.server(cut).unwrap().leader_addr().is_none()
+            })
+            .await?;
+            register(leader, &instance("n1", "a", "web", port)).await?;
+            assert!(silent(&mut stream, Duration::from_secs(10)).await);
+            assert_eq!(ports(&mut open(cut, &service("web")).await?).await?, before);
+            heal(cut, &rest);
+            let event = timeout(Duration::from_secs(10), stream.next()).await??;
+            assert_eq!(self::port(event.unwrap()), i32::from(port));
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5
+#[test]
+fn a_server_that_catches_up_never_says_none() {
+    let mut sim = support::sim(600);
+    let c = Cluster::start(&mut sim, 3, &short_logs());
+    let cc = c.clone();
+    sim.client("test", async move {
+        // Host 3 has an empty directory, then the state before 100 writes; each time it hears of no
+        // leader for a while. ruling: M10-Q9
+        let rest = [1, 2];
+        let mut last = 1;
+        up(&c).await?;
+        for empty in [true, false] {
+            c.crash(3);
+            wait_until("the stop", || c.server(3).is_none()).await?;
+            let leader = c.wait_leader(&rest).await?;
+            if empty {
+                for entry in std::fs::read_dir(c.dir(3))? {
+                    let path = entry?.path();
+                    if path.is_dir() {
+                        std::fs::remove_dir_all(path)?;
+                    } else {
+                        std::fs::remove_file(path)?;
+                    }
+                }
+            }
+            for _ in 0..100 {
+                last += 1;
+                register(leader, &instance("n1", "a", "web", last)).await?;
+            }
+            c.purge(&rest).await?;
+            isolate(3, &rest);
+            c.restart(3);
+            wait_until("the start", || c.server(3).is_some()).await?;
+            let started = Instant::now();
+            let (mut refused, mut served) = (0, 0);
+            while served < 20 {
+                // Its own clock measures the pause before it asks a leader again.
+                c.clock(3).advance(Duration::from_millis(100));
+                if started.elapsed() > Duration::from_secs(12) {
+                    heal(3, &rest);
+                }
+                let asked = Instant::now();
+                match Stream::open(&mut connect(3).await?, &service("web")).await? {
+                    Err((code, text)) => {
+                        // unsu text
+                        let why = "this server has not caught up with the leader since its start";
+                        assert_eq!((&*code, &*text), ("14", why));
+                        refused += 1;
+                    }
+                    Ok(mut stream) => {
+                        assert_eq!(ports(&mut stream).await?, [i32::from(last)]);
+                        served += 1;
+                    }
+                }
+                assert!(asked.elapsed() < Duration::from_millis(5_100));
+            }
+            assert!(refused >= 2, "{refused}");
+        }
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-001, ARC-6
+#[test]
+fn a_stop_does_not_wait_for_streams() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut streams = Vec::new();
+        for _ in 0..10 {
+            let mut send = connect(1).await?;
+            for i in 0..50 {
+                let name = format!("web-{i}");
+                let mut stream = Stream::open(&mut send, &service(&name)).await?.unwrap();
+                snapshot(&mut stream).await?;
+                streams.push(stream);
+            }
+        }
+        let start = Instant::now();
+        c.take(1).unwrap().shutdown().await;
+        assert!(start.elapsed() < Duration::from_secs(1));
+        // ruling: M10-Q8
+        for stream in &mut streams {
+            assert_eq!(end(stream).await?, client::stopped());
+        }
+        Ok(())
     });
     sim.run().unwrap();
 }
