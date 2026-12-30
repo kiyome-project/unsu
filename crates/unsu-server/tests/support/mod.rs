@@ -874,9 +874,14 @@ impl Cluster {
     }
 }
 
-/// gRPC `TransferLeader` without an ID on host `i`'s `0x08` (`rpc.md` §5.1, §8.2), answered
-/// with `grpc-status` 0.
+/// gRPC `TransferLeader` without an ID on host `i`'s `0x08`, answered with `grpc-status` 0.
 pub async fn transfer_leader(i: usize) -> Result {
+    Ok(transfer_to(i, None).await??)
+}
+
+/// gRPC `TransferLeader` with `id` on host `i`'s `0x08` (`rpc.md` §5.1, §8.2); its
+/// `grpc-message`, if it is refused.
+pub async fn transfer_to(i: usize, id: Option<&str>) -> Result<std::result::Result<(), String>> {
     let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
     io.write_all(&[0x08]).await?; // rpc.md §8.2
     let (send, conn) = h2::client::handshake(io).await?;
@@ -887,15 +892,28 @@ pub async fn transfer_leader(i: usize) -> Result {
         .header("te", "trailers")
         .body(())?;
     let (response, mut stream) = send.ready().await?.send_request(request, false)?;
-    // An empty message: no flag, length 0.
-    stream.send_data(bytes::Bytes::from_static(&[0; 5]), true)?;
-    let mut body = response.await?.into_body();
+    let mut message = Vec::new();
+    if let Some(id) = id {
+        // Field 1, a string.
+        message.extend([0x0a, u8::try_from(id.len())?]);
+        message.extend(id.as_bytes());
+    }
+    // No flag, and the length.
+    let mut data = vec![0];
+    data.extend(u32::try_from(message.len())?.to_be_bytes());
+    data.extend(message);
+    stream.send_data(data.into(), true)?;
+    let (head, mut body) = response.await?.into_parts();
     while let Some(chunk) = body.data().await {
         body.flow_control().release_capacity(chunk?.len())?;
     }
-    let trailers = body.trailers().await?.ok_or("no trailers")?;
-    assert_eq!(trailers["grpc-status"], "0", "{trailers:?}");
-    Ok(())
+    // A refusal has no trailers.
+    let end = body.trailers().await?.unwrap_or(head.headers);
+    Ok(if end["grpc-status"] == "0" {
+        Ok(())
+    } else {
+        Err(end["grpc-message"].to_str()?.to_owned())
+    })
 }
 
 /// Reads a key on host `i` in default mode every 50 ms until `done`; the longest a read took, or

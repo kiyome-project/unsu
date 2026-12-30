@@ -1168,13 +1168,13 @@ fn a_blocked_read_on_a_leader_that_lost_its_quorum_is_refused() {
 // req: WIRE-004, ARC-7, RFT-005
 #[test]
 fn a_transfer_fails_no_blocked_read_and_prolongs_none() {
-    // ruling: M5-Q41. The pause of the heartbeats outlasts the lease by seconds.
+    // ruling: M5-Q41. With five servers the pause of the heartbeats outlasts the lease by seconds.
     let mut sim = sim(120);
     let opts = Opts {
         performance: "raft_multiplier = 5".into(),
         ..Opts::default()
     };
-    let c = Cluster::start(&mut sim, 3, &opts);
+    let c = Cluster::start(&mut sim, 5, &opts);
     sim.client("test", async move {
         let (leader, _) = up(&c).await?;
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
@@ -1291,13 +1291,13 @@ fn a_slow_quorum_is_waited_for() {
 // req: RFT-005, WIRE-004
 #[test]
 fn a_transfer_does_not_hold_default_reads() {
-    // ruling: M5-Q38. At this multiplier the pause of the heartbeats outlasts the lease by seconds.
+    // ruling: M5-Q38. With five servers at this multiplier the pause of the heartbeats outlasts the lease by seconds.
     let mut sim = sim(120);
     let opts = Opts {
         performance: "raft_multiplier = 5".into(),
         ..Opts::default()
     };
-    let c = Cluster::start(&mut sim, 3, &opts);
+    let c = Cluster::start(&mut sim, 5, &opts);
     sim.client("test", async move {
         let (leader, f) = up(&c).await?;
         let start = Instant::now();
@@ -1333,20 +1333,24 @@ fn a_transfer_does_not_hold_default_reads() {
 fn a_leader_cut_off_during_a_transfer_leads_until_its_end() {
     // ruling: M5-Q38.
     let mut sim = sim(120);
-    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
     sim.client("test", async move {
         let (leader, _) = up(&c).await?;
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
         let s = c.server(leader).unwrap();
-        let start = Instant::now();
         let transfer = tokio::spawn(async move { transfer_leader(leader).await.is_ok() });
-        wait_until("the pause", || s.heartbeats_paused()).await?;
+        wait_until("the pause", || s.transferring()).await?;
+        let start = Instant::now();
         isolate(leader, &but(&c, leader));
         tokio::time::sleep(ELECTION_MAX + SEEN).await;
         assert_eq!(s.leader_addr(), Some(addr(leader)));
-        wait_until("the end of the pause", || !s.heartbeats_paused()).await?;
-        // ruling M4c-Q139: 3 times that.
-        at(start.elapsed(), 3 * ELECTION_MAX, TICK);
+        wait_until("the end of the pause", || !s.transferring()).await?;
+        // ruling: M8-Q20: the lease, and 5 s for the target.
+        at(
+            start.elapsed(),
+            ELECTION_MAX + Duration::from_secs(5),
+            HEARTBEAT,
+        );
         assert!(!transfer.await?);
         assert_no_leader(leader).await?;
         assert!(!stale_get(leader).await?.known_leader);
@@ -1360,13 +1364,13 @@ fn a_leader_cut_off_during_a_transfer_leads_until_its_end() {
 fn a_transfer_that_ends_early_leaves_the_leader_its_reads() {
     // ruling: M5-Q38; heartbeats are paused meanwhile (M4c-Q139).
     let mut sim = sim(120);
-    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
     sim.client("test", async move {
         let (leader, _) = up(&c).await?;
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
         let s = c.server(leader).unwrap();
         let transfer = tokio::spawn(async move { transfer_leader(leader).await.is_ok() });
-        wait_until("the pause", || s.heartbeats_paused()).await?;
+        wait_until("the pause", || s.transferring()).await?;
         let ack = || s.metrics().borrow().millis_since_quorum_ack;
         let lease = u64::try_from(ELECTION_MAX.as_millis())?;
         wait_until("the end of the lease", || ack() > Some(lease)).await?;

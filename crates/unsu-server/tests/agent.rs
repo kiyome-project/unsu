@@ -238,13 +238,13 @@ impl Load {
 }
 
 /// A leadership transfer that ends without another leader, as its client goes away; the next is
-/// then refused.
+/// then refused. `c` has five servers, so that the transfer waits for their leases first.
 async fn failed_transfer(c: &Cluster, l: usize) -> Result {
     let s = c.server(l).unwrap();
     let transfer = tokio::spawn(async move { transfer_leader(l).await.unwrap() });
-    wait_until("the transfer", || s.heartbeats_paused()).await?;
+    wait_until("the transfer", || s.transferring()).await?;
     transfer.abort();
-    wait_until("its end", || !s.heartbeats_paused()).await?;
+    wait_until("its end", || !s.transferring()).await?;
     // ruling: M4d-Q87: at once.
     let at = Instant::now();
     assert!(transfer_leader(l).await.is_err() && at.elapsed() < S);
@@ -343,7 +343,7 @@ fn a_leave_whose_removal_cannot_commit_warns() -> Result {
 #[test]
 fn leaving_leader_hands_over_during_the_cooldown() -> Result {
     let mut sim = sim(120);
-    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    let c = Cluster::start_nodes(&mut sim, &nodes(5));
     sim.client("test", async move {
         let (l, others) = up(&c).await?;
         failed_transfer(&c, l).await?;
@@ -544,11 +544,11 @@ fn an_abandoned_leave_hands_over_all_the_same() {
         let (l, others) = up(&c).await?;
         let s = c.server(l).unwrap();
         let leave = tokio::spawn(c.node(l).unwrap().shutdown(true));
-        wait_until("the hand-over", || s.heartbeats_paused()).await?;
+        wait_until("the hand-over", || s.transferring()).await?;
         leave.abort();
         assert!(leave.await.unwrap_err().is_cancelled());
         // It sends no heartbeats, though the transfer has ended (ruling M4d-Q107).
-        assert!(!s.heartbeats_paused());
+        assert!(!s.transferring());
         within(BOUND, "another leader", || c.leader(&others).is_some()).await?;
         // The process then exits; it comes back as it was.
         drop(s);
@@ -641,7 +641,7 @@ fn leaves_after_a_transfer(leave: Duration, reset: Duration) -> Result {
         &mut sim,
         &NodeOpts {
             performance: "raft_multiplier = 5".into(),
-            ..nodes(3)
+            ..nodes(5)
         },
     );
     sim.client("test", async move {
@@ -671,13 +671,13 @@ fn leaves_after_a_transfer(leave: Duration, reset: Duration) -> Result {
 // req: RFT-004, WIRE-004
 #[test]
 fn a_late_leave_during_a_transfer_that_ends_early_holds_no_reads() -> Result {
-    leaves_after_a_transfer(S * 21 / 2, S * 11)
+    leaves_after_a_transfer(S * 10, S * 103 / 10)
 }
 
 // req: RFT-004, WIRE-004
 #[test]
 fn an_early_leave_during_a_transfer_that_ends_early_holds_no_reads() -> Result {
-    leaves_after_a_transfer(S / 2, S * 12)
+    leaves_after_a_transfer(S / 2, S * 103 / 10)
 }
 
 // req: RFT-004, WIRE-004
@@ -705,12 +705,12 @@ fn a_leader_that_leaves_without_its_quorum_is_none() -> Result {
 #[test]
 fn a_leave_waits_for_a_running_transfer() -> Result {
     let mut sim = sim(120);
-    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    let c = Cluster::start_nodes(&mut sim, &nodes(5));
     sim.client("test", async move {
         let (l, others) = up(&c).await?;
         let s = c.server(l).unwrap();
         let running = tokio::spawn(async move { transfer_leader(l).await.unwrap() });
-        wait_until("the transfer", || s.heartbeats_paused()).await?;
+        wait_until("the transfer", || s.transferring()).await?;
         drop(s);
         let (steps, ended) = stop(&c, l, true);
         tokio::time::sleep(S / 2).await;

@@ -61,33 +61,36 @@
 //!   `/v1/agent/self` shows the configuration, without the gossip key and the paths of private keys,
 //!   and `/v1/agent/host` facts of the machine, without its `machine-id` (rulings M5-Q83, Q84).
 //!   `docs/operating.md` says what an operator can do.
-//! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
-//!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
-//!   `election_timeout_max` (30 s by default). Client writes still send entries, and
-//!   consistent reads and refused checks confirm the leadership with a quorum; each renews the
-//!   followers' leases, so under a steady load of them a transfer can run into its bound and
-//!   answer that it did not complete. The leader's own subsystems do neither meanwhile: session
-//!   expiry, tombstone reaps, coordinate flushes, the reconciler, autopilot and its default
-//!   configuration wait until the transfer ends, so they run up to that bound late, on the new
-//!   leader or, after a failed transfer, on the old one. Member events past 256 in that time
-//!   wait for the next full reconcile (60 s). One transfer runs at a time, and after one that
-//!   ended without another leader (its bound, or a client that reset the call) the leader
-//!   refuses the next for as long as the bound, so failing calls in a loop leave its subsystems
-//!   at least about half of the time; they also keep an operator's own transfer refused. A
-//!   transfer that succeeds sets no such wait: on a cluster without that load, calls that follow
-//!   the leadership around move it again and again, and as each new leader starts its work anew
-//!   (a session gets its whole 2 × TTL again), that work can wait for as long as the calls go
-//!   on. With an `ID`, any other server may win.
+//! - **Leadership transfer** (rulings M4c-Q139, M4d-Q87, M8-Q7, Q20). openraft 0.9.26 has none.
+//!   The leader asks the server that is to lead, with unsu's own call `Unsu.Elect`, to call an
+//!   election: with two or three voters at once, or when its own lease since its election has
+//!   ended; with more voters when it has sent no heartbeats for `election_timeout_max` (10 s by
+//!   default) and one `heartbeat_interval`, as they refuse their votes before that. First the
+//!   server has to answer a probe, for which it has 5 s and which costs nothing. Then the leader
+//!   holds client writes and consistent reads, and its own subsystems: session expiry, tombstone
+//!   reaps, coordinate flushes, the reconciler, autopilot and its default configuration. All go on
+//!   when another server leads, when the one that was asked refuses, or 5 s after it was asked.
+//!   Member events past 256 in that time wait for the next full reconcile (60 s). What is left:
+//!   - A server that hangs after its answer to the probe gets the request when it runs again, and
+//!     then takes the leadership, though its transfer has failed.
+//!   - With more than three voters another server can win when the one that was asked hangs. The
+//!     answer is then an error that names it.
+//!   - One transfer runs at a time, and after one that ended without another leader the leader
+//!     refuses the next for as long as that one could have taken, so failing calls in a loop leave
+//!     its subsystems at least about half of the time; they also keep an operator's own transfer
+//!     refused. A transfer that succeeds sets no such wait: calls that follow the leadership around
+//!     move it again and again, and as each new leader starts its work anew (a session gets its
+//!     whole 2 × TTL again), that work can wait for as long as the calls go on.
 //! - **A leave** (`server.md` §9.7; ruling M4d-Q107). A leader that leaves
 //!   ([`ServerNode::shutdown`]) hands over as above first; for it alone the wait after a failed
 //!   transfer does not hold. The server then leaves gossip, and serves Raft until it is out of the
 //!   membership, for at most `performance.leave_drain_time`. As a rule it waits all of that, since
 //!   the entry that removes it does not reach it. From the start of a leave a server starts no
 //!   election and sends no heartbeats, but it still votes and takes entries. A leader takes no new
-//!   writes, user restores or consistent reads, so the load of the row above does not keep the
-//!   others from winning: it holds them as a server without a leader does, and passes them on once
-//!   another one leads. One that a follower forwards it refuses at once, and the follower holds it.
-//!   It ends no session, since it refuses the renewals. What is left:
+//!   writes, user restores or consistent reads, as during a transfer: it holds them as a server
+//!   without a leader does, and passes them on once another one leads. One that a follower forwards
+//!   it refuses at once, and the follower holds it. It ends no session, since it refuses the
+//!   renewals. What is left:
 //!   - An election that is already under way as the leave begins can still be won. The server that
 //!     leaves then sends no heartbeats, so about one more election passes before another one leads:
 //!     6.5 to 7.8 s without a write were measured at a `raft_multiplier` of 1.

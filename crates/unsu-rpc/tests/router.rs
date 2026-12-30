@@ -121,6 +121,10 @@ async fn a_forwarded_call_is_for_its_target_only() {
             (reply(seq, &sm, "No cluster leader"), EMPTY_MAP.to_vec())
         );
     }
+    // ruling: M8-Q7
+    let mine = format!("{}@{TARGET}", Method::UnsuElect.name());
+    let (head, _) = s.call(4, &mine, &[0xc3]).await;
+    assert_eq!(head, reply(4, &mine, ""));
     // The longest name fits the header's 512 bytes with it.
     let longest = Method::ALL.map(|m| m.name().len()).into_iter().max();
     assert!(longest.unwrap() + 1 + TARGET.to_string().len() < 128);
@@ -200,6 +204,15 @@ async fn rpc_layer_errors_match_section_9_2() {
         (
             format!("Foo.Bar@{other}"),
             format!("rpc: can't find service Foo.Bar@{other}"),
+        ),
+        // ruling: M8-Q7: only a call for this server finds it.
+        (
+            "Unsu.Elect".to_owned(),
+            "rpc: can't find service Unsu.Elect".to_owned(),
+        ),
+        (
+            format!("Unsu.Elect@{other}"),
+            format!("rpc: can't find service Unsu.Elect@{other}"),
         ),
         (
             ill.clone(),

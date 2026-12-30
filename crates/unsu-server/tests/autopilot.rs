@@ -1195,9 +1195,9 @@ fn cleanup_pending_at_a_transfer_runs_on_the_new_leader() {
         serf_failed(&c, leader, &[dead]).await?;
         let transfer =
             tokio::spawn(async move { transfer_leader(leader).await.map_err(|e| e.to_string()) });
-        wait_until("the pause", || s.heartbeats_paused()).await?;
-        // At least 15 s (the lease and an election timeout), so a tick falls into it.
-        while s.heartbeats_paused() {
+        wait_until("the pause", || s.transferring()).await?;
+        // At least the lease of 10 s, so a tick falls into it.
+        while s.transferring() {
             assert!(raft(&c, leader).0.contains(&uid(dead)));
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -1217,36 +1217,43 @@ fn cleanup_pending_at_a_transfer_runs_on_the_new_leader() {
 #[test]
 fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
     let mut sim = sim(240);
-    let c = Cluster::start_nodes(&mut sim, &at_multiplier(5, ""));
+    let opts = NodeOpts {
+        n: 5,
+        ..at_multiplier(5, "")
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
     let cc = c.clone();
     sim.client("test", async move {
         let (leader, followers) = up(&c).await?;
-        health_until(leader, false, 8 * INTERVAL, all_healthy(3)).await?;
-        let (live, dead) = (followers[0], followers[1]);
+        health_until(leader, false, 8 * INTERVAL, all_healthy(5)).await?;
+        let (live, dead) = (followers[0], followers[3]);
         let session = create_session(leader, &host(leader)).await?;
         tokio::time::sleep(Duration::from_secs(12)).await;
         let s = c.server(leader).unwrap();
-        let transfer =
-            tokio::spawn(async move { transfer_leader(leader).await.map_err(|e| e.to_string()) });
-        wait_until("the pause", || s.heartbeats_paused()).await?;
-        c.crash(dead);
+        // Client writes are held from then on.
         send_coordinate(leader, &host(live)).await?;
-        // Client writes renew the leases, so this transfer runs into its bound (lib.rs,
-        // "Leadership transfer under load").
+        let transfer = tokio::spawn(async move {
+            support::transfer_to(leader, Some(&support::node_uuid(dead).to_string()))
+                .await
+                .unwrap()
+        });
+        wait_until("the pause", || s.transferring()).await?;
+        c.crash(dead);
+        // The others call no election before the bound: their timers are the lease and 5 to 10 s, and
+        // this seed draws no short one.
         let start = Instant::now();
-        while s.heartbeats_paused() {
-            s.propose(kv_set("k", b"v".to_vec())).await?;
+        while s.transferring() {
             let done = work_done(&c, leader, &session, &host(live), dead);
             assert_eq!(done, [false; 4], "{:?} into the pause", start.elapsed());
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        // ruling M4c-Q139: 3 × election_timeout_max, 10 s at multiplier 5.
+        // ruling: M8-Q20: the lease of 10 s at multiplier 5, and 5 s for the target.
         assert!(
-            start.elapsed() >= Duration::from_secs(29),
+            start.elapsed() >= Duration::from_secs(14),
             "{:?}",
             start.elapsed()
         );
-        assert!(!matches!(transfer.await, Ok(Ok(()))));
+        assert_eq!(transfer.await?, Err("leadership transfer timeout".into()));
         assert_eq!(c.leader(&[leader, live]), Some(leader));
         // server.md §10: autopilot's tick is 10 s; the first one may read health of the pause.
         within(Duration::from_secs(21), "the pending work", || {

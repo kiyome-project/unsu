@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use kiyome_raft::openraft::{BasicNode, RaftMetrics, ServerState};
-use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
+use kiyome_raft::openraft::{BasicNode, RaftMetrics, RaftState, ServerState};
+use kiyome_rpc::{CallError, EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, Request, encode_reply};
@@ -21,6 +21,8 @@ use unsu_structs::{
 };
 
 use super::{Refusal, Served, WithMeta as _, entry, refused, unexpected};
+use crate::forward::Peer;
+use crate::health::SerfState;
 use crate::server::stopped;
 use crate::{MembershipError, ProposeError, Server};
 
@@ -111,70 +113,96 @@ fn gates(index: u64) -> Vec<FeatureGate> {
 /// A server's leadership transfers (ruling M4d-Q87).
 #[derive(Debug, Default)]
 pub(crate) struct Transfers {
-    /// One runs, and holds the heartbeats paused (ruling M4c-Q139).
+    /// One runs: this server holds client writes, consistent reads ([`Server::defers`]) and its
+    /// own work ([`Server::unpaused`]).
     pub(crate) running: bool,
     /// Until then this server leads whatever the age of its quorum's last answer
     /// ([`Server::leads`]), while the heartbeats are paused: this server pauses them itself, so an
-    /// old answer says nothing about a cut (ruling M5-Q38). It is one [`Server::transfer_bound`]
-    /// from the start of a transfer that began with a quorum, and ends with that transfer. Only a
-    /// leave that waited for it keeps it, also for its own transfer, which may begin without one.
+    /// old answer says nothing about a cut (ruling M5-Q38). It is the longest a transfer that began
+    /// with a quorum can take, and ends with that transfer. Only a leave that waited for it keeps
+    /// it, also for its own transfer, which may begin without one.
     pub(crate) exempt_until: Option<Instant>,
+    /// Since when this server has sent no heartbeats. A leave keeps it, as `exempt_until`.
+    paused_at: Option<Instant>,
     /// The next is refused until then.
     refused_until: Option<Instant>,
 }
 
-/// The one running transfer, heartbeats paused (rulings M4c-Q139, M4d-Q87). Dropped on every
-/// path, also with a call the client reset, it resumes them; if no other server leads by then,
-/// it refuses the next transfer for one [`Server::transfer_bound`], so the leader's own work
-/// has at least as long as the pause held it back.
-struct Transfer(Server);
+impl Transfers {
+    /// Why none can begin now (unsu texts).
+    fn refusal(&self) -> Option<String> {
+        if self.running {
+            return Some("another leadership transfer is in progress".to_owned());
+        }
+        let left = self.refused_until?.checked_duration_since(Instant::now())?;
+        // Rounded up to a second.
+        let left = left.checked_sub(Duration::from_nanos(1))?.as_secs() + 1;
+        Some(format!(
+            "the last leadership transfer did not complete; try again in {}",
+            format_go(Duration::from_secs(left))
+        ))
+    }
+}
+
+/// How long the target of a transfer may take to answer the probe, and then to lead (ruling
+/// M8-Q20; `http-api.md` §7.3).
+pub(super) const TARGET_WAIT: Duration = Duration::from_secs(5);
+
+/// `http-api.md` §7.3
+const TRANSFER_TIMEOUT: &str = "leadership transfer timeout";
+
+/// How long to wait before the next voter is asked when one cannot be (unsu value).
+const NEXT_VOTER: Duration = Duration::from_millis(100);
+
+/// The one running transfer (rulings M4c-Q139, M4d-Q87, M8-Q20). Dropped on every path, also with
+/// a call the client reset, it resumes the heartbeats and what was held; if no other server leads
+/// by then, it refuses the next transfer for as long as this one could take, so the leader's own
+/// work has at least as long as it was held back.
+struct Transfer {
+    server: Server,
+    longest: Duration,
+}
 
 impl Transfer {
-    /// Refused while one runs or the last failed one is too recent (unsu texts).
-    fn begin(server: &Server) -> Result<Self, String> {
-        let now = Instant::now();
+    /// Refused while one runs or the last failed one is too recent. It ends within `longest`, and
+    /// with `pause` sends no heartbeats meanwhile.
+    fn begin(server: &Server, longest: Duration, pause: bool) -> Result<Self, String> {
         let had_quorum = server.has_quorum(&server.0.raft.metrics().borrow());
         let mut refused = None;
         // Inside the closure, so a transfer that ends at the same time does not undo it.
         server.0.transfers.send_if_modified(|t| {
-            let left = t
-                .refused_until
-                .map(|until| until.saturating_duration_since(now));
-            if t.running {
-                refused = Some("another leadership transfer is in progress".to_owned());
-            } else if let Some(left) = left.filter(|left| !left.is_zero()) {
-                // Rounded up to a second.
-                let left = left.saturating_sub(Duration::from_nanos(1)).as_secs() + 1;
-                refused = Some(format!(
-                    "the last leadership transfer did not complete; try again in {}",
-                    format_go(Duration::from_secs(left))
-                ));
-            } else {
+            refused = t.refusal();
+            if refused.is_none() {
                 t.running = true;
-                if had_quorum {
-                    t.exempt_until = Some(now + server.transfer_bound());
+                if pause {
+                    t.paused_at.get_or_insert_with(Instant::now);
+                    if had_quorum {
+                        t.exempt_until = Some(Instant::now() + longest);
+                    }
+                    server.0.raft.runtime_config().heartbeat(false);
                 }
-                server.0.raft.runtime_config().heartbeat(false);
             }
             refused.is_none()
         });
-        refused.map_or_else(|| Ok(Self(server.clone())), Err)
+        let server = server.clone();
+        refused.map_or_else(|| Ok(Self { server, longest }), Err)
     }
 }
 
 impl Drop for Transfer {
     fn drop(&mut self) {
+        let inner = &self.server.0;
         let moved = {
-            let m = self.0.0.raft.metrics();
+            let m = inner.raft.metrics();
             let m = m.borrow();
             m.current_leader.is_some_and(|l| l != m.id)
         };
-        let until = (!moved).then(|| Instant::now() + self.0.transfer_bound());
-        let inner = &self.0.0;
+        let until = (!moved).then(|| Instant::now() + self.longest);
         inner.transfers.send_modify(|t| {
             t.running = false;
             if !inner.leaving.load(Ordering::SeqCst) {
                 t.exempt_until = None;
+                t.paused_at = None;
             }
             t.refused_until = until;
             inner.raft.runtime_config().heartbeat(true);
@@ -183,10 +211,31 @@ impl Drop for Transfer {
 }
 
 impl Server {
-    /// How long a leader waits for another leader after it pauses heartbeats: 3 ×
+    /// How long a leader that leaves waits for another one after it pauses heartbeats: 3 ×
     /// `election_timeout_max` (ruling M4c-Q139).
     pub(crate) fn transfer_bound(&self) -> Duration {
-        Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3)
+        self.lease().saturating_mul(3)
+    }
+
+    /// openraft's lease: a voter refuses its vote for so long after it last heard a leader, and
+    /// a leader after its own election.
+    fn lease(&self) -> Duration {
+        Duration::from_millis(self.0.raft.config().election_timeout_max)
+    }
+
+    /// What a follower's lease can last once the heartbeats pause: the last request can be under
+    /// way for one `heartbeat_interval`.
+    pub(super) fn lease_after_pause(&self) -> Duration {
+        self.lease().saturating_add(Duration::from_millis(
+            self.0.raft.config().heartbeat_interval,
+        ))
+    }
+
+    /// The most that [`Server::transfer_leader`] takes: a lease, the probe and the target's
+    /// election.
+    pub(crate) fn longest_transfer(&self) -> Duration {
+        self.lease_after_pause()
+            .saturating_add(TARGET_WAIT.saturating_mul(2))
     }
 
     /// Whether this server, leading, refuses each transfer because the last one has just failed
@@ -197,64 +246,221 @@ impl Server {
         leads && until.is_some_and(|until| until > Instant::now())
     }
 
-    /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
-    /// the texts of `rpc.md` §5.1 first, then while another transfer runs or right after a failed
-    /// one (ruling M4d-Q87); then pauses heartbeats until the metrics show another leader, for at
-    /// most 3 × `election_timeout_max`. With an `id`, any other server may win.
+    /// Hands the leadership to the server `id`, or without one to the voter with the longest log,
+    /// as `TransferLeader` asks (rulings M4c-Q139, M8-Q7, Q20). First come the refusals: the texts
+    /// of `rpc.md` §5.1 and of a target that gossip shows as failed or left, then another transfer
+    /// that runs or has just failed (ruling M4d-Q87). Then the target has to answer a probe; until
+    /// then nothing is held. Then it is asked to call an election: with two or three voters at
+    /// once, as its own vote and this server's are a majority, else when the leases of the other
+    /// voters have ended. It has [`TARGET_WAIT`] to lead.
     /// The `Err` is the `grpc-message`.
     pub(crate) async fn transfer_leader(&self, id: Option<&str>) -> Result<(), String> {
         // An empty `ID` is an absent one in protobuf.
         let id = id.filter(|id| !id.is_empty());
-        {
-            let m = self.0.raft.metrics();
-            let m = m.borrow();
-            let uuid = |n: u128| uuid::Uuid::from_u128(n).to_string();
-            let membership = m.membership_config.membership();
-            let mut others = membership.voter_ids().filter(|v| *v != m.id);
-            // rpc.md §5.1, http-api.md §7.3
-            match id {
-                Some(id) if id == uuid(m.id) => {
-                    return Err("cannot transfer leadership to itself".to_owned());
-                }
-                Some(id) if !others.any(|v| uuid(v) == id) => {
-                    return Err(format!("Could not find address for server id {id}"));
-                }
-                None if others.next().is_none() => return Err("cannot find peer".to_owned()),
-                _ => {}
+        let mut others = self.other_voters();
+        // rpc.md §5.1, http-api.md §7.3
+        if let Some(id) = id {
+            let me = self.0.raft.metrics().borrow().id;
+            if id == uuid::Uuid::from_u128(me).to_string() {
+                return Err("cannot transfer leadership to itself".to_owned());
+            }
+            others.retain(|v| uuid::Uuid::from_u128(v.id).to_string() == id);
+            let gone = |v: &Peer| {
+                let health = self.health_state().servers;
+                health
+                    .iter()
+                    .any(|s| s.id == v.id && matches!(s.serf, SerfState::Failed | SerfState::Left))
+            };
+            if others.first().is_none_or(gone) {
+                return Err(format!("Could not find address for server id {id}"));
             }
         }
-        let _transfer = Transfer::begin(self)?;
-        self.another_leads(Instant::now() + self.transfer_bound())
+        if others.is_empty() {
+            return Err("cannot find peer".to_owned());
+        }
+        if let Some(refused) = self.0.transfers.borrow().refusal() {
+            return Err(refused);
+        }
+        let few = self.few_voters();
+        if few {
+            tokio::time::sleep_until(self.own_lease_ends().await).await;
+        }
+        let target = self.first_that_answers(others).await?;
+        let lease = if few {
+            Duration::ZERO
+        } else {
+            self.lease_after_pause()
+        };
+        let longest = lease.saturating_add(TARGET_WAIT);
+        let deadline = Instant::now() + longest;
+        let _transfer = Transfer::begin(self, longest, !few)?;
+        let ask = async {
+            // Entries that were taken before the hold: they renew leases too, and a target without
+            // the last one would lose the vote of this server. The guard keeps out any other.
+            let _lane = self.0.lane.write().await;
+            self.has_the_log(target.id).await;
+            tokio::time::sleep(lease).await;
+            self.has_the_log(target.id).await;
+            match self.elect(&target, true, TARGET_WAIT).await {
+                // It will not.
+                Err(CallError::Remote(_)) => {}
+                _ => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            leader = self.another_leads(deadline) => match leader {
+                Some(l) if id.is_some() && l != target.id => {
+                    // unsu text
+                    let l = uuid::Uuid::from_u128(l);
+                    Err(format!("leadership transfer: another server leads: {l}"))
+                }
+                Some(_) => Ok(()),
+                None => Err(self.not_transferred(TRANSFER_TIMEOUT.to_owned())),
+            },
+            () = ask => Err(TRANSFER_TIMEOUT.to_owned()),
+        }
+    }
+
+    /// The other voters, those first that the health loop shows healthy, and of these the one with
+    /// the longest log.
+    fn other_voters(&self) -> Vec<Peer> {
+        let health = self.health_state().servers;
+        let healthy = |id| health.iter().any(|s| s.id == id && s.healthy);
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let membership = m.membership_config.membership();
+        let has = |id| m.replication.as_ref().and_then(|r| *r.get(&id)?);
+        let mut others: Vec<Peer> = membership
+            .voter_ids()
+            .filter(|id| *id != m.id)
+            .filter_map(|id| {
+                let addr = membership.get_node(&id)?.addr.clone();
+                Some(Peer { id, addr })
+            })
+            .collect();
+        others.sort_by_key(|v| std::cmp::Reverse((healthy(v.id), has(v.id))));
+        others
+    }
+
+    /// Whether one voter and this server are a majority: this server, leading, renews its own lease
+    /// by nothing, so it votes for the other one while the leases of the rest still run (ruling
+    /// M8-Q20).
+    fn few_voters(&self) -> bool {
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        m.membership_config.membership().voter_ids().count() <= 3
+    }
+
+    /// When this server votes for another one: a lease after its election.
+    async fn own_lease_ends(&self) -> Instant {
+        let elected = self.0.raft.with_raft_state(RaftState::vote_last_modified);
+        let elected = elected.await.ok().flatten();
+        elected.map_or_else(Instant::now, |at| at + self.lease())
+    }
+
+    /// Waits until the voter `id` has all of this server's log, or this server leads no more.
+    async fn has_the_log(&self, id: u128) {
+        while self.is_behind(id) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    fn is_behind(&self, id: u128) -> bool {
+        // An entry has applied some time before the metrics show it.
+        let applied = self.0.machine.applied().map(|id| id.index);
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let last = m.last_log_index.max(applied);
+        m.replication
+            .as_ref()
+            .is_some_and(|r| r.get(&id).copied().flatten().map(|l| l.index) < last)
+    }
+
+    /// The first of `voters` that answers a probe. All are asked at once, and one that refuses
+    /// again until [`TARGET_WAIT`] ends: it may just start, or not have the group's ID yet.
+    async fn first_that_answers(&self, voters: Vec<Peer>) -> Result<Peer, String> {
+        let asked: Vec<_> = voters
+            .into_iter()
+            .map(|voter| {
+                let this = self.clone();
+                tokio::spawn(async move {
+                    let answers = async {
+                        while this.elect(&voter, false, TARGET_WAIT).await.is_err() {
+                            tokio::time::sleep(NEXT_VOTER).await;
+                        }
+                    };
+                    let answered = tokio::time::timeout(TARGET_WAIT, answers).await;
+                    answered.map(|()| voter)
+                })
+            })
+            .collect();
+        for answer in asked {
+            if let Ok(Ok(voter)) = answer.await {
+                return Ok(voter);
+            }
+        }
+        Err(TRANSFER_TIMEOUT.to_owned())
+    }
+
+    /// Calls `Unsu.Elect` on `voter`: it calls an election, or without `now` only says that it can.
+    async fn elect(&self, voter: &Peer, now: bool, wait: Duration) -> Result<Vec<u8>, CallError> {
+        let method = format!("{}@{}", Method::UnsuElect.name(), self.target(voter));
+        let body = Request::UnsuElect(now).encode();
+        let body = body.map_err(|e| CallError::Remote(e.text))?;
+        self.0
+            .forward
+            .call_to(&voter.addr, &method, &body, wait)
             .await
     }
 
-    /// Waits until `deadline`, one [`Server::transfer_bound`] after the start, for another leader.
-    async fn another_leads(&self, deadline: Instant) -> Result<(), String> {
-        let moved = self.wait_for(deadline, |m| m.current_leader.filter(|l| *l != m.id));
-        moved
-            .await
-            .map(|_| ())
-            .ok_or_else(|| self.not_transferred())
+    /// `Unsu.Elect` here: refused by a server that cannot win an election.
+    pub(super) async fn elect_me(&self, now: bool) -> Served {
+        let follows = {
+            let m = self.0.raft.metrics();
+            let m = m.borrow();
+            let voter = m
+                .membership_config
+                .membership()
+                .voter_ids()
+                .any(|v| v == m.id);
+            voter && m.state != ServerState::Leader
+        };
+        if !follows || self.0.leaving.load(Ordering::SeqCst) || self.halted().is_some() {
+            // unsu text
+            return Err(ErrorReply::from("this server cannot take the leadership").into());
+        }
+        if now {
+            // unsu text
+            tracing::info!("calling an election, as the leader hands over to this server");
+            let asked = self.0.raft.trigger().elect().await;
+            asked.map_err(|e| ErrorReply::from(e.to_string()))?;
+        }
+        Ok(EMPTY_MAP.to_vec())
     }
 
-    fn not_transferred(&self) -> String {
-        // unsu texts
+    /// Waits until `deadline` for another leader; `None` also when Raft stops.
+    async fn another_leads(&self, deadline: Instant) -> Option<u128> {
+        self.wait_for(deadline, |m| m.current_leader.filter(|l| *l != m.id))
+            .await
+    }
+
+    /// `text`, unless Raft has stopped.
+    fn not_transferred(&self, text: String) -> String {
         if stopped(&self.0.raft.metrics()).is_some() {
+            // unsu text
             return "leadership transfer did not complete: Raft stopped".to_owned();
         }
-        format!(
-            "leadership transfer did not complete within {}",
-            format_go(self.transfer_bound())
-        )
+        text
     }
 
-    /// Steps down because this server is going away (`server.md` §9.7; ruling M4d-Q107), as
-    /// [`Server::transfer_leader`] without an `id` does, but it waits for a running transfer and
-    /// ignores the cooldown after a failed one. One [`Server::transfer_bound`] covers that wait
-    /// too: heartbeats are paused during it as well. `Ok` without a transfer when this server does
-    /// not lead or is the only voter. From the start of it, and for good, this server takes no
-    /// calls as the leader that would renew the followers' leases ([`Server::defers`]), sends no
-    /// heartbeats and starts no election; it still votes and takes entries.
+    /// Steps down because this server is going away (`server.md` §9.7; rulings M4d-Q107, M8-Q7): it
+    /// pauses the heartbeats and asks the other voters in turn to call an election, the one with
+    /// the longest log first; any may win. It waits for a running transfer and ignores the cooldown
+    /// after a failed one. One [`Server::transfer_bound`] covers that wait too. `Ok` without a
+    /// transfer when this server does not lead or is the only voter. From the start of it, and for
+    /// good, this server takes no calls as the leader that would renew the followers' leases
+    /// ([`Server::defers`]), sends no heartbeats and starts no election; it still votes and takes
+    /// entries.
     ///
     /// # Errors
     /// No other server leads within the bound.
@@ -263,7 +469,16 @@ impl Server {
         // Not `elect(false)`: that switch is `kiyome_raft::respond`'s, which sets it back after an
         // install. The tick drives elections, heartbeats and the step-down of a removed leader.
         self.0.raft.runtime_config().tick(false);
-        let deadline = Instant::now() + self.transfer_bound();
+        let paused = Instant::now();
+        let bound = self.transfer_bound();
+        // unsu text
+        let failed = || {
+            let bound = format_go(bound);
+            self.not_transferred(format!(
+                "leadership transfer did not complete within {bound}"
+            ))
+        };
+        let deadline = paused + bound;
         let _transfer = loop {
             {
                 let m = self.0.raft.metrics();
@@ -276,13 +491,41 @@ impl Server {
             // ruling: M4d-Q107
             self.0.transfers.send_modify(|t| t.refused_until = None);
             // Refused only while one runs; another can begin again before this one does.
-            if let Ok(transfer) = Transfer::begin(self) {
+            if let Ok(transfer) = Transfer::begin(self, bound, true) {
                 break transfer;
             }
             let ended = tokio::time::timeout_at(deadline, self.unpaused()).await;
-            ended.map_err(|_| self.not_transferred())?;
+            ended.map_err(|_| failed())?;
         };
-        self.another_leads(deadline).await
+        tokio::select! {
+            leader = self.another_leads(deadline) => leader.map(drop).ok_or_else(failed),
+            never = self.ask_in_turn(paused) => match never {},
+        }
+    }
+
+    /// Asks the other voters in turn to call an election, when the leases of those that got the last
+    /// heartbeat before `paused` have ended.
+    async fn ask_in_turn(&self, paused: Instant) -> std::convert::Infallible {
+        let start = if self.few_voters() {
+            self.own_lease_ends().await
+        } else {
+            // A transfer that this leave waited for paused them before.
+            let before = self.0.transfers.borrow().paused_at;
+            before.map_or(paused, |at| at.min(paused)) + self.lease_after_pause()
+        };
+        tokio::time::sleep_until(start).await;
+        // As in a transfer.
+        let _lane = self.0.lane.write().await;
+        let round = Duration::from_millis(self.0.raft.config().election_timeout_min);
+        loop {
+            for voter in self.other_voters() {
+                let asked =
+                    !self.is_behind(voter.id) && self.elect(&voter, true, round).await.is_ok();
+                tokio::time::sleep(if asked { round } else { NEXT_VOTER }).await;
+            }
+            // Without another voter too.
+            tokio::time::sleep(NEXT_VOTER).await;
+        }
     }
 
     /// The membership in its order, with this server's `last_log_index`. The names of the others
@@ -477,5 +720,155 @@ mod tests {
         assert_eq!(member(metrics(5, 6, &both[..1])), None);
         // A new leader gave it another address: still a member.
         assert_eq!(member(metrics(5, 5, &[both[0], (2, "s9")])), Some(true));
+    }
+
+    // req: RFT-001, RFT-005
+    #[test]
+    fn voters_refuse_a_vote_only_while_their_lease_runs() {
+        // What M8-Q7 and Q20 rest on; openraft 0.9.26.
+        use crate::support::{Cluster, ELECTION_MAX, Opts, sim};
+
+        for ended in [false, true] {
+            let mut sim = sim(60);
+            let c = Cluster::start(&mut sim, 5, &Opts::default());
+            sim.client("test", async move {
+                c.started().await?;
+                let l = c.wait_leader(&c.all()).await?;
+                let (s, x) = (c.server(l).unwrap(), l % 5 + 1);
+                let target = c.server(x).unwrap();
+                tokio::time::sleep(ELECTION_MAX).await;
+                s.0.raft.runtime_config().heartbeat(false);
+                if ended {
+                    tokio::time::sleep(s.lease_after_pause()).await;
+                }
+                target.0.raft.trigger().elect().await?;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                assert_eq!(c.leader(&c.all()) == Some(x), ended);
+                Ok(())
+            });
+            sim.run().unwrap();
+        }
+    }
+
+    // req: RFT-001, RFT-005
+    #[test]
+    fn a_target_that_refuses_costs_no_more_than_the_wait_for_it() {
+        // As a server that does not know the call does.
+        use crate::support::{Cluster, Opts, node_id, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 5, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let (s, target) = (c.server(l).unwrap(), c.server(l % 5 + 1).unwrap());
+            let id = uuid::Uuid::from_u128(node_id(l % 5 + 1, 5)).to_string();
+            let term = s.0.raft.metrics().borrow().current_term;
+            let transfer = || {
+                let (s, id) = (s.clone(), id.clone());
+                tokio::spawn(async move {
+                    let start = Instant::now();
+                    (s.transfer_leader(Some(&id)).await, start.elapsed())
+                })
+            };
+            let slack = Duration::from_millis(50);
+            // From the start: nothing is held.
+            target.0.leaving.store(true, Ordering::SeqCst);
+            let refused = transfer();
+            while !refused.is_finished() {
+                assert!(!s.transferring());
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let (answer, took) = refused.await?;
+            assert_eq!(answer, Err(TRANSFER_TIMEOUT.to_owned()));
+            assert!(
+                took >= TARGET_WAIT && took <= TARGET_WAIT + slack,
+                "{took:?}"
+            );
+            // After the probe: the hold ends with its answer.
+            target.0.leaving.store(false, Ordering::SeqCst);
+            let refused = transfer();
+            wait_until("the pause", || s.transferring()).await?;
+            target.0.leaving.store(true, Ordering::SeqCst);
+            let (answer, took) = refused.await?;
+            assert_eq!(answer, Err(TRANSFER_TIMEOUT.to_owned()));
+            assert!(took <= s.lease_after_pause() + 2 * slack, "{took:?}");
+            assert!(!s.transferring());
+            assert_eq!(c.leader(&c.all()), Some(l));
+            assert_eq!(s.0.raft.metrics().borrow().current_term, term);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-001, RFT-005
+    #[test]
+    fn an_entry_under_way_is_waited_for() {
+        use crate::support::{Cluster, ELECTION_MAX, Opts, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            // More than its own lease: the clock of the test is not that of the server.
+            tokio::time::sleep(2 * ELECTION_MAX).await;
+            // A write that passed the hold, but is not in the log yet.
+            let lane = s.0.lane.read().await;
+            let this = s.clone();
+            let transfer = tokio::spawn(async move { this.transfer_leader(None).await });
+            wait_until("the hold", || s.transferring()).await?;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(c.leader(&c.all()), Some(l));
+            drop(lane);
+            let start = Instant::now();
+            assert_eq!(transfer.await?, Ok(()));
+            assert!(start.elapsed() <= Duration::from_millis(50));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-001, RFT-005
+    #[test]
+    fn a_leave_names_the_most_current_voter() {
+        use crate::support::{Cluster, ELECTION_MAX, Opts, host, kv_set, node_id, sim};
+
+        for n in [3, 5] {
+            let mut sim = sim(60);
+            let c = Cluster::start(&mut sim, n, &Opts::default());
+            sim.client("test", async move {
+                c.started().await?;
+                let l = c.wait_leader(&c.all()).await?;
+                let s = c.server(l).unwrap();
+                // More than its own lease: the clock of the test is not that of the server.
+                tokio::time::sleep(2 * ELECTION_MAX).await;
+                let mut others = c.all();
+                others.retain(|i| *i != l);
+                // Only the one that would be the last without its log gets the last entries: the
+                // node IDs descend.
+                let x = others.remove(0);
+                let most = if n == 3 { 1 } else { 2 };
+                for y in &others[..most] {
+                    turmoil::hold(host(l), host(*y));
+                }
+                c.propose(&[l], kv_set("k", b"v".to_vec())).await?;
+                let start = Instant::now();
+                s.hand_over().await?;
+                let took = start.elapsed();
+                let bound = if n == 3 {
+                    Duration::ZERO
+                } else {
+                    s.lease_after_pause()
+                };
+                assert!(took <= bound + Duration::from_millis(100), "{n}: {took:?}");
+                let leader = s.0.raft.metrics().borrow().current_leader.unwrap();
+                let behind = others[..most].iter().any(|y| node_id(*y, n) == leader);
+                assert!(!behind && (n == 5 || leader == node_id(x, n)));
+                Ok(())
+            });
+            sim.run().unwrap();
+        }
     }
 }

@@ -90,10 +90,10 @@ pub(crate) struct Forwarder<N: Net> {
 // ruling: M4d-Q34
 const OTHERS_IDLE: Duration = Duration::from_secs(10);
 
-/// The largest reply a [`Forward::call_to`] session takes (unsu value): its two callers read
+/// The largest reply a [`Forward::call_to`] session takes (unsu value): its callers read
 /// `Status.Peers` (bootstrap) from any member that claims to be a server, and
-/// `Status.RaftStats` (the health loop, ruling M4d-Q53) from any Raft member; both a few hundred
-/// bytes.
+/// `Status.RaftStats` (the health loop, ruling M4d-Q53) and `Unsu.Elect` (ruling M8-Q7) from any
+/// Raft member; all at most a few hundred bytes.
 // ruling: M4d-Q47
 const OTHERS_MAX_VALUE: usize = 64 << 10;
 
@@ -342,11 +342,11 @@ impl Server {
     }
 
     /// Whether this server, as the leader, answers a write or a consistent read (`renews`) as a
-    /// server without a leader does, because it leaves: each renews the followers' leases, so
-    /// under a steady load no other server could win (ruling M4d-Q107). What it took before is
-    /// finished.
+    /// server without a leader does, because it leaves or hands over: each renews the followers'
+    /// leases, and a write makes the next leader's log too short, so under a steady load no other
+    /// server could win (rulings M4d-Q107, M8-Q20). What it took before is finished.
     pub(crate) fn defers(&self, renews: bool) -> bool {
-        renews && self.0.leaving.load(Ordering::SeqCst)
+        renews && (self.0.leaving.load(Ordering::SeqCst) || self.0.transfers.borrow().running)
     }
 
     /// What this server puts on a call it forwards to `leader`: at that address may be another

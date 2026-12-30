@@ -99,6 +99,10 @@ pub enum Method {
     OperatorFeatureGateGet,
     /// `Status.RaftStats` (`rpc.md` §9.19), the servers' health poll.
     StatusRaftStats,
+    /// `Unsu.Elect`, unsu's own (ruling M8-Q7): the leader hands over to this server. Not in
+    /// [`ALL`](Self::ALL): only a call with a [`Target`] that names this server and its group finds
+    /// it.
+    UnsuElect,
 }
 
 /// How a server answers a method (`rpc.md` §9.3, §9.4).
@@ -113,7 +117,8 @@ pub enum Class {
 }
 
 impl Method {
-    /// Every method, in `rpc.md` §5.1 order, then `Status.RaftStats` (§9.19).
+    /// Every method of Consul that unsu serves, in `rpc.md` §5.1 order, then `Status.RaftStats`
+    /// (§9.19).
     pub const ALL: [Self; 42] = [
         Self::StatusLeader,
         Self::StatusPeers,
@@ -205,6 +210,7 @@ impl Method {
             Self::OperatorAutopilotState => "Operator.AutopilotState",
             Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
             Self::StatusRaftStats => "Status.RaftStats",
+            Self::UnsuElect => "Unsu.Elect",
         }
     }
 
@@ -216,6 +222,7 @@ impl Method {
             Self::StatusLeader
             | Self::StatusPeers
             | Self::StatusRaftStats
+            | Self::UnsuElect
             | Self::CatalogListDatacenters
             | Self::CoordinateListDatacenters => Class::Status,
             Self::CatalogListNodes
@@ -310,7 +317,12 @@ pub trait Endpoints: Clone + Send + Sync + 'static {
 /// [`parse_method`]'s, so its error texts stay.
 fn forwarded(sm: &str) -> Option<(Method, Target)> {
     let (name, to) = sm.rsplit_once('@')?;
-    Some((parse_method(name).ok()?, Target::parse(to)?))
+    let method = if name == Method::UnsuElect.name() {
+        Method::UnsuElect
+    } else {
+        parse_method(name).ok()?
+    };
+    Some((method, Target::parse(to)?))
 }
 
 /// The `kiyome_rpc::Router` of port 8300: parses the method and decodes the body, answering the
@@ -337,6 +349,10 @@ impl<E: Endpoints> Router for RpcRouter<E> {
     async fn call_charged(&self, method: String, mut body: Body, peer: SocketAddr) -> ChargedReply {
         let (method, forwarded) = match forwarded(&method) {
             // Before the body is decoded: this server may be one that took the leader's address.
+            Some((Method::UnsuElect, to)) if !self.0.takes(&to) => {
+                // The error of an unknown method, as without a target.
+                (parse_method(&method)?, false)
+            }
             Some((_, to)) if !self.0.takes(&to) => {
                 return Err(ErrorReply::from(NO_LEADER.to_owned()));
             }

@@ -729,8 +729,7 @@ pub(crate) struct Inner {
     pub(crate) strangers: Mutex<BTreeMap<String, Duration>>,
     /// With [`ServerOptions::pooled`]: what [`Server::may_join`] looks at.
     pub(crate) joining: Option<Joining>,
-    /// The leadership transfer that holds heartbeats paused, if one runs (rulings M4c-Q139,
-    /// M4d-Q87).
+    /// The leadership transfer, if one runs (rulings M4c-Q139, M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
     /// Set for good when this server begins to hand over because it leaves (ruling M4d-Q107).
     pub(crate) leaving: AtomicBool,
@@ -1004,18 +1003,17 @@ impl Server {
         self.0.raft_budget.available_permits()
     }
 
-    /// Whether a leadership transfer holds this server's heartbeats paused now (ruling
-    /// M4c-Q139).
+    /// Whether this server hands its leadership over now (rulings M4c-Q139, M8-Q20).
     #[must_use]
-    pub fn heartbeats_paused(&self) -> bool {
+    pub fn transferring(&self) -> bool {
         self.0.transfers.borrow().running
     }
 
-    /// Waits while a leadership transfer holds heartbeats paused (ruling M4d-Q82): an entry or
-    /// a confirmation of the leadership would renew the followers' leases, and no election
-    /// would start. The one gate of everything the leader does on its own; client calls do not
-    /// wait. A transfer ends within [`Server::transfer_bound`], and after one that fails none
-    /// starts for as long (ruling M4d-Q87), so a waiter gets its turn.
+    /// Waits while a leadership transfer runs (ruling M4d-Q82): an entry or a confirmation of the
+    /// leadership would renew the followers' leases, and the next leader would not win. The one
+    /// gate of everything the leader does on its own; client calls wait by [`Server::defers`]. A
+    /// transfer ends within [`Server::longest_transfer`], and after one that fails none starts for
+    /// as long (ruling M4d-Q87), so a waiter gets its turn.
     pub(crate) async fn unpaused(&self) {
         let mut transfers = self.0.transfers.subscribe();
         // The sender is in `self`, so this ends only when none runs.
@@ -1774,7 +1772,7 @@ impl Server {
                 return Err(ProposeError::Timeout.into());
             };
             // A transfer that began meanwhile is waited for without the lock.
-            if !self.heartbeats_paused() {
+            if !self.transferring() {
                 break (deadline, held);
             }
         };

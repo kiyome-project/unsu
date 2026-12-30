@@ -420,7 +420,7 @@ impl Expire for Server {
             // ruling: M4d-Q82
             self.unpaused().await;
             // ruling: M4d-Q107: it refuses the renewals, so only the next leader can judge.
-            if self.defers(true) {
+            if self.0.leaving.load(Ordering::SeqCst) {
                 return Ok(());
             }
             let checked = self.propose_checked(entry, |snap, _| {
