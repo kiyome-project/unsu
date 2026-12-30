@@ -1,0 +1,185 @@
+# plain, run 1: a fresh server `fresh` restores consul-2.1.1/snapshot.snap; seconds after the request
+   0.079 /v1/status/leader: 200 10.92.81.11:8300
+   0.132 /v1/kv/app/config/a?raw: 200 alpha
+   0.176 PUT /v1/snapshot answers 200 ''
+   0.182 /v1/kv/app/config/a?raw&consistent: 200 alpha
+   0.226 /v1/catalog/nodes: 200 client-1 ext-1 ext-2 server-1 server-2 server-3
+   0.273 /v1/health/state/any: 200 client-1/serfHealth=passing ext-1/disk=passing ext-1/web-http=critical ext-2/db-lag=warning ext-2/web-tcp=passing server-1/serfHealth=passing server-2/serfHealth=passing server-3/serfHealth=passing
+## records: the archive and a save 10 s after the restore
+header {'LastIndex': 55} -> {'LastIndex': 55}; 84 records -> 84
+## the oracle's requests 10 s after the restore: answers that differ (both sides not normalised, but Coord)
+/v1/coordinate/datacenters: 0.Coordinates.0.Node "server-3" -> "fresh"; 0.Coordinates.1.Coord "<coord>" -> null; 0.Coordinates.1.Node "server-1" -> null; 0.Coordinates.1.Segment "" -> null; 0.Coordinates.2.Coord "<coord>" -> null; 0.Coordinates.2.Node "server-2" -> null; 0.Coordinates.2.Segment "" -> null
+## records: the archive and a save 60 s after the restore
+header {'LastIndex': 55} -> {'LastIndex': 68}; 84 records -> 69
+gone   Coordinate 'client-1'
+new    Coordinate 'fresh'
+gone   Coordinate 'server-1'
+gone   Coordinate 'server-2'
+gone   Coordinate 'server-3'
+changed Index 'checks': Value 22 -> 66
+changed Index 'coordinates': Value 55 -> 67
+changed Index 'kvs': Value 42 -> 64
+changed Index 'nodes': Value 54 -> 68
+changed Index 'peer.~:checks': Value 22 -> 66
+gone   Index 'peer.~:node.client-1'
+new    Index 'peer.~:node.fresh'
+gone   Index 'peer.~:node.server-1'
+gone   Index 'peer.~:node.server-2'
+gone   Index 'peer.~:node.server-3'
+new    Index 'peer.~:node_last_extinction'
+changed Index 'peer.~:nodes': Value 54 -> 68
+changed Index 'peer.~:service.consul': Value 54 -> 68
+changed Index 'peer.~:service_kind.typical': Value 54 -> 68
+changed Index 'peer.~:services': Value 22 -> 66
+changed Index 'service_kind.typical': Value 54 -> 68
+changed Index 'services': Value 22 -> 66
+changed Index 'sessions': Value 24 -> 64
+changed Index 'tombstones': Value 42 -> 64
+gone   KVS 'locks/ephemeral'
+changed KVS 'locks/leader': ModifyIndex 30 -> 63; Session "501a7218-c49e-500f-f59f-8d5f837c4c67" -> ""
+changed KVS 'locks/second': ModifyIndex 31 -> 63; Session "501a7218-c49e-500f-f59f-8d5f837c4c67" -> ""
+gone   Register 'client-1'
+gone   Register 'client-1 check serfHealth'
+new    Register 'fresh'
+new    Register 'fresh check serfHealth'
+new    Register 'fresh service consul'
+gone   Register 'server-1'
+gone   Register 'server-1 check serfHealth'
+gone   Register 'server-1 service consul'
+gone   Register 'server-2'
+gone   Register 'server-2 check serfHealth'
+gone   Register 'server-2 service consul'
+gone   Register 'server-3'
+gone   Register 'server-3 check serfHealth'
+gone   Register 'server-3 service consul'
+gone   Session 'holder'
+gone   Session 'ttl-delete'
+new    Tombstone 'locks/ephemeral'
+## the oracle's requests 60 s after the restore: answers that differ (both sides not normalised, but Coord)
+/v1/catalog/node/server-1: Node.Address "10.89.240.11" -> null; Node.CreateIndex 14 -> null; Node.Datacenter "unsu-ref" -> null; Node.ID "00000000-0000-4000-8000-000000000001" -> null; Node.Meta.consul-network-segment "" -> null; Node.Meta.consul-version "2.1.1" -> null; Node.ModifyIndex 49 -> null; Node.Node "server-1" -> null; Node.TaggedAddresses.lan "10.89.240.11" -> null; Node.TaggedAddresses.lan_ipv4 "10.89.240.11" -> null; Node.TaggedAddresses.wan "10.89.240.11" -> null; Node.TaggedAddresses.wan_ipv4 "10.89.240.11" -> null
+/v1/catalog/nodes: rows client-1 ext-1 ext-2 server-1 server-2 server-3 -> ext-1 ext-2 fresh
+/v1/catalog/service/consul: rows server-1/consul server-2/consul server-3/consul -> fresh/consul
+/v1/coordinate/datacenters: 0.Coordinates.0.Node "server-3" -> "fresh"; 0.Coordinates.1.Coord "<coord>" -> null; 0.Coordinates.1.Node "server-1" -> null; 0.Coordinates.1.Segment "" -> null; 0.Coordinates.2.Coord "<coord>" -> null; 0.Coordinates.2.Node "server-2" -> null; 0.Coordinates.2.Segment "" -> null
+/v1/coordinate/nodes: rows client-1 ext-1 ext-2 server-1 server-2 server-3 -> ext-1 ext-2 fresh
+/v1/health/state/any: rows client-1/serfHealth ext-1/disk ext-1/web-http/web-1 ext-2/db-lag/db-1 ext-2/web-tcp/web-2 server-1/serfHealth server-2/serfHealth server-3/serfHealth -> ext-1/disk ext-1/web-http/web-1 ext-2/db-lag/db-1 ext-2/web-tcp/web-2 fresh/serfHealth
+/v1/kv/?keys: rows app/binary app/config/a app/config/b app/empty locks/ephemeral locks/leader locks/second tmp/y -> app/binary app/config/a app/config/b app/empty locks/leader locks/second tmp/y
+/v1/kv/?recurse: rows app/binary app/config/a app/config/b app/empty locks/ephemeral locks/leader locks/second tmp/y -> app/binary app/config/a app/config/b app/empty locks/leader locks/second tmp/y
+/v1/kv/locks/leader: 0.ModifyIndex 30 -> 63; 0.Session "501a7218-c49e-500f-f59f-8d5f837c4c67" -> null
+/v1/session/info/501a7218-c49e-500f-f59f-8d5f837c4c67: rows client-1 -> 
+/v1/session/list: rows client-1 server-1 -> 
+/v1/session/node/client-1: rows client-1 -> 
+## records: the archive and a save 150 s after the restore
+header {'LastIndex': 55} -> {'LastIndex': 75}; 84 records -> 69
+gone   Coordinate 'client-1'
+new    Coordinate 'fresh'
+gone   Coordinate 'server-1'
+gone   Coordinate 'server-2'
+gone   Coordinate 'server-3'
+changed Index 'checks': Value 22 -> 66
+changed Index 'coordinates': Value 55 -> 75
+changed Index 'kvs': Value 42 -> 64
+changed Index 'nodes': Value 54 -> 68
+changed Index 'peer.~:checks': Value 22 -> 66
+gone   Index 'peer.~:node.client-1'
+new    Index 'peer.~:node.fresh'
+gone   Index 'peer.~:node.server-1'
+gone   Index 'peer.~:node.server-2'
+gone   Index 'peer.~:node.server-3'
+new    Index 'peer.~:node_last_extinction'
+changed Index 'peer.~:nodes': Value 54 -> 68
+changed Index 'peer.~:service.consul': Value 54 -> 68
+changed Index 'peer.~:service_kind.typical': Value 54 -> 68
+changed Index 'peer.~:services': Value 22 -> 66
+changed Index 'service_kind.typical': Value 54 -> 68
+changed Index 'services': Value 22 -> 66
+changed Index 'sessions': Value 24 -> 64
+changed Index 'tombstones': Value 42 -> 64
+gone   KVS 'locks/ephemeral'
+changed KVS 'locks/leader': ModifyIndex 30 -> 63; Session "501a7218-c49e-500f-f59f-8d5f837c4c67" -> ""
+changed KVS 'locks/second': ModifyIndex 31 -> 63; Session "501a7218-c49e-500f-f59f-8d5f837c4c67" -> ""
+gone   Register 'client-1'
+gone   Register 'client-1 check serfHealth'
+new    Register 'fresh'
+new    Register 'fresh check serfHealth'
+new    Register 'fresh service consul'
+gone   Register 'server-1'
+gone   Register 'server-1 check serfHealth'
+gone   Register 'server-1 service consul'
+gone   Register 'server-2'
+gone   Register 'server-2 check serfHealth'
+gone   Register 'server-2 service consul'
+gone   Register 'server-3'
+gone   Register 'server-3 check serfHealth'
+gone   Register 'server-3 service consul'
+gone   Session 'holder'
+gone   Session 'ttl-delete'
+new    Tombstone 'locks/ephemeral'
+## the log of the server from the restore on, seconds after the request (warnings that repeat stand once)
+   0.073 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-56-1798588883970.tmp
+   0.114 [INFO]  agent.server.raft: copied to local snapshot: bytes=22490
+   0.119 [INFO]  agent.server.raft: snapshot restore progress: id=2-56-1798588883970 last-index=56 last-term=2 size-in-bytes=22490 read-bytes=22490 percent-complete="100.00%"
+   0.120 [INFO]  agent.server.raft: removing all old logs from log store
+   0.120 [INFO]  agent.server.raft: compacting logs: from=1 to=19
+   0.121 [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/reaper-controller managed_type=internal.v1.Tombstone error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+   0.121 [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+   0.121 [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Canceled desc = context canceled"
+   0.126 [WARN]  agent.server.v2_exports_shim: encountered an error while streaming exported services: error="subscription closed by server, client must reset state and resubscribe"
+   0.132 [INFO]  agent.server.raft: restored user snapshot: index=56
+   0.163 [INFO]  agent.leader: stopping routine: routine="raft log verifier"
+   0.164 [INFO]  agent.leader: stopping routine: routine="feature-gate reconciliation"
+   0.164 [INFO]  agent.leader: stopping routine: routine="peering deferred deletion"
+   0.164 [INFO]  agent.leader: stopping routine: routine="mesh PQC metrics"
+   0.164 [INFO]  agent.leader: stopping routine: routine="federation state anti-entropy"
+   0.164 [INFO]  agent.leader: stopping routine: routine="federation state pruning"
+   0.164 [INFO]  agent.leader: stopping routine: routine="streaming peering resources"
+   0.164 [INFO]  agent.leader: stopping routine: routine="metrics for streaming peering resources"
+   0.164 [INFO]  agent.leader: stopping routine: routine="intermediate cert renew watch"
+   0.164 [INFO]  agent.leader: stopping routine: routine="CA root pruning"
+   0.164 [INFO]  agent.leader: stopping routine: routine="CA root expiration metric"
+   0.164 [INFO]  agent.leader: stopping routine: routine="CA signing expiration metric"
+   0.164 [INFO]  agent.leader: stopping routine: routine="config entry controllers"
+   0.164 [INFO]  agent.server.autopilot: reconciliation now disabled
+   0.165 [INFO]  agent.server.autopilot: reconciliation now enabled
+   0.165 [INFO]  agent.leader: started routine: routine="feature-gate reconciliation"
+   0.165 [INFO]  agent.leader: started routine: routine="federation state anti-entropy"
+   0.165 [INFO]  agent.leader: started routine: routine="federation state pruning"
+   0.165 [INFO]  agent.leader: started routine: routine="streaming peering resources"
+   0.165 [INFO]  agent.leader: started routine: routine="metrics for streaming peering resources"
+   0.165 [INFO]  agent.leader: started routine: routine="peering deferred deletion"
+   0.165 [INFO]  agent.leader: started routine: routine="mesh PQC metrics"
+   0.165 [INFO]  connect.ca: initialized primary datacenter CA from existing CARoot with provider: provider=consul
+   0.165 [INFO]  agent.leader: started routine: routine="intermediate cert renew watch"
+   0.165 [INFO]  agent.leader: started routine: routine="CA root pruning"
+   0.165 [INFO]  agent.leader: started routine: routine="CA root expiration metric"
+   0.165 [INFO]  agent.leader: started routine: routine="CA signing expiration metric"
+   0.165 [INFO]  agent.leader: started routine: routine="virtual IP version check"
+   0.165 [INFO]  agent.leader: started routine: routine="config entry controllers"
+   0.165 [INFO]  agent.leader: started routine: routine="raft log verifier"
+   0.166 [INFO]  agent.leader: stopped routine: routine="raft log verifier"
+   0.166 [INFO]  agent.leader: stopped routine: routine="feature-gate reconciliation"
+   0.166 [INFO]  agent.leader: stopped routine: routine="peering deferred deletion"
+   0.166 [INFO]  agent.leader: stopped routine: routine="mesh PQC metrics"
+   0.166 [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
+   0.166 [INFO]  agent.leader: stopped routine: routine="federation state anti-entropy"
+   0.166 [INFO]  agent.leader: stopped routine: routine="federation state pruning"
+   0.166 [INFO]  agent.leader: stopped routine: routine="streaming peering resources"
+   0.166 [INFO]  agent.server.peering_metrics: stopping peering metrics
+   0.166 [INFO]  agent.leader: stopped routine: routine="metrics for streaming peering resources"
+   0.166 [INFO]  agent.leader: stopped routine: routine="intermediate cert renew watch"
+   0.167 [INFO]  agent.leader: stopped routine: routine="CA root pruning"
+   0.167 [INFO]  agent.leader: stopping routine: routine="virtual IP version check"
+   0.167 [INFO]  agent.leader: stopped routine: routine="CA signing expiration metric"
+   0.167 [INFO]  agent.leader: stopped routine: routine="virtual IP version check"
+   0.167 [INFO]  agent.leader: stopped routine: routine="CA root expiration metric"
+   0.167 [INFO]  agent.leader: stopped routine: routine="config entry controllers"
+  10.023 [INFO]  agent.fsm: snapshot created: duration="78.291µs"
+  10.024 [INFO]  agent.server.raft: starting snapshot up to: index=58
+  10.076 [INFO]  agent.server.raft: snapshot complete up to: index=58
+  12.896 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=<uuid>&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.81.1:53: no such host"
+  54.783 [INFO]  agent.server: member joined, marking health alive: member=fresh partition=default
+  54.792 [INFO]  agent.server: deregistering member: member=client-1 partition=default reason=reaped
+  54.805 [INFO]  agent.server: deregistering member: member=server-1 partition=default reason=reaped
+  57.585 [INFO]  agent: Synced node info
+  60.058 [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-56-1798588883970
+  60.174 [WARN]  agent.server.raft.logstore.verifier: verification checksum skipped as we don't have all logs in range: elapsed="29.397µs" leaderChecksum=d5f037edcd3314ff rangeEnd=69 rangeStart=1
+ 120.180 [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="133.331µs" leaderChecksum=bc4017e0e40ecf54 rangeEnd=73 rangeStart=69 readChecksum=bc4017e0e40ecf54

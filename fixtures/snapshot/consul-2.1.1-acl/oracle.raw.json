@@ -1,0 +1,1653 @@
+{
+  "/v1/catalog/datacenters": [
+    "unsu-ref"
+  ],
+  "/v1/catalog/node/ext-1": {
+    "Node": {
+      "Address": "10.99.0.1",
+      "CreateIndex": 46,
+      "Datacenter": "unsu-ref",
+      "ID": "",
+      "Meta": null,
+      "ModifyIndex": 47,
+      "Node": "ext-1",
+      "TaggedAddresses": null
+    },
+    "Services": {
+      "api-1": {
+        "Address": "10.99.0.1",
+        "Connect": {},
+        "CreateIndex": 47,
+        "EnableTagOverride": false,
+        "ID": "api-1",
+        "Meta": null,
+        "ModifyIndex": 47,
+        "PeerName": "",
+        "Port": 9090,
+        "Proxy": {
+          "Expose": {},
+          "MeshGateway": {},
+          "Mode": ""
+        },
+        "Service": "api",
+        "Tags": [
+          "v2"
+        ],
+        "Weights": {
+          "Passing": 1,
+          "Warning": 1
+        }
+      },
+      "web-1": {
+        "Address": "10.99.0.1",
+        "Connect": {},
+        "CreateIndex": 46,
+        "EnableTagOverride": true,
+        "ID": "web-1",
+        "Meta": {
+          "owner": "team-a"
+        },
+        "ModifyIndex": 46,
+        "PeerName": "",
+        "Port": 8080,
+        "Proxy": {
+          "Expose": {},
+          "MeshGateway": {},
+          "Mode": ""
+        },
+        "Service": "web",
+        "Tags": [
+          "v1",
+          "primary"
+        ],
+        "Weights": {
+          "Passing": 5,
+          "Warning": 1
+        }
+      }
+    }
+  },
+  "/v1/catalog/node/server-1": {
+    "Node": {
+      "Address": "10.92.80.11",
+      "CreateIndex": 22,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000001",
+      "Meta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ModifyIndex": 36,
+      "Node": "server-1",
+      "TaggedAddresses": {
+        "lan": "10.92.80.11",
+        "lan_ipv4": "10.92.80.11",
+        "wan": "10.92.80.11",
+        "wan_ipv4": "10.92.80.11"
+      }
+    },
+    "Services": {
+      "consul": {
+        "Address": "",
+        "Connect": {},
+        "CreateIndex": 22,
+        "EnableTagOverride": false,
+        "ID": "consul",
+        "Meta": {
+          "grpc_tls_port": "8503",
+          "non_voter": "false",
+          "raft_version": "3",
+          "read_replica": "false",
+          "serf_protocol_current": "2",
+          "serf_protocol_max": "5",
+          "serf_protocol_min": "1",
+          "version": "2.1.1"
+        },
+        "ModifyIndex": 22,
+        "PeerName": "",
+        "Port": 8300,
+        "Proxy": {
+          "Expose": {},
+          "MeshGateway": {},
+          "Mode": ""
+        },
+        "Service": "consul",
+        "Tags": [],
+        "Weights": {
+          "Passing": 1,
+          "Warning": 1
+        }
+      }
+    }
+  },
+  "/v1/catalog/nodes": [
+    {
+      "Address": "10.92.80.31",
+      "CreateIndex": 24,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000004",
+      "Meta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ModifyIndex": 31,
+      "Node": "client-1",
+      "TaggedAddresses": {
+        "lan": "10.92.80.31",
+        "lan_ipv4": "10.92.80.31",
+        "wan": "10.92.80.31",
+        "wan_ipv4": "10.92.80.31"
+      }
+    },
+    {
+      "Address": "10.99.0.1",
+      "CreateIndex": 46,
+      "Datacenter": "unsu-ref",
+      "ID": "",
+      "Meta": null,
+      "ModifyIndex": 47,
+      "Node": "ext-1",
+      "TaggedAddresses": null
+    },
+    {
+      "Address": "10.99.0.2",
+      "CreateIndex": 48,
+      "Datacenter": "unsu-ref",
+      "ID": "",
+      "Meta": null,
+      "ModifyIndex": 49,
+      "Node": "ext-2",
+      "TaggedAddresses": null
+    },
+    {
+      "Address": "10.92.80.11",
+      "CreateIndex": 22,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000001",
+      "Meta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ModifyIndex": 36,
+      "Node": "server-1",
+      "TaggedAddresses": {
+        "lan": "10.92.80.11",
+        "lan_ipv4": "10.92.80.11",
+        "wan": "10.92.80.11",
+        "wan_ipv4": "10.92.80.11"
+      }
+    },
+    {
+      "Address": "10.92.80.12",
+      "CreateIndex": 18,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000002",
+      "Meta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ModifyIndex": 35,
+      "Node": "server-2",
+      "TaggedAddresses": {
+        "lan": "10.92.80.12",
+        "lan_ipv4": "10.92.80.12",
+        "wan": "10.92.80.12",
+        "wan_ipv4": "10.92.80.12"
+      }
+    },
+    {
+      "Address": "10.92.80.13",
+      "CreateIndex": 23,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000003",
+      "Meta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ModifyIndex": 34,
+      "Node": "server-3",
+      "TaggedAddresses": {
+        "lan": "10.92.80.13",
+        "lan_ipv4": "10.92.80.13",
+        "wan": "10.92.80.13",
+        "wan_ipv4": "10.92.80.13"
+      }
+    }
+  ],
+  "/v1/catalog/service/consul": [
+    {
+      "Address": "10.92.80.11",
+      "CreateIndex": 22,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000001",
+      "ModifyIndex": 22,
+      "Node": "server-1",
+      "NodeMeta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ServiceAI": null,
+      "ServiceAddress": "",
+      "ServiceConnect": {},
+      "ServiceEnableTagOverride": false,
+      "ServiceID": "consul",
+      "ServiceKind": "",
+      "ServiceLocality": null,
+      "ServiceMeta": {
+        "grpc_tls_port": "8503",
+        "non_voter": "false",
+        "raft_version": "3",
+        "read_replica": "false",
+        "serf_protocol_current": "2",
+        "serf_protocol_max": "5",
+        "serf_protocol_min": "1",
+        "version": "2.1.1"
+      },
+      "ServiceName": "consul",
+      "ServicePort": 8300,
+      "ServicePorts": null,
+      "ServiceProxy": {
+        "Expose": {},
+        "MeshGateway": {},
+        "Mode": ""
+      },
+      "ServiceSocketPath": "",
+      "ServiceTags": [],
+      "ServiceWeights": {
+        "Passing": 1,
+        "Warning": 1
+      },
+      "TaggedAddresses": {
+        "lan": "10.92.80.11",
+        "lan_ipv4": "10.92.80.11",
+        "wan": "10.92.80.11",
+        "wan_ipv4": "10.92.80.11"
+      }
+    },
+    {
+      "Address": "10.92.80.12",
+      "CreateIndex": 18,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000002",
+      "ModifyIndex": 18,
+      "Node": "server-2",
+      "NodeMeta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ServiceAI": null,
+      "ServiceAddress": "",
+      "ServiceConnect": {},
+      "ServiceEnableTagOverride": false,
+      "ServiceID": "consul",
+      "ServiceKind": "",
+      "ServiceLocality": null,
+      "ServiceMeta": {
+        "grpc_tls_port": "8503",
+        "non_voter": "false",
+        "raft_version": "3",
+        "read_replica": "false",
+        "serf_protocol_current": "2",
+        "serf_protocol_max": "5",
+        "serf_protocol_min": "1",
+        "version": "2.1.1"
+      },
+      "ServiceName": "consul",
+      "ServicePort": 8300,
+      "ServicePorts": null,
+      "ServiceProxy": {
+        "Expose": {},
+        "MeshGateway": {},
+        "Mode": ""
+      },
+      "ServiceSocketPath": "",
+      "ServiceTags": [],
+      "ServiceWeights": {
+        "Passing": 1,
+        "Warning": 1
+      },
+      "TaggedAddresses": {
+        "lan": "10.92.80.12",
+        "lan_ipv4": "10.92.80.12",
+        "wan": "10.92.80.12",
+        "wan_ipv4": "10.92.80.12"
+      }
+    },
+    {
+      "Address": "10.92.80.13",
+      "CreateIndex": 23,
+      "Datacenter": "unsu-ref",
+      "ID": "00000000-0000-4000-8000-000000000003",
+      "ModifyIndex": 23,
+      "Node": "server-3",
+      "NodeMeta": {
+        "consul-network-segment": "",
+        "consul-version": "2.1.1"
+      },
+      "ServiceAI": null,
+      "ServiceAddress": "",
+      "ServiceConnect": {},
+      "ServiceEnableTagOverride": false,
+      "ServiceID": "consul",
+      "ServiceKind": "",
+      "ServiceLocality": null,
+      "ServiceMeta": {
+        "grpc_tls_port": "8503",
+        "non_voter": "false",
+        "raft_version": "3",
+        "read_replica": "false",
+        "serf_protocol_current": "2",
+        "serf_protocol_max": "5",
+        "serf_protocol_min": "1",
+        "version": "2.1.1"
+      },
+      "ServiceName": "consul",
+      "ServicePort": 8300,
+      "ServicePorts": null,
+      "ServiceProxy": {
+        "Expose": {},
+        "MeshGateway": {},
+        "Mode": ""
+      },
+      "ServiceSocketPath": "",
+      "ServiceTags": [],
+      "ServiceWeights": {
+        "Passing": 1,
+        "Warning": 1
+      },
+      "TaggedAddresses": {
+        "lan": "10.92.80.13",
+        "lan_ipv4": "10.92.80.13",
+        "wan": "10.92.80.13",
+        "wan_ipv4": "10.92.80.13"
+      }
+    }
+  ],
+  "/v1/catalog/service/web": [
+    {
+      "Address": "10.99.0.1",
+      "CreateIndex": 46,
+      "Datacenter": "unsu-ref",
+      "ID": "",
+      "ModifyIndex": 46,
+      "Node": "ext-1",
+      "NodeMeta": null,
+      "ServiceAI": null,
+      "ServiceAddress": "10.99.0.1",
+      "ServiceConnect": {},
+      "ServiceEnableTagOverride": true,
+      "ServiceID": "web-1",
+      "ServiceKind": "",
+      "ServiceLocality": null,
+      "ServiceMeta": {
+        "owner": "team-a"
+      },
+      "ServiceName": "web",
+      "ServicePort": 8080,
+      "ServicePorts": null,
+      "ServiceProxy": {
+        "Expose": {},
+        "MeshGateway": {},
+        "Mode": ""
+      },
+      "ServiceSocketPath": "",
+      "ServiceTags": [
+        "v1",
+        "primary"
+      ],
+      "ServiceWeights": {
+        "Passing": 5,
+        "Warning": 1
+      },
+      "TaggedAddresses": null
+    },
+    {
+      "Address": "10.99.0.2",
+      "CreateIndex": 48,
+      "Datacenter": "unsu-ref",
+      "ID": "",
+      "ModifyIndex": 48,
+      "Node": "ext-2",
+      "NodeMeta": null,
+      "ServiceAI": null,
+      "ServiceAddress": "10.99.0.2",
+      "ServiceConnect": {},
+      "ServiceEnableTagOverride": false,
+      "ServiceID": "web-2",
+      "ServiceKind": "",
+      "ServiceLocality": null,
+      "ServiceMeta": {},
+      "ServiceName": "web",
+      "ServicePort": 8080,
+      "ServicePorts": null,
+      "ServiceProxy": {
+        "Expose": {},
+        "MeshGateway": {},
+        "Mode": ""
+      },
+      "ServiceSocketPath": "",
+      "ServiceTags": [
+        "v2"
+      ],
+      "ServiceWeights": {
+        "Passing": 1,
+        "Warning": 1
+      },
+      "TaggedAddresses": null
+    }
+  ],
+  "/v1/catalog/service/web?tag=v2": [
+    {
+      "Address": "10.99.0.2",
+      "CreateIndex": 48,
+      "Datacenter": "unsu-ref",
+      "ID": "",
+      "ModifyIndex": 48,
+      "Node": "ext-2",
+      "NodeMeta": null,
+      "ServiceAI": null,
+      "ServiceAddress": "10.99.0.2",
+      "ServiceConnect": {},
+      "ServiceEnableTagOverride": false,
+      "ServiceID": "web-2",
+      "ServiceKind": "",
+      "ServiceLocality": null,
+      "ServiceMeta": {},
+      "ServiceName": "web",
+      "ServicePort": 8080,
+      "ServicePorts": null,
+      "ServiceProxy": {
+        "Expose": {},
+        "MeshGateway": {},
+        "Mode": ""
+      },
+      "ServiceSocketPath": "",
+      "ServiceTags": [
+        "v2"
+      ],
+      "ServiceWeights": {
+        "Passing": 1,
+        "Warning": 1
+      },
+      "TaggedAddresses": null
+    }
+  ],
+  "/v1/catalog/services": {
+    "api": [
+      "v2"
+    ],
+    "consul": [],
+    "db": [
+      "primary"
+    ],
+    "web": [
+      "v1",
+      "primary",
+      "v2"
+    ]
+  },
+  "/v1/coordinate/datacenters": [
+    {
+      "AreaID": "wan",
+      "Coordinates": [
+        {
+          "Coord": {
+            "Adjustment": -0.00003801500637004511,
+            "Error": 1.453841221276775,
+            "Height": 0.00001,
+            "Vec": [
+              -0.00021074966675929522,
+              0.00003516695248469743,
+              -0.00004009102132693465,
+              0.00015451192451697147,
+              0.00007633706390841346,
+              -0.00008183939899125423,
+              -0.0001319603387020054,
+              -0.00014291102514454507
+            ]
+          },
+          "Node": "server-2",
+          "Segment": ""
+        },
+        {
+          "Coord": {
+            "Adjustment": 0.000046764407338954804,
+            "Error": 1.1688289245579195,
+            "Height": 0.00013823239605341087,
+            "Vec": [
+              -0.0000916193778000534,
+              0.0000773044243771,
+              0.000004753142062818785,
+              0.000035534022678979994,
+              -0.00013109778675803383,
+              -0.00012131666266345602,
+              0.00009523040510706513,
+              0.00008797463104493965
+            ]
+          },
+          "Node": "server-1",
+          "Segment": ""
+        },
+        {
+          "Coord": {
+            "Adjustment": 0.00022151153296049833,
+            "Error": 1.4422565438960078,
+            "Height": 0.0008465919150073673,
+            "Vec": [
+              -0.000918030784487387,
+              0.00019509714102694067,
+              -0.00015964748810586815,
+              0.0006516782480037536,
+              0.00022150727260336088,
+              -0.00041443439839078844,
+              -0.00047170089735025283,
+              -0.0005210885343305139
+            ]
+          },
+          "Node": "server-3",
+          "Segment": ""
+        }
+      ],
+      "Datacenter": "unsu-ref"
+    }
+  ],
+  "/v1/coordinate/nodes": [
+    {
+      "Coord": {
+        "Adjustment": 0.00011749070541942058,
+        "Error": 0.5531235226108931,
+        "Height": 0.00012653450171038667,
+        "Vec": [
+          0.00035898899455574497,
+          0.0004383530438665349,
+          0.0002181660228733632,
+          -0.00002457115008021203,
+          0.0004899860383312281,
+          0.00019545282995025095,
+          0.00006212525469449043,
+          -0.00013773724293210274
+        ]
+      },
+      "Node": "client-1",
+      "Segment": ""
+    },
+    {
+      "Coord": {
+        "Adjustment": 0.01,
+        "Error": 0.5,
+        "Height": 0.002,
+        "Vec": [
+          0.1,
+          0.2,
+          0.3,
+          0.4,
+          0.5,
+          0.6,
+          0.7,
+          0.8
+        ]
+      },
+      "Node": "ext-1",
+      "Segment": ""
+    },
+    {
+      "Coord": {
+        "Adjustment": -0.01,
+        "Error": 0.4,
+        "Height": 0.003,
+        "Vec": [
+          0.8,
+          0.7,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.2,
+          0.1
+        ]
+      },
+      "Node": "ext-2",
+      "Segment": ""
+    },
+    {
+      "Coord": {
+        "Adjustment": 0.00018307450818497948,
+        "Error": 0.4877106099653103,
+        "Height": 0.000012653176627194874,
+        "Vec": [
+          0.00022760573058390495,
+          0.00030777639464470553,
+          0.0003727516497880058,
+          -0.0002412591307795021,
+          0.00032753057999149204,
+          -0.00009172099310275102,
+          -0.0003596389661285171,
+          -0.00024411593354070987
+        ]
+      },
+      "Node": "server-1",
+      "Segment": ""
+    },
+    {
+      "Coord": {
+        "Adjustment": 0.00007140185016447054,
+        "Error": 0.7074739734679604,
+        "Height": 0.000014935821494653222,
+        "Vec": [
+          0.00010116833959890721,
+          0.000021058709870367296,
+          0.00015516816503790109,
+          0.0000075233497240784,
+          0.00012336320987428674,
+          -0.000048348255669662,
+          -0.00007969493776085993,
+          -0.00013224958605541684
+        ]
+      },
+      "Node": "server-2",
+      "Segment": ""
+    },
+    {
+      "Coord": {
+        "Adjustment": 7.780296725702111E-7,
+        "Error": 0.41942037010968436,
+        "Height": 0.00001,
+        "Vec": [
+          0.00010236205839705018,
+          0.00030059212203368895,
+          0.00006781908746527757,
+          -0.00017236104315343178,
+          0.00017292907141726533,
+          0.00007694271714120796,
+          -0.0000870122324263029,
+          0.000004018091843725248
+        ]
+      },
+      "Node": "server-3",
+      "Segment": ""
+    }
+  ],
+  "/v1/health/checks/web": [
+    {
+      "CheckID": "web-http",
+      "CreateIndex": 46,
+      "Definition": {
+        "HTTP": "http://10.99.0.1:8080/health",
+        "Interval": "10s",
+        "Timeout": "2s"
+      },
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 46,
+      "Name": "web http",
+      "Node": "ext-1",
+      "Notes": "",
+      "Output": "HTTP 503",
+      "ServiceID": "web-1",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v1",
+        "primary"
+      ],
+      "Status": "critical",
+      "Timeout": "",
+      "Type": "http"
+    },
+    {
+      "CheckID": "web-tcp",
+      "CreateIndex": 48,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 48,
+      "Name": "web tcp",
+      "Node": "ext-2",
+      "Notes": "",
+      "Output": "tcp ok",
+      "ServiceID": "web-2",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v2"
+      ],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    }
+  ],
+  "/v1/health/node/ext-1": [
+    {
+      "CheckID": "disk",
+      "CreateIndex": 46,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 46,
+      "Name": "disk space",
+      "Node": "ext-1",
+      "Notes": "node check",
+      "Output": "ok",
+      "ServiceID": "",
+      "ServiceName": "",
+      "ServiceTags": [],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "web-http",
+      "CreateIndex": 46,
+      "Definition": {
+        "HTTP": "http://10.99.0.1:8080/health",
+        "Interval": "10s",
+        "Timeout": "2s"
+      },
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 46,
+      "Name": "web http",
+      "Node": "ext-1",
+      "Notes": "",
+      "Output": "HTTP 503",
+      "ServiceID": "web-1",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v1",
+        "primary"
+      ],
+      "Status": "critical",
+      "Timeout": "",
+      "Type": "http"
+    }
+  ],
+  "/v1/health/node/ext-2": [
+    {
+      "CheckID": "db-lag",
+      "CreateIndex": 49,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 49,
+      "Name": "db lag",
+      "Node": "ext-2",
+      "Notes": "",
+      "Output": "lag 12s",
+      "ServiceID": "db-1",
+      "ServiceName": "db",
+      "ServiceTags": [
+        "primary"
+      ],
+      "Status": "warning",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "web-tcp",
+      "CreateIndex": 48,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 48,
+      "Name": "web tcp",
+      "Node": "ext-2",
+      "Notes": "",
+      "Output": "tcp ok",
+      "ServiceID": "web-2",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v2"
+      ],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    }
+  ],
+  "/v1/health/service/web": [
+    {
+      "Checks": [
+        {
+          "CheckID": "disk",
+          "CreateIndex": 46,
+          "Definition": {},
+          "ExposedPort": 0,
+          "Interval": "",
+          "ModifyIndex": 46,
+          "Name": "disk space",
+          "Node": "ext-1",
+          "Notes": "node check",
+          "Output": "ok",
+          "ServiceID": "",
+          "ServiceName": "",
+          "ServiceTags": [],
+          "Status": "passing",
+          "Timeout": "",
+          "Type": ""
+        },
+        {
+          "CheckID": "web-http",
+          "CreateIndex": 46,
+          "Definition": {
+            "HTTP": "http://10.99.0.1:8080/health",
+            "Interval": "10s",
+            "Timeout": "2s"
+          },
+          "ExposedPort": 0,
+          "Interval": "",
+          "ModifyIndex": 46,
+          "Name": "web http",
+          "Node": "ext-1",
+          "Notes": "",
+          "Output": "HTTP 503",
+          "ServiceID": "web-1",
+          "ServiceName": "web",
+          "ServiceTags": [
+            "v1",
+            "primary"
+          ],
+          "Status": "critical",
+          "Timeout": "",
+          "Type": "http"
+        }
+      ],
+      "Node": {
+        "Address": "10.99.0.1",
+        "CreateIndex": 46,
+        "Datacenter": "unsu-ref",
+        "ID": "",
+        "Meta": null,
+        "ModifyIndex": 47,
+        "Node": "ext-1",
+        "TaggedAddresses": null
+      },
+      "Service": {
+        "Address": "10.99.0.1",
+        "Connect": {},
+        "CreateIndex": 46,
+        "EnableTagOverride": true,
+        "ID": "web-1",
+        "Meta": {
+          "owner": "team-a"
+        },
+        "ModifyIndex": 46,
+        "PeerName": "",
+        "Port": 8080,
+        "Proxy": {
+          "Expose": {},
+          "MeshGateway": {},
+          "Mode": ""
+        },
+        "Service": "web",
+        "Tags": [
+          "v1",
+          "primary"
+        ],
+        "Weights": {
+          "Passing": 5,
+          "Warning": 1
+        }
+      }
+    },
+    {
+      "Checks": [
+        {
+          "CheckID": "web-tcp",
+          "CreateIndex": 48,
+          "Definition": {},
+          "ExposedPort": 0,
+          "Interval": "",
+          "ModifyIndex": 48,
+          "Name": "web tcp",
+          "Node": "ext-2",
+          "Notes": "",
+          "Output": "tcp ok",
+          "ServiceID": "web-2",
+          "ServiceName": "web",
+          "ServiceTags": [
+            "v2"
+          ],
+          "Status": "passing",
+          "Timeout": "",
+          "Type": ""
+        }
+      ],
+      "Node": {
+        "Address": "10.99.0.2",
+        "CreateIndex": 48,
+        "Datacenter": "unsu-ref",
+        "ID": "",
+        "Meta": null,
+        "ModifyIndex": 49,
+        "Node": "ext-2",
+        "TaggedAddresses": null
+      },
+      "Service": {
+        "Address": "10.99.0.2",
+        "Connect": {},
+        "CreateIndex": 48,
+        "EnableTagOverride": false,
+        "ID": "web-2",
+        "Meta": null,
+        "ModifyIndex": 48,
+        "PeerName": "",
+        "Port": 8080,
+        "Proxy": {
+          "Expose": {},
+          "MeshGateway": {},
+          "Mode": ""
+        },
+        "Service": "web",
+        "Tags": [
+          "v2"
+        ],
+        "Weights": {
+          "Passing": 1,
+          "Warning": 1
+        }
+      }
+    }
+  ],
+  "/v1/health/service/web?passing": [
+    {
+      "Checks": [
+        {
+          "CheckID": "web-tcp",
+          "CreateIndex": 48,
+          "Definition": {},
+          "ExposedPort": 0,
+          "Interval": "",
+          "ModifyIndex": 48,
+          "Name": "web tcp",
+          "Node": "ext-2",
+          "Notes": "",
+          "Output": "tcp ok",
+          "ServiceID": "web-2",
+          "ServiceName": "web",
+          "ServiceTags": [
+            "v2"
+          ],
+          "Status": "passing",
+          "Timeout": "",
+          "Type": ""
+        }
+      ],
+      "Node": {
+        "Address": "10.99.0.2",
+        "CreateIndex": 48,
+        "Datacenter": "unsu-ref",
+        "ID": "",
+        "Meta": null,
+        "ModifyIndex": 49,
+        "Node": "ext-2",
+        "TaggedAddresses": null
+      },
+      "Service": {
+        "Address": "10.99.0.2",
+        "Connect": {},
+        "CreateIndex": 48,
+        "EnableTagOverride": false,
+        "ID": "web-2",
+        "Meta": null,
+        "ModifyIndex": 48,
+        "PeerName": "",
+        "Port": 8080,
+        "Proxy": {
+          "Expose": {},
+          "MeshGateway": {},
+          "Mode": ""
+        },
+        "Service": "web",
+        "Tags": [
+          "v2"
+        ],
+        "Weights": {
+          "Passing": 1,
+          "Warning": 1
+        }
+      }
+    }
+  ],
+  "/v1/health/state/any": [
+    {
+      "CheckID": "serfHealth",
+      "CreateIndex": 24,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 24,
+      "Name": "Serf Health Status",
+      "Node": "client-1",
+      "Notes": "",
+      "Output": "Agent alive and reachable",
+      "ServiceID": "",
+      "ServiceName": "",
+      "ServiceTags": [],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "disk",
+      "CreateIndex": 46,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 46,
+      "Name": "disk space",
+      "Node": "ext-1",
+      "Notes": "node check",
+      "Output": "ok",
+      "ServiceID": "",
+      "ServiceName": "",
+      "ServiceTags": [],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "web-http",
+      "CreateIndex": 46,
+      "Definition": {
+        "HTTP": "http://10.99.0.1:8080/health",
+        "Interval": "10s",
+        "Timeout": "2s"
+      },
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 46,
+      "Name": "web http",
+      "Node": "ext-1",
+      "Notes": "",
+      "Output": "HTTP 503",
+      "ServiceID": "web-1",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v1",
+        "primary"
+      ],
+      "Status": "critical",
+      "Timeout": "",
+      "Type": "http"
+    },
+    {
+      "CheckID": "db-lag",
+      "CreateIndex": 49,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 49,
+      "Name": "db lag",
+      "Node": "ext-2",
+      "Notes": "",
+      "Output": "lag 12s",
+      "ServiceID": "db-1",
+      "ServiceName": "db",
+      "ServiceTags": [
+        "primary"
+      ],
+      "Status": "warning",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "web-tcp",
+      "CreateIndex": 48,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 48,
+      "Name": "web tcp",
+      "Node": "ext-2",
+      "Notes": "",
+      "Output": "tcp ok",
+      "ServiceID": "web-2",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v2"
+      ],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "serfHealth",
+      "CreateIndex": 22,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 22,
+      "Name": "Serf Health Status",
+      "Node": "server-1",
+      "Notes": "",
+      "Output": "Agent alive and reachable",
+      "ServiceID": "",
+      "ServiceName": "",
+      "ServiceTags": [],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "serfHealth",
+      "CreateIndex": 18,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 18,
+      "Name": "Serf Health Status",
+      "Node": "server-2",
+      "Notes": "",
+      "Output": "Agent alive and reachable",
+      "ServiceID": "",
+      "ServiceName": "",
+      "ServiceTags": [],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    },
+    {
+      "CheckID": "serfHealth",
+      "CreateIndex": 23,
+      "Definition": {},
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 23,
+      "Name": "Serf Health Status",
+      "Node": "server-3",
+      "Notes": "",
+      "Output": "Agent alive and reachable",
+      "ServiceID": "",
+      "ServiceName": "",
+      "ServiceTags": [],
+      "Status": "passing",
+      "Timeout": "",
+      "Type": ""
+    }
+  ],
+  "/v1/health/state/critical": [
+    {
+      "CheckID": "web-http",
+      "CreateIndex": 46,
+      "Definition": {
+        "HTTP": "http://10.99.0.1:8080/health",
+        "Interval": "10s",
+        "Timeout": "2s"
+      },
+      "ExposedPort": 0,
+      "Interval": "",
+      "ModifyIndex": 46,
+      "Name": "web http",
+      "Node": "ext-1",
+      "Notes": "",
+      "Output": "HTTP 503",
+      "ServiceID": "web-1",
+      "ServiceName": "web",
+      "ServiceTags": [
+        "v1",
+        "primary"
+      ],
+      "Status": "critical",
+      "Timeout": "",
+      "Type": "http"
+    }
+  ],
+  "/v1/kv/?keys": [
+    "app/binary",
+    "app/config/a",
+    "app/config/b",
+    "app/empty",
+    "locks/ephemeral",
+    "locks/leader",
+    "locks/second",
+    "tmp/y"
+  ],
+  "/v1/kv/?recurse": [
+    {
+      "CreateIndex": 55,
+      "Flags": 0,
+      "Key": "app/binary",
+      "LockIndex": 0,
+      "ModifyIndex": 55,
+      "Value": "AP8K"
+    },
+    {
+      "CreateIndex": 52,
+      "Flags": 0,
+      "Key": "app/config/a",
+      "LockIndex": 0,
+      "ModifyIndex": 52,
+      "Value": "YWxwaGE="
+    },
+    {
+      "CreateIndex": 53,
+      "Flags": 42,
+      "Key": "app/config/b",
+      "LockIndex": 0,
+      "ModifyIndex": 53,
+      "Value": "YmV0YQ=="
+    },
+    {
+      "CreateIndex": 54,
+      "Flags": 0,
+      "Key": "app/empty",
+      "LockIndex": 0,
+      "ModifyIndex": 54,
+      "Value": null
+    },
+    {
+      "CreateIndex": 58,
+      "Flags": 0,
+      "Key": "locks/ephemeral",
+      "LockIndex": 1,
+      "ModifyIndex": 58,
+      "Session": "c9e01fc2-a65d-29ab-040f-2e4dd3bda353",
+      "Value": "ZXBoZW1lcmFs"
+    },
+    {
+      "CreateIndex": 56,
+      "Flags": 0,
+      "Key": "locks/leader",
+      "LockIndex": 1,
+      "ModifyIndex": 56,
+      "Session": "df010baa-b60c-3346-7d7e-20b8026e281f",
+      "Value": "aG9sZGVyLTE="
+    },
+    {
+      "CreateIndex": 57,
+      "Flags": 7,
+      "Key": "locks/second",
+      "LockIndex": 1,
+      "ModifyIndex": 57,
+      "Session": "df010baa-b60c-3346-7d7e-20b8026e281f",
+      "Value": "aG9sZGVyLTI="
+    },
+    {
+      "CreateIndex": 60,
+      "Flags": 0,
+      "Key": "tmp/y",
+      "LockIndex": 0,
+      "ModifyIndex": 60,
+      "Value": "dg=="
+    }
+  ],
+  "/v1/kv/app/config/b": [
+    {
+      "CreateIndex": 53,
+      "Flags": 42,
+      "Key": "app/config/b",
+      "LockIndex": 0,
+      "ModifyIndex": 53,
+      "Value": "YmV0YQ=="
+    }
+  ],
+  "/v1/kv/locks/leader": [
+    {
+      "CreateIndex": 56,
+      "Flags": 0,
+      "Key": "locks/leader",
+      "LockIndex": 1,
+      "ModifyIndex": 56,
+      "Session": "df010baa-b60c-3346-7d7e-20b8026e281f",
+      "Value": "aG9sZGVyLTE="
+    }
+  ],
+  "/v1/operator/autopilot/configuration": {
+    "CleanupDeadServers": false,
+    "CreateIndex": 8,
+    "DisableUpgradeMigration": true,
+    "LastContactThreshold": "300ms",
+    "MaxTrailingLogs": 500,
+    "MinQuorum": 2,
+    "ModifyIndex": 69,
+    "RedundancyZoneTag": "az",
+    "ServerStabilizationTime": "20s",
+    "UpgradeVersionTag": "build"
+  },
+  "/v1/query": [
+    {
+      "CreateIndex": 67,
+      "DNS": {
+        "TTL": "10s"
+      },
+      "ID": "a4eaf2c4-3a17-b70e-8fd3-8ea10434d718",
+      "ModifyIndex": 67,
+      "Name": "web-q",
+      "Service": {
+        "Connect": false,
+        "Failover": {
+          "Datacenters": [
+            "dc9"
+          ],
+          "NearestN": 2,
+          "Targets": null
+        },
+        "IgnoreCheckIDs": null,
+        "Near": "_agent",
+        "NodeMeta": null,
+        "OnlyPassing": true,
+        "Peer": "",
+        "SamenessGroup": "",
+        "Service": "web",
+        "ServiceMeta": null,
+        "Tags": [
+          "v2"
+        ]
+      },
+      "Session": "",
+      "Template": {
+        "Regexp": "",
+        "RemoveEmptyTags": false,
+        "Type": ""
+      },
+      "Token": ""
+    },
+    {
+      "CreateIndex": 68,
+      "DNS": {
+        "TTL": "30s"
+      },
+      "ID": "ee7b430f-0882-7b9c-ebe0-f1841f50f508",
+      "ModifyIndex": 68,
+      "Name": "geo-",
+      "Service": {
+        "Connect": false,
+        "Failover": {
+          "Datacenters": null,
+          "NearestN": 0,
+          "Targets": null
+        },
+        "IgnoreCheckIDs": null,
+        "Near": "",
+        "NodeMeta": null,
+        "OnlyPassing": false,
+        "Peer": "",
+        "SamenessGroup": "",
+        "Service": "${name.suffix}",
+        "ServiceMeta": null,
+        "Tags": [
+          "${match(1)}"
+        ]
+      },
+      "Session": "",
+      "Template": {
+        "Regexp": "^geo-(.*)$",
+        "RemoveEmptyTags": false,
+        "Type": "name_prefix_match"
+      },
+      "Token": ""
+    }
+  ],
+  "/v1/query/a4eaf2c4-3a17-b70e-8fd3-8ea10434d718": [
+    {
+      "CreateIndex": 67,
+      "DNS": {
+        "TTL": "10s"
+      },
+      "ID": "a4eaf2c4-3a17-b70e-8fd3-8ea10434d718",
+      "ModifyIndex": 67,
+      "Name": "web-q",
+      "Service": {
+        "Connect": false,
+        "Failover": {
+          "Datacenters": [
+            "dc9"
+          ],
+          "NearestN": 2,
+          "Targets": null
+        },
+        "IgnoreCheckIDs": null,
+        "Near": "_agent",
+        "NodeMeta": null,
+        "OnlyPassing": true,
+        "Peer": "",
+        "SamenessGroup": "",
+        "Service": "web",
+        "ServiceMeta": null,
+        "Tags": [
+          "v2"
+        ]
+      },
+      "Session": "",
+      "Template": {
+        "Regexp": "",
+        "RemoveEmptyTags": false,
+        "Type": ""
+      },
+      "Token": ""
+    }
+  ],
+  "/v1/query/ee7b430f-0882-7b9c-ebe0-f1841f50f508": [
+    {
+      "CreateIndex": 68,
+      "DNS": {
+        "TTL": "30s"
+      },
+      "ID": "ee7b430f-0882-7b9c-ebe0-f1841f50f508",
+      "ModifyIndex": 68,
+      "Name": "geo-",
+      "Service": {
+        "Connect": false,
+        "Failover": {
+          "Datacenters": null,
+          "NearestN": 0,
+          "Targets": null
+        },
+        "IgnoreCheckIDs": null,
+        "Near": "",
+        "NodeMeta": null,
+        "OnlyPassing": false,
+        "Peer": "",
+        "SamenessGroup": "",
+        "Service": "${name.suffix}",
+        "ServiceMeta": null,
+        "Tags": [
+          "${match(1)}"
+        ]
+      },
+      "Session": "",
+      "Template": {
+        "Regexp": "^geo-(.*)$",
+        "RemoveEmptyTags": false,
+        "Type": "name_prefix_match"
+      },
+      "Token": ""
+    }
+  ],
+  "/v1/query/geo-db/execute": {
+    "Backend": 0,
+    "ConsistencyLevel": "leader",
+    "DNS": {
+      "TTL": "30s"
+    },
+    "Datacenter": "unsu-ref",
+    "Failovers": 0,
+    "Index": 1,
+    "KnownLeader": true,
+    "LastContact": 0,
+    "Nodes": [],
+    "NotModified": false,
+    "PeerName": "",
+    "ResultsFilteredByACLs": false,
+    "Service": "db"
+  },
+  "/v1/query/geo-db/explain": {
+    "Backend": 0,
+    "ConsistencyLevel": "leader",
+    "Index": 1,
+    "KnownLeader": true,
+    "LastContact": 0,
+    "NotModified": false,
+    "Query": {
+      "CreateIndex": 68,
+      "DNS": {
+        "TTL": "30s"
+      },
+      "ID": "ee7b430f-0882-7b9c-ebe0-f1841f50f508",
+      "ModifyIndex": 68,
+      "Name": "geo-",
+      "Service": {
+        "Connect": false,
+        "Failover": {
+          "Datacenters": null,
+          "NearestN": 0,
+          "Targets": null
+        },
+        "IgnoreCheckIDs": null,
+        "Near": "",
+        "NodeMeta": null,
+        "OnlyPassing": false,
+        "Peer": "",
+        "SamenessGroup": "",
+        "Service": "db",
+        "ServiceMeta": null,
+        "Tags": [
+          "db"
+        ]
+      },
+      "Session": "",
+      "Template": {
+        "Regexp": "^geo-(.*)$",
+        "RemoveEmptyTags": false,
+        "Type": "name_prefix_match"
+      },
+      "Token": ""
+    },
+    "ResultsFilteredByACLs": false
+  },
+  "/v1/query/web-q/execute": {
+    "Backend": 0,
+    "ConsistencyLevel": "leader",
+    "DNS": {
+      "TTL": "10s"
+    },
+    "Datacenter": "unsu-ref",
+    "Failovers": 0,
+    "Index": 1,
+    "KnownLeader": true,
+    "LastContact": 0,
+    "Nodes": [
+      {
+        "Checks": [
+          {
+            "CheckID": "web-tcp",
+            "CreateIndex": 48,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 48,
+            "Name": "web tcp",
+            "Node": "ext-2",
+            "Notes": "",
+            "Output": "tcp ok",
+            "ServiceID": "web-2",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v2"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "Node": {
+          "Address": "10.99.0.2",
+          "CreateIndex": 48,
+          "Datacenter": "unsu-ref",
+          "ID": "",
+          "Meta": null,
+          "ModifyIndex": 49,
+          "Node": "ext-2",
+          "TaggedAddresses": null
+        },
+        "Service": {
+          "Address": "10.99.0.2",
+          "Connect": {},
+          "CreateIndex": 48,
+          "EnableTagOverride": false,
+          "ID": "web-2",
+          "Meta": null,
+          "ModifyIndex": 48,
+          "PeerName": "",
+          "Port": 8080,
+          "Proxy": {
+            "Expose": {},
+            "MeshGateway": {},
+            "Mode": ""
+          },
+          "Service": "web",
+          "Tags": [
+            "v2"
+          ],
+          "Weights": {
+            "Passing": 1,
+            "Warning": 1
+          }
+        }
+      }
+    ],
+    "NotModified": false,
+    "PeerName": "",
+    "ResultsFilteredByACLs": false,
+    "Service": "web"
+  },
+  "/v1/session/info/df010baa-b60c-3346-7d7e-20b8026e281f": [
+    {
+      "Behavior": "release",
+      "CreateIndex": 50,
+      "ID": "df010baa-b60c-3346-7d7e-20b8026e281f",
+      "LockDelay": 20000000000,
+      "ModifyIndex": 50,
+      "Name": "holder",
+      "Node": "client-1",
+      "NodeChecks": [
+        "serfHealth"
+      ],
+      "ServiceChecks": null,
+      "TTL": "0s"
+    }
+  ],
+  "/v1/session/list": [
+    {
+      "Behavior": "delete",
+      "CreateIndex": 51,
+      "ID": "c9e01fc2-a65d-29ab-040f-2e4dd3bda353",
+      "LockDelay": 5000000000,
+      "ModifyIndex": 51,
+      "Name": "ttl-delete",
+      "Node": "server-1",
+      "NodeChecks": [
+        "serfHealth"
+      ],
+      "ServiceChecks": null,
+      "TTL": "3600s"
+    },
+    {
+      "Behavior": "release",
+      "CreateIndex": 50,
+      "ID": "df010baa-b60c-3346-7d7e-20b8026e281f",
+      "LockDelay": 20000000000,
+      "ModifyIndex": 50,
+      "Name": "holder",
+      "Node": "client-1",
+      "NodeChecks": [
+        "serfHealth"
+      ],
+      "ServiceChecks": null,
+      "TTL": "0s"
+    }
+  ],
+  "/v1/session/node/client-1": [
+    {
+      "Behavior": "release",
+      "CreateIndex": 50,
+      "ID": "df010baa-b60c-3346-7d7e-20b8026e281f",
+      "LockDelay": 20000000000,
+      "ModifyIndex": 50,
+      "Name": "holder",
+      "Node": "client-1",
+      "NodeChecks": [
+        "serfHealth"
+      ],
+      "ServiceChecks": null,
+      "TTL": "0s"
+    }
+  ]
+}

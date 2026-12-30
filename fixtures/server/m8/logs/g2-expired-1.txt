@@ -1,0 +1,233 @@
+# expired, run 1: a fresh server `fresh` restores b/snapshot.snap; seconds after the request
+   0.031 /v1/status/leader: 200 10.92.81.11:8300
+   0.052 /v1/kv/app/config/a?raw: 200 alpha
+   0.069 /v1/kv/app/config/a?raw&consistent: 200 alpha
+   0.074 PUT /v1/snapshot answers 200 ''
+   0.087 /v1/catalog/nodes: 200 client-1 ext-1 ext-2 server-1 server-2 server-3
+   0.106 /v1/health/state/any: 200 client-1/serfHealth=passing ext-1/disk=passing ext-1/web-http=critical ext-2/db-lag=warning ext-2/web-tcp=passing server-1/serfHealth=passing server-2/serfHealth=passing server-3/serfHealth=passing
+## records: the archive and a save 10 s after the restore
+header {'LastIndex': 72} -> {'LastIndex': 77}; 106 records -> 105
+gone   ACLToken 'expiring'
+changed Index 'acl-tokens': Value 45 -> 77
+changed Index 'system-metadata': Value 18 -> 76
+changed SystemMetadata 'server-management-token': ModifyIndex 7 -> 76; Value (not shown) -> (not shown)
+## the oracle's requests 10 s after the restore: answers that differ (both sides not normalised, but Coord)
+/v1/coordinate/datacenters: 0.Coordinates.0.Node "server-2" -> "fresh"; 0.Coordinates.1.Coord "<coord>" -> null; 0.Coordinates.1.Node "server-3" -> null; 0.Coordinates.1.Segment "" -> null; 0.Coordinates.2.Coord "<coord>" -> null; 0.Coordinates.2.Node "server-1" -> null; 0.Coordinates.2.Segment "" -> null
+/v1/acl/token/8877e654-0e0c-6dea-5e12-b3f34d4c5b26: AccessorID "8877e654-0e0c-6dea-5e12-b3f34d4c5b26" -> null; CreateIndex 40 -> null; CreateTime "2026-12-29T23:59:37.522609734Z" -> null; Description "expiring" -> null; ExpirationTime "2026-12-30T00:00:37.522609734Z" -> null; Hash "m1xpWHTWaSlz+TAFTc0uxXcEri5Vnq/+cl6jD5lg3Gg=" -> null; ModifyIndex 40 -> null; Policies.0.ID "e7e68476-988e-431c-360b-c79a867f7d31" -> null; Policies.0.Name "app-read" -> null; SecretID (not shown) -> (not shown); body null -> "token does not exist: ACL not found"; status null -> "403"
+/v1/acl/token/e025fdff-3f6c-01db-091c-f7128a2ac6ac?expanded=true: ResolvedByAgent "server-1" -> "fresh"
+/v1/acl/tokens: rows limited Bootstrap Token (Global Management) agents token created via login local Anonymous Token expiring -> limited Bootstrap Token (Global Management) agents token created via login local Anonymous Token
+/v1/acl/tokens?policy=e7e68476-988e-431c-360b-c79a867f7d31: rows limited expiring -> limited
+## records: the archive and a save 60 s after the restore
+header {'LastIndex': 72} -> {'LastIndex': 83}; 106 records -> 89
+gone   ACLToken 'expiring'
+gone   Coordinate 'client-1'
+gone   Coordinate 'server-1'
+gone   Coordinate 'server-2'
+gone   Coordinate 'server-3'
+changed Index 'acl-tokens': Value 45 -> 77
+changed Index 'checks': Value 49 -> 83
+changed Index 'coordinates': Value 72 -> 83
+changed Index 'kvs': Value 67 -> 81
+changed Index 'nodes': Value 49 -> 83
+changed Index 'peer.~:checks': Value 49 -> 83
+gone   Index 'peer.~:node.client-1'
+new    Index 'peer.~:node.fresh'
+gone   Index 'peer.~:node.server-1'
+gone   Index 'peer.~:node.server-2'
+gone   Index 'peer.~:node.server-3'
+new    Index 'peer.~:node_last_extinction'
+changed Index 'peer.~:nodes': Value 49 -> 83
+changed Index 'peer.~:service.consul': Value 36 -> 83
+changed Index 'peer.~:service_kind.typical': Value 49 -> 83
+changed Index 'peer.~:services': Value 49 -> 83
+changed Index 'service_kind.typical': Value 49 -> 83
+changed Index 'services': Value 49 -> 83
+changed Index 'sessions': Value 51 -> 81
+changed Index 'system-metadata': Value 18 -> 76
+changed Index 'tombstones': Value 67 -> 81
+gone   KVS 'locks/ephemeral'
+changed KVS 'locks/leader': ModifyIndex 56 -> 80; Session "40784cfd-393f-3723-95f7-f2c89b00f2e7" -> ""
+changed KVS 'locks/second': ModifyIndex 57 -> 80; Session "40784cfd-393f-3723-95f7-f2c89b00f2e7" -> ""
+gone   Register 'client-1'
+gone   Register 'client-1 check serfHealth'
+new    Register 'fresh'
+new    Register 'fresh check serfHealth'
+new    Register 'fresh service consul'
+gone   Register 'server-1'
+gone   Register 'server-1 check serfHealth'
+gone   Register 'server-1 service consul'
+gone   Register 'server-2'
+gone   Register 'server-2 check serfHealth'
+gone   Register 'server-2 service consul'
+gone   Register 'server-3'
+gone   Register 'server-3 check serfHealth'
+gone   Register 'server-3 service consul'
+gone   Session 'holder'
+gone   Session 'ttl-delete'
+changed SystemMetadata 'server-management-token': ModifyIndex 7 -> 76; Value (not shown) -> (not shown)
+new    Tombstone 'locks/ephemeral'
+## the oracle's requests 60 s after the restore: answers that differ (both sides not normalised, but Coord)
+/v1/catalog/node/server-1: Node.Address "10.92.80.11" -> null; Node.CreateIndex 20 -> null; Node.Datacenter "unsu-ref" -> null; Node.ID "00000000-0000-4000-8000-000000000001" -> null; Node.Meta.consul-network-segment "" -> null; Node.Meta.consul-version "2.1.1" -> null; Node.ModifyIndex 35 -> null; Node.Node "server-1" -> null; Node.TaggedAddresses.lan "10.92.80.11" -> null; Node.TaggedAddresses.lan_ipv4 "10.92.80.11" -> null; Node.TaggedAddresses.wan "10.92.80.11" -> null; Node.TaggedAddresses.wan_ipv4 "10.92.80.11" -> null
+/v1/catalog/nodes: rows client-1 ext-1 ext-2 server-1 server-2 server-3 -> ext-1 ext-2 fresh
+/v1/catalog/service/consul: rows server-1/consul server-2/consul server-3/consul -> fresh/consul
+/v1/coordinate/datacenters: 0.Coordinates.0.Node "server-2" -> "fresh"; 0.Coordinates.1.Coord "<coord>" -> null; 0.Coordinates.1.Node "server-3" -> null; 0.Coordinates.1.Segment "" -> null; 0.Coordinates.2.Coord "<coord>" -> null; 0.Coordinates.2.Node "server-1" -> null; 0.Coordinates.2.Segment "" -> null
+/v1/coordinate/nodes: rows client-1 ext-1 ext-2 server-1 server-2 server-3 -> ext-1 ext-2
+/v1/health/state/any: rows client-1/serfHealth ext-1/disk ext-1/web-http/web-1 ext-2/db-lag/db-1 ext-2/web-tcp/web-2 server-1/serfHealth server-2/serfHealth server-3/serfHealth -> ext-1/disk ext-1/web-http/web-1 ext-2/db-lag/db-1 ext-2/web-tcp/web-2 fresh/serfHealth
+/v1/kv/?keys: rows app/binary app/config/a app/config/b app/empty locks/ephemeral locks/leader locks/second tmp/y -> app/binary app/config/a app/config/b app/empty locks/leader locks/second tmp/y
+/v1/kv/?recurse: rows app/binary app/config/a app/config/b app/empty locks/ephemeral locks/leader locks/second tmp/y -> app/binary app/config/a app/config/b app/empty locks/leader locks/second tmp/y
+/v1/kv/locks/leader: 0.ModifyIndex 56 -> 80; 0.Session "40784cfd-393f-3723-95f7-f2c89b00f2e7" -> null
+/v1/session/info/40784cfd-393f-3723-95f7-f2c89b00f2e7: rows client-1 -> 
+/v1/session/list: rows server-1 client-1 -> 
+/v1/session/node/client-1: rows client-1 -> 
+/v1/acl/token/8877e654-0e0c-6dea-5e12-b3f34d4c5b26: AccessorID "8877e654-0e0c-6dea-5e12-b3f34d4c5b26" -> null; CreateIndex 40 -> null; CreateTime "2026-12-29T23:59:37.522609734Z" -> null; Description "expiring" -> null; ExpirationTime "2026-12-30T00:00:37.522609734Z" -> null; Hash "m1xpWHTWaSlz+TAFTc0uxXcEri5Vnq/+cl6jD5lg3Gg=" -> null; ModifyIndex 40 -> null; Policies.0.ID "e7e68476-988e-431c-360b-c79a867f7d31" -> null; Policies.0.Name "app-read" -> null; SecretID (not shown) -> (not shown); body null -> "token does not exist: ACL not found"; status null -> "403"
+/v1/acl/token/e025fdff-3f6c-01db-091c-f7128a2ac6ac?expanded=true: ResolvedByAgent "server-1" -> "fresh"
+/v1/acl/tokens: rows limited Bootstrap Token (Global Management) agents token created via login local Anonymous Token expiring -> limited Bootstrap Token (Global Management) agents token created via login local Anonymous Token
+/v1/acl/tokens?policy=e7e68476-988e-431c-360b-c79a867f7d31: rows limited expiring -> limited
+## records: the archive and a save 150 s after the restore
+header {'LastIndex': 72} -> {'LastIndex': 83}; 106 records -> 89
+gone   ACLToken 'expiring'
+gone   Coordinate 'client-1'
+gone   Coordinate 'server-1'
+gone   Coordinate 'server-2'
+gone   Coordinate 'server-3'
+changed Index 'acl-tokens': Value 45 -> 77
+changed Index 'checks': Value 49 -> 83
+changed Index 'coordinates': Value 72 -> 83
+changed Index 'kvs': Value 67 -> 81
+changed Index 'nodes': Value 49 -> 83
+changed Index 'peer.~:checks': Value 49 -> 83
+gone   Index 'peer.~:node.client-1'
+new    Index 'peer.~:node.fresh'
+gone   Index 'peer.~:node.server-1'
+gone   Index 'peer.~:node.server-2'
+gone   Index 'peer.~:node.server-3'
+new    Index 'peer.~:node_last_extinction'
+changed Index 'peer.~:nodes': Value 49 -> 83
+changed Index 'peer.~:service.consul': Value 36 -> 83
+changed Index 'peer.~:service_kind.typical': Value 49 -> 83
+changed Index 'peer.~:services': Value 49 -> 83
+changed Index 'service_kind.typical': Value 49 -> 83
+changed Index 'services': Value 49 -> 83
+changed Index 'sessions': Value 51 -> 81
+changed Index 'system-metadata': Value 18 -> 76
+changed Index 'tombstones': Value 67 -> 81
+gone   KVS 'locks/ephemeral'
+changed KVS 'locks/leader': ModifyIndex 56 -> 80; Session "40784cfd-393f-3723-95f7-f2c89b00f2e7" -> ""
+changed KVS 'locks/second': ModifyIndex 57 -> 80; Session "40784cfd-393f-3723-95f7-f2c89b00f2e7" -> ""
+gone   Register 'client-1'
+gone   Register 'client-1 check serfHealth'
+new    Register 'fresh'
+new    Register 'fresh check serfHealth'
+new    Register 'fresh service consul'
+gone   Register 'server-1'
+gone   Register 'server-1 check serfHealth'
+gone   Register 'server-1 service consul'
+gone   Register 'server-2'
+gone   Register 'server-2 check serfHealth'
+gone   Register 'server-2 service consul'
+gone   Register 'server-3'
+gone   Register 'server-3 check serfHealth'
+gone   Register 'server-3 service consul'
+gone   Session 'holder'
+gone   Session 'ttl-delete'
+changed SystemMetadata 'server-management-token': ModifyIndex 7 -> 76; Value (not shown) -> (not shown)
+new    Tombstone 'locks/ephemeral'
+## tokens after the restore
+bootstrap again: Permission denied: ACL bootstrap no longer allowed (reset index: 30)
+a new token with "ExpirationTTL":"59s": ExpirationTime cannot be less than 1m0s in the future (was 59s) 500
+a new token with "ExpirationTTL":"-1h": Token Expiration TTL '-1h0m0s' should be > 0 500
+a new token with "ExpirationTTL":"0s": accepted, ExpirationTime null
+a new token with "ExpirationTTL":"2000000h": accepted, ExpirationTime 2255-02-26T08:09:31.616545734Z
+a new token with "ExpirationTime":"2126-01-01T00:00:00Z": accepted, ExpirationTime 2126-01-01T00:00:00Z
+a new token with "ExpirationTime":"2020-01-01T00:00:00Z": ExpirationTime cannot be before CreateTime 500
+a new token with "ExpirationTTL":"2h","ExpirationTime":"2126-01-01T00:00:00Z": Token Expiration TTL and Expiration Time cannot both be set 500
+the management token of the fresh server: token does not exist: ACL not found
+limited: itself, ExpirationTime null; keys: ["app/binary","app/config/a","app/empty"]
+Bootstrap Token (Global Management): itself, ExpirationTime null; keys: ["app/binary","app/config/a","app/config/b","app/empty","locks/leader","locks/second","tmp/y"]
+agents: itself, ExpirationTime null; keys: []
+token created via login: itself, ExpirationTime null; keys: ["app/binary","app/config/a","app/empty"]
+local: itself, ExpirationTime null; keys: ["app/binary","app/config/a","app/empty"]
+Anonymous Token: itself, ExpirationTime null; keys: []
+expiring: token does not exist: ACL not found; keys: ACL not found
+## the log of the server from the restore on, seconds after the request (warnings that repeat stand once)
+   0.023 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-73-1798589221462.tmp
+   0.037 [INFO]  agent.server.raft: copied to local snapshot: bytes=29120
+   0.044 [INFO]  agent.server.raft: snapshot restore progress: id=2-73-1798589221462 last-index=73 last-term=2 size-in-bytes=29120 read-bytes=29120 percent-complete="100.00%"
+   0.044 [INFO]  agent.server.raft: removing all old logs from log store
+   0.044 [INFO]  agent.server.raft: compacting logs: from=1 to=23
+   0.044 [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/reaper-controller managed_type=internal.v1.Tombstone error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+   0.044 [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+   0.045 [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Canceled desc = context canceled"
+   0.045 [WARN]  agent.server.v2_exports_shim: encountered an error while streaming exported services: error="subscription closed by server, client must reset state and resubscribe"
+   0.051 [INFO]  agent.server.raft: restored user snapshot: index=73
+   0.064 [INFO]  agent.leader: stopping routine: routine="raft log verifier"
+   0.064 [INFO]  agent.leader: stopping routine: routine="feature-gate reconciliation"
+   0.064 [INFO]  agent.leader: stopping routine: routine="peering deferred deletion"
+   0.064 [INFO]  agent.leader: stopping routine: routine="mesh PQC metrics"
+   0.064 [INFO]  agent.leader: stopping routine: routine="federation state anti-entropy"
+   0.064 [INFO]  agent.leader: stopping routine: routine="federation state pruning"
+   0.064 [INFO]  agent.leader: stopping routine: routine="streaming peering resources"
+   0.064 [INFO]  agent.leader: stopping routine: routine="metrics for streaming peering resources"
+   0.064 [INFO]  agent.leader: stopping routine: routine="intermediate cert renew watch"
+   0.064 [INFO]  agent.leader: stopping routine: routine="CA root pruning"
+   0.064 [INFO]  agent.leader: stopping routine: routine="CA root expiration metric"
+   0.064 [INFO]  agent.leader: stopping routine: routine="CA signing expiration metric"
+   0.064 [INFO]  agent.leader: stopping routine: routine="config entry controllers"
+   0.064 [INFO]  agent.leader: stopping routine: routine="acl token reaping"
+   0.064 [INFO]  agent.server.autopilot: reconciliation now disabled
+   0.064 [INFO]  agent.server: initializing acls
+   0.064 [INFO]  agent.leader: stopped routine: routine="raft log verifier"
+   0.064 [INFO]  agent.leader: stopped routine: routine="peering deferred deletion"
+   0.064 [INFO]  agent.leader: stopped routine: routine="feature-gate reconciliation"
+   0.064 [INFO]  agent.leader: stopped routine: routine="streaming peering resources"
+   0.064 [INFO]  agent.leader: stopped routine: routine="federation state pruning"
+   0.064 [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
+   0.064 [INFO]  agent.leader: stopped routine: routine="federation state anti-entropy"
+   0.064 [INFO]  agent.leader: stopped routine: routine="mesh PQC metrics"
+   0.064 [INFO]  agent.leader: stopped routine: routine="CA root pruning"
+   0.064 [INFO]  agent.server.peering_metrics: stopping peering metrics
+   0.064 [INFO]  agent.leader: stopped routine: routine="metrics for streaming peering resources"
+   0.064 [INFO]  agent.leader: stopped routine: routine="CA signing expiration metric"
+   0.064 [INFO]  agent.leader: stopped routine: routine="intermediate cert renew watch"
+   0.064 [INFO]  agent.leader: stopped routine: routine="CA root expiration metric"
+   0.064 [INFO]  agent.leader: stopped routine: routine="config entry controllers"
+   0.064 [INFO]  agent.leader: stopped routine: routine="acl token reaping"
+   0.067 [INFO]  agent.leader: started routine: routine="acl token reaping"
+   0.067 [INFO]  agent.server.autopilot: reconciliation now enabled
+   0.067 [INFO]  agent.leader: started routine: routine="feature-gate reconciliation"
+   0.067 [INFO]  agent.leader: started routine: routine="federation state anti-entropy"
+   0.067 [INFO]  agent.leader: started routine: routine="federation state pruning"
+   0.067 [INFO]  agent.leader: started routine: routine="streaming peering resources"
+   0.067 [INFO]  agent.leader: started routine: routine="metrics for streaming peering resources"
+   0.067 [INFO]  agent.leader: started routine: routine="peering deferred deletion"
+   0.067 [INFO]  agent.leader: started routine: routine="mesh PQC metrics"
+   0.068 [INFO]  agent.server: deleting expired ACL tokens: amount=1 locality=global
+   0.068 [INFO]  connect.ca: initialized primary datacenter CA from existing CARoot with provider: provider=consul
+   0.068 [INFO]  agent.leader: started routine: routine="intermediate cert renew watch"
+   0.068 [INFO]  agent.leader: started routine: routine="CA root pruning"
+   0.068 [INFO]  agent.leader: started routine: routine="CA root expiration metric"
+   0.068 [INFO]  agent.leader: started routine: routine="CA signing expiration metric"
+   0.068 [INFO]  agent.leader: started routine: routine="virtual IP version check"
+   0.068 [INFO]  agent.leader: started routine: routine="config entry controllers"
+   0.068 [INFO]  agent.leader: started routine: routine="raft log verifier"
+   0.069 [INFO]  agent.leader: stopping routine: routine="virtual IP version check"
+   0.069 [INFO]  agent.leader: stopped routine: routine="virtual IP version check"
+  10.016 [INFO]  agent.fsm: snapshot created: duration="117.204µs"
+  10.016 [INFO]  agent.server.raft: starting snapshot up to: index=77
+  10.034 [INFO]  agent.server.raft: snapshot complete up to: index=77
+  10.936 [ERROR] agent.http: Request error: method=GET url=/v1/acl/token/<uuid> from=10.92.81.1:45034 error="token does not exist: ACL not found"
+  16.707 [WARN]  agent: Coordinate update blocked by ACLs: accessorID="anonymous token"
+  54.845 [INFO]  agent.server: member joined, marking health alive: member=fresh partition=default
+  54.849 [INFO]  agent.server: deregistering member: member=client-1 partition=default reason=reaped
+  54.852 [INFO]  agent.server: deregistering member: member=server-1 partition=default reason=reaped
+  60.035 [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-73-1798589221462
+  60.073 [WARN]  agent.server.raft.logstore.verifier: verification checksum skipped as we don't have all logs in range: elapsed="20.951µs" leaderChecksum=535697637840bc1a rangeEnd=84 rangeStart=1
+  75.820 [WARN]  agent: Node info update blocked by ACLs: node=00000000-0000-4000-8000-0000000000f1 accessorID="anonymous token"
+ 120.076 [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="105.271µs" leaderChecksum=46cd6ae61a8a093e rangeEnd=86 rangeStart=84 readChecksum=46cd6ae61a8a093e
+ 150.125 [ERROR] agent.http: Request error: method=PUT url=/v1/acl/bootstrap from=10.92.81.1:38802 error="Permission denied: ACL bootstrap no longer allowed (reset index: 30)"
+ 150.137 [ERROR] agent.http: Request error: method=PUT url=/v1/acl/token from=10.92.81.1:38816 error="ExpirationTime cannot be less than 1m0s in the future (was 59s)"
+ 150.147 [ERROR] agent.http: Request error: method=PUT url=/v1/acl/token from=10.92.81.1:38826 error="Token Expiration TTL '-1h0m0s' should be > 0"
+ 150.211 [ERROR] agent.http: Request error: method=PUT url=/v1/acl/token from=10.92.81.1:38858 error="ExpirationTime cannot be before CreateTime"
+ 150.223 [ERROR] agent.http: Request error: method=PUT url=/v1/acl/token from=10.92.81.1:38868 error="Token Expiration TTL and Expiration Time cannot both be set"
+ 150.236 [ERROR] agent.http: Request error: method=GET url=/v1/acl/token/self from=10.92.81.1:38884 error="token does not exist: ACL not found"
+ 150.439 [ERROR] agent.http: Request error: method=GET url=/v1/kv/?keys from=10.92.81.1:38990 error="ACL not found"

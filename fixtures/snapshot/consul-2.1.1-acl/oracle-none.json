@@ -1,0 +1,202 @@
+{
+  "/v1/acl/auth-method/jwt": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/auth-methods": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/binding-rule/<rule:to a role>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/binding-rules": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/binding-rules?authmethod=jwt": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/policies": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/policy/<policy:app-read>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/policy/name/app-read": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/policy/name/global-management": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/replication": {
+    "Enabled": false,
+    "LastError": "<time>",
+    "LastErrorMessage": "",
+    "LastSuccess": "<time>",
+    "ReplicatedIndex": 0,
+    "ReplicatedRoleIndex": 0,
+    "ReplicatedTokenIndex": 0,
+    "ReplicationType": "",
+    "Running": false,
+    "SourceDatacenter": ""
+  },
+  "/v1/acl/role/<role:app>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/role/name/app": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/roles": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/token/<token:expiring>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/token/<token:limited>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/token/<token:limited>?expanded=true": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/token/<token:local>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/token/self": {
+    "body": "token does not exist: ACL not found",
+    "status": 403
+  },
+  "/v1/acl/tokens": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/tokens?authmethod=jwt": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/acl/tokens?policy=<policy:app-read>": {
+    "body": "Permission denied: anonymous token lacks permission 'acl:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/catalog/datacenters": [
+    "unsu-ref"
+  ],
+  "/v1/catalog/node/ext-1": null,
+  "/v1/catalog/node/server-1": null,
+  "/v1/catalog/nodes": [],
+  "/v1/catalog/service/consul": [],
+  "/v1/catalog/service/web": [],
+  "/v1/catalog/service/web?tag=v2": [],
+  "/v1/catalog/services": {},
+  "/v1/coordinate/datacenters": [
+    {
+      "AreaID": "wan",
+      "Coordinates": [
+        {
+          "Coord": "<coord>",
+          "Node": "server-1",
+          "Segment": ""
+        },
+        {
+          "Coord": "<coord>",
+          "Node": "server-2",
+          "Segment": ""
+        },
+        {
+          "Coord": "<coord>",
+          "Node": "server-3",
+          "Segment": ""
+        }
+      ],
+      "Datacenter": "unsu-ref"
+    }
+  ],
+  "/v1/coordinate/nodes": [],
+  "/v1/health/checks/web": [],
+  "/v1/health/node/ext-1": [],
+  "/v1/health/node/ext-2": [],
+  "/v1/health/service/web": [],
+  "/v1/health/service/web?passing": [],
+  "/v1/health/state/any": [],
+  "/v1/health/state/critical": [],
+  "/v1/kv/?keys": [],
+  "/v1/kv/?recurse": {
+    "body": "",
+    "status": 404
+  },
+  "/v1/kv/app/config/b": {
+    "body": "Permission denied: anonymous token lacks permission 'key:read' on \"app/config/b\". The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/kv/locks/leader": {
+    "body": "Permission denied: anonymous token lacks permission 'key:read' on \"locks/leader\". The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/operator/autopilot/configuration": {
+    "body": "Permission denied: anonymous token lacks permission 'operator:read'. The anonymous token is used implicitly when a request does not specify a token.",
+    "status": 403
+  },
+  "/v1/query": [],
+  "/v1/query/<query:geo->": {
+    "body": "Permission denied",
+    "status": 403
+  },
+  "/v1/query/<query:web-q>": {
+    "body": "Permission denied",
+    "status": 403
+  },
+  "/v1/query/geo-db/execute": {
+    "Backend": 0,
+    "ConsistencyLevel": "leader",
+    "DNS": {
+      "TTL": "30s"
+    },
+    "Datacenter": "unsu-ref",
+    "Failovers": 0,
+    "Index": 1,
+    "KnownLeader": true,
+    "LastContact": 0,
+    "Nodes": [],
+    "NotModified": false,
+    "PeerName": "",
+    "ResultsFilteredByACLs": false,
+    "Service": "db"
+  },
+  "/v1/query/geo-db/explain": {
+    "body": "Permission denied",
+    "status": 403
+  },
+  "/v1/query/web-q/execute": {
+    "Backend": 0,
+    "ConsistencyLevel": "leader",
+    "DNS": {
+      "TTL": "10s"
+    },
+    "Datacenter": "unsu-ref",
+    "Failovers": 0,
+    "Index": 1,
+    "KnownLeader": true,
+    "LastContact": 0,
+    "Nodes": [],
+    "NotModified": false,
+    "PeerName": "",
+    "ResultsFilteredByACLs": false,
+    "Service": "web"
+  },
+  "/v1/session/info/<session:holder>": [],
+  "/v1/session/list": [],
+  "/v1/session/node/client-1": []
+}

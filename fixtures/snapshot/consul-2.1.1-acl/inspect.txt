@@ -1,0 +1,29 @@
+ ID           2-74-1798588753489
+ Size         29111
+ Index        74
+ Term         2
+ Version      1
+
+ Type                        Count      Size
+ ----                        ----       ----
+ Register                    21         14.3KB
+ ACLToken                    7          2.9KB
+ ACLPolicy                   4          1.8KB
+ ConnectCA                   1          1.2KB
+ ConnectCAProviderState      1          1.1KB
+ Index                       37         1.1KB
+ CoordinateBatchUpdate       6          1KB
+ SystemMetadata              6          929B
+ ACLAuthMethod               1          790B
+ KVS                         8          775B
+ PreparedQuery               2          678B
+ ACLRole                     1          454B
+ Session                     2          376B
+ ACLBindingRule              2          344B
+ Tombstone                   3          216B
+ Autopilot                   1          207B
+ ConnectCAConfig             1          195B
+ FederationState             1          144B
+ ChunkingState               1          12B
+ ----                        ----       ----
+ Total                                  28.4KB

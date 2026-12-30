@@ -1,0 +1,13 @@
+# Facts of this recording (CR-1, CR-2), written by hand after running populate.sh.
+# All files come from one run; indexes, IDs, secrets, times and coordinates differ between runs.
+recorded = "2026-12-30"
+consul_image = "docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04"
+consul_version = "Consul v2.1.1"
+cluster = "started and removed by populate.sh: 3 servers, 1 client agent, datacenter unsu-ref, server.hcl (ACLs on, default_policy deny), internal network 10.92.80.0/24, static addresses, no port published"
+script = "populate.sh (calls ../consul-2.1.1/populate.sh for the state, oracle.json and the snapshot)"
+snapshot = "GET /v1/snapshot on the client agent with the management token, taken after oracle.json and before the ACL routes were asked; nothing was written in between"
+inspect = "consul snapshot inspect [-format=json] in the client container"
+podman = "5.4.2"
+oracle_determinism = "oracle.json, oracle-acl.json, oracle-limited.json and oracle-none.json from three fresh-cluster runs are byte-identical"
+secrets = "Every secret was drawn for this run by the cluster or by populate.sh and ended with the cluster, which is destroyed: they protect nothing. snapshot.snap holds the Connect CA private key (type 14), the SecretIDs of all tokens (type 17) and the server management token (type 31); oracle-acl.raw.json holds the SecretIDs, which a test needs to ask as these tokens. The private key of the auth method was never stored: only its public half is in the files. Secret scanners may flag them."
+expiry = "The token `expiring` lives until 2126-01-01T00:00:00Z, so that a test always finds it alive. EXPIRES=1m populate.sh DIR makes an archive with one that expires."
