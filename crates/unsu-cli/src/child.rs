@@ -12,7 +12,7 @@ use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::os::unix::process::CommandExt as _;
 use std::process::{ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, process};
 
 use nix::errno::Errno;
@@ -31,6 +31,8 @@ use crate::io::{Exit, Io, Stop};
 pub(crate) const GRACE: Duration = Duration::from_secs(5);
 /// Between two looks whether anybody is left.
 const LOOK: Duration = Duration::from_millis(50);
+/// The most to wait until all have stopped before the first signal.
+const STOP: Duration = Duration::from_secs(1);
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
 /// there is nothing to run.
@@ -135,9 +137,10 @@ impl Tree {
         }
     }
 
-    /// Sends `signals` to all of them, also to those that are stopped.
-    fn send(&mut self, signals: &[Signal]) {
-        self.stop();
+    /// Sends `signals` to all of them, also to those that are stopped, when all have stopped or after
+    /// `limit`.
+    async fn send(&mut self, signals: &[Signal], limit: Duration) {
+        self.stop(limit).await;
         for signal in signals {
             self.signal(*signal);
         }
@@ -145,19 +148,22 @@ impl Tree {
     }
 
     /// Stops all of them. Else one that ends by a signal could have started another since the last look,
-    /// and nobody would know whose that is. Not for ever: one that hangs in the kernel does not stop.
-    fn stop(&mut self) {
+    /// and nobody would know whose that is. On a busy host it takes a while until a process stops; one
+    /// that hangs in the kernel does not.
+    async fn stop(&mut self, limit: Duration) {
+        let began = Instant::now();
         let mut was_quiet = false;
-        for _ in 0..20 {
+        loop {
             self.look();
             let mut found = self.found.iter();
             let is_quiet = found.all(|p| p.is_stopped || is_of_another_user(p.id));
             // What was started before the last one stopped can be missing in the first such look.
-            if is_quiet && was_quiet {
+            if is_quiet && was_quiet || began.elapsed() >= limit {
                 return;
             }
             was_quiet = is_quiet;
             self.signal(Signal::SIGSTOP);
+            sleep(Duration::from_millis(5)).await;
         }
     }
 
@@ -180,8 +186,10 @@ impl Tree {
     /// Kills them, and those that they start meanwhile. Not for ever: one that hangs in the kernel, or
     /// belongs to another user, stays.
     async fn kill(&mut self) {
+        let mut limit = STOP;
         for _ in 0..20 {
-            self.send(&[Signal::SIGKILL]);
+            self.send(&[Signal::SIGKILL], limit).await;
+            limit = 2 * LOOK;
             sleep(LOOK).await;
             if !self.look() {
                 return;
@@ -242,11 +250,12 @@ impl Child {
         over: impl Future<Output = ()>,
     ) -> io::Result<Ended> {
         let both = [signal, Signal::SIGTERM];
-        self.tree.send(if signal == Signal::SIGTERM {
+        let signals = if signal == Signal::SIGTERM {
             &both[1..]
         } else {
             &both
-        });
+        };
+        self.tree.send(signals, STOP).await;
         let (process, tree) = (&mut self.process, &mut self.tree);
         let ended = async {
             loop {
@@ -413,7 +422,7 @@ impl Run for Guard {
             })
         }));
         if !told.ends_with(ENDING) {
-            tree.send(&[Signal::SIGTERM]);
+            tree.send(&[Signal::SIGTERM], STOP).await;
             let gone = async {
                 while tree.look() {
                     sleep(LOOK).await;
@@ -433,7 +442,6 @@ mod tests {
     use std::fs;
     use std::os::unix::process::ExitStatusExt as _;
     use std::path::Path;
-    use std::time::Instant;
 
     use super::*;
 

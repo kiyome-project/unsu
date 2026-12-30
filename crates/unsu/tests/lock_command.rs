@@ -912,23 +912,37 @@ fn one_whose_parent_has_ended_is_killed() {
 fn a_command_of_another_user_keeps_the_lock() {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
-    // For a program with the setuid bit. CI is root, `./dev` only with `PRIVILEGED=1`.
+    // To give the command to somebody else. CI is root, `./dev` only with `PRIVILEGED=1`.
     if fs::metadata("/proc/self").unwrap().uid() != 0 {
         println!("skipped: this test needs root");
         return;
     }
     let place = Place::new();
-    let open = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
-    open(place.dir.path(), 0o755).unwrap();
-    let python = place.file("python");
-    fs::copy("/usr/bin/python3", &python).unwrap();
-    open(&python, 0o4755).unwrap();
-    let script = "import os, sys, time; os.setuid(0); \
-                  print(os.getpid(), file=open(sys.argv[1], 'w')); time.sleep(1000)";
+    fs::set_permissions(place.dir.path(), fs::Permissions::from_mode(0o777)).unwrap();
+    // The other way round than `sudo`, as only root can write the coverage: root that may not signal others.
+    let script = "echo $$ > F/pid; exec sleep 1000";
     let start = || {
         let _ = fs::remove_file(place.file("pid"));
-        let args = ["-shell=false", "w", "F/python", "-c", script, "F/pid"];
-        let child = place.lock(&args).uid(1000).gid(1000).spawn().unwrap();
+        let args = [
+            "-shell=false",
+            "w",
+            "setpriv",
+            "--reuid=1000",
+            "sh",
+            "-c",
+            script,
+        ];
+        let lock = place.lock(&args);
+        let mut child = Command::new("setpriv");
+        child
+            .arg("--bounding-set=-kill")
+            .arg(lock.get_program())
+            .args(lock.get_args())
+            .env("CONSUL_HTTP_ADDR", &place.addr)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let child = child.spawn().unwrap();
         wait_until("the command", BOUND, || {
             fs::read_to_string(place.file("pid")).is_ok_and(|t| t.ends_with('\n'))
         });
