@@ -1,6 +1,6 @@
 """What the cases of M9 share: Consul agents on an internal podman network of their own (static addresses, joined by address, no
 port published), HTTP to them, a reader of the packets to port 8300, a watcher of the catalog. Black box, Python standard library.
-`lab.py net IFACE` runs in podman's network namespace: requests come as JSON lines on stdin, answers and RPC calls go to stdout.
+`lab.py dns HOST NAME TYPE` and `lab.py net IFACE` run in podman's network namespace; to the second requests come as JSON lines on stdin, answers and RPC calls go to stdout.
 """
 import base64, datetime, json, os, queue, re, socket, struct, subprocess, sys, threading, time, urllib.error, urllib.request
 
@@ -30,10 +30,99 @@ def one_request(q):
     emit(r | {"took": time.time() - at})
 
 
-class Tap:
-    """The msgpack-RPC calls (first byte 0x04) to port 8300 from the packets on the bridge; other connections only by first byte."""
+def proto(b):
+    """A protobuf message without its schema: [field, value] pairs. A field of bytes is a text if all of it is printable, else a
+    message if it reads as one, else hex."""
+    out, i = [], 0
 
-    def __init__(self, iface):
+    def varint():
+        nonlocal i
+        v = n = 0
+        while True:
+            v, n, i = v | (b[i] & 127) << n, n + 7, i + 1
+            if b[i - 1] < 128:
+                return v
+    while i < len(b):
+        key = varint()
+        if key & 7 == 0:
+            out.append([key >> 3, varint()])
+        elif key & 7 in (1, 5):
+            n = 8 if key & 7 == 1 else 4
+            out.append([key >> 3, "fixed " + b[i:i + n].hex()])
+            i += n
+        elif key & 7 == 2 and key >> 3:
+            n = varint()
+            v, i = b[i:i + n], i + n
+            if len(v) != n:
+                raise ValueError
+            if v and all(31 < c < 127 for c in v):
+                out.append([key >> 3, v.decode()])
+                continue
+            try:
+                out.append([key >> 3, proto(v)])
+            except (ValueError, IndexError):
+                out.append([key >> 3, "hex " + v.hex()])
+        else:
+            raise ValueError
+    return out
+
+
+def message(*fields):
+    """The hex of a protobuf message from (field, number, text or message in hex as bytes)."""
+    def varint(v):
+        return bytes([v & 127 | 128]) + varint(v >> 7) if v > 127 else bytes([v])
+    out = b""
+    for k, v in fields:
+        out += varint(k << 3) + varint(v) if isinstance(v, int) else varint(k << 3 | 2) + varint(len(v)) + (v if isinstance(v, bytes) else v.encode())
+    return out
+
+
+def subscription(topic, key=None, *more):
+    """A request of Subscribe: 1 topic, 5 datacenter, 9 every key, 10 one key; more: other fields."""
+    return message((1, topic), *more, (5, "dc1"), (9, 1) if key is None else (10, message((1, key))))
+
+
+def show(m):
+    return "{" + ", ".join(f"{k}: " + (show(v) if isinstance(v, list) else json.dumps(v)) for k, v in m) + "}"
+
+
+class H2:
+    """One direction of an HTTP/2 connection with gRPC: told every call's headers, messages, RST_STREAM and GOAWAY. Needs `hpack` from PyPI."""
+
+    def __init__(self, tell, preface):
+        import hpack
+        self.tell, self.preface, self.hpack, self.half = tell, 24 if preface else 0, hpack.Decoder(), {}
+
+    def data(self, buf):
+        if self.preface:
+            if len(buf) < 24:
+                return
+            del buf[:24]
+            self.preface = 0
+        while len(buf) >= 9 and len(buf) >= 9 + (n := int.from_bytes(buf[:3], "big")):
+            typ, flags, sid, d = buf[3], buf[4], int.from_bytes(buf[5:9], "big") & 0x7FFFFFFF, bytes(buf[9:9 + n])
+            del buf[:9 + n]
+            if typ in (0, 1) and flags & 8:
+                d = d[1:len(d) - d[0]]
+            if typ == 0:
+                h = self.half.setdefault(sid, bytearray())
+                h += d
+                while len(h) >= 5 and len(h) >= 5 + (n := int.from_bytes(h[1:5], "big")):
+                    self.tell(sid, "message", h[5:5 + n].hex())
+                    del h[:5 + n]
+            elif typ == 1:
+                self.tell(sid, "headers", {k: v for k, v in self.hpack.decode(d[5:] if flags & 32 else d)})
+            elif typ in (3, 7):
+                self.tell(sid, "RST_STREAM" if typ == 3 else "GOAWAY", d.hex())
+            if flags & 1 and typ < 2:
+                self.tell(sid, "end", None)
+
+
+class Tap:
+    """The msgpack-RPC calls (first byte 0x04) and the gRPC calls (0x08) to port 8300 from the packets on the bridge; other connections only by first byte."""
+
+    def __init__(self, iface, grpc=False):
+        self.grpc, self.h2 = grpc, {}
         self.flows, self.kind, self.streams, self.half, self.calls = {}, {}, {}, {}, {}
         self.sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
@@ -60,6 +149,11 @@ class Tap:
         if up and conn not in self.kind:
             self.kind[conn] = buf.pop(0)
             emit({"kind": "conn", "at": t, "from": flow[0], "to": flow[2], "first": self.kind[conn]})
+            if self.kind[conn] == 8 and self.grpc:
+                for f in (conn, conn[2:] + conn[:2]):
+                    self.h2[f] = H2(lambda sid, what, v, f=f: emit({"kind": "grpc", "at": time.time(), "from": f[0], "to": f[2], "conn": conn, "stream": sid, "what": what, "value": v}), f == conn)
+        if self.kind.get(conn) == 8 and self.grpc:
+            return self.h2[flow].data(buf)
         if self.kind.get(conn) != 4:
             return buf.clear()
         while len(buf) >= 12:
@@ -107,11 +201,38 @@ class Tap:
                 self.data(t, flow, f[1])
 
 
-def net(iface):
-    threading.Thread(target=Tap(iface).run, daemon=True).start()
+def net(iface, grpc=""):
+    threading.Thread(target=Tap(iface, bool(grpc)).run, daemon=True).start()
     emit({"kind": "ready"})
     for line in sys.stdin:
         threading.Thread(target=one_request, args=(json.loads(line),), daemon=True).start()
+
+
+def ask_dns(host, name, typ):
+    """One question by UDP: prints the code and all records."""
+    q = b"\x12\x34\x01\x00\0\1\0\0\0\0\0\0" + b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + b"\0" + struct.pack(">HH", int(typ), 1)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(20)
+    s.sendto(q, (host, 8600))
+    r = s.recv(65535)
+
+    def read(i):
+        out = []
+        while r[i]:
+            if r[i] >= 192:
+                return ".".join(out + [read((r[i] & 63) << 8 | r[i + 1])[0]]), i + 2
+            out.append(r[i + 1:i + 1 + r[i]].decode())
+            i += 1 + r[i]
+        return ".".join(out), i + 1
+    i, out = read(12)[1] + 4, []
+    for _ in range(sum(struct.unpack(">HHH", r[6:12]))):
+        who, i = read(i)
+        t, _, _, n = struct.unpack(">HHIH", r[i:i + 10])
+        i += 10
+        out.append(f"{who} " + (f"A {socket.inet_ntoa(r[i:i + 4])}" if t == 1 else f"SRV {struct.unpack('>H', r[i + 4:i + 6])[0]} {read(i + 6)[0]}" if t == 33 else
+                                f"{ {2: 'NS', 5: 'CNAME', 12: 'PTR'}[t]} {read(i)[0]}" if t in (2, 5, 12) else f"type {t}"))
+        i += n
+    print("NOERROR FORMERR SERVFAIL NXDOMAIN NOTIMP REFUSED".split()[r[3] & 15], "; ".join(out))
 
 
 # ---- on the host
@@ -152,8 +273,9 @@ def flat(d, pre=""):
 class Lab:
     """name: of the case; third: the third number of its /24 in run 1, 10.92.third.0; each run after it takes 10 more, so that runs go side by side."""
 
-    def __init__(self, name, third, run):
+    def __init__(self, name, third, run, grpc=False):
         self.name, self.p, self.run, self.iface = name, f"10.92.{third + 10 * int(run) - 10}.", run, f"m9{name}r{run}"
+        self.taps_grpc, self.helpers = grpc, []
         self.net, self.pre = "unsu_" + self.iface, self.iface + "-"
         self.lines, self.events, self.ids, self.waiting, self.agents, self.lock = [], [], 0, {}, {}, threading.Lock()
         self.image = re.search(r"image: (docker.io/hashicorp/consul:\S+)", open(HERE + "/../../../devenv/compose.yaml").read())[1]
@@ -165,6 +287,9 @@ class Lab:
 
     def __exit__(self, *exc):
         self.stop = True
+        for p in self.helpers:
+            p.stdin.close()
+            p.wait()
         if self.child:
             self.child.stdin.close()
             self.child.wait()
@@ -190,7 +315,7 @@ class Lab:
             self.put(n, name, text)
         podman("start", self.pre + n)
         if not self.child:
-            self.child = subprocess.Popen(["podman", "unshare", "--rootless-netns", "python3", "-B", HERE + "/lab.py", "net", self.iface], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.child = subprocess.Popen(["podman", "unshare", "--rootless-netns", "python3", "-B", HERE + "/lab.py", "net", self.iface, *(["grpc"] if self.taps_grpc else [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             assert "ready" in self.child.stdout.readline()
             threading.Thread(target=self.read, daemon=True).start()
 
@@ -268,6 +393,10 @@ class Lab:
     def get(self, n, path, **kw):
         return self.send(n, path, **kw).get()
 
+    def dns(self, n, name, typ):
+        r = subprocess.run(["podman", "unshare", "--rootless-netns", "python3", "-B", HERE + "/lab.py", "dns", self.agents[n], name, str(typ)], capture_output=True, text=True)
+        return r.stdout.strip() or r.stderr.strip().splitlines()[-1]
+
     def do(self, n, path, body=None, method="PUT", quiet=False):
         a = self.get(n, path, method=method, body=body)
         if not quiet or a.code != 200:
@@ -322,6 +451,37 @@ class Lab:
             b = {k: v for k, v in b.items() if k in ("Service", "Check", "Checks", "Token")}
         return f"   RPC {m['from']} -> {m['to']} {m['method']} " + json.dumps({k: v for k, v in b.items() if k != "Datacenter"}, sort_keys=True)
 
+    def subscribe(self, at, names, skip=()):
+        """Subscribes at a server with sub.py; names: name to request. Notes all that comes, without the headers of an answer that goes on, and without its last frame."""
+        p = subprocess.Popen(["podman", "unshare", "--rootless-netns", "python3", "-B", HERE + "/sub.py", self.agents[at], *[r.hex() for r in names.values()]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.helpers.append(p)
+
+        def loop():
+            for m in map(json.loads, p.stdout):
+                n = list(names)[m["i"]]
+                if m["what"] == "headers" and "grpc-status" not in m["value"] or m["what"] in ("closed", "end"):
+                    continue
+                self.say(f"   [{n}] {m['what']} " + (show(proto(bytes.fromhex(m["value"]))) if m["what"] == "message" else json.dumps(m["value"] or "")), m["at"])
+        for n, r in names.items():
+            self.say(f"   [{n}] subscribes at {at}: {show(proto(r))}")
+        threading.Thread(target=loop, daemon=True).start()
+        return p
+
+    def grpc(self, frm, since=0, messages=True):
+        """Notes the gRPC of an agent with its servers."""
+        for m in list(self.events):
+            if m["kind"] == "grpc" and frm in (m["from"], m["to"]) and m["at"] >= since:
+                v = m["value"]
+                if m["what"] == "message":
+                    v = show(proto(bytes.fromhex(v)))
+                    if m["from"] != frm and not messages:
+                        continue
+                elif m["what"] == "headers":
+                    if "grpc-status" not in v:
+                        continue
+                    v = json.dumps(v)
+                self.say(f"   gRPC {m['from']} -> {m['to']}, stream {m['stream']}: {m['what']} {v or ''}", m["at"])
+
     def output(self, n):
         return subprocess.run(["podman", "logs", self.pre + n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.splitlines()
 
@@ -347,4 +507,4 @@ def changes(old, new):
 
 
 if __name__ == "__main__":
-    net(sys.argv[2])
+    {"net": net, "dns": ask_dns}[sys.argv[1]](*sys.argv[2:])

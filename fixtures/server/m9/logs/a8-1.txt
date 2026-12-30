@@ -1,0 +1,244 @@
+   5.476    RPC c1 -> s1 Health.NodeChecks {"Datacenter": "dc1", "Node": "c1"}
+   6.449 c1: PUT /v1/agent/service/register {"Name": "http", "Check": {"TTL": "1h"}} -> 200
+   6.473    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "Datacenter": "dc1", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}}
+   6.477    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "Check": {"CheckID": "service:http", "Name": "Service 'http' check", "Node": "c1", "ServiceID": "http", "ServiceName": "http", "Status": "critical", "Type": "ttl"}, "Datacenter": "dc1", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "http", "Service": "http", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}}
+   6.488    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "Check": {"CheckID": "service:file", "Name": "Service 'file' check", "Node": "c1", "ServiceID": "file", "ServiceName": "file", "Status": "passing", "Type": "ttl"}, "Datacenter": "dc1", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "file", "Service": "file", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}, "Token": "not-a-secret"}
+   6.494 c1: PUT /v1/agent/check/pass/service:http?note=beaten  -> 200
+   6.496    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "Check": {"CheckID": "service:http", "Name": "Service 'http' check", "Node": "c1", "Output": "beaten", "ServiceID": "http", "ServiceName": "http", "Status": "passing", "Type": "ttl"}, "Datacenter": "dc1", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "http", "Service": "http", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}}
+   6.513    c1: LeaveOnTerm True, SkipLeaveOnInt False, LeaveDrainTime 5s
+   6.658    RPC c1 -> s1 Catalog.NodeServiceList {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+   6.659    RPC c1 -> s1 Health.NodeChecks {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+   6.970    RPC c1 -> s1 Catalog.NodeServiceList {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+   6.971    RPC c1 -> s1 Health.NodeChecks {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+  11.790 c2: PUT /v1/agent/service/register {"Name": "http", "Check": {"TTL": "1h"}} -> 200
+  11.833 c2: PUT /v1/agent/check/pass/service:http?note=beaten  -> 200
+  11.856    c2: LeaveOnTerm False, SkipLeaveOnInt True, LeaveDrainTime 5s
+  15.359 === HUP to c1: one more service in a new file
+  15.807    log c1 [INFO]  agent: Caught: signal=hangup
+  15.842    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:new", "Name": "Service 'new' check", "Node": "c1", "ServiceID": "new", "ServiceName": "new", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "new", "Service": "new", "Weights": {"Passing": 1, "Warning": 1}}}
+  15.858    log c1 [INFO]  agent: Synced service: service=new
+  15.933    catalog of c1: +check.service:new; +service.new
+  19.815    log c1 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=6768e3c8-0528-6dce-3814-af7b44c3740d&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.93.1:53: no such host"
+  20.326 === HUP to c1: the service of the first file has a port now
+  20.451    log c1 [INFO]  agent: Caught: signal=hangup
+  20.463    RPC c1 -> s1 Catalog.Register {"Service": {"ID": "file", "Port": 5, "Service": "file", "Weights": {"Passing": 1, "Warning": 1}}}
+  20.473    log c1 [INFO]  agent: Synced service: service=file
+  20.506    catalog of c1: service.file.Port: null -> 5
+  24.962 === HUP to c1: a file that cannot be read
+  25.116    log c1 [INFO]  agent: Caught: signal=hangup
+  25.120    log c1 [ERROR] agent: Reload config failed: error="failed to parse /consul/config/new.json: unexpected end of JSON input"
+  29.631 === HUP to c1: the file is empty of services
+  29.769    log c1 [INFO]  agent: Caught: signal=hangup
+  29.794    RPC c1 -> s1 Catalog.Deregister {"Node": "c1", "ServiceID": "new"}
+  29.800    log c1 [INFO]  agent: Deregistered service: service=new
+  29.879    catalog of c1: -check.service:new; -service.new
+  34.251 === HUP to c1: bind address changed
+  34.390    log c1 [INFO]  agent: Caught: signal=hangup
+  38.800 === TERM to c1
+  38.863    log c1 [INFO]  agent: Caught: signal=terminated
+  38.863    log c1 [INFO]  agent: Gracefully shutting down agent...
+  38.863    log c1 [INFO]  agent.client: client starting leave
+  39.241    log c1 [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+  39.242    log s1 [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+  39.242    log s1 [INFO]  agent.server: deregistering member: member=c1 partition=default reason=left
+  39.321    catalog of c1: -check.serfHealth; -check.service:file; -check.service:http; node.Address: "10.92.93.21" -> null; node.Datacenter: "dc1" -> null; node.ID: "00000000-0000-4000-8000-000000000902" -> null; node.Meta.consul-version: "2.1.1" -> null; node.Node: "c1" -> null; node.TaggedAddresses.lan: "10.92.93.21" -> null; node.TaggedAddresses.lan_ipv4: "10.92.93.21" -> null; node.TaggedAddresses.wan: "10.92.93.21" -> null; node.TaggedAddresses.wan_ipv4: "10.92.93.21" -> null; -service.file; -service.http
+  42.442    log c1 [INFO]  agent: Graceful exit completed
+  42.442    log c1 [INFO]  agent: Requesting shutdown
+  42.442    log c1 [INFO]  agent.client: shutting down client
+  42.448    log c1 [INFO]  agent: consul client down
+  42.448    log c1 [INFO]  agent: shutdown complete
+  42.448    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+  42.448    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+  42.448    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.93.11:8300 error="rpc error making call: EOF"
+  42.448    log c1 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+  42.448    log c1 [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: EOF"
+  42.448    log c1 [INFO]  agent: Waiting for endpoints to shut down
+  42.448    log c1 [INFO]  agent: Endpoints down
+  42.448    log c1 [INFO]  agent: Exit code: code=0
+  46.054    c1 has ended, exit code 0
+  46.054       c1 took 7.3 s
+  66.260       member s1: status 1
+  66.260       member c1: status 3
+  66.260       member c2: status 1
+  66.263       nodes of the catalog: c2, s1
+  66.263 === c1 starts
+  67.270    catalog of c1: +check.serfHealth; node.Address: null -> "10.92.93.21"; node.Datacenter: null -> "dc1"; node.ID: null -> "00000000-0000-4000-8000-000000000902"; node.Meta.consul-version: null -> "2.1.1"; node.Node: null -> "c1"
+  69.718    RPC c1 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c1"}
+  69.718    RPC c1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c1"}
+  69.720    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}}
+  69.730    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:file", "Name": "Service 'file' check", "Node": "c1", "ServiceID": "file", "ServiceName": "file", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "file", "Port": 5, "Service": "file", "Weights": {"Passing": 1, "Warning": 1}}}
+  69.735    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:http", "Name": "Service 'http' check", "Node": "c1", "Output": "beaten", "ServiceID": "http", "ServiceName": "http", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "http", "Service": "http", "Weights": {"Passing": 1, "Warning": 1}}}
+  69.826    catalog of c1: +check.service:file; +check.service:http; node.TaggedAddresses.lan: null -> "10.92.93.21"; node.TaggedAddresses.lan_ipv4: null -> "10.92.93.21"; node.TaggedAddresses.wan: null -> "10.92.93.21"; node.TaggedAddresses.wan_ipv4: null -> "10.92.93.21"; +service.file; +service.http
+  81.961 === INT to c1
+  82.020    log c1 [INFO]  agent: Caught: signal=interrupt
+  82.021    log c1 [INFO]  agent: Gracefully shutting down agent...
+  82.021    log c1 [INFO]  agent.client: client starting leave
+  82.239    log c1 [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+  82.239    log s1 [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+  82.239    log s1 [INFO]  agent.server: deregistering member: member=c1 partition=default reason=left
+  82.317    catalog of c1: -check.serfHealth; -check.service:file; -check.service:http; node.Address: "10.92.93.21" -> null; node.Datacenter: "dc1" -> null; node.ID: "00000000-0000-4000-8000-000000000902" -> null; node.Meta.consul-version: "2.1.1" -> null; node.Node: "c1" -> null; node.TaggedAddresses.lan: "10.92.93.21" -> null; node.TaggedAddresses.lan_ipv4: "10.92.93.21" -> null; node.TaggedAddresses.wan: "10.92.93.21" -> null; node.TaggedAddresses.wan_ipv4: "10.92.93.21" -> null; -service.file; -service.http
+  85.638    log c1 [INFO]  agent: Graceful exit completed
+  85.638    log c1 [INFO]  agent: Requesting shutdown
+  85.638    log c1 [INFO]  agent.client: shutting down client
+  92.848    log c1 [INFO]  agent: consul client down
+  92.848    log c1 [INFO]  agent: shutdown complete
+  92.848    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+  92.848    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.93.11:8300 error="rpc error making call: EOF"
+  92.848    log c1 [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: EOF"
+  92.848    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+  92.848    log c1 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+  92.849    log c1 [INFO]  agent: Waiting for endpoints to shut down
+  92.849    log c1 [INFO]  agent: Endpoints down
+  92.849    log c1 [INFO]  agent: Exit code: code=0
+  96.653    c1 has ended, exit code 0
+  96.654       c1 took 14.7 s
+ 117.129       member s1: status 1
+ 117.129       member c1: status 3
+ 117.129       member c2: status 1
+ 117.132       nodes of the catalog: c2, s1
+ 117.132 === c1 starts
+ 118.340    catalog of c1: +check.serfHealth; node.Address: null -> "10.92.93.21"; node.Datacenter: null -> "dc1"; node.ID: null -> "00000000-0000-4000-8000-000000000902"; node.Meta.consul-version: null -> "2.1.1"; node.Node: null -> "c1"
+ 119.538    RPC c1 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c1"}
+ 119.539    RPC c1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c1"}
+ 119.540    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}}
+ 119.547    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:http", "Name": "Service 'http' check", "Node": "c1", "Output": "beaten", "ServiceID": "http", "ServiceName": "http", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "http", "Service": "http", "Weights": {"Passing": 1, "Warning": 1}}}
+ 119.558    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:file", "Name": "Service 'file' check", "Node": "c1", "ServiceID": "file", "ServiceName": "file", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "file", "Port": 5, "Service": "file", "Weights": {"Passing": 1, "Warning": 1}}}
+ 119.619    catalog of c1: +check.service:file; +check.service:http; node.TaggedAddresses.lan: null -> "10.92.93.21"; node.TaggedAddresses.lan_ipv4: null -> "10.92.93.21"; node.TaggedAddresses.wan: null -> "10.92.93.21"; node.TaggedAddresses.wan_ipv4: null -> "10.92.93.21"; +service.file; +service.http
+ 133.112 c1: PUT /v1/agent/leave  -> 200
+ 133.113    log c1 [INFO]  agent.client: client starting leave
+ 133.431    log c1 [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+ 133.544    log s1 [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+ 133.544    log s1 [INFO]  agent.server: deregistering member: member=c1 partition=default reason=left
+ 133.631    catalog of c1: -check.serfHealth; -check.service:file; -check.service:http; node.Address: "10.92.93.21" -> null; node.Datacenter: "dc1" -> null; node.ID: "00000000-0000-4000-8000-000000000902" -> null; node.Meta.consul-version: "2.1.1" -> null; node.Node: "c1" -> null; node.TaggedAddresses.lan: "10.92.93.21" -> null; node.TaggedAddresses.lan_ipv4: "10.92.93.21" -> null; node.TaggedAddresses.wan: "10.92.93.21" -> null; node.TaggedAddresses.wan_ipv4: "10.92.93.21" -> null; -service.file; -service.http
+ 136.831    log c1 [INFO]  agent: Requesting shutdown
+ 136.832    log c1 [INFO]  agent.client: shutting down client
+ 144.330    log c1 [INFO]  agent: consul client down
+ 144.330    log c1 [INFO]  agent: shutdown complete
+ 144.330    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/leave from=10.92.93.1:36538 latency=11.217563015s
+ 144.330    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.93.11:8300 error="rpc error making call: EOF"
+ 144.330    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+ 144.330    log c1 [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: EOF"
+ 144.330    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/leave
+ 144.330    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/leave
+ 144.330    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+ 144.331    log c1 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+ 144.332    log c1 [INFO]  agent: Waiting for endpoints to shut down
+ 144.332    log c1 [INFO]  agent: Endpoints down
+ 144.332    log c1 [INFO]  agent: Exit code: code=0
+ 144.465    c1 has ended, exit code 0
+ 144.465       c1 took 11.4 s
+ 164.792       member c1: status 3
+ 164.792       member c2: status 1
+ 164.792       member s1: status 1
+ 164.795       nodes of the catalog: c2, s1
+ 164.795 === c1 starts
+ 165.189    catalog of c1: +check.serfHealth; node.Address: null -> "10.92.93.21"; node.Datacenter: null -> "dc1"; node.ID: null -> "00000000-0000-4000-8000-000000000902"; node.Meta.consul-version: null -> "2.1.1"; node.Node: null -> "c1"
+ 166.336    RPC c1 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c1"}
+ 166.337    RPC c1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c1"}
+ 166.337    RPC c1 -> s1 Catalog.Register {"Address": "10.92.93.21", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.93.21", "lan_ipv4": "10.92.93.21", "wan": "10.92.93.21", "wan_ipv4": "10.92.93.21"}}
+ 166.345    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:file", "Name": "Service 'file' check", "Node": "c1", "ServiceID": "file", "ServiceName": "file", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "file", "Port": 5, "Service": "file", "Weights": {"Passing": 1, "Warning": 1}}}
+ 166.355    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:http", "Name": "Service 'http' check", "Node": "c1", "Output": "beaten", "ServiceID": "http", "ServiceName": "http", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "http", "Service": "http", "Weights": {"Passing": 1, "Warning": 1}}}
+ 166.435    catalog of c1: +check.service:file; +check.service:http; node.TaggedAddresses.lan: null -> "10.92.93.21"; node.TaggedAddresses.lan_ipv4: null -> "10.92.93.21"; node.TaggedAddresses.wan: null -> "10.92.93.21"; node.TaggedAddresses.wan_ipv4: null -> "10.92.93.21"; +service.file; +service.http
+ 180.027 === TERM to c2
+ 180.070    log c2 [INFO]  agent: Caught: signal=terminated
+ 180.070    log c2 [INFO]  agent: Graceful shutdown disabled. Exiting
+ 180.070    log c2 [INFO]  agent: Requesting shutdown
+ 180.070    log c2 [INFO]  agent.client: shutting down client
+ 180.070    log c2 [WARN]  agent.client.serf.lan: serf: Shutdown without a Leave
+ 180.609    log c2 [INFO]  agent: consul client down
+ 180.609    log c2 [INFO]  agent: shutdown complete
+ 180.609    log c2 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+ 180.609    log c2 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+ 180.609    log c2 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+ 180.609    log c2 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.93.11:8300 error="rpc error making call: EOF"
+ 180.609    log c2 [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: EOF"
+ 180.609    log c2 [INFO]  agent: Waiting for endpoints to shut down
+ 180.609    log c2 [INFO]  agent: Endpoints down
+ 180.609    log c2 [INFO]  agent: Exit code: code=1
+ 180.988    c2 has ended, exit code 1
+ 180.988       c2 took 1.0 s
+ 185.284    log s1 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c2 10.92.93.22
+ 185.322    catalog of c2: check.serfHealth.Output: "Agent alive and reachable" -> "Agent not live or unreachable"; check.serfHealth.Status: "passing" -> "critical"
+ 201.635       member s1: status 1
+ 201.635       member c1: status 1
+ 201.635       member c2: status 4
+ 201.640       nodes of the catalog: c1, c2, s1
+ 201.640 === c2 starts
+ 202.189    RPC c2 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 202.193    RPC c2 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 202.194    RPC c2 -> s1 Catalog.Register {"Address": "10.92.93.22", "ID": "00000000-0000-4000-8000-000000000903", "Node": "c2", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.93.22", "lan_ipv4": "10.92.93.22", "wan": "10.92.93.22", "wan_ipv4": "10.92.93.22"}}
+ 202.229    catalog of c2: check.serfHealth.Output: "Agent not live or unreachable" -> "Agent alive and reachable"; check.serfHealth.Status: "critical" -> "passing"
+ 202.263    RPC c2 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 202.265    RPC c2 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 216.994 === INT to c2
+ 217.124    log c2 [INFO]  agent: Caught: signal=interrupt
+ 217.126    log c2 [INFO]  agent: Graceful shutdown disabled. Exiting
+ 217.126    log c2 [INFO]  agent: Requesting shutdown
+ 217.127    log c2 [INFO]  agent.client: shutting down client
+ 217.127    log c2 [WARN]  agent.client.serf.lan: serf: Shutdown without a Leave
+ 217.145    log c2 [INFO]  agent: consul client down
+ 217.145    log c2 [INFO]  agent: shutdown complete
+ 217.145    log c2 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+ 217.145    log c2 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.93.11:8300 error="rpc error making call: EOF"
+ 217.145    log c2 [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: EOF"
+ 217.145    log c2 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+ 217.145    log c2 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+ 217.145    log c2 [INFO]  agent: Waiting for endpoints to shut down
+ 217.146    log c2 [INFO]  agent: Endpoints down
+ 217.146    log c2 [INFO]  agent: Exit code: code=1
+ 217.993    c2 has ended, exit code 1
+ 217.993       c2 took 1.0 s
+ 222.881    log s1 [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c2 10.92.93.22
+ 222.961    catalog of c2: check.serfHealth.Output: "Agent alive and reachable" -> "Agent not live or unreachable"; check.serfHealth.Status: "passing" -> "critical"
+ 238.799       member s1: status 1
+ 238.799       member c1: status 1
+ 238.799       member c2: status 4
+ 238.804       nodes of the catalog: c1, c2, s1
+ 238.804 === c2 starts
+ 239.258    RPC c2 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 239.263    RPC c2 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 239.264    RPC c2 -> s1 Catalog.Register {"Address": "10.92.93.22", "ID": "00000000-0000-4000-8000-000000000903", "Node": "c2", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.93.22", "lan_ipv4": "10.92.93.22", "wan": "10.92.93.22", "wan_ipv4": "10.92.93.22"}}
+ 239.357    catalog of c2: check.serfHealth.Output: "Agent not live or unreachable" -> "Agent alive and reachable"; check.serfHealth.Status: "critical" -> "passing"
+ 241.547    RPC c2 -> s1 Catalog.NodeServiceList {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 241.550    RPC c2 -> s1 Health.NodeChecks {"AllowStale": true, "MaxStaleDuration": 2000000000, "Node": "c2"}
+ 254.074 === KILL to s1
+ 254.983    s1 has ended, exit code 137
+ 264.983 === TERM to c1: no server is left
+ 265.077    log c1 [INFO]  agent: Caught: signal=terminated
+ 265.077    log c1 [INFO]  agent: Gracefully shutting down agent...
+ 265.077    log c1 [INFO]  agent.client: client starting leave
+ 265.086    log c1 [INFO]  agent.client.serf.lan: serf: attempting reconnect to s1 10.92.93.11:8301
+ 265.225    log c1 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.93.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.93.21:0->10.92.93.11:8300: i/o timeout"
+ 265.225    log c1 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.93.21:0->10.92.93.11:8300: i/o timeout"
+ 265.225    log c1 [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.92.93.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 265.225    log c1 [WARN]  agent: failed to refresh client feature gates: error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 265.284    log c1 [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c1 10.92.93.21
+ 268.685    log c1 [INFO]  agent: Graceful exit completed
+ 268.685    log c1 [INFO]  agent: Requesting shutdown
+ 268.685    log c1 [INFO]  agent.client: shutting down client
+ 268.699    log c1 [INFO]  agent: consul client down
+ 268.699    log c1 [INFO]  agent: shutdown complete
+ 268.699    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+ 268.699    log c1 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+ 268.699    log c1 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+ 268.700    log c1 [INFO]  agent: Waiting for endpoints to shut down
+ 268.700    log c1 [INFO]  agent: Endpoints down
+ 268.700    log c1 [INFO]  agent: Exit code: code=0
+ 271.810    c1 has ended, exit code 0
+ 271.810       c1 took 6.8 s
+ 271.997 === TERM to c2: no server is left
+ 272.092    log c2 [INFO]  agent: Caught: signal=terminated
+ 272.092    log c2 [INFO]  agent: Graceful shutdown disabled. Exiting
+ 272.092    log c2 [INFO]  agent: Requesting shutdown
+ 272.093    log c2 [INFO]  agent.client: shutting down client
+ 272.093    log c2 [WARN]  agent.client.serf.lan: serf: Shutdown without a Leave
+ 272.108    log c2 [INFO]  agent: consul client down
+ 272.108    log c2 [INFO]  agent: shutdown complete
+ 272.108    log c2 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+ 272.108    log c2 [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+ 272.108    log c2 [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+ 272.108    log c2 [INFO]  agent: Waiting for endpoints to shut down
+ 272.108    log c2 [INFO]  agent: Endpoints down
+ 272.108    log c2 [INFO]  agent: Exit code: code=1
+ 272.305    c2 has ended, exit code 1
+ 272.305       c2 took 0.3 s

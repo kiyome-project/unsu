@@ -224,3 +224,66 @@ Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
 ### 7.3 Rulings
 
 - **M9-Q5**, the case without a server: **refuted** in text and time. It is not `No cluster leader` but `No known Consul servers`, and it comes at once. The agent's own routes work on: confirmed.
+
+## 9. Signals and leaving (A8)
+
+`a8.py`: c1 with the defaults of a client (`leave_on_terminate` true, `skip_leave_on_interrupt` false), c2 with both turned round. Each has a service and a beaten TTL check over HTTP, and a service in a file.
+
+| | c1: SIGTERM, SIGINT | c2: SIGTERM, SIGINT | `PUT /v1/agent/leave` |
+|---|---|---|---|
+| Exit code | **0** | **1** | 0 |
+| Log | `Gracefully shutting down agent...`, `client starting leave`, `Graceful exit completed`, `Exit code: code=0` | `Graceful shutdown disabled. Exiting`, `serf: Shutdown without a Leave`, `Exit code: code=1` | `client starting leave`, `Requesting shutdown` |
+| Time from the signal to the end | 3.5 to 11 s: some 3.2 s after the leave, and at times 7 s more at `shutting down client` | below 1 s | the answer 200 comes at the very end, after 4 to 11 s |
+| Catalog | **node, services and checks are gone 0.2 to 0.6 s after the signal**: the leader removes the node (`deregistering member: ... reason=left`) | all stay; 4 to 6 s later `serfHealth` turns `critical` (`Agent not live or unreachable`) | as for c1 |
+| Member list | `left` | `failed` | `left` |
+
+- **The agent sends no RPC for its leave**: no deregistration, only Serf's leave.
+- **The data directory stays as it is.** After the next start the agent joins, and node, services, checks, status and `Output` of the beats are back with the first sync, 1.5 to 3.5 s after the start. This also holds after a leave: nobody clears its services.
+- Without a server the leave takes the same steps and ends with 0.
+
+**SIGHUP** (`Caught: signal=hangup`) reads the files again, does not end the agent, and syncs at once:
+
+- A service in a new file is registered 30 ms later, a changed one is changed, one that is no longer in the files is deregistered. What came over HTTP stays.
+- A file that cannot be read: `[ERROR] agent: Reload config failed: error="failed to parse ...: unexpected end of JSON input"`; the agent goes on with what it had.
+- A changed `node_name` does nothing and logs nothing.
+
+The `token` of a service in a file is the `Token` of its `Catalog.Register`.
+
+Not tried: a second signal during the leave; which other keys a reload takes (E2).
+
+**Rulings.** M9-Q13 is confirmed in all points but SIGHUP, which does reload here (planned for M13). M9-Q14 is confirmed for a definition in a file.
+
+## 10. The calls behind a question (A9)
+
+`a9.py`: every question to c1, then the calls on its `0x04` connection. All have `Datacenter`; an empty `Source` is left out here.
+
+### 10.1 DNS
+
+| Question | Calls |
+|---|---|
+| `NODE.node` A | `Catalog.NodeServices` (`Node`, `AllowStale`) |
+| `SERVICE.service` A and SRV, also `consul.service` | `Health.ServiceNodes` (`ServiceName`, `AllowStale`, `MaxStaleDuration` 87600 h, `HealthFilterType` 1); with a tag also `ServiceTags` and `TagFilter` |
+| `SERVICE.connect` | the same with `Connect` |
+| `SERVICE.virtual` | `Catalog.VirtualIPForService` |
+| `NAME.query` | `PreparedQuery.Execute` with `Agent` (the agent's node) and `Source.Ip` (the client's address) |
+| **PTR** | **`Catalog.ListNodes`; if no node has the address, `Catalog.ServiceNodes` with `ServiceAddress` and no `ServiceName`.** Both `AllowStale`. IPv6 the same |
+| NS, SOA of the domain | `Health.ServiceNodes` of `consul` |
+
+**Without a server** a name answers `SERVFAIL`; but **PTR answers `NXDOMAIN`**, as if the address had no name, NS an empty `NOERROR`, and SOA the SOA alone.
+
+### 10.2 HTTP
+
+| Route | Calls |
+|---|---|
+| `status/leader`, `status/peers` | `Status.Leader`, `Status.Peers`, with `Datacenter` |
+| `catalog/datacenters` | `Catalog.ListDatacenters` with an empty body |
+| `agent/self`, `agent/members`, `agent/metrics`, `agent/service*`, `agent/health/*`, `event/list` | **none** |
+| `query/:q/execute`, `/explain` | `PreparedQuery.Execute`, `PreparedQuery.Explain`, `Agent` with the agent's node |
+| `internal/ui/services` | `Internal.ServiceDump` |
+| `catalog/services?cached` | `Catalog.ListServices` with `AllowStale`, `UseCache` and `MaxQueryTime` 10 min, then the same with `MinQueryIndex` and `AllowNotModifiedResponse`: the cache keeps a blocking call open |
+| `health/service/:s?cached` | none here: `Subscribe` (section 11) |
+| the other reads | the call of the same name as at a server (`rpc.md` 5.1) |
+
+Without a server: `status/leader`, `status/peers` and `catalog/datacenters` 500 `No known Consul servers`; `agent/self` 200, as in section 7.
+
+**Rulings.** M9-Q4 is confirmed, for PTR to the letter: `ListNodes` first, `ServiceNodes` with `ServiceAddress` second. The `NXDOMAIN` for PTR without a server is worth a ruling: it tells a resolver something false.
