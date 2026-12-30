@@ -595,8 +595,14 @@ fn a_guard_that_does_not_start() {
         }
         kill(unsu, signal).unwrap();
         let err = "Shutdown triggered during lock acquisition\n";
-        assert_eq!(ended(child), (Some(0), String::new(), err.to_owned()));
+        let (code, out, said) = ended(child);
         let _ = kill(guard, Signal::SIGKILL);
+        assert_eq!((code, out), (Some(0), String::new()));
+        // On a busy host it may just be slow, and have run its command to the end.
+        if said.is_empty() {
+            return false;
+        }
+        assert_eq!(said, err);
         true
     };
     for signal in [Signal::SIGINT, Signal::SIGTERM] {

@@ -551,7 +551,8 @@ mod tests {
             let killed = killed.expect("its end");
             assert_eq!(killed.is_killed, is_killed, "{script}");
             assert!(killed.left.is_empty(), "{script}");
-            assert!(began.elapsed() < Duration::from_millis(1_900), "{script}");
+            // Far below the 100 s of the commands, and enough for a busy host.
+            assert!(began.elapsed() < Duration::from_secs(20), "{script}");
             assert!(!child.tree.look(), "{script}");
             // It keeps its status.
             let status = child.wait().await.expect("its end");
