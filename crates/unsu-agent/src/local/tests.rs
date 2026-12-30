@@ -351,6 +351,12 @@ fn what_is_refused_changes_nothing() {
         def.check.status = "good".into();
     }
     assert_eq!(refused(&mut l, def), "Bad check status");
+    for id in ["_Node_maintenance", "_service_Maintenance:web"] {
+        assert!(refused(&mut l, check(id, "")).contains("maintenance"));
+        assert!(refused(&mut l, service("", "web", &[id])).contains("maintenance"));
+        let file = l.register(check(id, ""), false, Source::File, at(0));
+        assert!(matches!(file, Err(Refusal::Invalid(_))));
+    }
     assert_eq!(
         put(&mut l, check("d", "web/1")).err(),
         Some(Refusal::Unknown(
@@ -503,12 +509,11 @@ fn maintenance_goes_on_and_off_twice() {
         (Target::Node, "_node_maintenance"),
         (Target::Service("web"), "_service_maintenance:Web"),
     ] {
-        for reason in ["first", "second"] {
-            let change = l.maintenance(of, Some(reason), true).unwrap();
-            assert!(change.urgent);
-            let c = l.sent_check(id, "n").unwrap();
-            assert_eq!((&*c.notes, &*c.status), (reason, "critical"));
-        }
+        assert!(l.maintenance(of, Some("first"), true).unwrap().urgent);
+        // agent.md §4.4: the first reason stays.
+        assert!(l.maintenance(of, Some("second"), true).unwrap().is_empty());
+        let c = l.sent_check(id, "n").unwrap();
+        assert_eq!((&*c.notes, &*c.status), ("first", "critical"));
         // It has no TTL.
         let text = format!("CheckID \"{id}\" does not have associated TTL");
         let beat = l.set_status(id, Status::Passing, "", at(0));
@@ -594,6 +599,29 @@ fn all_of_it_has_a_limit() {
     );
     l.deregister("big").unwrap();
     assert_eq!(l.size, 0);
+}
+
+// req: AE-001, AE-002
+#[test]
+fn maintenance_goes_on_whatever_room_there_is() {
+    let mut l = Local::default();
+    let mut web = service("", "web", &[]);
+    web.tags = Some(vec!["t".repeat(SIZE_MAX / 2 - 10_000)]);
+    put(&mut l, web).unwrap();
+    let web = Target::Service("web");
+    // Two bytes each, so the limit can fall into the middle of one.
+    let reason = "ä".repeat(SIZE_MAX);
+    for reason in [reason.clone(), format!("a{reason}")] {
+        l.maintenance(web, Some(&reason), true).unwrap();
+        let notes = l.sent_check("_service_maintenance:web", "n").unwrap().notes;
+        assert!(!notes.is_empty() && reason.starts_with(&notes));
+        assert!((SIZE_MAX - 1..=SIZE_MAX).contains(&l.size), "{}", l.size);
+        // No room at all: without a reason.
+        l.maintenance(Target::Node, Some("why"), true).unwrap();
+        assert_eq!(l.sent_check("_node_maintenance", "n").unwrap().notes, "");
+        l.maintenance(Target::Node, None, false).unwrap();
+        l.maintenance(web, None, false).unwrap();
+    }
 }
 
 // req: CHK-001

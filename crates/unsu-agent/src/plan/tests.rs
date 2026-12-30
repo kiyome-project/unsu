@@ -413,6 +413,33 @@ fn tags_of_the_catalog_are_taken_over() {
     assert_eq!(ops, [put_op(Some("over"), &[]), put_op(Some("web"), &[])]);
 }
 
+// req: AE-001, AE-002
+#[test]
+fn tags_that_find_no_room_are_not_taken_over() {
+    let mut l = Local::default();
+    for id in ["a", "b", "c"] {
+        let mut def = service(id, id, &[]);
+        def.enable_tag_override = true;
+        put(&mut l, def).unwrap();
+    }
+    let mut r = synced(&l);
+    let tag = |len| Some(vec!["t".repeat(len)]);
+    for (id, len) in [
+        ("a", crate::SIZE_MAX / 2),
+        ("b", crate::SIZE_MAX / 2),
+        ("c", 1),
+    ] {
+        let s = r.services.iter_mut().find(|s| s.id == id).unwrap();
+        s.tags = tag(len);
+    }
+    let change = l.adopt_tags(&r, &own());
+    let changed: Vec<_> = change.services.keys().collect();
+    assert_eq!(changed, ["a", "c"]);
+    assert_eq!(l.sent_service("b").unwrap().tags, None);
+    // The catalog keeps them.
+    assert_eq!(plan(&l, &r, &own()), []);
+}
+
 // req: AE-003
 #[test]
 fn ports_are_not_sent_again_and_again() {

@@ -256,6 +256,8 @@ pub struct Local {
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
     size: usize,
+    /// Whether the log has it that tags found no room.
+    told: bool,
 }
 
 impl Local {
@@ -459,6 +461,12 @@ impl Local {
             let text = "the check ID \"serfHealth\" is that of the servers";
             return Err(Refusal::Invalid(text.to_owned()));
         }
+        if key == NODE_MAINTENANCE || key.starts_with(SERVICE_MAINTENANCE) {
+            // unsu text: it would take the place of the maintenance mode.
+            let id = quote(&def.check_id);
+            let text = format!("the check ID {id} is that of a maintenance mode");
+            return Err(Refusal::Invalid(text));
+        }
         let first = match &*def.status {
             // http-api.md §4.2
             "" => Status::Critical,
@@ -612,7 +620,8 @@ impl Local {
         self.checks.values().filter_map(ends).min()
     }
 
-    /// Turns the maintenance mode of `of` on, for `reason`, or off. Doing it twice is no error.
+    /// Turns the maintenance mode of `of` on, for `reason`, or off. Doing it twice is no error. A
+    /// reason for which there is no room left is cut.
     ///
     /// # Errors
     /// There is no such service.
@@ -650,10 +659,14 @@ impl Local {
             },
             ToOwned::to_owned,
         );
-        let check = Check {
+        // agent.md §4.4: the first reason stays.
+        if on == self.checks.contains_key(&key) {
+            return Ok(change);
+        }
+        let mut check = Check {
             id,
             name: name.to_owned(),
-            notes,
+            notes: String::new(),
             service,
             token,
             source: Source::Api,
@@ -661,19 +674,22 @@ impl Local {
             alone: false,
             kind: Kind::Maintenance,
         };
-        if on || self.checks.contains_key(&key) {
-            self.put_check(&mut change, key, on.then_some(check));
-        }
+        let room = SIZE_MAX.saturating_sub(self.size + self.check_size(&check));
+        check.notes = notes;
+        check.notes.truncate(check.notes.floor_char_boundary(room));
+        self.put_check(&mut change, key, on.then_some(check));
         Ok(change)
     }
 
     /// Takes over the tags that the catalog has for a service with `EnableTagOverride` (`agent.md`
-    /// §3). To be called before each [`plan`](crate::plan()), which sends what follows from it.
+    /// §3). To be called before each [`plan`](crate::plan()), which sends what follows from it. Tags
+    /// for which there is no room are left in the catalog alone, and `plan` does not touch them.
     pub fn adopt_tags(&mut self, remote: &Remote, own: &Own) -> Change {
         let mut change = Change::default();
         if remote.is_of_another(own) {
             return change;
         }
+        let mut full = false;
         for there in remote.services() {
             let key = fold(&there.id);
             let Some(own) = self.services.get(&key) else {
@@ -683,9 +699,26 @@ impl Local {
             if own.service.enable_tag_override && !same {
                 let mut own = Service::clone(own);
                 own.service.tags.clone_from(&there.tags);
-                self.put_service(&mut change, key, Some(own));
+                let mut next = self.clone();
+                let mut more = Change::default();
+                next.put_service(&mut more, key, Some(own));
+                if next.size > SIZE_MAX && next.size > self.size {
+                    if !self.told {
+                        tracing::warn!(
+                            service = ?there.id,
+                            "the tags of the catalog are not taken over: the services and checks of \
+                             this agent would take {} bytes, the most is {SIZE_MAX}",
+                            next.size
+                        );
+                    }
+                    (full, self.told) = (true, true);
+                    continue;
+                }
+                *self = next;
+                change.merge(more);
             }
         }
+        self.told = full;
         change.urgent = false;
         change
     }
