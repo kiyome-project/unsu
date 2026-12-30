@@ -837,18 +837,26 @@ fn may_have_been_done(text: &str) -> bool {
     .may_have_been_done()
 }
 
-pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
+pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES, request_body};
 pub use conns::{Conn, Conns, Full};
-pub use endpoints::autopilot_defaults;
+pub use coordinates::send_own;
+pub use endpoints::{autopilot_defaults, least_wait, longest_wait};
+pub use forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
-    UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
+    SERVER_ROLE, UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
-pub use gossip_view::{Gossip, Own};
-pub use node::{GossipSockets, NodeOptions, ServerNode};
-pub use offload::{LARGE, Permit, with_places};
+pub use gossip_view::{Gossip, Own, agent_member};
+pub use grpc_conn::{RPC_GRPC, transfer_over};
+pub use node::{
+    GossipSockets, NodeOptions, SHUTDOWN_GRACE, ServerNode, check_retry_join, report,
+    start_retry_join,
+};
+pub use offload::{LARGE, Permit, has_place, place, places, with_places};
 pub use propose::ProposeError;
 pub use rare::Rare;
 pub use restore::RestoreError;
-pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};
-pub use snapshot_conn::Archive;
+pub use server::{
+    Bootstrap, Identity, MembershipError, Server, ServerOptions, StartError, start_warnings,
+};
+pub use snapshot_conn::{Archive, SNAPSHOT_BYTE, SnapshotSlot, Snapshots};

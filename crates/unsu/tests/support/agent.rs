@@ -2,15 +2,22 @@
 #![allow(dead_code)] // each test crate uses a different part
 
 use std::collections::HashSet;
+use std::fs;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+
 use crate::support::port;
 
 /// The most anything here is waited for.
 pub const BOUND: Duration = Duration::from_secs(60);
+
+/// What a server and a client agent say once they run.
+const STARTED: [&str; 2] = ["unsu server started", "unsu client started"];
 
 /// An `unsu agent`, killed when it goes out of scope.
 pub struct Agent {
@@ -60,6 +67,15 @@ pub fn command(ports: [u16; 5], args: &[&str], tmp: &Path) -> Command {
     cmd
 }
 
+/// The fields of each TCP socket of this host (`proc_net_tcp(5)`, Linux).
+pub fn tcp_sockets() -> Vec<Vec<String>> {
+    let tables = ["/proc/net/tcp", "/proc/net/tcp6"];
+    let tables = tables.map(|t| fs::read_to_string(t).unwrap_or_default());
+    let lines = tables.iter().flat_map(|t| t.lines().skip(1));
+    let fields = |l: &str| l.split_whitespace().map(str::to_owned).collect();
+    lines.map(fields).collect()
+}
+
 /// Collects what `from` gives, until it ends.
 pub fn collect(mut from: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>> {
     let all = Arc::<Mutex<Vec<u8>>>::default();
@@ -103,9 +119,9 @@ impl Agent {
         for _ in 0..20 {
             let mut agent = Self::spawn(ports(), args, tmp);
             wait_until("the start", BOUND, || {
-                agent.has("unsu server started") || agent.exited().is_some()
+                agent.has_started() || agent.exited().is_some()
             });
-            if agent.has("unsu server started") {
+            if agent.has_started() {
                 return agent;
             }
             let log = agent.ended().1;
@@ -120,6 +136,10 @@ impl Agent {
 
     pub fn has(&self, text: &str) -> bool {
         self.log().contains(text)
+    }
+
+    fn has_started(&self) -> bool {
+        STARTED.iter().any(|s| self.has(s))
     }
 
     pub fn exited(&mut self) -> Option<ExitStatus> {
@@ -144,5 +164,37 @@ impl Agent {
 
     pub fn dns_addr(&self) -> String {
         format!("127.0.0.1:{}", self.ports[4])
+    }
+
+    /// The value of `field` in the line of the start.
+    pub fn started(&self, field: &str) -> String {
+        let log = self.log();
+        let line = log
+            .lines()
+            .find(|l| STARTED.iter().any(|s| l.contains(s)))
+            .unwrap();
+        let (_, value) = line.split_once(&format!(" {field}=")).unwrap();
+        value
+            .split(' ')
+            .next()
+            .unwrap()
+            .trim_matches('"')
+            .to_owned()
+    }
+
+    pub fn signal(&self, s: Signal) {
+        kill(Pid::from_raw(self.child.id().cast_signed()), s).unwrap();
+    }
+
+    /// How many TCP ports the process listens on (proc(5), Linux).
+    pub fn listening(&self) -> usize {
+        // Refused for one that has ended, as on a port that was taken.
+        let Ok(fds) = fs::read_dir(format!("/proc/{}/fd", self.child.id())) else {
+            return 0;
+        };
+        let links = fds.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
+        let own: Vec<String> = links.map(|l| l.display().to_string()).collect();
+        let listens = |s: &Vec<String>| s[3] == "0A" && own.contains(&format!("socket:[{}]", s[9]));
+        tcp_sockets().iter().filter(|s| listens(s)).count()
     }
 }

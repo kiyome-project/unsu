@@ -59,7 +59,9 @@ pub struct Gossip {
 }
 
 impl Gossip {
-    pub(crate) fn new<T: Transport>(lan: &Arc<Pool<T>>, wan: Option<&Arc<Pool<T>>>) -> Self {
+    /// The view of the pools `lan` and `wan`.
+    #[must_use]
+    pub fn new<T: Transport>(lan: &Arc<Pool<T>>, wan: Option<&Arc<Pool<T>>>) -> Self {
         let weak = |pool: &Arc<Pool<T>>| -> Weak<dyn View> {
             let pool: Weak<Pool<T>> = Arc::downgrade(pool);
             pool
@@ -155,7 +157,8 @@ fn stats(pool: &dyn View) -> Stats {
 }
 
 /// `m` as `/v1/agent/members` has it (http-api.md §7.6).
-fn agent_member(m: SerfMember) -> AgentMember {
+#[must_use]
+pub fn agent_member(m: SerfMember) -> AgentMember {
     // gossip.md §3
     let Vsn(
         [

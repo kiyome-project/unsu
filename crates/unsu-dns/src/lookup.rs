@@ -85,7 +85,7 @@ pub(crate) fn dns_name(s: &str) -> Option<Name> {
 }
 
 /// What a name asks for. Names are as they came (dns.md §21).
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Lookup {
     Node(String),
     Service {
@@ -99,6 +99,22 @@ pub(crate) enum Lookup {
     /// Under the domain or a reverse zone, and nothing that can be there: NXDOMAIN.
     Unknown,
     Outside,
+}
+
+impl Lookup {
+    /// It in lower case, as names are the same in any (dns.md §21).
+    pub(crate) fn folded(&self) -> Self {
+        let lower = |s: &String| s.to_ascii_lowercase();
+        match self {
+            Self::Node(name) => Self::Node(lower(name)),
+            Self::Service { name, tag } => Self::Service {
+                name: lower(name),
+                tag: tag.as_ref().map(lower),
+            },
+            Self::Query(name) => Self::Query(lower(name)),
+            other => other.clone(),
+        }
+    }
 }
 
 pub(crate) fn lookup(name: &Name, zone: &Zone) -> Lookup {

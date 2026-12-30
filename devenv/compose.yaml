@@ -44,6 +44,8 @@
 #               published. Each compat.sh gives it a compose project of its own, `unsu-compat`,
 #               `unsu-compat-dns` or `unsu-compat-cli`, so that its `down -v` leaves the volumes and networks of the other
 #               profiles alone. Never up twice, nor beside `reference`: the addresses are the same.
+#   compat-client  The same three servers, and `unsu agent` as client-1 with the client.hcl of `reference`: what
+#               `CLIENT=unsu` of the first two scripts asks.
 #   snapshot    `compat-snapshot` (fixtures/snapshot/compat.sh): one `unsu agent -server` and one Consul 2.1.1
 #               server, each a cluster of its own that joins nobody. The binary is mounted from
 #               target/snapshot/bin; unsu keeps its data and its log in target/snapshot/snap-unsu/. The files in
@@ -254,7 +256,7 @@ services:
         ipv4_address: 10.89.253.23
 
   compat-server-1: &compat-server
-    profiles: ["compat"]
+    profiles: ["compat", "compat-client"]
     image: ghcr.io/kiyome-project/kiyome-dev@sha256:27ececd1a8f032bb319e2c5bebdc4eb83af9b9dab2c857c44c3a80234813e318 # devenv/image.lock
     hostname: server-1
     command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=server-1 -node-id=00000000-0000-4000-8000-000000000001 -config-file=/etc/unsu.hcl -config-dir=/etc/unsu.d 2>/consul/log"]
@@ -303,6 +305,20 @@ services:
     volumes:
       - ./reference/client.hcl:/consul/config/client.hcl:ro,z
       - compat-client-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.31
+
+  compat-client-unsu:
+    <<: *compat-server
+    profiles: ["compat-client"]
+    hostname: client-1
+    command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=client-1 -node-id=00000000-0000-4000-8000-000000000004 -config-file=/etc/unsu.hcl -config-dir=/etc/unsu.d 2>/consul/log"]
+    volumes:
+      - ../target/compat/bin:/opt/unsu:ro,z
+      - ./reference/client.hcl:/etc/unsu.hcl:ro,z
+      - ../target/compat/conf:/etc/unsu.d:ro,z
+      - ../target/compat/client-1:/consul:z
     networks:
       ref:
         ipv4_address: 10.89.240.31

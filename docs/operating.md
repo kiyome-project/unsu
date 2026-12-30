@@ -1,6 +1,6 @@
 # Operating unsu
 
-For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
+For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server, or as a client agent of servers: see "A client agent".
 
 Below `/v1/agent` the HTTP API has only `/v1/agent/self`, `/v1/agent/members` and `/v1/agent/host` yet, and nothing below `/v1/event`, among others: the rest answers 404. `/v1/agent/service/register` is missing too, which most programs register with. Use `/v1/catalog/register` until it comes.
 
@@ -42,7 +42,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 | 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes; with `recursors`, look up any other name too. On any other address it can also be used against third parties, see "DNS" below |
-| 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
+| 8300, server RPC, on servers only | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
 
 A config that turns ACLs on (`acl.enabled = true`, or a `default_policy` other than `allow`) stops the agent at the start, so that nobody relies on them. The agent also logs a warning at the start when it opens the API or DNS on an address that others can reach, or port 8300 without the two settings below.
 
@@ -53,7 +53,7 @@ Two keys of `http_config` make this less for HTTP and HTTPS:
 | `allow_write_http_from = ["192.0.2.0/24", "127.0.0.1/32"]`, or the flag `-allow-write-http-from`, once for each entry | Only these addresses may write (`PUT`, `POST`, `DELETE`), everybody else gets a 403 `Access is restricted`. An entry needs its length: one address is `/32`, or `/128` for IPv6, and `10.1.2.3/8` means all of `10.0.0.0/8`. `0.0.0.0/0` is every IPv4 address and `::/0` every IPv6 address, neither is both; `::ffff:10.0.0.0/104` is read as `10.0.0.0/8`, and one of that form below `/96` is refused. The entries of all files and flags count together | **Everybody who reaches the API still reads all data.** 127.0.0.1 is no exception: list it if programs on the machine write. A transaction that only reads is refused too. Behind a proxy the address of the proxy counts, not that of its client, and `X-Forwarded-For` is not read; behind a published container port it is often an address of the container network |
 | `block_endpoints = ["/v1/query", "/v1/txn"]` | Every known path that begins with an entry gets a 403 `Endpoint is blocked by agent configuration`, from every address and with every method; an unknown one keeps its 404. `/v1/kv/a` blocks `/v1/kv/ab` too, and `""` blocks every route | **It does not protect a key.** A transaction, or `/v1/kv/x%2F..%2Fa`, still reaches the key `a`. An entry with no `/` at its start, in percent encoding (`/v1/kv/%61`) or in another case than the path blocks nothing. The agent warns about the first two at the start. **A `/` at the end counts:** `/v1/txn/` blocks nothing, and `/v1/query/` leaves `/v1/query` open |
 
-Both keys hold only for the server that has them in its config. Set them on every server, since each one passes writes on to the leader. Neither closes port 8300 or DNS.
+Both keys hold only for the agent that has them in its config. Set them on every server and client agent, since each one passes writes on to the leader. Neither closes port 8300 or DNS.
 
 **An empty list is as if the key were not set: everybody may write, and nothing is blocked.** Look at the result if a template writes your config: with its variables unset it can leave `[]`, or `[,]` in HCL, which is empty too. In a `.json` file `null` instead of the list, or for all of `http_config`, does the same. `null` *inside* a list is the empty string: in `allow_write_http_from` it stops the start with `invalid cidr: `, in `block_endpoints` it blocks every route.
 
@@ -272,7 +272,7 @@ unsu follows Consul 2.1.1 here, but for what stands under "Not there yet" and th
 
 ### Keep port 8600 off the internet
 
-**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It answers no answer, passes names on only with `recursors` and for clients of inner networks (see above), and gives clients without EDNS 504 bytes unless a single record is larger, but that only makes the attack smaller.
+**A DNS server that everybody reaches can be used to flood others.** The sender of a UDP packet can write any address into it, and the answer goes there: a query of some 50 bytes can draw 4096. unsu has no limit of the answers for each address. It answers no answer, passes names on only with `recursors` and for clients of inner networks (see above), and gives clients without EDNS 504 bytes unless a single record is larger, but that only makes the attack smaller. With sender addresses of its own choice an attacker can also use up any limit of unsu that counts by client, such as the 512 questions of a client agent (see "A client agent"), so that others get SERVFAIL: only a loopback address or a firewall helps against that.
 
 So leave DNS on 127.0.0.1. If other machines need it, name the address of the inner network instead of `0.0.0.0`, and let a firewall pass only those machines:
 
@@ -402,8 +402,7 @@ More is under "Writes that fail" below.
 
 **`Configuration is valid!` does not mean that the server starts.** Only the start finds:
 
-- a config without `server = true`, as there are no client agents yet
-- certificate files that are missing or cannot be read, and `verify_incoming`, `verify_outgoing` or `verify_server_hostname` without them
+- certificate files that are missing or cannot be read, and `verify_incoming`, `verify_outgoing` or `verify_server_hostname` without them (a client agent needs none for `verify_outgoing`)
 - an `encrypt` key of a wrong length, a `node_id` that is no UUID, a `domain` that is no DNS name, and an unknown `log_level`
 - a `retry_join` with `provider=`, as unsu has no cloud auto-join
 - several private addresses, or none, with neither `bind_addr` nor `advertise_addr` set
@@ -447,7 +446,7 @@ It does not say either that other users can read a file with secrets in it: the 
 
 - With two or three voters it takes a moment, and up to 10 seconds more (2 × `raft_multiplier`) right after an election. With more voters it takes some 11 seconds at the default `raft_multiplier` of 5.
 - Writes and consistent reads wait until the new server leads. The usual ones of three servers do not notice it. With more voters they wait those 11 seconds, and then some fail with `No cluster leader`, as they wait no longer than 7 seconds: so choose a quiet moment.
-- **Some writes fail with `rpc error making call: the leader changed during the call`** instead of waiting, a few in a transfer if there are many clients. Such a write may have been done: read before you repeat it.
+- **Some writes fail with `rpc error making call: the leader changed during the call`** instead of waiting, a few in a transfer if there are many clients. Such a write had gone out to the old leader and may have been done: read before you repeat it. One that had not gone out yet is sent to the new leader.
 - The leader first asks the server whether it can take over. If there is no answer in 5 seconds, because it hangs or is down, the answer is a 500 `leadership transfer timeout`, and no write has waited. One that is known as failed is refused at once. Without `id` a server that hangs costs these 5 seconds too, even if another one answers, and then that one leads.
 - A large restore or a change of the servers that is under way is finished first, for which writes wait up to 5 seconds more. If it takes longer, nothing is changed and the answer is the same 500.
 - If it stops just after that answer, writes wait for at most 5 seconds longer. Then the old leader goes on and you get the same 500. **The server may still take over later**, when it runs again. If a third one leads, the 500 names it.
@@ -597,7 +596,7 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 
 ### When the leader fails
 
-- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`; one that the old leader may have taken already fails at once or after up to 14 s. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
+- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`, also those that still tried to reach the old one. A write that had gone out to it fails at once or after up to 14 s, and can have been done. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
 - `the leader is heard from, but refuses the connections of this server` in the log of another server: it can hear the leader and not reach it, so what clients ask there waits 7 s and fails with `No cluster leader`. Look for a firewall on port 8300 of the leader. At most one line a minute.
 - **Before a planned stop move the leadership**, which takes a moment: `unsu operator raft transfer-leader`.
 - `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` ends it.
@@ -720,6 +719,29 @@ unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Rest
 A server that was down for longer is no voter at first: see "One server failed, then another".
 
 Keys that unsu knows but does not use yet are listed in the log at the start.
+
+## A client agent
+
+`unsu agent` without `-server` is a client agent. It keeps no data of the cluster: it joins the LAN gossip pool and has the servers answer what it is asked, over HTTP and DNS as a server does.
+
+```hcl
+data_dir   = "/var/lib/unsu"
+bind_addr  = "192.0.2.31"
+retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
+```
+
+- **Ports:** 8301, TCP and UDP, for the LAN gossip, and 8500 and 8600 on 127.0.0.1 for programs on the machine. It opens neither 8300 nor 8302. It has to reach port 8300 of every server, and port 8301 of every agent.
+- **Files:** `data_dir` has the `node-id`, and the gossip keys in `serf/`. An agent that was a server has Raft data there: it starts as a client only under the same node ID.
+- **TLS to the servers** has the settings of a server: the certificate of a server has to be valid for `server.<datacenter>.<domain>`. A client agent may do without `cert_file` and `key_file`: `ca_file` and `verify_outgoing` in `tls.internal_rpc` are enough if the servers do not set `verify_incoming`. If they do, the log says each minute that they refuse an agent without a certificate.
+- **Which server it asks:** one, until that does not answer, then the next, in an order of its own. Every 2 to 3 minutes it takes one at random, so a server that comes back gets clients again. A server also counts as one that does not answer if a program gave up its request after more than `performance.rpc_hold_timeout`. A read goes on at the next server, and so does a write that never went out, as when a server that hangs has more requests than a connection takes; such a write ends after about 8 times `performance.rpc_hold_timeout`, 56 s, at the latest. **A write that was sent is not repeated**: it ends with a 500, whose text says `the write may have been done`, so read before you write again. When gossip calls a server failed or left, the agent closes its connection at once: reads go on at the next server, and writes that were sent there end with that error.
+- **Without a server** it answers `No known Consul servers` with a 500 at once, and DNS with SERVFAIL. On purpose that also counts for the name of an address (PTR), where Consul says that there is none (NXDOMAIN). With servers that it knows but cannot reach it tries for up to `performance.rpc_hold_timeout`, 7 s.
+- **DNS asks twice for a name that is not there.** With `dns_config.allow_stale = true`, the default, any server answers what it finds. A server that has just started can lack a name that exists, so before the agent says that there is none, it asks the leader; without a leader it is SERVFAIL. It asks the leader once a second for the same name, and **for at most 64 names a second for one client and 512 for all**, together with the addresses of the next point: more names that are not there are SERVFAIL. Names that are there are still answered then. All programs on the machine that ask 127.0.0.1 are one client, and so are all addresses of an IPv6 /64.
+- **The names of addresses (PTR) are up to 2 seconds old.** The agent reads the list of all nodes at most once a second from any server, and at most once from the leader, which it asks about an address that nobody has. If any server cannot be asked, the last list stays, for `dns_config.max_stale`. For an address that is no node's a server looks at all instances, so the agent asks for the same address once a second, and such addresses count to the 64 and 512 above. With `recursors` the addresses outside your network count too, since the agent first asks whether they are its own; it does not send them on unasked, as they can be inner ones. A machine that resolves many of them needs a resolver with a cache that sends only your own reverse zones here.
+- **Servers of unsu and of Consul in one pool** are two clusters with data of their own. A client agent stays with the one it asked first, as long as the pool lists a server of it, a failed one too, and warns each minute. So after a cut of the network it does not go over to the other cluster, and as long as only that one is alive it answers `No known Consul servers`. If its own cluster is gone for good, because you built it anew under other node names, there are three ways: `consul force-leave <node>` for its old servers, from any Consul agent of the pool; waiting until the pool forgets them, after `reconnect_timeout`, 72 h; or a restart of the client agent, after which it takes the cluster with the most servers.
+- **It leaves the cluster on SIGTERM and SIGINT** and ends with exit code 0: its node goes from the catalog with all that was registered on it. A server stays by default. Set `leave_on_terminate = false` and `skip_leave_on_interrupt = true` if the node should turn critical instead.
+- **A second agent with its name** ends with an error, once the pool has settled which of the two stays.
+
+Not there yet: services and checks of the agent itself (`/v1/agent/service/register` and the others below `/v1/agent`), the cache (`?cached` asks a server), `reload`, and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
 
 ## Consul client agents beside unsu servers
 

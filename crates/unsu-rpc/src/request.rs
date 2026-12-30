@@ -19,6 +19,8 @@ use crate::router::Method;
 pub const NO_PATH: &str = "No path to datacenter";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
+/// `agent.md` §7.1: what a client agent that knows no server answers.
+pub const NO_SERVERS: &str = "No known Consul servers";
 /// What a leader that hands over, for a leave or not, answers a call that a follower forwarded: not
 /// taken, nothing applied. The follower holds the call and does not pass the text on (rulings
 /// M4d-Q107, M8-Q20). [`NO_LEADER`] does not say that: a write whose hold ended on the leader may
@@ -328,27 +330,44 @@ impl Request {
     /// Sets the `MaxQueryTime`, in nanoseconds, of a request that can block; others stay as they
     /// are.
     pub fn set_max_query_time(&mut self, wait: i64) {
-        match self {
+        if let Some((_, max)) = self.waits() {
+            *max = wait;
+        }
+    }
+
+    /// Sets the `MinQueryIndex` of a request that can block to 0, so that it does not; others stay
+    /// as they are.
+    pub fn answer_at_once(&mut self) {
+        if let Some((min, _)) = self.waits() {
+            *min = 0;
+        }
+    }
+
+    /// The `MinQueryIndex` and the `MaxQueryTime` of a request that can block.
+    fn waits(&mut self) -> Option<(&mut u64, &mut i64)> {
+        Some(match self {
             Self::CatalogServiceNodes(r)
             | Self::HealthServiceChecks(r)
-            | Self::HealthServiceNodes(r) => r.max_query_time = wait,
-            Self::HealthChecksInState(r) => r.max_query_time = wait,
-            Self::KvsGet(r) | Self::KvsList(r) => r.max_query_time = wait,
-            Self::KvsListKeys(r) => r.max_query_time = wait,
-            Self::SessionGet(r) | Self::SessionList(r) => r.max_query_time = wait,
+            | Self::HealthServiceNodes(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::HealthChecksInState(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::KvsGet(r) | Self::KvsList(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::KvsListKeys(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::SessionGet(r) | Self::SessionList(r) => {
+                (&mut r.min_query_index, &mut r.max_query_time)
+            }
             Self::CatalogNodeServices(r)
             | Self::CatalogNodeServiceList(r)
             | Self::HealthNodeChecks(r)
             | Self::SessionNodeSessions(r)
-            | Self::CoordinateNode(r) => r.max_query_time = wait,
+            | Self::CoordinateNode(r) => (&mut r.min_query_index, &mut r.max_query_time),
             Self::CatalogListNodes(r)
             | Self::CatalogListServices(r)
             | Self::CoordinateListNodes(r)
-            | Self::PreparedQueryList(r) => r.max_query_time = wait,
-            Self::PreparedQueryGet(r) => r.max_query_time = wait,
-            Self::OperatorFeatureGateGet(r) => r.max_query_time = wait,
-            _ => {}
-        }
+            | Self::PreparedQueryList(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::PreparedQueryGet(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::OperatorFeatureGateGet(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            _ => return None,
+        })
     }
 
     /// The request's msgpack body, the inverse of [`decode_request`], in the encoding of
@@ -553,6 +572,9 @@ mod tests {
             let got = request.read_options().filter(|o| o.min_query_index > 0);
             assert_eq!(got, want, "{}", method.name());
             assert_eq!(request == before, blocks.is_none(), "{}", method.name());
+            request.answer_at_once();
+            let index = request.read_options().map_or(0, |o| o.min_query_index);
+            assert_eq!(index, 0, "{}", method.name());
         }
     }
 }

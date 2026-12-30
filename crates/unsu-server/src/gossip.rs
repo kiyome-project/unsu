@@ -43,7 +43,9 @@ pub const BUILD_VERSION: &str = "2.1.1"; // gossip.md §4 `build`; ruling: M4d-Q
 /// The revision part of the `build` tag without `UNSU_REVISION`.
 const NO_REVISION: &str = "00000000"; // ruling: M4d-Q11
 /// The `role` of a server.
-const SERVER_ROLE: &str = "consul"; // gossip.md §4 `role`
+pub const SERVER_ROLE: &str = "consul"; // gossip.md §4 `role`
+/// The `role` of a client agent.
+const CLIENT_ROLE: &str = "node"; // gossip.md §4 `role`
 /// Failed members are kept this long unless `reconnect_timeout` says otherwise.
 const RECONNECT_TIMEOUT: Duration = Duration::from_hours(72); // gossip.md §9.2 (c1.16)
 
@@ -54,28 +56,23 @@ const MS: Duration = Duration::from_millis(1);
 /// catalog (unsu name; ruling M8-Q29).
 pub(crate) const WAN_TAG: &str = "unsu_wan";
 
-/// The tags of a server's LAN pool, or with `wan` its WAN pool (`gossip.md` §4, server
-/// columns), with [`UNSU_TAG`] (ruling M4d-Q10).
-#[must_use]
-pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
+/// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
+/// that a client agent has.
+fn agent_tags(cfg: &Config, node_id: uuid::Uuid) -> BTreeMap<String, String> {
     // ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
     // unset or empty one is `00000000`.
     let rev: Option<String> = option_env!("UNSU_REVISION")
         .filter(|r| !r.is_empty())
         .map(|r| r.chars().take(8).collect());
-    let mut t: BTreeMap<String, String> = [
-        ("role", SERVER_ROLE.to_owned()),       // §4 role
-        ("dc", cfg.datacenter.clone()),         // §4 dc
-        ("segment", String::new()),             // §4 segment: empty in CE
-        ("id", node_id.to_string()),            // §4 id
-        ("vsn", "2".to_owned()),                // §4 vsn
-        ("vsn_min", "2".to_owned()),            // §4 vsn_min
-        ("vsn_max", "3".to_owned()),            // §4 vsn_max
-        ("raft_vsn", "3".to_owned()),           // §4 raft_vsn
-        ("port", cfg.ports.server.to_string()), // §4 port
-        ("acls", "0".to_owned()),               // §4 acls: ACLs off (M4-Q11)
-        ("ft_fs", "1".to_owned()),              // §4 ft_fs
-        ("ft_si", "1".to_owned()),              // §4 ft_si
+    let role = if cfg.server { SERVER_ROLE } else { CLIENT_ROLE };
+    [
+        ("role", role.to_owned()),      // §4 role
+        ("dc", cfg.datacenter.clone()), // §4 dc
+        ("segment", String::new()),     // §4 segment: empty in CE
+        ("id", node_id.to_string()),    // §4 id
+        ("vsn", "2".to_owned()),        // §4 vsn
+        ("vsn_min", "2".to_owned()),    // §4 vsn_min
+        ("vsn_max", "3".to_owned()),    // §4 vsn_max
         // §4 build; ruling: M4d-Q11
         (
             "build",
@@ -85,8 +82,20 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
-    .collect();
+    .collect()
+}
+
+/// The tags of a server's LAN pool, or with `wan` its WAN pool (`gossip.md` §4, server
+/// columns), with [`UNSU_TAG`] (ruling M4d-Q10).
+#[must_use]
+pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
+    let mut t = agent_tags(cfg, node_id);
     let mut set = |k: &str, v: String| t.insert(k.to_owned(), v);
+    set("raft_vsn", "3".to_owned()); // §4 raft_vsn
+    set("port", cfg.ports.server.to_string()); // §4 port
+    set("acls", "0".to_owned()); // §4 acls: ACLs off (M4-Q11)
+    set("ft_fs", "1".to_owned()); // §4 ft_fs
+    set("ft_si", "1".to_owned()); // §4 ft_si
     if cfg.ports.grpc_tls > 0 {
         set("grpc_tls_port", cfg.ports.grpc_tls.to_string()); // §4 grpc_tls_port, if port > 0
     }
@@ -226,10 +235,11 @@ impl fmt::Debug for GossipOptions {
     }
 }
 
-/// The pools of the server `node_id` that peers reach at `advertise` (WAN:
-/// `advertise_addr_wan`, else `advertise`): names, ports, tags, timings, the keyring with the
-/// verify flags, the snapshot and keyring files in `<data_dir>/serf` and the merge checks
-/// (`gossip.md` §2 to §5, §9; rulings M4d-Q12 to Q14). It writes no file (ruling M4d-Q32).
+/// The pools of the agent `node_id`, a server or a client as `cfg.server` says, that peers reach at
+/// `advertise` (WAN: `advertise_addr_wan`, else `advertise`): names, ports, tags, timings, the
+/// keyring with the verify flags, the snapshot and keyring files in `<data_dir>/serf` and the merge
+/// checks (`gossip.md` §2 to §5, §9; rulings M4d-Q12 to Q14). It writes no file (ruling M4d-Q32). A
+/// client has no WAN pool (ruling M9-Q2).
 ///
 /// # Errors
 /// [`StartError::Keyring`] for an `encrypt` key that is not 16, 24 or 32 bytes (`config.md`
@@ -262,7 +272,7 @@ pub fn gossip_options(
     let lan_check = lan_check(cfg.datacenter.clone(), Arc::clone(&ids));
     let lan = pool_config(cfg, Which::Lan, node_id, advertise, framing(), lan_check)?;
     // ruling: M4d-Q42 — no WAN pool when `ports.serf_wan` ≤ 0, a disabled port.
-    let wan = if cfg.ports.serf_wan > 0 {
+    let wan = if cfg.server && cfg.ports.serf_wan > 0 {
         let ip = cfg.advertise_addr_wan.unwrap_or(advertise);
         Some(pool_config(
             cfg,
@@ -337,15 +347,19 @@ fn pool_config(
     )
     .map_err(gossip)?;
     let timings = serf_timings(reconnect.unwrap_or(RECONNECT_TIMEOUT));
-    let mut tags = server_tags(cfg, node_id, wan);
-    if !wan {
+    let mut tags = if cfg.server {
+        server_tags(cfg, node_id, wan)
+    } else {
+        agent_tags(cfg, node_id)
+    };
+    if cfg.server && !wan {
         // Room for the group ID: a server that could not announce it later would pass for one
         // that is joining, and a leader of another group would add it (ruling M4d-Q97).
         tags.insert(GROUP_TAG.to_owned(), UNSET.to_owned());
     }
     let mut serf = SerfConfig::new(tags, timings).map_err(gossip)?;
     serf.tags.remove(GROUP_TAG);
-    serf.name_conflict_resolution = false; // gossip.md §3: off for servers
+    serf.name_conflict_resolution = !cfg.server; // gossip.md §3, §13.7
     let mut p = PoolConfig::new(ml, serf);
     // gossip.md §5: `serf/{local,remote}.{snapshot,keyring}`; rulings M4d-Q12, Q13
     let dir = cfg.data_dir.as_ref().map(|d| d.join("serf"));
@@ -601,6 +615,8 @@ pub struct Membership<T: Transport> {
     wan: Option<Arc<Pool<T>>>,
     events: broadcast::Sender<GossipEvent>,
     drop_next: Arc<AtomicUsize>,
+    /// See [`Membership::ended`].
+    ended: CancellationToken,
     tasks: TaskTracker,
     stop: CancellationToken,
 }
@@ -669,12 +685,14 @@ impl<T: Transport> Membership<T> {
         let lan = Arc::new(lan);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let drop_next = Arc::new(AtomicUsize::new(0));
+        let ended = CancellationToken::new();
         tasks.spawn(pump(
             Arc::downgrade(&lan),
             lan_events,
             events.clone(),
             ids,
             Arc::clone(&drop_next),
+            ended.clone(),
             stop.clone(),
         ));
         Ok(Self {
@@ -682,6 +700,7 @@ impl<T: Transport> Membership<T> {
             wan,
             events,
             drop_next,
+            ended,
             tasks,
             stop,
         })
@@ -697,6 +716,13 @@ impl<T: Transport> Membership<T> {
     #[must_use]
     pub fn wan(&self) -> Option<&Arc<Pool<T>>> {
         self.wan.as_ref()
+    }
+
+    /// Cancelled when the LAN pool stopped on its own: this agent, a client, lost the conflict over
+    /// its name (`gossip.md` §13.7).
+    #[must_use]
+    pub fn ended(&self) -> &CancellationToken {
+        &self.ended
     }
 
     /// The LAN events from now on. A receiver that lags loses the oldest (ruling M4d-Q15).
@@ -825,6 +851,7 @@ async fn pump<T: Transport>(
     tx: broadcast::Sender<GossipEvent>,
     ids: Ids,
     drop_next: Arc<AtomicUsize>,
+    ended: CancellationToken,
     stop: CancellationToken,
 ) {
     let mut lagged: u64 = 0;
@@ -858,6 +885,9 @@ async fn pump<T: Transport>(
             }
         };
         let Some(e) = e else {
+            if !stop.is_cancelled() && lan.strong_count() > 0 {
+                ended.cancel();
+            }
             return;
         };
         apply(Some(&e));

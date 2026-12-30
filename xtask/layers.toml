@@ -18,17 +18,18 @@ unsu-rpc = 3
 unsu-xds = 3
 unsu-discover = 3
 unsu-server = 4
-unsu-agent = 4
 unsu-checks = 4
 unsu-grpc = 4
 unsu-peering = 4
 unsu-ca = 4
-unsu-http = 5
-# its lookups and listeners use unsu-server, as unsu-http does (ruling M6-Q2)
-unsu-dns = 5
-unsu-ui = 5
+# on top of the server: an agent is one, or asks one (ruling M9-Q1)
+unsu-agent = 5
+unsu-http = 6
+# its lookups and listeners use the agent, as unsu-http does (ruling M6-Q2)
+unsu-dns = 6
+unsu-ui = 6
 unsu-cli = 5
-unsu = 6
+unsu = 7
 
 # NOT enforced yet: spec 03 section 2 also forbids tokio and I/O crates in the unsu-xds
 # resource generator. A forbid on unsu-xds would be wrong while the same crate hosts the

@@ -5,22 +5,23 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Env, rng::below};
-use kiyome_gossip::{Pool, Transport};
+use kiyome_gossip::{MemberStatus, Pool, SerfMember, Transport};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
-use unsu_rpc::{NO_LEADER, Request};
+use unsu_config::Config;
+use unsu_rpc::{NO_LEADER, NO_SERVERS, Request};
 use unsu_state::node_key;
 use unsu_structs::{Coordinate, CoordinateCoordinate, CoordinateUpdateRequest};
 
 use crate::endpoints::{batch_entry, batch_slices};
+use crate::gossip::SERVER_ROLE;
 use crate::raft::{MAX_ENTRY, logged};
-use crate::{ProposeError, Server};
+use crate::{ProposeError, RawReply, Server};
 
 /// Coordinates per `CoordinateBatchUpdate` entry (`server.md` §10).
 pub(crate) const BATCH_SIZE: usize = 128;
@@ -45,10 +46,20 @@ fn sync_interval(members: usize) -> Duration {
     (Duration::from_secs(1) * members / 64).max(Duration::from_secs(15))
 }
 
-/// Sends this server's coordinate in the LAN pool to the leader, again and again (`server.md`
-/// §8.2), as every agent does. An update that fails is logged: the next one follows.
-pub(crate) async fn send_own<T: Transport>(
-    server: Server,
+/// Whether each server among the live members with these `tags` takes coordinates: it speaks
+/// Consul's protocol 3 (`server.md` §8.2, `gossip.md` §4 `vsn_max`).
+fn take_coordinates<'a>(mut tags: impl Iterator<Item = &'a BTreeMap<String, String>>) -> bool {
+    tags.all(|tags| {
+        let tag = |name: &str| tags.get(name).map_or("", String::as_str);
+        tag("role") != SERVER_ROLE || tag("vsn_max").parse().is_ok_and(|max: u32| max >= 3)
+    })
+}
+
+/// Sends this agent's coordinate in the LAN pool to the leader with `call`, again and again
+/// (`server.md` §8.2), as every agent does. An update that fails is logged: the next one follows.
+pub async fn send_own<T: Transport, F: Future<Output = Result<RawReply, String>> + Send>(
+    cfg: Arc<Config>,
+    call: impl Fn(Request) -> F + Send,
     lan: Arc<Pool<T>>,
     env: Env,
     stop: CancellationToken,
@@ -56,13 +67,19 @@ pub(crate) async fn send_own<T: Transport>(
     let sending = async {
         loop {
             let least = sync_interval(lan.members().len());
+            let alive = |m: &&SerfMember| m.status == MemberStatus::Alive;
             let more = below(&**env.rng(), u64::try_from(least.as_millis()).unwrap_or(0));
             let wait = least + Duration::from_millis(more.unwrap_or(0));
             env.clock().sleep(wait).await;
+            if !take_coordinates(lan.members().iter().filter(alive).map(|m| &m.tags)) {
+                // unsu text
+                debug!("own coordinate not sent: a server does not speak protocol 3");
+                continue;
+            }
             let c = lan.coordinate();
             let request = Request::CoordinateUpdate(Box::new(CoordinateUpdateRequest {
-                datacenter: server.0.config.datacenter.clone(),
-                node: server.0.config.node_name.clone(),
+                datacenter: cfg.datacenter.clone(),
+                node: cfg.node_name.clone(),
                 coord: Some(Box::new(CoordinateCoordinate {
                     adjustment: c.adjustment,
                     error: c.error,
@@ -71,12 +88,13 @@ pub(crate) async fn send_own<T: Transport>(
                 })),
                 ..CoordinateUpdateRequest::default()
             }));
-            let me = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
             // unsu texts
-            match server.call(request, me).await {
+            match call(request).await {
                 Ok(_) => {}
                 // The loss of the leader is logged already.
-                Err(e) if e.ends_with(NO_LEADER) => debug!("own coordinate not sent: no leader"),
+                Err(e) if e.ends_with(NO_LEADER) || e == NO_SERVERS => {
+                    debug!("own coordinate not sent: no leader");
+                }
                 Err(e) => warn!(error = ?logged(&e), "own coordinate not sent"),
             }
         }
@@ -256,6 +274,33 @@ mod tests {
             assert_eq!(sync_interval(members), Duration::from_secs(least));
         }
     }
+
+    // req: CAT-003
+    #[test]
+    fn coordinates_wait_for_servers_that_take_them() {
+        // server.md §8.2
+        let member = |role: &str, max: Option<&str>| {
+            let mut tags = BTreeMap::from([("role".to_owned(), role.to_owned())]);
+            tags.extend(max.map(|max| ("vsn_max".to_owned(), max.to_owned())));
+            tags
+        };
+        let new = member("consul", Some("3"));
+        for (other, want) in [
+            (member("consul", Some("4")), true),
+            (member("node", Some("2")), true),
+            (member("consul", Some("2")), false),
+            (member("consul", Some("x")), false),
+            (member("consul", None), false),
+        ] {
+            assert_eq!(
+                take_coordinates([&new, &other].into_iter()),
+                want,
+                "{other:?}"
+            );
+        }
+        assert!(take_coordinates(std::iter::empty()));
+    }
+
     use crate::support::capture;
 
     fn update(node: &str, x: f64) -> Coordinate {

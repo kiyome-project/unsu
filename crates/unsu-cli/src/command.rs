@@ -68,7 +68,7 @@ const RECORDING: &str = "a recording of its flags and output";
 /// unknown to Consul too (cli.md §5).
 const TREE: &[Entry] = &[
     waits("acl", ACLS),
-    ("agent", "Run a server", Node::Agent),
+    ("agent", "Run a server or a client agent", Node::Agent),
     (
         "catalog",
         "Show what is registered in a datacenter",

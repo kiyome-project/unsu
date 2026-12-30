@@ -32,33 +32,34 @@ use kiyome_http::gojson::ERR_VALUES;
 use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
+use unsu_agent::Upstream;
 use unsu_config::Config;
-use unsu_server::{Gossip, REQUEST_TOO_LARGE, Server, TOO_MANY_VALUES};
+use unsu_server::{Gossip, REQUEST_TOO_LARGE, TOO_MANY_VALUES};
 
 use crate::budget::Charge;
 
 /// What the routes work with.
 #[derive(Clone)]
 pub struct Api {
-    server: Server,
+    agent: Upstream,
     config: Arc<Config>,
     gossip: Gossip,
     stopping: CancellationToken,
 }
 
 impl Api {
-    /// The API of `server`, which runs with `config`, and of its `gossip` pools.
+    /// The API of `agent`, which runs with `config`, and of its `gossip` pools.
     #[must_use]
-    pub fn new(server: Server, config: Arc<Config>, gossip: Gossip) -> Self {
+    pub fn new(agent: impl Into<Upstream>, config: Arc<Config>, gossip: Gossip) -> Self {
         Self {
-            server,
+            agent: agent.into(),
             config,
             gossip,
             stopping: CancellationToken::new(),
         }
     }
 
-    /// Asks the server; gives its answer and what that holds of the budget for large ones, or a 503
+    /// Asks a server; gives its answer and what that holds of the budget for large ones, or a 503
     /// (ruling M5-Q43). A large one holds a permit for long work, so its caller makes the answer
     /// without a wait, or drops both first. `failed` makes the answer to a text of the server's.
     async fn ask<T: DeserializeOwned>(
@@ -67,7 +68,7 @@ impl Api {
         conn: ConnInfo,
         failed: impl Fn(String) -> Response,
     ) -> Result<(T, Charge), Response> {
-        let reply = self.server.call(request, conn.client()).await;
+        let reply = self.agent.call(request, conn.client()).await;
         let reply = reply.map_err(&failed)?;
         // Before it waits for its permit: replies that wait are held too.
         let mut charge = Charge::new(reply.len())?;

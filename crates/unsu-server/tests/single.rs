@@ -1697,6 +1697,30 @@ fn an_api_open_to_other_web_pages_warns() {
     }
 }
 
+// req: AGT-001, SEC-010
+#[test]
+fn a_client_agent_warns_of_the_ports_it_has() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hcl =
+        "bind_addr = \"192.0.2.1\"\nadvertise_addr = \"192.0.2.9\"\nclient_addr = \"0.0.0.0\"";
+    let mut cfg = (*config(tmp.path(), "", hcl)).clone();
+    let warns = |cfg: &unsu_config::Config| {
+        let all = start_warnings(cfg);
+        [
+            "the RPC port",
+            "the LAN gossip pool",
+            "the LAN gossip port",
+            "WAN",
+            "the HTTP API",
+            "DNS",
+        ]
+        .map(|what| all.iter().any(|w| w.contains(what)))
+    };
+    assert_eq!(warns(&cfg), [true; 6]);
+    cfg.server = false;
+    assert_eq!(warns(&cfg), [false, true, true, false, true, true]);
+}
+
 // req: AGT-001
 #[test]
 fn a_gossip_pool_that_is_not_where_it_is_announced_warns() {
@@ -1805,8 +1829,12 @@ fn an_open_gossip_pool_warns_on_a_public_bind() {
         for (line, pool) in got.iter().zip(*pools) {
             assert!(line.contains(pool) && !line.contains("dW5z"), "{line}");
         }
+        // A client agent has the LAN pool only.
         cfg.server = false;
-        assert_eq!(start_warnings(&cfg), [""; 0]);
+        let mut got = start_warnings(&cfg);
+        got.retain(|w| w.contains("any host that reaches it can join"));
+        assert_eq!(got.len(), usize::from(pools.contains(&lan)), "{got:?}");
+        assert!(got.iter().all(|w| w.contains(lan)), "{got:?}");
     }
 }
 

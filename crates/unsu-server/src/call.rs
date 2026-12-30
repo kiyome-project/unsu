@@ -27,7 +27,39 @@ pub struct RawReply {
     body: Body,
 }
 
+/// The body of `request` within what the RPC port takes, and the request as the port decodes it.
+///
+/// # Errors
+/// [`REQUEST_TOO_LARGE`] or [`TOO_MANY_VALUES`].
+pub fn request_body(request: Request) -> Result<(Request, Vec<u8>), String> {
+    let method = request.method();
+    let body = request.encode().map_err(|e| e.text)?;
+    // The type byte of the Raft entry and the body. Here and not on the leader alone, so that
+    // the answer does not depend on the server asked.
+    if 1 + body.len() > MAX_ENTRY {
+        return Err(REQUEST_TOO_LARGE.into());
+    }
+    // Not kept beside its copy for the whole of a blocking read.
+    drop(request);
+    // The element budget of a request body (ruling M4c-Q21), as the RPC port applies it.
+    let request = decode_request(method, &body).map_err(|e| e.text)?;
+    Ok((request, body))
+}
+
 impl RawReply {
+    /// The reply `body` of `method`.
+    #[must_use]
+    pub fn new(method: Method, body: Body) -> Self {
+        Self { method, body }
+    }
+
+    /// Test hook: it as it came.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.body
+    }
+
     /// Its size in bytes.
     #[expect(clippy::len_without_is_empty, reason = "it never is")]
     #[must_use]
@@ -83,13 +115,6 @@ impl Server {
     /// The error text an RPC client reads, [`TOO_MANY_VALUES`] among them, or
     /// [`REQUEST_TOO_LARGE`].
     pub async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
-        let method = request.method();
-        let body = request.encode().map_err(|e| e.text)?;
-        // The type byte of the Raft entry and the body. Here and not on the leader alone, so that
-        // the answer does not depend on the server asked.
-        if 1 + body.len() > MAX_ENTRY {
-            return Err(REQUEST_TOO_LARGE.into());
-        }
         // Everything else that these refuse is the leader's to say.
         let refusal = match &request {
             Request::CatalogRegister(r) => self.filled(r).err(),
@@ -99,10 +124,8 @@ impl Server {
         if refusal.is_some_and(|e| e.text == REQUEST_TOO_LARGE) {
             return Err(REQUEST_TOO_LARGE.into());
         }
-        // Not kept beside its copy for the whole of a blocking read.
-        drop(request);
-        // The element budget of a request body (ruling M4c-Q21), as the RPC port applies it.
-        let request = decode_request(method, &body).map_err(|e| e.text)?;
+        let method = request.method();
+        let (request, body) = request_body(request)?;
         let reply = self.handle(request, Body::new(body), client, false).await;
         let body = reply.map_err(|e| e.text)?;
         Ok(RawReply { method, body })

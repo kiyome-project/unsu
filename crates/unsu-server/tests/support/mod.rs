@@ -1276,6 +1276,15 @@ impl Pki {
         )
     }
 
+    /// A `tls.internal_rpc` block of a client agent that has the CA only, and `extra`.
+    pub fn ca_only(&self, extra: &str) -> String {
+        let ca = self.dir.path().join("ca.pem");
+        format!(
+            "tls {{\n  internal_rpc {{\n    ca_file = \"{}\"\n    verify_outgoing = true\n    {extra}\n  }}\n}}",
+            ca.display()
+        )
+    }
+
     /// Client TLS trusting this CA, presenting a certificate for `name`.
     pub fn client(&self, name: &str) -> Arc<ClientConfig> {
         let (cert, key) = leaf(&self.issuer, name);

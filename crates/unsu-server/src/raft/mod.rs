@@ -9,7 +9,7 @@ mod snapshot_buf;
 
 pub use entry::LogEntry;
 pub use machine::{Awaited, ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
-pub(crate) use machine::{has_pair, logged, not_gzip, sync_dir};
+pub(crate) use machine::{check_len, has_pair, logged, not_gzip, sync_dir, user_bound};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]

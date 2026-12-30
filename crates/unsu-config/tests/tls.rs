@@ -16,7 +16,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::version::{TLS12, TLS13};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
-use unsu_config::{Config, RpcTls, https_tls, load, rpc_tls};
+use unsu_config::{Config, RpcTls, https_tls, load, no_own_certificate, rpc_tls};
 
 /// A CA, and a server certificate for `server.dc1.consul` with server and
 /// client usage, as `consul tls cert create -server` makes (rpc.md §8.3).
@@ -124,6 +124,56 @@ async fn handshake(
         .1
         .protocol_version()
         .ok_or_else(|| "no version".to_owned())
+}
+
+// req: WIRE-006 (ruling M9-Q4)
+#[tokio::test]
+async fn a_client_agent_needs_no_certificate() {
+    let pki = Pki::new();
+    let load = |server: bool, extra: &str| {
+        let ca = pki.path("ca.pem");
+        let mut c = config(&format!(
+            "tls {{\n  internal_rpc {{\n    ca_file = \"{}\"\n{extra}\n  }}\n}}",
+            ca.display()
+        ));
+        c.server = server;
+        c
+    };
+    let checks = "verify_outgoing = true\nverify_server_hostname = true";
+    let c = load(false, checks);
+    assert!(no_own_certificate(&c));
+    let own = rpc_tls(&c).unwrap().unwrap();
+    assert!(!own.client.client_auth_cert_resolver.has_certs());
+    // It takes the right server, and no other.
+    let block = |p: &Pki, extra| p.block("internal_rpc", &p.path("key.pem"), extra);
+    let server = |p: &Pki, extra| rpc_tls(&config(&block(p, extra))).unwrap().unwrap();
+    let v13 = Ok(ProtocolVersion::TLSv1_3);
+    let to = handshake(&server(&pki, ""), Arc::clone(&own.client)).await;
+    assert_eq!(to, v13);
+    let to = handshake(&server(&Pki::new(), ""), Arc::clone(&own.client)).await;
+    assert!(to.unwrap_err().starts_with("client: "));
+    let to = handshake(
+        &server(&pki, "verify_incoming = true"),
+        Arc::clone(&own.client),
+    )
+    .await;
+    assert!(to.is_err());
+    // Its server side serves nobody.
+    assert!(handshake(&own, pki.client(None, &[&TLS13])).await.is_err());
+    // Without the check nothing is encrypted; a server has to have a certificate.
+    assert!(rpc_tls(&load(false, "")).unwrap().is_none());
+    assert!(rpc_tls(&load(true, checks)).unwrap().is_none());
+    assert!(!no_own_certificate(&load(
+        false,
+        &format!("{checks}\nverify_incoming = true")
+    )));
+    let mut c = load(false, checks);
+    c.tls.internal_rpc.ca_file = None;
+    let e = rpc_tls(&c).unwrap_err().to_string();
+    assert!(
+        e.contains("ca_file or ca_path must be set with verify_outgoing"),
+        "{e}"
+    );
 }
 
 // req: WIRE-006

@@ -63,7 +63,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
         "aarch64" => "arm64",
         other => other,
     };
-    let mut stats = api.server.stats();
+    let mut stats = api.agent.stats();
     stats.extend([
         (
             "agent",
@@ -105,7 +105,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
             "NodeName": config.node_name,
             "PrimaryDatacenter": config.datacenter,
             "Revision": revision,
-            "Server": true,
+            "Server": config.server,
             "Version": BUILD_VERSION,
             "unsu": env!("CARGO_PKG_VERSION"),
         },

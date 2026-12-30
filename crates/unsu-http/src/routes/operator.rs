@@ -12,6 +12,7 @@ use kiyome_gotypes::duration::format_go_signed;
 use kiyome_http::gojson::parse_uint;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize, Serializer};
+use unsu_agent::NO_ADDRESSES;
 use unsu_rpc::Request;
 use unsu_server::autopilot_defaults;
 use unsu_structs::{
@@ -117,8 +118,16 @@ async fn remove_peer(
 async fn transfer_leader(
     (State(api), _, Extension(query), ..): Args,
 ) -> Result<Response, Response> {
-    let moved = api.server.transfer_leadership(query.get("id")).await;
-    moved.map_err(|problem| text(StatusCode::INTERNAL_SERVER_ERROR, problem))?;
+    let moved = api.agent.transfer_leadership(query.get("id")).await;
+    moved.map_err(|problem| {
+        // agent.md §7.1
+        let status = if problem == NO_ADDRESSES {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        text(status, problem)
+    })?;
     Ok(json(
         serde_json::json!({ "Success": true }),
         Charge::new(0)?,

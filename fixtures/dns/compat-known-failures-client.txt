@@ -1,0 +1,10 @@
+# Queries that an unsu client agent may answer otherwise than a Consul one did: the list of
+# `CLIENT=unsu fixtures/dns/compat.sh`. Its form and rules are those of compat-known-failures.txt.
+#
+# Not among the queries, as they all have a server to ask: without one PTR and NS are SERVFAIL here, as every
+# other name; Consul says NXDOMAIN to PTR and gives NS an empty answer (agent.md §10.1). On purpose.
+
+queries/nat.connect.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.consul SRV udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.unsu-ref.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.unsu-ref.dc.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists

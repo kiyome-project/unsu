@@ -1,12 +1,13 @@
 //! A server node: the Raft server, the gossip pools and the leader loop under one supervisor
 //! (spec 03 §3; rulings M4d-Q28, Q31).
 
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kiyome_core::{Env, IdGen, ShutdownError, Supervisor};
-use kiyome_gossip::Transport;
+use kiyome_core::{Clock, Env, IdGen, ShutdownError, Supervisor};
+use kiyome_gossip::{Pool, Transport};
 use kiyome_raft::openraft::error::Fatal;
 use kiyome_raft::openraft::{BasicNode, RaftMetrics};
 use kiyome_rpc::Net;
@@ -29,7 +30,7 @@ use crate::server::{Bootstrap, Server, ServerOptions, StartError, stopped};
 /// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value): one second
 /// past a revoke's grace, so the `leader` child outlasts a revoke that reaches it.
 // ruling: M4d-Q48
-const SHUTDOWN_GRACE: Duration = REVOKE_GRACE.saturating_add(Duration::from_secs(1));
+pub const SHUTDOWN_GRACE: Duration = REVOKE_GRACE.saturating_add(Duration::from_secs(1));
 
 /// The bound gossip sockets of a node: the LAN pair, and the WAN pair when the WAN pool runs.
 pub struct GossipSockets<T: Transport> {
@@ -69,18 +70,7 @@ impl NodeOptions {
     /// written (ruling M4d-Q26); else [`StartError`] as
     /// [`ServerOptions::from_config`] and [`gossip_options`] give it.
     pub fn from_config(cfg: Arc<Config>, ids: &dyn IdGen) -> Result<Self, StartError> {
-        // ruling: M4d-Q26: a cloud auto-join entry is space-separated `key=value` pairs, in any
-        // order, so `provider=` is looked for in every word, not only the first.
-        let cloud = |e: &String| e.split_whitespace().any(|w| w.starts_with("provider="));
-        if cfg.retry_join.iter().any(cloud) {
-            return Err(StartError::CloudAutoJoin);
-        }
-        // No `[name/]host[:port]` holds whitespace or `=`; such an entry may hold credentials,
-        // which the join errors would repeat on every attempt.
-        let odd = |e: &String| e.contains(|c: char| c.is_whitespace() || c == '=');
-        if cfg.retry_join.iter().any(odd) {
-            return Err(StartError::RetryJoinEntry);
-        }
+        check_retry_join(&cfg)?;
         let mut server = ServerOptions::from_config(cfg, ids)?;
         server.pooled = true;
         let cfg = Arc::clone(&server.config);
@@ -100,8 +90,60 @@ impl NodeOptions {
     }
 }
 
+/// Refuses entries of `retry_join` that are no `[name/]host[:port]`; see
+/// [`NodeOptions::from_config`].
+///
+/// # Errors
+/// [`StartError::CloudAutoJoin`] and [`StartError::RetryJoinEntry`].
+pub fn check_retry_join(cfg: &Config) -> Result<(), StartError> {
+    // ruling: M4d-Q26: a cloud auto-join entry is space-separated `key=value` pairs, in any
+    // order, so `provider=` is looked for in every word, not only the first.
+    let cloud = |e: &String| e.split_whitespace().any(|w| w.starts_with("provider="));
+    if cfg.retry_join.iter().any(cloud) {
+        return Err(StartError::CloudAutoJoin);
+    }
+    // No `[name/]host[:port]` holds whitespace or `=`; such an entry may hold credentials,
+    // which the join errors would repeat on every attempt.
+    let odd = |e: &String| e.contains(|c: char| c.is_whitespace() || c == '=');
+    if cfg.retry_join.iter().any(odd) {
+        return Err(StartError::RetryJoinEntry);
+    }
+    Ok(())
+}
+
+/// Runs `retry_join` with `addrs`, if there are any, on `join`, until it succeeds. When it runs out
+/// of its `max` attempts, `fatal` is told. Each attempt is counted.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "two callers, each with its own options"
+)]
+pub fn start_retry_join<T: Transport>(
+    join: &Supervisor,
+    pool: Arc<Pool<T>>,
+    addrs: Vec<String>,
+    interval: Duration,
+    max: u32,
+    clock: Arc<dyn Clock>,
+    fatal: Arc<watch::Sender<Option<String>>>,
+    attempts: Arc<AtomicU64>,
+) {
+    if addrs.is_empty() {
+        return;
+    }
+    drop(join.spawn(|stop| async move {
+        let joined = tokio::select! {
+            () = stop.cancelled() => return,
+            r = retry_join(&*pool, &addrs, interval, max, &*clock, &attempts) => r,
+        };
+        if let Err(e) = joined {
+            error!(error = %e, "Retry join failed"); // config.md §9.2
+            report(&fatal, e);
+        }
+    }));
+}
+
 /// Tells `fatal` why the node must exit, unless it knows a reason already: the first one stays.
-fn report(fatal: &watch::Sender<Option<String>>, why: String) {
+pub fn report(fatal: &watch::Sender<Option<String>>, why: String) {
     fatal.send_if_modified(|first| {
         let none = first.is_none();
         first.get_or_insert(why);
@@ -252,7 +294,13 @@ impl<T: Transport> ServerNode<T> {
         drop(leader.spawn(|stop| announce(s, lan, clock, stop)));
         let (s, lan) = (server.clone(), Arc::clone(membership.lan()));
         let e = env.clone();
-        drop(leader.spawn(|stop| send_own(s, lan, e, stop)));
+        let cfg = Arc::clone(&s.0.config);
+        let me = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+        let call = move |request| {
+            let server = s.clone();
+            async move { server.call(request, me).await }
+        };
+        drop(leader.spawn(|stop| send_own(cfg, call, lan, e, stop)));
         let bootstrap = root.child("bootstrap");
         if opts.expect >= 2 {
             let ctx = ExpectCtx {
@@ -273,21 +321,16 @@ impl<T: Transport> ServerNode<T> {
         let join = root.child("join");
         let fatal = fatal_on_stop(&root, server.metrics(), server.0.halt.clone());
         let attempts = Arc::new(AtomicU64::new(0));
-        if !opts.retry_join.is_empty() {
-            let (pool, clock) = (Arc::clone(membership.lan()), Arc::clone(env.clock()));
-            let (fatal, attempts) = (Arc::clone(&fatal), Arc::clone(&attempts));
-            let (addrs, interval, max) = (opts.retry_join, opts.retry_interval, opts.retry_max);
-            drop(join.spawn(|stop| async move {
-                let joined = tokio::select! {
-                    () = stop.cancelled() => return,
-                    r = retry_join(&*pool, &addrs, interval, max, &*clock, &attempts) => r,
-                };
-                if let Err(e) = joined {
-                    error!(error = %e, "Retry join failed"); // config.md §9.2
-                    report(&fatal, e);
-                }
-            }));
-        }
+        start_retry_join(
+            &join,
+            Arc::clone(membership.lan()),
+            opts.retry_join,
+            opts.retry_interval,
+            opts.retry_max,
+            Arc::clone(env.clock()),
+            Arc::clone(&fatal),
+            Arc::clone(&attempts),
+        );
         Ok(Self(Arc::new(Inner {
             server,
             membership,

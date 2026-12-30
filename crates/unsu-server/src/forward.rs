@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -37,18 +37,20 @@ const BLOCKING_MAX_VALUE: usize = 16 << 20;
 /// The bytes that replies to forwarded blocking reads may hold together, the size of the
 /// listener budget.
 // ruling: M4c-Q90
-pub(crate) const BLOCKING_REPLY_BUDGET: usize = 256 << 20;
+pub const BLOCKING_REPLY_BUDGET: usize = 256 << 20;
 
-/// A call to the leader, behind a trait object so `Server` is not generic over the network.
-pub(crate) trait Forward: Send + Sync {
+/// A call to the leader, or of a client agent to a server, behind a trait object so that neither is
+/// generic over the network.
+pub trait Forward: Send + Sync {
     /// Calls `method` with the client's `body` on the leader at `addr`; `blocking` for reads
-    /// with `MinQueryIndex` above 0.
+    /// with `MinQueryIndex` above 0. `sent` is set just before the request goes out.
     fn call<'a>(
         &'a self,
         addr: &'a str,
         method: &'a str,
         body: &'a [u8],
         blocking: bool,
+        sent: &'a AtomicBool,
     ) -> Pin<Box<dyn Future<Output = Result<HeldReply, CallError>> + Send + 'a>>;
 
     /// Drops the sessions to `addr`, if it is the leader last called (ruling M4c-Q82).
@@ -76,7 +78,7 @@ pub(crate) trait Forward: Send + Sync {
 /// The forwarding sessions to the leader, for the leader last called: one for calls (ruling
 /// M4c-Q60) and up to [`BLOCKING_SESSIONS`] for blocking reads (ruling M4c-Q85). A call to
 /// another address drops them (ruling M4c-Q82).
-pub(crate) struct Forwarder<N: Net> {
+pub struct Forwarder<N: Net> {
     net: N,
     cfg: PoolConfig,
     /// `cfg` with [`BLOCKING_MAX_VALUE`] and the reply budget, for the blocking-read sessions.
@@ -152,6 +154,7 @@ impl<N: Net> Forward for Forwarder<N> {
         method: &'a str,
         body: &'a [u8],
         blocking: bool,
+        sent: &'a AtomicBool,
     ) -> Pin<Box<dyn Future<Output = Result<HeldReply, CallError>> + Send + 'a>> {
         let mut pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
         let mut current = match pools.take() {
@@ -165,10 +168,10 @@ impl<N: Net> Forward for Forwarder<N> {
         let call: Pin<Box<dyn Future<Output = _> + Send + 'a>> = if blocking {
             // Counted from here: a call dropped before it runs is uncounted with it.
             let lane = self.lane(&mut current.blocking);
-            Box::pin(async move { lane.0.pool.call_held(addr, method, body).await })
+            Box::pin(async move { lane.0.pool.call_noting_sent(addr, method, body, sent).await })
         } else {
             let pool = Arc::clone(&current.calls);
-            Box::pin(async move { pool.call_held(addr, method, body).await })
+            Box::pin(async move { pool.call_noting_sent(addr, method, body, sent).await })
         };
         *pools = Some(current);
         call
@@ -212,7 +215,7 @@ impl<N: Net> Forward for Forwarder<N> {
 
 /// The forwarding pools of ruling M4c-Q60; the blocking-read sessions share `reply_budget`
 /// (ruling M4c-Q90).
-pub(crate) fn forwarder<N: Net>(
+pub fn forwarder<N: Net>(
     net: N,
     cfg: &Config,
     tls: Option<&RpcTls>,

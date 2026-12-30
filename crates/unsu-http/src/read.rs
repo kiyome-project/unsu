@@ -195,7 +195,7 @@ fn streams(kind: Kind, p: &ReadParams) -> bool {
 /// A 500 with the server's text (http-api.md §9.6; rulings M5-Q17, Q30); a 404 for a prepared
 /// query that is not there (§7.2).
 fn failed(kind: Kind, problem: String) -> Response {
-    let bare = problem.strip_prefix(FORWARDED).unwrap_or(&problem);
+    let bare = problem.trim_start_matches(FORWARDED);
     let status = if kind == Kind::Query && bare == "Query not found" {
         StatusCode::NOT_FOUND
     } else {
@@ -238,6 +238,18 @@ mod tests {
 
     use super::*;
     use crate::params::Query;
+
+    // req: PQ-001
+    #[test]
+    fn an_unknown_query_is_a_404_through_every_agent() {
+        // rpc.md §9.4: a client agent and the server it asks prefix the error of the leader.
+        for prefixes in 0..3 {
+            let problem = format!("{}Query not found", FORWARDED.repeat(prefixes));
+            let status = |kind| failed(kind, problem.clone()).status();
+            assert_eq!(status(Kind::Query), StatusCode::NOT_FOUND, "{prefixes}");
+            assert_eq!(status(Kind::Plain), StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
 
     // req: API-004
     #[test]

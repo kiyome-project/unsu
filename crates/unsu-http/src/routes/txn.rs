@@ -250,13 +250,13 @@ async fn txn(
     let (reply, place) = if place.is_some() {
         // A transaction goes on when its client goes, so its place does too: else clients that come
         // and go would have any number of them at once.
-        let server = api.server.clone();
-        let call = async move { (server.call(request, conn.client()).await, place) };
+        let agent = api.agent.clone();
+        let call = async move { (agent.call(request, conn.client()).await, place) };
         // unsu text; the task does not panic, but it is cancelled with the runtime.
         let stopped = |_| refused("unsu: the server stopped during the transaction".to_owned());
         tokio::spawn(call).await.map_err(stopped)?
     } else {
-        (api.server.call(request, conn.client()).await, place)
+        (api.agent.call(request, conn.client()).await, place)
     };
     let reply = reply.map_err(refused)?;
     let mut charge = match Charge::new(reply.len()) {
