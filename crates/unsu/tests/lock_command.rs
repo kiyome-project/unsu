@@ -54,7 +54,8 @@ impl Place {
         self.dir.path().join(name)
     }
 
-    /// `unsu lock ARGS`, with `F` in them for the directory.
+    /// `unsu lock ARGS`, with `F` in them for the directory. No path of it itself: its random name can end
+    /// with an `F`.
     fn lock(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
         let dir = self.dir.path().to_str().unwrap();
@@ -782,18 +783,14 @@ impl Drop for Crowd {
 fn one_that_starts_while_the_others_end_is_found() {
     let place = Place::new();
     let _crowd = Crowd::new();
-    // Not on the disk: its journal can hold up a write for a minute while the host is busy.
-    let dir = tempfile::tempdir_in("/dev/shm").unwrap();
-    let work = dir.path().join("work");
     // Short, so that there is always one that has just begun. Without the shell it stays.
     let text = "echo >> \"$1\"\nsleep 0.02\nkill -0 $2 || { sleep 0.5; echo > \"$1.late\"; }\n";
-    fs::write(&work, text).unwrap();
-    let work = work.display();
+    fs::write(place.file("work"), text).unwrap();
     let round = |n: usize| {
-        let (prefix, log) = (format!("r{n}"), dir.path().join(format!("log{n}")));
+        let (prefix, log) = (format!("r{n}"), place.file(&format!("log{n}")));
         let (stdin, timeout) = [("true", ""), ("false", "timeout 60 ")][n % 2];
         let how = ["loss", "TERM", "KILL"][n / 2 % 3];
-        let script = format!("while :; do {timeout}sh {work} {} $$; done", log.display());
+        let script = format!("while :; do {timeout}sh F/work F/log{n} $$; done");
         let mut child = place
             .lock(&[
                 "-verbose",
@@ -807,15 +804,8 @@ fn one_that_starts_while_the_others_end_is_found() {
         let began = Instant::now();
         while !log.exists() {
             if began.elapsed() > BOUND || child.try_wait().unwrap().is_some() {
-                // `D` with a `folio_wait…`: the disk did not even give the program itself in time.
-                let of = |name| fs::read_to_string(format!("/proc/{unsu}/{name}"));
-                let state = (of("stat"), of("wchan"));
                 let _ = kill(unsu, Signal::SIGKILL);
-                panic!(
-                    "no work: {state:?} {:?}\n{}",
-                    ended(child),
-                    place.agent.log()
-                );
+                panic!("no work: {:?}", ended(child));
             }
             std::thread::sleep(S / 50);
         }
@@ -829,7 +819,7 @@ fn one_that_starts_while_the_others_end_is_found() {
         child.wait().unwrap();
         wait_until("the end of the guard", BOUND, || !is_there(guard));
         std::thread::sleep(S);
-        let late = dir.path().join(format!("log{n}.late"));
+        let late = place.file(&format!("log{n}.late"));
         late.exists().then(|| format!("{how} {timeout}"))
     };
     let next = std::sync::atomic::AtomicUsize::new(0);
