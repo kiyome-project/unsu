@@ -133,6 +133,13 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     ))
     .unwrap();
     assert_eq!(loaded.ignored, [""; 0]);
+    // ruling: M8-Q22: not in the catalog yet, in a file or as a flag.
+    let meta = load(&hcl("node_meta {\n  rack = \"r1\"\n}")).unwrap();
+    assert_eq!(meta.ignored, ["node_meta"]);
+    s = hcl("");
+    s.flags.node_meta = vec!["rack:r1".to_owned()];
+    let meta = load(&s).unwrap();
+    assert_eq!(meta.ignored, ["node_meta"]);
     // cli.md §6.10
     let coordinates = load(&hcl("disable_coordinates = true")).unwrap();
     assert_eq!(coordinates.ignored, [""; 0]);

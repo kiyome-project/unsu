@@ -28,7 +28,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   | ARC-2 | ACL evaluation, intentions, discovery chain, xDS and check states come with their phases. That FSM, state, config merging and DNS answers are pure is kept by `xtask layers` and by review |
   | AGT-001 | anti-entropy, checks, gRPC for clients and cloud auto-join: Phase 2; auto-encrypt and auto-config: Phase 3 |
   | AGT-002 | `rejoin_after_leave` and the leave of a client agent: Phase 2 |
-  | AGT-004 | `node_id`, `advertise_addr` and `client_addr` are built. `node_meta` is read and shown, but reaches the catalog only with anti-entropy, Phase 2. Not built: go-sockaddr templates (refused), the node ID of the host, `translate_wan_addrs` |
+  | AGT-004 | `node_id`, `bind_addr`, `advertise_addr`, `advertise_addr_wan` and `client_addr` are built. `node_meta` is read and shown, and named at the start as without effect: it reaches the catalog only with anti-entropy, Phase 2. Not built: go-sockaddr templates (refused), the node ID of the host, `translate_wan_addrs` |
   | API-001 | the routes of later phases answer 404 |
   | API-004 | `Age` and `X-Consul-ContentHash`: Phase 2; tokens and what ACLs add: Phase 3 |
   | API-006 | the agent cache behind `cached`: Phase 2 |

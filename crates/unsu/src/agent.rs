@@ -119,7 +119,7 @@ pub(crate) struct Args {
     /// The ID of this node, a UUID; a random one that the data directory keeps by default
     #[arg(long, value_name = "UUID")]
     node_id: Option<String>,
-    /// Metadata of this node; repeatable
+    /// Metadata of this node; repeatable; no effect yet
     #[arg(long, value_name = "KEY:VALUE")]
     node_meta: Vec<String>,
     /// The datacenter of this node

@@ -52,7 +52,8 @@ const KEYS: &[Key] = &[
     // §5.1: general, node, join, bootstrap, log
     Key("node_name", Ty::Str, U),
     Key("node_id", Ty::Str, U),
-    Key("node_meta", Ty::StrMap, U),
+    // ruling: M8-Q22: checked, and shown by `/v1/agent/self`, but not in the catalog yet.
+    Key("node_meta", Ty::StrMap, I),
     Key("tagged_addresses", Ty::StrMap, I),
     Key("disable_host_node_id", Ty::Bool, I),
     Key("primary_datacenter", Ty::Str, I),
