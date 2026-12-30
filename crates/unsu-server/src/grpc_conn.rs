@@ -354,8 +354,8 @@ fn transfer_message(id: &str) -> Vec<u8> {
     [&[0][..], &len.to_be_bytes(), &proto].concat()
 }
 
-/// Sends `message` on `io`, a new `0x08` connection, with `:authority` `leader`, and gives back its answer: `Err` with the `grpc-message` unless `grpc-status` is 0
-/// (`rpc.md` §9.14).
+/// Sends `message` on `io`, a new `0x08` connection, with `:authority` `leader`, and gives back its
+/// answer: `Err` with the `grpc-message` unless `grpc-status` is 0 (`rpc.md` §9.14).
 async fn relay(
     io: BoxIo,
     message: Vec<u8>,

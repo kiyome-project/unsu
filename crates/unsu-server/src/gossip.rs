@@ -235,11 +235,11 @@ impl fmt::Debug for GossipOptions {
     }
 }
 
-/// The pools of the agent `node_id`, a server or a client as `cfg.server` says, that peers reach at `advertise` (WAN:
-/// `advertise_addr_wan`, else `advertise`): names, ports, tags, timings, the keyring with the
-/// verify flags, the snapshot and keyring files in `<data_dir>/serf` and the merge checks
-/// (`gossip.md` §2 to §5, §9; rulings M4d-Q12 to Q14). It writes no file (ruling M4d-Q32). A client
-/// has no WAN pool (ruling M9-Q2).
+/// The pools of the agent `node_id`, a server or a client as `cfg.server` says, that peers reach at
+/// `advertise` (WAN: `advertise_addr_wan`, else `advertise`): names, ports, tags, timings, the
+/// keyring with the verify flags, the snapshot and keyring files in `<data_dir>/serf` and the merge
+/// checks (`gossip.md` §2 to §5, §9; rulings M4d-Q12 to Q14). It writes no file (ruling M4d-Q32). A
+/// client has no WAN pool (ruling M9-Q2).
 ///
 /// # Errors
 /// [`StartError::Keyring`] for an `encrypt` key that is not 16, 24 or 32 bytes (`config.md`
