@@ -319,9 +319,9 @@ More is under "Writes that fail" below.
 - A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
 - `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
 - An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
-- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
+- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with. Asked of the last leader, it still shows that server as `leader`, with `-` there, though it has lost its quorum.
 - `transfer-leader -id=` with an empty ID, as of `-id="$X"` when `X` is not set, is refused. Consul lets any server lead then. Without `-id` unsu does so too.
-- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
+- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won, even several times in a row, so trying again may not help. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
 - `services register`, `services deregister`, `remove-peer`, `snapshot restore`, `kv put`, `kv delete` and `kv import` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
 - `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
 
@@ -341,8 +341,8 @@ More is under "Writes that fail" below.
 
 - **The work itself is not protected.** A command has up to 5 s after the loss, and a request that it sent before can arrive later still. Where that does harm, the target has to check too, for instance by `?cas=`.
 - Work that the command hands on gets no signal: to a service with `systemctl start`, to a container, or to a process that has left it for good, such as a daemon or one started with `setsid -f`. Neither do processes that it leaves in the background when it ends in order: they go on without the lock.
-- **A command that runs as another user, as through `sudo`, may get no signal** if `unsu lock` does not run as root. It goes on after a loss then. `unsu lock` names the processes that are still running on standard error and ends with 1.
-- A command that asks for something at the terminal, as `ssh` and `sudo` do for a password, needs `-pass-stdin`. Without it `unsu lock` ends the command, gives the lock back, says why and ends with 1. It does not notice this if the command has a process group of its own, as in `timeout 60 ssh ...`: that waits, with the lock, until `timeout` ends it.
+- **A command that runs as another user, as through `sudo`, may get no signal** if `unsu lock` does not run as root. It goes on after a loss then. `unsu lock` names the processes that are still running on standard error.
+- A command that asks for something at the terminal, as `ssh` and `sudo` do for a password, needs `-pass-stdin`. Without it `unsu lock` ends the command, gives the lock back and says why. It does not notice this if the command has a process group of its own, as in `timeout 60 ssh ...`: that waits, with the lock, until `timeout` ends it.
 - If the host was suspended for longer than the lock lasts, the command can run for up to 0.25 s after it wakes up, until `unsu` sees it.
 - **Never send SIGSTOP to `unsu lock` alone**: nothing renews the lock then, and nothing ends the command. Ctrl-Z has no effect for this reason. The same holds if somebody kills both `unsu` processes with SIGKILL, as `pkill -9 -f unsu` does.
 - **Use `-n=1` and a larger `-n` never at the same prefix.** Nor different numbers: the second one is refused, but `-n=1` can take the lock in the same moment in which a semaphore begins.
@@ -391,7 +391,7 @@ It does not say either that other users can read a file with secrets in it: the 
 - `members -wan` shows only the server that is asked: the servers of a datacenter do not join over the WAN port yet, which comes with WAN federation. Those of Consul find each other there, and each shows them all.
 - `lock` ends its command when the agent does not answer, and not only when it answers that the lock is lost. Consul lets it run on, and somebody else can have the lock meanwhile.
 - **After the crash of a holder a place in a semaphore is free 15 s later** than with Consul, some 45 s after the crash if the session has to run out. A lock takes as long with both.
-- `lock` sends its signals to the command and all that it started, and SIGHUP too. Consul ends only the first process, which is the shell, and with SIGHUP none. The command has a process group of its own, but for `-pass-stdin`. So a command that asks at the terminal needs `-pass-stdin`, which Consul does not ask for.
+- `lock` sends its signals to the command and all that it started, and SIGHUP too. Consul ends only the first process, which is the shell, and with SIGHUP none. The command is not in the process group of the terminal, but for `-pass-stdin`. So a command that asks at the terminal needs `-pass-stdin`, which Consul does not ask for.
 - `lock` leaves no session behind after `-timeout`, and `-timeout` also counts for an agent that does not answer. The session is called `unsu lock at '<prefix>'`, without the words of the command: every reader of the sessions sees the name, and a password can be among them.
 - `version -format=json` has Consul's version in `Version`, for the tools that compare it, and its own in `UnsuVersion`.
 - `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does. Consul takes them.
