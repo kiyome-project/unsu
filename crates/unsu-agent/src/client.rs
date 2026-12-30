@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kiyome_rpc::{BoxIo, CallError, HeldReply, Net};
@@ -19,7 +20,7 @@ use unsu_server::{
 };
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
-use crate::dial::{Dialler, is_unsent};
+use crate::dial::Dialler;
 use crate::servers::{Group, Servers};
 
 /// `agent.md` §7.1: what a client agent that knows no server answers to a leadership transfer.
@@ -148,7 +149,8 @@ impl Client {
             let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
             let until = Instant::now() + self.hold() * 2 + wait;
             let (forward, name) = (&self.0.forward, method.name());
-            let call = forward.call(&addr, name, &body, blocking.is_some());
+            let sent = AtomicBool::new(false);
+            let call = forward.call(&addr, name, &body, blocking.is_some(), &sent);
             let answer = async {
                 timeout_at(until, call)
                     .await
@@ -164,7 +166,7 @@ impl Client {
                 () = self.0.servers.gone(&addr) => Err(CallError::Io(io::Error::other(GONE))),
             };
             asked.since = None;
-            let answer = sorted(answer, write)?;
+            let answer = sorted(answer, sent.load(Ordering::Acquire), write)?;
             let lost = match answer {
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
                 Err(lost) => lost,
@@ -296,24 +298,31 @@ impl Client {
     }
 }
 
-/// The reply, or whether the next server may be asked.
+/// The reply, or whether the next server may be asked, which gets also a `write` that was not `sent`.
 ///
 /// # Errors
 /// The server's answer, or a reply that another server would give as well.
 fn sorted(
     answer: Result<HeldReply, CallError>,
+    sent: bool,
     write: bool,
 ) -> Result<Result<HeldReply, Lost>, String> {
     match answer {
         Ok(reply) => Ok(Ok(reply)),
-        Err(e) if is_unsent(&e) => Ok(Err(Lost::Unsent(e.to_string()))),
-        Err(e @ (CallError::Io(_) | CallError::Timeout)) => Ok(Err(Lost::Sent(e.to_string()))),
+        Err(e @ (CallError::Io(_) | CallError::Timeout)) => {
+            let why = e.to_string();
+            Ok(Err(if sent {
+                Lost::Sent(why)
+            } else {
+                Lost::Unsent(why)
+            }))
+        }
         // rpc.md §9.4: once more than the server.
         Err(e @ CallError::Remote(_)) => Err(format!("{FORWARDED}{e}")),
         // A reply that cannot be read.
         Err(e) => Err(format!(
             "{FORWARDED}{e}{}",
-            if write { MAYBE_DONE } else { "" }
+            if write && sent { MAYBE_DONE } else { "" }
         )),
     }
 }
@@ -398,6 +407,8 @@ mod tests {
     struct Fake {
         /// What was called, and which connections ended.
         seen: Arc<Mutex<Vec<String>>>,
+        /// Nothing reaches `a`.
+        cut: Arc<AtomicBool>,
     }
 
     #[derive(Clone)]
@@ -440,7 +451,10 @@ mod tests {
             std::future::pending().await
         }
 
-        fn connect(&self, addr: &str) -> impl Future<Output = io::Result<DuplexStream>> {
+        async fn connect(&self, addr: &str) -> io::Result<DuplexStream> {
+            if addr == "a" && self.cut.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
             let (near, mut far) = tokio::io::duplex(4096);
             let at = At(addr.to_owned(), self.clone());
             tokio::spawn(async move {
@@ -451,7 +465,7 @@ mod tests {
                 let _ = serve_session(Box::new(far), peer, at, SessionConfig::default()).await;
                 fake.note(format!("{name} closed"));
             });
-            std::future::ready(Ok(near))
+            Ok(near)
         }
     }
 
@@ -481,7 +495,7 @@ mod tests {
     #[test]
     fn a_reply_that_cannot_be_read_leaves_a_write_open() {
         let seq = || CallError::Seq { sent: 1, got: 2 };
-        let text = |e, write| sorted(Err(e), write).err().unwrap();
+        let text = |e, write| sorted(Err(e), true, write).err().unwrap();
         let read = "rpc error making call: reply Seq 2 to call Seq 1";
         assert_eq!(text(seq(), false), read);
         assert_eq!(text(seq(), true), format!("{read}{MAYBE_DONE}"));
@@ -506,6 +520,22 @@ mod tests {
         client.0.servers.failed("b");
         assert!(timeout(hold * 2, client.call(waits())).await.is_err());
         assert_eq!(client.server().as_deref(), Some("a"));
+    }
+
+    // req: WIRE-002 (ruling M9-Q5)
+    #[tokio::test(start_paused = true)]
+    async fn a_write_that_still_dials_goes_on_when_its_server_is_gone() {
+        let (client, net, servers) = client();
+        net.cut.store(true, Ordering::SeqCst);
+        let writer = client.clone();
+        let write = Request::KvsApply(Box::<KVSRequest>::default());
+        let write = tokio::spawn(async move { writer.call(write).await.map(drop) });
+        sleep(SOON).await;
+        let start = Instant::now();
+        servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
+        write.await.unwrap().unwrap();
+        assert!(start.elapsed() <= ROUND);
+        assert_eq!(net.took(), ["b KVS.Apply"]);
     }
 
     fn waits() -> Request {

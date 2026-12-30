@@ -1,4 +1,4 @@
-//! Connections to servers whose failure shows that nothing was sent (ruling M9-Q5).
+//! Connections to servers (ruling M9-Q5).
 
 use std::collections::HashMap;
 use std::io;
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use kiyome_rpc::{BoxIo, CallError, Net};
+use kiyome_rpc::{BoxIo, Net};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::time::{Instant, timeout};
 use tokio_rustls::{TlsConnector, rustls};
@@ -22,37 +22,17 @@ const RPC_TLS: u8 = 0x03;
 /// for the same connection fail with it, and do not try one after the other.
 const AGAIN: Duration = Duration::from_millis(250);
 
-/// The server could not be reached.
-#[derive(Debug, Clone, thiserror::Error)]
-#[error("{why}")]
-struct Unreached {
-    kind: io::ErrorKind,
-    why: String,
-}
+/// When a connect failed, and why.
+type Failed = (Instant, io::ErrorKind, String);
 
-impl From<Unreached> for io::Error {
-    fn from(e: Unreached) -> Self {
-        Self::new(e.kind, e)
-    }
-}
-
-/// Whether `e` came before any byte of the request was sent.
-pub(crate) fn is_unsent(e: &CallError) -> bool {
-    let CallError::Io(e) = e else {
-        return false;
-    };
-    e.get_ref()
-        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Unreached>)
-}
-
-/// `net`, with TLS if there is any. A failed connect gives an error that [`is_unsent`] knows.
+/// `net`, with TLS if there is any.
 #[derive(Clone)]
 pub(crate) struct Dialler<N> {
     net: N,
     tls: Option<Arc<RpcTls>>,
     within: Duration,
     /// Why and when a server could not be reached the last time, by address.
-    failed: Arc<Mutex<HashMap<String, (Instant, Unreached)>>>,
+    failed: Arc<Mutex<HashMap<String, Failed>>>,
     /// When a [`Refused`] was logged the last time.
     said: Arc<Mutex<Option<Instant>>>,
 }
@@ -173,10 +153,10 @@ impl<N: Net> Net for Dialler<N> {
             let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
             failed.get(addr).cloned()
         };
-        if let Some((at, why)) = last
+        if let Some((at, kind, why)) = last
             && at.elapsed() < AGAIN
         {
-            return Err(why.into());
+            return Err(io::Error::new(kind, why));
         }
         let opened = timeout(self.within, self.open(addr)).await;
         // unsu text
@@ -186,15 +166,12 @@ impl<N: Net> Net for Dialler<N> {
             // with one for that of a connection that was lost.
             let text = e.to_string();
             let text = text.split(" (os error").next().unwrap_or_default();
-            let why = Unreached {
-                kind: e.kind(),
-                why: format!("{addr}: {text}"),
-            };
+            let (kind, why) = (e.kind(), format!("{addr}: {text}"));
             let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
             // Servers come and go; none that is asked now is missed.
-            failed.retain(|_, (at, _)| at.elapsed() < AGAIN);
-            failed.insert(addr.to_owned(), (Instant::now(), why.clone()));
-            why.into()
+            failed.retain(|_, (at, ..)| at.elapsed() < AGAIN);
+            failed.insert(addr.to_owned(), (Instant::now(), kind, why.clone()));
+            io::Error::new(kind, why)
         })
     }
 }
@@ -243,8 +220,7 @@ mod tests {
         ] {
             let (before, start) = (count(), Instant::now());
             for _ in 0..300 {
-                let e = CallError::Io(dialler.connect(addr).await.err().unwrap());
-                assert!(is_unsent(&e));
+                let e = dialler.connect(addr).await.err().unwrap();
                 assert_eq!(e.to_string(), why);
             }
             assert_eq!((count() - before, start.elapsed()), (1, took));
@@ -252,10 +228,5 @@ mod tests {
             assert!(dialler.connect(addr).await.is_err());
             assert_eq!(count() - before, 2);
         }
-        // What the pool itself says may come after the request was sent.
-        assert!(!is_unsent(&CallError::Io(
-            io::ErrorKind::UnexpectedEof.into()
-        )));
-        assert!(!is_unsent(&CallError::Timeout));
     }
 }

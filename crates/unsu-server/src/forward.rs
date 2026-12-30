@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -43,13 +43,14 @@ pub const BLOCKING_REPLY_BUDGET: usize = 256 << 20;
 /// generic over the network.
 pub trait Forward: Send + Sync {
     /// Calls `method` with the client's `body` on the leader at `addr`; `blocking` for reads
-    /// with `MinQueryIndex` above 0.
+    /// with `MinQueryIndex` above 0. `sent` is set just before the request goes out.
     fn call<'a>(
         &'a self,
         addr: &'a str,
         method: &'a str,
         body: &'a [u8],
         blocking: bool,
+        sent: &'a AtomicBool,
     ) -> Pin<Box<dyn Future<Output = Result<HeldReply, CallError>> + Send + 'a>>;
 
     /// Drops the sessions to `addr`, if it is the leader last called (ruling M4c-Q82).
@@ -153,6 +154,7 @@ impl<N: Net> Forward for Forwarder<N> {
         method: &'a str,
         body: &'a [u8],
         blocking: bool,
+        sent: &'a AtomicBool,
     ) -> Pin<Box<dyn Future<Output = Result<HeldReply, CallError>> + Send + 'a>> {
         let mut pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
         let mut current = match pools.take() {
@@ -166,10 +168,10 @@ impl<N: Net> Forward for Forwarder<N> {
         let call: Pin<Box<dyn Future<Output = _> + Send + 'a>> = if blocking {
             // Counted from here: a call dropped before it runs is uncounted with it.
             let lane = self.lane(&mut current.blocking);
-            Box::pin(async move { lane.0.pool.call_held(addr, method, body).await })
+            Box::pin(async move { lane.0.pool.call_noting_sent(addr, method, body, sent).await })
         } else {
             let pool = Arc::clone(&current.calls);
-            Box::pin(async move { pool.call_held(addr, method, body).await })
+            Box::pin(async move { pool.call_noting_sent(addr, method, body, sent).await })
         };
         *pools = Some(current);
         call

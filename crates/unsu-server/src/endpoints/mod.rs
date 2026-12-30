@@ -16,7 +16,7 @@ mod txn;
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use kiyome_codec::Options;
@@ -588,7 +588,8 @@ impl Server {
         let addr = &leader.addr;
         // ruling: M4d-Q118: named by each call, as the server at `addr` may be a new one.
         let method = format!("{}@{}", method.name(), self.target(leader));
-        let call = self.0.forward.call(addr, &method, body, blocking);
+        let sent = AtomicBool::new(false);
+        let call = self.0.forward.call(addr, &method, body, blocking, &sent);
         let called: Result<HeldReply, CallError> = tokio::select! {
             called = tokio::time::timeout_at(until, call) => {
                 // ruling: M4c-Q82: the session may have gone silent, which the pool, without a
