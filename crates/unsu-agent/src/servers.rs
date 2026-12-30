@@ -236,7 +236,10 @@ async fn server_event(events: &mut broadcast::Receiver<GossipEvent>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use kiyome_gossip::{MemberStatus, Vsn};
     use kiyome_testkit::SeededRng;
+    use tokio::time::timeout;
+    use unsu_server::MemberView;
 
     use super::*;
 
@@ -422,5 +425,49 @@ mod tests {
         servers.set(all()[..2].to_vec(), &rng);
         assert_eq!(servers.len(), 2);
         assert!(["a", "b"].contains(&servers.current().unwrap().as_str()));
+    }
+
+    // req: AGT-001 (ruling M9-Q5)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_is_gone_once_it_is_no_server() {
+        let (servers, rng) = (Servers::default(), SeededRng::new(3));
+        servers.set(["a", "b"].map(str::to_owned).to_vec(), &rng);
+        let gone = |addr| timeout(WARN_EVERY, servers.gone(addr));
+        assert!(gone("a").await.is_err());
+        gone("c").await.unwrap();
+        let (gone, ()) = tokio::join!(gone("a"), async {
+            servers.set(vec!["b".to_owned()], &rng);
+        });
+        gone.unwrap();
+    }
+
+    // req: AGT-001 (ruling M9-Q3)
+    #[tokio::test(start_paused = true)]
+    async fn only_events_of_servers_count() {
+        let (tx, mut events) = broadcast::channel(2);
+        let of = |role: &str| {
+            GossipEvent::Join(MemberView {
+                name: "n".to_owned(),
+                addr: "10.0.0.1:8301".parse().unwrap(),
+                tags: BTreeMap::from([("role".to_owned(), role.to_owned())]),
+                status: MemberStatus::Alive,
+                vsn: Vsn::default(),
+            })
+        };
+        tx.send(of("node")).unwrap();
+        assert!(
+            timeout(WARN_EVERY, server_event(&mut events))
+                .await
+                .is_err()
+        );
+        tx.send(of(SERVER_ROLE)).unwrap();
+        assert!(server_event(&mut events).await);
+        // One that was lost may have been a server's.
+        for _ in 0..3 {
+            tx.send(of("node")).unwrap();
+        }
+        assert!(server_event(&mut events).await);
+        drop(tx);
+        assert!(!server_event(&mut events).await);
     }
 }
