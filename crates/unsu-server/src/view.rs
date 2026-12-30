@@ -26,9 +26,15 @@ use crate::offload::offload;
 use crate::raft::logged;
 use crate::rare::Rare;
 
-/// The bytes of the rows of all views, old ones that a slow stream still holds included (unsu value).
+/// The bytes of all views with their rows, old ones that a slow stream still holds included (unsu
+/// value).
 // ruling: M10-Q11
 const HELD_MAX: usize = 256 << 20;
+
+/// What a view and a row count beside their texts (unsu values): so views of services that do not
+/// exist are bounded too.
+const VIEW: usize = 4 << 10;
+const ROW: usize = 256;
 
 /// The most bytes of a message, but for one with a single row (unsu value).
 // ruling: M10-Q10
@@ -42,19 +48,35 @@ const MESSAGE_MAX: usize = 8 << 20;
 /// an instance that went is longer than that of the same one before.
 const AROUND: usize = 24;
 
-/// Bytes that count in [`Shared::held`] until this is dropped.
-struct Held(Arc<AtomicUsize>, usize);
+/// The bytes that all views may hold together, and those they do.
+struct Budget {
+    held: AtomicUsize,
+    max: usize,
+}
+
+/// Bytes of a [`Budget`], given back when this is dropped.
+struct Held(Arc<Budget>, usize);
 
 impl Held {
-    fn new(held: &Arc<AtomicUsize>, bytes: usize) -> Self {
-        held.fetch_add(bytes, Ordering::Relaxed);
-        Self(Arc::clone(held), bytes)
+    fn new(budget: &Arc<Budget>, bytes: usize) -> Result<Self, End> {
+        let mut held = Self(Arc::clone(budget), 0);
+        held.grow(bytes)?;
+        Ok(held)
+    }
+
+    fn grow(&mut self, bytes: usize) -> Result<(), End> {
+        let more = |held: usize| held.checked_add(bytes).filter(|all| *all <= self.0.max);
+        let held = &self.0.held;
+        let done = held.try_update(Ordering::Relaxed, Ordering::Relaxed, more);
+        done.map_err(|_| End::Full)?;
+        self.1 += bytes;
+        Ok(())
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.0.fetch_sub(self.1, Ordering::Relaxed);
+        self.0.held.fetch_sub(self.1, Ordering::Relaxed);
     }
 }
 
@@ -205,10 +227,12 @@ pub(crate) enum End {
     Restored,
     /// The service cannot be sent, with the text for the client.
     TooLarge(String),
+    /// All views together hold as much as they may (ruling M10-Q11).
+    Full,
 }
 
 /// The latest version of a view, or its end.
-pub(crate) type Latest = Result<Arc<Version>, End>;
+pub(crate) type Latest<T = Arc<Version>> = Result<T, End>;
 
 /// The version of the service `name` in `s` after `last`; `None` when nothing changed for its
 /// subscribers. `index` is that of the service.
@@ -217,7 +241,7 @@ fn look(
     name: &str,
     index: u64,
     last: &Version,
-    held: &Arc<AtomicUsize>,
+    budget: &Arc<Budget>,
 ) -> Result<Option<Version>, End> {
     let mut rows = Vec::new();
     let mut old = last.rows.iter().peekable();
@@ -238,7 +262,7 @@ fn look(
                     _ => Arc::new(Row {
                         key,
                         instance,
-                        _held: Held::new(held, body.len()),
+                        _held: Held::new(budget, ROW + body.len())?,
                         body,
                     }),
                 }
@@ -268,22 +292,23 @@ fn look(
         let catalog = s.table_index_for(&[Table::Nodes, Table::Services, Table::Checks]);
         catalog.max(1)
     };
-    let (step, own) = if first {
-        (Vec::new(), 0)
-    } else {
+    let mut held = Held::new(budget, 0)?;
+    let mut step = Vec::new();
+    if !first {
         // The body of a row is counted with the row.
         let shared = matches!(*changes, [Change::Present(_)]);
-        let step: Vec<_> = Steps::new(last, index, changes).collect();
-        let bytes = step.iter().map(|(_, payload)| payload.len()).sum();
-        (step, if shared { 0 } else { bytes })
-    };
+        for message in Steps::new(last, index, changes) {
+            held.grow(if shared { 0 } else { message.1.len() })?;
+            step.push(message);
+        }
+    }
     Ok(Some(Version {
         number: last.number + 1,
         index,
         restored_at: s.restored_at(),
         rows,
         step,
-        _held: Some(Held::new(held, own)),
+        _held: Some(held),
     }))
 }
 
@@ -294,6 +319,7 @@ struct View {
     me: Weak<Self>,
     /// `None` until the first look.
     latest: watch::Receiver<Option<Latest>>,
+    _held: Held,
     _task: AbortOnDropHandle<()>,
 }
 
@@ -306,9 +332,9 @@ impl Drop for View {
 struct Shared {
     /// By [`fold`]ed name: any spelling of a service is one view.
     views: Mutex<HashMap<String, Weak<View>>>,
-    held: Arc<AtomicUsize>,
-    held_max: usize,
+    budget: Arc<Budget>,
     too_large: Rare,
+    full: Rare,
 }
 
 impl Shared {
@@ -320,15 +346,13 @@ impl Shared {
         }
     }
 
-    /// The view `key`, a new one unless it runs; `None` for a new one above [`HELD_MAX`].
-    fn view(self: &Arc<Self>, key: &str, reader: &Reader) -> Option<Arc<View>> {
+    /// The view `key`, a new one unless it runs.
+    fn view(self: &Arc<Self>, key: &str, reader: &Reader) -> Latest<Arc<View>> {
         let mut views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(view) = views.get(key).and_then(Weak::upgrade) {
-            return Some(view);
+            return Ok(view);
         }
-        if self.held.load(Ordering::Relaxed) >= self.held_max {
-            return None;
-        }
+        let held = Held::new(&self.budget, VIEW + 3 * key.len())?;
         let view = Arc::new_cyclic(|me| {
             let (latest, receiver) = watch::channel(None);
             let (shared, key, me) = (Arc::clone(self), key.to_owned(), me.clone());
@@ -344,11 +368,41 @@ impl Shared {
                 shared,
                 me,
                 latest: receiver,
+                _held: held,
                 _task: AbortOnDropHandle::new(tokio::spawn(task)),
             }
         });
         views.insert(key.to_owned(), Arc::downgrade(&view));
-        Some(view)
+        Ok(view)
+    }
+
+    /// Tells the operator why the view of `name` ended, a line a minute for each reason.
+    fn log(&self, end: &End, name: &str) {
+        match end {
+            End::Restored => {}
+            End::TooLarge(why) => {
+                if let Some(left_out) = self.too_large.due() {
+                    // unsu text
+                    tracing::warn!(
+                        left_out,
+                        "agents cannot subscribe to the service {:?}: {why}",
+                        logged(name)
+                    );
+                }
+            }
+            End::Full => {
+                if let Some(left_out) = self.full.due() {
+                    // unsu text
+                    tracing::warn!(
+                        left_out,
+                        "the services that agents subscribe to take more than {} MiB, so some \
+                         subscriptions are sent to another server, the last for {:?}",
+                        self.budget.max >> 20,
+                        logged(name)
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -376,7 +430,7 @@ async fn run(
             let found = if last.number > 0 && s.restored_at() != last.restored_at {
                 Err(End::Restored)
             } else {
-                look(&s, &name, index, &last, &shared.held)
+                look(&s, &name, index, &last, &shared.budget)
             };
             took = start.elapsed();
             (found, s.index())
@@ -398,16 +452,7 @@ async fn run(
             tokio::time::sleep_until(next).await;
         }
     };
-    if let End::TooLarge(why) = &end
-        && let Some(left_out) = shared.too_large.due()
-    {
-        // unsu text
-        tracing::warn!(
-            left_out,
-            "agents cannot subscribe to the service {:?}: {why}",
-            logged(&name)
-        );
-    }
+    shared.log(&end, &name);
     // First, so that whoever sees the end and asks again gets a new view.
     shared.leave(&name, &me);
     latest.send_replace(Some(Err(end)));
@@ -417,23 +462,28 @@ async fn run(
 pub(crate) struct Views(Arc<Shared>);
 
 impl Views {
-    /// Without a new view while all hold `held_max` bytes.
-    fn new(held_max: usize) -> Self {
+    /// Views that hold at most `max` bytes together.
+    fn new(max: usize) -> Self {
         Self(Arc::new(Shared {
             views: Mutex::default(),
-            held: Arc::default(),
-            held_max,
+            budget: Arc::new(Budget {
+                held: AtomicUsize::new(0),
+                max,
+            }),
             too_large: Rare::default(),
+            full: Rare::default(),
         }))
     }
 
     /// A subscription to the service `name`, in any spelling, once there is something to say.
-    /// `None` when the rows of all views are at their limit and the service has no view yet (ruling
-    /// M10-Q11).
-    pub(crate) async fn subscribe(&self, reader: &Reader, name: &str) -> Option<Subscription> {
+    ///
+    /// # Errors
+    /// [`End::Full`] when there is no room for a view of the service.
+    pub(crate) async fn subscribe(&self, reader: &Reader, name: &str) -> Latest<Subscription> {
         let key = fold(name);
         loop {
-            let view = self.0.view(&key, reader)?;
+            let view = self.0.view(&key, reader);
+            let view = view.inspect_err(|end| self.0.log(end, name))?;
             let mut latest = view.latest.clone();
             // An error is the end of the view's task.
             let first = latest.wait_for(Option::is_some).await;
@@ -449,7 +499,7 @@ impl Views {
                 _ => false,
             };
             if !old {
-                return Some(Subscription {
+                return Ok(Subscription {
                     latest,
                     _view: view,
                 });

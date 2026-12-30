@@ -92,6 +92,10 @@ impl Client {
     }
 }
 
+fn unlimited() -> Arc<Budget> {
+    Arc::clone(&Views::default().0.budget)
+}
+
 /// The next version of `web`, by itself.
 fn next(store: &Store, last: &Version) -> Option<Version> {
     next_of("web", store, last)
@@ -99,7 +103,7 @@ fn next(store: &Store, last: &Version) -> Option<Version> {
 
 fn next_of(name: &str, store: &Store, last: &Version) -> Option<Version> {
     let s = store.snapshot();
-    look(&s, name, s.service_index(name), last, &Arc::default()).unwrap()
+    look(&s, name, s.service_index(name), last, &unlimited()).unwrap()
 }
 
 // req: STS-5
@@ -316,7 +320,7 @@ fn version(subscription: &mut Subscription) -> Arc<Version> {
 }
 
 fn held(views: &Views) -> usize {
-    views.0.held.load(Ordering::Relaxed)
+    views.0.budget.held.load(Ordering::Relaxed)
 }
 
 // req: STS-5
@@ -531,16 +535,72 @@ async fn what_no_agent_takes_ends_the_view() {
 
 // req: STS-5, ARC-6
 #[tokio::test(start_paused = true)]
-async fn a_full_server_begins_no_view() {
+async fn views_of_services_that_do_not_exist_are_bounded() {
     // ruling: M10-Q11
     let mut store = Store::new();
-    register(&mut store, 1, &instance("n1", "a", "web"));
-    register(&mut store, 2, &instance("n1", "b", "db"));
-    let (views, reader) = (Views::new(1), store.reader());
-    let a = views.subscribe(&reader, "web").await.unwrap();
-    assert!(views.subscribe(&reader, "db").await.is_none());
-    assert!(views.subscribe(&reader, "WEB").await.is_some());
-    drop(a);
+    let logs = Logs::default();
+    let _guard = tracing::subscriber::set_default(logs.clone());
+    let (views, reader) = (Views::new(10 * (VIEW + 100)), store.reader());
+    let mut open = Vec::new();
+    for i in 0..100 {
+        match views.subscribe(&reader, &format!("none-{i}")).await {
+            Ok(subscription) => open.push(subscription),
+            Err(end) => assert_eq!(end, End::Full),
+        }
+    }
+    assert_eq!(open.len(), 10);
+    assert_eq!(logs.count(tracing::Level::WARN, "take more than"), 1);
+    // Who has one keeps it, and others may join.
+    open.push(views.subscribe(&reader, "NONE-0").await.unwrap());
+    register(
+        &mut store,
+        5,
+        &json!({"Node": "n1", "Address": "192.0.2.1"}),
+    );
     settled().await;
-    assert!(views.subscribe(&reader, "db").await.is_some());
+    assert!(open.iter_mut().all(|o| o.latest().is_ok()));
+    drop(open);
+    settled().await;
+    assert_eq!(held(&views), 0);
+    assert!(views.subscribe(&reader, "none-99").await.is_ok());
+}
+
+// req: STS-5, ARC-6
+#[tokio::test(start_paused = true)]
+async fn an_update_beyond_the_limit_ends_the_view() {
+    // ruling: M10-Q11: rows and steps are counted before they are kept.
+    let run = async |max: usize| {
+        let mut store = Store::new();
+        register(&mut store, 1, &instance("n0", "x", "db"));
+        register(&mut store, 2, &instance("n1", "a", "web"));
+        register(&mut store, 3, &instance("n1", "b", "web"));
+        let (views, reader) = (Views::new(max), store.reader());
+        let mut db = views.subscribe(&reader, "db").await.unwrap();
+        let mut web = views.subscribe(&reader, "web").await.unwrap();
+        let seen = version(&mut web);
+        // Two new rows, and a batch of both.
+        register(
+            &mut store,
+            9,
+            &json!({"Node": "n1", "Address": "192.0.2.9"}),
+        );
+        web.changed().await;
+        let now = web.latest();
+        assert_eq!(version(&mut db).rows.len(), 1);
+        let most = held(&views);
+        let step = now.as_ref().map_or(0, |now| now.step[0].1.len());
+        // A view that ended keeps nothing.
+        drop((seen, web, db, now.clone()));
+        let ended = now.err();
+        settled().await;
+        assert_eq!(held(&views), 0);
+        (ended, most, step)
+    };
+    let (ended, most, step) = run(HELD_MAX).await;
+    assert_eq!(ended, None);
+    assert!(step > 0);
+    assert_eq!(run(most).await.0, None);
+    // Without room for the step, then for the second row.
+    assert_eq!(run(most - 1).await.0, Some(End::Full));
+    assert_eq!(run(most - step - 1).await.0, Some(End::Full));
 }
