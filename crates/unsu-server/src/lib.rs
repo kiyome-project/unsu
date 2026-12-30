@@ -842,7 +842,7 @@ fn may_have_been_done(text: &str) -> bool {
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES, request_body};
 pub use conns::{Conn, Conns, Full};
 pub use coordinates::send_own;
-pub use endpoints::{autopilot_defaults, least_wait, longest_wait};
+pub use endpoints::{autopilot_defaults, check_service, fill_service, least_wait, longest_wait};
 pub use forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,

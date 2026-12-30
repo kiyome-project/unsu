@@ -339,7 +339,7 @@ pub(super) fn fill_check(check: &mut HealthCheck) {
 
 /// What `http-api.md` §9.20 stores: `Weights` of 0 and 0 are 1 and 1, `[]` in
 /// `Proxy.LocalServicePorts` is nil.
-pub(super) fn fill_service(service: &mut NodeService) {
+pub fn fill_service(service: &mut NodeService) {
     let weights = service.weights.get_or_insert_default();
     if **weights == Weights::default() {
         **weights = Weights {
@@ -382,8 +382,11 @@ fn default_port(ports: &[ServicePort]) -> Result<i64, String> {
 }
 
 /// Refuses what `http-api.md` §9.20 refuses of a service, and makes the port of the default entry of
-/// `Ports` its `Port`. `Err` is the recorded text, with a line for each fault in the recorded order.
-pub(super) fn check_service(s: &mut NodeService) -> Result<(), String> {
+/// `Ports` its `Port`.
+///
+/// # Errors
+/// The recorded text, with a line for each fault in the recorded order.
+pub fn check_service(s: &mut NodeService) -> Result<(), String> {
     let ports = kiyome_codec::to_vec(&s.ports)
         .and_then(|b| kiyome_codec::from_slice::<Option<Vec<Option<ServicePort>>>>(&b));
     let Ok(ports) = ports else {

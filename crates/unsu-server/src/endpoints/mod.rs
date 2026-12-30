@@ -41,6 +41,7 @@ use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
 use crate::offload::{Kind, LARGE, offload};
 use crate::raft::logged;
 use crate::{ProposeError, Server};
+pub use catalog::{check_service, fill_service};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
 pub(crate) use operator::Transfers;

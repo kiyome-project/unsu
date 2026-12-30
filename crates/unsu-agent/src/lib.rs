@@ -3,11 +3,18 @@
 
 mod client;
 mod dial;
+mod local;
 mod node;
+mod plan;
 mod servers;
 mod upstream;
 
 pub use client::{Client, NO_ADDRESSES};
+pub use local::{
+    Change, Check, CheckDefinition, Definition, Local, Now, Refusal, SIZE_MAX, Saved, Service,
+    Source, Target,
+};
 pub use node::{ClientNode, ClientOptions};
+pub use plan::{Op, Own, Remote, Unread, plan};
 pub use servers::{Choice, Group, choose};
 pub use upstream::Upstream;

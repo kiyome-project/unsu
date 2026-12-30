@@ -9,16 +9,22 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+imbl.workspace = true
+indexmap.workspace = true
+kiyome-codec.workspace = true
 kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+unsu-checks.workspace = true
 unsu-config.workspace = true
 unsu-rpc.workspace = true
 unsu-server.workspace = true
+unsu-state.workspace = true
 unsu-structs.workspace = true
 uuid.workspace = true
 
@@ -33,18 +39,17 @@ flate2.workspace = true
 h2.workspace = true
 http.workspace = true
 jiff.workspace = true
-kiyome-codec.workspace = true
 kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-raft.workspace = true
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-snapshot.workspace = true
+proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 serde.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "test-util"] }
 turmoil.workspace = true
 unsu-fsm.workspace = true
-unsu-state.workspace = true
 yamux.workspace = true
 
 [lints]
