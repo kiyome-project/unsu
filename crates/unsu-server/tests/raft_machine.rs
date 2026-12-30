@@ -2185,29 +2185,48 @@ fn restore_that_saves_as_the_ceiling_is_accepted_and_one_more_is_not() {
 // req: RFT-003, ARC-6
 #[tokio::test]
 async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
-    // ruling: M4d-Q75: forced past the proposer's check, every server refuses it the same.
-    let tmp = tempfile::tempdir().unwrap();
-    let mut m = open(tmp.path(), clock());
-    let archive = over_the_unit_ceiling();
-    let p = thirds(&archive);
-    m.apply(vec![membership(1), kv_set(2, "old")])
-        .await
-        .unwrap();
-    let before = m.reader().snapshot();
-    m.apply(vec![
-        part(3, ID, &p, 0),
-        part(4, ID, &p, 1),
-        part(5, ID, &p, 2),
-    ])
-    .await
-    .unwrap();
-    let out = m.apply(vec![restore(6, ID, archive.len())]).await.unwrap();
-    let Applied::Error(text) = &out[0].applied else {
-        panic!("{:?}", out[0].applied);
+    // ruling: M4d-Q75
+    refused_at_apply(&over_the_unit_ceiling(), "restored state would save as ").await;
+}
+
+// req: RFT-003, RFT-004, FSM-2
+#[tokio::test]
+async fn a_record_type_that_only_the_leader_knows_stops_the_server_until_its_update() {
+    // ruling: M8-Q5; `snapshot.md` §5.1. The same restore without the record stands for a version
+    // of unsu that knows it.
+    let node = RegisterRequest {
+        node: "n1".into(),
+        ..RegisterRequest::default()
     };
-    assert!(text.starts_with("restored state would save as "), "{text}");
-    assert_eq!(**m.reader().snapshot(), **before);
-    assert_eq!(m.staged(), None);
+    let known = archive_of(&[(0, enc(&node))]);
+    for (kind, text) in [
+        (63, "unrecognized snapshot record type 63"),
+        (99, "snapshot record type 99 is an Enterprise record"),
+    ] {
+        let unknown = archive_of(&[(0, enc(&node)), (kind, vec![0x80])]);
+        let old = refused_at_apply(&unknown, text).await;
+        let leader = tempfile::tempdir().unwrap();
+        let entries = || {
+            let p = thirds(&known);
+            vec![
+                membership(1),
+                kv_set(2, "old"),
+                part(3, ID, &p, 0),
+                part(4, ID, &p, 1),
+                part(5, ID, &p, 2),
+                restore(6, ID, known.len()),
+                kv_set(7, "on"),
+            ]
+        };
+        let mut machines = [open(leader.path(), clock()), open(old.path(), clock())];
+        for m in &mut machines {
+            m.apply(entries()).await.unwrap();
+        }
+        let [leader, old] = machines;
+        assert_eq!(**old.reader().snapshot(), **leader.reader().snapshot());
+        assert_eq!(old.store_index(), leader.store_index());
+        assert!(old.store_index() > 30);
+    }
 }
 
 // req: RFT-003, CAT-001
@@ -2244,7 +2263,9 @@ async fn an_archive_with_an_id_twice_or_folded_names_is_refused_at_apply() {
             "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
         ),
     ] {
-        refused_at_apply([first, second], text).await;
+        // rulings: M4d-Q109, Q111; `snapshot.md` §5: type 0 is Register.
+        let archive = archive_of(&[(0, enc(&first)), (0, enc(&second))]);
+        refused_at_apply(&archive, text).await;
     }
 }
 
@@ -2260,28 +2281,34 @@ fn archive_of(records: &[(u8, Vec<u8>)]) -> Vec<u8> {
     kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap()
 }
 
-/// An archive of `records` is refused with `text`.
-async fn refused_at_apply(records: [RegisterRequest; 2], text: &str) {
-    // rulings: M4d-Q109, Q111: forced past the proposer's check, every server refuses it the same.
+/// The user's check refuses `archive` with `text`. Forced past it, the apply halts (ruling M8-Q5)
+/// and changes nothing. Its directory.
+async fn refused_at_apply(archive: &[u8], text: &str) -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
-    let mut m = open(tmp.path(), clock());
-    // `snapshot.md` §5: type 0 is Register.
-    let archive = archive_of(&records.map(|r| (0, enc(&r))));
-    assert_eq!(m.check_user(&archive).unwrap_err().to_string(), text);
+    let halt = HaltCell::default();
+    let mut m = Machine::open(tmp.path(), DEFAULT_RESTORE_LIMITS, halt.clone(), clock()).unwrap();
+    let refused = m.check_user(archive).unwrap_err().to_string();
+    assert!(refused.starts_with(text), "{refused}");
     m.apply(vec![membership(1), kv_set(2, "old")])
         .await
         .unwrap();
     let before = m.reader().snapshot();
-    let p = thirds(&archive);
-    let out = m
-        .apply(vec![
-            part(3, ID, &p, 0),
-            part(4, ID, &p, 1),
-            part(5, ID, &p, 2),
-            restore(6, ID, archive.len()),
-        ])
-        .await
-        .unwrap();
-    assert_eq!(out[3].applied, Applied::Error(text.into()));
+    let p = thirds(archive);
+    m.apply(vec![
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+        part(5, ID, &p, 2),
+        restore(6, ID, archive.len()),
+    ])
+    .await
+    .unwrap_err();
+    assert_eq!(
+        halt.get(),
+        Some(&*format!(
+            "this server cannot take a restore that its leader took: {refused}; run the same version of unsu on all servers, then start this one again"
+        ))
+    );
     assert_eq!(**m.reader().snapshot(), **before);
+    assert_eq!(m.applied(), Some(log_id(5)));
+    tmp
 }

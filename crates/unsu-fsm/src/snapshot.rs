@@ -280,6 +280,32 @@ pub enum SnapshotError {
     Install(#[from] kiyome_state::Error),
 }
 
+impl SnapshotError {
+    /// Whether an archive that was read whole before can give this only when it was damaged since
+    /// (ruling M8-Q5). A limit or a refused type is the same on every server with one version of
+    /// unsu.
+    #[must_use]
+    pub fn is_damage(&self) -> bool {
+        match self {
+            Self::Archive(_)
+            | Self::StateBin(_)
+            | Self::Decode { .. }
+            | Self::IndexMismatch { .. } => true,
+            Self::UnknownRecord(_)
+            | Self::Enterprise(_)
+            | Self::Encode(_)
+            | Self::Budget { .. }
+            | Self::TooLarge { .. }
+            | Self::CopiesTooLarge { .. }
+            | Self::DecodedTooLarge { .. }
+            | Self::SaveTooLarge { .. }
+            | Self::SavesTooLarge { .. }
+            | Self::State(_)
+            | Self::Install(_) => false,
+        }
+    }
+}
+
 /// The bytes of memory that the records of a restore may take, and how many are left
 /// (ruling M5-Q91).
 struct Decoded {
@@ -1087,6 +1113,85 @@ mod tests {
             }
         }
         assert!(services > 0 && checks > 0);
+    }
+
+    // req: FSM-2, RFT-004
+    #[test]
+    fn what_does_not_read_is_damage_and_a_refusal_is_not() {
+        // ruling: M8-Q5
+        use SnapshotError as E;
+        let codec = || kiyome_codec::Error::ByteBudget { limit: 1 };
+        let damage = [
+            E::Archive(ArchiveError::Missing("state.bin")),
+            E::StateBin(StateBinError::Header(codec())),
+            E::Decode {
+                kind: 0,
+                source: codec(),
+            },
+            E::IndexMismatch { header: 2, meta: 1 },
+        ];
+        let (units, bytes, copies, max_elements, max_bytes) = (1, 1, 1, 1, 1);
+        let refusals = [
+            E::UnknownRecord(63),
+            E::Enterprise(64),
+            E::Encode(codec()),
+            E::Budget { limit: 1 },
+            E::TooLarge {
+                member: "archive",
+                limit: 1,
+            },
+            E::CopiesTooLarge { limit: 1 },
+            E::DecodedTooLarge { limit: 1 },
+            E::SaveTooLarge {
+                units,
+                bytes,
+                copies,
+                max_elements,
+                max_bytes,
+            },
+            E::SavesTooLarge {
+                units,
+                bytes,
+                copies,
+                max_elements,
+                max_bytes,
+            },
+            E::State(StateError::MissingNode),
+            E::Install(kiyome_state::Error::ZeroIndex),
+        ];
+        for e in damage {
+            assert!(e.is_damage(), "{e:?}");
+        }
+        for e in refusals {
+            assert!(!e.is_damage(), "{e:?}");
+        }
+    }
+
+    // req: FSM-2, RFT-004
+    #[test]
+    fn a_changed_byte_is_damage_or_changes_nothing() {
+        // ruling: M8-Q5: such a server must not answer what looks like a refusal for all, nor take
+        // a third state.
+        let mut good = Fsm::new();
+        good.restore(PHASE1).unwrap();
+        let (mut same, mut damaged) = (0, 0);
+        for at in (0..PHASE1.len()).step_by(5) {
+            let mut bytes = PHASE1.to_vec();
+            bytes[at] ^= 0x10;
+            let mut fsm = Fsm::new();
+            match fsm.restore(&bytes) {
+                // Such as the time in the gzip header, or what follows the end of the tar.
+                Ok(_) => {
+                    assert_eq!(**fsm.snapshot(), **good.snapshot(), "byte {at}");
+                    same += 1;
+                }
+                Err(e) => {
+                    assert!(e.is_damage(), "byte {at}: {e}");
+                    damaged += 1;
+                }
+            }
+        }
+        assert!(damaged > 50 * same, "{damaged} {same}");
     }
 
     // req: RFT-003, SNAP-001

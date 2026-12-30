@@ -313,16 +313,22 @@ pub struct Performance {
     pub leave_drain_time: Duration,
 }
 
-/// The decompressed `state.bin`, and the bytes its records decode to, that every server's
-/// restore apply accepts (rulings M4c-Q115, M5-Q91).
+/// The decompressed `state.bin` that every server's restore apply accepts (ruling M4c-Q115).
 pub const RESTORE_MAX_BYTES_CEILING: u64 = 16 << 30;
+
+/// The bytes that its records may decode to there: twice what a proposer's own limit can be, which
+/// decides. The count goes by the size of Rust types, so another build of unsu may count an entry
+/// otherwise: only the distance keeps servers from answering it differently (rulings M5-Q91,
+/// M8-Q18).
+pub const RESTORE_DECODED_CEILING: u64 = 2 * RESTORE_USER_MAX_BYTES;
 
 /// The largest `limits.restore_max_elements`, which every server's restore apply accepts
 /// (ruling M4c-Q115).
 pub const RESTORE_MAX_ELEMENTS_CEILING: u64 = 1 << 28;
 
-/// The largest `limits.restore_max_bytes`, 8 GiB (ruling M4d-Q58).
-pub const RESTORE_USER_MAX_BYTES: u64 = 8 << 30;
+/// The largest `limits.restore_max_bytes` (ruling M8-Q6): a state at its limit of 12 GiB (ruling
+/// M4d-Q100) counts some two and a half times as much where its objects are small.
+pub const RESTORE_USER_MAX_BYTES: u64 = 64 << 30;
 
 /// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

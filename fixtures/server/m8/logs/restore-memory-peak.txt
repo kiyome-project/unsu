@@ -1,0 +1,11 @@
+   2 s  three servers with 4g, the leader is s1: s1 24 MiB s2 21 MiB s3 20 MiB
+  23 s  restore into the empty cluster:  200
+  43 s  peaks since the start: s1 1704 MiB s2 1440 MiB s3 1479 MiB
+  63 s  restore into the full cluster:  200
+  83 s  peaks since the start: s1 2868 MiB s2 2675 MiB s3 2648 MiB
+ 106 s  restore into the full cluster:  200
+ 126 s  peaks since the start: s1 2868 MiB s2 2676 MiB s3 2662 MiB
+ 143 s  s1: Register 601209, KVS 400, kv/big 375fc4df4d4f, health/state/passing 4ead605ab78e, before= after=
+ 161 s  s2: Register 601209, KVS 400, kv/big 375fc4df4d4f, health/state/passing 4ead605ab78e, before= after=
+ 175 s  s3: Register 601209, KVS 400, kv/big 375fc4df4d4f, health/state/passing 4ead605ab78e, before= after=
+END 0

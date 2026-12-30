@@ -1,0 +1,11 @@
+   1 s  three servers with 4g, the leader is s2: s1 22 MiB s2 23 MiB s3 20 MiB
+  29 s  1g for 1 2 3 ; the leader is s2: s1 23 MiB s2 24 MiB s3 22 MiB
+  35 s  restore:  100
+  55 s  s1: running true, killed for memory false, exit code 0
+  55 s  s2: running false, killed for memory true, exit code 137
+  55 s  s3: running true, killed for memory false, exit code 0
+  56 s  the leader is s3
+  60 s  s1: Register 9, KVS 2, kv/big e3b0c44298fc, health/state/passing 55932e7b9183, before=2 after=1
+  61 s  s2: Register 9, KVS 2, kv/big e3b0c44298fc, health/state/passing 55932e7b9183, before=2 after=1
+  62 s  s3: Register 9, KVS 2, kv/big e3b0c44298fc, health/state/passing 55932e7b9183, before=2 after=1
+END 0

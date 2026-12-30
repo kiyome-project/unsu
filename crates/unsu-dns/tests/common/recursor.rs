@@ -41,7 +41,7 @@ pub struct Recursor {
 impl Recursor {
     /// Its answers have `me` in them.
     pub async fn start(me: u8) -> Self {
-        let (udp, tcp) = both().await;
+        let (udp, tcp) = both("127.0.0.1").await;
         Self::on(me, udp, Some(tcp))
     }
 
@@ -85,10 +85,10 @@ impl Recursor {
     }
 }
 
-/// Sockets on one port.
-pub async fn both() -> (UdpSocket, TcpListener) {
+/// Sockets on one port of `ip`.
+pub async fn both(ip: &str) -> (UdpSocket, TcpListener) {
     for _ in 0..20 {
-        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let udp = UdpSocket::bind((ip, 0)).await.unwrap();
         if let Ok(tcp) = TcpListener::bind(udp.local_addr().unwrap()).await {
             return (udp, tcp);
         }

@@ -259,9 +259,15 @@ fn restore_lifts_the_index_above_the_archive() {
 // req: RFT-003, FSM-2, ARC-7
 #[test]
 fn restore_limits_are_checked_before_propose_not_at_apply() {
-    // rulings M4c-Q51, Q92: the proposer's limits, none at apply.
+    // rulings M4c-Q51, Q92, M8-Q18: the proposer's limits, none at apply.
+    for key in ["limits.restore_max_elements", "limits.restore_max_bytes"] {
+        limit_is_the_proposers(key);
+    }
+}
+
+fn limit_is_the_proposers(key: &'static str) {
     let mut sim = sim(300);
-    let limited = "limits {\n  restore_max_elements = 10\n}".to_owned();
+    let limited = format!("{key} = 10").replace("limits.", "limits {\n  ") + "\n}";
     // Host 1 times out first (config.md §9.7: `raft_multiplier` scales the timeouts), so it
     // leads; the others carry the limit.
     let slow = "  raft_multiplier = 5".to_owned();
@@ -288,10 +294,7 @@ fn restore_limits_are_checked_before_propose_not_at_apply() {
         let before = last_log_index(&s);
         let err = s.restore(archive).await.unwrap_err();
         assert!(matches!(err, RestoreError::Refused(_)), "{err}");
-        assert!(
-            err.to_string().contains("limits.restore_max_elements"),
-            "{err}"
-        );
+        assert!(err.to_string().contains(key), "{err}");
         assert_eq!(last_log_index(&s), before);
         Ok(())
     });

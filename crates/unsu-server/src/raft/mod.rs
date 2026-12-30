@@ -13,12 +13,16 @@ pub(crate) use machine::{has_pair, logged, not_gzip, sync_dir};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
-pub(crate) use machine::tests::{set_install_delay, set_restore_delay, set_sync_dir_fails};
+pub(crate) use machine::tests::{
+    set_apply_elements, set_install_delay, set_restore_delay, set_sync_dir_fails,
+};
 
 use kiyome_raft::openraft::BasicNode;
 use kiyome_snapshot::Limits;
 use serde::{Deserialize, Serialize};
-use unsu_config::{RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING};
+use unsu_config::{
+    RESTORE_DECODED_CEILING, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
+};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits, STATE_CEILING};
 
 /// What a committed entry answers: the apply's answer and the store index it applied at
@@ -70,10 +74,7 @@ pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
         small_member: DEFAULT_RESTORE_LIMITS.archive.small_member,
     },
     max_elements: RESTORE_MAX_ELEMENTS_CEILING,
-    // ruling: M5-Q91: twice what a proposer's own limit can be, which decides. The count goes by
-    // the size of Rust types, so another build of unsu may count an entry otherwise: only the
-    // distance keeps servers from answering it differently.
-    decoded_bytes: RESTORE_MAX_BYTES_CEILING,
+    decoded_bytes: RESTORE_DECODED_CEILING,
     max_structs: usize::MAX,
     max_depth: usize::MAX,
 };

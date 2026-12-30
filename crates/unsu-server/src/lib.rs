@@ -268,7 +268,7 @@
 //!   staging, about 20 GiB. No snapshot is built of a state past the ceiling, so a follower that
 //!   needs one waits until the state is back below it ("State size" below).
 //!   A user's restore has two limits (ruling M5-Q91): `limits.restore_max_bytes` (1 GiB, at most
-//!   `RESTORE_USER_MAX_BYTES`, 8 GiB) for the size of `state.bin` and for what its state
+//!   `RESTORE_USER_MAX_BYTES`, 64 GiB) for the size of `state.bin` and for what its state
 //!   takes in memory, and `limits.restore_max_elements` (2^26, at most the apply ceiling) for the work.
 //!   A state can save as far more than the archive had: each service and check record of a node
 //!   repeats the node's fields (its name, `NodeMeta`, `TaggedAddresses`), so a node with large
@@ -640,12 +640,14 @@
 //!   between them, which after a user restore is nothing. A captured one can stay while the state
 //!   is over the ceiling, and its open staging then keeps up to 4 GiB of disk. The leader also
 //!   holds the user's archive until its last part is proposed, and a relaying follower until it has
-//!   sent it on. A server with less memory than the archive needs is killed by the OOM killer and
-//!   crash-loops replaying the entry; the operator lowers `limits.restore_max_bytes` on every
-//!   server that can lead. Without verified TLS, any host that reaches port 8300 can send a
-//!   follower an install of about 20 GiB (the archive's bound of 16 GiB and 3 MiB, plus a staging
-//!   of 4 GiB; ruling M4c-Q117), which it buffers in memory: the unauthenticated Raft of M4c-Q48 is
-//!   the cause, and TLS with `verify_server_hostname` the defence.
+//!   sent it on. A server with less memory than the archive needs is killed by the OOM killer: the
+//!   leader in its check, before anything is proposed, the others in the apply. Those are killed
+//!   again at each start, which applies the entry again, until they have more memory (ruling
+//!   M8-Q6); the operator can lower `limits.restore_max_bytes` on every server that can lead.
+//!   Without verified TLS, any host that reaches port 8300 can send a follower an install of
+//!   about 20 GiB (the archive's bound of 16 GiB and 3 MiB, plus a staging of 4 GiB; ruling
+//!   M4c-Q117), which it buffers in memory: the unauthenticated Raft of M4c-Q48 is the cause, and
+//!   TLS with `verify_server_hostname` the defence.
 //! - **One snapshot operation per server** (rulings M4c-Q37, Q102). A `0x05` client that keeps
 //!   its connection open holds the server's one snapshot slot, sending a byte at least every
 //!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile. So does

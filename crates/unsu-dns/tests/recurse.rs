@@ -489,10 +489,9 @@ async fn a_loop_ends() {
 async fn an_agent_that_asks_itself_ends() {
     // ruling: REC-Q6: another address of the host, which the start cannot know.
     let (server, _dir) = server().await;
-    let udp = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    let (udp, tcp) = recursor::both("0.0.0.0").await;
     unsu_sys::local_addresses(&udp).unwrap();
     let port = udp.local_addr().unwrap().port();
-    let tcp = TcpListener::bind(("0.0.0.0", port)).await.unwrap();
     let time = format!("recursor_timeout = \"{SHORT:?}\"");
     let hcl = recursors(&[([127, 0, 0, 2], port).into()], &time);
     let _dns = DnsServer::start(vec![udp], vec![tcp], dns(&server, &hcl));
@@ -932,7 +931,7 @@ async fn the_recording_of_recursors() {
         register(&server, body).await;
     }
     // Nobody reads there.
-    let (dead, _tcp) = recursor::both().await;
+    let (dead, _tcp) = recursor::both("127.0.0.1").await;
     let mut agents = JoinSet::new();
     for agent in ["seq", "fast", "port", "dead", "flag", "none"] {
         let two = Recursor::start(2).await;
