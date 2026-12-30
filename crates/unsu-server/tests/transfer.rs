@@ -589,6 +589,13 @@ fn only_a_server_certificate_hands_over() {
             matches!(&refused, Err(CallError::Remote(e)) if *e == unknown),
             "{refused:?}"
         );
+        // Nor may it say that a write was forwarded.
+        let method_kv = format!("KVS.Apply{target}");
+        let refused = client.call(&addr(x), &method_kv, &EMPTY_MAP).await;
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == "No cluster leader"),
+            "{refused:?}"
+        );
         // What it may ask is answered.
         client.call(&addr(x), "Status.Leader", &EMPTY_MAP).await?;
         tokio::time::sleep(5 * ELECTION_MAX).await;

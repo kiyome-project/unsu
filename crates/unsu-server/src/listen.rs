@@ -664,12 +664,15 @@ impl Endpoints for Endpoint {
     }
 
     fn takes(&self, to: &Target) -> bool {
+        if !self.from_server {
+            // unsu text
+            tracing::debug!("refusing a forwarded call: the certificate is not a server's");
+            return false;
+        }
         // A stopped server answers the call itself.
-        self.from_server
-            && self
-                .server
-                .upgrade()
-                .is_none_or(|inner| Server(inner).takes(to))
+        self.server
+            .upgrade()
+            .is_none_or(|inner| Server(inner).takes(to))
     }
 }
 

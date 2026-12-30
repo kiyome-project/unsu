@@ -31,7 +31,7 @@ Both keys hold only for the server that has them in its config. Set them on ever
 What to do:
 
 - Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
-- For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip. Then only a holder of a server certificate can speak Raft, forward calls as a server, or ask a server to take the leadership.
+- For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip. Then only a holder of a server certificate can speak Raft or forward calls as a server. The certificate of a client agent still allows everything that an operator can ask a server for, such as a leadership transfer, `remove-peer` or a restore, as there are no ACLs yet.
 
 ### What the agent tells about itself
 
@@ -414,7 +414,7 @@ It does not say either that other users can read a file with secrets in it: the 
 - **`DELETE /v1/operator/raft/peer`**, asked through a follower, answers 500 `rpc error making call: the leader changed during the call` if the leader is lost meanwhile and the follower cannot see that the server is out of the Raft configuration. If it can, as when the leader itself was removed, the answer is a 200. After the 500 look at `/v1/operator/raft/configuration` before you try again.
 - Read with `?consistent` to see what is there. `?stale` can show the state before the write.
 
-**`POST /v1/operator/raft/transfer-leader`** answers a 200 only when the server that you named leads. Without `id` the leader chooses one that is healthy and has the most of the log.
+**`POST /v1/operator/raft/transfer-leader`** answers a 200 only when the server that you named leads. Without `id` the leader chooses one that is healthy and has the most of the log. While one call looks for a server that answers, up to 15 s with a `raft_multiplier` of 5, another one is refused.
 
 - With two or three voters it takes a moment, and up to 10 seconds more (2 × `raft_multiplier`) right after an election. With more voters it takes some 11 seconds at the default `raft_multiplier` of 5.
 - Writes and consistent reads wait until the new server leads. The usual ones of three servers do not notice it. With more voters they wait those 11 seconds, and then some fail with `No cluster leader`, as they wait no longer than 7 seconds: so choose a quiet moment.
