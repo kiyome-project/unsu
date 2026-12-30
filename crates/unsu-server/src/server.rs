@@ -202,33 +202,11 @@ impl ServerOptions {
     /// that cannot be read, a bad server port, an unspecified advertise address,
     /// TLS material that does not load, or a TLS verify flag without material.
     pub fn from_config(cfg: Arc<Config>, ids: &dyn IdGen) -> Result<Self, StartError> {
-        let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
         let port =
             u16::try_from(cfg.ports.server).map_err(|_| StartError::Port(cfg.ports.server))?;
-        let (key, ip) = match cfg.advertise_addr {
-            Some(ip) => ("advertise_addr", ip),
-            None => ("bind_addr", cfg.bind_addr),
-        };
-        // ruling: M4c-Q50: the address goes into the Raft membership for good.
-        if ip.to_canonical().is_unspecified() {
-            let e = ConfigError::Unspecified { key, ip };
-            return Err(StartError::Advertise(e.to_string()));
-        }
-        let t = &cfg.tls.internal_rpc;
-        // Before `rpc_tls`, which refuses a half pair in its own words.
-        if t.cert_file.is_none() || t.key_file.is_none() {
-            refuse_verify_without_material(t)?;
-        }
-        let tls = rpc_tls(&cfg)?;
-        let known = match &cfg.node_id {
-            Some(id) => Some(
-                parse_node_id(id)
-                    .map_err(|e| StartError::NodeId(format!("node_id: {id:?}: {e}")))?,
-            ),
-            None => stored_node_id(data_dir)?,
-        };
+        let Identity { node_id, ip, tls } = Identity::from_config(&cfg, ids)?;
         Ok(Self {
-            node_id: known.unwrap_or_else(|| ids.generate().as_u128()),
+            node_id,
             // As gossip announces it, so that both name this server the same way.
             rpc_addr: SocketAddr::new(ip.to_canonical(), port).to_string(),
             bootstrap: if cfg.bootstrap {
@@ -252,12 +230,81 @@ impl ServerOptions {
     /// installs are not held to them (ruling M4c-Q51).
     #[must_use]
     pub fn restore_limits(&self) -> RestoreLimits {
-        let r = self.config.restore();
-        let mut limits = DEFAULT_RESTORE_LIMITS;
-        limits.archive.state_bin = r.max_bytes.min(APPLY_RESTORE_LIMITS.archive.state_bin);
-        limits.max_elements = r.max_elements;
-        limits.decoded_bytes = r.max_bytes;
-        limits
+        restore_limits(&self.config)
+    }
+}
+
+/// See [`ServerOptions::restore_limits`].
+pub(crate) fn restore_limits(cfg: &Config) -> RestoreLimits {
+    let r = cfg.restore();
+    let mut limits = DEFAULT_RESTORE_LIMITS;
+    limits.archive.state_bin = r.max_bytes.min(APPLY_RESTORE_LIMITS.archive.state_bin);
+    limits.max_elements = r.max_elements;
+    limits.decoded_bytes = r.max_bytes;
+    limits
+}
+
+/// What an agent of either kind takes from its config and its data directory at the start.
+#[derive(Debug)]
+pub struct Identity {
+    /// Its node ID (ruling M4c-Q16).
+    pub node_id: u128,
+    /// Where the other agents reach it.
+    pub ip: IpAddr,
+    /// RPC TLS.
+    pub tls: Option<RpcTls>,
+}
+
+impl Identity {
+    /// The identity of the agent with `cfg`; it writes nothing. See
+    /// [`ServerOptions::from_config`].
+    ///
+    /// # Errors
+    /// As [`ServerOptions::from_config`].
+    pub fn from_config(cfg: &Config, ids: &dyn IdGen) -> Result<Self, StartError> {
+        let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
+        let (key, ip) = match cfg.advertise_addr {
+            Some(ip) => ("advertise_addr", ip),
+            None => ("bind_addr", cfg.bind_addr),
+        };
+        // ruling: M4c-Q50: the address goes into the Raft membership for good.
+        if ip.to_canonical().is_unspecified() {
+            let e = ConfigError::Unspecified { key, ip };
+            return Err(StartError::Advertise(e.to_string()));
+        }
+        let t = &cfg.tls.internal_rpc;
+        // Before `rpc_tls`, which refuses a half pair in its own words.
+        if t.cert_file.is_none() || t.key_file.is_none() {
+            refuse_verify_without_material(t)?;
+        }
+        let tls = rpc_tls(cfg)?;
+        let known = match &cfg.node_id {
+            Some(id) => Some(
+                parse_node_id(id)
+                    .map_err(|e| StartError::NodeId(format!("node_id: {id:?}: {e}")))?,
+            ),
+            None => stored_node_id(data_dir)?,
+        };
+        Ok(Self {
+            node_id: known.unwrap_or_else(|| ids.generate().as_u128()),
+            ip,
+            tls,
+        })
+    }
+
+    /// Writes the node ID of a client agent with `cfg` to its data directory, as
+    /// [`Server::start`] does for a server.
+    ///
+    /// # Errors
+    /// [`StartError::NodeId`], with nothing changed, when that would put the Raft data that a
+    /// server left there under a new ID; [`StartError::Io`] for the write's.
+    pub fn keep(&self, cfg: &Config) -> Result<(), StartError> {
+        let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
+        private_dir(data_dir)?;
+        let raft_data = data_dir.join("raft").try_exists()?;
+        keep_node_id(data_dir, cfg.node_id.is_some(), self.node_id, raft_data)?;
+        sync_dir(data_dir)?;
+        Ok(())
     }
 }
 
@@ -491,19 +538,23 @@ fn stored_node_id(data_dir: &Path) -> Result<Option<u128>, StartError> {
 }
 
 /// Makes the `node-id` file in `data_dir`, whose lock the caller holds, name the node ID of
-/// `opts`; the caller syncs `data_dir` before Raft uses the ID. `raft_data`: whether the Raft log
-/// holds anything.
+/// an agent, `node_id`; the caller syncs `data_dir` before Raft uses the ID. `configured`: whether
+/// the ID is the config's. `raft_data`: whether the Raft log holds anything.
 ///
 /// # Errors
 /// [`StartError::NodeId`], with nothing changed, when that would put old Raft data under a new
 /// node ID (ruling M4d-Q104), or when another start wrote the file meanwhile.
-fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Result<(), StartError> {
-    let configured = opts.config.node_id.is_some();
+fn keep_node_id(
+    data_dir: &Path,
+    configured: bool,
+    node_id: u128,
+    raft_data: bool,
+) -> Result<(), StartError> {
     let file = data_dir.join("node-id");
-    let own = uuid::Uuid::from_u128(opts.node_id);
+    let own = uuid::Uuid::from_u128(node_id);
     // unsu texts
     match stored_node_id(data_dir) {
-        Ok(Some(id)) if id == opts.node_id => return Ok(()),
+        Ok(Some(id)) if id == node_id => return Ok(()),
         // Whatever the file holds: nothing depends on it.
         _ if configured && !raft_data => {}
         Ok(Some(id)) if configured => {
@@ -1357,19 +1408,20 @@ async fn open_group(
     opts: &ServerOptions,
 ) -> Result<GroupFile, StartError> {
     let raft_dir = data_dir.join("raft");
+    let configured = opts.config.node_id.is_some();
     let raft_error = |e: StorageError<u128>| StartError::Raft(e.to_string());
     let vote = log.read_vote().await.map_err(raft_error)?;
     // Its last log ID is the purge mark when the log is empty.
     let state = log.get_log_state().await.map_err(raft_error)?;
     if vote.unwrap_or_default() != Vote::default() || state.last_log_id.is_some() {
-        keep_node_id(data_dir, opts, true)?;
+        keep_node_id(data_dir, configured, opts.node_id, true)?;
         return GroupFile::open(&raft_dir);
     }
     let named = opts.bootstrap != Bootstrap::Single && raft_dir.join("group").try_exists()?;
     if named || has_pair(&raft_dir.join("snapshots"))? {
         return Err(StartError::LogLost);
     }
-    keep_node_id(data_dir, opts, false)?;
+    keep_node_id(data_dir, configured, opts.node_id, false)?;
     Ok(GroupFile::unknown(&raft_dir))
 }
 

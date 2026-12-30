@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
+use flate2::write::GzDecoder;
 use kiyome_codec::Options;
 use kiyome_rpc::{BoxIo, Conn, ValueReader};
 use kiyome_snapshot::ArchiveError;
@@ -16,10 +17,11 @@ use tokio::fs::File;
 use tokio::io::{
     AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, DuplexStream, ReadBuf,
 };
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
+use unsu_config::Config;
 use unsu_fsm::SnapshotError;
 use unsu_rpc::{
     FORWARDED, FORWARDED_SNAPSHOT_BYTE, NO_LEADER, NO_PATH, Route, SNAPSHOT_HEADER_MAX,
@@ -29,11 +31,13 @@ use unsu_structs::go::quote;
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::forward::{Leader, Peer};
-use crate::raft::{MachineError, RESTORE_PART, logged, not_gzip};
+use crate::raft::{MachineError, RESTORE_PART, check_len, logged, not_gzip, user_bound};
 use crate::restore::ROUND_MAX;
 use crate::{RestoreError, Server};
 
 // rpc.md §6: `Op` 0 saves, 1 restores.
+/// The type byte of the snapshot stream (`rpc.md` §1).
+pub const SNAPSHOT_BYTE: u8 = 0x05;
 const SAVE: i64 = 0;
 const RESTORE: i64 = 1;
 
@@ -234,7 +238,7 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8], relayed: bool) -> Resul
                 let mut head = encode(&saved.reply)?;
                 if relayed {
                     // ruling: M5-Q78
-                    head.extend(saved.len.to_be_bytes());
+                    head.extend(saved.len.unwrap_or_default().to_be_bytes());
                 }
                 write(io, &head, idle).await?;
                 // One that was cut is not closed in good order, which a client sees over TLS.
@@ -251,7 +255,9 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8], relayed: bool) -> Resul
         None
     };
     // ruling: M4c-Q93: up to the half-close, under the bound of Q15.
-    let done = match read_archive(server, io).await? {
+    let bound = server.0.machine.user_bound();
+    let idle = server.0.config.limits.rpc_client_timeout;
+    let done = match read_archive(bound, idle, io).await? {
         Ok(archive) if announced.is_some_and(|len| len != archive.len() as u64) => {
             Err(WRONG_LENGTH.to_owned())
         }
@@ -295,13 +301,7 @@ async fn admit(
         server.await_leader(Duration::ZERO).await
     };
     let leader = leader.ok_or(NO_LEADER)?;
-    let slot = server.snapshot_slot().ok_or_else(|| {
-        if restore {
-            RestoreError::Busy.to_string()
-        } else {
-            SAVE_BUSY.to_owned()
-        }
-    })?;
+    let slot = server.snapshot_slot().ok_or_else(|| busy(restore))?;
     Ok((leader, slot))
 }
 
@@ -413,16 +413,15 @@ fn reserve_within(v: &mut Vec<u8>, room: usize, limit: usize) {
 /// The client's archive up to its end, or the text for one over the bound. `Err` when it failed
 /// or sent no byte within the client timeout (ruling M4c-Q93: a close without a reply).
 async fn read_archive(
-    server: &Server,
+    bound: u64,
+    idle: Duration,
     from: &mut (impl AsyncRead + Unpin),
 ) -> Result<Result<Vec<u8>, String>, String> {
-    let bound = server.0.machine.user_bound();
-    let idle = server.0.config.limits.rpc_client_timeout;
     let mut archive = Vec::new();
     let limit = usize::try_from(bound.saturating_add(1)).unwrap_or(usize::MAX);
     loop {
         let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
-        if let Err(e) = server.0.machine.check_len(len) {
+        if let Err(e) = check_len(len, bound) {
             return Ok(Err(e.to_string()));
         }
         let room = bound
@@ -444,14 +443,34 @@ async fn read_archive(
 /// A save: the reply, and the archive that follows it.
 struct Saved {
     reply: SnapshotResponse,
-    /// The archive's length.
-    len: u64,
+    /// The archive's length; `None` when the server did not say it.
+    len: Option<u64>,
     from: Box<dyn AsyncRead + Send + Unpin>,
     /// Held until the archive is sent (ruling M4c-Q102).
     _slot: OwnedMutexGuard<()>,
 }
 
 impl Saved {
+    /// The reply, and the archive as a stream, which a task fills.
+    fn stream(mut self, idle: Duration) -> (SnapshotResponse, Archive) {
+        let reply = std::mem::take(&mut self.reply);
+        let (mut to, from) = tokio::io::duplex(FILE_CHUNK);
+        let task = tokio::spawn(async move {
+            let sent = self.send(&mut to, idle).await;
+            if let Err(why) = &sent {
+                // The client only sees that no more comes.
+                tracing::debug!("a save broke off: {:?}", logged(why));
+            }
+            sent
+        });
+        let archive = Archive {
+            from,
+            task: AbortOnDropHandle::new(task),
+            end: None,
+        };
+        (reply, archive)
+    }
+
     /// Copies the archive to `to`, each chunk within `idle`, so a client that stops reading holds
     /// neither slot nor file for longer (ruling M4d-Q101). `Ok` only for all of it (rulings
     /// M5-Q77, Q78).
@@ -461,7 +480,9 @@ impl Saved {
         idle: Duration,
     ) -> Result<(), String> {
         let mut buf = vec![0; CHUNK];
-        let mut left = self.len;
+        let Some(mut left) = self.len else {
+            return self.send_unmeasured(to, &mut buf, idle).await;
+        };
         loop {
             let n = read_some(&mut self.from, &mut buf, idle).await?;
             if n == 0 && left == 0 {
@@ -472,6 +493,28 @@ impl Saved {
                 .filter(|_| n > 0)
                 .ok_or(WRONG_LENGTH)?;
             write(to, buf.get(..n).unwrap_or_default(), idle).await?;
+        }
+    }
+
+    /// As [`send`](Self::send) for an archive of unknown length: without TLS, one that was cut has
+    /// the clean end of a whole one, but its gzip stream has not ended.
+    async fn send_unmeasured(
+        &mut self,
+        to: &mut (impl AsyncWrite + Unpin),
+        buf: &mut [u8],
+        idle: Duration,
+    ) -> Result<(), String> {
+        // unsu text
+        let cut = |e: io::Error| format!("the archive does not end as gzip does: {e}");
+        let mut gzip = GzDecoder::new(io::sink());
+        loop {
+            let n = read_some(&mut self.from, buf, idle).await?;
+            if n == 0 {
+                return gzip.try_finish().map_err(cut);
+            }
+            let read = buf.get(..n).unwrap_or_default();
+            io::Write::write_all(&mut gzip, read).map_err(cut)?;
+            write(to, read, idle).await?;
         }
     }
 }
@@ -492,7 +535,7 @@ async fn save(
     let (slot, saved) = tokio::task::spawn_blocking(move || {
         let saved = machine.save_user().and_then(|(archive, index)| {
             let len = archive.metadata()?.len();
-            Ok((archive, len, index))
+            Ok((archive, Some(len), index))
         });
         (slot, saved)
     })
@@ -548,15 +591,13 @@ async fn read_reply(
 }
 
 /// How long a relay waits for the leader's reply when the leader proposes an archive of
-/// `len` bytes: each part within `propose_timeout`, then the `Restore` entry (ruling M4c-Q101),
-/// and the client timeout on top.
-fn reply_wait(server: &Server, len: u64) -> Duration {
+/// `len` bytes: each part within `propose`, then the `Restore` entry (ruling M4c-Q101),
+/// and the client timeout `idle` on top.
+fn reply_wait(propose: Duration, idle: Duration, len: u64) -> Duration {
     let parts = len.div_ceil(RESTORE_PART as u64).saturating_add(1);
-    server
-        .0
-        .propose_timeout
+    propose
         .saturating_mul(u32::try_from(parts).unwrap_or(u32::MAX))
-        .saturating_add(server.0.config.limits.rpc_client_timeout)
+        .saturating_add(idle)
 }
 
 /// Waits for the client's half-close: before it a follower does not ask the leader (`rpc.md`
@@ -589,16 +630,20 @@ async fn relay_save(
     let idle = server.0.config.limits.rpc_client_timeout;
     // The leader builds the whole archive before its first byte; it is given
     // the time a restore at this server's bound would take, as its build has no bound of its own.
-    let wait = reply_wait(server, server.0.machine.user_bound());
+    let wait = reply_wait(
+        server.0.propose_timeout,
+        idle,
+        server.0.machine.user_bound(),
+    );
     let ask = async {
         let mut leader = dial_leader(server, leader, header, idle).await?;
         leader.shutdown().await.map_err(|e| e.to_string())?;
         let (reply, left) = read_reply(&mut leader, wait).await?;
         let mut from = Pushback::new(leader, left);
         let len = if reply.error.is_empty() {
-            read_len(&mut from, idle).await?
+            Some(read_len(&mut from, idle).await?)
         } else {
-            0
+            None
         };
         Ok::<_, String>((reply, len, from))
     };
@@ -623,26 +668,28 @@ async fn relay_restore(
     archive: Vec<u8>,
 ) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
-    let wait = reply_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX))
+    let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
+    let wait = reply_wait(server.0.propose_timeout, idle, len)
         // The leader may first wait for the one before.
         .saturating_add(ROUND_MAX);
     let leader = dial_leader(server, leader, header, idle)
         .await
         .map_err(|e| format!("{FORWARDED}{e}"))?;
-    upload(leader, archive, idle, wait).await
+    upload(leader, archive, true, idle, wait).await
 }
 
 /// What the error of a restore ends with when the leader had all of the archive.
 // unsu text
 const MAY_APPLY: &str = "; the restore may still apply";
 
-/// Sends `leader` the archive behind its length (ruling M5-Q78), then reads its reply within
-/// `wait`. The reply is read while the archive is sent, so a leader that refuses before reading
+/// Sends `leader` the archive, if `measured` behind its length (ruling M5-Q78), then reads its
+/// reply within `wait`. The reply is read while the archive is sent, so a leader that refuses before reading
 /// it (busy, no leader, its own bound) is still heard. A success counts only after all is sent,
 /// within `idle` from then on.
 async fn upload(
     leader: BoxIo,
     archive: Vec<u8>,
+    measured: bool,
     idle: Duration,
     wait: Duration,
 ) -> Result<(), String> {
@@ -650,11 +697,13 @@ async fn upload(
     let whole = AtomicBool::new(false);
     let sent = &whole;
     let upload = async move {
-        write(&mut to, &(archive.len() as u64).to_be_bytes(), idle).await?;
+        if measured {
+            write(&mut to, &(archive.len() as u64).to_be_bytes(), idle).await?;
+        }
         for chunk in archive.chunks(CHUNK) {
             write(&mut to, chunk, idle).await?;
         }
-        // Its length went first, so the leader does not wait for the end of the stream.
+        // With its length first, the leader does not wait for the end of the stream.
         sent.store(true, Ordering::Relaxed);
         // Not held while the leader applies it.
         drop(archive);
@@ -745,24 +794,8 @@ impl Server {
     ) -> Result<(SnapshotResponse, Archive), String> {
         request.op = SAVE;
         let (leader, slot) = admit(self, &request).await?;
-        let mut saved = save(self, leader, slot, &encode(&request)?).await?;
-        let reply = std::mem::take(&mut saved.reply);
-        let (mut to, from) = tokio::io::duplex(FILE_CHUNK);
-        let idle = self.0.config.limits.rpc_client_timeout;
-        let task = tokio::spawn(async move {
-            let sent = saved.send(&mut to, idle).await;
-            if let Err(why) = &sent {
-                // The client only sees that no more comes.
-                tracing::debug!("a save broke off: {:?}", logged(why));
-            }
-            sent
-        });
-        let archive = Archive {
-            from,
-            task: AbortOnDropHandle::new(task),
-            end: None,
-        };
-        Ok((reply, archive))
+        let saved = save(self, leader, slot, &encode(&request)?).await?;
+        Ok(saved.stream(self.0.config.limits.rpc_client_timeout))
     }
 
     /// Replaces the state of every server with `archive`, as a `0x05` restore does (`rpc.md`
@@ -779,7 +812,11 @@ impl Server {
     ) -> Result<(), String> {
         request.op = RESTORE;
         let (leader, slot) = admit(self, &request).await?;
-        let archive = read_archive(self, &mut archive).await??;
+        let (bound, idle) = (
+            self.0.machine.user_bound(),
+            self.0.config.limits.rpc_client_timeout,
+        );
+        let archive = read_archive(bound, idle, &mut archive).await??;
         let header = encode(&request)?;
         let server = self.clone();
         let gone = CancellationToken::new();
@@ -787,6 +824,107 @@ impl Server {
         tokio::spawn(async move { restore(&server, leader, slot, &header, archive, &gone).await })
             .await
             .map_err(|e| e.to_string())?
+    }
+}
+
+/// The snapshot operations of a client agent, one at a time as on a server (ruling M4c-Q102): each
+/// over a new connection of the type [`SNAPSHOT_BYTE`] to a server.
+#[derive(Clone, Default)]
+pub struct Snapshots(Arc<Mutex<()>>);
+
+/// The right to the one operation.
+pub struct SnapshotSlot(OwnedMutexGuard<()>);
+
+impl Snapshots {
+    /// The slot for a save, or with `restore` for a restore.
+    ///
+    /// # Errors
+    /// The text of a server whose slot is taken.
+    pub fn slot(&self, restore: bool) -> Result<SnapshotSlot, String> {
+        let slot = Arc::clone(&self.0).try_lock_owned();
+        slot.map(SnapshotSlot).map_err(|_| busy(restore))
+    }
+}
+
+impl SnapshotSlot {
+    /// Asks the server at the other end of `io` for a save (`rpc.md` §9.11). The inner error is the
+    /// server's.
+    ///
+    /// # Errors
+    /// Why no answer came.
+    pub async fn save(
+        self,
+        mut io: BoxIo,
+        mut request: SnapshotRequest,
+        cfg: &Config,
+    ) -> Result<Result<(SnapshotResponse, Archive), String>, String> {
+        request.op = SAVE;
+        let idle = cfg.limits.rpc_client_timeout;
+        let wait = reply_wait(
+            cfg.performance.rpc_hold_timeout,
+            // A server that asks its leader waits as long itself.
+            idle.saturating_mul(2),
+            user_bound(cfg),
+        );
+        let ask = async {
+            write(&mut io, &encode(&request)?, idle).await?;
+            close(&mut io, idle).await?;
+            read_reply(&mut io, wait).await
+        };
+        let (reply, left) = ask.await?;
+        if !reply.error.is_empty() {
+            return Ok(Err(reply.error));
+        }
+        let saved = Saved {
+            reply,
+            len: None,
+            from: Box::new(Pushback::new(io, left)),
+            _slot: self.0,
+        };
+        Ok(Ok(saved.stream(idle)))
+    }
+
+    /// Reads `archive` to its end, within the bounds of `cfg`, as [`Server::restore_snapshot`].
+    ///
+    /// # Errors
+    /// The error of the reader, or the text for an archive over the bound.
+    pub async fn read(
+        &self,
+        mut archive: impl AsyncRead + Unpin,
+        cfg: &Config,
+    ) -> Result<Vec<u8>, String> {
+        let idle = cfg.limits.rpc_client_timeout;
+        read_archive(user_bound(cfg), idle, &mut archive).await?
+    }
+
+    /// Has the server at the other end of `io` restore `archive`.
+    ///
+    /// # Errors
+    /// The server's, or why no answer came, after the prefix of `rpc.md` §9.4.
+    pub async fn restore(
+        self,
+        mut io: BoxIo,
+        mut request: SnapshotRequest,
+        archive: Vec<u8>,
+        cfg: &Config,
+    ) -> Result<(), String> {
+        request.op = RESTORE;
+        let idle = cfg.limits.rpc_client_timeout;
+        let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
+        let hold = cfg.performance.rpc_hold_timeout;
+        let wait = reply_wait(hold, idle.saturating_mul(2), len).saturating_add(ROUND_MAX);
+        write(&mut io, &encode(&request)?, idle)
+            .await
+            .map_err(|e| format!("{FORWARDED}{e}"))?;
+        upload(io, archive, false, idle, wait).await
+    }
+}
+
+fn busy(restore: bool) -> String {
+    if restore {
+        RestoreError::Busy.to_string()
+    } else {
+        SAVE_BUSY.to_owned()
     }
 }
 
@@ -1030,12 +1168,39 @@ mod tests {
             let slot = Arc::new(tokio::sync::Mutex::new(()));
             let mut saved = Saved {
                 reply: SnapshotResponse::default(),
-                len: 3,
+                len: Some(3),
                 from: Box::new(tokio::io::AsyncReadExt::chain(reads[0], reads[1])),
                 _slot: slot.lock_owned().await,
             };
             let sent = saved.send(&mut Vec::new(), Duration::from_secs(5)).await;
             assert_eq!(sent, Err(WRONG_LENGTH.to_owned()));
+        }
+    }
+
+    // req: WIRE-002, SNAP-001, SNAP-002
+    #[tokio::test]
+    async fn a_save_of_unknown_length_ends_as_gzip_does() {
+        let whole = archive_with(5, &[("k".into(), b"v".to_vec())]);
+        let more = [&whole[..], b"x"].concat();
+        for (bytes, want) in [
+            (&whole[..], true),
+            (&whole[..whole.len() - 1], false),
+            (&whole[..whole.len() / 2], false),
+            (&more, false),
+            (b"", false),
+        ] {
+            let slot = Arc::new(tokio::sync::Mutex::new(()));
+            let saved = Saved {
+                reply: SnapshotResponse::default(),
+                len: None,
+                from: Box::new(io::Cursor::new(bytes.to_vec())),
+                _slot: slot.lock_owned().await,
+            };
+            let (_, mut archive) = saved.stream(Duration::from_secs(5));
+            let mut read = Vec::new();
+            let end = archive.read_to_end(&mut read).await;
+            assert_eq!(end.is_ok(), want, "{end:?}");
+            assert!(!want || read == whole);
         }
     }
 
@@ -1046,7 +1211,7 @@ mod tests {
         let archive = vec![7; 4 * CHUNK];
         for reads_on in [true, false] {
             let (io, mut leader) = tokio::io::duplex(CHUNK);
-            let sent = tokio::spawn(upload(Box::new(io), archive.clone(), idle, idle));
+            let sent = tokio::spawn(upload(Box::new(io), archive.clone(), true, idle, idle));
             leader
                 .write_all(&failure(String::new()).unwrap())
                 .await
@@ -1076,7 +1241,7 @@ mod tests {
         let idle = Duration::from_secs(5);
         let (io, mut leader) = tokio::io::duplex(CHUNK);
         let start = tokio::time::Instant::now();
-        let mut sent = tokio::spawn(upload(Box::new(io), vec![7; 40 * CHUNK], idle, idle));
+        let mut sent = tokio::spawn(upload(Box::new(io), vec![7; 40 * CHUNK], true, idle, idle));
         leader
             .write_all(&failure(String::new()).unwrap())
             .await
@@ -1107,7 +1272,7 @@ mod tests {
             (whole / 2, false, "broken pipe".to_owned()),
         ] {
             let (io, mut leader) = tokio::io::duplex(CHUNK);
-            let sent = tokio::spawn(upload(Box::new(io), archive.clone(), idle, 3 * idle));
+            let sent = tokio::spawn(upload(Box::new(io), archive.clone(), true, idle, 3 * idle));
             leader.read_exact(&mut vec![0; read]).await.unwrap();
             tokio::time::sleep(idle / 2).await;
             let leader = stays.then_some(leader);

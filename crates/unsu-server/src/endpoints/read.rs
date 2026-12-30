@@ -42,13 +42,15 @@ pub(crate) fn wait_time(max_query_time: i64, rng: &dyn Rng) -> Duration {
 }
 
 /// The longest timer [`wait_time`] gives for `max_query_time`: the wait plus all of its jitter.
-pub(crate) fn longest_wait(max_query_time: i64) -> Duration {
+#[must_use]
+pub fn longest_wait(max_query_time: i64) -> Duration {
     let wait = clamped(max_query_time);
     Duration::from_nanos(wait + wait / 16)
 }
 
 /// [`wait_time`] without its jitter.
-pub(super) fn least_wait(max_query_time: i64) -> Duration {
+#[must_use]
+pub fn least_wait(max_query_time: i64) -> Duration {
     Duration::from_nanos(clamped(max_query_time))
 }
 

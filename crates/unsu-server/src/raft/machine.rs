@@ -55,6 +55,7 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::{ArchiveError, Configuration, EndError, Server, check_archive_end};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
+use unsu_config::Config;
 use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
     check_counted, check_save, prepare_restore, save_snapshot, saved_size,
@@ -63,6 +64,7 @@ use unsu_rpc::{BODY_MAX_DEPTH, BODY_MAX_STRUCTS, GROUP_LEN, group_hex};
 use unsu_state::INSERTING_NODE;
 
 use crate::group::GroupFile;
+use crate::server::restore_limits;
 
 use super::{
     APPLY_RESTORE_LIMITS, Committed, LogEntry, RESTORE_ARCHIVE_CEILING, SnapshotBuf, TypeConfig,
@@ -658,15 +660,7 @@ impl Machine {
     /// `TooLarge` of the `archive`, whose text names `limits.restore_max_bytes` either way
     /// (ruling M4c-Q93): a `restore_max_bytes` above the ceiling is held to it.
     pub fn check_len(&self, len: u64) -> Result<(), MachineError> {
-        let limit = self.user_bound();
-        if len > limit {
-            let e = SnapshotError::TooLarge {
-                member: "archive",
-                limit,
-            };
-            return Err(e.into());
-        }
-        Ok(())
+        check_len(len, self.user_bound())
     }
 
     /// The most raw bytes of a user archive [`check_len`](Self::check_len) accepts.
@@ -1448,6 +1442,23 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| MachineError::Io(io::Error::other(e)))?
+}
+
+/// [`Machine::check_len`] with the bound `limit`.
+pub(crate) fn check_len(len: u64, limit: u64) -> Result<(), MachineError> {
+    if len > limit {
+        let e = SnapshotError::TooLarge {
+            member: "archive",
+            limit,
+        };
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+/// [`Machine::user_bound`] of an agent with `cfg`.
+pub(crate) fn user_bound(cfg: &Config) -> u64 {
+    raw_bound(restore_limits(cfg)).min(raw_ceiling())
 }
 
 /// The longest raw archive under `limits`: `state.bin`, both small members and 1 MiB (ruling

@@ -3173,15 +3173,36 @@ version = "0.1.0"
 name = "unsu-agent"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "flate2",
+ "h2",
+ "http",
+ "jiff",
+ "kiyome-codec",
  "kiyome-core",
  "kiyome-gossip",
+ "kiyome-raft",
+ "kiyome-rpc",
+ "kiyome-snapshot",
  "kiyome-testkit",
+ "rcgen",
+ "serde",
  "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
+ "tracing",
+ "turmoil",
+ "unsu-config",
+ "unsu-fsm",
  "unsu-rpc",
  "unsu-server",
+ "unsu-state",
  "unsu-structs",
+ "uuid",
+ "yamux",
 ]
 
 [[package]]

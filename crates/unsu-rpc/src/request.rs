@@ -19,6 +19,8 @@ use crate::router::Method;
 pub const NO_PATH: &str = "No path to datacenter";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
+/// `agent.md` §7.1: what a client agent that knows no server answers.
+pub const NO_SERVERS: &str = "No known Consul servers";
 /// What a leader that hands over, for a leave or not, answers a call that a follower forwarded: not
 /// taken, nothing applied. The follower holds the call and does not pass the text on (rulings
 /// M4d-Q107, M8-Q20). [`NO_LEADER`] does not say that: a write whose hold ended on the leader may

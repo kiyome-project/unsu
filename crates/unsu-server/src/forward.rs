@@ -37,10 +37,11 @@ const BLOCKING_MAX_VALUE: usize = 16 << 20;
 /// The bytes that replies to forwarded blocking reads may hold together, the size of the
 /// listener budget.
 // ruling: M4c-Q90
-pub(crate) const BLOCKING_REPLY_BUDGET: usize = 256 << 20;
+pub const BLOCKING_REPLY_BUDGET: usize = 256 << 20;
 
-/// A call to the leader, behind a trait object so `Server` is not generic over the network.
-pub(crate) trait Forward: Send + Sync {
+/// A call to the leader, or of a client agent to a server, behind a trait object so that neither is
+/// generic over the network.
+pub trait Forward: Send + Sync {
     /// Calls `method` with the client's `body` on the leader at `addr`; `blocking` for reads
     /// with `MinQueryIndex` above 0.
     fn call<'a>(
@@ -76,7 +77,7 @@ pub(crate) trait Forward: Send + Sync {
 /// The forwarding sessions to the leader, for the leader last called: one for calls (ruling
 /// M4c-Q60) and up to [`BLOCKING_SESSIONS`] for blocking reads (ruling M4c-Q85). A call to
 /// another address drops them (ruling M4c-Q82).
-pub(crate) struct Forwarder<N: Net> {
+pub struct Forwarder<N: Net> {
     net: N,
     cfg: PoolConfig,
     /// `cfg` with [`BLOCKING_MAX_VALUE`] and the reply budget, for the blocking-read sessions.
@@ -212,7 +213,7 @@ impl<N: Net> Forward for Forwarder<N> {
 
 /// The forwarding pools of ruling M4c-Q60; the blocking-read sessions share `reply_budget`
 /// (ruling M4c-Q90).
-pub(crate) fn forwarder<N: Net>(
+pub fn forwarder<N: Net>(
     net: N,
     cfg: &Config,
     tls: Option<&RpcTls>,

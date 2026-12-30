@@ -447,7 +447,11 @@ impl Inner {
     }
 
     async fn reverse(&self, ip: IpAddr) -> Result<Found, String> {
-        let Upstream::Server(server) = &self.agent;
+        // shortcut: a client agent has no store to read; its PTR lookups come with `unsu agent` as a
+        // client (M9 Task 4).
+        let Some(server) = self.agent.server() else {
+            return Err("no names of a client agent's servers".to_owned()); // unsu text
+        };
         let caught_up = server.caught_up();
         let name = self
             .names

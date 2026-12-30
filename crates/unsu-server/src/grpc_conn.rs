@@ -9,7 +9,7 @@ use h2::RecvStream;
 use h2::server::SendResponse;
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
-use kiyome_rpc::Conn;
+use kiyome_rpc::{BoxIo, Conn};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode, utf8_percent_encode};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
@@ -24,7 +24,7 @@ pub(crate) const TRANSFER_LEADER: &str =
     "/hashicorp.consul.internal.operator.OperatorService/TransferLeader";
 
 /// rpc.md §1: the internal gRPC type byte.
-const RPC_GRPC: u8 = 0x08;
+pub const RPC_GRPC: u8 = 0x08;
 
 // ruling: M4c-Q138: the bounds of one connection.
 const MAX_STREAMS: u32 = 16;
@@ -256,17 +256,27 @@ impl Server {
         let deadline = hold
             .saturating_add(self.longest_transfer())
             .saturating_add(self.0.config.limits.rpc_client_timeout);
-        let message = transfer_message(id.unwrap_or_default());
         // Not for a named target as other calls are (ruling M4d-Q118): it writes nothing, and
         // it is the way out for a leader that lost its group ID (ruling M4d-Q95).
-        match timeout(deadline, relay(self, &leader.addr, message)).await {
-            Ok(Ok(answer)) => answer,
-            // ruling: M4c-Q146: the msgpack-RPC prefix of rpc.md §9.4, reused.
-            Ok(Err(e)) => Err(format!("{FORWARDED}{e}")),
-            // ruling: M4c-Q146: as a failed relay, unsu text.
-            Err(_) => Err(format!("{FORWARDED}no reply within the timeout")),
-        }
+        let ask = async {
+            let io = self.0.forward.dial(&leader.addr, RPC_GRPC).await;
+            transfer_over(io.map_err(|e| e.to_string())?, id).await
+        };
+        // ruling: M4c-Q146: the msgpack-RPC prefix of rpc.md §9.4, reused; unsu text.
+        let answer = timeout(deadline, ask).await;
+        let answer = answer.unwrap_or_else(|_| Err("no reply within the timeout".to_owned()));
+        answer.unwrap_or_else(|e| Err(format!("{FORWARDED}{e}")))
     }
+}
+
+/// Asks the server at the other end of `io`, a new connection of the type [`RPC_GRPC`], for
+/// `TransferLeader`, as [`Server::transfer_leadership`] does it. The inner error is the server's.
+///
+/// # Errors
+/// Why no answer came; the server may have done it.
+pub async fn transfer_over(io: BoxIo, id: Option<&str>) -> Result<Result<(), String>, String> {
+    let message = transfer_message(id.unwrap_or_default());
+    relay(io, message).await.map_err(|e| e.to_string())
 }
 
 /// The request's one gRPC message, prefix included, of at most [`MAX_MESSAGE`] bytes
@@ -344,15 +354,12 @@ fn transfer_message(id: &str) -> Vec<u8> {
     [&[0][..], &len.to_be_bytes(), &proto].concat()
 }
 
-/// Sends `message` to the leader at `addr` on a new `0x08` connection with `:authority`
-/// `leader`, and gives back its answer: `Err` with the `grpc-message` unless `grpc-status` is 0
+/// Sends `message` on `io`, a new `0x08` connection, with `:authority` `leader`, and gives back its answer: `Err` with the `grpc-message` unless `grpc-status` is 0
 /// (`rpc.md` §9.14).
 async fn relay(
-    server: &Server,
-    addr: &str,
+    io: BoxIo,
     message: Vec<u8>,
 ) -> Result<Result<(), String>, Box<dyn std::error::Error + Send + Sync>> {
-    let io = server.0.forward.dial(addr, RPC_GRPC).await?;
     let (send, conn) = h2::client::handshake(io).await?;
     let _conn = AbortOnDropHandle::new(tokio::spawn(conn));
     let request = Request::post(format!("http://leader{TRANSFER_LEADER}"))

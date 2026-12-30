@@ -45,7 +45,8 @@ pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
 pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
-use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
+use read::{WithMeta, block, query_meta, wait_time};
+pub use read::{least_wait, longest_wait};
 
 /// How often a follower sends a call again that the leader puts off (unsu value).
 // ruling: M8-Q20
