@@ -38,7 +38,7 @@ use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
-use crate::offload::{Kind, LARGE, needs_place, offload};
+use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
@@ -872,9 +872,7 @@ fn encode_instances<R, T, U: Serialize>(
     // unsu text
     let way_out = ", and so does the limit of a prepared query";
     let fits = |mut room: Room| room.takes_all(rows.as_deref(), &parts);
-    // A lookup of DNS makes no JSON, so it is held to the bytes between servers alone. One that is
-    // passed on to the leader cannot be told from others there.
-    if !within_limit(fits, !needs_place()) {
+    if !within_limit(fits) {
         return Err(too_large(rows.as_deref(), parts, way_out));
     }
     limited(encode_rows(method, rows, item, reply)?, way_out)
@@ -891,17 +889,17 @@ fn encode_of_node<T: Serialize + Clone, U: Serialize>(
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
     let fits = |mut room: Room| room.takes(&node) && room.takes_all(rows.as_deref(), &parts);
-    if !within_limit(fits, true) {
+    if !within_limit(fits) {
         return Err(too_large(rows.as_deref(), parts, ""));
     }
     limited(encode_rows(method, rows, copied, reply)?, "")
 }
 
-/// Whether what `fits` counts is within [`INSTANCES_MAX`], also as JSON if that counts.
-fn within_limit(fits: impl Fn(Room) -> bool, json_counts: bool) -> bool {
+/// Whether what `fits` counts is within [`INSTANCES_MAX`], for lookups of DNS as well (ruling M8-Q24).
+fn within_limit(fits: impl Fn(Room) -> bool) -> bool {
     // To count exactly is as much work as to encode. An answer far below as JSON needs it not.
     fits(Room::json(INSTANCES_MAX / 16))
-        || ((!json_counts || fits(Room::json(INSTANCES_MAX))) && fits(Room::instances()))
+        || (fits(Room::json(INSTANCES_MAX)) && fits(Room::instances()))
 }
 
 /// `reply` unless it is too large: what is around the parts was not counted with them.

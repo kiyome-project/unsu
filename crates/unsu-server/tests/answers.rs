@@ -260,13 +260,15 @@ fn a_service_with_large_tags_is_refused_without_a_copy() {
             assert_eq!(refused.as_deref(), Some(text), "{method:?}");
             assert!(peak < 16 << 20, "{method:?}: {peak} bytes");
         }
-        // DNS makes no JSON: the limit of its lookups is that between servers alone.
+        // As DNS asks (ruling M8-Q24).
         for request in &requests("j")[1..] {
             let places = Arc::new(Semaphore::new(1));
+            let _profiler = dhat::Profiler::builder().testing().build();
             let call = Box::pin(called(&s, request.clone()));
-            let reply = with_places(places, call).await;
-            let len = reply.unwrap()?.len();
-            assert!((12_000_000..13_000_000).contains(&len), "{len}");
+            let refused = with_places(places, call).await.unwrap().err();
+            let peak = dhat::HeapStats::get().max_bytes;
+            assert_eq!(refused.as_deref(), Some(TOO_LARGE));
+            assert!(peak < 16 << 20, "{peak} bytes");
         }
         Ok(())
     });

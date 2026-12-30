@@ -483,22 +483,31 @@ fn a_node_too_large_to_answer_is_servfail() {
 
 // req: DNS-001, ARC-6
 #[test]
-fn a_service_too_large_for_http_is_found() {
-    // ruling: M8-Q21
+fn a_service_too_large_to_answer_is_servfail() {
+    // ruling: M8-Q24. What it takes: `unsu-server/tests/answers.rs`.
     on_server(async |server| {
-        // 72 MB as JSON.
+        with_web(&server).await;
+        // 72 MB as JSON, 12 MB between servers.
         for i in 0..24 {
             let tags = [format!("t{i}"), "\u{1}".repeat(500_000)];
             let service = json!({"ID": format!("s{i}"), "Service": "s", "Tags": tags});
             let body = json!({"Node": "one", "Address": "10.0.0.9", "Service": service});
             register(&server, body).await;
         }
-        create_query(&server, json!({"Name": "q", "Service": {"Service": "s"}})).await;
+        create_query(
+            &server,
+            json!({"Name": "large", "Service": {"Service": "s"}}),
+        )
+        .await;
         let dns = dns(&server, "");
-        for name in ["s.service.consul", "t7.s.service.consul", "q.query.consul"] {
-            let found = data(&dns, name, A).await;
-            assert_eq!(found, (NoError, vec!["10.0.0.9".to_owned()]), "{name}");
+        for name in [
+            "s.service.consul",
+            "t7.s.service.consul",
+            "large.query.consul",
+        ] {
+            assert_failed(&dns, name, A).await;
         }
+        assert_found(&dns).await;
     });
 }
 
