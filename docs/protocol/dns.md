@@ -410,7 +410,7 @@ Afterwards that third one is restarted, still alone (`restarted`). All forms are
 | The server | Names that exist | Names that do not |
 |---|---|---|
 | **joins** (DNS listens after 0.8 and 1.0 s; the snapshot is installed after 9.6 and 14.9 s) | **NXDOMAIN with SOA, at once, until it has them**: for 8.8 and 13.7 s for the first one, 9.1 and 14.6 s for the last two | NXDOMAIN |
-| the same, questions of its first 0.6 s | about half of the answers are right: those that took 50 to 1300 ms; the ones given within 5 ms are NXDOMAIN | NXDOMAIN |
+| the same, questions of its first 0.6 s | about half of the answers are right: these took 50 to 1300 ms, while an answer within 5 ms is NXDOMAIN | NXDOMAIN |
 | **restarts, the others have a quorum** | no answer for 5.8 and 19 s, as DNS listens only after the snapshot is restored; then the first name at once, and **NXDOMAIN for 0.2 and 0.6 s for the last two**, which stand in the log behind the snapshot | NXDOMAIN |
 | **restarts alone** (all four were killed) | no answer for 5.8 and 12 s; then **SERVFAIL**, each after 7 to 34 s, to the end of the 40 s | **the same SERVFAIL**, not NXDOMAIN |
 | the others come back and it is elected | right for the first one; **NXDOMAIN for 0.6 and 0.9 s for the last two**, though it leads | NXDOMAIN |
