@@ -483,6 +483,13 @@ def resolver():
     udp(53)
 
 
+def timed(a, name, t, proto="udp", edns=None, note="", rd=True, raw=None):
+    msg = raw or query(name, t, edns, rd=rd)
+    start = time.monotonic()
+    r = send(IPS[a], proto, msg, 15)
+    show("recurse", a, f"{name} {t} {proto} {note}".strip(), msg, r, seconds=round(time.monotonic() - start, 1) if time.monotonic() - start > 0.3 else 0)
+
+
 def f9():
     ips = list(IPS.values())
     reg(ips, "web-1", "10.9.0.1", "web")
@@ -493,11 +500,6 @@ def f9():
         reg([ip], "h-consul", "web-1.node.consul", "s-consul")
         reg([ip], "h-gone", "nosuch.node.consul", "s-gone")
 
-    def timed(a, name, t, proto="udp", edns=None, note="", rd=True):
-        msg = query(name, t, edns, rd=rd)
-        start = time.monotonic()
-        r = send(IPS[a], proto, msg, 15)
-        show("recurse", a, f"{name} {t} {proto} {note}".strip(), msg, r, seconds=round(time.monotonic() - start, 1) if time.monotonic() - start > 0.3 else 0)
     for a in IPS:
         for do in ("ok", "raoff", "aa", "nx", "empty", "servfail", "refused", "notimp", "formerr", "slow", "tc", "alias", "half", "back",
                    "1nx", "1empty", "1servfail", "1refused", "1notimp", "1formerr", "1slow", "1raoff"):
@@ -1016,7 +1018,7 @@ def f19():
                     ask("truncate", a, f"{name}.consul", t, proto, edns, subset=True, note=note)
 
 
-NO_WAIT = ("f15_odd", "f15_warning", "f15_lost", "f17", "resolver","f5_lost", "f5_restarted", "own_addresses", "f7_from")  # cases whose agents may have no leader or may not run
+NO_WAIT = ("odd", "f15_odd", "f15_warning", "f15_lost", "f17", "resolver","f5_lost", "f5_restarted", "own_addresses", "f7_from")  # cases whose agents may have no leader or may not run
 
 
 def f1b():
@@ -1108,6 +1110,195 @@ def f1d():
         ask("srv-meta-size", a[0], f"{svc}.service.consul", "SRV", "tcp", subset=True)
 
 
+# ---- R1 to R9: more on recursors
+
+def odd():
+    """A resolver as resolver(), for answers that are not in order. Logs the whole query, its ID as 0."""
+    import threading
+    me = int(list(IPS)[0])
+    port = int(os.environ.get("PORT", 53))
+    lock = threading.Lock()
+
+    def answers(m, proto):
+        """The replies to send: (bytes, from the usual socket)."""
+        name, off = dec_name(m, 12)
+        t, c = struct.unpack(">HH", m[off:off + 4])
+        d = decode(m)
+        with lock:
+            print(json.dumps({"case": "odd-got", "resolver": me, "proto": proto, "query": f"{name} {NAMES.get(t, t)} class {c}", "hex": "0000" + m[2:].hex(),
+                              "opt": [[x["udp_size"], x["ext_rcode_flags"], x["rdata"]] for x in d["additional"]], **{k: d[k] for k in ("opcode", "rd", "ad", "cd", "z")}}), flush=True)
+        do = name.split(".")[0].lower()
+        if do.startswith("1") and not name.endswith("arpa."):
+            do = do[1:] if me == 1 else "ok"
+        if do == "slow":
+            return []
+        if do == "garbage":
+            return [(m[:2] + b"\x81\x80\0", True)]
+        code = int(do[2:]) if re.fullmatch(r"rc\d+", do) else 2 if do in ("servfail", "noqfail") else 0
+        a = lambda n: enc_name(n) + struct.pack(">HHIH", 1, 1, 77, 4) + bytes([10, 60, 0, me])
+        rrs, ar = [], []
+        if do == "alias":
+            rrs = [enc_name(name) + struct.pack(">HHIH", 5, 1, 88, len(enc_name("ok.alias.test"))) + enc_name("ok.alias.test"), a("ok.alias.test")]
+        elif re.fullmatch(r"big\d+", do):  # so many bytes at most, without TC
+            rrs = [b"\xc0\x0c" + struct.pack(">HHIHBBH", 1, 1, 77, 4, 10, 60, i) for i in range((int(do[3:]) - off - 4) // 16)]
+        elif code == 0 and not (do == "tc" and proto == "udp"):
+            data = {1: bytes([10, 60, 0, me]), 255: bytes([10, 60, 0, me]), 28: b"\xfd" + bytes(14) + bytes([me]), 12: enc_name(f"from.resolver-{me}"), 16: b"\x0bfrom-the-rr"}.get(t)
+            if data:
+                rrs = [enc_name(name) + struct.pack(">HHIH", 1 if t == 255 else t, c, 77, len(data)) + data]
+        if code > 15:
+            ar = [opt(1232, ext=code >> 4)]
+        fl = (0 if do == "qr0" else 0x8000) | (0x1000 if do == "op2" else 0) | 0x0080 | struct.unpack(">H", m[2:4])[0] & 0x0110 | (0x0200 if do == "tc" and proto == "udp" else 0) | code & 15
+        q = m[12:off + 4]
+        if do == "otherq":
+            q = enc_name("other.test") + q[-4:]
+        if do == "othertype":
+            q = q[:-4] + struct.pack(">HH", 16, 1)
+        if do == "upper":
+            q = enc_name(name.upper()) + q[-4:]
+        if do in ("noq", "noqfail"):
+            q = b""
+        good = m[:2] + struct.pack(">HHHHH", fl, 1 if q else 0, len(rrs), 0, len(ar)) + q + b"".join(rrs + ar)
+        bad = bytes([m[0], m[1] ^ 1]) + good[2:]
+        if do == "cut":
+            good = good[:-3]
+        return {"badid": [(bad, True)], "badidfirst": [(bad, True), (good, True)], "otherport": [(good, False)], "twice": [(good, True)] * 2}.get(do, [(good, True)])
+
+    def tcp():
+        srv = socket.create_server(("::", port), family=socket.AF_INET6, dualstack_ipv6=True)
+        while True:
+            c, _ = srv.accept()
+
+            def one(c=c):
+                try:
+                    while True:
+                        for r, _ in answers(read_tcp(c), "tcp"):
+                            c.sendall(struct.pack(">H", len(r)) + r)
+                except (OSError, EOFError, struct.error):
+                    c.close()
+            threading.Thread(target=one, daemon=True).start()
+    threading.Thread(target=tcp, daemon=True).start()
+    s, other = (socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) for _ in range(2))
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    other.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    s.bind(("::", port))
+    while True:
+        m, frm = s.recvfrom(65535)
+        for r, usual in answers(m, "udp"):
+            (s if usual else other).sendto(r, frm)
+
+
+def r1():
+    a = list(IPS)[0]
+    ecs, cookie = struct.pack(">HHHBB", 8, 7, 1, 24, 0) + bytes([10, 1, 2]), struct.pack(">HH", 10, 8) + b"clientck"
+    kinds = {"none": None, **{f"size={n}": opt(n) for n in (0, 100, 511, 512, 513, 1232, 4096, 4097, 8192, 65535)}, "do": opt(1232, flags=0x8000), "z-flags": opt(1232, flags=0x4001),
+             "client-subnet": opt(1232, options=ecs), "cookie": opt(1232, options=cookie), "option-65001": opt(1232, options=struct.pack(">HH", 65001, 2) + b"xy"), "version=1": opt(1232, version=1)}
+    for proto in ("udp", "tcp"):
+        for do in ("ok", "servfail"):
+            for note, o in kinds.items():
+                timed(a, f"{do}.{note.replace('=', '-')}.{proto}.test", "A", proto, o, note)
+    for note, bits in (("cd", 0x0110), ("ad", 0x0120), ("z", 0x0140), ("aa-tc-ra", 0x0780), ("rcode=5", 0x0105)):
+        for do in ("ok", "servfail"):
+            q = query(f"{do}.{note.replace('=', '-')}.test", "A")
+            timed(a, f"{do}.{note.replace('=', '-')}.test", "A", raw=q[:2] + struct.pack(">H", bits) + q[4:], note=note)
+    timed(a, "oK.CaSe.tEsT", "A")
+    q = query("ok.two-opt.test", "A")
+    timed(a, "ok.two-opt.test", "A", raw=q[:10] + struct.pack(">H", 2) + q[12:] + opt(4096) + opt(1232), note="two OPT")
+    timed(a, "ok.trailing.test", "A", raw=query("ok.trailing.test", "A") + b"x" * 20, note="20 bytes behind")
+
+
+def r2():
+    a = list(IPS)[0]
+    for proto in ("udp", "tcp"):
+        for n, c in (("CH", 3), ("HS", 4), ("NONE", 254), ("ANY", 255), ("0", 0), ("2", 2)):
+            timed(a, f"ok.class-{n.lower()}.test", "A", proto, raw=query(f"ok.class-{n.lower()}.test", "A", cls=c), note=f"class {n}")
+        timed(a, "version.bind", "TXT", proto, raw=query("version.bind", "TXT", cls=3), note="class CH")
+        for t in (251, 252, 253, 254, 255, 0, 41, 249, 250):
+            timed(a, f"ok.type-{t}.test", t, proto)
+        for op in (1, 2, 4, 5):
+            timed(a, f"ok.opcode-{op}.test", "A", proto, raw=query(f"ok.opcode-{op}.test", "A", op=op), note=f"opcode {op}")
+
+
+def r3():
+    a = list(IPS)[0]
+    for proto in ("udp", "tcp"):
+        for do in ("badid", "badidfirst", "otherq", "othertype", "noq", "noqfail", "upper", "otherport", "qr0", "op2", "garbage", "cut", "twice", *(f"rc{n}" for n in (1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 23))):
+            if proto == "udp" or do != "otherport":
+                timed(a, f"1{do}.{proto}.test", "A", proto)
+                timed(a, f"{do}.{proto}.test", "A", proto)
+        for size in (512, 513, 1200, 1300, 4096, 4097, 9000):
+            for edns in (None, 1232, 4096, 65535):
+                timed(a, f"big{size}.edns-{edns}.{proto}.test", "A", proto, edns and opt(edns), note=f"edns={edns}")
+    timed(a, "big60000.tcp.test", "A", "tcp")
+
+
+def r4():
+    for a in IPS:
+        for proto in ("udp", "tcp"):
+            for i in range(3):
+                timed(a, f"ok.{a}-{i}-{proto}.test", "A", proto)
+
+
+def r5():
+    a, ips = list(IPS)[0], list(IPS.values())
+    for n in ("ok", "tc", "alias", "nx"):
+        reg(ips, f"h-{n}", f"{'rc3' if n == 'nx' else n}.node.test", f"s-{n}")
+        http(ips[0], "POST", "/v1/query", {"Name": f"q-{n}", "Service": {"Service": f"s-{n}"}})
+    for i, h in enumerate(("ok.m1.test", "ok.m2.test", "ok.m2.test", "rc3.m3.test", "alias.m4.test", "web-1.node.consul")):
+        reg(ips, f"m-{i}", f"10.9.1.{i}", {"Service": "multi", "Port": 80 + i, "Address": h})
+    reg(ips, "web-1", "10.9.0.1", "web")
+    for i in range(3):  # each is answered by the second resolver after 2 s
+        reg(ips, f"slow-{i}", f"10.9.3.{i}", {"Service": "slow", "Port": 80 + i, "Address": f"1slow.y{i}.test"})
+    for i in range(12):
+        reg(ips, f"many-{i}", f"10.9.2.{i}", {"Service": "many", "Port": 80 + i, "Address": f"ok.x{i:02}.test"})
+    for proto in ("udp", "tcp"):
+        for n in ("ok", "tc", "alias", "nx"):
+            for t in ("A", "SRV") if n != "ok" else ("A", "AAAA", "SRV", "TXT", "NS", "SOA", "PTR", 15, 65, "ANY"):
+                for name in (f"h-{n}.node.consul", f"s-{n}.service.consul", f"q-{n}.query.consul"):
+                    timed(a, name, t, proto)
+    for proto in ("udp", "tcp"):
+        timed(a, "multi.service.consul", "SRV", proto, opt(4096), note="edns=4096")
+        timed(a, "many.service.consul", "SRV", proto, opt(4096), note="edns=4096")
+        timed(a, "slow.service.consul", "SRV", proto, opt(4096), note="edns=4096")
+    timed(a, "h-ok.node.consul", "A", rd=False, note="rd0")
+    timed(a, "s-ok.service.consul", "SRV", rd=False, note="rd0")
+    timed(a, "h-ok.node.consul", "A", edns=opt(1232, flags=0x8000), note="edns=1232 do")
+
+
+def r6():
+    for a in IPS:
+        c = http(IPS[a], "GET", "/v1/agent/self")["DebugConfig"]
+        print(json.dumps({"case": "config", "agent": a, **{k: v for k, v in c.items() if "ecursor" in k}}, sort_keys=True))
+        timed(a, f"ok.{a}.test", "A")
+        timed(a, f"ok.{a}-tcp.test", "A", "tcp")
+        timed(a, f"servfail.{a}.test", "A")
+        if a.startswith("timeout"):
+            timed(a, f"1slow.{a}.test", "A")
+            timed(a, f"slow.{a}-tcp.test", "A", "tcp")
+
+
+def r7():
+    a = list(IPS)[0]
+    reg([IPS[a]], "web-1", "10.9.0.1", {"Service": "web", "Port": 80, "Address": "10.9.0.2"})
+    reg([IPS[a]], "web-6", "fd00::1")
+    v6 = lambda s: ".".join(reversed(socket.inet_pton(socket.AF_INET6, s).hex())) + ".ip6.arpa"
+    for name in ("9.9.9.9.in-addr.arpa", "1.0.9.10.in-addr.arpa", "2.0.9.10.in-addr.arpa", v6("fd00::9"), v6("fd00::1")):
+        for t in ("PTR", "A", "TXT", "SOA", "NS", "ANY", "SRV", 65):
+            timed(a, name, t)
+    for name in ("9.10.in-addr.arpa", "10.in-addr.arpa", "in-addr.arpa", "arpa", "1.1.0.9.10.in-addr.arpa", "x.0.9.10.in-addr.arpa", "300.0.9.10.in-addr.arpa", "01.0.9.10.in-addr.arpa",
+                 "0-127.0.9.10.in-addr.arpa", "0.d.f.ip6.arpa", "ip6.arpa", "1.0.9.10.IN-ADDR.ARPA", "9.9.9.9.In-Addr.Arpa"):
+        for t in ("PTR", "NS"):
+            timed(a, name, t)
+    timed(a, "9.9.9.9.in-addr.arpa", "PTR", "tcp")
+
+
+def r9():
+    reg(list(IPS.values()), "web-1", "10.9.0.1", "web")
+    for a in IPS:
+        for name, t, proto in (("web-1.node.consul", "A", "udp"), (f"x.{a}.test", "A", "udp"), (f"y.{a}.test", "A", "tcp"), ("9.9.9.9.in-addr.arpa", "PTR", "udp"), ("web-1.node.consul", "A", "udp")):
+            timed(a, name, t, proto)
+            time.sleep(3)
+
+
 # ---- the comparison of two runs
 
 def norm(line):
@@ -1119,6 +1310,8 @@ def norm(line):
     if isinstance(r.get("seconds"), int) and r["seconds"] > 4:
         r["seconds"] = "some"  # the agent's waits have a random part
     if r["case"] == "recurse":  # which recursor answers with the strategy random; an unreachable one fails after 1 to 2 s over TCP
+        if r["agent"] in ("self", "ping") and r["seconds"] <= 2:  # a recursor that asks back
+            r["seconds"] = 2
         if r["agent"] == "random":
             r.pop("seconds")
             r = json.loads(re.sub(r"10\.60\.0\.[12]|fd00::[12]\b", "<recursor>", json.dumps(r)))
@@ -1128,6 +1321,10 @@ def norm(line):
             r["seconds"] = round(r["seconds"] * 2) / 2
     if r["case"] == "resolver-got" and "arpa" in r["name"]:  # all agents ask the same name, one of them at random
         r.pop("times")
+    if r["case"] == "config":  # the link-local address of the container
+        r["DNSRecursors"] = [re.sub("^fe80:.*", "fe80:", x) for x in r["DNSRecursors"]]
+    if r["case"] == "loop-log":  # how often a question went round
+        r["lines"] = {k: v > 100 for k, v in r["lines"].items()}
     if r["case"].endswith("-health"):  # a dead server is critical until the leader removes it
         r["consul"] = [x for x in r["consul"] if x[1] != ["critical"]]
     if r["case"] == "start":  # the ports of clients

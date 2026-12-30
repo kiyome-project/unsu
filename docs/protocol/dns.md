@@ -1,6 +1,6 @@
 # DNS interface
 
-Status: M6 task 1, 2026-12-28: sections 13 to 28, and section 29 of 2026-12-29, are new (what a UDP answer keeps, malformed packets, lookups without a leader, `domain`, `recursors`, TTLs, odd names, NS set, TCP connections, precedence and case of the names of prepared queries), and sections 2, 4, 5, 7, 9, 11 and 12 are corrected by them. Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
+Status: M8 task 1, 2026-12-30: sections 19.1 to 19.6 (recursors, R1 to R9) are new. M6 task 1, 2026-12-28: sections 13 to 28, and section 29 of 2026-12-29, are new (what a UDP answer keeps, malformed packets, lookups without a leader, `domain`, `recursors`, TTLs, odd names, NS set, TCP connections, precedence and case of the names of prepared queries), and sections 2, 4, 5, 7, 9, 11 and 12 are corrected by them. Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
 negative answers) for the default `dns_config` of Consul 2.1.1, and in sections 10 and 11 the prepared-query
 templates, the `.dc` form, PTR, health filtering and the `dns_config` variants of DNS-003 (answer limits,
 `enable_truncate`, `only_passing`, TTLs, SOA, node-meta TXT), all observed as a black box. DNS-005 (ACLs) and a few forms that
@@ -162,7 +162,7 @@ two recordings differ. Outputs (`fixtures/dns/recorded/`):
 - `ordering.jsonl`: the orderings seen (section 8).
 - `variant-NAME.jsonl`: `variants.txt` against the variant client NAME (section 11), same record format.
 
-Sections 13 to 29 rest on `fixtures/dns/m6/`: `run.sh` starts the agents of each case on an internal network of its own, `probe.py` registers the data and asks, twice; `probe.py compare` says what is masked. `recorded/fN.jsonl`
+Sections 13 to 29 rest on `fixtures/dns/m6/`: `run.sh` starts the agents of each case on an internal network of its own, `probe.py` registers the data and asks, twice; `probe.py compare` says what is masked. `recorded/fN.jsonl` (and `rN.jsonl`)
 has the first run, one line for each query: `request_hex`, `response_hex` (of a long reply the first 512 bytes), the sizes `wire` and `uncompressed`, and `decoded`, or `counts` alone where the records are a random choice.
 
 Normalisation rules (applied to `decoded`; `normalise.py`):
@@ -445,7 +445,7 @@ the decoded answers are also those of `recorded/queries.jsonl`. The three `subse
 
 | Point | Observed |
 |---|---|
-| RA | 1 in **every** reply of an agent with recursors, also for names under the domain. The exception is a relayed answer, which has the RA of the recursor |
+| RA | 1 in every reply of an agent with recursors, also for names under the domain. The exceptions are a relayed answer, which has the RA of the recursor, and the replies to bad packets: **FORMERR, NOTIMP for an opcode and REFUSED for a bare header have RA=0** (R8) |
 | relayed as it came | NOERROR with or without records, NXDOMAIN with its SOA, AA and RA, TTLs, CNAME chains (also ones that end without an address or lead back into Consul's domain: not followed further). The first such answer ends the search: NXDOMAIN or an empty answer of the first is not asked again of the second |
 | the next recursor is asked | after SERVFAIL, REFUSED, NOTIMP, FORMERR, and after a timeout |
 | all have failed | SERVFAIL, AA=0, RA=1, no records. The log says `all resolvers failed for question from client` |
@@ -453,15 +453,82 @@ the decoded answers are also those of `recorded/queries.jsonl`. The three `subse
 | `sequential` | every query starts with the first one of the list, also after it has failed; `-recursor` comes before `recursors` of the file |
 | `random` | both answered within 40 queries |
 | transport | UDP for UDP, TCP for TCP. A TC=1 of the recursor is relayed to a UDP client; the agent does not ask again over TCP |
-| what the recursor gets | name, type (also unknown ones), RD and the EDNS size as the client sent them. A query with **RD=0 is forwarded** too |
-| `recursors = ["10.89.222.61:5300"]` | another port works for UDP. *Open:* TCP; the recorded queries over TCP failed, as the test resolver had no TCP on that port |
-| `recursors = ["resolver.test"]` | the agent does not start: `Invalid recursor address: lookup resolver.test …` |
+| what the recursor gets | name, type (also unknown ones), RD and the EDNS size as the client sent them. A query with **RD=0 is forwarded** too. More in 19.1 |
+| `recursors = ["10.89.222.61:5300"]` | another port works for UDP, and for TCP (R6; in `f9.jsonl` the test resolver had no TCP on that port) |
+| `recursors = ["resolver.test"]` | a host name that does not resolve: the agent does not start: `Invalid recursor address: lookup resolver.test …`. One that does: 19.5 |
 | PTR | an address that Consul does not know goes to the recursors, one it knows does not |
 | no recursors | REFUSED with RA=0 outside the domain; NXDOMAIN with SOA for an unknown PTR |
 
 **Hostnames of nodes and services.** With recursors the CNAME of a node or service whose address is a hostname is followed: the agent asks for its **A** record, also when the query was for AAAA or ANY, and puts what it gets after the CNAME (in SRV answers: into the
 additional section). Records of the recursor keep their TTL (77 and 88 here) in the answer for a node and get the TTL of the service in one for a service or in SRV. If the recursors answer NXDOMAIN or fail, the CNAME stands alone with NOERROR; a silent recursor makes the client wait
 (4 s). Query type CNAME for a node is empty as without recursors. A hostname under Consul's domain is resolved by Consul itself, with and without recursors; one that does not exist stays a CNAME alone.
+
+Sections 19.1 to 19.6 rest on `r1.jsonl` to `r9.jsonl` (2026-12-30, two runs each that agree): the resolvers there (`probe.py odd`) give answers that are not in order and log the bytes they get. A prefix `1` in a name (`1badid`) means that only the first of the two misbehaves.
+
+### 19.1 What the recursor gets (R1, R2)
+
+**The client's query as it came, but for the ID:** nothing is added, held to a range or left out.
+
+- EDNS: the size as sent (0, 100, 511, 4097, 8192 and 65535 too), the DO bit and the other flags, version 1, every option (client subnet, cookie, 65001), a second OPT. Without EDNS there is no OPT. The same over TCP.
+- The header: CD, AD and Z, and also AA, TC, RA and an RCODE that a query should not have. The name keeps its letters (`oK.CaSe.tEsT`). Bytes behind the question are gone.
+- **Every class** (CH, HS, NONE, ANY, 0, 2; `version.bind TXT CH`) and **every type, AXFR (252) and IXFR (251) among them**, over UDP and TCP. Opcode 4 (NOTIFY) is passed on with its opcode; 1, 2 and 5 are NOTIMP as in section 14.
+- **DS (type 43) goes to the recursors for names under `consul.` too**, whether they exist or not (`type=43` in `r8.jsonl`), and the answer is relayed. It is the only one of the 19 types of section 14 that does so; without recursors it is answered like the others.
+
+The agent's own SERVFAIL has an OPT if the query had one: the size of the query as sent, version 0, no DO. **Client subnet is sent back as it came; cookie and 65001 are not.** CD is copied, AD and Z are 0.
+
+### 19.2 What counts as an answer (R3)
+
+Resolver 1 sends the oddity; "next" means that resolver 2 is asked, and SERVFAIL if both do it.
+
+| Answer | UDP | TCP |
+|---|---|---|
+| another ID | **ignored, the wait goes on**: a good one after it is taken, else the timeout ends it | next at once, also when a good one follows |
+| from another port of the resolver | ignored | - |
+| **another name, another type or other letters in the question; no question; QR=0; opcode 2** | **relayed as it is** with NOERROR | the same |
+| SERVFAIL without a question | next at once | the same |
+| 5 bytes; records cut short | next at once | the same |
+| RCODE 1, 2, 4 to 11, 15, and 16 and 23 with an OPT | next at once; so only NOERROR and NXDOMAIN are answers | the same |
+| larger than the size in the query's OPT, or than 512 bytes without one | **next at once, SERVFAIL if all do it; no TC=1** | taken, up to 59 987 bytes tried |
+
+For the last row: 1196 bytes pass with size 1232, 1292 do not; 4092 pass with 4096, 8989 with 65535. *Not tried:* an answer from another address, and one larger than a size below 512.
+
+### 19.3 A closed port (R4)
+
+The next one is asked at once, over UDP and TCP. When all are closed, SERVFAIL comes at once.
+
+### 19.4 Following host names (R5)
+
+- **Always over UDP, with RD=1, class IN, type A and no OPT**, also when the client came over TCP, with RD=0 or with EDNS.
+- TC=1 of the recursor: the CNAME (or SRV) stands alone. It is not asked again over TCP.
+- A **prepared query** follows like a service, TTLs included.
+- **Node:** only for A, AAAA and ANY; SRV, TXT, PTR, MX and 65 are empty and ask nobody. **Service and prepared query:** for every type but NS and SOA, so TXT, PTR, MX and 65 give the CNAME and the A record as well.
+- SRV: every record's target is asked **one after the other, and one that stands there twice is asked twice**. Three targets whose first resolver is silent take 6 s. 12 targets were all followed; no limit was found. A target under `consul.` gets its A record from the catalog, NXDOMAIN leaves the target without a record, a CNAME of the recursor comes along with its A record.
+
+### 19.5 The keys (R6)
+
+| Value | Observed |
+|---|---|
+| a host name that resolves, with or without port | **accepted**, works |
+| `"::1"`, `"[::1]:5300"` | works, UDP and TCP |
+| **`"[::1]"`, `"[fd00::61]"`** (brackets, no port), also beside a good one | **the agent hangs in its start**: it leads and gossips, but HTTP and DNS never listen, nothing is logged, and it had to be killed (SIGTERM was logged, but did not end it in 10 s) |
+| port 0 | accepted; every query is SERVFAIL at once |
+| port 99999 | no start: `Invalid recursor address: address 99999: invalid port` |
+| the same one twice | counts once |
+| `""` | left out: no recursors, so REFUSED with RA=0 outside |
+| a go-sockaddr template; two addresses in one string with a space between, from a template or written out | accepted, each address is a recursor |
+| `"0.0.0.0"` | no start: `DNS recursor address cannot be 0.0.0.0, :: or [::]` |
+| `"224.0.0.1"` | accepted; SERVFAIL at once |
+| `recursor_strategy = "other"`, `"Random"` | no start: `dns_config.recursor_strategy: invalid strategy: "other"`; `""` is `sequential` |
+| `recursor_timeout = "0s"` | accepted and shown as `0s`; it waits **2 s** for each, as the default |
+| `recursor_timeout = "-1s"` | accepted; every query is SERVFAIL at once |
+
+`/v1/agent/self` shows them as `DNSRecursors`, `DNSRecursorStrategy` and `DNSRecursorTimeout`, host names as written.
+
+### 19.6 Addresses, and a recursor that asks back (R7, R9)
+
+- An address that nobody has goes to the recursors with **every type** (PTR, A, TXT, SOA, NS, ANY, SRV, 65), IPv4 and IPv6, over TCP too. One that a node or service has is answered with its PTR whatever the type, and SOA adds the SOA.
+- Names that are no whole address go out as well: `9.10.in-addr.arpa`, `in-addr.arpa`, `arpa`, `ip6.arpa`, five labels, `x.`, `300.`, `01.`, `0-127.`.
+- **A recursor that is the agent itself, or two agents that name each other: the agent starts without a word and a question goes round until the timeout.** The client gets SERVFAIL after at most 2 s, but one question over UDP led to some 200 000 (itself) or 24 000 to 43 000 (at each of two), over TCP to 65 000 to 82 000 or 10 000 to 22 000, with an `[ERROR]` line for each. The agents survived it with 1 GiB, and names under `consul.` were answered 3 s later.
 
 ## 20. TTLs (F10)
 
