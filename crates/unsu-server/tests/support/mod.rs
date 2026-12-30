@@ -430,6 +430,13 @@ impl Cluster {
         self.accepted[i - 1].lock().unwrap().clone()
     }
 
+    /// Forgets the msgpack-RPC sessions (`0x04`) that all hosts accepted so far.
+    pub fn forget_sessions(&self) {
+        for a in &self.accepted {
+            a.lock().unwrap().retain(|(_, b)| *b != 0x04);
+        }
+    }
+
     pub fn clock(&self, i: usize) -> &FakeClock {
         &self.clocks[i - 1]
     }

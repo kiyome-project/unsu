@@ -791,6 +791,7 @@ extern crate self as unsu_server;
 mod autopilot;
 mod bootstrap;
 mod call;
+mod catch_up;
 mod conns;
 mod coordinates;
 mod endpoints;

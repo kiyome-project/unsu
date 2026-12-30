@@ -149,6 +149,10 @@ async fn up(c: &Cluster) -> Result<(usize, usize)> {
     })
     .await?;
     c.converged(&c.all()).await?;
+    let caught_up = |i: &usize| c.server(*i).is_some_and(|s| s.caught_up());
+    wait_until("every server to catch up", || c.all().iter().all(caught_up)).await?;
+    // For that each follower asks the leader once (ruling M8-Q9), on a session that is not counted.
+    c.forget_sessions();
     for i in c.all() {
         rpc(&addr(i), "Status.Leader", &EMPTY_MAP).await?;
     }

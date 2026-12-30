@@ -13,7 +13,9 @@ use hickory_proto::rr::{RData, RecordType};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, timeout};
 use unsu_dns::{BadDomain, Dns};
+use unsu_fsm::Fsm;
 use unsu_server::{Permit, Server};
+use unsu_structs::RegisterRequest;
 
 use RecordType::{A, AAAA, NS, PTR, SOA, SRV};
 
@@ -215,6 +217,217 @@ fn an_unknown_age_counts_only_with_a_bound() {
             A,
         )
         .await;
+    });
+}
+
+/// Answers for names that are registered while `dns` belongs to a server that catches up, one round
+/// after the other until all are found. The rounds in which one was SERVFAIL.
+async fn while_it_catches_up(dns: &Dns, names: &[(&str, RecordType, &str)]) -> usize {
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut failed = 0;
+    loop {
+        // Asked in this order, so a name that is there stays there for the next.
+        let mut open = 0;
+        for (name, kind, want) in names {
+            match data(dns, name, *kind).await {
+                (ServFail, _) => open += 1,
+                got => assert_eq!(got, (NoError, vec![(*want).to_owned()]), "{name}"),
+            }
+        }
+        if open == 0 {
+            return failed;
+        }
+        failed += 1;
+        assert!(Instant::now() < end, "{open} names are missing");
+        sleep(Duration::from_millis(1)).await;
+    }
+}
+
+/// Names that nobody registered: denied, once the server knows that.
+const UNKNOWN: [(&str, RecordType); 4] = [
+    ("nobody.node.consul", A),
+    ("nobody.service.consul", A),
+    ("nobody.query.consul", A),
+    ("9.9.9.10.in-addr.arpa", PTR),
+];
+
+async fn assert_denied(dns: &Dns) {
+    for (name, kind) in UNKNOWN {
+        assert_eq!(data(dns, name, kind).await.0, NXDomain, "{name}");
+    }
+}
+
+async fn assert_not_denied(dns: &Dns) {
+    for (name, kind) in UNKNOWN {
+        assert_failed(dns, name, kind).await;
+    }
+}
+
+// req: DNS-002, DNSS-002
+#[test]
+fn a_joining_server_does_not_deny_names() {
+    let opts = support::NodeOpts {
+        n: 3,
+        hcl: "datacenter = \"unsu-ref\"\nraft_snapshot_threshold = 10\nraft_trailing_logs = 0\n"
+            .into(),
+        start_after: [0, 0, 0, 20].map(Duration::from_secs).into(),
+        // Many messages for the snapshot.
+        chunk_bytes: Some(4096),
+        ..support::NodeOpts::default()
+    };
+    let mut sim = support::sim(180);
+    let c = support::Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    for i in 1..=3 {
+        sim.set_link_latency(
+            support::host(4),
+            support::host(i),
+            Duration::from_millis(20),
+        );
+    }
+    let driver = c.clone();
+    sim.client("test", async move {
+        let old = [1, 2, 3];
+        let leader = c.wait_leader(&old).await?;
+        let leader = c.server(leader).unwrap();
+        let mut fsm = Fsm::new();
+        for i in 0..5000_u32 {
+            let [_, _, a, b] = i.to_be_bytes();
+            let (node, address) = (format!("n{i}"), format!("10.1.{a}.{b}"));
+            let r = instance(&node, &address, &format!("web-{i}"), &[]);
+            let r: RegisterRequest = serde_json::from_value(r)?;
+            let index = u64::from(i) + 1;
+            fsm.apply(index, 0, &support::raw(0, &support::enc(&r)))?;
+        }
+        leader.restore(support::archive_of(5000, &fsm)).await?;
+        // The new server gets the restore as a snapshot, and this from the log.
+        c.purge(&old).await?;
+        register(&leader, instance("late", "10.0.0.7", "late", &[])).await;
+        c.converged(&old).await?;
+        support::within(Duration::from_secs(60), "s4", || c.server(4).is_some()).await?;
+        let dns = dns(&c.server(4).unwrap(), "");
+        assert_not_denied(&dns).await;
+        let names = [
+            ("late.node.consul", A, "10.0.0.7"),
+            ("late.service.consul", A, "10.0.0.7"),
+            ("7.0.0.10.in-addr.arpa", PTR, "late.node.unsu-ref.consul."),
+            ("n4999.node.consul", A, "10.1.19.135"),
+            ("web-0.service.consul", A, "10.1.0.0"),
+        ];
+        let failed = while_it_catches_up(&dns, &names).await;
+        assert!(failed > 20, "{failed}");
+        let server = c.server(4).unwrap();
+        wait_until("the end of it", || server.caught_up()).await?;
+        // The names of addresses are read once a second.
+        sleep(Duration::from_secs(1)).await;
+        assert_denied(&dns).await;
+        Ok(())
+    });
+    driver.run(&mut sim);
+}
+
+// req: DNS-002, DNSS-002
+#[test]
+fn a_restarted_server_does_not_deny_names() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.cluster.purge(&t.numbers).await.unwrap();
+        let [leader, behind, third] = t.numbers;
+        for (i, by_snapshot) in [false, true].into_iter().enumerate() {
+            // In its log behind the snapshot.
+            register(&t.leader, instance("logged", "10.0.0.6", "logged", &[])).await;
+            t.converged().await;
+            t.cluster.crash(behind);
+            wait_until("the stop", || t.cluster.server(behind).is_none())
+                .await
+                .unwrap();
+            let (late, address) = (format!("late-{i}"), format!("10.0.1.{i}"));
+            register(&t.leader, instance(&late, &address, &late, &[])).await;
+            if by_snapshot {
+                t.cluster.purge(&[leader, third]).await.unwrap();
+            }
+            t.cluster.restart(behind);
+            wait_until("the start", || t.cluster.server(behind).is_some())
+                .await
+                .unwrap();
+            let dns = dns(&t.cluster.server(behind).unwrap(), "");
+            assert_found(&dns).await;
+            let names = [
+                (&*format!("{late}.node.consul"), A, &*address),
+                (&*format!("{late}.service.consul"), A, &*address),
+                ("logged.node.consul", A, "10.0.0.6"),
+            ];
+            let failed = while_it_catches_up(&dns, &names).await;
+            assert!(failed > 0, "{by_snapshot}");
+            t.converged().await;
+        }
+    });
+}
+
+// req: DNS-002, DNSS-002
+#[test]
+fn without_a_quorum_after_a_start() {
+    on_three(async |t| {
+        with_web(&t.leader).await;
+        t.cluster.purge(&t.numbers).await.unwrap();
+        let behind = t.numbers[1];
+        t.cluster.crash(behind);
+        wait_until("the stop", || t.cluster.server(behind).is_none())
+            .await
+            .unwrap();
+        t.cut_off();
+        t.cluster.restart(behind);
+        wait_until("the start", || t.cluster.server(behind).is_some())
+            .await
+            .unwrap();
+        let server = t.cluster.server(behind).unwrap();
+        let dns = dns(&server, "");
+        for _ in 0..2 {
+            // What is there is answered, also with a type that it has no record of.
+            assert_found(&dns).await;
+            assert_eq!(data(&dns, FOUND[0].0, AAAA).await, (NoError, vec![]));
+            assert_not_denied(&dns).await;
+            // No service `consul` in this catalog.
+            assert_failed(&dns, "consul", NS).await;
+            // Nothing of the state is asked for these.
+            for (name, kind, code) in [
+                ("example.com", A, Refused),
+                ("web.service.elsewhere.consul", A, NXDomain),
+                ("a.b.c.consul", A, NXDomain),
+                ("0a000001.addr.consul", A, NoError),
+            ] {
+                assert_eq!(
+                    ask(&dns, name, kind).await.metadata.response_code,
+                    code,
+                    "{name}"
+                );
+            }
+            sleep(Duration::from_secs(20)).await;
+        }
+        assert!(!server.caught_up());
+        // What it misses, so it cannot be elected either.
+        register(&t.leader, instance("late", "10.0.0.7", "late", &[])).await;
+        t.heal();
+        let has_caught_up = || {
+            // It asked the leader that it remembered, and pauses before it asks again.
+            t.cluster.clock(behind).advance(Duration::from_millis(10));
+            server.caught_up()
+        };
+        wait_until("the leader's index", has_caught_up)
+            .await
+            .unwrap();
+        let late = data(&dns, "late.node.consul", A).await;
+        assert_eq!(late, (NoError, vec!["10.0.0.7".into()]));
+        sleep(Duration::from_secs(1)).await;
+        assert_denied(&dns).await;
+        // ruling: M6-Q9: for good, also without a leader.
+        let metrics = server.metrics();
+        t.cut_off();
+        wait_until("no leader", || metrics.borrow().current_leader.is_none())
+            .await
+            .unwrap();
+        assert_found(&dns).await;
+        assert_denied(&dns).await;
     });
 }
 

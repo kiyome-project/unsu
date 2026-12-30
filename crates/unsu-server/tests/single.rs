@@ -53,6 +53,8 @@ fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
         assert_eq!(c.wait_leader(&[1]).await?, 1);
         assert!(turmoil::sim_elapsed().unwrap() <= 2 * ELECTION_MAX);
         assert!(s.leadership().borrow().is_some());
+        // ruling: M8-Q9: a leader asks nobody.
+        support::within(2 * TICK, "the end of the start", || s.caught_up()).await?;
         assert_eq!(s.leader_addr().as_deref(), Some("s1:8300"));
         assert_eq!(s.peers(), ["s1:8300"]);
         // rpc.md §9.3: the leader's RPC address; the voters' addresses.
