@@ -429,13 +429,29 @@ Field 3 is a text in the agent's request with a token (11.2). A field of a wrong
 
 **The snapshot** comes at once: for a service **one message for each instance**, never a batch (6 instances, 6 messages), then `{1: index, 2: 1}`. All carry the same index. A service without an instance: only `{1: index, 2: 1}`. The service list comes as one batch.
 
-**An instance** is `{1: node, 2: service, 3: check, 3: check, ...}`, the checks of the node and of the service together:
+**An instance** is `{1: node, 2: service, 3: check, 3: check, ...}`, the checks of the node and of the service together. `m10/b4.py` (B4) registered an instance with one field at a time, over RPC, for every field that `unsu-structs` has of a service, its proxy and a check; the numbers are what each event had more than the one without the field. Those of the node are from `b1.py`.
 
-| Node | Service | Check |
-|---|---|---|
-| 1 `ID`, 2 `Node`, 3 `Address`, 4 `Datacenter`, 5 `TaggedAddresses` `{1: key, 2: value}` repeated, 6 `Meta` the same, 7 `{1: CreateIndex, 2: ModifyIndex}`, 10 `Locality` `{1: region, 2: zone}` | 1 `Kind`, 2 `ID`, 3 `Service`, 4 `Tags` repeated, 5 `Address`, 6 `Meta`, 7 `Port`, 8 `Weights` `{1: passing, 2: warning}`, 9 `EnableTagOverride`, 11 `Proxy` (`{1: destination}` and the empty 7, 8, 10, 13), 12 `Connect` `{1: native}`, 14 the indexes, 15 `TaggedAddresses` `{1: key, 2: {1: address, 2: port}}`, 16 `{}`, 17 `SocketPath`, 19 `Locality`, 20 `Ports` `{1: port, 2: name, 3: default}` repeated | 1 `Node`, 2 `CheckID`, 3 `Name`, 4 `Status`, 5 `Notes`, 6 `Output`, 7 `ServiceID`, 8 `ServiceName`, 9 `ServiceTags`, 10 `Definition` (1 `HTTP`, 2 `TLSSkipVerify`, 3 `Header` `{1: key, 2: {1: value, ...}}`, 4 `Method`, 5 `TCP`, 6 `Interval`, 7 `Timeout`, 8 `DeregisterCriticalServiceAfter`, each `{1: seconds}`, 17 a fourth duration, 18 `Body`, 19 `TLSServerName`, 23 `UDP`, 24 `OSService`), 11 the indexes, 12 `Type`, 13 `{}`, 14 `ExposedPort`, 15 `Interval`, 16 `Timeout` as text |
+| Message | Fields |
+|---|---|
+| node | 1 `ID`, 2 `Node`, 3 `Address`, 4 `Datacenter`, 5 `TaggedAddresses` `{1: key, 2: value}` repeated, 6 `Meta` the same, 7 the indexes `{1: CreateIndex, 2: ModifyIndex}`, 10 `Locality` `{1: Region, 2: Zone}` |
+| service | 1 `Kind`, 2 `ID`, 3 `Service`, 4 `Tags` repeated, 5 `Address`, 6 `Meta`, 7 `Port`, 8 `Weights` `{1: Passing, 2: Warning}`, 9 `EnableTagOverride`, 11 `Proxy`, 12 `Connect`, 14 the indexes, 15 `TaggedAddresses` `{1: key, 2: {1: Address, 2: Port}}`, 16 `{}`, 17 `SocketPath`, 19 `Locality`, 20 `Ports` `{1: Port, 2: Name, 3: Default}` repeated |
+| `Connect` (service, 12) | 1 `Native`, 3 `SidecarService`, 4 `PeerMeta` `{1: SNI repeated, 2: SpiffeID repeated, 3: Protocol}` |
+| `Proxy` (service, 11) | 1 `DestinationServiceName`, 2 `DestinationServiceID`, 3 `LocalServiceAddress`, 4 `LocalServicePort`, 5 `Config`, 6 `Upstreams` repeated, 7 `MeshGateway` `{1: Mode}`, 8 `Expose`, 9 `Mode`, 10 `TransparentProxy` `{1: OutboundListenerPort, 2: DialedDirectly}`, 11 `LocalServiceSocketPath`, 12 `EnvoyExtensions` repeated, 13 `AccessLogs`, 14 `LocalServicePorts` `{1: Port, 2: Name, 3: Default}` repeated |
+| `Expose` (`Proxy`, 8) | 1 `Checks`, 2 `Paths` `{1: ListenerPort, 2: Path, 3: LocalPathPort, 4: Protocol, 5: ParsedFromCheck}` repeated |
+| `AccessLogs` (`Proxy`, 13) | 1 `Enabled`, 2 `DisableListenerLogs`, 3 `Type`, 4 `Path`, 5 `JSONFormat`, 6 `TextFormat` |
+| an entry of `EnvoyExtensions` (`Proxy`, 12) | 1 `Name`, 2 `Required`, 3 `Arguments`, 4 `ConsulVersion`, 5 `EnvoyVersion` |
+| an entry of `Upstreams` (`Proxy`, 6) | 1 `DestinationType`, 2 `DestinationNamespace`, 3 `DestinationName`, 4 `Datacenter`, 5 `LocalBindAddress`, 6 `LocalBindPort`, 7 `Config`, 8 `MeshGateway` `{1: Mode}`, 9 `CentrallyConfigured`, 10 `LocalBindSocketPath`, 11 `LocalBindSocketMode`, 12 `DestinationPartition`, 13 `DestinationPeer`, 14 `DestinationPort` |
+| check | 1 `Node`, 2 `CheckID`, 3 `Name`, 4 `Status`, 5 `Notes`, 6 `Output`, 7 `ServiceID`, 8 `ServiceName`, 9 `ServiceTags`, 10 `Definition`, 11 the indexes, 12 `Type`, 13 `{}`, 14 `ExposedPort`, 15 `Interval` and 16 `Timeout` as text |
+| `Definition` (check, 10) | 1 `HTTP`, 2 `TLSSkipVerify`, 3 `Header` `{1: key, 2: {1: value, 1: value}}`, 4 `Method`, 5 `TCP`, 6 `Interval`, 7 `Timeout`, 8 `DeregisterCriticalServiceAfter`, 9 `OutputMaxSize`, 10 `ScriptArgs` repeated, 11 `DockerContainerID`, 12 `Shell`, 13 `GRPC`, 14 `GRPCUseTLS`, 15 `AliasNode`, 16 `AliasService`, 17 `TTL`, 18 `Body`, 19 `TLSServerName`, 20 `H2PING`, 21 `H2PingUseTLS`, 22 `DisableRedirects`, 23 `UDP`, 24 `OSService`, 25 `TCPUseTLS`, 26 `SessionName` |
 
-Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a service and 10, 11, 13 of a check are always there. The first message of the log has every field that the catalog's route takes.
+- **Fields with an empty value are absent**, but some messages are always there, empty or not: 7, 11 (with 7, 8, 10, 13 in it), 12, 14, 16 of a service; 8 of each upstream; 10 (with 6, 7, 8, 17 in it), 11, 13 of a check.
+- **Not in the message**: `MutualTLSMode` of a proxy, `IngressHosts` of an upstream, `LocallyRegisteredAsSidecar`. The catalog's HTTP answer does not show them either.
+- **A duration** is `{1: seconds, 2: nanoseconds}`, each absent if 0: `1500ms` is `{1: 1, 2: 500000000}`, `1ns` is `{2: 1}`, 0 is `{}`. A negative one is negative in both parts.
+- **Numbers are varints; a negative one takes ten bytes** (a `Port` of -1 is 2^64 - 1). `Port` has 32 bits: of 2^40, which the catalog's HTTP answer still has, nothing is left.
+- **`Config` of a proxy and of an upstream, and `Arguments`**, are a map `{1: key, 2: value}` repeated, and a value is one of: `{1: 0}` null, `{2: number}` as a double, whole numbers too, `{3: text}`, `{4: 0 or 1}`, `{5: {1: {1: key, 2: value}}}` a map, `{6: {1: value, 1: value}}` a list. **Here empty values are there**: `false` is `{4: 0}`, an empty list `{6: {}}`, an empty map `{5: {}}`.
+- **`Weights`**: 0 for `Passing` is replaced by the default in the catalog already, whatever `Warning` is: `{1: 1, 2: 1}`. With a `Passing` of 77 a `Warning` of 0 stays, and is absent.
+- An empty text in `Tags` stays, as an empty field 4; an empty value in `Meta` as `{1: key, 2: empty}`.
+- **A check that an agent has registered comes with an empty `Definition`**: HTTP, TCP, UDP, GRPC, H2PING, TTL and alias checks alike have only `Type`, and `Interval` and `Timeout` as text (`1.5s`, `1m30s`). A definition gets there only through `Catalog.Register`; without a `Type`, the server sets `ttl`, `alias` or `script` if the definition has `TTL`, an alias or `ScriptArgs`.
 
 **What makes an event:**
 

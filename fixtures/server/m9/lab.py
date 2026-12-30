@@ -296,7 +296,7 @@ class Lab:
         for a in self.agents:
             podman("rm", "-f", "-v", "-t", "0", self.pre + a, check=False)
         podman("network", "rm", self.net, check=False)
-        with open(f"{HERE}/logs/{self.name}-{self.run}.txt", "w") as f:
+        with open(f"{os.path.dirname(os.path.abspath(sys.argv[0]))}/logs/{self.name}-{self.run}.txt", "w") as f:
             f.writelines(l.rstrip() + "\n" for _, l in sorted(self.lines, key=lambda x: x[0]))
 
     def say(self, text, at=None):

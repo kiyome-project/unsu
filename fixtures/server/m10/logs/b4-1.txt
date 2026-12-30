@@ -1,0 +1,210 @@
+  14.340 === the instance without anything: Catalog.Register {"Datacenter": "dc1", "Node": "n1", "Address": "192.0.2.1", "Service": {"ID": "web-1", "Service": "web"}, "Check": {"Node": "n1", "CheckID": "c", "Name": "c", "ServiceID": "web-1", "Status": "passing"}}: 0.011 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Catalog.Register"}; body {}
+  14.747    {1: 19, 10: {2: {1: {2: "n1", 3: "192.0.2.1", 4: "dc1", 7: {1: 19, 2: 19}}, 2: {2: "web-1", 3: "web", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 19, 2: 19}, 16: {}}, 3: {1: "n1", 2: "c", 3: "c", 4: "passing", 7: "web-1", 8: "web", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 19, 2: 19}, 13: {}}}}}
+  14.747 === every field of a service
+  16.861    AI -> no event; in the catalog: no instance; error "1 error occurred:\n\t* ai is ent only feature\n\n"
+  19.001    Address -> 2.2.5: "v-Address"; in the catalog: Service.Address="v-Address"
+  21.190    Connect.Native -> no event; in the catalog: no instance; error "1 error occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\n"
+  23.318    Connect.PeerMeta.Protocol -> 2.2.12.4.3: "v-Protocol"; without 2.2.12; in the catalog: Service.Connect.PeerMeta.Protocol="v-Protocol"
+  24.352    Connect.PeerMeta.SNI -> 2.2.12.4.1: "a", 2.2.12.4.1: "b"; without 2.2.12; in the catalog: Service.Connect.PeerMeta.SNI=["a", "b"]
+  25.369    Connect.PeerMeta.SpiffeID -> 2.2.12.4.2: "a", 2.2.12.4.2: "b"; without 2.2.12; in the catalog: Service.Connect.PeerMeta.SpiffeID=["a", "b"]
+  26.373    EnableTagOverride -> 2.2.9: 1; in the catalog: Service.EnableTagOverride=true
+  28.478    ID -> no event; in the catalog: no instance; error "Unknown service ID 'web-1' for check ID 'c'"
+  31.787    Kind "connect-proxy" -> no event; in the catalog: no instance; error header {"Error": "2 errors occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName ... (217 chars); body {}
+  35.105    Kind "mesh-gateway" -> no event; in the catalog: no instance; error "1 error occurred:\n\t* Port must be non-zero for a mesh-gateway\n\n"
+  38.386    Kind "terminating-gateway" -> no event; in the catalog: no instance; error "1 error occurred:\n\t* Port must be non-zero for a terminating-gateway\n\n"
+  40.546    Kind "ingress-gateway" -> 2.2.1: "ingress-gateway"; in the catalog: Service.Kind="ingress-gateway"
+  41.814    Kind "api-gateway" -> 2.2.1: "api-gateway"; in the catalog: Service.Kind="api-gateway"
+  42.911    Locality.Region -> 2.2.19.1: "v-Region"; in the catalog: Service.Locality.Region="v-Region"
+  45.046    Locality.Zone -> no event; in the catalog: no instance; error "1 error occurred:\n\t* zone cannot be set without region\n\n"
+  47.213    LocallyRegisteredAsSidecar -> nothing in the message; in the catalog: nothing
+  48.358    Meta -> 2.2.6.1: "k", 2.2.6.2: "v"; in the catalog: Service.Meta.k="v"
+  50.477    PeerName -> no event; in the catalog: no instance; error "cannot register requests with PeerName in them"
+  52.630    Port -> 2.2.7: 77; in the catalog: Service.Port=77
+  53.646    Ports -> 2.2.7: 5001, 2.2.20.1: 5001, 2.2.20.2: "http", 2.2.20.3: 1, 2.2.20.1: 5002, 2.2.20.2: "admin"; in the catalog: Service.Port=5001, Service.Ports=[{"Name": "http", "Port": 5001, "Default": true}, {"Name": "admin", "Port": 5002, "Default": false}]
+  54.834    Proxy.AccessLogs.DisableListenerLogs -> 2.2.11.13.2: 1; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.DisableListenerLogs=true
+  55.845    Proxy.AccessLogs.Enabled -> 2.2.11.13.1: 1; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.Enabled=true
+  56.956    Proxy.AccessLogs.JSONFormat -> 2.2.11.13.5: "v-JSONFormat"; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.JSONFormat="v-JSONFormat"
+  58.019    Proxy.AccessLogs.Path -> 2.2.11.13.4: "v-Path"; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.Path="v-Path"
+  59.034    Proxy.AccessLogs.TextFormat -> 2.2.11.13.6: "v-TextFormat"; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.TextFormat="v-TextFormat"
+  60.122    Proxy.AccessLogs.Type "file" -> 2.2.11.13.3: "file"; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.Type="file"
+  61.281    Proxy.AccessLogs.Type "stdout" -> 2.2.11.13.3: "stdout"; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.Type="stdout"
+  62.347    Proxy.AccessLogs.Type "stderr" -> 2.2.11.13.3: "stderr"; without 2.2.11.13; in the catalog: Service.Proxy.AccessLogs.Type="stderr"
+  63.453    Proxy.Config {"number": 7} -> 2.2.11.5.1.1: "number", 2.2.11.5.1.2.2: "double 7.0"; in the catalog: Service.Proxy.Config.number=7
+  64.537    Proxy.Config {"negative": -7} -> 2.2.11.5.1.1: "negative", 2.2.11.5.1.2.2: "double -7.0"; in the catalog: Service.Proxy.Config.negative=-7
+  65.897    Proxy.Config {"float": 1.5} -> 2.2.11.5.1.1: "float", 2.2.11.5.1.2.2: "double 1.5"; in the catalog: Service.Proxy.Config.float=1.5
+  67.530    Proxy.Config {"text": "t"} -> 2.2.11.5.1.1: "text", 2.2.11.5.1.2.3: "t"; in the catalog: Service.Proxy.Config.text="t"
+  68.711    Proxy.Config {"yes": true} -> 2.2.11.5.1.1: "yes", 2.2.11.5.1.2.4: 1; in the catalog: Service.Proxy.Config.yes=true
+  69.756    Proxy.Config {"no": false} -> 2.2.11.5.1.1: "no", 2.2.11.5.1.2.4: 0; in the catalog: Service.Proxy.Config.no=false
+  70.858    Proxy.Config {"null": null} -> 2.2.11.5.1.1: "null", 2.2.11.5.1.2.1: 0; in the catalog: Service.Proxy.Config.null=null
+  72.912    Proxy.Config {"list": ["a", 1]} -> 2.2.11.5.1.1: "list", 2.2.11.5.1.2.6.1.3: "a", 2.2.11.5.1.2.6.1.2: "double 1.0"; in the catalog: Service.Proxy.Config.list=["a", 1]
+  73.918    Proxy.Config {"map": {"in": "x"}} -> 2.2.11.5.1.1: "map", 2.2.11.5.1.2.5.1.1: "in", 2.2.11.5.1.2.5.1.2.3: "x"; in the catalog: Service.Proxy.Config.map.in="x"
+  74.958    Proxy.Config {"empty-list": []} -> 2.2.11.5.1.1: "empty-list", 2.2.11.5.1.2.6: "{}"; in the catalog: Service.Proxy.Config.empty-list=[]
+  76.041    Proxy.Config {"empty-map": {}} -> 2.2.11.5.1.1: "empty-map", 2.2.11.5.1.2.5: "{}"; in the catalog: Service.Proxy.Config.empty-map={}
+  77.066    Proxy.DestinationServiceID -> 2.2.11.2: "v-DestinationServiceID"; in the catalog: Service.Proxy.DestinationServiceID="v-DestinationServiceID"
+  78.106    Proxy.DestinationServiceName -> 2.2.11.1: "v-DestinationServiceName"; in the catalog: Service.Proxy.DestinationServiceName="v-DestinationServiceName"
+  79.342    Proxy.EnvoyExtensions.Arguments {"number": 7} -> 2.2.11.12.3.1.1: "number", 2.2.11.12.3.1.2.2: "double 7.0"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"number": 7}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  80.541    Proxy.EnvoyExtensions.Arguments {"negative": -7} -> 2.2.11.12.3.1.1: "negative", 2.2.11.12.3.1.2.2: "double -7.0"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"negative": -7}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  81.575    Proxy.EnvoyExtensions.Arguments {"float": 1.5} -> 2.2.11.12.3.1.1: "float", 2.2.11.12.3.1.2.2: "double 1.5"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"float": 1.5}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  82.598    Proxy.EnvoyExtensions.Arguments {"text": "t"} -> 2.2.11.12.3.1.1: "text", 2.2.11.12.3.1.2.3: "t"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"text": "t"}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  83.713    Proxy.EnvoyExtensions.Arguments {"yes": true} -> 2.2.11.12.3.1.1: "yes", 2.2.11.12.3.1.2.4: 1; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"yes": true}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  84.723    Proxy.EnvoyExtensions.Arguments {"no": false} -> 2.2.11.12.3.1.1: "no", 2.2.11.12.3.1.2.4: 0; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"no": false}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  85.754    Proxy.EnvoyExtensions.Arguments {"null": null} -> 2.2.11.12.3.1.1: "null", 2.2.11.12.3.1.2.1: 0; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"null": null}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  86.762    Proxy.EnvoyExtensions.Arguments {"list": ["a", 1]} -> 2.2.11.12.3.1.1: "list", 2.2.11.12.3.1.2.6.1.3: "a", 2.2.11.12.3.1.2.6.1.2: "double 1.0"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"list": ["a", 1]}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  87.855    Proxy.EnvoyExtensions.Arguments {"map": {"in": "x"}} -> 2.2.11.12.3.1.1: "map", 2.2.11.12.3.1.2.5.1.1: "in", 2.2.11.12.3.1.2.5.1.2.3: "x"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"map": {"in": "x"}}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  88.933    Proxy.EnvoyExtensions.Arguments {"empty-list": []} -> 2.2.11.12.3.1.1: "empty-list", 2.2.11.12.3.1.2.6: "{}"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"empty-list": []}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  90.006    Proxy.EnvoyExtensions.Arguments {"empty-map": {}} -> 2.2.11.12.3.1.1: "empty-map", 2.2.11.12.3.1.2.5: "{}"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": {"empty-map": {}}, "ConsulVersion": "", "EnvoyVersion": ""}]
+  91.133    Proxy.EnvoyExtensions.ConsulVersion -> 2.2.11.12.4: "v-ConsulVersion"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": null, "ConsulVersion": "v-ConsulVersion", "EnvoyVersion": ""}]
+  92.258    Proxy.EnvoyExtensions.EnvoyVersion -> 2.2.11.12.5: "v-EnvoyVersion"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": false, "Arguments": null, "ConsulVersion": "", "EnvoyVersion": "v-EnvoyVersion"}]
+  93.376    Proxy.EnvoyExtensions.Name -> 2.2.11.12.1: "v-Name"; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "v-Name", "Required": false, "Arguments": null, "ConsulVersion": "", "EnvoyVersion": ""}]
+  94.462    Proxy.EnvoyExtensions.Required -> 2.2.11.12.2: 1; in the catalog: Service.Proxy.EnvoyExtensions=[{"Name": "", "Required": true, "Arguments": null, "ConsulVersion": "", "EnvoyVersion": ""}]
+  95.574    Proxy.Expose.Checks -> 2.2.11.8.1: 1; without 2.2.11.8; in the catalog: Service.Proxy.Expose.Checks=true
+  96.658    Proxy.Expose.Paths.ListenerPort -> 2.2.11.8.2.1: 77; without 2.2.11.8; in the catalog: Service.Proxy.Expose.Paths=[{"ListenerPort": 77}]
+  97.716    Proxy.Expose.Paths.LocalPathPort -> 2.2.11.8.2.3: 77; without 2.2.11.8; in the catalog: Service.Proxy.Expose.Paths=[{"LocalPathPort": 77}]
+  98.803    Proxy.Expose.Paths.ParsedFromCheck -> 2.2.11.8.2.5: 1; without 2.2.11.8; in the catalog: Service.Proxy.Expose.Paths=[{"ParsedFromCheck": true}]
+  99.859    Proxy.Expose.Paths.Path -> 2.2.11.8.2.2: "v-Path"; without 2.2.11.8; in the catalog: Service.Proxy.Expose.Paths=[{"Path": "v-Path"}]
+ 100.993    Proxy.Expose.Paths.Protocol -> 2.2.11.8.2.4: "v-Protocol"; without 2.2.11.8; in the catalog: Service.Proxy.Expose.Paths=[{"Protocol": "v-Protocol"}]
+ 102.032    Proxy.LocalServiceAddress -> 2.2.11.3: "v-LocalServiceAddress"; in the catalog: Service.Proxy.LocalServiceAddress="v-LocalServiceAddress"
+ 103.130    Proxy.LocalServicePort -> 2.2.11.4: 77; in the catalog: Service.Proxy.LocalServicePort=77
+ 104.256    Proxy.LocalServicePorts -> 2.2.11.14.1: 5001, 2.2.11.14.2: "http", 2.2.11.14.3: 1; in the catalog: Service.Proxy.LocalServicePorts=[{"Name": "http", "Port": 5001, "Default": true}]
+ 105.278    Proxy.LocalServiceSocketPath -> 2.2.11.11: "v-LocalServiceSocketPath"; in the catalog: Service.Proxy.LocalServiceSocketPath="v-LocalServiceSocketPath"
+ 106.379    Proxy.MeshGateway.Mode "none" -> 2.2.11.7.1: "none"; without 2.2.11.7; in the catalog: Service.Proxy.MeshGateway.Mode="none"
+ 107.398    Proxy.MeshGateway.Mode "local" -> 2.2.11.7.1: "local"; without 2.2.11.7; in the catalog: Service.Proxy.MeshGateway.Mode="local"
+ 108.921    Proxy.MeshGateway.Mode "remote" -> 2.2.11.7.1: "remote"; without 2.2.11.7; in the catalog: Service.Proxy.MeshGateway.Mode="remote"
+ 109.930    Proxy.Mode "transparent" -> 2.2.11.9: "transparent"; in the catalog: Service.Proxy.Mode="transparent"
+ 111.068    Proxy.Mode "direct" -> 2.2.11.9: "direct"; in the catalog: Service.Proxy.Mode="direct"
+ 112.097    Proxy.MutualTLSMode "strict" -> nothing in the message; in the catalog: nothing
+ 113.143    Proxy.MutualTLSMode "permissive" -> nothing in the message; in the catalog: nothing
+ 114.183    Proxy.TransparentProxy.DialedDirectly -> 2.2.11.10.2: 1; without 2.2.11.10; in the catalog: Service.Proxy.TransparentProxy.DialedDirectly=true
+ 115.298    Proxy.TransparentProxy.OutboundListenerPort -> 2.2.11.10.1: 77; without 2.2.11.10; in the catalog: Service.Proxy.TransparentProxy.OutboundListenerPort=77
+ 116.341    Proxy.Upstreams.CentrallyConfigured -> 2.2.11.6.8: "{}", 2.2.11.6.9: 1; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "MeshGateway": {}, "CentrallyConfigured": true}]
+ 117.469    Proxy.Upstreams.Config {"number": 7} -> 2.2.11.6.7.1.1: "number", 2.2.11.6.7.1.2.2: "double 7.0", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"number": 7}, "MeshGateway": {}}]
+ 118.619    Proxy.Upstreams.Config {"negative": -7} -> 2.2.11.6.7.1.1: "negative", 2.2.11.6.7.1.2.2: "double -7.0", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"negative": -7}, "MeshGateway": {}}]
+ 119.730    Proxy.Upstreams.Config {"float": 1.5} -> 2.2.11.6.7.1.1: "float", 2.2.11.6.7.1.2.2: "double 1.5", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"float": 1.5}, "MeshGateway": {}}]
+ 120.841    Proxy.Upstreams.Config {"text": "t"} -> 2.2.11.6.7.1.1: "text", 2.2.11.6.7.1.2.3: "t", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"text": "t"}, "MeshGateway": {}}]
+ 121.882    Proxy.Upstreams.Config {"yes": true} -> 2.2.11.6.7.1.1: "yes", 2.2.11.6.7.1.2.4: 1, 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"yes": true}, "MeshGateway": {}}]
+ 122.913    Proxy.Upstreams.Config {"no": false} -> 2.2.11.6.7.1.1: "no", 2.2.11.6.7.1.2.4: 0, 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"no": false}, "MeshGateway": {}}]
+ 124.001    Proxy.Upstreams.Config {"null": null} -> 2.2.11.6.7.1.1: "null", 2.2.11.6.7.1.2.1: 0, 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"null": null}, "MeshGateway": {}}]
+ 125.098    Proxy.Upstreams.Config {"list": ["a", 1]} -> 2.2.11.6.7.1.1: "list", 2.2.11.6.7.1.2.6.1.3: "a", 2.2.11.6.7.1.2.6.1.2: "double 1.0", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"list": ["a", 1]}, "MeshGateway": {}}]
+ 126.227    Proxy.Upstreams.Config {"map": {"in": "x"}} -> 2.2.11.6.7.1.1: "map", 2.2.11.6.7.1.2.5.1.1: "in", 2.2.11.6.7.1.2.5.1.2.3: "x", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"map": {"in": "x"}}, "MeshGateway": {}}]
+ 127.339    Proxy.Upstreams.Config {"empty-list": []} -> 2.2.11.6.7.1.1: "empty-list", 2.2.11.6.7.1.2.6: "{}", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"empty-list": []}, "MeshGateway": {}}]
+ 128.402    Proxy.Upstreams.Config {"empty-map": {}} -> 2.2.11.6.7.1.1: "empty-map", 2.2.11.6.7.1.2.5: "{}", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "Config": {"empty-map": {}}, "MeshGateway": {}}]
+ 129.477    Proxy.Upstreams.Datacenter -> 2.2.11.6.4: "v-Datacenter", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "v-Datacenter", "MeshGateway": {}}]
+ 130.541    Proxy.Upstreams.DestinationName -> 2.2.11.6.3: "v-DestinationName", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "v-DestinationName", "Datacenter": "", "MeshGateway": {}}]
+ 131.590    Proxy.Upstreams.DestinationNamespace -> 2.2.11.6.2: "v-DestinationNamespace", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationNamespace": "v-DestinationNamespace", "DestinationName": "", "Datacenter": "", "MeshGateway": {}}]
+ 132.638    Proxy.Upstreams.DestinationPartition -> 2.2.11.6.8: "{}", 2.2.11.6.12: "v-DestinationPartition"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationPartition": "v-DestinationPartition", "DestinationName": "", "Datacenter": "", "MeshGateway": {}}]
+ 133.917    Proxy.Upstreams.DestinationPeer -> 2.2.11.6.8: "{}", 2.2.11.6.13: "v-DestinationPeer"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationPeer": "v-DestinationPeer", "DestinationName": "", "Datacenter": "", "MeshGateway": {}}]
+ 135.077    Proxy.Upstreams.DestinationPort -> 2.2.11.6.8: "{}", 2.2.11.6.14: "v-DestinationPort"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "DestinationPort": "v-DestinationPort", "Datacenter": "", "MeshGateway": {}}]
+ 136.252    Proxy.Upstreams.DestinationType -> 2.2.11.6.1: "v-DestinationType", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "v-DestinationType", "DestinationName": "", "Datacenter": "", "MeshGateway": {}}]
+ 137.357    Proxy.Upstreams.IngressHosts -> 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "MeshGateway": {}}]
+ 138.499    Proxy.Upstreams.LocalBindAddress -> 2.2.11.6.5: "v-LocalBindAddress", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "LocalBindAddress": "v-LocalBindAddress", "MeshGateway": {}}]
+ 139.605    Proxy.Upstreams.LocalBindPort -> 2.2.11.6.6: 77, 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "LocalBindPort": 77, "MeshGateway": {}}]
+ 140.690    Proxy.Upstreams.LocalBindSocketMode -> 2.2.11.6.8: "{}", 2.2.11.6.11: "v-LocalBindSocketMode"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "LocalBindSocketMode": "v-LocalBindSocketMode", "MeshGateway": {}}]
+ 141.799    Proxy.Upstreams.LocalBindSocketPath -> 2.2.11.6.8: "{}", 2.2.11.6.10: "v-LocalBindSocketPath"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "LocalBindSocketPath": "v-LocalBindSocketPath", "MeshGateway": {}}]
+ 142.932    Proxy.Upstreams.MeshGateway.Mode "none" -> 2.2.11.6.8.1: "none"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "MeshGateway": {"Mode": "none"}}]
+ 144.278    Proxy.Upstreams.MeshGateway.Mode "local" -> 2.2.11.6.8.1: "local"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "MeshGateway": {"Mode": "local"}}]
+ 145.470    Proxy.Upstreams.MeshGateway.Mode "remote" -> 2.2.11.6.8.1: "remote"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "", "Datacenter": "", "MeshGateway": {"Mode": "remote"}}]
+ 147.745    Service -> no event; in the catalog: no instance; error header {"Error": "", "Seq": 1, "ServiceMethod": "Catalog.Register"}; body {}
+ 149.882    SocketPath -> 2.2.17: "v-SocketPath"; in the catalog: Service.SocketPath="v-SocketPath"
+ 150.913    TaggedAddresses -> 2.2.15.1: "k", 2.2.15.2.1: "192.0.2.9", 2.2.15.2.2: 78; in the catalog: Service.TaggedAddresses.k.Address="192.0.2.9", Service.TaggedAddresses.k.Port=78
+ 152.052    Tags -> 2.2.4: "a", 2.2.4: "b", 2.3.9: "a", 2.3.9: "b"; in the catalog: Check.ServiceTags=["a", "b"], Service.Tags=["a", "b"]
+ 153.086    Weights.Passing -> 2.2.8.1: 77; without 2.2.8.1, 2.2.8.2; in the catalog: Service.Weights.Passing=77, Service.Weights.Warning=0
+ 154.255    Weights.Warning -> nothing in the message; in the catalog: nothing
+ 154.255 === every field of a check
+ 155.355    CheckID -> 2.3.2: "v-CheckID"; without 2.3.2; in the catalog: Check.CheckID="v-CheckID"
+ 156.517    Definition.AliasNode -> 2.3.10.15: "v-AliasNode", 2.3.12: "alias"; in the catalog: Check.Definition.AliasNode="v-AliasNode", Check.Type="alias"
+ 157.556    Definition.AliasService -> 2.3.10.16: "v-AliasService", 2.3.12: "alias"; in the catalog: Check.Definition.AliasService="v-AliasService", Check.Type="alias"
+ 158.694    Definition.Body -> 2.3.10.18: "v-Body"; in the catalog: Check.Definition.Body="v-Body"
+ 159.801    Definition.DeregisterCriticalServiceAfter -> 2.3.10.8.1: 1, 2.3.10.8.2: 500000000; without 2.3.10.8; in the catalog: Check.Definition.DeregisterCriticalServiceAfter="1.5s"
+ 160.843    Definition.DisableRedirects -> 2.3.10.22: 1; in the catalog: Check.Definition.DisableRedirects=true
+ 161.919    Definition.DockerContainerID -> 2.3.10.11: "v-DockerContainerID"; in the catalog: Check.Definition.DockerContainerID="v-DockerContainerID"
+ 162.966    Definition.GRPC -> 2.3.10.13: "v-GRPC"; in the catalog: Check.Definition.GRPC="v-GRPC"
+ 163.987    Definition.GRPCUseTLS -> 2.3.10.14: 1; in the catalog: Check.Definition.GRPCUseTLS=true
+ 165.101    Definition.H2PING -> 2.3.10.20: "v-H2PING"; in the catalog: Check.Definition.H2PING="v-H2PING"
+ 166.169    Definition.H2PingUseTLS -> 2.3.10.21: 1; in the catalog: Check.Definition.H2PingUseTLS=true
+ 167.290    Definition.HTTP -> 2.3.10.1: "v-HTTP"; in the catalog: Check.Definition.HTTP="v-HTTP"
+ 168.310    Definition.Header -> 2.3.10.3.1: "k", 2.3.10.3.2.1: "v", 2.3.10.3.2.1: "w"; in the catalog: Check.Definition.Header.k=["v", "w"]
+ 169.905    Definition.Interval -> 2.3.10.6.1: 1, 2.3.10.6.2: 500000000; without 2.3.10.6; in the catalog: Check.Definition.Interval="1.5s"
+ 171.078    Definition.Method -> 2.3.10.4: "v-Method"; in the catalog: Check.Definition.Method="v-Method"
+ 172.253    Definition.OSService -> 2.3.10.24: "v-OSService"; in the catalog: Check.Definition.OSService="v-OSService"
+ 173.328    Definition.OutputMaxSize -> 2.3.10.9: 77; in the catalog: Check.Definition.OutputMaxSize=77
+ 174.532    Definition.ScriptArgs -> 2.3.10.10: "a", 2.3.10.10: "b", 2.3.12: "script"; in the catalog: Check.Definition.ScriptArgs=["a", "b"], Check.Type="script"
+ 175.682    Definition.SessionName -> 2.3.10.26: "v-SessionName"; in the catalog: Check.Definition.SessionName="v-SessionName"
+ 176.849    Definition.Shell -> 2.3.10.12: "v-Shell"; in the catalog: Check.Definition.Shell="v-Shell"
+ 177.906    Definition.TCP -> 2.3.10.5: "v-TCP"; in the catalog: Check.Definition.TCP="v-TCP"
+ 179.039    Definition.TCPUseTLS -> 2.3.10.25: 1; in the catalog: Check.Definition.TCPUseTLS=true
+ 180.225    Definition.TLSServerName -> 2.3.10.19: "v-TLSServerName"; in the catalog: Check.Definition.TLSServerName="v-TLSServerName"
+ 181.375    Definition.TLSSkipVerify -> 2.3.10.2: 1; in the catalog: Check.Definition.TLSSkipVerify=true
+ 182.546    Definition.TTL -> 2.3.10.17.1: 1, 2.3.10.17.2: 500000000, 2.3.12: "ttl"; without 2.3.10.17; in the catalog: Check.Definition.TTL=1500000000, Check.Type="ttl"
+ 183.646    Definition.Timeout -> 2.3.10.7.1: 1, 2.3.10.7.2: 500000000; without 2.3.10.7; in the catalog: Check.Definition.Timeout="1.5s"
+ 184.913    Definition.UDP -> 2.3.10.23: "v-UDP"; in the catalog: Check.Definition.UDP="v-UDP"
+ 185.969    ExposedPort -> 2.3.14: 77; in the catalog: Check.ExposedPort=77
+ 187.050    Interval -> 2.3.15: "v-Interval"; in the catalog: Check.Interval="v-Interval"
+ 188.078    Name -> 2.3.3: "v-Name"; without 2.3.3; in the catalog: Check.Name="v-Name"
+ 189.197    Notes -> 2.3.5: "v-Notes"; in the catalog: Check.Notes="v-Notes"
+ 190.345    Output -> 2.3.6: "v-Output"; in the catalog: Check.Output="v-Output"
+ 192.471    PeerName -> no event; in the catalog: no instance; error "cannot register requests with PeerName in them"
+ 195.703    ServiceID -> no event; in the catalog: no instance; error "Unknown service ID 'v-ServiceID' for check ID 'c'"
+ 197.920    ServiceName -> nothing in the message; in the catalog: nothing
+ 199.024    ServiceTags -> nothing in the message; in the catalog: nothing
+ 200.330    Status -> 2.3.4: "v-Status"; without 2.3.4; in the catalog: Check.Status="v-Status"
+ 201.375    Timeout -> 2.3.16: "v-Timeout"; in the catalog: Check.Timeout="v-Timeout"
+ 202.468    Type -> 2.3.12: "v-Type"; in the catalog: Check.Type="v-Type"
+ 202.468 === odd values, over RPC
+ 203.585    {"Weights": {"Passing": 0, "Warning": 0}} -> nothing in the message; in the catalog: nothing
+ 204.668    {"Weights": {"Passing": 0, "Warning": 5}} -> nothing in the message; in the catalog: nothing
+ 205.863    {"Port": -1} -> 2.2.7: 18446744073709551615; in the catalog: Service.Port=-1
+ 206.907    {"Port": 1099511627776} -> nothing in the message; in the catalog: Service.Port=1099511627776
+ 208.017    {"Tags": []} -> nothing in the message; in the catalog: nothing
+ 209.131    {"Tags": [""]} -> 2.2.4: "{}", 2.3.9: "{}"; in the catalog: Check.ServiceTags=[""], Service.Tags=[""]
+ 210.214    {"Meta": {"k": ""}} -> 2.2.6.1: "k", 2.2.6.2: "{}"; in the catalog: Service.Meta.k=""
+ 211.302    {"Proxy": {"LocalServicePort": -1}} -> 2.2.11.4: 18446744073709551615; in the catalog: Service.Proxy.LocalServicePort=-1
+ 212.390    {"Proxy": {"Upstreams": [{"DestinationName": "a"}, {"DestinationName": "b"}]}} -> 2.2.11.6.3: "a", 2.2.11.6.8: "{}", 2.2.11.6.3: "b", 2.2.11.6.8: "{}"; in the catalog: Service.Proxy.Upstreams=[{"DestinationType": "", "DestinationName": "a", "Datacenter": "", "MeshGateway": {}}, {"DestinationType": "", "DestinationName": "b", "Datacenter": "", "MeshGateway": {}}]
+ 213.494    {"Connect": {"SidecarService": {"Name": "x"}}} -> 2.2.12.3.3: "x", 2.2.12.3.8.9: "{}", 2.2.12.3.8.17: "{}", 2.2.12.3.8.18: "{}", 2.2.12.3.8.19: "{}", 2.2.12.3.17: "{}"; without 2.2.12; in the catalog: Service.Connect.SidecarService.Address="", Service.Connect.SidecarService.Check.AliasNode="", Service.Connect.SidecarService.Check.AliasService="", Service.Connect.SidecarService.Check.Body="", Service.Connect.SidecarService.Check.CheckID="", Service.Connect.SidecarService.Check.DeregisterCriticalServiceAfter=0, Service.Connect.SidecarService.Check.DisableRedirects=false, Service.Connect.SidecarService.Check.DockerContainerID="", Service.Connect.SidecarService.Check.FailuresBeforeCritical=0, Service.Connect.SidecarService.Check.FailuresBeforeWarning=0, Service.Connect.SidecarService.Check.GRPC="", Service.Connect.SidecarService.Check.GRPCUseTLS=false, Service.Connect.SidecarService.Check.H2PING="", Service.Connect.SidecarService.Check.H2PingUseTLS=false, Service.Connect.SidecarService.Check.HTTP="", Service.Connect.SidecarService.Check.Header=null, Service.Connect.SidecarService.Check.Interval=0, Service.Connect.SidecarService.Check.Method="", Service.Connect.SidecarService.Check.Name="", Service.Connect.SidecarService.Check.Notes="", Service.Connect.SidecarService.Check.OSService="", Service.Connect.SidecarService.Check.OutputMaxSize=0, Service.Connect.SidecarService.Check.ProxyGRPC="", Service.Connect.SidecarService.Check.ProxyHTTP="", Service.Connect.SidecarService.Check.ScriptArgs=null, Service.Connect.SidecarService.Check.Shell="", Service.Connect.SidecarService.Check.Status="", Service.Connect.SidecarService.Check.SuccessBeforePassing=0, Service.Connect.SidecarService.Check.TCP="", Service.Connect.SidecarService.Check.TCPUseTLS=false, Service.Connect.SidecarService.Check.TLSServerName="", Service.Connect.SidecarService.Check.TLSSkipVerify=false, Service.Connect.SidecarService.Check.TTL=0, Service.Connect.SidecarService.Check.Timeout=0, Service.Connect.SidecarService.Check.UDP="", Service.Connect.SidecarService.Checks=null, Service.Connect.SidecarService.Connect=null, Service.Connect.SidecarService.EnableTagOverride=false, Service.Connect.SidecarService.ID="", Service.Connect.SidecarService.Locality=null, Service.Connect.SidecarService.Meta=null, Service.Connect.SidecarService.Name="x", Service.Connect.SidecarService.Port=0, Service.Connect.SidecarService.Ports=null, Service.Connect.SidecarService.Proxy=null, Service.Connect.SidecarService.SocketPath="", Service.Connect.SidecarService.TaggedAddresses=null, Service.Connect.SidecarService.Tags=null, Service.Connect.SidecarService.Token="", Service.Connect.SidecarService.Weights=null
+ 214.532    {"Connect": {"Native": true}, "Port": 1} -> 2.2.7: 1, 2.2.12.1: 1, 2.2.15.1: "consul-virtual", 2.2.15.2.1: "240.0.0.1", 2.2.15.2.2: 1; without 2.2.12; in the catalog: Service.Connect.Native=true, Service.Port=1, Service.TaggedAddresses.consul-virtual.Address="240.0.0.1", Service.TaggedAddresses.consul-virtual.Port=1
+ 215.598    {"Kind": "connect-proxy", "Port": 1, "Proxy": {"DestinationServiceName": "db"}} -> 2.2.1: "connect-proxy", 2.2.7: 1, 2.2.11.1: "db", 2.2.15.1: "consul-virtual", 2.2.15.2.1: "240.0.0.1", 2.2.15.2.2: 1; in the catalog: Service.Kind="connect-proxy", Service.Port=1, Service.Proxy.DestinationServiceName="db", Service.TaggedAddresses.consul-virtual.Address="240.0.0.1", Service.TaggedAddresses.consul-virtual.Port=1
+ 216.780    {"Kind": "mesh-gateway", "Port": 1} -> 2.2.1: "mesh-gateway", 2.2.7: 1; in the catalog: Service.Kind="mesh-gateway", Service.Port=1
+ 217.949    {"Kind": "terminating-gateway", "Port": 1} -> 2.2.1: "terminating-gateway", 2.2.7: 1; in the catalog: Service.Kind="terminating-gateway", Service.Port=1
+ 219.005    Definition.Interval 1 ns -> 2.3.10.6.2: 1; without 2.3.10.6; in the catalog: Check.Definition.Interval="1ns"
+ 220.054    Definition.Interval 999999999 ns -> 2.3.10.6.2: 999999999; without 2.3.10.6; in the catalog: Check.Definition.Interval="999.999999ms"
+ 221.112    Definition.Interval 1000000000 ns -> 2.3.10.6.1: 1; without 2.3.10.6; in the catalog: Check.Definition.Interval="1s"
+ 222.320    Definition.Interval 60000000000 ns -> 2.3.10.6.1: 60; without 2.3.10.6; in the catalog: Check.Definition.Interval="1m0s"
+ 223.471    Definition.Interval 3600000000000 ns -> 2.3.10.6.1: 3600; without 2.3.10.6; in the catalog: Check.Definition.Interval="1h0m0s"
+ 224.550    Definition.Interval -1 ns -> 2.3.10.6.2: 18446744073709551615; without 2.3.10.6; in the catalog: Check.Definition.Interval="-1ns"
+ 225.562    Definition.Interval -1500000000 ns -> 2.3.10.6.1: 18446744073709551615, 2.3.10.6.2: 18446744073209551616; without 2.3.10.6; in the catalog: Check.Definition.Interval="-1.5s"
+ 226.594    ExposedPort -1 -> 2.3.14: 18446744073709551615; in the catalog: Check.ExposedPort=-1
+ 226.594 === over HTTP
+ 227.439    Proxy.Config {"number": 7} -> 2.2.11.5.1.1: "number", 2.2.11.5.1.2.2: "double 7.0"; in the catalog: Service.Proxy.Config.number=7
+ 228.285    Proxy.Config {"negative": -7} -> 2.2.11.5.1.1: "negative", 2.2.11.5.1.2.2: "double -7.0"; in the catalog: Service.Proxy.Config.negative=-7
+ 229.125    Proxy.Config {"float": 1.5} -> 2.2.11.5.1.1: "float", 2.2.11.5.1.2.2: "double 1.5"; in the catalog: Service.Proxy.Config.float=1.5
+ 229.969    Proxy.Config {"text": "t"} -> 2.2.11.5.1.1: "text", 2.2.11.5.1.2.3: "t"; in the catalog: Service.Proxy.Config.text="t"
+ 230.936    Proxy.Config {"yes": true} -> 2.2.11.5.1.1: "yes", 2.2.11.5.1.2.4: 1; in the catalog: Service.Proxy.Config.yes=true
+ 231.784    Proxy.Config {"no": false} -> 2.2.11.5.1.1: "no", 2.2.11.5.1.2.4: 0; in the catalog: Service.Proxy.Config.no=false
+ 232.627    Proxy.Config {"null": null} -> 2.2.11.5.1.1: "null", 2.2.11.5.1.2.1: 0; in the catalog: Service.Proxy.Config.null=null
+ 233.473    Proxy.Config {"list": ["a", 1]} -> 2.2.11.5.1.1: "list", 2.2.11.5.1.2.6.1.3: "a", 2.2.11.5.1.2.6.1.2: "double 1.0"; in the catalog: Service.Proxy.Config.list=["a", 1]
+ 234.315    Proxy.Config {"map": {"in": "x"}} -> 2.2.11.5.1.1: "map", 2.2.11.5.1.2.5.1.1: "in", 2.2.11.5.1.2.5.1.2.3: "x"; in the catalog: Service.Proxy.Config.map.in="x"
+ 235.167    Proxy.Config {"empty-list": []} -> 2.2.11.5.1.1: "empty-list", 2.2.11.5.1.2.6: "{}"; in the catalog: Service.Proxy.Config.empty-list=[]
+ 236.015    Proxy.Config {"empty-map": {}} -> 2.2.11.5.1.1: "empty-map", 2.2.11.5.1.2.5: "{}"; in the catalog: Service.Proxy.Config.empty-map={}
+ 236.854    {"Weights": {"Passing": 0, "Warning": 0}} -> nothing in the message; in the catalog: nothing
+ 237.705    {"Port": -1} -> 2.2.7: 18446744073709551615; in the catalog: Service.Port=-1
+ 238.551    Definition.Interval 1500ms -> 2.3.10.6.1: 1, 2.3.10.6.2: 500000000; without 2.3.10.6; in the catalog: Check.Definition.Interval="1.5s"
+ 239.394    Definition.Interval 1ns -> 2.3.10.6.2: 1; without 2.3.10.6; in the catalog: Check.Definition.Interval="1ns"
+ 240.238    Definition.Interval 14s -> 2.3.10.6.1: 14; without 2.3.10.6; in the catalog: Check.Definition.Interval="14s"
+ 241.088    Definition.Timeout 1500ms -> 2.3.10.7.1: 1, 2.3.10.7.2: 500000000; without 2.3.10.7; in the catalog: Check.Definition.Timeout="1.5s"
+ 241.939    Definition.Timeout 1ns -> 2.3.10.7.2: 1; without 2.3.10.7; in the catalog: Check.Definition.Timeout="1ns"
+ 242.781    Definition.Timeout 14s -> 2.3.10.7.1: 14; without 2.3.10.7; in the catalog: Check.Definition.Timeout="14s"
+ 243.631    Definition.DeregisterCriticalServiceAfter 1500ms -> 2.3.10.8.1: 1, 2.3.10.8.2: 500000000; without 2.3.10.8; in the catalog: Check.Definition.DeregisterCriticalServiceAfter="1.5s"
+ 244.478    Definition.DeregisterCriticalServiceAfter 1ns -> 2.3.10.8.2: 1; without 2.3.10.8; in the catalog: Check.Definition.DeregisterCriticalServiceAfter="1ns"
+ 245.317    Definition.DeregisterCriticalServiceAfter 14s -> 2.3.10.8.1: 14; without 2.3.10.8; in the catalog: Check.Definition.DeregisterCriticalServiceAfter="14s"
+ 246.162    Definition.TTL 1500ms -> 2.3.10.17.1: 1, 2.3.10.17.2: 500000000, 2.3.12: "ttl"; without 2.3.10.17; in the catalog: Check.Definition.TTL=1500000000, Check.Type="ttl"
+ 247.010    Definition.TTL 1ns -> 2.3.10.17.2: 1, 2.3.12: "ttl"; without 2.3.10.17; in the catalog: Check.Definition.TTL=1, Check.Type="ttl"
+ 247.860    Definition.TTL 14s -> 2.3.10.17.1: 14, 2.3.12: "ttl"; without 2.3.10.17; in the catalog: Check.Definition.TTL=14000000000, Check.Type="ttl"
+ 247.860 === checks of the server's own agent
+ 248.550    {"HTTP": "http://192.0.2.1/", "Header": {"H": ["a"]}, "Method": "POST", "Body": "b", "TLSServerName": "sni", "TLSSkipVerify": true, "DisableRedirects": true, "Interval": "1500ms", "Timeout": "2500ms", "DeregisterCriticalServiceAfter": "90m", "OutputMaxSize": 100, "SuccessBeforePassing": 2, "FailuresBeforeCritical": 3, "FailuresBeforeWarning": 2} -> 200 : {1: 418, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 5: {1: "wan", 2: "10.92.113.11"}, 6: {1: "consul-version", 2: "2.1.1"}, 6: {1: "consul-network-segment", 2: {}}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 418, 2: 418}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 418, 2: 418}, 12: "http", 13: {}, 15: "1.5s", 16: "2.5s"}}}}
+ 249.410    {"TCP": "192.0.2.1:1", "TCPUseTLS": true, "Interval": "90s"} -> 200 : {1: 420, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan", 2: "10.92.113.11"}, 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 6: {1: "consul-version", 2: "2.1.1"}, 6: {1: "consul-network-segment", 2: {}}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 420, 2: 420}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 420, 2: 420}, 12: "tcp", 13: {}, 15: "1m30s"}}}}
+ 250.267    {"UDP": "192.0.2.1:1", "Interval": "90s"} -> 200 : {1: 422, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 5: {1: "wan", 2: "10.92.113.11"}, 6: {1: "consul-version", 2: "2.1.1"}, 6: {1: "consul-network-segment", 2: {}}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 422, 2: 422}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 422, 2: 422}, 12: "udp", 13: {}, 15: "1m30s"}}}}
+ 251.120    {"GRPC": "192.0.2.1:1/x", "GRPCUseTLS": true, "Interval": "90s"} -> 200 : {1: 424, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 5: {1: "wan", 2: "10.92.113.11"}, 6: {1: "consul-network-segment", 2: {}}, 6: {1: "consul-version", 2: "2.1.1"}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 424, 2: 424}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 424, 2: 424}, 12: "grpc", 13: {}, 15: "1m30s"}}}}
+ 251.970    {"H2PING": "192.0.2.1:1", "H2PingUseTLS": true, "Interval": "90s"} -> 200 : {1: 426, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 5: {1: "wan", 2: "10.92.113.11"}, 6: {1: "consul-version", 2: "2.1.1"}, 6: {1: "consul-network-segment", 2: {}}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 426, 2: 426}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 426, 2: 426}, 12: "h2ping", 13: {}, 15: "1m30s"}}}}
+ 252.839    {"TTL": "90s"} -> 200 : {1: 431, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 5: {1: "wan", 2: "10.92.113.11"}, 6: {1: "consul-version", 2: "2.1.1"}, 6: {1: "consul-network-segment", 2: {}}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 431, 2: 431}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 431, 2: 431}, 12: "ttl", 13: {}}}}}
+ 253.688    {"AliasNode": "s1", "AliasService": "x"} -> 200 : {1: 433, 10: {2: {1: {1: "00000000-0000-4000-8000-000000000901", 2: "s1", 3: "10.92.113.11", 4: "dc1", 5: {1: "wan", 2: "10.92.113.11"}, 5: {1: "wan_ipv4", 2: "10.92.113.11"}, 5: {1: "lan", 2: "10.92.113.11"}, 5: {1: "lan_ipv4", 2: "10.92.113.11"}, 6: {1: "consul-version", 2: "2.1.1"}, 6: {1: "consul-network-segment", 2: {}}, 7: {1: 15, 2: 20}}, 2: {2: "own", 3: "own", 8: {1: 1, 2: 1}, 11: {7: {}, 8: {}, 10: {}, 13: {}}, 12: {}, 14: {1: 433, 2: 433}, 16: {}}, 3: {1: "s1", 2: "serfHealth", 3: "Serf Health Status", 4: "passing", 6: "Agent alive and reachable", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 15, 2: 15}, 13: {}}, 3: {1: "s1", 2: "service:own", 3: "Service 'own' check", 4: "critical", 6: "Service x could not be found on node s1", 7: "own", 8: "own", 10: {6: {}, 7: {}, 8: {}, 17: {}}, 11: {1: 433, 2: 433}, 12: "alias", 13: {}}}}}
+ 255.614    {"DockerContainerID": "d", "Args": ["true"], "Shell": "sh", "Interval": "90s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true: no event
+ 258.623    {"OSService": "os", "Interval": "90s"} -> 500 not implemented: no event
