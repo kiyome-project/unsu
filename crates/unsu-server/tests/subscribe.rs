@@ -428,6 +428,19 @@ fn a_change_arrives_at_once() {
     sim.run().unwrap();
 }
 
+/// A stream of `web` that takes nothing more after its window: 16 KiB.
+async fn slow_reader(i: usize) -> Result<Stream> {
+    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
+    tokio::io::AsyncWriteExt::write_all(&mut io, &[0x08]).await?;
+    let mut builder = h2::client::Builder::new();
+    builder.initial_window_size(16 << 10);
+    let (mut send, conn) = builder.handshake(io).await?;
+    tokio::spawn(conn);
+    let mut stream = Stream::open(&mut send, &service("web")).await?.unwrap();
+    stream.reads = false;
+    Ok(stream)
+}
+
 // req: WIRE-001, STS-5, ARC-6
 #[test]
 fn a_slow_reader_holds_up_nobody() {
@@ -460,19 +473,7 @@ fn a_slow_reader_holds_up_nobody() {
                 }
             });
         }
-        // Two that take nothing more after their window: 16 KiB.
-        let slow = async || {
-            let mut io = turmoil::net::TcpStream::connect(addr(1)).await?;
-            tokio::io::AsyncWriteExt::write_all(&mut io, &[0x08]).await?;
-            let mut builder = h2::client::Builder::new();
-            builder.initial_window_size(16 << 10);
-            let (mut send, conn) = builder.handshake(io).await?;
-            tokio::spawn(conn);
-            let mut stream = Stream::open(&mut send, &service("web")).await?.unwrap();
-            stream.reads = false;
-            Result::Ok(stream)
-        };
-        let (mut never, mut late) = (slow().await?, slow().await?);
+        let (mut never, mut late) = (slow_reader(1).await?, slow_reader(1).await?);
         let once = c.server(1).unwrap().subscriptions().bytes;
         let start = Instant::now();
         let mut took = Vec::new();
@@ -480,9 +481,10 @@ fn a_slow_reader_holds_up_nobody() {
             let write = Instant::now();
             register(1, &node(i % 20, i + 2)).await?;
             took.push(write.elapsed());
-            let held = c.server(1).unwrap().subscriptions().bytes;
-            // The version that the slow ones send, and the latest.
-            assert!(held <= 3 * once, "{held} of {once}");
+            let open = c.server(1).unwrap().subscriptions();
+            // The version that the slow ones send with the records of its rows, and the latest.
+            let held = open.bytes + open.old_bytes;
+            assert!(held <= 4 * once, "{held} of {once}");
         }
         assert!(took[199] <= took[0] + TICK, "{took:?}");
         within(Duration::from_secs(1), "the last state", || {
@@ -506,6 +508,58 @@ fn a_slow_reader_holds_up_nobody() {
         // The one that reads again stays.
         register(1, &node(0, 999)).await?;
         assert_eq!(port(next(&mut late).await?), 999);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-001, STS-5, ARC-6
+#[test]
+fn the_streams_furthest_behind_make_room() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        register(1, &instance("n2", "a", "db", 1)).await?;
+        let mut db = open(1, &service("db")).await?;
+        assert_eq!(snapshot(&mut db).await?.1.len(), 1);
+        // 100 instances of one node, 4 MiB together.
+        for i in 0..100 {
+            let id = format!("a{i}");
+            let mut request = instance("n1", &id, "web", 1);
+            request["Check"] = json!({"Node": "n1", "CheckID": id, "ServiceID": id,
+                "Output": "x".repeat(40 << 10)});
+            register(1, &request).await?;
+        }
+        // Each takes 16 KiB of another version, which costs 12 MiB: its rows, their records and its
+        // step. ruling: M10-Q20: 64 MiB for all of those.
+        let mut slow = Vec::new();
+        for i in 0..24 {
+            slow.push(slow_reader(1).await?);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let address = json!({"Node": "n1", "Address": format!("192.0.2.{i}")});
+            register(1, &address).await?;
+            register(1, &instance("n2", "a", "db", i + 2)).await?;
+            assert_eq!(port(next(&mut db).await?), i32::from(i) + 2);
+        }
+        // What waits for them goes after a second.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let open = c.server(1).unwrap().subscriptions();
+        assert!(open.old_bytes <= 64 << 20, "{open:?}");
+        assert!(open.old_bytes > 48 << 20, "{open:?}");
+        let mut ended = Vec::new();
+        for stream in &mut slow {
+            let end = timeout(Duration::from_millis(100), end(stream)).await;
+            ended.push(end.is_ok());
+            if let Ok(end) = end {
+                // unsu text
+                let text = "this client reads too slowly: too many old states wait for it";
+                assert_eq!(end?, ("14".to_owned(), text.to_owned()));
+            }
+        }
+        let first = ended.iter().take_while(|ended| **ended).count();
+        assert!((18..21).contains(&first), "{ended:?}");
+        assert!(!ended[first..].contains(&true), "{ended:?}");
         Ok(())
     });
     sim.run().unwrap();

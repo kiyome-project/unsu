@@ -94,7 +94,16 @@ impl Client {
 
 /// What a client that has `seen` is sent to have `now`.
 fn way(now: &Version, seen: &Version) -> Vec<Message> {
-    now.from(seen).map(|(message, _)| message).collect()
+    if now.follows(seen) {
+        now.step().collect()
+    } else {
+        Way::new(seen, now).map(Result::unwrap).collect()
+    }
+}
+
+/// Before any look.
+fn none() -> Version {
+    Version::none(&unlimited())
 }
 
 fn unlimited() -> Arc<Budget> {
@@ -115,8 +124,8 @@ fn next_of(name: &str, store: &Store, last: &Version) -> Option<Version> {
 #[test]
 fn what_makes_an_event_follows_section_11_1() {
     let mut store = Store::new();
-    let mut web = Version::default();
-    let mut other = Version::default();
+    let mut web = none();
+    let mut other = none();
     let mut client = Client::default();
     let mut index = 0;
     let check = |fields: Json| {
@@ -223,7 +232,7 @@ fn a_large_step_wakes_a_waiting_client_at_its_end() {
             "ServiceID": format!("s{i}"), "Output": "x".repeat(300_000)});
         assert!(register(&mut store, i + 1, &request));
     }
-    let old = next(&store, &Version::default()).unwrap();
+    let old = next(&store, &none()).unwrap();
     let mut client = Client::knows(&old);
     assert!(register(
         &mut store,
@@ -266,7 +275,7 @@ proptest! {
         writes in prop::collection::vec((any_write(), any::<bool>(), any::<bool>()), 1..40),
     ) {
         let mut store = Store::new();
-        let mut last = Arc::new(next(&store, &Version::default()).unwrap());
+        let mut last = Arc::new(next(&store, &none()).unwrap());
         let mut seen = Arc::clone(&last);
         let mut client = Client::knows(&seen);
         // The first entry of a log is no write.
@@ -311,7 +320,7 @@ proptest! {
         if let Some(version) = next(&store, &last) {
             last = Arc::new(version);
         }
-        let fresh = next(&store, &Version::default()).unwrap();
+        let fresh = next(&store, &none()).unwrap();
         prop_assert_eq!(Client::knows(&last), Client::knows(&fresh));
     }
 }
@@ -324,8 +333,16 @@ fn version(subscription: &mut Subscription) -> Arc<Version> {
     subscription.latest().unwrap()
 }
 
+/// The bytes of what views have now, and those of what only slow streams have.
+fn shares(views: &Views) -> (usize, usize) {
+    let budget = &views.0.budget;
+    let load = |share: &AtomicUsize| share.load(Ordering::Relaxed);
+    (load(&budget.now), load(&budget.old))
+}
+
 fn held(views: &Views) -> usize {
-    views.0.budget.held.load(Ordering::Relaxed)
+    let (now, old) = shares(views);
+    now + old
 }
 
 // req: STS-5
@@ -391,8 +408,10 @@ async fn a_skipped_version_costs_nothing_but_the_way() {
         request["Service"]["Port"] = (i + 1).into();
         register(&mut store, 100 + i, &request);
         tokio::time::sleep(Duration::from_millis(2)).await;
-        // The ports take some bytes.
-        assert!(held(&views) <= 2 * once + 200, "{}", held(&views));
+        // The ports take some bytes, and the old rows have their records too.
+        let (now, old) = shares(&views);
+        assert!(now <= once + 500, "{now} of {once}");
+        assert!(old <= once + 20 * 4000, "{old} of {once}");
     }
     slow.changed().await;
     let now = version(&mut slow);
@@ -401,20 +420,105 @@ async fn a_skipped_version_costs_nothing_but_the_way() {
     assert_eq!((messages.len(), messages[0].0), (1, 1099));
     assert_eq!(client.take(&messages[0]).len(), 20);
     assert_eq!(client, Client::knows(&now));
-    // ruling: M10-Q11: what is made for this client alone counts too, as long as it is kept.
-    let before = held(&views);
-    let mut own = slow.way(&seen, &now).await;
-    let (message, kept) = own.next().unwrap().unwrap();
-    assert_eq!(held(&views), before + message.1.len());
+    // ruling: M10-Q20: what is made for this client alone counts too, and goes with what it has seen.
+    let (before, keeps) = (shares(&views), seen.keeps.lock().0);
+    let mut own = super::way(&seen, &now).await;
+    let changes = shares(&views).1 - before.1;
+    let (_, mut message) = own.next().unwrap().unwrap();
+    let length = message.len();
+    assert!(changes > 0);
+    assert_eq!(shares(&views), (before.0, before.1 + changes + length));
+    let more = seen.keeps.lock().0 - keeps;
+    assert_eq!(more, changes + length);
+    // HTTP/2 has a part of it until the client takes that.
+    let waits = message.split_off(length - 10);
+    drop((message, own));
+    assert_eq!(seen.keeps.lock().0, keeps);
+    assert_eq!(shares(&views), (before.0, before.1 + length));
+    drop(waits);
+    assert_eq!(shares(&views), before);
+    drop((seen, messages));
+    assert_eq!(shares(&views), (before.0, 0));
+    // The same for the bytes of a row and of a step, when the view is gone.
+    register(
+        &mut store,
+        2000,
+        &json!({"Node": "n1", "Address": "192.0.2.9"}),
+    );
+    register(&mut store, 2001, &instance("n21", "a", "web"));
+    slow.changed().await;
+    let last = version(&mut slow);
+    let kept = [last.rows[0].body.slice(..1), last.step[0].1.slice(..1)];
+    let kept_bytes = last.rows[0].body.len() + last.step[0].1.len();
+    drop((last, now, slow));
+    settled().await;
+    // A stream that has ended has its bytes for a second at most, then its reset drops them.
+    assert!(held(&views) >= kept_bytes);
     drop(kept);
-    assert_eq!(held(&views), before);
-    let budget = &views.0.budget;
-    let rest = Held::new(budget, budget.max - before - message.1.len() + 1).unwrap();
-    let full = slow.way(&seen, &now).await.next().unwrap();
-    assert_eq!(full.err(), Some(End::Full));
-    drop((own, rest));
-    drop(seen);
-    assert!(held(&views) <= once + 200);
+    assert_eq!(held(&views), 0);
+}
+
+// req: STS-5, ARC-6
+#[tokio::test(start_paused = true)]
+async fn who_is_slow_pays_and_nobody_else() {
+    // ruling: M10-Q20
+    let run = async |old_max: usize| {
+        let mut store = Store::new();
+        for i in 0..50 {
+            register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
+        }
+        register(&mut store, 60, &instance("n0", "x", "db"));
+        // The views have room for what they have now, and for little more.
+        let (views, reader) = (Views::new(150_000, old_max), store.reader());
+        let mut db = views.subscribe(&reader, "db").await.unwrap();
+        let mut web = views.subscribe(&reader, "web").await.unwrap();
+        version(&mut db);
+        // Eight streams, each with another version, and none reads.
+        let mut slow = Vec::new();
+        for i in 0..8 {
+            slow.push(version(&mut web));
+            let mut request = instance("n0", "a", "web");
+            request["Service"]["Port"] = (i + 1).into();
+            register(&mut store, 100 + 2 * i, &request);
+            web.changed().await;
+            // Nobody else notices.
+            let mut request = instance("n0", "x", "db");
+            request["Service"]["Port"] = (i + 1).into();
+            register(&mut store, 101 + 2 * i, &request);
+            db.changed().await;
+            assert_eq!(version(&mut db).index, 101 + 2 * i);
+            let mut new = views.subscribe(&reader, "db").await.unwrap();
+            assert!(new.latest().is_ok());
+        }
+        assert!(!version(&mut web).too_old.is_cancelled());
+        let ended = slow.iter().take_while(|v| v.too_old.is_cancelled()).count();
+        // The oldest first.
+        assert!(!slow[ended..].iter().any(|v| v.too_old.is_cancelled()));
+        slow.drain(..ended);
+        let old = shares(&views).1;
+        assert!(old <= old_max, "{old}");
+        // Alone in a share that is too small, a stream ends too.
+        let budget = &views.0.budget;
+        let rest = Held::old(budget, old_max + 1);
+        let now = version(&mut web);
+        if let Some(seen) = slow.first() {
+            let mut way = super::way(seen, &now).await;
+            assert_eq!(way.next().unwrap().err(), Some(End::Slow));
+            assert!(slow.iter().all(|v| v.too_old.is_cancelled()));
+        }
+        drop(rest);
+        drop(slow);
+        assert_eq!(shares(&views).1, 0);
+        assert_eq!(budget.going.load(Ordering::Relaxed), 0);
+        (ended, old)
+    };
+    let (ended, all) = run(1 << 20).await;
+    assert_eq!(ended, 0);
+    // One is a row, a list of 50 and a step.
+    assert!(all / 8 > 50 * size_of::<Arc<Row>>());
+    assert_eq!(run(all - 1).await.0, 1);
+    // The first ones are a little smaller.
+    assert!((4..=5).contains(&run(all / 2).await.0));
 }
 
 // req: STS-5
@@ -516,7 +620,7 @@ async fn what_no_agent_takes_ends_the_view() {
     assert_eq!(version(&mut a).rows.len(), 8);
     register(&mut store, 9, &with_output(8, 8000));
     a.changed().await;
-    let above = End::TooLarge(above_limit(""));
+    let above = End::TooLarge(format!("the instances take more than 64 MiB: {WAY_OUT}"));
     assert_eq!(a.latest().err(), Some(above.clone()));
     // Whoever asks again hears the same.
     let mut b = views.subscribe(&reader, "web").await.unwrap();
@@ -537,7 +641,7 @@ async fn what_no_agent_takes_ends_the_view() {
     };
     assert_eq!(
         why,
-        "one instance is larger than 8 MiB by itself, which no agent takes"
+        format!("one instance is larger than 8 MiB by itself, which no agent takes: {WAY_OUT}")
     );
     // One line a minute.
     assert_eq!(
@@ -556,7 +660,10 @@ async fn views_of_services_that_do_not_exist_are_bounded() {
     let mut store = Store::new();
     let logs = Logs::default();
     let _guard = tracing::subscriber::set_default(logs.clone());
-    let (views, reader) = (Views::new(10 * (VIEW + 100)), store.reader());
+    let (views, reader) = (
+        Views::new(10 * (VIEW + VERSION + 100), OLD_MAX),
+        store.reader(),
+    );
     let mut open = Vec::new();
     for i in 0..100 {
         match views.subscribe(&reader, &format!("none-{i}")).await {
@@ -590,10 +697,14 @@ async fn an_update_beyond_the_limit_ends_the_view() {
         register(&mut store, 1, &instance("n0", "x", "db"));
         register(&mut store, 2, &instance("n1", "a", "web"));
         register(&mut store, 3, &instance("n1", "b", "web"));
-        let (views, reader) = (Views::new(max), store.reader());
+        let (views, reader) = (Views::new(max, OLD_MAX), store.reader());
         let mut db = views.subscribe(&reader, "db").await.unwrap();
         let mut web = views.subscribe(&reader, "web").await.unwrap();
         let seen = version(&mut web);
+        let mut before = seen.held.bytes.load(Ordering::Relaxed);
+        for row in &seen.rows {
+            before += row.held.bytes.load(Ordering::Relaxed);
+        }
         // Two new rows, and a batch of both.
         register(
             &mut store,
@@ -603,7 +714,8 @@ async fn an_update_beyond_the_limit_ends_the_view() {
         web.changed().await;
         let now = web.latest();
         assert_eq!(version(&mut db).rows.len(), 1);
-        let most = held(&views);
+        // The version before is old only when the new one is there.
+        let most = shares(&views).0 + before;
         let step = now.as_ref().map_or(0, |now| now.step[0].1.len());
         // A view that ended keeps nothing.
         drop((seen, web, db, now.clone()));
@@ -612,7 +724,7 @@ async fn an_update_beyond_the_limit_ends_the_view() {
         assert_eq!(held(&views), 0);
         (ended, most, step)
     };
-    let (ended, most, step) = run(HELD_MAX).await;
+    let (ended, most, step) = run(NOW_MAX).await;
     assert_eq!(ended, None);
     assert!(step > 0);
     assert_eq!(run(most).await.0, None);

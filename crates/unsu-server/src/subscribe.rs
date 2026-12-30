@@ -16,7 +16,7 @@ use unsu_rpc::subscribe::{Message as _, Payload, SubscribeRequest, head};
 
 use crate::Server;
 use crate::grpc_conn::{CHUNK, RESOURCE_EXHAUSTED, UNIMPLEMENTED, UNKNOWN};
-use crate::view::{End, Subscription, Version};
+use crate::view::{End, Latest, Message, Subscription, Version, way};
 
 /// How long a client may take nothing while something waits for it (unsu value).
 // ruling: M10-Q4
@@ -58,6 +58,11 @@ impl From<End> for Status {
             End::Full => {
                 // unsu text
                 let text = "this server holds as many subscribed services as it may";
+                (UNAVAILABLE, text.to_owned())
+            }
+            End::Slow => {
+                // unsu text
+                let text = "this client reads too slowly: too many old states wait for it";
                 (UNAVAILABLE, text.to_owned())
             }
         }
@@ -157,21 +162,58 @@ impl Stream {
             send(out, 0, anew).await?;
         }
         let mut seen = self.first;
-        for (index, payload) in seen.snapshot() {
-            send(out, index, payload).await?;
-        }
+        let too_old = seen.too_old.cancelled();
+        send_of(&self.subscription, seen.snapshot().map(Ok), too_old, out).await?;
         loop {
             tokio::select! {
                 () = self.subscription.changed() => {}
                 _ = poll_fn(|cx| out.poll_reset(cx)) => return Err(None),
             }
             let latest = self.subscription.latest().map_err(|end| Some(end.into()))?;
-            for message in self.subscription.way(&seen, &latest).await {
-                let ((index, payload), _held) = message.map_err(|end| Some(end.into()))?;
-                send(out, index, payload).await?;
+            let subscription = &self.subscription;
+            if latest.follows(&seen) {
+                // What it had is of no use any more.
+                seen = latest;
+                let too_old = seen.too_old.cancelled();
+                send_of(subscription, seen.step().map(Ok), too_old, out).await?;
+            } else {
+                let way = way(&seen, &latest).await;
+                let too_old = async {
+                    tokio::select! {
+                        () = seen.too_old.cancelled() => {}
+                        () = latest.too_old.cancelled() => {}
+                    }
+                };
+                send_of(subscription, way, too_old, out).await?;
+                seen = latest;
             }
-            seen = latest;
         }
+    }
+}
+
+/// Sends `messages`, until the versions that they need are `too_old` (ruling M10-Q20) or the view
+/// has ended.
+async fn send_of(
+    subscription: &Subscription,
+    messages: impl Iterator<Item = Latest<Message>>,
+    too_old: impl Future<Output = ()>,
+    out: &mut SendStream<Bytes>,
+) -> Result<(), Option<Status>> {
+    let slow = || Some(subscription.slow().into());
+    let all = async {
+        for message in messages {
+            if let Some(end) = subscription.ended() {
+                return Err(Some(end.into()));
+            }
+            let (index, payload) = message.map_err(|_| slow())?;
+            send(out, index, payload).await?;
+        }
+        Ok(())
+    };
+    tokio::select! {
+        biased;
+        done = all => done,
+        () = too_old => Err(slow()),
     }
 }
 

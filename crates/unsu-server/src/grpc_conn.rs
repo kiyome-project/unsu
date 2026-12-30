@@ -4,17 +4,18 @@
 
 use std::future::poll_fn;
 use std::sync::{Arc, PoisonError};
+use std::time::Duration;
 
 use bytes::Bytes;
-use h2::RecvStream;
 use h2::server::SendResponse;
+use h2::{Reason, RecvStream};
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Uri};
 use kiyome_rpc::{BoxIo, Conn};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode, utf8_percent_encode};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_rpc::subscribe::SUBSCRIBE;
@@ -45,6 +46,10 @@ pub(crate) const CHUNK: usize = 64 << 10;
 // ruling: M4c-Q138
 const MAX_HEADER_LIST: u32 = 16 << 10;
 const MAX_MESSAGE: usize = 4 << 10;
+
+/// How long the end of a stream may wait for what was sent before (unsu value).
+// ruling: M10-Q20
+const TRAILERS: Duration = Duration::from_secs(1);
 
 /// The 5-byte prefix of a gRPC message: the compressed flag and the big-endian length
 /// (`rpc.md` §8.2).
@@ -252,10 +257,14 @@ async fn subscribe(
                     end = stream.run(&mut out) => end,
                     () = draining.cancelled() => Some(subscribe::stopping()),
                 };
-                match end {
-                    Some((code, text)) => out.send_trailers(grpc_status(code, &text)),
-                    None => Ok(()),
-                }
+                let Some((code, text)) = end else {
+                    return Ok(());
+                };
+                out.send_trailers(grpc_status(code, &text))?;
+                // What still waits then is for a client that takes nothing: HTTP/2 drops it.
+                sleep(TRAILERS).await;
+                out.send_reset(Reason::REFUSED_STREAM);
+                Ok(())
             }
             .await
         }
