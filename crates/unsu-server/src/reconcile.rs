@@ -156,23 +156,17 @@ impl Reconciler {
     /// until `stop`. Each handler is awaited before the next, so membership changes are made one
     /// at a time (ruling M4d-Q34). Lost events are logged; the next reconcile repairs them.
     ///
-    /// Right after a restore (`restored`) no reconcile reaps for a whole interval: the agents of the
-    /// restored nodes may still be about to join (ruling M8-Q15). The members are reconciled at once
-    /// all the same, as the state restored can be from before they joined.
+    /// For the first interval no reconcile reaps: the pool of a leader that has just started may not
+    /// have the members yet (ruling M8-Q26), and after a restore the agents of the restored nodes may
+    /// still be about to join (ruling M8-Q15). The members are reconciled at once all the same.
     pub(crate) async fn run(
         self,
-        restored: bool,
         stop: CancellationToken,
         mut events: broadcast::Receiver<GossipEvent>,
         clock: Arc<dyn Clock>,
         state: Arc<LeaderState>,
     ) {
-        let wait = if restored {
-            RECONCILE_INTERVAL
-        } else {
-            Duration::ZERO
-        };
-        let reaps_from = clock.monotonic().saturating_add(wait);
+        let reaps_from = clock.monotonic().saturating_add(RECONCILE_INTERVAL);
         stop.run_until_cancelled(async move {
             loop {
                 // Read before the pass, which adds no server while it holds.
@@ -3221,7 +3215,7 @@ mod tests {
             let r = Reconciler::new(s.clone(), lan);
             let running = [
                 tokio::spawn(naming),
-                tokio::spawn(r.run(false, stop.clone(), rx, clock, Arc::clone(&state))),
+                tokio::spawn(r.run(stop.clone(), rx, clock, Arc::clone(&state))),
             ];
             tokio::time::sleep(Duration::from_millis(7500)).await;
             assert!(s.group_open());
@@ -3251,8 +3245,8 @@ mod tests {
 
     // req: RFT-004, SNAP-001
     #[test]
-    fn a_reconcile_soon_after_a_restore_reaps_nothing() {
-        // ruling: M8-Q15
+    fn a_new_leader_reaps_nothing_for_an_interval() {
+        // ruling: M8-Q15, M8-Q26
         let mut sim = sim(120);
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
@@ -3272,7 +3266,7 @@ mod tests {
             let (stop, state) = (CancellationToken::new(), Arc::new(LeaderState::default()));
             let passes = || state.reconciles.load(Ordering::SeqCst);
             let (_events, rx) = broadcast::channel(8);
-            let running = tokio::spawn(r.run(true, stop.clone(), rx, clock, Arc::clone(&state)));
+            let running = tokio::spawn(r.run(stop.clone(), rx, clock, Arc::clone(&state)));
             tokio::time::sleep(Duration::from_secs(40)).await;
             // The living members are looked at at once.
             assert_eq!((passes(), there()), (1, true));
