@@ -417,9 +417,13 @@ impl Data {
     /// `None` when nothing matches.
     ///
     /// # Errors
-    /// The expansion's refusal (ruling M4c-Q144).
+    /// [`StateError::QueryTemplateById`], or the expansion's refusal (ruling M4c-Q144).
     pub fn resolve_query(&self, id_or_name: &str) -> Result<Option<PreparedQuery>, StateError> {
         if let Some(q) = self.queries.get(id_or_name) {
+            // ruling: M8-Q29
+            if is_template(q) {
+                return Err(StateError::QueryTemplateById);
+            }
             return Ok(Some((**q).clone()));
         }
         let found = self.query_named(id_or_name);

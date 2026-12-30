@@ -50,6 +50,10 @@ const RECONNECT_TIMEOUT: Duration = Duration::from_hours(72); // gossip.md §9.2
 const S: Duration = Duration::from_secs(1);
 const MS: Duration = Duration::from_millis(1);
 
+/// The tag with a server's `advertise_addr_wan`, if it has one: the leader enters the server in the
+/// catalog (unsu name; ruling M8-Q29).
+pub(crate) const WAN_TAG: &str = "unsu_wan";
+
 /// The tags of a server's LAN pool, or with `wan` its WAN pool (`gossip.md` §4, server
 /// columns), with [`UNSU_TAG`] (ruling M4d-Q10).
 #[must_use]
@@ -91,6 +95,10 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
     }
     if !wan && cfg.ports.serf_wan > 0 {
         set("wan_join_port", cfg.ports.serf_wan.to_string()); // §4 wan_join_port, LAN only
+    }
+    // ruling: M8-Q29
+    if let Some(ip) = cfg.advertise_addr_wan.filter(|_| !wan) {
+        set(WAN_TAG, ip.to_canonical().to_string());
     }
     // ruling: M4d-Q25
     if cfg.bootstrap_expect >= 2 {

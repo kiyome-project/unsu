@@ -18,10 +18,10 @@ use tracing::{error, info, warn};
 use unsu_fsm::{Applied, MessageType, STATE_FULL};
 use unsu_rpc::group_hex;
 use unsu_state::{Data, folds_equal, node_key};
-use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest, Weights};
+use unsu_structs::{DeregisterRequest, HealthCheck, Node, NodeService, RegisterRequest, Weights};
 
 use crate::endpoints::entry;
-use crate::gossip::{GROUP_TAG, GossipEvent, MemberView, UNSU_TAG};
+use crate::gossip::{GROUP_TAG, GossipEvent, MemberView, UNSU_TAG, WAN_TAG};
 use crate::group::{GroupTag, Groups, LOOK_AGAIN};
 use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
@@ -115,6 +115,9 @@ fn build_version(m: &MemberView) -> String {
     let build = m.tags.get("build").map_or("", String::as_str);
     build.split(':').next().unwrap_or("").to_owned()
 }
+
+/// Pairs of a catalog node.
+type Pairs = Option<IndexMap<String, String>>;
 
 /// The LAN members at the start of a full reconcile, and the groups they showed then.
 type Seen<'a> = (&'a [MemberView], &'a Groups);
@@ -486,7 +489,9 @@ impl Reconciler {
         let service = version.map(|v| consul_service(m, v));
         let current = |snap: &Data| {
             other_id(m, snap).is_none()
-                && snap.node(&m.name).is_some_and(|n| n.address == ip)
+                && snap.node(&m.name).is_some_and(|n| {
+                    n.address == ip && node_fields(m, Some(n)) == (n.meta.clone(), n.tagged_addresses.clone())
+                })
                 && service.as_ref().is_none_or(|s| {
                     snap.node_service(&m.name, CONSUL_SERVICE)
                         .is_some_and(|c| c.meta == s.meta)
@@ -548,16 +553,7 @@ impl Reconciler {
                     .map(str::to_owned);
             }
             // The node's own fields as they are now: its agent may have written them since.
-            let (node_meta, tagged_addresses) = match node {
-                Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
-                None => (
-                    Some(IndexMap::from([(
-                        "consul-version".to_owned(), // server.md §5.1
-                        build_version(m),
-                    )])),
-                    None,
-                ),
-            };
+            let (node_meta, tagged_addresses) = node_fields(m, node.map(|n| &**n));
             Some(RegisterRequest {
                 node: m.name.clone(),
                 id: id_tag(m).to_owned(),
@@ -1015,6 +1011,39 @@ fn same_id(a: &str, b: &str) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => folds_equal(a, b),
     }
+}
+
+/// The `Meta` and the `TaggedAddresses` of the node of alive member `m`: those that `node` has, of a
+/// new one the version (`server.md` §5.1). An unsu server has no agent that writes its own, so it
+/// gets here what the agent of a Consul server writes (ruling M8-Q29).
+fn node_fields(m: &MemberView, node: Option<&Node>) -> (Pairs, Pairs) {
+    let (mut meta, mut tagged) = match node {
+        Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
+        None => (
+            Some(IndexMap::from([(
+                "consul-version".to_owned(),
+                build_version(m),
+            )])),
+            None,
+        ),
+    };
+    if m.tags.contains_key(UNSU_TAG) {
+        let segment = "consul-network-segment".to_owned();
+        meta.get_or_insert_default().entry(segment).or_default();
+        let lan = m.addr.ip();
+        let wan = m.tags.get(WAN_TAG).and_then(|ip| ip.parse().ok());
+        let tagged = tagged.get_or_insert_default();
+        for (name, ip) in [("lan", lan), ("wan", wan.unwrap_or(lan))] {
+            tagged.insert(name.to_owned(), ip.to_string());
+            let v4 = format!("{name}_ipv4");
+            if ip.is_ipv4() {
+                tagged.insert(v4, ip.to_string());
+            } else {
+                tagged.shift_remove(&v4);
+            }
+        }
+    }
+    (meta, tagged)
 }
 
 /// The `consul` service of server `m` (`server.md` §5.1).
@@ -2512,6 +2541,43 @@ mod tests {
         });
         assert_eq!(count(&logs, SHARED), 1);
         assert_eq!(count(&logs, REPLACED), 0);
+    }
+
+    // req: CAT-001
+    #[test]
+    fn a_server_gets_the_fields_that_its_agent_would_write() {
+        // ruling: M8-Q29
+        let pairs = |p: &[(&str, &str)]| {
+            let p = p.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
+            Some(p.collect::<IndexMap<_, _>>())
+        };
+        let client = member("c", MemberStatus::Alive, &[]);
+        let version = ("consul-version", "2.1.1");
+        assert_eq!(node_fields(&client, None), (pairs(&[version]), None));
+        let mut server = member(
+            "s",
+            MemberStatus::Alive,
+            &[(UNSU_TAG, "1"), (WAN_TAG, "::1")],
+        );
+        let segment = ("consul-network-segment", "");
+        let v4 = [("lan", "192.0.2.7"), ("lan_ipv4", "192.0.2.7")];
+        let (meta, tagged) = node_fields(&server, None);
+        assert_eq!(meta, pairs(&[version, segment]));
+        assert_eq!(tagged, pairs(&[v4[0], v4[1], ("wan", "::1")]));
+        // What somebody else entered stays.
+        let node = Node {
+            meta: pairs(&[("rack", "r1"), segment]),
+            tagged_addresses: pairs(&[("own", "x"), ("wan_ipv4", "192.0.2.9"), v4[0]]),
+            ..Node::default()
+        };
+        let (meta, tagged) = node_fields(&server, Some(&node));
+        assert_eq!(meta, node.meta);
+        assert_eq!(tagged, pairs(&[("own", "x"), v4[0], v4[1], ("wan", "::1")]));
+        // No address: that of the LAN.
+        server.tags.insert(WAN_TAG.into(), "x".into());
+        let (_, tagged) = node_fields(&server, None);
+        let wan = [("wan", "192.0.2.7"), ("wan_ipv4", "192.0.2.7")];
+        assert_eq!(tagged, pairs(&[v4[0], v4[1], wan[0], wan[1]]));
     }
 
     // req: RFT-004, CAT-001

@@ -25,7 +25,7 @@ use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use tracing::warn;
+use tracing::{info, warn};
 use unsu_rpc::Method;
 use unsu_structs::go::GoTime;
 use unsu_structs::go::duration::parse_go_signed;
@@ -508,6 +508,37 @@ async fn tick(
     (servers, lead)
 }
 
+/// Logs once that the leader has lost its majority, with the voters that did not answer the polls of
+/// this tick, and once that it is back (ruling M8-Q29). `unled` counts the ticks without one: at the
+/// first of them a new leader may only not have heard the others yet. After another server's
+/// election the line of the new leader says enough.
+fn log_majority(server: &Server, servers: &[ServerHealth], unled: &mut u32) {
+    let (leads, quorum) = {
+        let m = server.0.raft.metrics();
+        let m = m.borrow();
+        (m.state == ServerState::Leader, server.has_quorum(&m))
+    };
+    if !leads || quorum {
+        // unsu text
+        if leads && *unled > 1 {
+            info!("a majority of the voters answers again: this server leads");
+        }
+        *unled = 0;
+        return;
+    }
+    *unled = unled.saturating_add(1);
+    if *unled == 2 {
+        let missing = servers
+            .iter()
+            .filter(|s| s.voter && s.stats.is_none() && !s.unheard)
+            .map(|s| if s.name.is_empty() { &s.addr } else { &s.name });
+        let missing = missing.map(String::as_str).collect::<Vec<_>>().join(", ");
+        let voters = servers.iter().filter(|s| s.voter).count();
+        // unsu text
+        warn!(voters, missing = ?logged(&missing), "no majority of the voters answers: this server no longer leads");
+    }
+}
+
 /// The health loop of ruling M4d-Q53: a tick, then `interval`, until `stop`. The threshold and
 /// `MaxTrailingLogs` come from the stored config, else the defaults (ruling M4c-Q99).
 pub(crate) async fn health_loop(
@@ -520,6 +551,7 @@ pub(crate) async fn health_loop(
 ) {
     let dc = server.0.config.datacenter.clone();
     let mut failing = BTreeSet::new();
+    let mut unled = 0;
     loop {
         let view = server.view();
         let members = lan.members();
@@ -536,6 +568,7 @@ pub(crate) async fn health_loop(
         let Some((servers, lead)) = stop.run_until_cancelled(ticked).await else {
             return;
         };
+        log_majority(&server, &servers, &mut unled);
         let config = crate::autopilot::stored_config(&server);
         let (now, mono) = (go_now(&*clock), clock.monotonic());
         {

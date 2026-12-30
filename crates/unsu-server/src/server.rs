@@ -807,6 +807,13 @@ impl Server {
         let raft_dir = data_dir.join("raft");
         // First: its file lock keeps a second process from changing the running server's files.
         let mut log = open_log(&raft_dir)?;
+        // ruling: M8-Q29: Consul's way back after most servers are lost.
+        if raft_dir.join("peers.json").exists() {
+            // unsu text
+            tracing::warn!(
+                "raft/peers.json in the data directory is not read: see \"Most servers are lost for good\" in docs/operating.md"
+            );
+        }
         // Before `Machine::open`, whose refusal can send the operator to another version of unsu:
         // that one must not start under a wrong node ID.
         let group = open_group(&mut log, data_dir, &opts).await?;

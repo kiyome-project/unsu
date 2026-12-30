@@ -12,7 +12,7 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use kiyome_gossip::{MemberStatus, Pool, TurmoilTransport};
@@ -278,6 +278,17 @@ fn server_member_is_registered_with_the_consul_service() -> Result {
         let got: BTreeMap<String, String> = svc.meta.clone().unwrap().into_iter().collect();
         assert_eq!(got, meta);
         assert!(svc.tags.is_none() && svc.address.is_empty());
+        // ruling: M8-Q29: as its own agent writes the node of a Consul server.
+        let want = &oracle["/v1/catalog/node/server-1"]["Node"];
+        let node = s.node("s2").unwrap();
+        let meta: BTreeMap<String, String> = serde_json::from_value(want["Meta"].clone()).unwrap();
+        let got: BTreeMap<String, String> = node.meta.clone().unwrap().into_iter().collect();
+        assert_eq!(got, meta);
+        let tagged = node.tagged_addresses.clone().unwrap();
+        assert!(tagged.values().all(|a| *a == node.address));
+        let names: BTreeSet<String> = tagged.into_keys().collect();
+        let want = want["TaggedAddresses"].as_object().unwrap();
+        assert_eq!(names, want.keys().cloned().collect());
         Ok(())
     });
     sim.run()

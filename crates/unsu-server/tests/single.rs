@@ -329,6 +329,89 @@ fn idle_raft_connection_is_closed() {
     sim.run().unwrap();
 }
 
+// req: WIRE-006
+#[test]
+fn a_refused_client_is_logged_once_a_minute() {
+    // ruling: M8-Q29
+    const REFUSED: &str = "refused a client on the RPC port";
+    let pki = Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_incoming = true"),
+        ..Opts::default()
+    };
+    let mut sim = sim(200);
+    let c = Cluster::start(&mut sim, 1, &opts);
+    let logs = support::capture::Logs::default();
+    let seen = logs.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let dial = async |tls: Option<ClientTls>| {
+            let preamble = Preamble { tls, byte: 0x04 };
+            let wait = Duration::from_secs(5);
+            // With TLS 1.3 the client learns of it only when it reads.
+            if let Ok(mut io) = kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, wait).await {
+                let read = tokio::time::timeout(wait, io.read(&mut [0; 1])).await;
+                assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
+            }
+        };
+        let without_certificate = ClientTls {
+            byte: Some(0x03),
+            config: pki.stranger(),
+            server_name: ServerName::try_from("server.dc1.consul").unwrap(),
+        };
+        let lines = || {
+            let lines = seen.lines().into_iter();
+            lines.filter(|l| l.contains(REFUSED)).collect::<Vec<_>>()
+        };
+        // One that says nothing can be a health check.
+        drop(turmoil::net::TcpStream::connect(addr(1)).await?);
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert_eq!(lines(), [""; 0]);
+        dial(Some(without_certificate)).await;
+        assert_eq!(lines().len(), 1);
+        let line = lines().remove(0);
+        for text in [" peer=192.168.0.", " left_out=0", "TLS handshake failed: "] {
+            assert!(line.contains(text), "{line}");
+        }
+        dial(None).await;
+        assert_eq!(lines().len(), 1);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        dial(None).await;
+        assert_eq!(lines().len(), 2);
+        let line = lines().remove(1);
+        for text in [" left_out=1", "TLS is required"] {
+            assert!(line.contains(text), "{line}");
+        }
+        assert_eq!(seen.count(tracing::Level::WARN, REFUSED), 2);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+}
+
+// req: RFT-004
+#[test]
+fn a_peers_file_is_named_as_not_read() {
+    // ruling: M8-Q29
+    const NOT_READ: &str = "raft/peers.json in the data directory is not read";
+    let dir = tempfile::tempdir().unwrap();
+    for (there, lines) in [(false, 0), (true, 1)] {
+        let path = dir.path().to_owned();
+        let file = path.join("raft/peers.json");
+        if there {
+            std::fs::write(&file, "[]").unwrap();
+        }
+        let mut sim = sim(10);
+        sim.client("test", async move {
+            let logs = support::capture::Logs::default();
+            start_on(&path, &logs).await?.unwrap().shutdown().await;
+            assert_eq!(logs.count(tracing::Level::WARN, NOT_READ), lines);
+            Ok(())
+        });
+        sim.run().unwrap();
+        assert_eq!(file.exists(), there);
+    }
+}
+
 // req: ARC-7, AGT-004
 #[test]
 fn node_id_is_kept_in_the_data_dir() {
@@ -712,9 +795,10 @@ fn the_first_go_raft_connection_is_refused_with_a_warning() {
             // Refused for another reason: 0x07.
             refused(0x07, "").await?;
             assert_eq!(warned("connection"), 0);
+            assert_eq!(warned(" peer=192.168.0."), 1);
             refused(byte, alpn).await?;
             assert_eq!(warned(reason), 1, "{reason}");
-            assert_eq!(warned(" peer=192.168.0."), 1);
+            assert_eq!(warned(" peer=192.168.0."), 2);
             // Not again, whichever it is.
             refused(byte, alpn).await?;
             refused(0x01, "").await?;
