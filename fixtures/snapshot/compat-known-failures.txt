@@ -1,0 +1,11 @@
+# What may differ on the way from Consul to unsu and back, read by `cargo xtask fixtures compat-snapshot`:
+# `NAME # reason`, NAME as compat.sh gives it: `unsu/ROUTE`, `consul/ROUTE`, `restart/ROUTE`, `count/TYPE`,
+# `count/TYPE +N` for N records more than in unsu's file, `ca/TYPE-ID` and `ca/root`. Only what a server
+# writes itself after a restore, or answers from outside the snapshot, belongs here (M8-Q4), never a whole
+# record type. A difference that is not here fails the job, and so does a line that nothing differs for. An
+# answer that is missing is always a failure.
+unsu/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
+consul/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
+consul/v1/catalog/nodes/snap-consul # Consul's own node, which its agent registers again after the restore
+count/Register +1 # Consul's own node, as above
+count/Index +1 # the index of Consul's own node

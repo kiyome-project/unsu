@@ -3,6 +3,7 @@
 mod compat;
 mod compat_cli;
 mod compat_dns;
+mod compat_snapshot;
 
 use std::process::ExitCode;
 
@@ -16,6 +17,12 @@ fn main() -> ExitCode {
             Some("compat") => return ExitCode::from(compat::run(own, &mut out, &mut err)),
             Some("compat-cli") => return ExitCode::from(compat_cli::run(own, &mut out, &mut err)),
             Some("compat-dns") => return ExitCode::from(compat_dns::run(own, &mut out, &mut err)),
+            Some("compat-snapshot") => {
+                return ExitCode::from(compat_snapshot::run(own, &mut out, &mut err));
+            }
+            Some("snapshot-records") => {
+                return ExitCode::from(compat_snapshot::run_records(own, &mut out, &mut err));
+            }
             _ => {}
         }
     }

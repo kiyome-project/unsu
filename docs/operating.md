@@ -450,6 +450,23 @@ Four risks to know, as long as there are no ACLs:
 - **An upload is held in memory as a whole**, in addition to the 256 MiB for request bodies: up to 3 MiB more than `limits.restore_max_bytes`, and never more than 4 GiB, once for each server.
 - **A crafted snapshot takes more memory than its size shows**: one of 68 KiB took a server to 2.0 GiB at the default limits, and sent again to 4 GiB, where it stayed however often it came. See below. Who may send one can also replace all data.
 
+### Going back to Consul
+
+A backup of unsu restores into Consul 2.1.1, so you can leave the way you came. Set up new Consul servers in the same datacenter, wait until they have a leader, stop what writes to unsu, and then:
+
+```sh
+umask 077
+unsu snapshot save back.snap       # asks unsu
+consul snapshot restore back.snap  # asks Consul
+```
+
+- **What unsu carries but does not use comes back unchanged**: ACLs, config entries and the CA of Consul Connect with its private keys, as they were in the last backup that came from Consul. unsu enforces no ACLs. Consul does, where its config enables them, from the restore on.
+- **What was written to unsu after the save is not in the file.** So stop the writers first.
+- **Let the agents join the Consul servers right after the restore**, as above: Consul too removes nodes that had an agent and are no members, at the latest 60 seconds later, with their sessions.
+- Do not restore into the old Consul servers while clients still use them: a restore replaces everything there.
+
+The job `compat-snapshot` tests this for every change of unsu, with one server on each side.
+
 ## Limits
 
 - **Connections of one client: 200**, HTTP and HTTPS together. The next one gets a 429, on HTTPS it is closed without an answer. All programs on the machine share the 200 of 127.0.0.1, and all clients behind one proxy or NAT share those of its address. Change `limits.http_max_conns_per_client`; 0 is no limit.
