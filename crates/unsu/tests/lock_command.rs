@@ -23,7 +23,6 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use agent::{Agent, BOUND, wait_until};
-use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::{Pid, getpgid};
 use serde_json::Value;
@@ -131,9 +130,19 @@ fn ended(child: Child) -> (Option<i32>, String, String) {
     (out.status.code(), text(out.stdout), text(out.stderr))
 }
 
-/// Whether anybody is left in `group`, as a negative number.
-fn is_there(group: Pid) -> bool {
-    kill(group, None) != Err(Errno::ESRCH)
+/// Whether `who` is alive, or anybody in this group, as a negative number. `kill` also finds the dead whose
+/// parent has ended, for ever in a container without an init, as those of CI.
+fn is_there(who: Pid) -> bool {
+    let all = fs::read_dir("/proc").unwrap().flatten();
+    all.filter_map(|e| fs::read_to_string(e.path().join("stat")).ok())
+        .any(|stat| {
+            let (id, rest) = (stat.split(' ').next(), stat.rsplit(") ").next().unwrap());
+            // STATE PARENT GROUP
+            let fields: Vec<_> = rest.split(' ').collect();
+            let is = |text: &str, id: i32| text.parse() == Ok(id);
+            !["Z", "X"].contains(&fields[0])
+                && (is(id.unwrap(), who.as_raw()) || is(fields[2], -who.as_raw()))
+        })
 }
 
 /// The group of the child `pid`, as a negative number.
@@ -667,7 +676,7 @@ fn a_group_of_its_own_does_not_save_a_command() {
                     }
                 }
                 wait_until(&format!("the end of {args:?} by {how}"), 4 * S, || {
-                    kill(pid, None) == Err(Errno::ESRCH)
+                    !is_there(pid)
                 });
                 let (code, _, err) = ended(child);
                 assert_eq!(code, (how != "KILL").then_some(0), "{args:?} {how}");
@@ -734,8 +743,15 @@ fn one_that_starts_while_the_others_end_is_found() {
         let began = Instant::now();
         while !log.exists() {
             if began.elapsed() > BOUND || child.try_wait().unwrap().is_some() {
+                // `D` with a `folio_wait…`: the disk did not even give the program itself in time.
+                let of = |name| fs::read_to_string(format!("/proc/{unsu}/{name}"));
+                let state = (of("stat"), of("wchan"));
                 let _ = kill(unsu, Signal::SIGKILL);
-                panic!("no work: {:?}", ended(child));
+                panic!(
+                    "no work: {state:?} {:?}\n{}",
+                    ended(child),
+                    place.agent.log()
+                );
             }
             std::thread::sleep(S / 50);
         }
@@ -747,9 +763,7 @@ fn one_that_starts_while_the_others_end_is_found() {
             _ => kill(unsu, Signal::SIGKILL).unwrap(),
         }
         child.wait().unwrap();
-        wait_until("the end of the guard", BOUND, || {
-            kill(guard, None) == Err(Errno::ESRCH)
-        });
+        wait_until("the end of the guard", BOUND, || !is_there(guard));
         std::thread::sleep(S);
         let late = place.file(&format!("log{n}.late"));
         late.exists().then(|| format!("{how} {timeout}"))
@@ -785,18 +799,16 @@ fn a_deaf_command_in_a_group_of_its_own_is_killed() {
     assert!(began.elapsed() >= 9 * S / 2, "{:?}", began.elapsed());
     let late = fs::read_to_string(place.file("late")).unwrap();
     let late = Pid::from_raw(late.trim().parse().unwrap());
-    assert_eq!(kill(late, None), Err(Errno::ESRCH));
+    assert!(!is_there(late));
     // The first process is gone, and `unsu lock` too, in the time of grace.
     let script = "timeout 3600 sh -c 'trap : TERM; echo $$ > F/pid; while :; do sleep 0.1; done'";
     let (mut child, unsu, pid, _) = place.started(&["w2", script]);
     kill(unsu, Signal::SIGTERM).unwrap();
     std::thread::sleep(S);
-    assert_eq!(kill(pid, None), Ok(()));
+    assert!(is_there(pid));
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 3 * S, || {
-        kill(pid, None) == Err(Errno::ESRCH)
-    });
+    wait_until("the end of the child", 3 * S, || !is_there(pid));
 }
 
 // req: LOCK-001: what a process has left behind in its group is found by the group.
@@ -827,16 +839,20 @@ fn one_whose_parent_has_ended_is_killed() {
     assert_eq!(ended(child).0, Some(0));
     let late = fs::read_to_string(place.file("late.sh.pid")).unwrap();
     let late = Pid::from_raw(late.trim().parse().unwrap());
-    assert_eq!(kill(late, None), Err(Errno::ESRCH));
+    assert!(!is_there(late));
 }
 
 // req: LOCK-001: as with `sudo`. Nobody else may come in while such a command works, but by a second
 // signal.
 #[test]
-#[ignore = "needs root, for a program with the setuid bit"]
 fn a_command_of_another_user_keeps_the_lock() {
-    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
+    // For a program with the setuid bit. CI is root, `./dev` only with `PRIVILEGED=1`.
+    if fs::metadata("/proc/self").unwrap().uid() != 0 {
+        println!("skipped: this test needs root");
+        return;
+    }
     let place = Place::new();
     let open = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
     open(place.dir.path(), 0o755).unwrap();
@@ -967,9 +983,7 @@ fn the_guard_goes_before_anything_is_written() {
     let guard = guard_of(unsu);
     // Nobody reads: the next line of `unsu lock` does not get through.
     let full = std::thread::spawn(move || pipe.write_all(&vec![b'x'; 1 << 20]));
-    wait_until("the end of the guard", BOUND, || {
-        kill(guard, None) == Err(Errno::ESRCH)
-    });
+    wait_until("the end of the guard", BOUND, || !is_there(guard));
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
     drop(reader);
@@ -1078,23 +1092,17 @@ fn the_child_ends_with_an_unsu_that_is_killed() {
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w4", script]);
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 3 * S, || {
-        kill(pid, None) == Err(Errno::ESRCH)
-    });
+    wait_until("the end of the child", 3 * S, || !is_there(pid));
     let script = "trap '' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w5", script]);
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 9 * S, || {
-        kill(pid, None) == Err(Errno::ESRCH)
-    });
+    wait_until("the end of the child", 9 * S, || !is_there(pid));
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w6", script]);
     kill(unsu, Signal::SIGTERM).unwrap();
     std::thread::sleep(S);
-    assert_eq!(kill(pid, None), Ok(()));
+    assert!(is_there(pid));
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 3 * S, || {
-        kill(pid, None) == Err(Errno::ESRCH)
-    });
+    wait_until("the end of the child", 3 * S, || !is_there(pid));
 }
