@@ -3,7 +3,9 @@
 //! **If `unsu lock` is killed** (SIGKILL, the OOM killer) nobody renews the lock, but the child would
 //! go on. So a second process, the [`Guard`], waits at a pipe. The kernel closes it with `unsu lock`,
 //! however that ends, and then the guard ends the child and all that it started ([`Tree`]). The child
-//! is in the group of the guard, so there is no moment in which it does not know whom to end.
+//! starts in the group of the guard, so the guard knows it from the start. shortcut: one that leaves
+//! this group at once, or is not in it (`-pass-stdin`), is known a moment after its start only; if
+//! SIGKILL in this moment matters, start it through a stub that waits until the guard knows it.
 //! `PR_SET_PDEATHSIG` would reach the child only, not what a shell started, and needs `unsafe`.
 
 use std::ffi::OsString;

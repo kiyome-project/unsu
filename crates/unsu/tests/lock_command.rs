@@ -29,6 +29,9 @@ use nix::unistd::{Pid, getpgid};
 use serde_json::Value;
 
 const S: Duration = Duration::from_secs(1);
+/// The guard learns the ID of the child from `unsu lock`, a moment after the start. If that is killed in
+/// this moment, a child that is not in the guard's group goes on.
+const TOLD: Duration = Duration::from_millis(500);
 
 /// An agent that can have sessions, and a directory for the files of the children.
 struct Place {
@@ -75,6 +78,9 @@ impl Place {
         wait_until("the child", BOUND, || {
             fs::read_to_string(&file).is_ok_and(|t| t.ends_with('\n'))
         });
+        if args.contains(&"-pass-stdin") {
+            std::thread::sleep(TOLD);
+        }
         let id = fs::read_to_string(&file).unwrap().trim().parse().unwrap();
         let unsu = Pid::from_raw(child.id().try_into().unwrap());
         let id = Pid::from_raw(id);
@@ -650,7 +656,10 @@ fn a_group_of_its_own_does_not_save_a_command() {
                         place.put(&format!("/v1/session/destroy/{id}"));
                     }
                     "TERM" => kill(unsu, Signal::SIGTERM).unwrap(),
-                    _ => kill(unsu, Signal::SIGKILL).unwrap(),
+                    _ => {
+                        std::thread::sleep(TOLD);
+                        kill(unsu, Signal::SIGKILL).unwrap();
+                    }
                 }
                 wait_until(&format!("the end of {args:?} by {how}"), 4 * S, || {
                     kill(pid, None) == Err(Errno::ESRCH)
@@ -746,6 +755,7 @@ fn the_caller_goes_on() {
         wait_until("the child", BOUND, || {
             fs::read_to_string(place.file("pid")).is_ok_and(|t| t.ends_with('\n'))
         });
+        std::thread::sleep(TOLD);
         kill(Pid::from_raw(line.trim().parse().unwrap()), signal).unwrap();
         let mut rest = String::new();
         out.read_to_string(&mut rest).unwrap();

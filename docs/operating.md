@@ -335,7 +335,7 @@ More is under "Writes that fail" below.
 
 - `unsu lock` renews its session every 5 s, and the lock counts as held for 15 s from the sending of the last renewal that succeeded. If none succeeds, the command gets SIGTERM after 10 s and SIGKILL after 15 s, even if the agent just does not answer. If the lock is lost at once, as when somebody ends its session, it is SIGTERM at once and SIGKILL 5 s later. A line on standard error says so.
 - These signals, and SIGINT, SIGTERM and SIGHUP to `unsu lock`, go to the command and all that it started, also in process groups of their own, as `timeout` and `set -m` make them. A second signal to `unsu lock` kills at once.
-- If `unsu lock` itself is killed, with SIGKILL or for want of memory, a second process, `unsu lock-guard`, ends the command in the same way. The lock is free up to 45 s later.
+- If `unsu lock` itself is killed, with SIGKILL or for want of memory, a second process, `unsu lock-guard`, ends the command in the same way. The lock is free up to 45 s later. Only if it is killed in the very moment in which it starts the command, one that leaves its process group (`timeout`), or that has `-pass-stdin`, can go on.
 
 **What it does not promise:**
 
