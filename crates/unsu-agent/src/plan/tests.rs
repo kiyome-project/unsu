@@ -436,16 +436,20 @@ fn tags_that_find_no_room_are_not_taken_over() {
     let log = tracing_subscriber::fmt()
         .with_writer(file.reopen().unwrap())
         .finish();
+    let lines = || {
+        let log = std::fs::read_to_string(file.path()).unwrap();
+        log.matches("tags of the catalog").count()
+    };
     let change = tracing::subscriber::with_default(log, || {
         let change = l.adopt_tags(&r, &own());
+        assert_eq!(lines(), 1);
         assert!(l.adopt_tags(&r, &own()).is_empty());
+        assert_eq!(lines(), 1);
         change
     });
     let changed: Vec<_> = change.services.keys().collect();
     assert_eq!(changed, ["a", "c"]);
     assert_eq!(l.sent_service("b").unwrap().tags, None);
-    let log = std::fs::read_to_string(file.path()).unwrap();
-    assert_eq!(log.matches("tags of the catalog").count(), 1, "{log}");
     // The catalog keeps them.
     assert_eq!(plan(&l, &r, &own()), []);
 }
