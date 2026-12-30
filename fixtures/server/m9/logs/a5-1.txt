@@ -1,0 +1,321 @@
+   0.813 === one service, one check of the node: a.json: {"service": {"name": "web", "port": 80, "check": {"ttl": "1h"}}, "check": {"name": "node", "ttl": "1h", "status": "passing"}}
+   3.038    it runs
+   3.041       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+   3.044       check node: {"Interval": "0s", "Name": "node", "Status": "passing", "Timeout": "0s"}
+   3.044       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "critical", "Type": "ttl"}
+   3.149       | ==> Starting Consul agent...
+   3.726 === service and services in one file: a.json: {"service": {"name": "web", "port": 80}, "services": [{"name": "x"}, {"name": "y"}]}
+   5.083    it runs
+   5.088       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+   5.088       service x: {"Service": "x", "Weights": {"Passing": 1, "Warning": 1}}
+   5.088       service y: {"Service": "y", "Weights": {"Passing": 1, "Warning": 1}}
+   5.384       | ==> Starting Consul agent...
+   6.045 === the same ID in service and services: a.json: {"service": {"name": "web", "port": 80}, "services": [{"name": "web", "port": 81}]}
+   7.474    it runs
+   7.482       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+   7.577       | ==> Starting Consul agent...
+   8.194 === the same ID twice in services: a.json: {"services": [{"name": "web", "port": 80}, {"name": "web", "port": 81}]}
+   9.671    it runs
+   9.675       service web: {"Port": 81, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+   9.800       | ==> Starting Consul agent...
+  10.263 === the same ID in two files: a.json: {"service": {"name": "web", "port": 80}}; b.json: {"service": {"name": "web", "port": 81}}
+  12.520    it runs
+  12.522       service web: {"Port": 81, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  12.660       | ==> Starting Consul agent...
+  13.338 === the same in two files, not a field differs: a.json: {"service": {"name": "web", "port": 80}}; b.json: {"service": {"name": "web", "port": 80}}
+  16.037    it runs
+  16.039       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  16.203       | ==> Starting Consul agent...
+  16.998 === service in two files, other IDs: a.json: {"service": {"name": "web", "port": 80}}; b.json: {"service": {"name": "web", "id": "w2"}}
+  20.800    it runs
+  20.807       service w2: {"Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  20.807       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  21.002       | ==> Starting Consul agent...
+  22.377 === two service blocks in one HCL file: a.hcl: service { name = "x" }
+service { name = "y" }
+  24.388    it does not start: exit code 1
+  24.509       | ==> failed to parse /consul/config/a.hcl: decoding failed due to the following error(s):
+  24.750 === HCL, the same ID in two blocks: a.hcl: service {
+ id = "x"
+ name = "x"
+}
+service {
+ id = "x"
+ name = "y"
+}
+  27.121    it does not start: exit code 1
+  27.300       | ==> failed to parse /consul/config/a.hcl: decoding failed due to the following error(s):
+  27.554 === the same check ID in two files: a.json: {"check": {"id": "k", "name": "one", "ttl": "1h"}}; b.json: {"check": {"id": "k", "name": "two", "ttl": "1h"}}
+  30.013    it runs
+  30.023       check k: {"Interval": "0s", "Name": "two", "Status": "critical", "Timeout": "0s"}
+  30.155       | ==> Starting Consul agent...
+  30.726 === the same check ID, in a service and alone: a.json: {"service": {"name": "web", "port": 80, "check": {"id": "k", "ttl": "1h"}}, "check": {"id": "k", "name": "two", "ttl": "1h"}}
+  31.867    it runs
+  31.874       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  31.878       check k: {"Interval": "0s", "Name": "two", "Status": "critical", "Timeout": "0s"}
+  32.017       | ==> Starting Consul agent...
+  32.577 === a check with service_id: a.json: {"service": {"name": "web", "port": 80, "id": "w1", "tags": ["t"]}, "check": {"name": "k", "service_id": "w1", "ttl": "1h"}}
+  34.050    it runs
+  34.056       service w1: {"Port": 80, "Service": "web", "Tags": ["t"], "Weights": {"Passing": 1, "Warning": 1}}
+  34.059       check k: {"Interval": "0s", "Name": "k", "ServiceID": "w1", "ServiceName": "web", "ServiceTags": ["t"], "Status": "critical", "Timeout": "0s"}
+  34.151       | ==> Starting Consul agent...
+  34.744 === a check with service_id, the service in a later file: a.json: {"check": {"name": "k", "service_id": "web", "ttl": "1h"}}; b.json: {"service": {"name": "web", "port": 80}}
+  37.391    it runs
+  37.398       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  37.402       check k: {"Interval": "0s", "Name": "k", "ServiceID": "web", "ServiceName": "web", "Status": "critical", "Timeout": "0s"}
+  37.540       | ==> Starting Consul agent...
+  38.254 === a check with an unknown service_id: a.json: {"check": {"name": "k", "service_id": "nope", "ttl": "1h"}}
+  40.642    it does not start: exit code 1
+  40.746       | ==> Starting Consul agent...
+  40.746       | [ERROR] agent: Error starting agent: error="Failed to register check 'k': ServiceID \"nope\" does not exist &{ k  nope   []   false map[]   false  false  0s    false   false   0s 1h0m0s 0 0 0 0s 4096 {}}"
+  41.035 === check and checks in a service: a.json: {"service": {"name": "web", "port": 80, "check": {"ttl": "1h"}, "checks": [{"ttl": "1h"}, {"name": "n", "ttl": "1h"}]}}
+  43.295    it runs
+  43.300       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  43.307       check service:web:1: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "critical", "Type": "ttl"}
+  43.307       check service:web:2: {"Name": "n", "ServiceID": "web", "ServiceName": "web", "Status": "critical", "Type": "ttl"}
+  43.307       check service:web:3: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "critical", "Type": "ttl"}
+  43.473       | ==> Starting Consul agent...
+  44.144 === ports: a.json: {"service": {"name": "web", "ports": [{"name": "http", "port": 80, "default": true}, {"name": "admin", "port": 81}]}}
+  46.454    it runs
+  46.473       service web: {"Port": 80, "Ports": [{"Default": true, "Name": "http", "Port": 80}, {"Name": "admin", "Port": 81}], "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  46.661       | ==> Starting Consul agent...
+  47.505 === ports without a default: a.json: {"service": {"name": "web", "ports": [{"name": "http", "port": 80}]}}
+  51.317    it does not start: exit code 1
+  51.410       | ==> service "web": 1 error occurred:
+  51.638 === port and ports: a.json: {"service": {"name": "web", "port": 80, "ports": [{"name": "http", "port": 80, "default": true}]}}
+  56.068    it does not start: exit code 1
+  56.197       | ==> service "web": 1 error occurred:
+  56.445 === a service without a name: a.json: {"service": {"port": 80}}
+  58.791    it does not start: exit code 1
+  59.040       | ==> Starting Consul agent...
+  59.040       | [ERROR] agent: Error starting agent: error="Failed to register service \"\": Service name missing"
+  59.287 === a service with id only: a.json: {"service": {"id": "x"}}
+  61.832    it does not start: exit code 1
+  61.976       | ==> Starting Consul agent...
+  61.976       | [ERROR] agent: Error starting agent: error="Failed to register service \"\": Service name missing"
+  62.258 === address 0.0.0.0: a.json: {"service": {"name": "web", "port": 80, "address": "0.0.0.0"}}
+  64.462    it runs
+  64.468       service web: {"Address": "0.0.0.0", "Port": 80, "Service": "web", "TaggedAddresses": {"lan_ipv4": {"Address": "0.0.0.0", "Port": 80}, "wan_ipv4": {"Address": "0.0.0.0", "Port": 80}}, "Weights": {"Passing": 1, "Warning": 1}}
+  64.661       | ==> Starting Consul agent...
+  65.531 === a bad meta key: a.json: {"service": {"name": "web", "port": 80, "meta": {"a b": "x"}}}
+  68.257    it does not start: exit code 1
+  68.477       | ==> 1 error occurred:
+  68.477       | 	* invalid meta for service web: Couldn't load metadata pair ('a b', 'x'): Key contains invalid characters
+  68.748 === weights -1: a.json: {"service": {"name": "web", "port": 80, "weights": {"passing": -1, "warning": 1}}}
+  71.346    it does not start: exit code 1
+  71.487       | ==> 1 error occurred:
+  71.487       | 	* Invalid weight definition for service web: Passing must be greater than 0
+  71.778 === weights empty: a.json: {"service": {"name": "web", "port": 80, "weights": {}}}
+  73.905    it runs
+  73.915       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+  74.096       | ==> Starting Consul agent...
+  75.159 === an unknown key in a service: a.json: {"service": {"name": "web", "port": 80, "nope": 1}}
+  78.284    it does not start: exit code 1
+  78.447       | ==> failed to parse /consul/config/a.json: 1 error occurred:
+  78.447       | 	* invalid config key service.nope
+  78.749 === keys of the HTTP API: a.json: {"service": {"Name": "web", "Port": 80, "EnableTagOverride": true, "Check": {"TTL": "1h", "DeregisterCriticalServiceAfter": "5m"}}}
+  81.837    it does not start: exit code 1
+  82.128       | ==> failed to parse /consul/config/a.json: 1 error occurred:
+  82.128       | 	* invalid config key service.EnableTagOverride
+  82.341 === a check without a kind: a.json: {"check": {"name": "k"}}
+  84.828    it does not start: exit code 1
+  85.007       | ==> check "k": TTL must be > 0 for TTL checks
+  85.405 === a check without a name: a.json: {"check": {"ttl": "1h"}}
+  88.552    it does not start: exit code 1
+  88.652       | ==> Starting Consul agent...
+  88.652       | [ERROR] agent: Error starting agent: error="Failed to register check '': CheckID missing &{      []   false map[]   false  false  0s    false   false   0s 1h0m0s 0 0 0 0s 4096 {}}"
+  88.906 === a check with a bad status: a.json: {"check": {"name": "k", "ttl": "1h", "status": "good"}}
+  90.546    it runs
+  90.557       check k: {"Interval": "0s", "Name": "k", "Status": "good", "Timeout": "0s"}
+  91.062       | ==> Starting Consul agent...
+  92.025 === a bad check in a service: a.json: {"service": {"name": "web", "port": 80, "check": {"interval": "10s"}}}
+  94.255    it does not start: exit code 1
+  94.392       | ==> service "web": check "": TTL must be > 0 for TTL checks
+  94.655 === a script check, not enabled: a.json: {"check": {"name": "k", "args": ["true"], "interval": "10s"}}
+  99.322    it does not start: exit code 1
+  99.892       | ==> Starting Consul agent...
+  99.892       | [ERROR] agent: Error starting agent: error="Failed to register check 'k': Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or 'enable_local_script_checks' to true &{ k     [true]   false map[]   false  false  10s    false   false   0s 0s 0 0 0 0s 4096 {}}"
+ 100.242 === a script check, enabled: a.json: {"enable_local_script_checks": true, "check": {"name": "k", "args": ["true"], "interval": "10s"}}
+ 102.424    it runs
+ 102.431       check k: {"Interval": "10s", "Name": "k", "Status": "critical", "Timeout": "0s"}
+ 102.614       | ==> Starting Consul agent...
+ 102.614       | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons
+ 103.738 === a service named consul: a.json: {"service": {"name": "consul", "port": 1}}
+ 105.560    it runs
+ 105.568       service consul: {"Port": 1, "Service": "consul", "Weights": {"Passing": 1, "Warning": 1}}
+ 105.713       | ==> Starting Consul agent...
+ 106.596 === a bad service after a good one: a.json: {"service": {"name": "web", "port": 80}}; b.json: {"service": {"name": "bad", "address": "0.0.0.0"}}
+ 109.411    it runs
+ 109.416       service bad: {"Address": "0.0.0.0", "Service": "bad", "TaggedAddresses": {"lan_ipv4": {"Address": "0.0.0.0"}, "wan_ipv4": {"Address": "0.0.0.0"}}, "Weights": {"Passing": 1, "Warning": 1}}
+ 109.416       service web: {"Port": 80, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 109.629       | ==> Starting Consul agent...
+ 110.730 === a file and HTTP
+ 113.365       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 113.365       service web: {"Port": 1, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 113.371       check node: {"Interval": "0s", "Name": "node", "Status": "critical", "Timeout": "0s"}
+ 113.371       check node-status: {"Interval": "0s", "Name": "node-status", "Status": "passing", "Timeout": "0s"}
+ 113.371       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 113.371       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "passing", "Type": "ttl"}
+ 113.887    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 27 /consul/data/serf/local.snapshot
+ 113.888 c1: PUT /v1/agent/check/warn/service:web?note=beaten  -> 200
+ 113.955 c1: PUT /v1/agent/service/register {"Name": "http-status", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+ 114.005 c1: PUT /v1/agent/check/warn/service:no-status?note=beaten  -> 200
+ 114.009    catalog of c1: +check.node; +check.node-status; +check.service:http-status; +check.service:no-status; +check.service:web; node.TaggedAddresses.lan: null -> "10.92.91.21"; node.TaggedAddresses.lan_ipv4: null -> "10.92.91.21"; node.TaggedAddresses.wan: null -> "10.92.91.21"; node.TaggedAddresses.wan_ipv4: null -> "10.92.91.21"; +service.http-status; +service.no-status; +service.web
+ 114.028 c1: PUT /v1/agent/check/warn/node?note=beaten  -> 200
+ 114.051 c1: PUT /v1/agent/check/warn/node-status?note=beaten  -> 200
+ 114.063 c1: PUT /v1/agent/check/warn/service:http-status?note=beaten  -> 200
+ 114.124    catalog of c1: check.node.Output: null -> "beaten"; check.node.Status: "critical" -> "warning"; check.node-status.Output: null -> "beaten"; check.node-status.Status: "passing" -> "warning"; check.service:http-status.Output: null -> "beaten"; check.service:http-status.Status: "passing" -> "warning"; check.service:no-status.Output: null -> "beaten"; check.service:no-status.Status: "critical" -> "warning"
+ 114.393    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 921 /consul/data/checks/cba10a8e6bf6dc94edb1e6388908cb0368fb60479e31c3ffd816a95790e2dbee
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 83 /consul/data/checks/state/093550342226b252ca8643d6e9b20ee77f78f0e493d7726823595b81f0857a8d
+           | -rw------- consul 76 /consul/data/checks/state/545ea538461003efdc8c81c244531b003f6f26cfccf6c0073b3239fdedf49446
+           | -rw------- consul 83 /consul/data/checks/state/8d8bbb52a41a3dabf72a1caa0ffec17ec9d532888a970c7d21fabf8322384478
+           | -rw------- consul 89 /consul/data/checks/state/b6ca4d7b453c6d13e187638ca41cd7b1044f2fc268288b210a42d7bef57d3d19
+           | -rw------- consul 91 /consul/data/checks/state/cba10a8e6bf6dc94edb1e6388908cb0368fb60479e31c3ffd816a95790e2dbee
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 27 /consul/data/serf/local.snapshot
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 292 /consul/data/services/6d0b801fff605cdf5059fc61e98134532111a5ad45ed7cd762db61ffe9bfd1e8
+           | ## /consul/data/checks/cba10a8e6bf6dc94edb1e6388908cb0368fb60479e31c3ffd816a95790e2dbee
+           | {"Check":{"Node":"c1","CheckID":"service:http-status","Name":"Service 'http-status' check","Status":"passing","Notes":"","Output":"","ServiceID":"http-status","ServiceName":"http-status","ServiceTags":null,"Type":"ttl","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"","Name":"","Status":"passing","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":3600000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/state/093550342226b252ca8643d6e9b20ee77f78f0e493d7726823595b81f0857a8d
+           | {"CheckID":"node-status","Output":"beaten","Status":"warning","Expires":1798631387}
+           | ## /consul/data/checks/state/545ea538461003efdc8c81c244531b003f6f26cfccf6c0073b3239fdedf49446
+           | {"CheckID":"node","Output":"beaten","Status":"warning","Expires":1798631387}
+           | ## /consul/data/checks/state/8d8bbb52a41a3dabf72a1caa0ffec17ec9d532888a970c7d21fabf8322384478
+           | {"CheckID":"service:web","Output":"beaten","Status":"warning","Expires":1798631386}
+           | ## /consul/data/checks/state/b6ca4d7b453c6d13e187638ca41cd7b1044f2fc268288b210a42d7bef57d3d19
+           | {"CheckID":"service:no-status","Output":"beaten","Status":"warning","Expires":1798631386}
+           | ## /consul/data/checks/state/cba10a8e6bf6dc94edb1e6388908cb0368fb60479e31c3ffd816a95790e2dbee
+           | {"CheckID":"service:http-status","Output":"beaten","Status":"warning","Expires":1798631387}
+           | ## /consul/data/serf/local.snapshot
+           | alive: c1 10.92.91.21:8301
+           | ## /consul/data/services/6d0b801fff605cdf5059fc61e98134532111a5ad45ed7cd762db61ffe9bfd1e8
+           | {"Token":"","Service":{"ID":"http-status","Service":"http-status","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}
+ 114.393 === a restart: the statuses of checks from a file
+ 114.393 === KILL to c1
+ 115.587    c1 has ended, exit code 137
+ 115.587 === c1 starts
+ 117.982    catalog of c1: check.service:no-status.Output: "beaten" -> null; check.service:no-status.Status: "warning" -> "critical"
+ 118.092    catalog of c1: check.service:web.Output: "beaten" -> null; check.service:web.Status: "warning" -> "passing"
+ 119.943       service http-status: {"Service": "http-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 119.943       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 119.943       service web: {"Port": 1, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 119.945       check node: {"Interval": "0s", "Name": "node", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 119.946       check node-status: {"Interval": "0s", "Name": "node-status", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 119.946       check service:http-status: {"Name": "Service 'http-status' check", "Output": "beaten", "ServiceID": "http-status", "ServiceName": "http-status", "Status": "warning", "Type": "ttl"}
+ 119.946       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 119.946       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "passing", "Type": "ttl"}
+ 120.034 c1: PUT /v1/agent/service/register {"Name": "web", "Port": 2, "Check": {"TTL": "2h"}} -> 200
+ 120.067 c1: PUT /v1/agent/service/deregister/http-status  -> 200
+ 120.077 === the service of the file was registered over HTTP with port 2, then a restart
+ 120.077 === KILL to c1
+ 120.151    catalog of c1: -check.service:http-status; -service.http-status; service.web.Port: 1 -> 2
+ 120.973    c1 has ended, exit code 137
+ 120.973 === c1 starts
+ 124.465    catalog of c1: service.web.Port: 2 -> 1
+ 125.286       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 125.286       service web: {"Port": 1, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 125.290       check node: {"Interval": "0s", "Name": "node", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 125.290       check node-status: {"Interval": "0s", "Name": "node-status", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 125.290       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 125.290       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "passing", "Type": "ttl"}
+ 125.424 c1: PUT /v1/agent/service/deregister/web  -> 200
+ 125.447    catalog of c1: -check.service:web; -service.web
+ 125.452       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 125.457       check node: {"Interval": "0s", "Name": "node", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 125.457       check node-status: {"Interval": "0s", "Name": "node-status", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 125.457       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 125.457 === it was deregistered over HTTP, then a restart
+ 125.457 === KILL to c1
+ 126.297    c1 has ended, exit code 137
+ 126.297 === c1 starts
+ 129.887    catalog of c1: +check.service:web; +service.web
+ 130.602       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 130.603       service web: {"Port": 1, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 130.605       check node: {"Interval": "0s", "Name": "node", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 130.606       check node-status: {"Interval": "0s", "Name": "node-status", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 130.606       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 130.606       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "passing", "Type": "ttl"}
+ 130.716 c1: PUT /v1/agent/service/register {"Name": "http", "Port": 2, "Check": {"TTL": "2h"}} -> 200
+ 130.749 c1: PUT /v1/agent/check/pass/service:http?note=beaten  -> 200
+ 130.860    catalog of c1: +check.service:http; +service.http
+ 131.059    files of c1:
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 287 /consul/data/services/e0603c499aae47eb89343ad0ef3178e044c62e70ae2309b35591d1d49a3211ec
+ 131.059 === a service from HTTP that a new file has too, with port 3
+ 131.384 === KILL to c1
+ 132.799    c1 has ended, exit code 137
+ 132.799 === c1 starts
+ 133.399    catalog of c1: service.http.Port: 2 -> 3
+ 137.152       service http: {"Port": 3, "Service": "http", "Weights": {"Passing": 1, "Warning": 1}}
+ 137.152       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 137.152       service web: {"Port": 1, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 137.159       check node: {"Interval": "0s", "Name": "node", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 137.159       check node-status: {"Interval": "0s", "Name": "node-status", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 137.159       check service:http: {"Name": "Service 'http' check", "Output": "beaten", "ServiceID": "http", "ServiceName": "http", "Status": "passing", "Type": "ttl"}
+ 137.159       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 137.159       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "passing", "Type": "ttl"}
+ 137.463    files of c1:
+           | drwx------ consul 4096 /consul/data/services
+ 137.463 === that file is gone again
+ 137.745 === KILL to c1
+ 138.683    c1 has ended, exit code 137
+ 138.683 === c1 starts
+ 139.044    log c1 [WARN]  agent: Failed to restore check: check=service:http error="ServiceID \"http\" does not exist"
+ 139.083    log c1 [INFO]  agent: Deregistered service: service=http
+ 139.094    catalog of c1: -check.service:http; -service.http
+ 139.096    log c1 [INFO]  agent: Deregistered check: check=service:http
+ 142.961       service no-status: {"Service": "no-status", "Weights": {"Passing": 1, "Warning": 1}}
+ 142.961       service web: {"Port": 1, "Service": "web", "Weights": {"Passing": 1, "Warning": 1}}
+ 142.964       check node: {"Interval": "0s", "Name": "node", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 142.964       check node-status: {"Interval": "0s", "Name": "node-status", "Output": "beaten", "Status": "warning", "Timeout": "0s"}
+ 142.964       check service:no-status: {"Name": "Service 'no-status' check", "ServiceID": "no-status", "ServiceName": "no-status", "Status": "critical", "Type": "ttl"}
+ 142.964       check service:web: {"Name": "Service 'web' check", "ServiceID": "web", "ServiceName": "web", "Status": "passing", "Type": "ttl"}
+ 143.060 === the first file is gone too
+ 143.390 === KILL to c1
+ 144.112    c1 has ended, exit code 137
+ 144.112 === c1 starts
+ 145.137    log c1 [INFO]  agent: Deregistered service: service=no-status
+ 145.154    log c1 [INFO]  agent: Deregistered service: service=web
+ 145.161    log c1 [INFO]  agent: Deregistered check: check=node-status
+ 145.171    log c1 [INFO]  agent: Deregistered check: check=service:no-status
+ 145.174    log c1 [INFO]  agent: Deregistered check: check=service:web
+ 145.180    catalog of c1: -check.node-status; -check.service:no-status; -check.service:web; -service.no-status; -service.web
+ 145.187    log c1 [INFO]  agent: Deregistered check: check=node
+ 145.289    catalog of c1: -check.node
+ 149.108    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | drwx------ consul 4096 /consul/data/checks
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 83 /consul/data/checks/state/093550342226b252ca8643d6e9b20ee77f78f0e493d7726823595b81f0857a8d
+           | -rw------- consul 76 /consul/data/checks/state/545ea538461003efdc8c81c244531b003f6f26cfccf6c0073b3239fdedf49446
+           | -rw------- consul 89 /consul/data/checks/state/b6ca4d7b453c6d13e187638ca41cd7b1044f2fc268288b210a42d7bef57d3d19
+           | -rw------- consul 84 /consul/data/checks/state/cc92eb00d7b11e2292346066a8187e6ae056ccc343baa35525d3795f502bc12b
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 225 /consul/data/serf/local.snapshot
+           | drwx------ consul 4096 /consul/data/services
+           | ## /consul/data/checks/state/093550342226b252ca8643d6e9b20ee77f78f0e493d7726823595b81f0857a8d
+           | {"CheckID":"node-status","Output":"beaten","Status":"warning","Expires":1798631387}
+           | ## /consul/data/checks/state/545ea538461003efdc8c81c244531b003f6f26cfccf6c0073b3239fdedf49446
+           | {"CheckID":"node","Output":"beaten","Status":"warning","Expires":1798631387}
+           | ## /consul/data/checks/state/b6ca4d7b453c6d13e187638ca41cd7b1044f2fc268288b210a42d7bef57d3d19
+           | {"CheckID":"service:no-status","Output":"beaten","Status":"warning","Expires":1798631386}
+           | ## /consul/data/checks/state/cc92eb00d7b11e2292346066a8187e6ae056ccc343baa35525d3795f502bc12b
+           | {"CheckID":"service:http","Output":"beaten","Status":"passing","Expires":1798635003}
+           | ## /consul/data/serf/local.snapshot
+           | alive: c1 10.92.91.21:8301
+           | alive: c1 10.92.91.21:8301
+           | alive: c1 10.92.91.21:8301
+           | alive: c1 10.92.91.21:8301
+           | alive: s1 10.92.91.11:8301
+           | clock: 4
+           | alive: c1 10.92.91.21:8301
+           | alive: c1 10.92.91.21:8301
+           | alive: c1 10.92.91.21:8301

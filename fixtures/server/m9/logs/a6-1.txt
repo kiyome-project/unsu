@@ -1,0 +1,302 @@
+   0.747    log c1 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c1 10.92.88.21
+   0.754    log c1 [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   0.754    log c1 [INFO]  agent: Joining cluster...: cluster=LAN
+   0.754    log c1 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.11"]
+   0.755    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+   2.016    log c2 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c2 10.92.88.22
+   2.019    log c2 [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   2.019    log c2 [INFO]  agent: Joining cluster...: cluster=LAN
+   2.019    log c2 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.12"]
+   2.020    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+   2.023    log c2 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.92.88.12
+   2.024    log c2 [INFO]  agent: (LAN) joined: number_of_nodes=1
+   2.024    log c2 [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+   2.024    log c2 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.88.12:8300) (DC: dc1)"
+   2.274    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+   2.475    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+   2.475    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+   2.674    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+   3.834    log c1 [DEBUG] agent.client.memberlist.lan: memberlist: failed to join 10.92.88.11:8301: dial tcp 10.92.88.11:8301: connect: no route to host
+   3.834    log c1 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+   3.834    log c1 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=30s
+  11.775    log c2 [INFO]  agent: Synced node info
+  12.744    log c3 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c3 10.92.88.23
+  12.747    log c3 [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+  12.747    log c3 [INFO]  agent: Joining cluster...: cluster=LAN
+  12.747    log c3 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.12"]
+  12.748    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  12.749    log c3 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c2 10.92.88.22
+  12.749    log c3 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.92.88.12
+  12.749    log c3 [INFO]  agent: (LAN) joined: number_of_nodes=1
+  12.749    log c3 [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+  12.749    log c3 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.88.12:8300) (DC: dc1)"
+  12.783 c1: PUT /v1/agent/service/register {"Name": "own", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+  12.797 c1: PUT /v1/agent/service/register {"Name": "going", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+  12.807 c2: PUT /v1/agent/service/register {"Name": "own", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+  12.821    log c2 [INFO]  agent: Synced service: service=own
+  12.824 c2: PUT /v1/agent/service/register {"Name": "going", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+  12.837    log c2 [INFO]  agent: Synced service: service=going
+  12.840 c3: PUT /v1/agent/service/register {"Name": "own", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+  12.853    log c3 [INFO]  agent: Synced node info
+  12.858    log c3 [INFO]  agent: Synced service: service=own
+  12.860 c3: PUT /v1/agent/service/register {"Name": "going", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+  12.874    log c2 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c3 10.92.88.23
+  12.874    log c3 [INFO]  agent: Synced service: service=going
+  12.877 s1: PUT /v1/kv/a "1" -> 200 true
+  12.947    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.017    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.018    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.074    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.074    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.146    log c2 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.218    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  13.274    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+  15.950 === never a server: what c1 answers
+  15.951    c1 GET /v1/status/leader: 500 after 0.00 and 0.01 s: No known Consul servers
+  15.952    c1 GET /v1/status/peers: 500 after 0.01 and 0.00 s: No known Consul servers
+  15.955    c1 GET /v1/agent/self: 200 after 0.01 and 0.01 s: {"Config":{"Datacenter":"dc1","PrimaryDatacenter":"dc1","NodeName":"c1","NodeID":"00000000-0000-4000-8000-000000000901","Revision":"294ca169","Server"
+  15.956    c1 GET /v1/agent/members: 200 after 0.00 and 0.02 s: [{"Name":"c1","Addr":"10.92.88.21","Port":8301,"Tags":{"build":"2.1.1:294ca169","dc":"dc1","id":"00000000-0000-4000-8000-000000000901","role":"node","
+  15.958    c1 GET /v1/agent/services: 200 after 0.01 and 0.01 s: {"going":{"ID":"going","Service":"going","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Data
+  15.960    c1 GET /v1/agent/checks: 200 after 0.01 and 0.01 s: {"service:going":{"Node":"c1","CheckID":"service:going","Name":"Service 'going' check","Status":"passing","Notes":"","Output":"","ServiceID":"going","
+  15.963    c1 GET /v1/agent/service/own: 200 after 0.00 and 0.01 s: {"ID":"own","Service":"own","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"ContentHash":"41f {"X-Consul-Contenthash": "41f518f2251f9d8b"}
+  15.964    c1 GET /v1/agent/health/service/name/own: 200 after 0.00 and 0.01 s: [{"AggregatedStatus":"passing","Service":{"ID":"own","Service":"own","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"En {"X-Consul-Reason": "passing"}
+  15.966    c1 GET /v1/agent/version: 200 after 0.01 and 0.01 s: {"SHA":"294ca169","BuildDate":"2026-11-30T11:31:51Z","HumanVersion":"2.1.1","FIPS":""}
+  15.967    c1 GET /v1/agent/host: 200 after 0.01 and 0.01 s: {"Memory":{"total":66834104320,"available":55779803136,"used":9532698624,"usedPercent":14.263224922350542,"free":35457814528,"active":12988456960,"ina
+  15.968    c1 GET /v1/agent/metrics: 200 after 0.00 and 0.01 s: {"Timestamp":"2026-12-30 10:24:10 +0000 UTC","Gauges":[{"Name":"consul.c1.runtime.alloc_bytes","Value":11686576,"Labels":{}},{"Name":"consul.c1.runtim
+  15.969    c1 GET /v1/agent/connect/ca/roots: 500 after 0.01 and 0.01 s: No known Consul servers
+  15.971    c1 GET /v1/kv/a: 500 after 0.01 and 0.01 s: No known Consul servers
+  15.972    c1 GET /v1/kv/a?stale: 500 after 0.01 and 0.01 s: No known Consul servers
+  15.973    c1 GET /v1/kv/a?consistent: 500 after 0.01 and 0.00 s: No known Consul servers
+  15.975    c1 GET /v1/kv/a?index=5&wait=5s: 500 after 0.01 and 0.01 s: No known Consul servers
+  15.977    c1 GET /v1/kv/?keys: 500 after 0.01 and 0.00 s: No known Consul servers
+  15.981    c1 GET /v1/catalog/datacenters: 500 after 0.02 and 0.01 s: No known Consul servers
+  15.985    c1 GET /v1/catalog/nodes: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  15.985    c1 GET /v1/catalog/services: 500 after 0.01 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  15.992    c1 GET /v1/catalog/services?cached: 500 after 0.01 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  15.992    c1 GET /v1/catalog/service/own: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  15.994    c1 GET /v1/catalog/node/s1: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  15.996    c1 GET /v1/health/service/own: 500 after 0.01 and 0.02 s: No known Consul servers
+  15.997    c1 GET /v1/health/service/own?stale: 500 after 0.01 and 0.01 s: No known Consul servers
+  15.999    c1 GET /v1/health/service/own?cached: 503 after 11.25 and 11.13 s: max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses
+  16.002    c1 GET /v1/health/service/own?index=5&wait=5s: 200 after 5.01 and 5.00 s: [] {"X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "streaming"}
+  16.003    c1 GET /v1/health/node/s1: 500 after 0.01 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.004    c1 GET /v1/health/state/any: 500 after 0.01 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.010    c1 GET /v1/session/list: 500 after 0.01 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.013    c1 GET /v1/query: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.014    c1 GET /v1/query/x/execute: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.019    c1 GET /v1/coordinate/nodes: 500 after 0.00 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.021    c1 GET /v1/coordinate/datacenters: 500 after 0.00 and 0.01 s: No known Consul servers
+  16.022    c1 GET /v1/event/list: 200 after 0.00 and 0.01 s: [] {"X-Consul-Index": "1"}
+  16.025    c1 GET /v1/operator/raft/configuration: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.026    c1 GET /v1/operator/raft/configuration?stale: 500 after 0.01 and 0.02 s: No known Consul servers
+  16.027    c1 GET /v1/operator/autopilot/health: 500 after 0.01 and 0.02 s: No known Consul servers
+  16.028    c1 GET /v1/operator/autopilot/configuration: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.029    c1 GET /v1/operator/keyring: 500 after 0.02 and 0.01 s: No known Consul servers
+  16.030    c1 GET /v1/snapshot: 500 after 0.01 and 0.01 s: b'No known Consul servers'
+  16.032    c1 GET /v1/snapshot?stale: 500 after 0.01 and 0.02 s: b'No known Consul servers'
+  16.034    c1 GET /v1/internal/ui/nodes: 500 after 0.02 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  16.037    c1 GET /v1/kv/a?dc=other: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.041    c1 GET /ui/: 404 after 0.01 and 0.01 s: b"Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'\n"
+  16.046    c1 PUT /v1/kv/a: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.048    c1 DELETE /v1/kv/a: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.049    c1 PUT /v1/session/create: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.050    c1 PUT /v1/txn: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.053    c1 PUT /v1/catalog/register: 500 after 0.00 and 0.01 s: No known Consul servers
+  16.054    c1 PUT /v1/catalog/deregister: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.057    c1 POST /v1/query: 500 after 0.01 and 0.00 s: No known Consul servers
+  16.058    c1 PUT /v1/event/fire/e: 500 after 0.01 and 0.01 s: No known Consul servers
+  16.060    c1 POST /v1/operator/raft/transfer-leader: 503 after 0.01 and 0.00 s: resolver error: resolver produced no addresses
+  16.061    c1 PUT /v1/coordinate/update: 500 after 0.01 and 0.00 s: No known Consul servers
+  16.065    c1 PUT /v1/snapshot: 500 after 0.02 and 0.00 s: b'No known Consul servers'
+  17.873    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  27.248 c1: PUT /v1/agent/service/register {"Name": "made-without", "Check": {"TTL": "1h"}} -> 200
+  27.263 c1: PUT /v1/agent/check/pass/service:made-without?note=fine  -> 200
+  27.265 c1: PUT /v1/agent/service/deregister/going  -> 200
+  27.266    log c1 [DEBUG] agent: removed check: check=service:going
+  27.266    log c1 [DEBUG] agent: removed service: service=going
+  27.267 c1: PUT /v1/agent/check/pass/service:own?note=beat-without  -> 200
+  27.269 === KILL to s1
+  27.750    s1 has ended, exit code 137
+  27.750 === at once after the only server was killed: what c2 answers
+  27.751    c2 GET /v1/status/leader: 500 after 9.82 and 9.73 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.751    c2 GET /v1/status/peers: 500 after 9.85 and 9.76 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.752    c2 GET /v1/agent/self: 200 after 0.01 and 0.01 s: {"Config":{"Datacenter":"dc1","PrimaryDatacenter":"dc1","NodeName":"c2","NodeID":"00000000-0000-4000-8000-000000000903","Revision":"294ca169","Server"
+  27.753    c2 GET /v1/agent/members: 200 after 0.00 and 0.01 s: [{"Name":"c2","Addr":"10.92.88.22","Port":8301,"Tags":{"build":"2.1.1:294ca169","dc":"dc1","id":"00000000-0000-4000-8000-000000000903","role":"node","
+  27.756    c2 GET /v1/agent/services: 200 after 0.00 and 0.01 s: {"going":{"ID":"going","Service":"going","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Data
+  27.758    c2 GET /v1/agent/checks: 200 after 0.01 and 0.02 s: {"service:going":{"Node":"c2","CheckID":"service:going","Name":"Service 'going' check","Status":"passing","Notes":"","Output":"","ServiceID":"going","
+  27.759    c2 GET /v1/agent/service/own: 200 after 0.01 and 0.00 s: {"ID":"own","Service":"own","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"ContentHash":"41f {"X-Consul-Contenthash": "41f518f2251f9d8b"}
+  27.759    c2 GET /v1/agent/health/service/name/own: 200 after 0.01 and 0.02 s: [{"AggregatedStatus":"passing","Service":{"ID":"own","Service":"own","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"En {"X-Consul-Reason": "passing"}
+  27.761    c2 GET /v1/agent/version: 200 after 0.01 and 0.01 s: {"SHA":"294ca169","BuildDate":"2026-11-30T11:31:51Z","HumanVersion":"2.1.1","FIPS":""}
+  27.763    c2 GET /v1/agent/host: 200 after 0.02 and 0.01 s: {"Memory":{"total":66834104320,"available":56139997184,"used":9189601280,"usedPercent":13.749868234936496,"free":35808362496,"active":12835700736,"ina
+  27.764    c2 GET /v1/agent/metrics: 200 after 0.01 and 0.01 s: {"Timestamp":"2026-12-30 10:24:20 +0000 UTC","Gauges":[{"Name":"consul.c2.runtime.alloc_bytes","Value":13804416,"Labels":{}},{"Name":"consul.c2.runtim
+  27.766    c2 GET /v1/agent/connect/ca/roots: 500 after 9.84 and 9.73 s: No known Consul servers   the second time 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.767    c2 GET /v1/kv/a: 500 after 9.84 and 9.73 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.770    c2 GET /v1/kv/a?stale: 500 after 9.82 and 9.74 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.772    c2 GET /v1/kv/a?consistent: 500 after 9.84 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.772    c2 GET /v1/kv/a?index=5&wait=5s: 500 after 9.82 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.773    c2 GET /v1/kv/?keys: 500 after 9.81 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.774    c2 GET /v1/catalog/datacenters: 500 after 9.81 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.775    c2 GET /v1/catalog/nodes: 500 after 9.84 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.777    c2 GET /v1/catalog/services: 500 after 9.84 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.779    c2 GET /v1/catalog/services?cached: 200 after 0.00 and 0.02 s: {"consul":[],"going":[],"own":[]} {"X-Cache": "HIT", "X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "27", "X-Consul-Knownleader": "true", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.780    c2 GET /v1/catalog/service/own: 500 after 9.83 and 9.71 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.783    c2 GET /v1/catalog/node/s1: 500 after 9.82 and 9.73 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.785    c2 GET /v1/health/service/own: 500 after 9.81 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.786    c2 GET /v1/health/service/own?stale: 500 after 9.82 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.786    c2 GET /v1/health/service/own?cached: 200 after 0.00 and 0.02 s: [{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c2","Address":"10.92.88.22","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.88.22","l {"X-Cache": "HIT", "X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "26", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "streaming"}
+  27.788    c2 GET /v1/health/service/own?index=5&wait=5s: 200 after 0.00 and 0.04 s: [{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c2","Address":"10.92.88.22","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.88.22","l {"X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "26", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "streaming"}
+  27.791    c2 GET /v1/health/node/s1: 500 after 9.81 and 9.70 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.792    c2 GET /v1/health/state/any: 500 after 9.82 and 9.67 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.793    c2 GET /v1/session/list: 500 after 9.81 and 9.70 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.795    c2 GET /v1/query: 500 after 9.80 and 9.72 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.796    c2 GET /v1/query/x/execute: 500 after 9.82 and 9.71 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.797    c2 GET /v1/coordinate/nodes: 500 after 9.80 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.799    c2 GET /v1/coordinate/datacenters: 500 after 9.80 and 9.70 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.801    c2 GET /v1/event/list: 200 after 0.00 and 0.04 s: [] {"X-Consul-Index": "1"}
+  27.802    c2 GET /v1/operator/raft/configuration: 500 after 9.81 and 9.71 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.804    c2 GET /v1/operator/raft/configuration?stale: 500 after 9.78 and 9.70 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.805    c2 GET /v1/operator/autopilot/health: 500 after 9.81 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.807    c2 GET /v1/operator/autopilot/configuration: 500 after 9.80 and 9.71 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.808    c2 GET /v1/operator/keyring: 500 after 9.80 and 9.66 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.810    c2 GET /v1/snapshot: 500 after 10.00 and 10.03 s: b'dial tcp 10.92.88.22:0->10.92.88.12:8300: i/o timeout'
+  27.812    c2 GET /v1/snapshot?stale: 500 after 10.01 and 10.03 s: b'dial tcp 10.92.88.22:0->10.92.88.12:8300: i/o timeout'
+  27.814    c2 GET /v1/internal/ui/nodes: 500 after 9.79 and 9.66 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  27.816    c2 GET /v1/kv/a?dc=other: 500 after 9.79 and 9.67 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.818    c2 GET /ui/: 404 after 0.00 and 0.02 s: b"Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'\n"
+  27.821    c2 PUT /v1/kv/a: 500 after 9.77 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.824    c2 DELETE /v1/kv/a: 500 after 9.77 and 9.70 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.825    c2 PUT /v1/session/create: 500 after 9.77 and 9.67 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.834    c2 PUT /v1/txn: 500 after 9.76 and 9.67 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.835    c2 PUT /v1/catalog/register: 500 after 9.77 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.837    c2 PUT /v1/catalog/deregister: 500 after 9.75 and 9.69 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.838    c2 POST /v1/query: 500 after 9.75 and 9.66 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.840    c2 PUT /v1/event/fire/e: 500 after 9.78 and 9.68 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.843    c2 POST /v1/operator/raft/transfer-leader: 503 after 0.00 and 0.01 s: connection error: desc = "transport: Error while dialing: dial tcp 10.92.88.22:0->10.92.88.12:8300: connect: connection refused"
+  27.844    c2 PUT /v1/coordinate/update: 500 after 9.74 and 9.68 s: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection
+  27.845    c2 PUT /v1/snapshot: 500 after 10.00 and 10.01 s: b'dial tcp 10.92.88.22:0->10.92.88.12:8300: i/o timeout'
+  32.747    log c3 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.88.12:8300) (DC: dc1)"
+  32.946    log c2 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.88.12:8300) (DC: dc1)"
+  33.834    log c1 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.11"]
+  35.576    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  36.886    log c1 [DEBUG] agent.client.memberlist.lan: memberlist: failed to join 10.92.88.11:8301: dial tcp 10.92.88.11:8301: connect: no route to host
+  36.886    log c1 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+  36.886    log c1 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=30s
+  37.943 === again, the server is failed in the pool: what c2 answers
+  37.944    c2 GET /v1/status/leader: 500 after 0.01 and 0.01 s: No known Consul servers
+  37.946    c2 GET /v1/status/peers: 500 after 0.01 and 0.01 s: No known Consul servers
+  37.946    c2 GET /v1/agent/self: 200 after 0.01 and 0.01 s: {"Config":{"Datacenter":"dc1","PrimaryDatacenter":"dc1","NodeName":"c2","NodeID":"00000000-0000-4000-8000-000000000903","Revision":"294ca169","Server"
+  37.948    c2 GET /v1/agent/members: 200 after 0.00 and 0.01 s: [{"Name":"c2","Addr":"10.92.88.22","Port":8301,"Tags":{"build":"2.1.1:294ca169","dc":"dc1","id":"00000000-0000-4000-8000-000000000903","role":"node","
+  37.950    c2 GET /v1/agent/services: 200 after 0.01 and 0.01 s: {"going":{"ID":"going","Service":"going","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Data
+  37.953    c2 GET /v1/agent/checks: 200 after 0.01 and 0.01 s: {"service:going":{"Node":"c2","CheckID":"service:going","Name":"Service 'going' check","Status":"passing","Notes":"","Output":"","ServiceID":"going","
+  37.954    c2 GET /v1/agent/service/own: 200 after 0.01 and 0.02 s: {"ID":"own","Service":"own","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"ContentHash":"41f {"X-Consul-Contenthash": "41f518f2251f9d8b"}
+  37.955    c2 GET /v1/agent/health/service/name/own: 200 after 0.02 and 0.01 s: [{"AggregatedStatus":"passing","Service":{"ID":"own","Service":"own","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"En {"X-Consul-Reason": "passing"}
+  37.956    c2 GET /v1/agent/version: 200 after 0.01 and 0.01 s: {"SHA":"294ca169","BuildDate":"2026-11-30T11:31:51Z","HumanVersion":"2.1.1","FIPS":""}
+  37.960    c2 GET /v1/agent/host: 200 after 0.01 and 0.01 s: {"Memory":{"total":66834104320,"available":55872061440,"used":9457811456,"usedPercent":14.151175589510764,"free":35642372096,"active":13345464320,"ina
+  37.961    c2 GET /v1/agent/metrics: 200 after 0.01 and 0.01 s: {"Timestamp":"2026-12-30 10:24:30 +0000 UTC","Gauges":[{"Name":"consul.c2.cache.entries_count","Value":2,"Labels":{}},{"Name":"consul.c2.consul.cache.
+  37.962    c2 GET /v1/agent/connect/ca/roots: 500 after 0.00 and 0.02 s: No known Consul servers
+  37.963    c2 GET /v1/kv/a: 500 after 0.01 and 0.00 s: No known Consul servers
+  37.965    c2 GET /v1/kv/a?stale: 500 after 0.02 and 0.01 s: No known Consul servers
+  37.966    c2 GET /v1/kv/a?consistent: 500 after 0.02 and 0.01 s: No known Consul servers
+  37.969    c2 GET /v1/kv/a?index=5&wait=5s: 500 after 0.01 and 0.01 s: No known Consul servers
+  37.971    c2 GET /v1/kv/?keys: 500 after 0.02 and 0.01 s: No known Consul servers
+  37.972    c2 GET /v1/catalog/datacenters: 500 after 0.00 and 0.01 s: No known Consul servers
+  37.974    c2 GET /v1/catalog/nodes: 500 after 0.01 and 0.03 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  37.976    c2 GET /v1/catalog/services: 500 after 0.00 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  37.978    c2 GET /v1/catalog/services?cached: 200 after 0.01 and 0.01 s: {"consul":[],"going":[],"own":[]} {"X-Cache": "HIT", "X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "27", "X-Consul-Knownleader": "true", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  37.978    c2 GET /v1/catalog/service/own: 500 after 0.01 and 0.00 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  37.981    c2 GET /v1/catalog/node/s1: 500 after 0.01 and 0.00 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  37.982    c2 GET /v1/health/service/own: 500 after 0.01 and 0.02 s: No known Consul servers
+  37.988    c2 GET /v1/health/service/own?stale: 500 after 0.01 and 0.03 s: No known Consul servers
+  37.990    c2 GET /v1/health/service/own?cached: 200 after 0.01 and 0.01 s: [{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c2","Address":"10.92.88.22","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.88.22","l {"X-Cache": "HIT", "X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "26", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "streaming"}
+  37.993    c2 GET /v1/health/service/own?index=5&wait=5s: 200 after 0.01 and 0.00 s: [{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c2","Address":"10.92.88.22","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.88.22","l {"X-Consul-Effective-Consistency": "leader", "X-Consul-Index": "26", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "streaming"}
+  38.000    c2 GET /v1/health/node/s1: 500 after 0.02 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.002    c2 GET /v1/health/state/any: 500 after 0.01 and 0.02 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.003    c2 GET /v1/session/list: 500 after 0.01 and 0.00 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.006    c2 GET /v1/query: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.007    c2 GET /v1/query/x/execute: 500 after 0.01 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.008    c2 GET /v1/coordinate/nodes: 500 after 0.00 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.010    c2 GET /v1/coordinate/datacenters: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.012    c2 GET /v1/event/list: 200 after 0.00 and 0.01 s: [] {"X-Consul-Index": "1"}
+  38.014    c2 GET /v1/operator/raft/configuration: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.017    c2 GET /v1/operator/raft/configuration?stale: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.021    c2 GET /v1/operator/autopilot/health: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.025    c2 GET /v1/operator/autopilot/configuration: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.029    c2 GET /v1/operator/keyring: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.032    c2 GET /v1/snapshot: 500 after 0.01 and 0.01 s: b'No known Consul servers'
+  38.034    c2 GET /v1/snapshot?stale: 500 after 0.01 and 0.01 s: b'No known Consul servers'
+  38.035    c2 GET /v1/internal/ui/nodes: 500 after 0.00 and 0.01 s: No known Consul servers {"X-Consul-Index": "1", "X-Consul-Knownleader": "false", "X-Consul-Lastcontact": "0", "X-Consul-Query-Backend": "blocking-query"}
+  38.037    c2 GET /v1/kv/a?dc=other: 500 after 0.02 and 0.01 s: No known Consul servers
+  38.040    c2 GET /ui/: 404 after 0.01 and 0.01 s: b"Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'\n"
+  38.041    c2 PUT /v1/kv/a: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.042    c2 DELETE /v1/kv/a: 500 after 0.01 and 0.02 s: No known Consul servers
+  38.045    c2 PUT /v1/session/create: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.050    c2 PUT /v1/txn: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.052    c2 PUT /v1/catalog/register: 500 after 0.00 and 0.01 s: No known Consul servers
+  38.055    c2 PUT /v1/catalog/deregister: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.058    c2 POST /v1/query: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.061    c2 PUT /v1/event/fire/e: 500 after 0.01 and 0.00 s: No known Consul servers
+  38.062    c2 POST /v1/operator/raft/transfer-leader: 503 after 0.01 and 0.00 s: resolver error: resolver produced no addresses
+  38.063    c2 PUT /v1/coordinate/update: 500 after 0.01 and 0.01 s: No known Consul servers
+  38.066    c2 PUT /v1/snapshot: 500 after 0.02 and 0.01 s: b'No known Consul servers'
+  38.196 c2: PUT /v1/agent/service/register {"Name": "made-without", "Check": {"TTL": "1h"}} -> 200
+  38.211    log c2 [ERROR] agent.anti_entropy: failed to sync changes:
+  38.216 c2: PUT /v1/agent/check/pass/service:made-without?note=fine  -> 200
+  38.217    log c2 [ERROR] agent.anti_entropy: failed to sync changes:
+  38.220 c2: PUT /v1/agent/service/deregister/going  -> 200
+  38.221    log c2 [DEBUG] agent: removed check: check=service:going
+  38.221    log c2 [DEBUG] agent: removed service: service=going
+  38.223    log c2 [ERROR] agent.anti_entropy: failed to sync changes:
+  38.223    log c2 [ERROR] agent.anti_entropy: failed to sync changes:
+  38.223 c2: PUT /v1/agent/check/pass/service:own?note=beat-without  -> 200
+  38.226 === c2 is killed too and starts without a server
+  38.226 === KILL to c2
+  38.699    c2 has ended, exit code 137
+  38.699 === c2 starts
+  38.976    log c2 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c2 10.92.88.22
+  38.977    log c2 [INFO]  agent.client.serf.lan: serf: Attempting re-join to previously known node: c3: 10.92.88.23:8301
+  38.980    log c2 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c3 10.92.88.23
+  38.980    log c2 [INFO]  agent.client.serf.lan: serf: Re-joined to previously known node: c3: 10.92.88.23:8301
+  38.989    log c2 [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+  38.989    log c2 [INFO]  agent: Joining cluster...: cluster=LAN
+  38.989    log c2 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.12"]
+  38.990    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  42.038    log c2 [DEBUG] agent.client.memberlist.lan: memberlist: failed to join 10.92.88.12:8301: dial tcp 10.92.88.12:8301: connect: no route to host
+  42.038    log c2 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+  42.038    log c2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=30s
+  43.918    c2 has 200 {"service:made-without":{"Node":"c2","CheckID":"service:made-without","Name":"Service 'made-without' check","Status":"passing","Notes":"","Output":"fine","ServiceID":"made-without","ServiceName":"made-without","ServiceTags":[],"Type":"ttl","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"
+  43.918 c2: PUT /v1/agent/service/register {"Name": "made-late"} -> 200
+  43.929 c2: PUT /v1/agent/service/register {"Name": "made-later"} -> 200
+  43.938 === s1 starts
+  44.411    log c2 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.92.88.12
+  44.411    log c2 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.88.12:8300) (DC: dc1)"
+  44.411    log c3 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.92.88.12
+  44.411    log c3 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.88.12:8300) (DC: dc1)"
+  53.353    log c2 [INFO]  agent: Synced node info
+  53.360    log c2 [INFO]  agent: Synced service: service=made-without
+  53.367    log c2 [INFO]  agent: Synced service: service=made-late
+  53.375    log c2 [INFO]  agent: Synced service: service=made-later
+  53.385    log c2 [INFO]  agent: Deregistered service: service=going
+  53.390    log c2 [INFO]  agent: Deregistered check: check=service:going
+  53.400    log c2 [INFO]  agent: Synced check: check=service:own
+  53.590 === all of c2 is in the catalog 9.7 s after the start of the server: 00000000-0000-4000-8000-000000000903, made-late, made-later, made-without, own
+  54.222    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  55.181    catalog of c2: -check.service:going; +check.service:made-without; check.service:own.Output: null -> "beat-without"; -service.going; +service.made-late; +service.made-later; +service.made-without
+  66.887    log c1 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.11"]
+  66.892    log c1 [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s0 10.92.88.11
+  66.892    log c1 [INFO]  agent: (LAN) joined: number_of_nodes=1
+  66.892    log c1 [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+  66.892    log c1 [INFO]  agent.client: adding server: server="s0 (Addr: tcp/10.92.88.11:8300) (DC: dc1)"
+  67.134    log c1 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c1
+  67.335    log c1 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c1
+  67.335    log c1 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c1
+  67.534    log c1 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c1
+  68.753    log c1 [INFO]  agent: Synced node info
+  68.760    log c1 [INFO]  agent: Synced service: service=own
+  68.765    log c1 [INFO]  agent: Deregistered service: service=going
+  68.772    log c1 [INFO]  agent: Synced service: service=made-without
+  68.887 === all of c1 is in the catalog of the first server it ever sees 15.3 s after its start: 00000000-0000-4000-8000-000000000901, made-without, own
+  72.039    log c2 [INFO]  agent: (LAN) joining: lan_addresses=["10.92.88.12"]
+  73.777    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+  73.810    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+  73.978    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2
+  74.010    log c3 [DEBUG] agent.client.serf.lan: serf: messageJoinType: c2

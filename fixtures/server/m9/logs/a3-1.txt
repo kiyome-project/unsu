@@ -1,0 +1,360 @@
+   8.600 === the IDs and names of checks
+   8.601 PUT /v1/agent/service/register {"Name": "a", "Check": {"TTL": "1h"}} -> 200
+   8.621 PUT /v1/agent/service/register {"Name": "b", "ID": "b/1", "Checks": [{"TTL": "1h"}]} -> 200
+   8.635 PUT /v1/agent/service/register {"Name": "c", "Checks": [{"TTL": "1h"}, {"TTL": "1h"}, {"CheckID": "own", "TTL": "1h"}, {"Name": "named", "TTL": "1h"}]} -> 200
+   8.659 PUT /v1/agent/service/register {"Name": "d", "Check": {"TTL": "1h"}, "Checks": [{"TTL": "1h"}]} -> 200
+   8.677 PUT /v1/agent/service/register {"Name": "e", "Check": {"checkid": "small", "name": "n", "ttl": "1h", "notes": "x", "status": "warning"}, "Tags": ["t"]} -> 200
+   8.695       {"CheckID": "own", "Name": "Service 'c' check", "ServiceID": "c", "ServiceName": "c", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:a", "Name": "Service 'a' check", "ServiceID": "a", "ServiceName": "a", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:b/1", "Name": "Service 'b' check", "ServiceID": "b/1", "ServiceName": "b", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:c:1", "Name": "Service 'c' check", "ServiceID": "c", "ServiceName": "c", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:c:2", "Name": "Service 'c' check", "ServiceID": "c", "ServiceName": "c", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:c:4", "Name": "named", "ServiceID": "c", "ServiceName": "c", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:d:1", "Name": "Service 'd' check", "ServiceID": "d", "ServiceName": "d", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "service:d:2", "Name": "Service 'd' check", "ServiceID": "d", "ServiceName": "d", "Status": "critical", "Type": "ttl"}
+   8.695       {"CheckID": "small", "Name": "n", "Notes": "x", "ServiceID": "e", "ServiceName": "e", "ServiceTags": ["t"], "Status": "warning", "Type": "ttl"}
+   8.735 === a service sent again: which checks stay, and with which status
+   8.782 PUT /v1/agent/service/register {"Name": "s", "Port": 1} -> 200
+   8.795    without a check:
+   8.797       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   8.797       {"CheckID": "k1", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   8.797       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   8.851 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"CheckID": "k1", "TTL": "2h", "Notes": "new"}]} -> 200
+   8.864    with one of them, changed:
+   8.865       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   8.865       {"CheckID": "k1", "Name": "Service 's' check", "Notes": "new", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   8.865       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   8.919 PUT /v1/agent/service/register {"Name": "s", "Check": {"CheckID": "k3", "TTL": "1h"}} -> 200
+   8.933    with another:
+   8.936       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   8.936       {"CheckID": "k1", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   8.936       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   8.936       {"CheckID": "k3", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+   8.998 PUT /v1/agent/service/register?replace-existing-checks {"Name": "s", "Port": 1} -> 200
+   9.015    without a check:
+   9.069 PUT /v1/agent/service/register?replace-existing-checks {"Name": "s", "Checks": [{"CheckID": "k1", "TTL": "2h", "Notes": "new"}]} -> 200
+   9.090    with one of them, changed:
+   9.093       {"CheckID": "k1", "Name": "Service 's' check", "Notes": "new", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.151 PUT /v1/agent/service/register?replace-existing-checks {"Name": "s", "Check": {"CheckID": "k3", "TTL": "1h"}} -> 200
+   9.176    with another:
+   9.178       {"CheckID": "k3", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+   9.242 PUT /v1/agent/service/register?replace-existing-checks=true {"Name": "s", "Port": 1} -> 200
+   9.264    without a check:
+   9.332 PUT /v1/agent/service/register?replace-existing-checks=true {"Name": "s", "Checks": [{"CheckID": "k1", "TTL": "2h", "Notes": "new"}]} -> 200
+   9.354    with one of them, changed:
+   9.357       {"CheckID": "k1", "Name": "Service 's' check", "Notes": "new", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.418 PUT /v1/agent/service/register?replace-existing-checks=true {"Name": "s", "Check": {"CheckID": "k3", "TTL": "1h"}} -> 200
+   9.443    with another:
+   9.446       {"CheckID": "k3", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+   9.516 PUT /v1/agent/service/register?replace-existing-checks=false {"Name": "s", "Port": 1} -> 200
+   9.526    without a check:
+   9.527       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   9.527       {"CheckID": "k1", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.527       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.587 PUT /v1/agent/service/register?replace-existing-checks=false {"Name": "s", "Checks": [{"CheckID": "k1", "TTL": "2h", "Notes": "new"}]} -> 200
+   9.602    with one of them, changed:
+   9.604       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   9.604       {"CheckID": "k1", "Name": "Service 's' check", "Notes": "new", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.604       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.671 PUT /v1/agent/service/register?replace-existing-checks=false {"Name": "s", "Check": {"CheckID": "k3", "TTL": "1h"}} -> 200
+   9.685    with another:
+   9.688       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   9.688       {"CheckID": "k1", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.688       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.688       {"CheckID": "k3", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+   9.750 PUT /v1/agent/service/register?replace-existing-checks=x {"Name": "s", "Port": 1} -> 200
+   9.760    without a check:
+   9.762       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   9.762       {"CheckID": "k1", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.762       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.824 PUT /v1/agent/service/register?replace-existing-checks=x {"Name": "s", "Checks": [{"CheckID": "k1", "TTL": "2h", "Notes": "new"}]} -> 200
+   9.838    with one of them, changed:
+   9.840       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   9.840       {"CheckID": "k1", "Name": "Service 's' check", "Notes": "new", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.840       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.900 PUT /v1/agent/service/register?replace-existing-checks=x {"Name": "s", "Check": {"CheckID": "k3", "TTL": "1h"}} -> 200
+   9.915    with another:
+   9.917       {"CheckID": "apart", "Interval": "0s", "Name": "apart", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+   9.917       {"CheckID": "k1", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.917       {"CheckID": "k2", "Name": "Service 's' check", "Output": "before", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+   9.917       {"CheckID": "k3", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+   9.930 === the same service with a status in the definition, after a beat with another one
+   9.930 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+   9.944 PUT /v1/agent/check/warn/service:s?note=beat -> 200
+   9.951 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+   9.963       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "beat", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+   9.963 PUT /v1/agent/service/register?replace-existing-checks {"Name": "s", "Check": {"TTL": "1h", "Status": "passing"}} -> 200
+   9.975       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "beat", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+   9.976 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "critical"}} -> 200
+   9.986 PUT /v1/agent/check/warn/service:s?note=beat -> 200
+   9.989 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "critical"}} -> 200
+  10.002       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "beat", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.002 PUT /v1/agent/service/register?replace-existing-checks {"Name": "s", "Check": {"TTL": "1h", "Status": "critical"}} -> 200
+  10.014       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "beat", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.025 === a check: its ID, its service
+  10.025 PUT /v1/agent/check/register {"Name": "only a name", "TTL": "1h"} -> 200
+  10.034 PUT /v1/agent/check/register {"CheckID": "ci", "ID": "i", "Name": "both IDs", "TTL": "1h"} -> 400 Request decode failed: json: unknown field "CheckID"
+  10.036 PUT /v1/agent/check/register {"CheckID": "ci", "Name": "CheckID alone", "TTL": "1h"} -> 400 Request decode failed: json: unknown field "CheckID"
+  10.039 PUT /v1/agent/check/register {"Name": "x", "ServiceID": "nope", "TTL": "1h"} -> 404 ServiceID "nope" does not exist
+  10.041 PUT /v1/agent/service/register {"Name": "s", "ID": "s1", "Tags": ["t"]} -> 200
+  10.055 PUT /v1/agent/check/register {"Name": "x", "ServiceID": "s1", "TTL": "1h"} -> 200
+  10.064 PUT /v1/agent/check/register {"Name": "x", "ServiceID": "s1", "TTL": "2h", "Status": "passing"} -> 200
+  10.078 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h"} -> 200
+  10.089       {"CheckID": "only a name", "Interval": "0s", "Name": "only a name", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  10.089       {"CheckID": "x", "Interval": "0s", "Name": "x", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  10.112 === a check that is refused
+  10.113 PUT /v1/agent/check/register {"TTL": "1h"} -> 400 Missing check name
+  10.116 PUT /v1/agent/check/register {"Name": "x"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.118 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h", "Status": "good"} -> 400 Bad check status
+  10.120 PUT /v1/agent/check/register {"Name": "x", "TTL": "x"} -> 400 Request decode failed: time: invalid duration "x"
+  10.123 PUT /v1/agent/check/register {"Name": "x", "TTL": "0s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.125 PUT /v1/agent/check/register {"Name": "x", "TTL": "-1s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.127 PUT /v1/agent/check/register {"Name": "x", "TTL": 5} -> 200
+  10.137 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h", "HTTP": "http://127.0.0.1"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  10.139 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h", "Interval": "10s"} -> 400 Invalid check: Interval and TTL cannot both be specified
+  10.142 PUT /v1/agent/check/register {"Name": "x", "HTTP": "http://127.0.0.1"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  10.145 PUT /v1/agent/check/register {"Name": "x", "HTTP": "http://127.0.0.1", "Interval": "10s", "TCP": "127.0.0.1:1"} -> 200
+  10.154 PUT /v1/agent/check/register {"Name": "x", "Interval": "10s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.156 PUT /v1/agent/check/register {"Name": "x", "Args": ["true"], "Interval": "10s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  10.159 PUT /v1/agent/check/register {"Name": "x", "Script": "true", "Interval": "10s"} -> 400 Request decode failed: json: unknown field "Script"
+  10.161 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h", "Nope": 1} -> 400 Request decode failed: json: unknown field "Nope"
+  10.164 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h", "OutputMaxSize": -1} -> 400 Invalid check: MaxOutputMaxSize must be positive
+  10.166 PUT /v1/agent/check/register {"Name": "x", "TTL": "1h", "DeregisterCriticalServiceAfter": "x"} -> 400 Request decode failed: time: invalid duration "x"
+  10.168 PUT /v1/agent/check/register  -> 400 Request decode failed: EOF
+  10.170 PUT /v1/agent/check/register { -> 400 Request decode failed: unexpected EOF
+  10.172 PUT /v1/agent/check/register [] -> 400 Request decode failed: json: cannot unmarshal array into Go value of type struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; ServiceIDSnake string "json:\"service_id\""; H2PingUseTLSSnake bool "json:\"
+  10.172    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.90.1:33026 error="Request decode failed: json: cannot unmarshal array into Go value of type struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string \"json:\\"args\\"\"; ScriptArgsSnake []string \"json:\\"script_args\\"\"; DeregisterCritica
+  10.174 PUT /v1/agent/check/register null -> 400 Missing check name
+  10.177 PUT /v1/agent/check/register {"Name":"x","TTL":"1h"}{} -> 200
+  10.187       {"CheckID": "x", "Interval": "0s", "Name": "x", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  10.197 === the same inside a service
+  10.197 PUT /v1/agent/service/register {"Name": "s", "Check": {"Name": "x"}} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.199 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"Name": "x"}]} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.202 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "good"}} -> 400 Status for checks must 'passing', 'warning', 'critical'
+  10.205 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"TTL": "1h", "Status": "good"}]} -> 400 Status for checks must 'passing', 'warning', 'critical'
+  10.208 PUT /v1/agent/service/register {"Name": "s", "Check": {}} -> 200
+  10.219 PUT /v1/agent/service/register {"Name": "s", "Checks": [{}]} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.222 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "HTTP": "http://127.0.0.1"}} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  10.224 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"TTL": "1h", "HTTP": "http://127.0.0.1"}]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  10.226 PUT /v1/agent/service/register {"Name": "s", "Check": {"Args": ["true"], "Interval": "10s"}} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  10.230 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"Args": ["true"], "Interval": "10s"}]} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  10.234 PUT /v1/agent/service/register {"Name": "s", "Check": null} -> 200
+  10.241 PUT /v1/agent/service/register {"Name": "s", "Checks": [null]} -> 0 no answer: Remote end closed connection without response
+  10.244 PUT /v1/agent/service/register {"Name": "s", "Check": {"Interval": "10s"}} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.246 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"Interval": "10s"}]} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  10.248 PUT /v1/agent/service/register {"Name": "s", "Checks": [{"CheckID": "k", "TTL": "1h"}, {"CheckID": "k", "TTL": "2h"}]} -> 200
+  10.262       {"CheckID": "k", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.273 === a check ID that another service has
+  10.274 PUT /v1/agent/service/register {"Name": "s", "Check": {"CheckID": "k", "TTL": "1h"}} -> 200
+  10.290 PUT /v1/agent/service/register {"Name": "t", "Check": {"CheckID": "k", "TTL": "1h"}} -> 200
+  10.306       {"CheckID": "k", "Name": "Service 't' check", "ServiceID": "t", "ServiceName": "t", "Status": "critical", "Type": "ttl"}
+  10.306 PUT /v1/agent/service/deregister/t -> 200
+  10.327 === a service that is refused, or not
+  10.328 PUT /v1/agent/service/register {} -> 400 Missing service name
+  10.330 PUT /v1/agent/service/register {"Name": ""} -> 400 Missing service name
+  10.332 PUT /v1/agent/service/register {"ID": "x"} -> 400 Missing service name
+  10.335 PUT /v1/agent/service/register {"Name": "a b"} -> 200
+  10.346 PUT /v1/agent/service/register {"Name": "a.b_c"} -> 200
+  10.359 PUT /v1/agent/service/register {"Name": "\u00e4"} -> 200
+  10.370 PUT /v1/agent/service/register {"Name": "s", "ID": ""} -> 200
+  10.382 PUT /v1/agent/service/register {"Name": "s", "ID": "a b/\u00e4"} -> 200
+  10.394 PUT /v1/agent/service/register {"Name": "s", "Address": "0.0.0.0"} -> 400 Invalid service address
+  10.397 PUT /v1/agent/service/register {"Name": "s", "Address": "[::]"} -> 400 Invalid service address
+  10.400 PUT /v1/agent/service/register {"Name": "s", "Address": "not an address"} -> 200
+  10.410 PUT /v1/agent/service/register {"Name": "s", "Port": -1} -> 200
+  10.421 PUT /v1/agent/service/register {"Name": "s", "Port": 70000} -> 200
+  10.431 PUT /v1/agent/service/register {"Name": "s", "Port": "80"} -> 400 Request decode failed: json: cannot unmarshal string into Go struct field .Alias.Port of type int
+  10.433 PUT /v1/agent/service/register {"Name": "s", "Weights": {"Passing": -1}} -> 400 Invalid Weights: Passing must be greater than 0
+  10.435 PUT /v1/agent/service/register {"Name": "s", "Weights": {"Passing": 0, "Warning": 0}} -> 400 Invalid Weights: Passing must be greater than 0
+  10.437 PUT /v1/agent/service/register {"Name": "s", "Weights": {"Passing": 70000}} -> 400 Invalid Weights: DNS Weight must be between 0 and 65535
+  10.438 PUT /v1/agent/service/register {"Name": "s", "Weights": {}} -> 400 Invalid Weights: Passing must be greater than 0
+  10.440 PUT /v1/agent/service/register {"Name": "s", "Meta": {"a b": "x"}} -> 400 Invalid Service Meta: Couldn't load metadata pair ('a b', 'x'): Key contains invalid characters
+  10.441 PUT /v1/agent/service/register {"Name": "s", "Kind": "x"} -> 200
+  10.451 PUT /v1/agent/service/register {"Name": "s", "Kind": "connect-proxy", "Port": 1} -> 400 Validation failed: 1 error occurred:
+	* Proxy.DestinationServiceName must be non-empty for Connect proxy services
+  10.452 PUT /v1/agent/service/register {"Name": "s", "TaggedAddresses": {"lan": {"Address": "0.0.0.0", "Port": 1}}} -> 200
+  10.461 PUT /v1/agent/service/register {"Name": "s", "Tags": null} -> 200
+  10.470 PUT /v1/agent/service/register {"Name": "s", "Tags": ["x", "x", ""]} -> 200
+  10.479 PUT /v1/agent/service/register {"Name": "s", "Nope": 1} -> 400 Request decode failed: json: unknown field "Nope"
+  10.481 PUT /v1/agent/service/register {"Name": "consul", "Port": 1} -> 200
+  10.489 PUT /v1/agent/service/register {"Name": "x", "ID": "consul"} -> 200
+  10.498 PUT /v1/agent/service/register {"Name": "s", "EnableTagOverride": "x"} -> 400 Request decode failed: json: cannot unmarshal string into Go struct field .Alias.EnableTagOverride of type bool
+  10.500 PUT /v1/agent/service/register  -> 400 Request decode failed: EOF
+  10.502 PUT /v1/agent/service/register { -> 400 Request decode failed: unexpected EOF
+  10.503 PUT /v1/agent/service/register null -> 400 Missing service name
+  10.506    services: {"a b": {"Datacenter": "dc1", "ID": "a b", "Service": "a b", "Weights": {"Passing": 1, "Warning": 1}}, "a b/\u00e4": {"Datacenter": "dc1", "ID": "a b/\u00e4", "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}, "a.b_c": {"Datacenter": "dc1", "ID": "a.b_c", "Service": "a.b_c", "Weights": {"Passing": 1, "Warning": 1}}, "consul": {"Datacenter": "dc1", "ID": "consul", "Service": "x", "Weights": {"Passing": 1, "Warning": 1}}, "s": {"Datacenter": "dc1", "ID": "s", "Service": "s", "Tags": ["x", "x", ""], "Weights": {"Passing": 1, "Warning": 1}}, "\u00e4": {"Datacenter": "dc1", "ID": "\u00e4", "Service": "\u00e4", "Weights": {"Passing": 1, "Warning": 1}}}
+  10.543 === the order of the refusals
+  10.543 PUT /v1/agent/service/register {"Name": "", "Port": -1, "Meta": {"a b": "x"}, "Check": {"TTL": "1h", "Status": "good"}, "Kind": "x", "Weights": {"Passing": -1}, "Address": "0.0.0.0"} -> 400 Missing service name
+  10.544 PUT /v1/agent/service/register {"Name": "s", "Port": -1, "Meta": {"a b": "x"}, "Check": {"TTL": "1h", "Status": "good"}, "Kind": "x", "Weights": {"Passing": -1}, "Address": "0.0.0.0"} -> 400 Invalid service address
+  10.546 PUT /v1/agent/service/register {"Name": "s", "Port": -1, "Meta": {"a b": "x"}, "Check": {"TTL": "1h", "Status": "good"}, "Weights": {"Passing": -1}} -> 400 Invalid Weights: Passing must be greater than 0
+  10.547 PUT /v1/agent/service/register {"Name": "s", "Meta": {"a b": "x"}, "Check": {"TTL": "1h", "Status": "good"}, "Weights": {"Passing": -1}} -> 400 Invalid Weights: Passing must be greater than 0
+  10.549 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "good"}, "Weights": {"Passing": -1}} -> 400 Invalid Weights: Passing must be greater than 0
+  10.550 PUT /v1/agent/service/register {"Name": "s", "Meta": {"a b": "x"}, "Check": {"TTL": "1h", "Status": "good"}, "Kind": "connect-proxy"} -> 400 Invalid Service Meta: Couldn't load metadata pair ('a b', 'x'): Key contains invalid characters
+  10.551 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h", "Status": "good"}, "Kind": "connect-proxy"} -> 400 Validation failed: 2 errors occurred:
+	* Port or SocketPath must be set for a connect-proxy
+	* Proxy.DestinationServiceName must be non-empty for Connect proxy services
+  10.552 PUT /v1/agent/service/register {"Name": "s", "Check": {"HTTP": "http://127.0.0.1", "Status": "good"}} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  10.554    services now: []
+  10.555 PUT /v1/agent/service/register {"Name": "", "Nope": 1} -> 400 Request decode failed: json: unknown field "Nope"
+  10.559 === statuses: pass, warn, fail, update
+  10.559 PUT /v1/agent/service/register {"Name": "s", "Check": {"TTL": "1h"}} -> 200
+  10.572 PUT /v1/agent/check/pass/service:s -> 200
+  10.581       {"CheckID": "service:s", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+  10.581 PUT /v1/agent/check/pass/service:s?note=a%20b -> 200
+  10.583       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "a b", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+  10.584 PUT /v1/agent/check/warn/service:s?note= -> 200
+  10.592       {"CheckID": "service:s", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.592 PUT /v1/agent/check/fail/service:s a body -> 200
+  10.599       {"CheckID": "service:s", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.600 PUT /v1/agent/check/update/service:s {"Status": "passing"} -> 200
+  10.607       {"CheckID": "service:s", "Name": "Service 's' check", "ServiceID": "s", "ServiceName": "s", "Status": "passing", "Type": "ttl"}
+  10.607 PUT /v1/agent/check/update/service:s {"Status": "critical", "Output": "o"} -> 200
+  10.616       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "o", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.616 PUT /v1/agent/check/update/service:s {"Status": "good"} -> 400 Invalid check status: 'good'
+  10.620       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "o", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.620 PUT /v1/agent/check/update/service:s {"Status": "maintenance"} -> 400 Invalid check status: 'maintenance'
+  10.624       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "o", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.624 PUT /v1/agent/check/update/service:s {"Status": ""} -> 400 Invalid check status: ''
+  10.628       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "o", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.628 PUT /v1/agent/check/update/service:s {} -> 400 Invalid check status: ''
+  10.631       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "o", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "ttl"}
+  10.632 PUT /v1/agent/check/update/service:s {"status": "warning", "output": "small"} -> 200
+  10.639       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.639 PUT /v1/agent/check/update/service:s {"Status": "passing", "Nope": 1} -> 400 Request decode failed: json: unknown field "Nope"
+  10.643       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.643 PUT /v1/agent/check/update/service:s  -> 400 Request decode failed: EOF
+  10.647       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.648 PUT /v1/agent/check/update/service:s { -> 400 Request decode failed: unexpected EOF
+  10.652       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.652 PUT /v1/agent/check/update/nope {"Status": "passing"} -> 404 Unknown check ID "nope". Ensure that the check ID is passed, not the check name.
+  10.656       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.656 PUT /v1/agent/check/update/nope {"Status": "good"} -> 400 Invalid check status: 'good'
+  10.660       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.660 PUT /v1/agent/check/pass/ -> 404 Unknown check ID "". Ensure that the check ID is passed, not the check name.
+  10.663       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.663 PUT /v1/agent/check/update/ {"Status": "passing"} -> 404 Unknown check ID "". Ensure that the check ID is passed, not the check name.
+  10.667       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.667 PUT /v1/agent/check/deregister/ -> 404 Unknown check ID "". Ensure that the check ID is passed, not the check name.
+  10.670       {"CheckID": "service:s", "Name": "Service 's' check", "Output": "small", "ServiceID": "s", "ServiceName": "s", "Status": "warning", "Type": "ttl"}
+  10.670 POST /v1/agent/check/pass/service:s -> 405 method POST not allowed {"Allow": "OPTIONS,PUT"}
+  10.672 GET /v1/agent/check/pass/service:s -> 405 method GET not allowed {"Allow": "OPTIONS,PUT"}
+  10.674 PUT /v1/agent/check/update/service:s {"Status": "passing", "Output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -> 200
+  10.683    5000 bytes of Output are kept as 4130: ...'xxxxxxxxxxxxxxxxxxxxxxxxxx ... (captured 4096 of 5000 bytes)'
+  10.684 PUT /v1/agent/check/pass/service:s?note=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy -> 200
+  10.687    5000 bytes of note are kept as 4130
+  10.687 === a beat for a check that is no TTL
+  10.687 PUT /v1/agent/check/register {"Name": "t", "TCP": "127.0.0.1:1", "Interval": "1h"} -> 200
+  10.695 PUT /v1/agent/check/pass/t -> 500 CheckID "t" does not have associated TTL
+  10.697 PUT /v1/agent/check/update/t {"Status": "passing"} -> 500 CheckID "t" does not have associated TTL
+  10.712 === a TTL that runs out
+  10.713 PUT /v1/agent/check/register {"Name": "k", "TTL": "2s"} -> 200
+  10.721 PUT /v1/agent/check/register {"Name": "never", "TTL": "2s", "Status": "passing"} -> 200
+  10.730 PUT /v1/agent/check/pass/k?note=last -> 200
+  12.742    k is critical after 2.01 s
+  13.745       {"CheckID": "k", "Interval": "0s", "Name": "k", "Output": "TTL expired (last output before timeout follows): last", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  13.745       {"CheckID": "never", "Interval": "0s", "Name": "never", "Output": "TTL expired", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  16.748       {"CheckID": "k", "Interval": "0s", "Name": "k", "Output": "TTL expired (last output before timeout follows): last", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  16.748       {"CheckID": "never", "Interval": "0s", "Name": "never", "Output": "TTL expired", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  16.748 PUT /v1/agent/check/pass/k?note=back -> 200
+  16.758       {"CheckID": "k", "Interval": "0s", "Name": "k", "Output": "back", "Status": "passing", "Timeout": "0s", "Type": "ttl"}
+  16.758       {"CheckID": "never", "Interval": "0s", "Name": "never", "Output": "TTL expired", "Status": "critical", "Timeout": "0s", "Type": "ttl"}
+  16.777 === DeregisterCriticalServiceAfter
+  16.778 PUT /v1/agent/service/register {"Name": "never-beaten", "Check": {"TTL": "1h", "DeregisterCriticalServiceAfter": "1s"}} -> 200
+  16.793 PUT /v1/agent/service/register {"Name": "failed", "Check": {"TTL": "1h", "DeregisterCriticalServiceAfter": "1s"}} -> 200
+  16.805 PUT /v1/agent/service/register {"Name": "after-90s", "Check": {"TTL": "1h", "DeregisterCriticalServiceAfter": "90s"}} -> 200
+  16.820 PUT /v1/agent/check/pass/service:failed -> 200
+  19.827 PUT /v1/agent/check/fail/service:failed -> 200
+  90.787    log c1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=failed check=service:failed timeout=1m0s
+  90.863    failed (1s) is gone 71 s after the fail
+ 219.995    still there: ['after-90s', 'never-beaten']
+ 220.109 === the health of a service
+ 220.109 PUT /v1/agent/service/register {"Name": "h", "ID": "h1", "Checks": [{"CheckID": "h1a", "TTL": "1h", "Status": "passing"}, {"CheckID": "h1b", "TTL": "1h", "Status": "passing"}]} -> 200
+ 220.125 PUT /v1/agent/service/register {"Name": "h", "ID": "h2", "Check": {"CheckID": "h2a", "TTL": "1h", "Status": "passing"}} -> 200
+ 220.137 PUT /v1/agent/service/register {"Name": "nocheck"} -> 200
+ 220.148    GET /v1/agent/health/service/id/h1 -> 200 passing h1 ['h1a passing', 'h1b passing'] (passing, application/json)
+ 220.150    GET /v1/agent/health/service/name/h -> 200 passing h1 ['h1a passing', 'h1b passing']; passing h2 ['h2a passing'] (passing, application/json)
+ 220.151    GET /v1/agent/health/service/id/h1?format=text -> 200 passing (passing, text/plain)
+ 220.152    GET /v1/agent/health/service/name/h?format=text -> 200 passing (passing, text/plain)
+ 220.154    GET /v1/agent/health/service/id/nocheck?format=text -> 200 passing (passing, text/plain)
+ 220.156    GET /v1/agent/health/service/name/nocheck -> 200 passing nocheck [] (passing, application/json)
+ 220.156 PUT /v1/agent/check/warn/h1a -> 200
+ 220.165    GET /v1/agent/health/service/id/h1 -> 429 warning h1 ['h1a warning', 'h1b passing'] (warning, application/json)
+ 220.166    GET /v1/agent/health/service/name/h -> 429 warning h1 ['h1a warning', 'h1b passing']; passing h2 ['h2a passing'] (warning, application/json)
+ 220.168    GET /v1/agent/health/service/id/h1?format=text -> 429 warning (warning, text/plain)
+ 220.169    GET /v1/agent/health/service/name/h?format=text -> 429 warning (warning, text/plain)
+ 220.170    GET /v1/agent/health/service/id/nocheck?format=text -> 200 passing (passing, text/plain)
+ 220.171    GET /v1/agent/health/service/name/nocheck -> 200 passing nocheck [] (passing, application/json)
+ 220.172 PUT /v1/agent/check/fail/h2a -> 200
+ 220.181    GET /v1/agent/health/service/id/h1 -> 429 warning h1 ['h1a warning', 'h1b passing'] (warning, application/json)
+ 220.182    GET /v1/agent/health/service/name/h -> 503 warning h1 ['h1a warning', 'h1b passing']; critical h2 ['h2a critical'] (critical, application/json)
+ 220.184    GET /v1/agent/health/service/id/h1?format=text -> 429 warning (warning, text/plain)
+ 220.186    GET /v1/agent/health/service/name/h?format=text -> 503 critical (critical, text/plain)
+ 220.187    GET /v1/agent/health/service/id/nocheck?format=text -> 200 passing (passing, text/plain)
+ 220.189    GET /v1/agent/health/service/name/nocheck -> 200 passing nocheck [] (passing, application/json)
+ 220.189 PUT /v1/agent/check/register {"ID": "node-check", "Name": "node-check", "TTL": "1h"} -> 200
+ 220.197 PUT /v1/agent/check/pass/h1a -> 200
+ 220.204 PUT /v1/agent/check/pass/h2a -> 200
+ 220.211    GET /v1/agent/health/service/id/h1 -> 503 critical h1 ['h1a passing', 'h1b passing', 'node-check critical'] (critical, application/json)
+ 220.213    GET /v1/agent/health/service/name/h -> 503 critical h2 ['h2a passing', 'node-check critical']; critical h1 ['h1a passing', 'h1b passing', 'node-check critical'] (critical, application/json)
+ 220.214    GET /v1/agent/health/service/id/h1?format=text -> 503 critical (critical, text/plain)
+ 220.215    GET /v1/agent/health/service/name/h?format=text -> 503 critical (critical, text/plain)
+ 220.218    GET /v1/agent/health/service/id/nocheck?format=text -> 503 critical (critical, text/plain)
+ 220.220    GET /v1/agent/health/service/name/nocheck -> 503 critical nocheck ['node-check critical'] (critical, application/json)
+ 220.220 PUT /v1/agent/check/deregister/node-check -> 200
+ 220.227 PUT /v1/agent/maintenance?enable=true -> 200
+ 220.238    GET /v1/agent/health/service/id/h1 -> 503 maintenance h1 ['_node_maintenance critical', 'h1a passing', 'h1b passing'] (maintenance, application/json)
+ 220.240    GET /v1/agent/health/service/name/h -> 503 maintenance h1 ['_node_maintenance critical', 'h1a passing', 'h1b passing']; maintenance h2 ['_node_maintenance critical', 'h2a passing'] (maintenance, application/json)
+ 220.242    GET /v1/agent/health/service/id/h1?format=text -> 503 maintenance (maintenance, text/plain)
+ 220.243    GET /v1/agent/health/service/name/h?format=text -> 503 maintenance (maintenance, text/plain)
+ 220.244    GET /v1/agent/health/service/id/nocheck?format=text -> 503 maintenance (maintenance, text/plain)
+ 220.246    GET /v1/agent/health/service/name/nocheck -> 503 maintenance nocheck ['_node_maintenance critical'] (maintenance, application/json)
+ 220.246 PUT /v1/agent/maintenance?enable=false -> 200
+ 220.254 GET /v1/agent/health/service/id/ -> 500 Missing serviceID
+ 220.256 GET /v1/agent/health/service/name/ -> 500 Missing service Name
+ 220.257 GET /v1/agent/health/service/id/h1?format=x -> 200 {"AggregatedStatus":"passing","Service":{"ID":"h1","Service":"h","Tags":[],"Meta":{},"Port":0,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Datacenter":"dc1"},"Checks":[{"Node":"c1","CheckID":"h1b","Name":"Service 'h' check","Status":"passing","Notes":"","Output":"","ServiceID":"h1","ServiceName":"h","ServiceTags":null,"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":0,"ModifyIndex":0},{"Node":"c1","CheckID":"h1a","Name":"Se {"X-Consul-Reason": "passing"}
+ 220.259 GET /v1/agent/health/service/id/nope?format=text -> 404 ServiceId nope not found {"X-Consul-Reason": "ServiceId nope not found"}
+ 220.260 GET /v1/agent/health/service/name/nope?format=text -> 404 ServiceName nope Not Found {"X-Consul-Reason": "ServiceName nope Not Found"}
+ 220.285 === maintenance
+ 220.285 PUT /v1/agent/service/register {"Name": "s"} -> 200
+ 220.296 PUT /v1/agent/service/maintenance/s?enable=true&reason=one -> 200
+ 220.307       {"CheckID": "_service_maintenance:s", "Name": "Service Maintenance Mode", "Notes": "one", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "maintenance"}
+ 220.307 PUT /v1/agent/service/maintenance/s?enable=true&reason=two -> 200
+ 220.310       {"CheckID": "_service_maintenance:s", "Name": "Service Maintenance Mode", "Notes": "one", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "maintenance"}
+ 220.310 PUT /v1/agent/service/maintenance/s?enable=x -> 400 Invalid value for enable: "x"
+ 220.314       {"CheckID": "_service_maintenance:s", "Name": "Service Maintenance Mode", "Notes": "one", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "maintenance"}
+ 220.315 PUT /v1/agent/service/maintenance/s?enable= -> 400 Invalid value for enable: ""
+ 220.318       {"CheckID": "_service_maintenance:s", "Name": "Service Maintenance Mode", "Notes": "one", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "maintenance"}
+ 220.318 PUT /v1/agent/service/maintenance/?enable=true -> 400 Missing service ID
+ 220.324       {"CheckID": "_service_maintenance:s", "Name": "Service Maintenance Mode", "Notes": "one", "ServiceID": "s", "ServiceName": "s", "Status": "critical", "Type": "maintenance"}
+ 220.324 PUT /v1/agent/service/maintenance/s?enable=false -> 200
+ 220.332 PUT /v1/agent/service/maintenance/s?enable=false -> 200
+ 220.335 PUT /v1/agent/maintenance -> 400 Missing value for enable
+ 220.337 PUT /v1/agent/maintenance?enable=x -> 400 Invalid value for enable: "x"
+ 220.352 === the kinds of a token (the word is no secret), and parameters
+ 220.352 PUT /v1/agent/service/register {"Name": "tok", "Port": 7543} -> 200
+ 221.563       the call has Token 'not-a-secret', service tok, Error ''
+ 221.564 PUT /v1/agent/service/register?token=not-a-secret {"Name": "tok", "Port": 7544} -> 200
+ 222.777       the call has Token 'not-a-secret', service tok, Error ''
+ 222.777 PUT /v1/agent/service/register {"Name": "tok", "Port": 7545} -> 200
+ 223.992       the call has Token 'not-a-secret', service tok, Error ''
+ 223.992 PUT /v1/agent/service/register {"Name": "tok", "Token": "in-the-body", "Port": 7547} -> 200
+ 225.206       the call has Token '', service tok, Error ''
+ 225.206 PUT /v1/agent/service/register?ns=x {"Name": "tok", "Port": 7548} -> 400 Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature
+ 226.410 PUT /v1/agent/service/register?partition=x {"Name": "tok", "Port": 7549} -> 400 Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature
+ 227.613 PUT /v1/agent/service/register?index=abc {"Name": "tok", "Port": 7550} -> 200
+ 228.823       the call has Token '', service tok, Error ''
+ 228.824 PUT /v1/agent/service/register?dc=other {"Name": "tok", "Port": 7552} -> 200
+ 230.036       the call has Token '', service tok, Error ''
+ 230.037 GET /v1/agent/service/tok -> 200 {"ID":"tok","Service":"tok","Tags":[],"Meta":{},"Port":7552,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"ContentHash":"7f592244704eb82f","Datacenter":"dc1"} {"X-Consul-Contenthash": "7f592244704eb82f"}
+ 230.039 PUT /v1/agent/service/deregister/tok -> 200
+ 230.048 === methods and paths
+ 230.048 GET /v1/agent/service/register -> 405 method GET not allowed {"Allow": "OPTIONS,PUT"}
+ 230.050 POST /v1/agent/service/register -> 405 method POST not allowed {"Allow": "OPTIONS,PUT"}
+ 230.051 DELETE /v1/agent/service/deregister/x -> 405 method DELETE not allowed {"Allow": "OPTIONS,PUT"}
+ 230.052 PUT /v1/agent/service/deregister/ -> 404 Unknown service ID "". Ensure that the service ID is passed, not the service name.
+ 230.053 PUT /v1/agent/service/deregister/nope -> 404 Unknown service ID "nope". Ensure that the service ID is passed, not the service name.
+ 230.054 PUT /v1/agent/check/deregister/nope -> 404 Unknown check ID "nope". Ensure that the check ID is passed, not the check name.
+ 230.056 GET /v1/agent/service/ -> 404 unknown service ID:
+ 230.057 PUT /v1/agent/services -> 405 method PUT not allowed {"Allow": "OPTIONS,GET"}
+ 230.058 GET /v1/agent/checks?filter=Status%20%3D%3D%20passing -> 200 {}
+ 230.060 GET /v1/agent/services?filter=Nope%20%3D%3D%20x -> 500 Failed to create boolean expression evaluator: Selector "Nope" is not valid

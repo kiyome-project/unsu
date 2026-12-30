@@ -1,0 +1,632 @@
+# What a client agent does
+
+Status: M9r, 2026-12-30: recordings A1 to A9, B1 to B3, S1 and S2 of Consul 2.1.1, two runs each.
+
+## 1. Method
+
+Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.yaml`), its HTTP API, its log at level `debug`, the files in its data directory, and the packets between its agents. No Consul source, release note or changelog was read.
+
+`fixtures/server/m9/` has one script for each case, named after it (`a2.py RUN`), on top of `lab.py`; what a run saw is in `logs/CASE-RUN.txt`, with seconds since its start. Every run has an `--internal` podman network of its own with static addresses, 10.92.86.0/24 and up, joined by address, and removes it with its containers and their volumes. `fake.py` puts members into the pool that do not exist, `stub.py` is a server's RPC port without a server behind it, `sub.py` a client for `Subscribe`. `lab.py` reads the calls on port 8300 from the packets on the bridge, looks at `/v1/catalog/node-services/:node` and `/v1/health/node/:node` of a server ten times a second (*catalog*), and at the agent's own `/v1/agent/services` and `/v1/agent/checks` twenty times a second (*itself*).
+
+Every section ends with the rulings of the M9 plan that it confirms or refutes.
+
+## 2. When an agent syncs (A1)
+
+`a1.py`: a server and three client agents with a `check_update_interval` of 5 min (the default), 10 s and 0; members that do not exist (`fake.py`) make the pool larger. 55 minutes a run.
+
+### 2.1 A change
+
+- **A change over HTTP is sent at once**, before or within some milliseconds of the 200 of its request: the call is on the wire 2 to 16 ms after the request came in. Three changes one after the other are three calls. Nothing is collected.
+- **A request that changes nothing sends nothing**: the same registration, the same status with the same `Output`.
+
+| Change | Call |
+|---|---|
+| a service with a check | **one `Catalog.Register` with `Service` and `Check`** |
+| with several checks | one, with `Service` and the list `Checks` |
+| a field of the service | one with `Service` alone, its checks are not in it; if checks change as well, they are |
+| status or `Output` of a service's check, a check that comes for a service that is there | one with `Check` **and its `Service`** |
+| a check of the node | one with `Check` alone |
+| a service goes | one `Catalog.Deregister` with `ServiceID`; no call for its checks |
+| a check goes | one with `CheckID` |
+
+A maintenance mode is a check like others (`_service_maintenance:ID`).
+
+### 2.2 A new `Output` with the same status
+
+Sent once a second for 11 min, the status always `passing`:
+
+| `check_update_interval` | Calls |
+|---|---|
+| 0 | every beat, at once |
+| 10 s | 59 and 62, 5 to 16 s apart |
+| 5 min | one in run 1, 7 min after the first beat; two in run 2, 3 min after it and 4 min after that |
+
+- So the wait is **the interval, half of it more or less**, drawn anew each time (5 to 15 s, 150 to 450 s).
+- What is sent is the newest `Output`, not the one that started the wait.
+- **The full syncs in between do not send it either**, though the catalog has another `Output`.
+- A new status goes at once, with the `Output` of that moment (2.1).
+
+### 2.3 The full sync
+
+| Alive members | Seconds from one full sync to the next, three agents, two runs |
+|---|---|
+| 4 | 61 to 119 (46 gaps) |
+| 128 | 62 to 118 |
+| 129 | 64 to 175 |
+| 257 | 77 to 237 |
+
+- That is 60 s and a random part on top: **up to 60 s with 128 members or less, up to 120 s from 129 on, up to 180 s with 257**. The least time stays 60 s: it is the spread that grows, not the interval. A change of the member count counts from the next draw on.
+- After the start: at once, if a server is known (section 5.2).
+- After a sync that failed: 15 to 29 s after its last try (section 8.3); without a reachable server the errors come 16 to 61 s apart, as each try takes some seconds of its own.
+- When a server is found again: 1 to 4 s after it (section 7.2).
+
+### 2.4 The tag that says "protocol 3"
+
+`a1tags.py`: one client agent for each set of tags of a server that does not exist.
+
+**It is `vsn_max`.** With `vsn_max` 2 the agent sends no `Coordinate.Update` and logs `[DEBUG] agent: Skipping coordinate updates until servers are upgraded` every 15 to 30 s, also with `vsn` 3. With `vsn_max` 3 it sends them, whatever `vsn` (3), `vsn_min` (3), `raft_vsn` (2) and `build` (1.0.0) say. Without `vsn_max` neither a call nor the line was seen within 70 s.
+
+**Rulings.** M9-Q8 is confirmed in the change at once, the 60 s with a random part of as much again, and the 15 to 30 s after a refusal. The scaling of AE-001 is above. An unsu server must show `vsn_max` 3 to get coordinates.
+
+## 3. What a sync repairs and what it removes (A2)
+
+`a2.py`: a server s1 and a client agent c1 have the same services and checks over HTTP. Then somebody changes the entries of both nodes through `/v1/catalog/register` and `/v1/catalog/deregister`, with `SkipNodeUpdate`, and once without it for the node. The next full sync of each agent repairs all of it in one go; a server's agent works like a client's.
+
+| Changed in the catalog | What the full sync does |
+|---|---|
+| a service the agent does not know (`foreign`), with a check | **deregisters the service, then the check in a request of its own** |
+| a check it does not know: of the node, on a service of the agent's own | deregisters it |
+| a service or a check of its own that is gone | registers it |
+| a field of a service: `Tags`, `Port`, `Meta`, `Address`, `Service`, `Weights`, `TaggedAddresses`, `EnableTagOverride` (true in the catalog, false at the agent) | registers the service with the agent's values |
+| `Tags` of a service with `EnableTagOverride` at the agent | **the catalog's tags stay, and the agent takes them over**: `/v1/agent/service/:id` shows them from then on |
+| `Tags` and `Port` of such a service | one registration with the agent's port and the catalog's tags |
+| a field of a check: `Status`, `Output`, `Notes`, `Name` | registers the check |
+| the node: `NodeMeta`, `TaggedAddresses` | one registration with the node alone, before all others: its own values, so a foreign key of `NodeMeta` is gone |
+| **a service with the ID `consul`** | **stays, on a client too**, with another name and port than the servers have. It was still there after a second full sync. A check on it is removed |
+| a service with the *name* `consul` and another ID | is removed, on a server too |
+| `serfHealth`: name, status, output | the agent leaves it alone. The leader puts it right within a minute, with the service `consul` of its server and the node's `ID` (`server.md` 5) |
+
+The order: `Catalog.NodeServiceList`, `Health.NodeChecks` (both `AllowStale` with `MaxStaleDuration` 2 s), then the node, then the services, then the checks, one request after the other, the services and checks in no fixed order. **What is the same is not sent.** Each registration of a service or check carries `SkipNodeUpdate` and the node's fields.
+
+**After the restore of an older snapshot** the catalog shows the old state until the next full sync: nothing wakes the agent. That was 5 to 72 s here and can be as long as the interval (section 2). Then the service registered since the snapshot is back, the changed one has its new port, the deregistered one is gone. Tags of a service with `EnableTagOverride` are those of the snapshot, as the catalog's count.
+
+A sync that breaks off in the middle: section 8.3. Not tried: a server that is a follower; Connect services.
+
+**Rulings.** M9-Q9 is confirmed but for one row: the service ID `consul` is left alone **on every agent, not on servers only**. That a deregistered service takes its checks with it does not spare the agent a request for each check.
+
+## 4. The agent's routes at their edges (A3)
+
+`a3.py`: one server, HTTP to its own agent; the body, code and answer of each request are in the log.
+
+### 4.1 Check IDs and a service sent again
+
+- **One check in a registration (`Check`, or `Checks` with one) is `service:ID`. Several are `service:ID:1`, `service:ID:2`, ... by position**; `Check` and `Checks` count together, and one with a `CheckID` of its own keeps that but takes a number away. The name is `Service 'NAME' check` unless `Name` is given.
+- **The key for the ID differs**: `CheckID` in a service (`ID` there: 400, unknown field), `ID` for `/v1/agent/check/register` (`CheckID` there: 400, unknown field). Without it the ID is the `Name`.
+- **A service sent again keeps all checks it had**, also those the new body lacks and those registered separately. `?replace-existing-checks` (bare or `=true`) removes every check the body lacks, the separate ones too; `=false` or `=x` counts as absent.
+- **A check that is there keeps its status and `Output` when it is registered again**, whatever `Status`, TTL or `Notes` the new definition has, and with `replace-existing-checks` too.
+- A check ID that belongs to another service, or to the node, is taken over by the last registration without a word.
+- `"Check": {}` or `null` in a service: 200, no check. `"Checks": [{}]`: 400. **`"Checks": [null]` closes the connection without an answer.**
+
+### 4.2 Refusals
+
+Nothing is stored on a refusal. The order for a service: JSON, name, address, weights, meta, kind, checks valid, status of the checks.
+
+| `/v1/agent/service/register` | Answer |
+|---|---|
+| no name | 400 `Missing service name` |
+| `Address` `0.0.0.0` or `[::]` | 400 `Invalid service address` |
+| `Weights` `{}` or `Passing` 0 | 400 `Invalid Weights: Passing must be greater than 0`; the catalog's route takes it |
+| a weight below 0 or above 65535 | 400 `Invalid Weights: DNS Weight must be between 0 and 65535` |
+| bad `Meta` | 400 `Invalid Service Meta: ...` |
+| a proxy without what it needs | 400 `Validation failed: ...` |
+| `Status` of a check | 400 `Status for checks must 'passing', 'warning', 'critical'` |
+| **200:** names with spaces, dots, umlauts; `Port` -1 and 70000; `Kind` `x`; a tagged address `0.0.0.0`; name or ID `consul` | |
+
+| `/v1/agent/check/register` | Answer |
+|---|---|
+| no name | 400 `Missing check name` |
+| no TTL | 400 `Invalid check: TTL must be > 0 for TTL checks` |
+| HTTP, TCP and so on without an interval | 400 `Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks` |
+| both | 400 `Invalid check: Interval and TTL cannot both be specified` |
+| `Status` | 400 `Bad check status` |
+| a negative `OutputMaxSize` | 400 `Invalid check: MaxOutputMaxSize must be positive` |
+| an unknown service | 404 `ServiceID "nope" does not exist` |
+| a script | 500 `Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true` |
+| **200:** `TTL` as the number 5; HTTP and TCP in one check | |
+
+- An unknown field, a duration that is none, an empty or cut body: 400 `Request decode failed: ...`. Something after the JSON object is ignored: 200.
+- Deregistration of what is not there: 404 `Unknown service ID "nope". Ensure that the service ID is passed, not the service name.`, for a check `Unknown check ID "nope". Ensure that the check ID is passed, not the check name.`
+- A wrong method: 405 with `Allow`. `GET /v1/agent/service/`: 404 `unknown service ID: `.
+
+### 4.3 Beats, expiry, critical for too long
+
+- `update`: the status is looked at before the check: 400 `Invalid check status: 'good'`, also for an empty one and `maintenance`; then 404 for an unknown check. The keys may have any case.
+- `Output` and `?note=` are cut to 4096 bytes and end in ` ... (captured 4096 of 5000 bytes)`. A beat without a note empties `Output`. The body of `pass`, `warn` and `fail` is ignored.
+- A beat on a check that is not a TTL check: **500** `CheckID "t" does not have associated TTL`.
+- **A TTL runs out after exactly the TTL** (2.00 s for 2 s): `critical`, `TTL expired (last output before timeout follows): last`; if there was no beat, `TTL expired`.
+- `DeregisterCriticalServiceAfter`: less than a minute counts as `1m0s`. The service went 68 and 71 s after the `fail`, with `[INFO] agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=... check=... timeout=1m0s`. **A check that was critical from its registration on and never beaten did not remove its service** within 217 s.
+
+### 4.4 `/v1/agent/health/*` and maintenance
+
+- 200 passing, **429** warning, 503 critical or maintenance; `health/service/name/:name` has the code of the worst instance. **Checks of the node count for every service**; a service without checks is passing with `Checks` `[]`. The order of instances varies.
+- `?format=text` gives the word, any other `format` JSON. Unknown: 404 `ServiceId nope not found`. No ID: 500 `Missing serviceID`; no name: 500 `Missing service Name`.
+- Maintenance that is on keeps its first reason when switched on again; switched off twice: 200. `enable=x` or empty: 400 `Invalid value for enable: "x"`. No ID: 400 `Missing service ID`.
+
+### 4.5 Token and other parameters
+
+`X-Consul-Token`, `?token=` and `Authorization: Bearer` of a registration go into the `Token` of its `Catalog.Register`. **`Token` in the body is taken and not sent**: the call had an empty one. `?ns` and `?partition`: 400. `?index=abc` and `?dc=other` are ignored.
+
+Not tried: the same on a client agent (its registrations in the other sections were answered alike), Connect services beyond the refusal, ACLs that are on.
+
+**Rulings.** M9-Q11: these are the texts and codes. M9-Q14: the token in the body does not reach the server as `Token` of the call.
+
+## 5. Restart after `kill -9`, and the data directory (A4)
+
+`a4.py`: a client agent with services and TTL checks over HTTP, killed and started again.
+
+### 5.1 The files
+
+Paths are below `data_dir`. All belong to the user of the agent.
+
+| Path | Mode | Holds |
+|---|---|---|
+| `services/`, `checks/`, `checks/state/` | 0700 | made with the first entry, not at the start |
+| `services/HASH` | 0600 | `{"Token": "", "Service": {...}, "Source": "remote"}`; `Service` has the fields of a sync (`ID`, `Service`, `Tags`, `Address`, `Meta`, `Port`, `Weights`, ...), `Port` missing if 0 |
+| `checks/HASH` | 0600 | `{"Check": {...}, "ChkType": {...}, "Token": "", "Source": "remote"}`; `Check` as the health API shows it, `ChkType` the definition with its `TTL`, `Interval` and so on. A maintenance mode is a check with `ChkType` null and `Source` `local` |
+| `checks/state/HASH` | 0600 | `{"CheckID": "t30-pass", "Output": "from-pass", "Status": "passing", "Expires": 1798625701}`: the last beat of a TTL check. `Expires` is that beat plus the TTL, in seconds since 1970 |
+| `node-id`, `checkpoint-signature`, `serf/local.snapshot` | | not looked at here; `node-id` is missing as these agents get their ID by flag |
+
+- `HASH` is 64 hex digits and depends on the ID alone: a service or check has the same name in every run, and a check's state the same as the check.
+- **`checks/HASH` keeps the status of the registration.** A later status is only in `checks/state/HASH`, and only TTL checks have that file: a beat writes it, an expiry does not. A check that nobody has beaten since its registration has none.
+- They are written as `HASH-UUID.tmp` first and then renamed: a kill left such files in `services/` in both runs.
+
+### 5.2 What is there after the start
+
+- **No change that was answered 200 was lost.** One client wrote without a pause until the kill, six times services, six times deregistrations, six times beats, over both runs: all that were answered were there after the start, the last of them as little as some milliseconds old. In some cases the one without an answer was there too. A `kill -9` does not say what a power failure does.
+- The agent has its services and checks before its HTTP port answers, and before its first sync.
+
+| Check before the kill (down for 8 s) | Right after the start |
+|---|---|
+| beaten, TTL not yet over (30 s, 1 h): passing, warning or critical | **the same status and `Output`** |
+| beaten, TTL over (5 s, or expired before the kill) | `critical`, **`Output` empty** |
+| registered with `Status: passing`, never beaten, 30 s | **`critical`**, `Output` empty |
+| registered without a status, never beaten | `critical`, `Output` empty |
+| TCP check, passing | `critical`, `Output` empty, until its first run 2 to 4 s later. The catalog shows it too |
+| maintenance of a service, of the node | still on |
+
+- **Every TTL starts anew with its full time**: a check of 30 s that had 28 s left at the kill turned critical 30.0 s after the start, not 20 s. The text is then `TTL expired`, without the last output; without a restart it is `TTL expired (last output before timeout follows): from-pass`.
+- A second kill, 45 s later and after the TTL had run out, brings back `critical` with an empty `Output`, no more `passing`.
+- The first sync follows within 0.1 s of the start if a server is known, and sends all of this to the catalog.
+
+So a service with `"Check": {"TTL": "30s", "Status": "passing"}` that nobody has beaten yet goes critical through a restart of its agent.
+
+### 5.3 Damaged files
+
+The agent **starts**, logs an error, and goes on without that entry. **The first sync then removes it from the catalog**; the damaged file stays where it is.
+
+| Damage | Log | What follows |
+|---|---|---|
+| `services/HASH` cut or empty, or a file that is no JSON | `[ERROR] agent: Failed decoding service file: file=... error="unexpected end of JSON input"` | the service is gone, and deregistered from the catalog. Its checks go with it: `[WARN] agent: Failed to restore check: check=service:web/1 error="ServiceID \"web/1\" does not exist"` |
+| `services/*.tmp` | `[WARN] agent: Ignoring temporary service file: file=...` | nothing; the file stays |
+| `checks/HASH` cut or empty | `[ERROR] agent: Failed decoding check file: ...` | the check is gone, and deregistered. A maintenance mode ends |
+| `checks/state/HASH` cut or empty | `[ERROR] agent: failed decoding check state: error="unexpected end of JSON input"` | the check is there and `critical`, `Output` empty |
+
+### 5.4 Rulings
+
+- **M9-Q6** (a damaged store refuses the start): Consul does the opposite and loses the service, also in the catalog. A deviation on purpose. The files are plain JSON, so **M16's import (P2-Q7) can read them**.
+- **M9-Q7**: confirmed for the last status and for the TTL that starts anew. **Refuted** in two places: a TTL that ran out while the agent was down is `critical` at once in Consul, not one TTL late; and a check without a beat is `critical`, not in the status of its definition.
+
+## 6. Definitions in the configuration (A5)
+
+`a5.py`: a client agent with `services`, `service`, `checks` and `check` in its files; each refused form in an agent of its own.
+
+| In the files | What the agent does |
+|---|---|
+| **the same service ID twice**, in `services` or in two files | **starts without a word; the last one counts** |
+| the same ID in `services` and `service` of one file | the one in `service` counts |
+| the same check ID in a service and in `check` or `checks` | the later one counts, a `check` of its own before the one in the service |
+| two `service {}` blocks in one HCL file | exit 1, `decoding failed` |
+| a check with a `service_id` whose service is in a later file | works |
+| a check with an unknown `service_id` | exit 1, `Failed to register check 'k': ServiceID "nope" does not exist` |
+| `ports` with a `default` | works; without `default`, or beside `port`: exit 1 |
+| no name | exit 1, `Failed to register service "": Service name missing` |
+| bad `meta`, a weight of -1, an unknown key, `EnableTagOverride` (only `enable_tag_override` works), a check without a kind or a name, a script that is not enabled | exit 1 |
+| **taken here, refused over HTTP:** `address` `0.0.0.0`; `weights {}` (then 1 and 1); a check with the status `good` | starts |
+
+**What a restart does**
+
+- A service of the files is not written to `services/`, only the beats of its checks to `checks/state/`.
+- **The status of its checks:** a check on a service of the files is back at its definition after a restart: `status` if it has one, else `critical`, with an empty `Output`, though its last beat is on the disk and its TTL not over. A check of the *node* in the same file keeps status and `Output` of the last beat, and so does a check of a service registered over HTTP, with a `Status` in its definition or without.
+- **In a file and over HTTP with the same ID:** HTTP changes the service until the restart, then the file's is back and the stored one is deleted from `services/`. A service of a file that is deregistered over HTTP is back after the restart.
+- **Taken out of the files:** deregistered from the catalog with its checks by the first sync after the restart. Its `checks/state/` stays behind.
+
+Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
+
+**Rulings.** M9-Q12 is **refuted** for a double ID: Consul starts and takes the last. A definition that is refused does refuse the start, as ruled.
+
+## 7. Without a server (A6)
+
+`a6.py`: c1 has never seen a server; c2 has one until it is killed. Every route is asked twice, all at the same time.
+
+### 7.1 The answers
+
+| Route | No server known: never seen, or failed in the pool | The only server was killed less than 5 s ago |
+|---|---|---|
+| all that need a server (KV, catalog, health, session, txn, query, coordinate, operator, `status/*`, `internal/ui`, `event/fire`, `agent/connect/ca/roots`), read and write alike, also with `?stale`, `?consistent`, `?dc=other`, `?index=` | **500 `No known Consul servers`, at once** | 500 `rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection` after 9.7 to 9.9 s, also if the server was taken out of the list meanwhile |
+| `GET` and `PUT /v1/snapshot` | the same, at once | 500 `dial tcp 10.92.88.22:0->10.92.88.12:8300: i/o timeout` after 10.0 s |
+| `operator/raft/transfer-leader` | **503** `resolver error: resolver produced no addresses`, at once | 503 `connection error: desc = "transport: Error while dialing: dial tcp ...: connect: connection refused"`, at once |
+| `agent/*` but the CA roots, `event/list` | 200, as with a server | the same |
+| `/ui/` (off) | 404 | 404 |
+
+- **Nothing is held when no server is known**, not even for `rpc_hold_timeout`.
+- Catalog, health, session, query, coordinate and `internal/ui` errors come with `X-Consul-Index: 1`, `X-Consul-Knownleader: false`, `X-Consul-Lastcontact: 0` and `X-Consul-Query-Backend: blocking-query`; those of KV, `health/service/:name` and operator come without.
+- `agent/connect/ca/roots` waits as long as the others, but in most cases its text is `No known Consul servers` even then.
+- The server leaves the list when Serf calls it failed, some 5 s after the kill (`[INFO] agent.client: removing server: ...`). From then on the left column holds.
+
+**Health of a service from the stream or the cache** is the exception:
+
+| Request | Never seen a server | Had one, and had asked before |
+|---|---|---|
+| `health/service/own?cached` | 503 `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses` after 11.8 to 13.4 s | **200 with the last answer**, at once, `X-Cache: HIT`, `X-Consul-Knownleader: false` |
+| `health/service/own?index=5&wait=5s` | **200 `[]`** after the 5 s, `X-Consul-Knownleader: false` | 200 with the last answer, at once |
+| `catalog/services?cached` | 500 `No known Consul servers` | 200 with the last answer, `X-Cache: HIT`, and even `X-Consul-Knownleader: true` |
+
+### 7.2 What is registered meanwhile
+
+- Registrations, deregistrations and beats are answered 200 at once, work in `/v1/agent/*`, and are kept over a `kill -9` of the agent.
+- Each of them logs `[ERROR] agent.anti_entropy: failed to sync changes`, a full sync `failed to sync remote state: error="No known Consul servers"`.
+- All of it reaches the catalog when a server is there: 9.7 and 12.2 s after the start of the killed one, which includes its election. In one run a sync that met it before the election was refused with `rpc error making call: No cluster leader` and came again 3 s later. **A service that was deregistered without a server goes from the catalog then**, with its checks.
+- An agent that has never seen a server joins by `retry_join` every 30 s, and syncs 1.3 and 1.9 s after the join.
+- After a restart it finds the pool again through the members it knew (`serf/local.snapshot`), clients too.
+
+### 7.3 Rulings
+
+- **M9-Q5**, the case without a server: **refuted** in text and time. It is not `No cluster leader` but `No known Consul servers`, and it comes at once. The agent's own routes work on: confirmed.
+
+## 8. A server that goes under a client agent (A7)
+
+`a7.py`: three servers and a client agent c1. Sixteen loops ask c1 for writes, reads and new sessions without a pause and four more hold blocking reads, each write with a key and each session with a name of its own, while one server is killed, frozen (SIGSTOP, the connections stay open) or stopped for 40 s: about 17000 requests a case.
+
+### 8.1 What a client of the agent sees
+
+| What happens | Writes and sessions | Default reads | `?stale` | How long |
+|---|---|---|---|---|
+| **the follower that c1 uses is killed** | **those in flight: 500 `rpc error making call: EOF`**, at once; later ones go to another server | in flight: **tried again at another server, 200** | the same | a moment |
+| the leader that c1 uses is killed | in flight: the same 500. In the first 0.6 s: 500 at once with `rpc error making call: rpc error getting client: failed to get conn: dial tcp ...: connect: connection refused` or `...: lead thread didn't get connection`. Then they wait for the new leader, 1 to 3 s if it is near | in flight at c1's server: tried again; else the same errors | 200, or a few of the same errors | 6 to 14 s to the new leader |
+| the leader that c1 does not use is killed | the same, in flight as `rpc error making call: rpc error making call: EOF` | the same errors | a few of the same errors, as c1 changes its server at each error and comes to the dead one too | the same |
+| a follower that c1 does not use is killed | 200, some take 1 to 4 s | 200 | 200 | |
+| **the server that c1 uses is frozen** | in flight: **500 `EOF` after 11 to 35 s**, when the agent gives up the connection | the same 500, not tried again | the same | the first call to another server came 6 to 11 s after the freeze; until then all loops waited, so a request made in between was not seen |
+| the leader that c1 does not use is frozen | in flight: 500 `rpc error making call: rpc error making call: EOF` after 35 to 36 s | the same | 200 | |
+| c1's server is stopped by SIGTERM | in flight: 500 `EOF`, one or none | tried again, 200 | 200 | a moment |
+
+A blocking read whose server is killed is tried again and goes on; with a frozen one it either ends after its `wait` and 8 s more with 500 `rpc error making call: i/o deadline reached`, or, if the connection is given up before, goes on at another server and takes up to 49 s with `wait=20s`.
+
+**What the answers are worth**, over all nine cases, both runs:
+
+- **No write that got a 200 is missing**, nor a session.
+- **A write that got a 500 may be there all the same**: of those that ended with `EOF`, from none to all of a case, for a killed server as for a frozen one. The error does not tell.
+- **No write and no session was sent twice**: the agent tries reads again, as `[WARN] agent.client: Retrying RPC to server`, and writes never after they were sent, `[ERROR] agent.client: RPC failed to server`. No name of a session came twice.
+
+### 8.2 Which server the agent uses
+
+- **One server for all calls** until an error or a rebalance. After an error it goes to the next at once (`[DEBUG] agent.router.manager: cycled away from server`); without a leader it goes round the servers many times in the first half second.
+- A server that gossip reports failed is removed: 5 to 8 s after a kill or a freeze (`[INFO]  agent.client: removing server`, later once more), and is back within 2 s of its return.
+- **It does not go back** to the old server by itself.
+- **It moves without a reason every 2 to 3 min**: `Rebalanced servers, new active server` came 121 to 172 s apart in 12 min of quiet, and picked one of the three at random, the same one too. Calls that run stay where they are, and so do the streams of `Subscribe` (11.3).
+
+**Ruling.** M9-Q5 is confirmed where it matters: a write is not repeated by the agent, and reads are. Consul's error does not say that the write may have been done. An agent of ours that gives up its connection when gossip removes the server would do better than these 11 to 36 s.
+
+### 8.3 A sync that loses its server on the way
+
+`a7sync.py`: an agent with the services `own-1` and `own-2`; its only server is a program (`stub.py`) whose catalog lacks `own-2` and has `foreign`, `foreign-2` and `foreign-check` besides.
+
+| What goes wrong | What the agent does |
+|---|---|
+| `Catalog.NodeServiceList` answers with an error | asks 6 times within 7 to 12 s, then gives up: **no write at all** |
+| `Health.NodeChecks` answers with an error, or the connection ends there; the services have been read | the same: **no write at all**, neither registration nor removal |
+| the write of the node is refused | **nothing after it is sent**: no service, no check |
+| the write of one service, or the removal of one, is refused | all others are sent, in the same sync |
+| the connection ends at a write | that one is not sent again; the others go over a new connection, in the same sync |
+| the server does not know the node (`NodeServices` null) | registers the node and all of its own |
+
+- After every one of these the whole sync, both reads included, comes again after 15 to 29 s, not after the full interval.
+- A read is tried again on any error, a write that was refused or cut off is not. So the retry of a write is the next sync, which reads first.
+
+**Ruling.** "A sync that breaks off removes nothing" (M9-Q9) is **what Consul does too, if it breaks off while reading**. After both reads each write stands alone: a server that goes in the middle of the writes leaves the rest of them undone, among them removals that are right all the same, as both lists had been read.
+
+## 9. Signals and leaving (A8)
+
+`a8.py`: c1 with the defaults of a client (`leave_on_terminate` true, `skip_leave_on_interrupt` false), c2 with both turned round. Each has a service and a beaten TTL check over HTTP, and a service in a file.
+
+| | c1: SIGTERM, SIGINT | c2: SIGTERM, SIGINT | `PUT /v1/agent/leave` |
+|---|---|---|---|
+| Exit code | **0** | **1** | 0 |
+| Log | `Gracefully shutting down agent...`, `client starting leave`, `Graceful exit completed`, `Exit code: code=0` | `Graceful shutdown disabled. Exiting`, `serf: Shutdown without a Leave`, `Exit code: code=1` | `client starting leave`, `Requesting shutdown` |
+| Time from the signal to the end | 3.5 to 11 s: some 3.2 s after the leave, and at times 7 s more at `shutting down client` | below 1 s | the answer 200 comes at the very end, after 4 to 11 s |
+| Catalog | **node, services and checks are gone 0.2 to 0.6 s after the signal**: the leader removes the node (`deregistering member: ... reason=left`) | all stay; 4 to 6 s later `serfHealth` turns `critical` (`Agent not live or unreachable`) | as for c1 |
+| Member list | `left` | `failed` | `left` |
+
+- **The agent sends no RPC for its leave**: no deregistration, only Serf's leave.
+- **The data directory stays as it is.** After the next start the agent joins, and node, services, checks, status and `Output` of the beats are back with the first sync, 1.5 to 3.5 s after the start. This also holds after a leave: nobody clears its services.
+- Without a server the leave takes the same steps and ends with 0.
+
+**SIGHUP** (`Caught: signal=hangup`) reads the files again, does not end the agent, and syncs at once:
+
+- A service in a new file is registered 30 ms later, a changed one is changed, one that is no longer in the files is deregistered. What came over HTTP stays.
+- A file that cannot be read: `[ERROR] agent: Reload config failed: error="failed to parse ...: unexpected end of JSON input"`; the agent goes on with what it had.
+- A changed `node_name` does nothing and logs nothing.
+
+The `token` of a service in a file is the `Token` of its `Catalog.Register`.
+
+Not tried: a second signal during the leave; which other keys a reload takes (E2).
+
+**Rulings.** M9-Q13 is confirmed in all points but SIGHUP, which does reload here (planned for M13). M9-Q14 is confirmed for a definition in a file.
+
+## 10. The calls behind a question (A9)
+
+`a9.py`: every question to c1, then the calls on its `0x04` connection. All have `Datacenter`; an empty `Source` is left out here.
+
+### 10.1 DNS
+
+| Question | Calls |
+|---|---|
+| `NODE.node` A | `Catalog.NodeServices` (`Node`, `AllowStale`) |
+| `SERVICE.service` A and SRV, also `consul.service` | `Health.ServiceNodes` (`ServiceName`, `AllowStale`, `MaxStaleDuration` 87600 h, `HealthFilterType` 1); with a tag also `ServiceTags` and `TagFilter` |
+| `SERVICE.connect` | the same with `Connect` |
+| `SERVICE.virtual` | `Catalog.VirtualIPForService` |
+| `NAME.query` | `PreparedQuery.Execute` with `Agent` (the agent's node) and `Source.Ip` (the client's address) |
+| **PTR** | **`Catalog.ListNodes`; if no node has the address, `Catalog.ServiceNodes` with `ServiceAddress` and no `ServiceName`.** Both `AllowStale`. IPv6 the same |
+| NS, SOA of the domain | `Health.ServiceNodes` of `consul` |
+
+**Without a server** a name answers `SERVFAIL`; but **PTR answers `NXDOMAIN`**, as if the address had no name, NS an empty `NOERROR`, and SOA the SOA alone.
+
+### 10.2 HTTP
+
+| Route | Calls |
+|---|---|
+| `status/leader`, `status/peers` | `Status.Leader`, `Status.Peers`, with `Datacenter` |
+| `catalog/datacenters` | `Catalog.ListDatacenters` with an empty body |
+| `agent/self`, `agent/members`, `agent/metrics`, `agent/service*`, `agent/health/*`, `event/list` | **none** |
+| `query/:q/execute`, `/explain` | `PreparedQuery.Execute`, `PreparedQuery.Explain`, `Agent` with the agent's node |
+| `internal/ui/services` | `Internal.ServiceDump` |
+| `catalog/services?cached` | `Catalog.ListServices` with `AllowStale`, `UseCache` and `MaxQueryTime` 10 min, then the same with `MinQueryIndex` and `AllowNotModifiedResponse`: the cache keeps a blocking call open |
+| `health/service/:s?cached` | none here: `Subscribe` (section 11) |
+| the other reads | the call of the same name as at a server (`rpc.md` 5.1) |
+
+Without a server: `status/leader`, `status/peers` and `catalog/datacenters` 500 `No known Consul servers`; `agent/self` 200, as in section 7.
+
+**Rulings.** M9-Q4 is confirmed, for PTR to the letter: `ListNodes` first, `ServiceNodes` with `ServiceAddress` second. The `NXDOMAIN` for PTR without a server is worth a ruling: it tells a resolver something false.
+
+## 11. `Subscribe` on the RPC port (B1 to B3)
+
+The transport is in `rpc.md` 8.2. Messages are written here as `{field: value}` without a schema, since none was read: the numbers are recorded, the names next to them are given by what the field holds.
+
+### 11.1 The messages (B1)
+
+`b1.py`: `sub.py` calls `/subscribe.StateChangeSubscription/Subscribe` at a server itself, while entries come, change and go.
+
+**The request:**
+
+| Field | Holds |
+|---|---|
+| 1 | the topic, a number (below) |
+| 4 | an index to go on from (11.3); absent for a new stream |
+| 5 | the datacenter |
+| 9 | 1: everything of the topic, for topics that allow it |
+| 10 | `{1: key}`: one name. `web` and `WEB` are the same |
+
+Field 3 is a text in the agent's request with a token (11.2). A field of a wrong type or number is ignored.
+
+**The answer** is a stream of messages, each with the index in field 1 and one of these:
+
+| Field | Holds |
+|---|---|
+| 2: 1 | the snapshot ends here |
+| 4 | `{1: message, 1: message, ...}`: several events of one index, each with its own field 1 |
+| 10 | an event of a service's health: `{1: 1 if it goes, else absent, 2: instance}` |
+| 11 | an event of a config entry: `{2: entry}` |
+| 12 | an event of the service list: `{1: 1 if it goes, 2: name, 3: {}}` |
+
+**The snapshot** comes at once: for a service **one message for each instance**, never a batch (6 instances, 6 messages), then `{1: index, 2: 1}`. All carry the same index. A service without an instance: only `{1: index, 2: 1}`. The service list comes as one batch.
+
+**An instance** is `{1: node, 2: service, 3: check, 3: check, ...}`, the checks of the node and of the service together:
+
+| Node | Service | Check |
+|---|---|---|
+| 1 `ID`, 2 `Node`, 3 `Address`, 4 `Datacenter`, 5 `TaggedAddresses` `{1: key, 2: value}` repeated, 6 `Meta` the same, 7 `{1: CreateIndex, 2: ModifyIndex}`, 10 `Locality` `{1: region, 2: zone}` | 1 `Kind`, 2 `ID`, 3 `Service`, 4 `Tags` repeated, 5 `Address`, 6 `Meta`, 7 `Port`, 8 `Weights` `{1: passing, 2: warning}`, 9 `EnableTagOverride`, 11 `Proxy` (`{1: destination}` and the empty 7, 8, 10, 13), 12 `Connect` `{1: native}`, 14 the indexes, 15 `TaggedAddresses` `{1: key, 2: {1: address, 2: port}}`, 16 `{}`, 17 `SocketPath`, 19 `Locality`, 20 `Ports` `{1: port, 2: name, 3: default}` repeated | 1 `Node`, 2 `CheckID`, 3 `Name`, 4 `Status`, 5 `Notes`, 6 `Output`, 7 `ServiceID`, 8 `ServiceName`, 9 `ServiceTags`, 10 `Definition` (1 `HTTP`, 2 `TLSSkipVerify`, 3 `Header` `{1: key, 2: {1: value, ...}}`, 4 `Method`, 5 `TCP`, 6 `Interval`, 7 `Timeout`, 8 `DeregisterCriticalServiceAfter`, each `{1: seconds}`, 17 a fourth duration, 18 `Body`, 19 `TLSServerName`, 23 `UDP`, 24 `OSService`), 11 the indexes, 12 `Type`, 13 `{}`, 14 `ExposedPort`, 15 `Interval`, 16 `Timeout` as text |
+
+Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a service and 10, 11, 13 of a check are always there. The first message of the log has every field that the catalog's route takes.
+
+**What makes an event:**
+
+| Change | Events |
+|---|---|
+| an instance comes; a field of the service or of one of its checks changes, the `Output` too; a check comes or goes | the whole instance, with all its checks |
+| the same registration again | none, though the Raft index goes on |
+| the node's address, or a check of the node | every instance of the node, in one batch if there is more than one |
+| an instance goes, or its node | field 1 is 1; of the instance **only the node's name and the service as it was, no checks**. Several instances of one node: one batch |
+| the service gets another name | it goes from the old name and comes under the new one |
+| several instances in one transaction | one batch |
+| `WEB` beside `web` | the same stream |
+
+**Topics.** Refusals name some of them; the others were found by writing config entries.
+
+| Topic | Holds | Asked for |
+|---|---|---|
+| 1 `ServiceHealth` | the instances of a service, by its name | one key; all: `grpc-status` 2 `topic ServiceHealth does not support wildcard subscriptions` |
+| 2 `ServiceHealthConnect` | its Connect-native instances and its proxies, by the *destination's* name | one key |
+| 7 `ServiceList` | the names of the services. A name comes with its first instance and goes with its last | all; one key: `grpc-status` 3 `topic ServiceList can only be consumed using WildcardSubject` |
+| 3 mesh, 4 service-resolver, 5 ingress-gateway, 6 service-intentions, 8 service-defaults, 9 api-gateway, 10 tcp-route, 11 http-route, 13 the bound gateway, 16 jwt-provider, 17 exported-services | config entries | all, or one key |
+| 12, 15, 18 | nothing seen; an empty snapshot | |
+| 14 `IPRateLimit` | nothing seen | all; one key is refused |
+| 0 `Unknown`, 19 `GlobalRateLimit`, 20 `InferenceGateway`, 99 | not looked into | one key is refused: `grpc-status` 3 `cannot construct subject for topic Unknown` |
+
+Neither field 9 nor 10: `grpc-status` 3 `either WildcardSubject or NamedSubject.Key is required`. Every refusal comes as headers alone, with status 200, `grpc-status` and `grpc-message`.
+
+service-router, service-splitter, proxy-defaults and terminating-gateway show up in no topic.
+
+### 11.2 When an agent subscribes (B2)
+
+`b2.py`: c1 has the defaults, c2 `dns_config.use_cache`.
+
+| Read at c1 | How |
+|---|---|
+| `health/service/:name` with `?index=` above 0 or `?cached` | **`Subscribe`, topic 1** |
+| `health/connect/:name`, the same | **`Subscribe`, topic 2** |
+| the same with `?near=` | blocking RPC |
+| either without `?index=` and `?cached` | one RPC, though a stream for the name may run |
+| everything else: `health/ingress`, `/checks`, `/state`, `/node`, all of `catalog/`, `kv/`, `query/`, `config/`, `internal/ui/`, `coordinate/` | RPC, blocking with `?index=` |
+| `?cached` on `catalog/service`, `/connect`, `/services`, `health/ingress`, `discovery-chain`; `agent/connect/ca/roots` always | one RPC for the answer and at once a blocking one that keeps the cache fresh |
+| DNS | c1: RPC for each question. **c2: `Subscribe` for service and connect names, also for one that does not exist**; prepared queries by RPC |
+
+**One stream for each set of parameters, shared by all who ask**: the name, connect or not, `tag`, `passing`, `filter`, `node-meta` and the token make a stream each, though the request on the wire is the same: the server sends everything and the agent filters. `?stale`, `?consistent`, `?dc=` with the own datacenter, `?cached` and `WEB` instead of `web` join the stream that is there; they do not reach the server.
+
+- `X-Consul-Query-Backend: streaming` marks the answers from a stream. `?cached` says `X-Cache: HIT` if the stream runs already.
+- **The token** goes in field 3 of the request, as text; without one the field is absent.
+- **A stream ends 20 min after its last reader**: each was ended by the agent 1200 s after the last request for it, by `RST_STREAM` with code 8 (cancel). One that was asked for once a minute went on until 1200 s after the last time.
+- The next request after that begins anew, without an index.
+
+**For M10.** Streaming is an optimisation of the agent alone: no answer needs it, as the same route goes by RPC with `near`. What a client can see are the header, the index of a service without an instance (11.3) and the behaviour when a server goes (11.3).
+
+### 11.3 The index, and what ends a stream (B3)
+
+`b3.py`: three servers, a client agent c1, and `sub.py` at every server; a client waits at c1 on `health/service/web?index=N&wait=60s` all the time.
+
+**The index in HTTP answers**
+
+| Read | From the stream (`?index=`, `?cached`) | Plain read |
+|---|---|---|
+| a service with instances | the index of the last event of that service, the same as the plain read's here | the last change of the service |
+| a service without one | **the index at which the server made the snapshot: the last change of anything in the catalog, not of a key in the KV store** | the Raft index, KV writes included |
+
+So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a service without an instance the two always drift apart.
+
+- `?index=` below the stream's index: at once. Equal: waits. **Far ahead (1000000): waits the whole time and answers with the real, lower index**, as a plain blocking read does (`catalog/service`).
+
+**The index in a request (field 4)**
+
+| Index sent | What the server does |
+|---|---|
+| absent | snapshot, end, then events |
+| the index of the last event, and the server still has that event | **no message at all**, only later events |
+| any other: lower, far ahead, or the right one after which the server has kept no event | `{3: 1}` **first: forget all you have**; then snapshot, end, events |
+
+- **A snapshot can be an old one**: the server keeps it for a while and sends the events since then after it. A stream that began 4.5 s after a change started with the state before the change (index 19), its end, and then the change (41).
+
+**What happens to a stream**
+
+| Event | The stream | c1 | The client that waits at c1 |
+|---|---|---|---|
+| another server becomes leader | **nothing**, on the old leader, the new one and the third; events go on | nothing | nothing |
+| restore of a snapshot | **ends at every server** with `grpc-status` 10 `subscription closed by server, client must reset state and resubscribe` | subscribes again at once **without an index**, and has the restored state 10 ms later | **is not woken**: it had index 48, the restored state has 45. It came back at the next event (54). New reads show the restored state at once |
+| the server is killed | the connection ends | subscribes at another server within 10 ms, **with the last index**; gets `{3: 1}` and a snapshot | **503 `error reading from server: EOF`**, at once |
+| the server is stopped by SIGTERM | `grpc-status` 2 `subscription closed by server, server is shutting down` | the same as after a kill | **500 `subscription closed by server, server is shutting down`** |
+
+- After the two errors the next read of the client is answered at once and in full.
+- c1 logs each end as `[ERROR] agent.rpcclient.health: subscribe call failed: err=... failure_count=1 key=web topic=ServiceHealth`.
+- c1 opens its new `0x08` connection to one server and all its streams go there.
+
+**For M10.** An agent of ours needs nothing at a leader change; must take `grpc-status` 10 as "start anew without an index"; must drop its state at `{3: 1}`. A server of ours may answer every index with `{3: 1}` and a snapshot: Consul's does so too in most cases.
+
+## 12. consul-template and envconsul as clients (S2)
+
+`s2.py`: the released images of consul-template v0.43.1 and envconsul v0.14.1 with `-consul-addr` only, each through `proxy.py`, which writes down every request, to one server without ACLs.
+
+### 12.1 The requests
+
+All are `GET`, with `Accept-Encoding: gzip` and `User-Agent: Go-http-client/1.1`; **consul-template puts `?stale=&wait=60000ms` on every read that can block**, and `index=N` from the second on. In the table without the two.
+
+| consul-template | Request |
+|---|---|
+| `key`, `keyOrDefault`, `keyExists` | `kv/KEY`; with `@dc1` also `dc=dc1` |
+| `ls`, `safeLs`, `tree` | `kv/PREFIX?recurse=`: `ls` too fetches the whole tree and sorts out itself |
+| `service "web"` | `health/service/web?passing=1`; `"t.web"` also `tag=t`; `"web@dc1~_agent"` also `dc=dc1&near=_agent` |
+| `service "web\|any"`, `"web\|passing,warning"` | `health/service/web` without `passing` |
+| `services`, `nodes`, `node "n1"` | `catalog/services`, `catalog/nodes`, `catalog/node/n1` |
+| `node` | `agent/self`, then `catalog/node/OWN-NAME` |
+| `datacenters` | `catalog/datacenters`, without parameters |
+| `connect "web"` | `health/connect/web?passing=1` |
+| `caRoots`, `caLeaf "web"` | `agent/connect/ca/roots`, `agent/connect/ca/leaf/web` |
+| `partitions`, `exportedServices` | 404 and 400 from Consul CE too; tried again after 0.25, 0.5, 1, 2, 4 s |
+
+| envconsul | Request |
+|---|---|
+| `-prefix app` | `kv/app?recurse=&stale=`, **without `wait`**; when it stays, with `index=N` |
+| `-service-query web` | `catalog/service/web?stale=` |
+
+- **A key that is not there is a 404 with `X-Consul-Index`, and both wait on that index.** A 404 without the header would make them ask without a pause.
+- The one function that needs a route of phase 4 is `connect`, with the two of the CA.
+
+### 12.2 A tool that stays
+
+- One blocking read for each thing in the template, for ever; the next one goes out within a second of the answer.
+- **The agent goes away:** the waiting reads end; consul-template asks again at once, then after 0.25 s, 0.5 s and so on, with the *old* index and goes on where it was. The restarted server had the same or a higher index, so an index that goes back was not seen here.
+- **envconsul asked once more, at once, and after that no more**: a minute with the server back brought no request and no new start of its program (both runs).
+
+### 12.3 `-dedup`
+
+Two consul-templates with the same template use sessions, locks and `flags`, all of phase 1. The key is `consul-template/dedup/HASH/data`:
+
+1. `PUT session/create` with `{"Behavior":"delete","LockDelay":"1ms","Name":"Consul-Template de-duplication","TTL":"15.000000s"}`, `session/renew` every 7.5 s, `session/destroy` at the end, sent twice.
+2. The lock: `GET` with `wait=15000ms`, then `PUT ?acquire=SESSION&flags=3304740253564472344` with the body `__NO_DATA__`, then `GET ?consistent=` to watch it.
+3. The holder alone reads the things of the template and writes its data with `PUT ?flags=...`, **without `acquire`, on the key that it has locked**. The others wait on the key.
+4. When the holder ends, the session's `delete` removes the key; the other gets the lock some milliseconds later.
+
+### 12.4 Their own test suites
+
+Run in containers without a network, with Consul 2.1.1 in the path.
+
+| Suite | Needs | Against Consul |
+|---|---|---|
+| consul-template, the root package | starts `consul` from the path itself | 1 of 1 |
+| `manager` | the same | 13 of 14; `TestRunner_command` wants a program that the image does not have |
+| `dependency` | `consul`, `nomad`, `vault` | not run |
+| `watch` | `consul`, `vault` | not run |
+| `config`, `logging`, `renderer`, `signals`, `template`, `child`, `test` | no agent | not counted |
+| envconsul | no agent at all: 12 tests | 12 of 12 |
+
+They cannot be told to use an agent that is there; a program named `consul` in the path works, as with the `api` suite (section 13), and has to take the same config file. Today's unsu refuses that file, so both packages end with `failed to start consul server: api unavailable`.
+
+**Rulings.** P2-Q4: our own templates with the released programs come first. Of the tools' suites only `manager` and the root package of consul-template say anything about Consul; `dependency` would say most and needs Nomad and Vault.
+
+## 13. The test suite of the Go `api` module (S1)
+
+`fixtures/sdk/`: the tests of `github.com/hashicorp/consul/api` v1.35.1 (MPL-2.0), run as a black box in containers without a network. `results.tsv` has each of the 233 tests with its phase and its results; no code of the suite is kept.
+
+### 13.1 How it gets its agent
+
+- It starts **`consul` from the path**: first `consul version -format=json`, then for nearly every test `consul agent -config-file /tmp/TestNAME.../config.json`. Two tests give a second `-config-file` and change it for a reload.
+- The config file is JSON with these keys: `node_name`, `node_id`, `performance.raft_multiplier`, `bootstrap`, `server`, `data_dir`, `segments` (null), `disable_update_check`, `log_level`, `bind_addr`, `addresses`, `ports` (`dns`, `http`, `https`, `serf_lan`, `serf_wan`, `server`, `grpc`, `grpc_tls`), `acl` (`enabled`, `default_policy`, `tokens.agent`, `tokens.master`), `connect` (`enabled`, `ca_config.cluster_id`), `skip_leave_on_interrupt`, `peering.enabled`, `version`; for some tests `primary_datacenter`, `datacenter`, `node_meta`, `ca_file`, `cert_file`, `key_file`.
+- `ports.https` is set in every file, a certificate in hardly any: Consul takes that.
+- It is ready for a test when `status/leader` names one **and `agent/connect/ca/roots` answers 200 with a root in it**; many tests also wait until `serfHealth` of the server is in the catalog. An agent without a CA runs no test at all.
+- It stops the agent with SIGINT.
+
+### 13.2 Results
+
+| Phase | Tests | Consul, runs 1 and 2 | unsu as it is | unsu, helped |
+|---|---|---|---|---|
+| 1 | 125 | 124 | 0 | 74 |
+| 2 | 15 | 15 | 0 | 1 |
+| 3 (ACLs) | 16 | 16 | 0 | 0 |
+| 4 (config entries, CA, connect, peering) | 34 | 34 | 0 | 0 |
+| none: no agent, or `/debug/pprof` | 43 | 39 | 30 | 34 |
+| **all** | **233** | **228** | **30** | **109** |
+
+- **Against Consul 4 always fail**: `TestAPI_SetupTLSConfig`, `TestAPI_ClientTLSOptions`, `TestAPI_Peering_List` and `TestAPI_Peering_Read_ErrorHandling` want certificates from outside the module. Two failed now and then on a busy machine: `TestAPI_OperatorRaftLeaderTransfer` (2 of 3 runs) and `TestAPI_LockLockUnlock` (1 of 3).
+- **unsu as it is refuses the config file**, so no test with an agent runs. In its way, one after the other: the keys `version` and `peering`; `ports.https` above 0 without a certificate; 404 for `agent/connect/ca/roots`; for 16 tests `acl.enabled`, for one a unix socket as `addresses.http`.
+- "Helped" is unsu without these keys and with an answer for the roots (`shim-helped/`), so 109 is what it could do, not what it does.
+
+Why tests of phase 1 fail with the help (51):
+
+| Tests | Reason |
+|---|---|
+| 34 | a route that is not there yet: `agent/service/...`, `agent/check/...`, `agent/services`, `agent/checks`, `agent/monitor` and the like |
+| 11 | the server's own node: Consul's has `TaggedAddresses` `lan`, `lan_ipv4`, `wan`, `wan_ipv4` and in `Meta` also `consul-network-segment` (empty) and what `node_meta` says; unsu's only `consul-version` |
+| 2 | `operator/raft/peer` with `DELETE`: 500 `a Raft configuration change is in progress; try again`; passed in one earlier run |
+| 1 | `?cached` on `catalog/service`: no sign of a cache in the answer |
+| 1 | a transaction with writes (`TestAPI_ClientTxnWrite`); why was not looked into |
+| 2 | a unix socket; `TestAPI_OperatorRaftLeaderTransfer`, which is not steady against Consul either |
+
+**Rulings.**
+- **P2-Q3 is confirmed**: a program named `consul` in the path is all that the suite needs. But unsu must then take `version`, `peering` and `ports.https` without a certificate, which Consul takes, or the job needs a wrapper; and it needs `agent/connect/ca/roots` with a root, a route of phase 4.
+- **O1**: 50 of the 229 tests that Consul passes belong to phases 3 and 4, 22 %. So 70 % of the whole suite is within reach of phase 2, with little to spare (78 % at most). Of what belongs to phases 1 and 2 and to none it is today 109 of 179, helped.

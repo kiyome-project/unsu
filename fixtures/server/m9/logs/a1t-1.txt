@@ -1,0 +1,68 @@
+   0.369    log c0 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+   0.543    log c0 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+   0.769    log c1 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+   0.822    log c1 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+   1.034    log c2 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+   1.073    log c2 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+   1.299    log c3 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+   1.340    log c3 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+   2.551    log c1 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=9c73d56c-70e3-0316-6f32-3b7cc7dd8e4d&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+  20.896    log c2 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.23:0->10.92.95.1:8300: connect: connection refused"
+  20.897    log c2 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.23:0->10.92.95.1:8300: connect: connection refused"
+  21.187    log c0 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.21:0->10.92.95.1:8300: connect: connection refused"
+  21.187    log c0 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.21:0->10.92.95.1:8300: connect: connection refused"
+  24.256    log c2 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=95886ebe-df3e-250d-7147-6044d81cf449&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+  24.579    log c1 [DEBUG] agent: Skipping coordinate updates until servers are upgraded
+  26.317    log c3 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=c768b8b5-178b-f750-8645-b32c22802751&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+  29.038    log c0 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=53fab7de-1f10-d1c3-5518-9ad2a9c9d7d5&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+  30.768    log c3 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.24:0->10.92.95.1:8300: connect: connection refused"
+  30.768    log c3 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.24:0->10.92.95.1:8300: connect: connection refused"
+  43.283    log c1 [DEBUG] agent: Skipping coordinate updates until servers are upgraded
+  43.742    log c0 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.21:0->10.92.95.1:8300: connect: connection refused"
+  43.742    log c0 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.21:0->10.92.95.1:8300: connect: connection refused"
+  46.588    log c2 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.23:0->10.92.95.1:8300: connect: connection refused"
+  46.588    log c2 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.23:0->10.92.95.1:8300: connect: connection refused"
+  48.819    log c3 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.24:0->10.92.95.1:8300: connect: connection refused"
+  48.819    log c3 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.24:0->10.92.95.1:8300: connect: connection refused"
+  62.617    log c0 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.21:0->10.92.95.1:8300: connect: connection refused"
+  62.617    log c0 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.21:0->10.92.95.1:8300: connect: connection refused"
+  67.932    log c2 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.23:0->10.92.95.1:8300: connect: connection refused"
+  67.933    log c2 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.23:0->10.92.95.1:8300: connect: connection refused"
+  69.560    log c1 [DEBUG] agent: Skipping coordinate updates until servers are upgraded
+  74.757    log c3 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.24:0->10.92.95.1:8300: connect: connection refused"
+  74.757    log c3 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.24:0->10.92.95.1:8300: connect: connection refused"
+  76.279 === c0: all as Consul 2.1.1 has them: 2 members
+  76.360 === c1: vsn_max=2: 2 members
+  76.425 === c2: raft_vsn=2: 2 members
+  76.492 === c3: vsn=3: 2 members
+  76.939    log c4 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  76.976    log c4 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+  77.192    log c5 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  77.226    log c5 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+  77.423    log c6 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  77.452    log c6 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+  77.679    log c7 [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  77.730    log c7 [INFO]  agent.client: adding server: server="f0 (Addr: tcp/10.92.95.1:8300) (DC: dc1)"
+  80.293    log c4 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=1565f905-ba12-c374-f6d6-bcb1ae96f22e&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+  81.566    log c5 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=d2ac587f-38b7-fd77-9e7a-b4647522680c&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+  94.268    log c4 [DEBUG] agent: Skipping coordinate updates until servers are upgraded
+ 101.089    log c6 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.27:0->10.92.95.1:8300: connect: connection refused"
+ 101.089    log c6 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.27:0->10.92.95.1:8300: connect: connection refused"
+ 102.733    log c7 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.28:0->10.92.95.1:8300: connect: connection refused"
+ 102.733    log c7 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.28:0->10.92.95.1:8300: connect: connection refused"
+ 104.467    log c6 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=fdea0829-d53e-f8bf-db53-03e1db1d83f4&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+ 107.237    log c7 [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=2b228501-f27b-4593-a991-77251d3c79ea&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.95.1:53: no such host"
+ 115.049    log c4 [DEBUG] agent: Skipping coordinate updates until servers are upgraded
+ 119.736    log c6 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.27:0->10.92.95.1:8300: connect: connection refused"
+ 119.736    log c6 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.27:0->10.92.95.1:8300: connect: connection refused"
+ 123.516    log c7 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.28:0->10.92.95.1:8300: connect: connection refused"
+ 123.516    log c7 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.28:0->10.92.95.1:8300: connect: connection refused"
+ 134.909    log c4 [DEBUG] agent: Skipping coordinate updates until servers are upgraded
+ 143.242    log c6 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.27:0->10.92.95.1:8300: connect: connection refused"
+ 143.242    log c6 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.27:0->10.92.95.1:8300: connect: connection refused"
+ 147.141    log c7 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.95.1:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.95.28:0->10.92.95.1:8300: connect: connection refused"
+ 147.141    log c7 [ERROR] agent: Coordinate update error: error="rpc error getting client: failed to get conn: dial tcp 10.92.95.28:0->10.92.95.1:8300: connect: connection refused"
+ 152.639 === c4: vsn_max=2, vsn=3: 2 members
+ 152.701 === c5: no vsn_max: 2 members
+ 152.761 === c6: build=1.0.0: 2 members
+ 152.824 === c7: vsn_min=3: 2 members

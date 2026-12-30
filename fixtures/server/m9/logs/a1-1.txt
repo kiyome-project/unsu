@@ -1,0 +1,163 @@
+  18.963    RPC c1 -> s1 Health.NodeChecks {"Datacenter": "dc1", "Node": "c1"}
+  20.898    RPC c1 -> s1 Catalog.NodeServiceList {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+  20.899    RPC c1 -> s1 Health.NodeChecks {"AllowStale": true, "Datacenter": "dc1", "MaxStaleDuration": 2000000000, "Node": "c1"}
+  20.900    RPC c1 -> s1 Catalog.Register {"Address": "10.92.89.21", "Datacenter": "dc1", "ID": "00000000-0000-4000-8000-000000000902", "Node": "c1", "NodeMeta": {"consul-version": "2.1.1"}, "TaggedAddresses": {"lan": "10.92.89.21", "lan_ipv4": "10.92.89.21", "wan": "10.92.89.21", "wan_ipv4": "10.92.89.21"}}
+  24.073 === a service without a check
+  24.083    RPC c1 -> s1 Catalog.Register {"Service": {"ID": "bare", "Service": "bare", "Weights": {"Passing": 1, "Warning": 1}}}
+  24.088    the last answer 200
+  26.089 === the same again
+  26.098    the last answer 200
+  28.099 === a service with a check
+  28.111    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:one", "Name": "Service 'one' check", "Node": "c1", "ServiceID": "one", "ServiceName": "one", "Status": "critical", "Type": "ttl"}, "Service": {"ID": "one", "Service": "one", "Weights": {"Passing": 1, "Warning": 1}}}
+  28.116    the last answer 200
+  30.117 === the same again
+  30.130    the last answer 200
+  32.130 === another port
+  32.145    RPC c1 -> s1 Catalog.Register {"Service": {"ID": "one", "Port": 1, "Service": "one", "Weights": {"Passing": 1, "Warning": 1}}}
+  32.150    the last answer 200
+  34.151 === a service with two checks
+  34.164    RPC c1 -> s1 Catalog.Register {"Checks": [{"CheckID": "k1", "Name": "Service 'two' check", "Node": "c1", "ServiceID": "two", "ServiceName": "two", "Status": "critical", "Type": "ttl"}, {"CheckID": "k2", "Name": "Service 'two' check", "Node": "c1", "ServiceID": "two", "ServiceName": "two", "Status": "passing", "Type": "ttl"}], "Service": {"ID": "two", "Service": "two", "Weights": {"Passing": 1, "Warning": 1}}}
+  34.170    the last answer 200
+  36.170 === another port and another check
+  36.186    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "k2", "Name": "Service 'two' check", "Node": "c1", "Notes": "x", "ServiceID": "two", "ServiceName": "two", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "two", "Port": 1, "Service": "two", "Weights": {"Passing": 1, "Warning": 1}}}
+  36.190    the last answer 200
+  38.191 === a status
+  38.193    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "k1", "Name": "Service 'two' check", "Node": "c1", "ServiceID": "two", "ServiceName": "two", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "two", "Port": 1, "Service": "two", "Weights": {"Passing": 1, "Warning": 1}}}
+  38.203    the last answer 200
+  40.204 === the same status and output again
+  40.206    the last answer 200
+  42.206 === a new output with a new status
+  42.208    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "k1", "Name": "Service 'two' check", "Node": "c1", "Output": "w", "ServiceID": "two", "ServiceName": "two", "Status": "warning", "Type": "ttl"}, "Service": {"ID": "two", "Port": 1, "Service": "two", "Weights": {"Passing": 1, "Warning": 1}}}
+  42.215    the last answer 200
+  44.215 === a check of a service that is there
+  44.217    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "k3", "Interval": "0s", "Name": "k3", "Node": "c1", "ServiceID": "bare", "ServiceName": "bare", "Status": "critical", "Timeout": "0s", "Type": "ttl"}, "Service": {"ID": "bare", "Service": "bare", "Weights": {"Passing": 1, "Warning": 1}}}
+  44.224    the last answer 200
+  46.224 === a check of the node
+  46.227    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "k4", "Interval": "0s", "Name": "k4", "Node": "c1", "Status": "critical", "Timeout": "0s", "Type": "ttl"}}
+  46.233    the last answer 200
+  48.234 === three requests at once
+  48.246    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:x1", "Name": "Service 'x1' check", "Node": "c1", "ServiceID": "x1", "ServiceName": "x1", "Status": "critical", "Type": "ttl"}, "Service": {"ID": "x1", "Service": "x1", "Weights": {"Passing": 1, "Warning": 1}}}
+  48.259    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:x2", "Name": "Service 'x2' check", "Node": "c1", "ServiceID": "x2", "ServiceName": "x2", "Status": "critical", "Type": "ttl"}, "Service": {"ID": "x2", "Service": "x2", "Weights": {"Passing": 1, "Warning": 1}}}
+  48.265    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:x1", "Name": "Service 'x1' check", "Node": "c1", "ServiceID": "x1", "ServiceName": "x1", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "x1", "Service": "x1", "Weights": {"Passing": 1, "Warning": 1}}}
+  48.271    the last answer 200
+  50.272 === maintenance of a service
+  50.274    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "_service_maintenance:one", "Name": "Service Maintenance Mode", "Node": "c1", "Notes": "Maintenance mode is enabled for this service, but no reason was provided. This is a default message.", "ServiceID": "one", "ServiceName": "one", "Status": "critical", "Type": "maintenance"}, "Service": {"ID": "one", "Port": 1, "Service": "one", "Weights": {"Passing": 1, "Warning": 1}}}
+  50.282    the last answer 200
+  52.282 === a check goes
+  52.285    RPC c1 -> s1 Catalog.Deregister {"CheckID": "k4", "Node": "c1"}
+  52.292    the last answer 200
+  54.293 === a service with two checks goes
+  54.295    RPC c1 -> s1 Catalog.Deregister {"Node": "c1", "ServiceID": "two"}
+  54.302    the last answer 200
+  56.303 === a beat every second with a new output and the same status, for 11 min; the calls and the outputs in them
+  56.303 c1: PUT /v1/agent/check/register {"Name": "beat", "TTL": "1h", "Status": "passing"} -> 200
+  56.312 c2: PUT /v1/agent/check/register {"Name": "beat", "TTL": "1h", "Status": "passing"} -> 200
+  56.322 c3: PUT /v1/agent/check/register {"Name": "beat", "TTL": "1h", "Status": "passing"} -> 200
+  65.444    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-9", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+  76.282    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-19", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+  91.054    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-34", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 103.292    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-46", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 115.097    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-58", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 126.413    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-70", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 140.519    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-84", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 154.568    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-98", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 164.311    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-107", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 177.103    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-120", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 188.325    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-131", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 203.192    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-146", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 216.535    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-160", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 223.612    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-167", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 234.563    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-178", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 249.694    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-193", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 255.632    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-199", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 270.343    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-214", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 286.290    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-229", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 292.784    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-236", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 301.934    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-245", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 309.860    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-253", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 323.792    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-267", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 336.684    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-280", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 342.558    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-286", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 349.169    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-292", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 361.639    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-305", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 370.480    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-314", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 384.494    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-328", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 395.832    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-339", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 403.668    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-347", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 412.591    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-356", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 421.692    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-365", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 430.465    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-374", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 443.008    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-386", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 453.362    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-397", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 467.037    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-410", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 478.376    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-422", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 482.146    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c1", "Output": "beat-425", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 491.323    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-434", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 499.036    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-442", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 506.290    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-449", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 519.873    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-463", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 528.255    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-471", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 537.758    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-481", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 549.672    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-493", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 564.270    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-507", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 577.970    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-521", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 584.503    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-528", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 596.027    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-539", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 606.360    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-550", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 619.348    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-563", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 634.153    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-577", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 649.002    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-592", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 657.522    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-601", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 670.112    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-613", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 680.333    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-623", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 694.494    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-638", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 700.431    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-644", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 708.373    RPC c2 -> s1 Catalog.Register {"Check": {"CheckID": "beat", "Interval": "0s", "Name": "beat", "Node": "c2", "Output": "beat-652", "Status": "passing", "Timeout": "0s", "Type": "ttl"}}
+ 716.414    c3 sent 660 registrations
+ 716.415 === 4 members
+ 716.416    seconds between the full syncs of c1: 61.7, 99.1, 119.0, 69.5, 94.4, 91.4, 68.3, 83.0
+ 716.417    seconds between the full syncs of c2: 70.1, 107.1, 97.9, 79.7, 70.0, 62.6, 78.8, 70.2
+ 716.417    seconds between the full syncs of c3: 61.1, 74.4, 111.9, 88.9, 86.0, 108.4, 65.3, 99.7
+ 746.441 === 128 members: seen as alive by s1 128, c1 128, c2 128, c3 128
+1256.470 === at the end: s1 128, c1 128, c2 128, c3 128
+1256.472    seconds between the full syncs of c1: 79.5, 99.8, 86.3, 100.8, 63.3
+1256.472    seconds between the full syncs of c2: 75.3, 64.8, 116.3, 93.6, 101.6
+1256.473    seconds between the full syncs of c3: 106.6, 80.6, 92.2, 106.9
+1286.646 === 129 members: seen as alive by s1 129, c1 129, c2 129, c3 129
+1916.684 === at the end: s1 129, c1 129, c2 129, c3 129
+1916.685    seconds between the full syncs of c1: 100.4, 64.1, 169.9, 112.4, 165.1
+1916.686    seconds between the full syncs of c2: 166.9, 73.2, 81.1, 85.5, 66.6, 96.8
+1916.687    seconds between the full syncs of c3: 164.4, 149.4, 145.0, 175.1
+1946.889 === 257 members: seen as alive by s1 257, c1 257, c2 257, c3 257
+2876.947 === at the end: s1 257, c1 257, c2 257, c3 257
+2876.950    seconds between the full syncs of c1: 234.0, 119.2, 91.5, 131.0, 236.7
+2876.951    seconds between the full syncs of c2: 185.5, 165.1, 133.1, 198.6
+2876.951    seconds between the full syncs of c3: 164.0, 169.1, 212.5, 212.1
+2877.049 === the server is gone: the tries of a full sync
+2877.049 === KILL to s1
+2878.219    s1 has ended, exit code 137
+2926.802    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.21:0->10.92.89.11:8300: connect: no route to host"
+2944.470    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+2947.798    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.23:0->10.92.89.11:8300: connect: no route to host"
+2950.998    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2972.116    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+2991.250    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2997.835    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3012.018    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.23:0->10.92.89.11:8300: connect: no route to host"
+3027.825    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+3047.708    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3055.345    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.23:0->10.92.89.11:8300: connect: no route to host"
+3063.441    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+3076.329    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3087.157    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.23:0->10.92.89.11:8300: connect: no route to host"
+3101.525    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+3106.396    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3138.045    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3146.070    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+3148.342    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.23:0->10.92.89.11:8300: connect: no route to host"
+3164.889    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3194.801    log c3 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+3207.186    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+3220.002    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+3226.737    log c2 [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error getting client: failed to get conn: dial tcp 10.92.89.22:0->10.92.89.11:8300: connect: no route to host"
+3237.776    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"

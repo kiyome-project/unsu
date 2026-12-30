@@ -1,0 +1,13 @@
+#!/bin/sh
+# unsu in the place of the suite's consul, without the config keys it refuses, behind relay.py
+C=$(echo "$*" | sed -n 's#^agent -config-file \([^ ]*\).*#\1#p')
+T=$(echo "$C" | sed -n 's#^/tmp/\(Test[^/]*\)/.*#\1#p')
+[ -n "$T" ] || exec $REAL "$@"
+P=$(sed -n 's/.*"http":\([0-9]*\).*/\1/p' $C)
+sed -i "s/\"http\":[0-9][0-9]*/\"http\":$((P + 20000))/;s/\"https\":[0-9]*,//;s/,\"version\":\"[^\"]*\"//;s/,\"peering\":{\"enabled\":true}//" $C
+mkdir -p /out/agents.$RUN
+python3 /shim/relay.py $P $((P + 20000)) & R=$!
+$REAL "$@" > /out/agents.$RUN/$T.$$ 2>&1 & U=$!
+trap 'kill -INT $U' INT TERM
+wait $U; wait $U; X=$?
+kill $R; exit $X

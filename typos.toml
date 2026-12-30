@@ -22,3 +22,5 @@ Accep = "Accep"
 quiting = "quiting"
 # Rust crate name (flate2), named in the M4b plan.
 flate = "flate"
+# The name of a test of the Go api module: fixtures/sdk/results.tsv.
+Adddresses = "Adddresses"

@@ -1,0 +1,451 @@
+  11.946    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 78 /consul/data/serf/local.snapshot
+  11.949 c1: PUT /v1/agent/service/register {"ID": "web/1", "Name": "web", "Tags": ["a"], "Port": 80, "Check": {"TTL": "30s", "Status": "passing"}} -> 200
+  11.983 c1: PUT /v1/agent/service/register {"Name": "plain"} -> 200
+  12.028 c1: PUT /v1/agent/service/deregister/kept-out  -> 200
+  12.042 c1: PUT /v1/agent/check/register {"ID": "t5-pass", "Name": "t5-pass", "TTL": "5s"} -> 200
+  12.064 c1: PUT /v1/agent/check/pass/t5-pass?note=from-pass  -> 200
+  12.077 c1: PUT /v1/agent/check/register {"ID": "t30-pass", "Name": "t30-pass", "TTL": "30s"} -> 200
+  12.103 c1: PUT /v1/agent/check/pass/t30-pass?note=from-pass  -> 200
+  12.119 c1: PUT /v1/agent/check/register {"ID": "t30-warn", "Name": "t30-warn", "TTL": "30s"} -> 200
+  12.137 c1: PUT /v1/agent/check/warn/t30-warn?note=from-warn  -> 200
+  12.151 c1: PUT /v1/agent/check/register {"ID": "t30-fail", "Name": "t30-fail", "TTL": "30s"} -> 200
+  12.165 c1: PUT /v1/agent/check/fail/t30-fail?note=from-fail  -> 200
+  12.170 c1: PUT /v1/agent/check/register {"ID": "t1h-pass", "Name": "t1h-pass", "TTL": "1h"} -> 200
+  12.189 c1: PUT /v1/agent/check/pass/t1h-pass?note=from-pass  -> 200
+  12.203 c1: PUT /v1/agent/check/register {"ID": "t30-never", "Name": "t30-never", "TTL": "30s"} -> 200
+  12.223 c1: PUT /v1/agent/check/register {"ID": "t3-ran-out", "Name": "t3-ran-out", "TTL": "3s"} -> 200
+  12.239 c1: PUT /v1/agent/check/pass/t3-ran-out?note=from-pass  -> 200
+  12.250 c1: PUT /v1/agent/check/register {"ID": "t30-defined", "Name": "t30-defined", "TTL": "30s", "Status": "passing"} -> 200
+  12.269 c1: PUT /v1/agent/check/register {"ID": "tcp", "Name": "tcp", "TCP": "127.0.0.1:8500", "Interval": "10s"} -> 200
+  12.284 c1: PUT /v1/agent/service/maintenance/plain?enable=true&reason=work  -> 200
+  12.301 c1: PUT /v1/agent/maintenance?enable=true&reason=node-work  -> 200
+  12.376    c1 itself answers: 2 services, checks: _node_maintenance critical ''; _service_maintenance:plain critical ''; service:web/1 passing ''; t1h-pass passing 'from-pass'; t3-ran-out passing 'from-pass'; t30-defined passing ''; t30-fail critical 'from-fail'; t30-never critical ''; t30-pass passing 'from-pass'; t30-warn warning 'from-warn'; t5-pass passing 'from-pass'; tcp critical ''
+  15.265    c1 itself: check.t3-ran-out.Output: "from-pass" -> "TTL expired (last output before timeout follows): from-pass"; check.t3-ran-out.Status: "passing" -> "critical"
+  15.337    catalog of c1: check.t3-ran-out.Output: "from-pass" -> "TTL expired (last output before timeout follows): from-pass"; check.t3-ran-out.Status: "passing" -> "critical"
+  17.079    c1 itself: check.t5-pass.Output: "from-pass" -> "TTL expired (last output before timeout follows): from-pass"; check.t5-pass.Status: "passing" -> "critical"
+  17.163    catalog of c1: check.t5-pass.Output: "from-pass" -> "TTL expired (last output before timeout follows): from-pass"; check.t5-pass.Status: "passing" -> "critical"
+  20.733    c1 itself: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+  20.740    catalog of c1: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+  24.685    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 876 /consul/data/checks/00645195b93272275b50a6c935a23fb62e3e793e8476e83414fed0fcdfee8b41
+           | -rw------- consul 342 /consul/data/checks/05032f856dc252ee2fd3961a1829cdb46c15d445b174042e579948ffc2de175a
+           | -rw------- consul 892 /consul/data/checks/0a47db30d2bb75f4b2cb1961d8e49fbbba7ac5d3aee1207403aabf169528f121
+           | -rw------- consul 899 /consul/data/checks/50bd72566576649cf754e59a5407a5517d9214daac15ea120574579844d48f9e
+           | -rw------- consul 881 /consul/data/checks/6387655c688fb9f8a684a66fcfa112015740a7ff396a3484dcd8345f387003ff
+           | -rw------- consul 885 /consul/data/checks/81ecb59126fc8c42f2e37e7963d6c1ed5670ab96667b5f3d4fefea725efb45ca
+           | -rw------- consul 881 /consul/data/checks/c4bc850f7dc00e4fa92f612a4942c28c217c56c43a1570d01349b64189dacc26
+           | -rw------- consul 881 /consul/data/checks/cb2909ae01a9e3783c5cf32176751c90ead759c7f58618902a12b58dd81fb53c
+           | -rw------- consul 883 /consul/data/checks/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | -rw------- consul 888 /consul/data/checks/ce25437045dd4a9fb02b00b7f609d2ac2ffe8f213021012048cb030716c68dab
+           | -rw------- consul 876 /consul/data/checks/deafb958b3c59d37d33161bf7104d5c7543259b968d4d2db9e5ac09745f17549
+           | -rw------- consul 359 /consul/data/checks/f691bda3499b71553f58dc7e4f78d5720ec777a8927ac4090265d44f4cc33822
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 83 /consul/data/checks/state/6387655c688fb9f8a684a66fcfa112015740a7ff396a3484dcd8345f387003ff
+           | -rw------- consul 83 /consul/data/checks/state/c4bc850f7dc00e4fa92f612a4942c28c217c56c43a1570d01349b64189dacc26
+           | -rw------- consul 84 /consul/data/checks/state/cb2909ae01a9e3783c5cf32176751c90ead759c7f58618902a12b58dd81fb53c
+           | -rw------- consul 83 /consul/data/checks/state/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | -rw------- consul 85 /consul/data/checks/state/ce25437045dd4a9fb02b00b7f609d2ac2ffe8f213021012048cb030716c68dab
+           | -rw------- consul 82 /consul/data/checks/state/deafb958b3c59d37d33161bf7104d5c7543259b968d4d2db9e5ac09745f17549
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 78 /consul/data/serf/local.snapshot
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 289 /consul/data/services/1f01da379edacba3d041d8dc2ffe5dd699930ec8d34b78cff8189f6c33fbf511
+           | -rw------- consul 280 /consul/data/services/a116c9ed46d6207734a43317d30fd88f52ac8634c37d904bbf4e41d865f90475
+           | ## /consul/data/checks/00645195b93272275b50a6c935a23fb62e3e793e8476e83414fed0fcdfee8b41
+           | {"Check":{"Node":"c1","CheckID":"tcp","Name":"tcp","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"tcp","Interval":"10s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"tcp","Name":"tcp","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"127.0.0.1:8500","TCPUseTLS":false,"UDP":"","Interval":10000000000,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":0,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/05032f856dc252ee2fd3961a1829cdb46c15d445b174042e579948ffc2de175a
+           | {"Check":{"Node":"c1","CheckID":"_node_maintenance","Name":"Node Maintenance Mode","Status":"critical","Notes":"node-work","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"maintenance","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":null,"Token":"","Source":"local"}
+           | ## /consul/data/checks/0a47db30d2bb75f4b2cb1961d8e49fbbba7ac5d3aee1207403aabf169528f121
+           | {"Check":{"Node":"c1","CheckID":"service:web/1","Name":"Service 'web' check","Status":"passing","Notes":"","Output":"","ServiceID":"web/1","ServiceName":"web","ServiceTags":["a"],"Type":"ttl","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"","Name":"","Status":"passing","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":30000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/50bd72566576649cf754e59a5407a5517d9214daac15ea120574579844d48f9e
+           | {"Check":{"Node":"c1","CheckID":"t30-defined","Name":"t30-defined","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t30-defined","Name":"t30-defined","Status":"passing","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":30000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/6387655c688fb9f8a684a66fcfa112015740a7ff396a3484dcd8345f387003ff
+           | {"Check":{"Node":"c1","CheckID":"t30-pass","Name":"t30-pass","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t30-pass","Name":"t30-pass","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":30000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/81ecb59126fc8c42f2e37e7963d6c1ed5670ab96667b5f3d4fefea725efb45ca
+           | {"Check":{"Node":"c1","CheckID":"t30-never","Name":"t30-never","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t30-never","Name":"t30-never","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":30000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/c4bc850f7dc00e4fa92f612a4942c28c217c56c43a1570d01349b64189dacc26
+           | {"Check":{"Node":"c1","CheckID":"t30-warn","Name":"t30-warn","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t30-warn","Name":"t30-warn","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":30000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/cb2909ae01a9e3783c5cf32176751c90ead759c7f58618902a12b58dd81fb53c
+           | {"Check":{"Node":"c1","CheckID":"t30-fail","Name":"t30-fail","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t30-fail","Name":"t30-fail","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":30000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | {"Check":{"Node":"c1","CheckID":"t1h-pass","Name":"t1h-pass","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t1h-pass","Name":"t1h-pass","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":3600000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/ce25437045dd4a9fb02b00b7f609d2ac2ffe8f213021012048cb030716c68dab
+           | {"Check":{"Node":"c1","CheckID":"t3-ran-out","Name":"t3-ran-out","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t3-ran-out","Name":"t3-ran-out","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":3000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/deafb958b3c59d37d33161bf7104d5c7543259b968d4d2db9e5ac09745f17549
+           | {"Check":{"Node":"c1","CheckID":"t5-pass","Name":"t5-pass","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"ttl","Interval":"0s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"t5-pass","Name":"t5-pass","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":5000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/f691bda3499b71553f58dc7e4f78d5720ec777a8927ac4090265d44f4cc33822
+           | {"Check":{"Node":"c1","CheckID":"_service_maintenance:plain","Name":"Service Maintenance Mode","Status":"critical","Notes":"work","Output":"","ServiceID":"plain","ServiceName":"plain","ServiceTags":null,"Type":"maintenance","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":null,"Token":"","Source":"local"}
+           | ## /consul/data/checks/state/6387655c688fb9f8a684a66fcfa112015740a7ff396a3484dcd8345f387003ff
+           | {"CheckID":"t30-pass","Output":"from-pass","Status":"passing","Expires":1798626100}
+           | ## /consul/data/checks/state/c4bc850f7dc00e4fa92f612a4942c28c217c56c43a1570d01349b64189dacc26
+           | {"CheckID":"t30-warn","Output":"from-warn","Status":"warning","Expires":1798626100}
+           | ## /consul/data/checks/state/cb2909ae01a9e3783c5cf32176751c90ead759c7f58618902a12b58dd81fb53c
+           | {"CheckID":"t30-fail","Output":"from-fail","Status":"critical","Expires":1798626100}
+           | ## /consul/data/checks/state/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | {"CheckID":"t1h-pass","Output":"from-pass","Status":"passing","Expires":1798629670}
+           | ## /consul/data/checks/state/ce25437045dd4a9fb02b00b7f609d2ac2ffe8f213021012048cb030716c68dab
+           | {"CheckID":"t3-ran-out","Output":"from-pass","Status":"passing","Expires":1798626073}
+           | ## /consul/data/checks/state/deafb958b3c59d37d33161bf7104d5c7543259b968d4d2db9e5ac09745f17549
+           | {"CheckID":"t5-pass","Output":"from-pass","Status":"passing","Expires":1798626075}
+           | ## /consul/data/serf/local.snapshot
+           | alive: c1 10.92.87.21:8301
+           | alive: s1 10.92.87.11:8301
+           | clock: 1
+           | event-clock: 1
+           | ## /consul/data/services/1f01da379edacba3d041d8dc2ffe5dd699930ec8d34b78cff8189f6c33fbf511
+           | {"Token":"","Service":{"ID":"web/1","Service":"web","Tags":["a"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}
+           | ## /consul/data/services/a116c9ed46d6207734a43317d30fd88f52ac8634c37d904bbf4e41d865f90475
+           | {"Token":"","Service":{"ID":"plain","Service":"plain","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}
+  24.686 c1: PUT /v1/agent/check/pass/t30-pass?note=again  -> 200
+  24.699 c1: PUT /v1/agent/check/warn/t30-warn?note=again  -> 200
+  24.704    c1 itself: check.t30-pass.Output: "from-pass" -> "again"; check.t30-warn.Output: "from-warn" -> "again"
+  24.712 c1: PUT /v1/agent/check/fail/t30-fail?note=again  -> 200
+  24.719 c1: PUT /v1/agent/check/pass/t1h-pass?note=again  -> 200
+  24.724 c1: PUT /v1/agent/check/pass/t5-pass?note=again  -> 200
+  24.768    c1 itself: check.t1h-pass.Output: "from-pass" -> "again"; check.t30-fail.Output: "from-fail" -> "again"; check.t5-pass.Output: "TTL expired (last output before timeout follows): from-pass" -> "again"; check.t5-pass.Status: "critical" -> "passing"
+  24.845    catalog of c1: check.t5-pass.Output: "TTL expired (last output before timeout follows): from-pass" -> "again"; check.t5-pass.Status: "critical" -> "passing"
+  26.735 === KILL to c1: 2 s after the last beat of t30-*, down for 8 s
+  26.833    c1 itself: 0 no answer: [Errno 104] Connection reset by peer
+  27.706    c1 has ended, exit code 137
+  33.759    catalog of c1: check.serfHealth.Output: "Agent alive and reachable" -> "Agent not live or unreachable"; check.serfHealth.Status: "passing" -> "critical"
+  35.707 === c1 starts
+  36.055    log c1 [DEBUG] agent: check state expired, not restoring: check=t3-ran-out
+  36.055    log c1 [DEBUG] agent: check state expired, not restoring: check=t5-pass
+  36.060    log c1 [INFO]  agent: started state syncer
+  36.077    log c1 [INFO]  agent: Synced node info
+  36.084    log c1 [INFO]  agent: Synced check: check=t30-pass
+  36.096    log c1 [INFO]  agent: Synced check: check=t30-warn
+  36.104    log c1 [INFO]  agent: Synced check: check=tcp
+  36.111    log c1 [INFO]  agent: Synced check: check=t30-defined
+  36.111    log c1 [DEBUG] agent: Check in sync: check=t30-never
+  36.118    log c1 [INFO]  agent: Synced check: check=t30-fail
+  36.123    log c1 [INFO]  agent: Synced check: check=t1h-pass
+  36.129    log c1 [INFO]  agent: Synced check: check=t3-ran-out
+  36.133    log c1 [INFO]  agent: Synced check: check=t5-pass
+  36.133    log c1 [DEBUG] agent: Check in sync: check=_service_maintenance:plain
+  36.133    log c1 [DEBUG] agent: Check in sync: check=_node_maintenance
+  36.135    catalog of c1: check.serfHealth.Output: "Agent not live or unreachable" -> "Agent alive and reachable"; check.serfHealth.Status: "critical" -> "passing"; check.t1h-pass.Output: "from-pass" -> "again"; check.t3-ran-out.Output: "TTL expired (last output before timeout follows): from-pass" -> null; check.t30-defined.Status: "passing" -> "critical"; check.t30-fail.Output: null -> "again"; check.t30-pass.Output: "from-pass" -> "again"; check.t30-warn.Output: "from-warn" -> "again"; check.tcp.Output: "TCP connect 127.0.0.1:8500: Success" -> null; check.tcp.Status: "passing" -> "critical"
+  36.142    log c1 [INFO]  agent: Synced check: check=service:web/1
+  36.200    c1 itself answers: 2 services, checks: _node_maintenance critical ''; _service_maintenance:plain critical ''; service:web/1 critical ''; t1h-pass passing 'again'; t3-ran-out critical ''; t30-defined critical ''; t30-fail critical 'again'; t30-never critical ''; t30-pass passing 'again'; t30-warn warning 'again'; t5-pass critical ''; tcp critical ''
+  36.245    catalog of c1: check.service:web/1.Status: "passing" -> "critical"; check.t5-pass.Output: "again" -> null; check.t5-pass.Status: "passing" -> "critical"
+  38.542    log c1 [DEBUG] agent: Node info in sync
+  38.542    log c1 [DEBUG] agent: Check in sync: check=tcp
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t30-defined
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t30-never
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t30-fail
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t1h-pass
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t3-ran-out
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t5-pass
+  38.542    log c1 [DEBUG] agent: Check in sync: check=_service_maintenance:plain
+  38.542    log c1 [DEBUG] agent: Check in sync: check=_node_maintenance
+  38.542    log c1 [DEBUG] agent: Check in sync: check=service:web/1
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t30-pass
+  38.542    log c1 [DEBUG] agent: Check in sync: check=t30-warn
+  38.542    log c1 [DEBUG] agent: Node info in sync
+  38.543    log c1 [DEBUG] agent: Check in sync: check=service:web/1
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t30-pass
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t30-warn
+  38.543    log c1 [DEBUG] agent: Check in sync: check=tcp
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t30-defined
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t30-never
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t30-fail
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t1h-pass
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t3-ran-out
+  38.543    log c1 [DEBUG] agent: Check in sync: check=t5-pass
+  38.543    log c1 [DEBUG] agent: Check in sync: check=_service_maintenance:plain
+  38.543    log c1 [DEBUG] agent: Check in sync: check=_node_maintenance
+  38.590    log c1 [DEBUG] agent: Check status updated: check=tcp status=passing
+  38.590    log c1 [DEBUG] agent: Node info in sync
+  38.590    log c1 [DEBUG] agent: Check in sync: check=t1h-pass
+  38.590    log c1 [DEBUG] agent: Check in sync: check=t3-ran-out
+  38.590    log c1 [DEBUG] agent: Check in sync: check=t5-pass
+  38.590    log c1 [DEBUG] agent: Check in sync: check=_service_maintenance:plain
+  38.590    log c1 [DEBUG] agent: Check in sync: check=_node_maintenance
+  38.590    log c1 [DEBUG] agent: Check in sync: check=service:web/1
+  38.590    log c1 [DEBUG] agent: Check in sync: check=t30-pass
+  38.590    log c1 [DEBUG] agent: Check in sync: check=t30-warn
+  38.597    log c1 [INFO]  agent: Synced check: check=tcp
+  38.597    log c1 [DEBUG] agent: Check in sync: check=t30-defined
+  38.597    log c1 [DEBUG] agent: Check in sync: check=t30-never
+  38.597    log c1 [DEBUG] agent: Check in sync: check=t30-fail
+  38.605    catalog of c1: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+  38.625    c1 itself: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+  39.055    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t3-ran-out
+  39.087    c1 itself: check.t3-ran-out.Output: null -> "TTL expired"
+  41.056    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t5-pass
+  41.085    c1 itself: check.t5-pass.Output: null -> "TTL expired"
+  48.591    log c1 [DEBUG] agent: Check status updated: check=tcp status=passing
+  58.591    log c1 [DEBUG] agent: Check status updated: check=tcp status=passing
+  66.053    log c1 [WARN]  agent: Check missed TTL, is now critical: check=service:web/1
+  66.054    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t30-never
+  66.054    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t30-fail
+  66.054    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t30-warn
+  66.054    log c1 [DEBUG] agent: Node info in sync
+  66.054    log c1 [DEBUG] agent: Check in sync: check=t30-fail
+  66.054    log c1 [DEBUG] agent: Check in sync: check=t1h-pass
+  66.054    log c1 [DEBUG] agent: Check in sync: check=t3-ran-out
+  66.054    log c1 [DEBUG] agent: Check in sync: check=t5-pass
+  66.054    log c1 [DEBUG] agent: Check in sync: check=_service_maintenance:plain
+  66.054    log c1 [DEBUG] agent: Check in sync: check=_node_maintenance
+  66.054    log c1 [DEBUG] agent: Check in sync: check=service:web/1
+  66.054    log c1 [DEBUG] agent: Check in sync: check=t30-pass
+  66.054    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t30-pass
+  66.054    log c1 [WARN]  agent: Check missed TTL, is now critical: check=t30-defined
+  66.060    log c1 [INFO]  agent: Synced check: check=t30-warn
+  66.060    log c1 [DEBUG] agent: Check in sync: check=tcp
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t30-defined
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t30-never
+  66.060    log c1 [DEBUG] agent: Node info in sync
+  66.060    log c1 [DEBUG] agent: Check in sync: check=tcp
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t30-defined
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t30-never
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t30-fail
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t1h-pass
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t3-ran-out
+  66.060    log c1 [DEBUG] agent: Check in sync: check=t5-pass
+  66.060    log c1 [DEBUG] agent: Check in sync: check=_service_maintenance:plain
+  66.060    log c1 [DEBUG] agent: Check in sync: check=_node_maintenance
+  66.060    log c1 [DEBUG] agent: Check in sync: check=service:web/1
+  66.066    log c1 [INFO]  agent: Synced check: check=t30-pass
+  66.066    log c1 [DEBUG] agent: Check in sync: check=t30-warn
+  66.102    c1 itself: check.service:web/1.Output: null -> "TTL expired"; check.t30-defined.Output: null -> "TTL expired"; check.t30-fail.Output: "again" -> "TTL expired"; check.t30-never.Output: null -> "TTL expired"; check.t30-pass.Output: "again" -> "TTL expired"; check.t30-pass.Status: "passing" -> "critical"; check.t30-warn.Output: "again" -> "TTL expired"; check.t30-warn.Status: "warning" -> "critical"
+  66.114    catalog of c1: check.t30-pass.Output: "again" -> "TTL expired"; check.t30-pass.Status: "passing" -> "critical"; check.t30-warn.Output: "again" -> "TTL expired"; check.t30-warn.Status: "warning" -> "critical"
+  68.593    log c1 [DEBUG] agent: Check status updated: check=tcp status=passing
+  78.594    log c1 [DEBUG] agent: Check status updated: check=tcp status=passing
+  81.184 === KILL to c1: again, 45 s later, with nothing new
+  81.308    c1 itself: 0 no answer: [Errno 111] Connection refused
+  81.961    c1 has ended, exit code 137
+  81.961 === c1 starts
+  82.305    catalog of c1: check.tcp.Output: "TCP connect 127.0.0.1:8500: Success" -> null; check.tcp.Status: "passing" -> "critical"
+  82.413    catalog of c1: check.t30-fail.Output: "again" -> null; check.t30-pass.Output: "TTL expired" -> null; check.t30-warn.Output: "TTL expired" -> null
+  82.444    c1 itself answers: 2 services, checks: _node_maintenance critical ''; _service_maintenance:plain critical ''; service:web/1 critical ''; t1h-pass passing 'again'; t3-ran-out critical ''; t30-defined critical ''; t30-fail critical ''; t30-never critical ''; t30-pass critical ''; t30-warn critical ''; t5-pass critical ''; tcp critical ''
+  85.295    c1 itself: check.t3-ran-out.Output: null -> "TTL expired"
+  85.526    c1 itself: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+  85.630    catalog of c1: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+  87.327    c1 itself: check.t5-pass.Output: null -> "TTL expired"
+  90.201 === writes until the kill
+  90.702 === KILL to c1
+  91.347    c1 has ended, exit code 137
+  91.347    35 answers 200, the last 83 ms after the command to kill
+  91.347 === c1 starts
+  91.897 === registrations, 35 answered: lost [], there without an answer [35]
+  92.398 === KILL to c1
+  92.880    c1 has ended, exit code 137
+  92.880    36 answers 200, the last -11 ms after the command to kill
+  92.880 === c1 starts
+  93.211 === deregistrations, 36 answered: back again [], gone without an answer []
+  93.711 === KILL to c1
+  94.212    c1 has ended, exit code 137
+  94.212    42 answers 200, the last 141 ms after the command to kill
+  94.212 === c1 starts
+  94.670 === beats of t1h-pass, 42 answered (0 to 41): after the start warning 'beat 41'
+  95.670 === KILL to c1
+  96.022    c1 has ended, exit code 137
+  96.022    63 answers 200, the last 65 ms after the command to kill
+  96.022 === c1 starts
+  96.320 === registrations, 63 answered: lost [], there without an answer []
+  97.321 === KILL to c1
+  97.774    c1 has ended, exit code 137
+  97.774    63 answers 200, the last -295 ms after the command to kill
+  97.774 === c1 starts
+  98.099 === deregistrations, 63 answered: back again [], gone without an answer []
+  99.099 === KILL to c1
+  99.632    c1 has ended, exit code 137
+  99.632    107 answers 200, the last 91 ms after the command to kill
+  99.633 === c1 starts
+  99.965 === beats of t1h-pass, 107 answered (0 to 106): after the start passing 'beat 106'
+ 101.466 === KILL to c1
+ 101.987    c1 has ended, exit code 137
+ 101.987    87 answers 200, the last 96 ms after the command to kill
+ 101.988 === c1 starts
+ 102.371 === registrations, 87 answered: lost [], there without an answer [87]
+ 103.873 === KILL to c1
+ 109.194    c1 has ended, exit code 137
+ 109.194    24 answers 200, the last 2641 ms after the command to kill
+ 109.194 === c1 starts
+ 109.658 === deregistrations, 24 answered: back again [], gone without an answer [24]
+ 111.160 === KILL to c1
+ 111.767    c1 has ended, exit code 137
+ 111.767    88 answers 200, the last 79 ms after the command to kill
+ 111.767 === c1 starts
+ 112.190 === beats of t1h-pass, 88 answered (0 to 87): after the start warning 'beat 87'
+ 112.190 === damaged files
+ 116.189 === head -c 40 of /consul/data/services/064f0ecc2b2f616117703e1c455b8cf798d3ff39c93993d31dbcf6746afa7d37: {"Token":"","Service":{"ID":"r15-61","Service":"r15-61","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}
+ 116.793 === head -c 0 of /consul/data/services/0ad52e338662c923b15fd45a73c6e97336efccf28a7aef9449443cc6dd7415fb: {"Token":"","Service":{"ID":"d0","Service":"d0","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}
+ 117.127    c1 itself: check.t5-pass.Output: null -> "TTL expired"
+ 117.407 === KILL to c1
+ 117.514    c1 itself: 0 no answer: [Errno 111] Connection refused
+ 118.809    c1 has ended, exit code 137
+ 118.809 === c1 starts
+ 119.027    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/064f0ecc2b2f616117703e1c455b8cf798d3ff39c93993d31dbcf6746afa7d37 error="unexpected end of JSON input"
+ 119.027    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/0ad52e338662c923b15fd45a73c6e97336efccf28a7aef9449443cc6dd7415fb error="unexpected end of JSON input"
+ 119.027    log c1 [WARN]  agent: Ignoring temporary service file: file=0c359442ef1e1d7739ddda1effd5fdf21e120815e60ed749368dcb56c210c32c.tmp
+ 119.037    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/stranger error="invalid character 'g' looking for beginning of value"
+ 119.047    log c1 [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+ 119.064    log c1 [INFO]  agent: Synced node info
+ 119.069    log c1 [INFO]  agent: Deregistered service: service=r15-61
+ 119.079    log c1 [INFO]  agent: Deregistered service: service=d0
+ 119.114    catalog of c1: -service.d0; -service.r15-61
+ 119.727    c1 itself answers: 67 services, checks: _node_maintenance critical ''; _service_maintenance:plain critical ''; cd0 passing 'fine'; cd1 passing 'fine'; cd2 passing 'fine'; cd3 passing 'fine'; service:web/1 critical ''; t1h-pass warning 'beat 87'; t3-ran-out critical ''; t30-defined critical ''; t30-fail critical ''; t30-never critical ''; t30-pass critical ''; t30-warn critical ''; t5-pass critical ''; tcp critical ''
+ 122.041    c1 itself: check.t3-ran-out.Output: null -> "TTL expired"
+ 124.073    c1 itself: check.t5-pass.Output: null -> "TTL expired"
+ 128.008    c1 itself: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+ 128.022    log c1 [INFO]  agent: Synced check: check=tcp
+ 128.078    catalog of c1: check.tcp.Output: null -> "TCP connect 127.0.0.1:8500: Success"; check.tcp.Status: "critical" -> "passing"
+ 134.081 === after 15 s: running 0
+ 134.961    files of c1:
+           | drwx------ consul 16384 /consul/data/services
+           | -rw------- consul 40 /consul/data/services/064f0ecc2b2f616117703e1c455b8cf798d3ff39c93993d31dbcf6746afa7d37
+           | -rw------- consul 0 /consul/data/services/0ad52e338662c923b15fd45a73c6e97336efccf28a7aef9449443cc6dd7415fb
+           | -rw------- consul 282 /consul/data/services/0c359442ef1e1d7739ddda1effd5fdf21e120815e60ed749368dcb56c210c32c
+           | -rw------- consul 282 /consul/data/services/0c359442ef1e1d7739ddda1effd5fdf21e120815e60ed749368dcb56c210c32c.tmp
+           | -rw------- consul 282 /consul/data/services/0d420122c050f82ee6abb4d27c34058f9e19333ec329c45c2afdd70d7af83334
+           | -rw------- consul 282 /consul/data/services/144f249ed079425ed49c60bd5e4827ac3c648e9719acec723ec9994bfa669408
+           | -rw------- consul 282 /consul/data/services/1ae9616ed96f2d97ca7522e8cd1a6a67032937cf4ece988054c6e34f53be7dbe
+           | -rw------- consul 282 /consul/data/services/1ccbf9a831731b7f006d7ac4846c10061d4666684a02842de1e62d88cd203f19
+           | -rw------- consul 282 /consul/data/services/1d40e48642798194f6ffa47bf353a7ae347fc77d830005082b75ff659810d015
+           | -rw------- consul 289 /consul/data/services/1f01da379edacba3d041d8dc2ffe5dd699930ec8d34b78cff8189f6c33fbf511
+           | -rw------- consul 282 /consul/data/services/22c9ea4fb96c23d1a95634edd08c2378bcc977c2b314c18a96bb8329b6c6a8d6
+           | -rw------- consul 282 /consul/data/services/26339fc9a417d0dd08dff5d35ea89da0befa5162688568229f18713fe6600532
+           | -rw------- consul 282 /consul/data/services/30ee28db435cd5abd17ff98f4984a70939bb4abbb834f5039092a275dd7e6d7d
+           | -rw------- consul 282 /consul/data/services/365cf20237a9ff8e2053140f35790aaf6935a8eb587076c2527b5805b8b7f6de
+           | -rw------- consul 282 /consul/data/services/37822ffe8a8370fb3965ce5959ae0f3ebf41e9170b7a7ffa7b3403959c656ee5
+           | -rw------- consul 282 /consul/data/services/3b0cf7a81b04291f14352ca29adaf4e98f6c28981b6422d53549d626400888a6
+           | -rw------- consul 282 /consul/data/services/3ef669bfaf2e34f4a37c310b3e9d730c34d5c836f1a8a8c24ff20a2531dec163
+           | -rw------- consul 282 /consul/data/services/41960c80f525246895451a5496ffc8f0c3e9011724748a88e17b0d47feb27d14
+           | -rw------- consul 282 /consul/data/services/4e365af943f00dd81cf6200cd6dc7c269fae3e53178346c9aaea7d4c708325b1
+           | -rw------- consul 282 /consul/data/services/541c3e6ca0c34788a00fa665e039d114831cb28ed44f3af8d321f17acae2b94e
+           | -rw------- consul 282 /consul/data/services/585cd23310e184d9c1343780bfa977b22cd0fa45f39609c6b2015aa78e29b6fa
+           | -rw------- consul 282 /consul/data/services/61ab7a91075b159de0c88574d6f4155c7ba55bd4845d83d324b26c6408c32f90
+           | -rw------- consul 282 /consul/data/services/62f3b928f1106759a431d56295e971074ec583b7587141d148efcc67a9a7d83f
+           | -rw------- consul 282 /consul/data/services/66a14ac561c81346dc8b6dfb60cddb9d3192756c517583960d89af9a6244e2d0
+           | -rw------- consul 282 /consul/data/services/6862e3d37e01e2b042ba5bef5c7239f614b6f8834f966dc56d8ec0541e95ff71
+           | -rw------- consul 282 /consul/data/services/6e277988b74e4c14390fff206333d2f4d5c7ee0c32476515f8c785449d8696b2
+           | -rw------- consul 282 /consul/data/services/6e32cba4cbb2020933b8c668f91abc5c09a364846bbbd09ef32cc43605e2d558
+           | -rw------- consul 282 /consul/data/services/74005e574e0c629ced65bf5550eb19b89d430097e83ac8c707600a0e08ee9cdb
+           | -rw------- consul 282 /consul/data/services/7423b2bb36aeacf5a28091c392b9fecdc6d076b7dd1a586364ca5382c811a1cf
+           | -rw------- consul 282 /consul/data/services/7daa345227f259d931db7ae85189c14decc81f13dfa5c4501a59a4b632a4363d
+           | -rw------- consul 282 /consul/data/services/821c000ffc198a31252b964e94d4ef1318cd5a2b4f68f4d1d2f0736ade089da9
+           | -rw------- consul 282 /consul/data/services/841d5e158692c133e053c10f8707d849f73685c04f3512f5a426f4f5df8d8be3
+           | -rw------- consul 282 /consul/data/services/8a135072383584d75fff6e9e128ebf264030870df1c77746f263ce09ab9e873d
+           | -rw------- consul 274 /consul/data/services/8b53639f152c8fc6ef30802fde462ba0be9cf085f7580dc69efd72e002abbb35
+           | -rw------- consul 282 /consul/data/services/8bb553910306d9b8cfcd92c565372ce2d843bc0e5532ed3acabaa64fd30d7704
+           | -rw------- consul 282 /consul/data/services/8e45f2557f545b61eba9922ebe18eb6c6ce15f99e03331a411d2bc2e5793a149
+           | -rw------- consul 282 /consul/data/services/8f7ba40966d82554fa34a784a727a6016c086644e6ff479708453a12e69eb271
+           | -rw------- consul 282 /consul/data/services/908765769a5bf9aadc2dd387acbd8b489bbd54970e4de03dddd2564d06cb6d38
+           | -rw------- consul 282 /consul/data/services/91ac93bd58152da4b2cf28f32bc898c606715617f74a61a2bf955d12ffcd1f0f
+           | -rw------- consul 282 /consul/data/services/9319b79505d9e3fbfb40ee2e47d4c39403dec82fcfb96e2c441760e043b7e806
+           | -rw------- consul 282 /consul/data/services/97d92b4326a1b39f1cb6786fa179e08069e48d89381bf26fb29e3de3b6d5d9c4
+           | -rw------- consul 282 /consul/data/services/98e8e06b823a7dcae1e1163527a1f2184bea7037dc87cae794fc19a79044acdf
+           | -rw------- consul 282 /consul/data/services/9e36296eedc89186497e7eedddc6098d634743b8001c6a2e352927e960f83f33
+           | -rw------- consul 282 /consul/data/services/a0632bf7478ad27488fa721110eea2cfc156cae74ff5b22a103a2a5ecdd43dec
+           | -rw------- consul 282 /consul/data/services/a0f59ef03af4a958e554ccd45f989dcc28233c206215e9ce91eb64f4bb0bd783
+           | -rw------- consul 280 /consul/data/services/a116c9ed46d6207734a43317d30fd88f52ac8634c37d904bbf4e41d865f90475
+           | -rw------- consul 282 /consul/data/services/a483dbbccb67b73a26950e96dde0028738052baaf57007b97b0b12cdec750d58
+           | -rw------- consul 282 /consul/data/services/a7fd16b45ac15b9240af426b78e8f524024a76459d286f09507e2def2f02ec5f
+           | -rw------- consul 282 /consul/data/services/a93da726f1be139008547d5b3495001b0561b5a65f8f4fef2ffcac8f3d3b29b0
+           | -rw------- consul 282 /consul/data/services/ac62000460ce19108478fd9d61c89d86d08aaad144da2cb59d6c3b13a7a2548e
+           | -rw------- consul 282 /consul/data/services/b31bc18796416ed4c1c089a372e5d66c8a83b56b0c7db0df559476d33af40dc1
+           | -rw------- consul 282 /consul/data/services/b718ab9ec91fe7a8834c3c7de50a081b1de45c0599cc656efe7d81bd6cadae81
+           | -rw------- consul 282 /consul/data/services/bcfafa7ed8f7f0d0e980ddf3ab37f20f2e15d7e69e1eb47fd9040de2b8f98dc1
+           | -rw------- consul 282 /consul/data/services/bf1e8b58556e25e795a5a5fbee717da8a394542bda7a77bce5dbca89bb914cae
+           | -rw------- consul 282 /consul/data/services/c5cb4f4b8df9d0e9244ecc1a1497014c6e6ce4c4b6d4d26fdba26b4a85f4c959
+           | -rw------- consul 282 /consul/data/services/c67002e94f17326a726e7939818424c08271f287ee10e26d029ae4f65a3033bc
+           | -rw------- consul 282 /consul/data/services/c94e27e314b5f1ee0f62472db4891107545a4e22a8d9b4f5f800ce9bb30a9949
+           | -rw------- consul 282 /consul/data/services/cd4cdc927163865961d25eb46473f82e0fdb2e0fa963c8e96d3d1edb057fc845
+           | -rw------- consul 282 /consul/data/services/d139e99fc176e08082bd29314150fe5f8c6fbb863989957a7d2febe2dd646290
+           | -rw------- consul 282 /consul/data/services/d4d6d3412358fd8e6994e280cdf81499c9c3cfed0bdcf189ec71e6aa1e009618
+           | -rw------- consul 282 /consul/data/services/d6813da7b198d72bb0bf4b21cf07ec416bf82d72b552f9ef1656005ff523c80d
+           | -rw------- consul 282 /consul/data/services/db094530fdebca2ff281e7aa95599587f20de03b96648f37aa8105dc96a5dad0
+           | -rw------- consul 282 /consul/data/services/e13513c7ce92f01fdb9fea0619e71484d709f13decf736e4c6d387a46002903b
+           | -rw------- consul 282 /consul/data/services/e54ef9770c964b8b2e287525bd8d1670a938a482b3205d6f3159459d1454e356
+           | -rw------- consul 274 /consul/data/services/e788103ee15318fcd2af9b73b4ebbb33a903b020de7b307d71f5fed0f433e548
+           | -rw------- consul 282 /consul/data/services/eb58d71333582d9dc701e9a405917b944af4edc1dbd8ad7cb7fe332c269dd740
+           | -rw------- consul 282 /consul/data/services/effa1f486749674cbdfcd6081e59054cadd00e29b0eaa7019c8166a5d84464e9
+           | -rw------- consul 274 /consul/data/services/f451a61749c611ba0fa0e16c61831db44f38c611dff25879cf271a24c81a88b6
+           | -rw------- consul 282 /consul/data/services/f47755859b88b602ba99e15db9c8ae7bcc250b507b7400215eeaf56e61d8a0b2
+           | -rw------- consul 282 /consul/data/services/f892a37da5d95591e6a20fb6950dc187c059fc8b06618ded430f2e4059a53bb3
+           | -rw-r--r-- consul 8 /consul/data/services/stranger
+ 135.469 === head -c 40 of /consul/data/checks/00645195b93272275b50a6c935a23fb62e3e793e8476e83414fed0fcdfee8b41: {"Check":{"Node":"c1","CheckID":"tcp","Name":"tcp","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"tcp","Interval":"10s","Timeout":"0s","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"tcp","Name":"tcp","Stat
+ 136.083 === head -c 0 of /consul/data/checks/05032f856dc252ee2fd3961a1829cdb46c15d445b174042e579948ffc2de175a: {"Check":{"Node":"c1","CheckID":"_node_maintenance","Name":"Node Maintenance Mode","Status":"critical","Notes":"node-work","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"maintenance","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"
+ 136.691 === KILL to c1
+ 136.798    c1 itself: 0 no answer: [Errno 111] Connection refused
+ 140.896    c1 has ended, exit code 137
+ 140.896 === c1 starts
+ 141.473    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/064f0ecc2b2f616117703e1c455b8cf798d3ff39c93993d31dbcf6746afa7d37 error="unexpected end of JSON input"
+ 141.474    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/0ad52e338662c923b15fd45a73c6e97336efccf28a7aef9449443cc6dd7415fb error="unexpected end of JSON input"
+ 141.475    log c1 [WARN]  agent: Ignoring temporary service file: file=0c359442ef1e1d7739ddda1effd5fdf21e120815e60ed749368dcb56c210c32c.tmp
+ 141.481    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/stranger error="invalid character 'g' looking for beginning of value"
+ 141.481    log c1 [ERROR] agent: Failed decoding check file: file=/consul/data/checks/00645195b93272275b50a6c935a23fb62e3e793e8476e83414fed0fcdfee8b41 error="unexpected end of JSON input"
+ 141.481    log c1 [ERROR] agent: Failed decoding check file: file=/consul/data/checks/05032f856dc252ee2fd3961a1829cdb46c15d445b174042e579948ffc2de175a error="unexpected end of JSON input"
+ 141.484    log c1 [ERROR] agent: Failed decoding check file: file=/consul/data/checks/stranger error="invalid character 'g' looking for beginning of value"
+ 141.490    log c1 [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+ 141.510    log c1 [INFO]  agent: Synced node info
+ 141.517    log c1 [INFO]  agent: Deregistered check: check=tcp
+ 141.530    log c1 [INFO]  agent: Deregistered check: check=_node_maintenance
+ 141.652    catalog of c1: -check._node_maintenance; -check.tcp
+ 142.062    c1 itself answers: 67 services, checks: _service_maintenance:plain critical ''; cd0 passing 'fine'; cd1 passing 'fine'; cd2 passing 'fine'; cd3 passing 'fine'; service:web/1 critical ''; t1h-pass warning 'beat 87'; t3-ran-out critical ''; t30-defined critical ''; t30-fail critical ''; t30-never critical ''; t30-pass critical ''; t30-warn critical ''; t5-pass critical ''
+ 144.492    c1 itself: check.t3-ran-out.Output: null -> "TTL expired"
+ 146.494    c1 itself: check.t5-pass.Output: null -> "TTL expired"
+ 156.513 === after 15 s: running 0
+ 157.416    files of c1:
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 40 /consul/data/checks/00645195b93272275b50a6c935a23fb62e3e793e8476e83414fed0fcdfee8b41
+           | -rw------- consul 0 /consul/data/checks/05032f856dc252ee2fd3961a1829cdb46c15d445b174042e579948ffc2de175a
+           | -rw------- consul 899 /consul/data/checks/50bd72566576649cf754e59a5407a5517d9214daac15ea120574579844d48f9e
+           | -rw------- consul 881 /consul/data/checks/6387655c688fb9f8a684a66fcfa112015740a7ff396a3484dcd8345f387003ff
+           | -rw------- consul 860 /consul/data/checks/65b52914f84542de2b9cf2c19755afca081e7be98cf074e3868650f3db90426f
+           | -rw------- consul 885 /consul/data/checks/81ecb59126fc8c42f2e37e7963d6c1ed5670ab96667b5f3d4fefea725efb45ca
+           | -rw------- consul 860 /consul/data/checks/99f03e934b9424f556d90b1908e676cc8b91c292b315c4b8677d711b452295ae
+           | -rw------- consul 881 /consul/data/checks/c4bc850f7dc00e4fa92f612a4942c28c217c56c43a1570d01349b64189dacc26
+           | -rw------- consul 881 /consul/data/checks/cb2909ae01a9e3783c5cf32176751c90ead759c7f58618902a12b58dd81fb53c
+           | -rw------- consul 883 /consul/data/checks/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | -rw------- consul 888 /consul/data/checks/ce25437045dd4a9fb02b00b7f609d2ac2ffe8f213021012048cb030716c68dab
+           | -rw------- consul 860 /consul/data/checks/dbf5f7a7b1c5086c73ba2de554a164e55be57b234b3038625894cfafe8404736
+           | -rw------- consul 876 /consul/data/checks/deafb958b3c59d37d33161bf7104d5c7543259b968d4d2db9e5ac09745f17549
+           | -rw------- consul 860 /consul/data/checks/e5478312df0fd6143d7ac159b0053348796fb15a5e2c64555c8fda5c0b878350
+           | -rw------- consul 359 /consul/data/checks/f691bda3499b71553f58dc7e4f78d5720ec777a8927ac4090265d44f4cc33822
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 73 /consul/data/checks/state/65b52914f84542de2b9cf2c19755afca081e7be98cf074e3868650f3db90426f
+           | -rw------- consul 73 /consul/data/checks/state/99f03e934b9424f556d90b1908e676cc8b91c292b315c4b8677d711b452295ae
+           | -rw------- consul 81 /consul/data/checks/state/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | -rw------- consul 73 /consul/data/checks/state/dbf5f7a7b1c5086c73ba2de554a164e55be57b234b3038625894cfafe8404736
+           | -rw------- consul 73 /consul/data/checks/state/e5478312df0fd6143d7ac159b0053348796fb15a5e2c64555c8fda5c0b878350
+           | -rw-r--r-- consul 8 /consul/data/checks/stranger
+ 159.134 === head -c 40 of /consul/data/checks/state/65b52914f84542de2b9cf2c19755afca081e7be98cf074e3868650f3db90426f: {"CheckID":"cd0","Output":"fine","Status":"passing","Expires":1798629770}
+ 159.577 === head -c 0 of /consul/data/checks/state/99f03e934b9424f556d90b1908e676cc8b91c292b315c4b8677d711b452295ae: {"CheckID":"cd3","Output":"fine","Status":"passing","Expires":1798629771}
+ 160.065 === KILL to c1
+ 160.180    c1 itself: 0 no answer: [Errno 111] Connection refused
+ 160.680    c1 has ended, exit code 137
+ 160.680 === c1 starts
+ 160.962    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/064f0ecc2b2f616117703e1c455b8cf798d3ff39c93993d31dbcf6746afa7d37 error="unexpected end of JSON input"
+ 160.962    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/0ad52e338662c923b15fd45a73c6e97336efccf28a7aef9449443cc6dd7415fb error="unexpected end of JSON input"
+ 160.964    log c1 [WARN]  agent: Ignoring temporary service file: file=0c359442ef1e1d7739ddda1effd5fdf21e120815e60ed749368dcb56c210c32c.tmp
+ 160.977    log c1 [ERROR] agent: Failed decoding service file: file=/consul/data/services/stranger error="invalid character 'g' looking for beginning of value"
+ 160.977    log c1 [ERROR] agent: Failed decoding check file: file=/consul/data/checks/00645195b93272275b50a6c935a23fb62e3e793e8476e83414fed0fcdfee8b41 error="unexpected end of JSON input"
+ 160.977    log c1 [ERROR] agent: Failed decoding check file: file=/consul/data/checks/05032f856dc252ee2fd3961a1829cdb46c15d445b174042e579948ffc2de175a error="unexpected end of JSON input"
+ 160.978    log c1 [ERROR] agent: failed decoding check state: error="unexpected end of JSON input"
+ 160.979    log c1 [ERROR] agent: failed decoding check state: error="unexpected end of JSON input"
+ 160.981    log c1 [ERROR] agent: Failed decoding check file: file=/consul/data/checks/stranger error="invalid character 'g' looking for beginning of value"
+ 160.991    log c1 [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+ 161.013    log c1 [INFO]  agent: Synced node info
+ 161.019    log c1 [INFO]  agent: Deregistered check: check=service:web/1
+ 161.026    log c1 [INFO]  agent: Synced check: check=cd0
+ 161.032    log c1 [INFO]  agent: Synced check: check=cd3
+ 161.078    catalog of c1: check.cd0.Output: "fine" -> null; check.cd0.Status: "passing" -> "critical"; check.cd3.Output: "fine" -> null; check.cd3.Status: "passing" -> "critical"; -check.service:web/1
+ 161.358    c1 itself answers: 67 services, checks: _service_maintenance:plain critical ''; cd0 critical ''; cd1 passing 'fine'; cd2 passing 'fine'; cd3 critical ''; t1h-pass warning 'beat 87'; t3-ran-out critical ''; t30-defined critical ''; t30-fail critical ''; t30-never critical ''; t30-pass critical ''; t30-warn critical ''; t5-pass critical ''
+ 163.986    c1 itself: check.t3-ran-out.Output: null -> "TTL expired"
+ 166.023    c1 itself: check.t5-pass.Output: null -> "TTL expired"
+ 175.999 === after 15 s: running 0
+ 177.094    files of c1:
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 81 /consul/data/checks/state/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89
+           | -rw------- consul 81 /consul/data/checks/state/cd91d93aaf6e1a921d4d75ea50f10862f6b4a11ce01d4277215e91eda859ca89.tmp
+           | -rw------- consul 73 /consul/data/checks/state/dbf5f7a7b1c5086c73ba2de554a164e55be57b234b3038625894cfafe8404736
+           | -rw------- consul 73 /consul/data/checks/state/e5478312df0fd6143d7ac159b0053348796fb15a5e2c64555c8fda5c0b878350
+           | -rw-r--r-- consul 8 /consul/data/checks/state/stranger
