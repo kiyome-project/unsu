@@ -775,6 +775,8 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 
 Set `use_streaming_backend = false` on every Consul (Go) client agent. Without it, blocking and cached reads of `/v1/health/service/<name>` through such an agent fail with a 500, and after a while they answer `[]` with a 200, as if the service had no instances.
 
+What differs from Consul: a subscription sends a service without the `Connect.SidecarService` of its registration. That happens only to one that was registered in the catalog with it: an agent registers a sidecar as a service of its own, which is sent whole.
+
 ### When the node of an agent is removed
 
 An agent that leaves, or that stays failed for 72 hours, loses its node, with its services, checks and sessions, as in Consul. A leader also removes the nodes that have no agent in its member list. **What differs from Consul:**
