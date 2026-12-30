@@ -47,6 +47,7 @@ struct Process {
     start: u64,
     parent: i32,
     group: i32,
+    is_stopped: bool,
 }
 
 impl Process {
@@ -55,11 +56,13 @@ impl Process {
         let stat = fs::read(format!("/proc/{id}/stat")).ok()?;
         let stat = String::from_utf8_lossy(&stat);
         let mut fields = stat.rsplit(") ").next()?.split(' ');
-        if matches!(fields.next()?, "Z" | "X") {
+        let state = fields.next()?;
+        if matches!(state, "Z" | "X") {
             return None;
         }
         Some(Self {
             id,
+            is_stopped: matches!(state, "T" | "t"),
             parent: fields.next()?.parse().ok()?,
             group: fields.next()?.parse().ok()?,
             start: fields.nth(16)?.parse().ok()?,
@@ -131,11 +134,37 @@ impl Tree {
         }
     }
 
-    /// Looks, and sends `signal` to all of them.
-    fn send(&mut self, signal: Signal) {
-        self.look();
-        // The guard hears no other signal, but this one would end it before its work is done.
-        let spared = (signal == Signal::SIGKILL).then_some(self.guard);
+    /// Sends `signals` to all of them, also to those that are stopped.
+    fn send(&mut self, signals: &[Signal]) {
+        self.stop();
+        for signal in signals {
+            self.signal(*signal);
+        }
+        self.signal(Signal::SIGCONT);
+    }
+
+    /// Stops all of them. Else one that ends by a signal could have started another since the last look,
+    /// and nobody would know whose that is. Not for ever: one that hangs in the kernel does not stop.
+    fn stop(&mut self) {
+        let mut was_quiet = false;
+        for _ in 0..20 {
+            self.look();
+            let mut found = self.found.iter();
+            let is_quiet = found.all(|p| p.is_stopped || is_of_another_user(p.id));
+            // What was started before the last one stopped can be missing in the first such look.
+            if is_quiet && was_quiet {
+                return;
+            }
+            was_quiet = is_quiet;
+            self.signal(Signal::SIGSTOP);
+        }
+    }
+
+    /// Sends `signal` to all that the last look has found.
+    fn signal(&self, signal: Signal) {
+        // The guard hears no other signal.
+        let is_unheard = !matches!(signal, Signal::SIGKILL | Signal::SIGSTOP);
+        let spared = (!is_unheard).then_some(self.guard);
         let groups = self.groups.iter().filter(|g| Some(**g) != spared);
         let groups: Vec<_> = groups.copied().collect();
         let alone = self.found.iter().filter(|p| !groups.contains(&p.group));
@@ -149,13 +178,17 @@ impl Tree {
     /// belongs to another user, stays.
     async fn kill(&mut self) {
         for _ in 0..20 {
-            self.send(Signal::SIGKILL);
+            self.send(&[Signal::SIGKILL]);
             sleep(LOOK).await;
             if !self.look() {
                 return;
             }
         }
     }
+}
+
+fn is_of_another_user(id: i32) -> bool {
+    kill(Pid::from_raw(id), None) == Err(Errno::EPERM)
 }
 
 /// A child that runs, or ran.
@@ -180,9 +213,12 @@ impl Child {
         self.process.wait().await
     }
 
-    /// Sends `signal` to it and all that it started.
-    pub(crate) fn send(&mut self, signal: Signal) {
-        self.tree.send(signal);
+    /// Lets it and all that it started go on after the terminal has stopped them.
+    pub(crate) fn wake(&mut self) {
+        self.tree.look();
+        self.tree.signal(Signal::SIGCONT);
+        // The next look can be hours away, and the IDs of these be those of others then.
+        self.tree.groups.truncate(1);
     }
 
     /// Whether the kernel has stopped it, as only the group of the terminal may read from that or change
@@ -196,11 +232,18 @@ impl Child {
         )
     }
 
-    /// Sends SIGTERM, and SIGKILL when `over` ends before all of them.
-    pub(crate) async fn end(&mut self, over: impl Future<Output = ()>) -> io::Result<Ended> {
-        self.send(Signal::SIGTERM);
-        // One that is stopped would not see it.
-        self.send(Signal::SIGCONT);
+    /// Sends `signal` and SIGTERM, and SIGKILL when `over` ends before all of them.
+    pub(crate) async fn end(
+        &mut self,
+        signal: Signal,
+        over: impl Future<Output = ()>,
+    ) -> io::Result<Ended> {
+        let both = [signal, Signal::SIGTERM];
+        self.tree.send(if signal == Signal::SIGTERM {
+            &both[1..]
+        } else {
+            &both
+        });
         let (process, tree) = (&mut self.process, &mut self.tree);
         let ended = async {
             loop {
@@ -220,13 +263,20 @@ impl Child {
         if is_killed {
             self.tree.kill().await;
         }
+        let left = self.left()?;
+        Ok(Ended { is_killed, left })
+    }
+
+    /// Who is there now.
+    pub(crate) fn left(&mut self) -> io::Result<Vec<i32>> {
+        self.tree.look();
         let mut left: Vec<_> = self.tree.found.iter().map(|p| p.id).collect();
         // With `hidepid` it may not be seen there.
         let pid = self.pid.as_raw();
         if self.process.try_wait()?.is_none() && !left.contains(&pid) {
             left.push(pid);
         }
-        Ok(Ended { is_killed, left })
+        Ok(left)
     }
 }
 
@@ -355,11 +405,11 @@ impl Run for Guard {
                 start: start.parse().ok()?,
                 parent: 0,
                 group: 0,
+                is_stopped: false,
             })
         }));
         if !told.ends_with(ENDING) {
-            tree.send(Signal::SIGTERM);
-            tree.send(Signal::SIGCONT);
+            tree.send(&[Signal::SIGTERM]);
             let gone = async {
                 while tree.look() {
                     sleep(LOOK).await;
@@ -477,7 +527,8 @@ mod tests {
             assert_eq!(written(&file).await, format!("{}\n", child.pid));
             sleep(Duration::from_millis(200)).await;
             let began = Instant::now();
-            let killed = child.end(sleep(Duration::from_secs(1))).await;
+            let over = sleep(Duration::from_secs(1));
+            let killed = child.end(Signal::SIGTERM, over).await;
             let killed = killed.expect("its end");
             assert_eq!(killed.is_killed, is_killed, "{script}");
             assert!(killed.left.is_empty(), "{script}");
@@ -497,7 +548,7 @@ mod tests {
             .expect("a child");
         let group = |pid| nix::unistd::getpgid(pid).expect("a group");
         assert_eq!(group(Some(child.pid)), group(None));
-        let killed = child.end(sleep(GRACE)).await;
+        let killed = child.end(Signal::SIGINT, sleep(GRACE)).await;
         assert!(!killed.expect("its end").is_killed);
     }
 
@@ -556,6 +607,24 @@ mod tests {
         child.wait().expect("its end");
     }
 
+    // req: LOCK-001 (ruling M7-Q33): Ctrl-Z can be hours before the end, and a group be gone by then.
+    #[tokio::test]
+    async fn ctrl_z_leaves_no_group_behind() {
+        let mut watched = watched();
+        let argv = os(&["setsid", "sleep", "100"]);
+        let mut child = watched.run(&argv, true).expect("a child");
+        // `setsid` becomes the leader of a group.
+        while child.tree.groups.len() == 1 {
+            child.tree.look();
+            sleep(LOOK).await;
+        }
+        assert_eq!(child.tree.groups[1], child.pid.as_raw());
+        child.wake();
+        assert_eq!(child.tree.groups, [watched.id.as_raw()]);
+        let ended = child.end(Signal::SIGTERM, sleep(GRACE)).await;
+        assert_eq!(ended.expect("its end").left, [0; 0]);
+    }
+
     // req: LOCK-001: nobody says that a command was ended if it was not.
     #[tokio::test]
     async fn one_that_cannot_be_ended_is_named() {
@@ -564,7 +633,7 @@ mod tests {
             .expect("a child");
         // As with `hidepid`, where /proc does not show those of others.
         child.tree.found.clear();
-        let ended = child.end(async {}).await.expect("a look");
+        let ended = child.end(Signal::SIGTERM, async {}).await.expect("a look");
         assert!(ended.is_killed);
         assert_eq!(ended.left, vec![child.pid.as_raw()]);
         child.process.kill().await.expect("its end");

@@ -113,6 +113,17 @@ impl Place {
     }
 }
 
+impl Place {
+    /// The same of the one at `prefix`.
+    fn lose_at(&self, prefix: &str) {
+        let sessions = self.sessions();
+        let name = format!("unsu lock at '{prefix}'");
+        let mine = sessions.iter().find(|s| s["Name"] == *name).unwrap();
+        let id = mine["ID"].as_str().unwrap();
+        self.put(&format!("/v1/session/destroy/{id}"));
+    }
+}
+
 /// The exit code, standard output and standard error.
 fn ended(child: Child) -> (Option<i32>, String, String) {
     let out = child.wait_with_output().unwrap();
@@ -648,13 +659,7 @@ fn a_group_of_its_own_does_not_save_a_command() {
                 let args = [flags, options, &[&*prefix], words].concat();
                 let (child, unsu, pid, _) = place.started(&args);
                 match how {
-                    "loss" => {
-                        let sessions = place.sessions();
-                        let name = format!("unsu lock at '{prefix}'");
-                        let mine = sessions.iter().find(|s| s["Name"] == *name).unwrap();
-                        let id = mine["ID"].as_str().unwrap();
-                        place.put(&format!("/v1/session/destroy/{id}"));
-                    }
+                    "loss" => place.lose_at(&prefix),
                     "TERM" => kill(unsu, Signal::SIGTERM).unwrap(),
                     _ => {
                         std::thread::sleep(TOLD);
@@ -674,6 +679,97 @@ fn a_group_of_its_own_does_not_save_a_command() {
             }
         }
     }
+}
+
+/// Processes that make a look through /proc last longer.
+struct Crowd(Vec<Child>);
+
+impl Crowd {
+    fn new() -> Self {
+        let sleep = |_| {
+            Command::new("sleep")
+                .arg("1000")
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        Self((0..400).map(sleep).collect())
+    }
+}
+
+impl Drop for Crowd {
+    fn drop(&mut self) {
+        for child in &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+// req: LOCK-001: a signal that ends the shell must not orphan what it has started a moment before.
+#[test]
+fn one_that_starts_while_the_others_end_is_found() {
+    let place = Place::new();
+    let _crowd = Crowd::new();
+    let work = place.file("work");
+    // Short, so that there is always one that has just begun. Without the shell it stays.
+    let text = "echo >> \"$1\"\nsleep 0.02\nkill -0 $2 || { sleep 0.5; echo > \"$1.late\"; }\n";
+    fs::write(&work, text).unwrap();
+    let work = work.display();
+    let round = |n: usize| {
+        let (prefix, log) = (format!("r{n}"), place.file(&format!("log{n}")));
+        let (stdin, timeout) = [("true", ""), ("false", "timeout 60 ")][n % 2];
+        let how = ["loss", "TERM", "KILL"][n / 2 % 3];
+        let script = format!("while :; do {timeout}sh {work} {} $$; done", log.display());
+        let mut child = place
+            .lock(&[
+                "-verbose",
+                &format!("-pass-stdin={stdin}"),
+                &prefix,
+                &script,
+            ])
+            .spawn()
+            .unwrap();
+        let unsu = Pid::from_raw(child.id().try_into().unwrap());
+        let began = Instant::now();
+        while !log.exists() {
+            if began.elapsed() > BOUND || child.try_wait().unwrap().is_some() {
+                let _ = kill(unsu, Signal::SIGKILL);
+                panic!("no work: {:?}", ended(child));
+            }
+            std::thread::sleep(S / 50);
+        }
+        let guard = guard_of(unsu);
+        std::thread::sleep(TOLD);
+        match how {
+            "loss" => place.lose_at(&prefix),
+            "TERM" => kill(unsu, Signal::SIGTERM).unwrap(),
+            _ => kill(unsu, Signal::SIGKILL).unwrap(),
+        }
+        child.wait().unwrap();
+        wait_until("the end of the guard", BOUND, || {
+            kill(guard, None) == Err(Errno::ESRCH)
+        });
+        std::thread::sleep(S);
+        let late = place.file(&format!("log{n}.late"));
+        late.exists().then(|| format!("{how} {timeout}"))
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let some = || {
+        let next = || next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::iter::repeat_with(next)
+            .take_while(|n| *n < 120)
+            .filter_map(round)
+            .collect::<Vec<_>>()
+    };
+    let went_on: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(some)).collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect()
+    });
+    assert_eq!(went_on, Vec::<String>::new());
 }
 
 // req: LOCK-001: what comes after the first signal ends too, and one that hears no SIGTERM.
@@ -732,6 +828,69 @@ fn one_whose_parent_has_ended_is_killed() {
     let late = fs::read_to_string(place.file("late.sh.pid")).unwrap();
     let late = Pid::from_raw(late.trim().parse().unwrap());
     assert_eq!(kill(late, None), Err(Errno::ESRCH));
+}
+
+// req: LOCK-001: as with `sudo`. Nobody else may come in while such a command works, but by a second
+// signal.
+#[test]
+#[ignore = "needs root, for a program with the setuid bit"]
+fn a_command_of_another_user_keeps_the_lock() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let place = Place::new();
+    let open = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    open(place.dir.path(), 0o755).unwrap();
+    let python = place.file("python");
+    fs::copy("/usr/bin/python3", &python).unwrap();
+    open(&python, 0o4755).unwrap();
+    let script = "import os, sys, time; os.setuid(0); \
+                  print(os.getpid(), file=open(sys.argv[1], 'w')); time.sleep(1000)";
+    let start = || {
+        let _ = fs::remove_file(place.file("pid"));
+        let args = ["-shell=false", "w", "F/python", "-c", script, "F/pid"];
+        let child = place.lock(&args).uid(1000).gid(1000).spawn().unwrap();
+        wait_until("the command", BOUND, || {
+            fs::read_to_string(place.file("pid")).is_ok_and(|t| t.ends_with('\n'))
+        });
+        let id = fs::read_to_string(place.file("pid")).unwrap();
+        let unsu = Pid::from_raw(child.id().try_into().unwrap());
+        (child, unsu, Pid::from_raw(id.trim().parse().unwrap()))
+    };
+    let still = |pid| format!("the command could not be ended: still running: {pid}");
+    let kept = "The lock is kept until they end; a second signal gives it up\n";
+
+    let (mut child, unsu, pid) = start();
+    kill(unsu, Signal::SIGTERM).unwrap();
+    // Longer than the session lives if nobody renews it.
+    std::thread::sleep(40 * S);
+    assert_eq!(child.try_wait().unwrap(), None);
+    let other = place.lock(&["-timeout=1s", "w", "true"]).spawn().unwrap();
+    assert_eq!(ended(other).0, Some(1));
+    kill(pid, Signal::SIGKILL).unwrap();
+    let err = format!(
+        "{}. {kept}Error running handler: signal: killed\n",
+        still(pid)
+    );
+    assert_eq!(ended(child), (Some(0), String::new(), err));
+    place.assert_clean();
+
+    let (mut child, unsu, pid) = start();
+    kill(unsu, Signal::SIGTERM).unwrap();
+    std::thread::sleep(8 * S);
+    kill(unsu, Signal::SIGTERM).unwrap();
+    child.wait().unwrap();
+    // It holds the pipes too.
+    assert_eq!(kill(pid, Signal::SIGKILL), Ok(()));
+    let err = format!("{0}. {kept}{0}\n", still(pid));
+    assert_eq!(ended(child), (Some(1), String::new(), err));
+    place.assert_clean();
+
+    let (mut child, _, pid) = start();
+    place.lose();
+    child.wait().unwrap();
+    assert_eq!(kill(pid, Signal::SIGKILL), Ok(()));
+    let err = format!("The lock was lost, but {}\n", still(pid));
+    assert_eq!(ended(child), (Some(1), String::new(), err));
 }
 
 // req: LOCK-001 (ruling M7-Q33): the script that calls `unsu lock` is in the same group.

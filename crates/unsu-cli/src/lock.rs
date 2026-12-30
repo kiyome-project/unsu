@@ -14,7 +14,7 @@ use std::time::Duration;
 use clap::ArgAction;
 use nix::sys::signal::Signal;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::time::{Instant, interval, timeout};
+use tokio::time::{Instant, interval, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use unsu_api::{Client, Held, LockError, LockFailure, LockOptions, Lost, acquire, os_text};
 use unsu_structs::go::duration::parse_go_signed;
@@ -302,7 +302,7 @@ impl Lock {
                 lost = held.lost() => break Some(Ending::Lost(lost)),
                 signal = signals.next() => match signal {
                     // The terminal has stopped the child, if that is in its group.
-                    Signal::SIGTSTP if self.pass_stdin => child.send(Signal::SIGCONT),
+                    Signal::SIGTSTP if self.pass_stdin => child.wake(),
                     Signal::SIGTSTP => {}
                     signal => break Some(Ending::Signal(signal)),
                 },
@@ -335,37 +335,61 @@ impl Lock {
         ending: Ending,
         child: &mut Child,
         watched: Watched,
-        held: &Held<'_>,
+        held: &mut Held<'_>,
         signals: &mut Signals,
         io: &mut Io<'_>,
     ) -> Result<(), Stop> {
         let is_asked = matches!(ending, Ending::Asked);
-        let (what, over, lost) = match ending {
-            Ending::Lost(lost) => {
-                let why = lost.why.clone();
-                ("Lock lost, killing child", lost, Some(why))
-            }
-            Ending::Signal(signal) => {
-                if signal != Signal::SIGTERM {
-                    child.send(signal);
-                }
-                let what = "Shutdown triggered, killing child";
-                (what, held.give_up(what), None)
-            }
-            Ending::Asked => {
-                let what = "Child asked at the terminal, killing it";
-                (what, held.give_up(what), None)
-            }
+        let (what, signal, mut lost) = match ending {
+            Ending::Lost(lost) => ("Lock lost, killing child", Signal::SIGTERM, Some(lost)),
+            Ending::Signal(signal) => ("Shutdown triggered, killing child", signal, None),
+            Ending::Asked => (
+                "Child asked at the terminal, killing it",
+                Signal::SIGTERM,
+                None,
+            ),
         };
+        let was_lost = lost.is_some();
+        let given_up = held.give_up(what);
         let over = async {
             tokio::select! {
-                () = over.deadline() => {}
+                () = async {
+                    if lost.is_none() {
+                        // It is renewed meanwhile: somebody may be left at the end.
+                        tokio::select! {
+                            () = given_up.deadline() => return,
+                            now = held.lost() => lost = Some(now),
+                        }
+                    }
+                    if let Some(lost) = &lost {
+                        lost.deadline().await;
+                    }
+                } => {}
                 // ruling: M7-Q33
                 _ = signals.end() => {}
             }
         };
         // If this fails the guard is dropped, and does it.
-        let ended = child.end(over).await.map_err(cannot_end)?;
+        let mut ended = child.end(signal, over).await.map_err(cannot_end)?;
+        if !ended.left.is_empty() && lost.is_none() {
+            // The next one must not come in while somebody works. unsu text
+            io.err(&format!(
+                "{}. The lock is kept until they end; a second signal gives it up",
+                not_ended(&ended.left, false)
+            ));
+            while !ended.left.is_empty() {
+                tokio::select! {
+                    now = held.lost() => {
+                        lost = Some(now);
+                        break;
+                    }
+                    _ = signals.end() => break,
+                    () = sleep(Duration::from_millis(500)) => {}
+                }
+                ended.left = child.left().map_err(cannot_end)?;
+            }
+        }
+        let lost = lost.map(|lost| lost.why);
         if ended.left.is_empty() {
             watched.dismiss();
         }
@@ -381,7 +405,7 @@ impl Lock {
         if !ended.left.is_empty() {
             return Err(Stop::Failed(not_ended(&ended.left, lost.is_some())));
         }
-        if let Some(why) = lost {
+        if let Some(why) = lost.filter(|_| was_lost) {
             // unsu text (ruling M7-Q32: not only with -verbose)
             io.err(&format!(
                 "The lock was lost, so the command was ended: {why}"
