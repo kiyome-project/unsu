@@ -9,7 +9,7 @@
 //! `PR_SET_PDEATHSIG` would reach the child only, not what a shell started, and needs `unsafe`.
 
 use std::ffi::OsString;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Write as _};
 use std::os::unix::process::CommandExt as _;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -19,6 +19,7 @@ use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
 use nix::unistd::{Pid, getpgid, getpgrp, getpid, getppid};
+use tokio::io::AsyncReadExt as _;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::{sleep, timeout};
 
@@ -168,7 +169,9 @@ impl Tree {
         let groups = self.groups.iter().filter(|g| Some(**g) != spared);
         let groups: Vec<_> = groups.copied().collect();
         let alone = self.found.iter().filter(|p| !groups.contains(&p.group));
-        for target in groups.iter().map(|g| -g).chain(alone.map(|p| p.id)) {
+        let targets = groups.iter().map(|g| -g).chain(alone.map(|p| p.id));
+        // Parents last: if a shell ends while a group of its children is stopped, that gets SIGHUP.
+        for target in targets.collect::<Vec<_>>().into_iter().rev() {
             // It may have ended.
             let _ = kill(Pid::from_raw(target), signal);
         }
@@ -288,7 +291,7 @@ pub(crate) struct Watched {
 
 impl Watched {
     /// Starts a guard, and waits until no signal ends it.
-    pub(crate) fn start() -> io::Result<Self> {
+    pub(crate) async fn start() -> io::Result<Self> {
         // This program, even if its file was replaced meanwhile.
         let mut guard = process::Command::new("/proc/self/exe")
             .arg0("unsu")
@@ -301,8 +304,9 @@ impl Watched {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        if let Some(mut pipe) = guard.stdout.take() {
-            pipe.read_exact(&mut [0])?;
+        if let Some(pipe) = guard.stdout.take() {
+            let mut pipe = tokio::process::ChildStdout::from_std(pipe)?;
+            pipe.read_exact(&mut [0]).await?;
         }
         let id = id_of(Some(guard.id()))?;
         Ok(Self { guard, id })
@@ -577,7 +581,7 @@ mod tests {
         let mut child = start("exec 3<&0; cat <&3 & echo; wait");
         let id = child.id().cast_signed();
         let mut pipe = child.stdout.take().expect("its output");
-        pipe.read_exact(&mut [0]).expect("a line");
+        io::Read::read_exact(&mut pipe, &mut [0]).expect("a line");
         let ids = |tree: &Tree| tree.found.iter().map(|p| p.id).collect::<Vec<_>>();
         // In the group of the caller: the child and its own one, but not the group.
         let mut alone = tree(id, getpgrp());

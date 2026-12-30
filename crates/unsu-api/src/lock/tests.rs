@@ -309,6 +309,33 @@ fn options(limit: u32) -> LockOptions {
         monitor_retry: 3,
         grace: GRACE,
         datacenter: None,
+        unanswered: CancellationToken::new(),
+    }
+}
+
+// req: LOCK-001: a wait that gets nowhere is not silent, and goes on.
+#[tokio::test(start_paused = true)]
+async fn writes_without_an_answer_are_told() {
+    for limit in [1, 2] {
+        let world = Arc::<World>::default();
+        let agent = Sim::sound(&world);
+        let began = Instant::now();
+        // Those of the first 90 s.
+        agent.script(move |line| {
+            let is_lost = line.starts_with("put") && began.elapsed() < 90 * S;
+            if is_lost { Fault::Hangs } else { Fault::None }
+        });
+        let options = options(limit);
+        let told = options.unanswered.clone();
+        let took = async {
+            told.cancelled().await;
+            began.elapsed()
+        };
+        let taking = Hold::acquire(agent, &options, CancellationToken::new());
+        let (held, told) = tokio::join!(taking, took);
+        assert!(told >= 60 * S && told < 80 * S, "{limit}: {told:?}");
+        assert!(began.elapsed() >= 90 * S);
+        assert!(held.unwrap().release().await.unwrap());
     }
 }
 

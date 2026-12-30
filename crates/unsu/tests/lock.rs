@@ -49,6 +49,7 @@ fn options(prefix: &str, limit: u32) -> LockOptions {
         monitor_retry: 3,
         grace: GRACE,
         datacenter: None,
+        unanswered: CancellationToken::new(),
     }
 }
 

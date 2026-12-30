@@ -100,12 +100,16 @@ impl Run for Lock {
         // unsu text
         let mut signals =
             Signals::new().map_err(|e| failed(&format!("cannot wait for signals: {e}")))?;
-        let watched = Watched::start().map_err(|e| {
-            failed(&format!(
-                "cannot start the guard of the child: {}",
-                os_text(&e)
-            ))
-        })?;
+        let watched = tokio::select! {
+            watched = Watched::start() => watched.map_err(|e| {
+                let why = os_text(&e);
+                failed(&format!("cannot start the guard of the child: {why}"))
+            })?,
+            _ = signals.end() => {
+                io.err(SHUTDOWN);
+                return Ok(Exit::Ok);
+            }
+        };
         let client = self.connection.client(env, io)?;
 
         let began = Instant::now();
@@ -183,6 +187,7 @@ impl Lock {
             monitor_retry: u32::try_from(monitor_retry).unwrap_or(u32::MAX),
             grace: GRACE,
             datacenter: self.connection.query().dc,
+            unanswered: CancellationToken::new(),
         })
     }
 
@@ -215,10 +220,19 @@ impl Lock {
         io: &mut Io<'_>,
     ) -> Result<Option<Held<'c>>, Stop> {
         let stop = CancellationToken::new();
+        let unanswered = options.unanswered.clone();
         let taking = acquire(client, options, stop.clone());
         tokio::pin!(taking);
         let taken = tokio::select! {
-            taken = &mut taking => taken,
+            taken = async {
+                tokio::select! {
+                    taken = &mut taking => return taken,
+                    () = unanswered.cancelled() => {}
+                }
+                // unsu text
+                io.err("[WARN] no answer to a write for a minute: unsu lock tries again until -timeout");
+                (&mut taking).await
+            } => taken,
             _ = signals.end() => {
                 stop.cancel();
                 match taking.await {

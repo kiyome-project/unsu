@@ -576,6 +576,68 @@ fn an_agent_that_does_not_answer() {
     ended(holder);
 }
 
+// req: LOCK-001: a signal is heard also while the guard starts, as on a disk that hangs.
+#[test]
+fn a_guard_that_does_not_start() {
+    let place = Place::new();
+    let was_caught = |signal| {
+        let child = place.lock(&["w", "true"]).spawn().unwrap();
+        let unsu = Pid::from_raw(child.id().try_into().unwrap());
+        let guard = std::iter::repeat_with(|| find_guard(unsu)).flatten().next();
+        let guard = guard.unwrap();
+        // It can be too late for that.
+        let _ = kill(guard, Signal::SIGSTOP);
+        std::thread::sleep(S);
+        if !is_there(unsu) {
+            ended(child);
+            return false;
+        }
+        kill(unsu, signal).unwrap();
+        let err = "Shutdown triggered during lock acquisition\n";
+        assert_eq!(ended(child), (Some(0), String::new(), err.to_owned()));
+        let _ = kill(guard, Signal::SIGKILL);
+        true
+    };
+    for signal in [Signal::SIGINT, Signal::SIGTERM] {
+        assert!((0..100).any(|_| was_caught(signal)));
+    }
+}
+
+// req: LOCK-001: a wait that gets nowhere is not silent.
+#[test]
+fn writes_that_nobody_answers() {
+    let agent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = agent.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for mut io in agent.incoming().flatten() {
+            let mut head = String::new();
+            let mut lines = io::BufReader::new(&io);
+            while !head.ends_with("\r\n\r\n") && lines.read_line(&mut head).unwrap_or(0) > 0 {}
+            let (code, body) = if head.starts_with("GET /v1/kv/") {
+                ("404 Not Found", "")
+            } else if head.starts_with("PUT /v1/kv/") {
+                continue;
+            } else if head.starts_with("PUT /v1/session/create") {
+                ("200 OK", r#"{"ID":"s"}"#)
+            } else if head.starts_with("PUT /v1/session/renew") {
+                ("200 OK", "[{}]")
+            } else {
+                ("200 OK", r#"{"Config":{"Datacenter":"dc1"}}"#)
+            };
+            let len = body.len();
+            let head = "Connection: close\r\nX-Consul-Index: 1\r\nContent-Length: ";
+            let _ = write!(io, "HTTP/1.1 {code}\r\n{head}{len}\r\n\r\n{body}");
+        }
+    });
+    let place = Place::new();
+    let mut lock = place.lock(&["-timeout=66s", "w", "true"]);
+    let child = lock.env("CONSUL_HTTP_ADDR", addr).spawn().unwrap();
+    let (code, _, err) = ended(child);
+    let want = "[WARN] no answer to a write for a minute: unsu lock tries again until -timeout\n";
+    assert_eq!(code, Some(1), "{err}");
+    assert_eq!(err.matches(want).count(), 1, "{err}");
+}
+
 // req: LOCK-001, CLI-003
 #[test]
 fn why_there_is_no_lock() {
@@ -720,13 +782,15 @@ impl Drop for Crowd {
 fn one_that_starts_while_the_others_end_is_found() {
     let place = Place::new();
     let _crowd = Crowd::new();
-    let work = place.file("work");
+    // Not on the disk: its journal can hold up a write for a minute while the host is busy.
+    let dir = tempfile::tempdir_in("/dev/shm").unwrap();
+    let work = dir.path().join("work");
     // Short, so that there is always one that has just begun. Without the shell it stays.
     let text = "echo >> \"$1\"\nsleep 0.02\nkill -0 $2 || { sleep 0.5; echo > \"$1.late\"; }\n";
     fs::write(&work, text).unwrap();
     let work = work.display();
     let round = |n: usize| {
-        let (prefix, log) = (format!("r{n}"), place.file(&format!("log{n}")));
+        let (prefix, log) = (format!("r{n}"), dir.path().join(format!("log{n}")));
         let (stdin, timeout) = [("true", ""), ("false", "timeout 60 ")][n % 2];
         let how = ["loss", "TERM", "KILL"][n / 2 % 3];
         let script = format!("while :; do {timeout}sh {work} {} $$; done", log.display());
@@ -765,7 +829,7 @@ fn one_that_starts_while_the_others_end_is_found() {
         child.wait().unwrap();
         wait_until("the end of the guard", BOUND, || !is_there(guard));
         std::thread::sleep(S);
-        let late = place.file(&format!("log{n}.late"));
+        let late = dir.path().join(format!("log{n}.late"));
         late.exists().then(|| format!("{how} {timeout}"))
     };
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -941,13 +1005,17 @@ fn the_caller_goes_on() {
 
 /// The guard that `unsu` has started.
 fn guard_of(unsu: Pid) -> Pid {
+    find_guard(unsu).expect("a guard by its name")
+}
+
+fn find_guard(unsu: Pid) -> Option<Pid> {
     let ids = fs::read_to_string(format!("/proc/{unsu}/task/{unsu}/children")).unwrap();
     let mut ids = ids.split_whitespace().map(|id| id.parse().unwrap());
     let is_guard = |id: &i32| {
         let line = fs::read(format!("/proc/{id}/cmdline")).unwrap_or_default();
         line == b"unsu\0lock-guard\0"
     };
-    Pid::from_raw(ids.find(is_guard).expect("a guard by its name"))
+    ids.find(is_guard).map(Pid::from_raw)
 }
 
 // req: LOCK-001: without a guard nobody would end the command if `unsu lock` is killed.

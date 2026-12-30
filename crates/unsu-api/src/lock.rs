@@ -47,6 +47,8 @@ const MAX_GRACE: Duration = Duration::from_secs(7);
 const WAIT: Duration = Duration::from_secs(15);
 /// How long a read waits for the lock to be lost: a connection that died is found out by then.
 const WATCH: Duration = Duration::from_secs(5);
+/// How long writes may go unanswered before somebody should know.
+const UNANSWERED: Duration = Duration::from_secs(60);
 /// How long the time may go on unseen after the host has slept.
 const TICK: Duration = Duration::from_millis(250);
 
@@ -68,6 +70,8 @@ pub struct LockOptions {
     pub grace: Duration,
     /// The datacenter; that of the agent if there is none.
     pub datacenter: Option<String>,
+    /// Is cancelled when no write has had an answer for a minute. The wait goes on.
+    pub unanswered: CancellationToken,
 }
 
 /// Why there is no lock.
@@ -511,9 +515,22 @@ impl Clock {
 struct Stops {
     token: CancellationToken,
     at: Option<Instant>,
+    /// Since when no write has had an answer, and who is told of it.
+    since: Option<Instant>,
+    unanswered: CancellationToken,
 }
 
 impl Stops {
+    /// Notes whether a write was `answered`.
+    fn note(&mut self, answered: Option<bool>) -> Option<bool> {
+        if answered.is_some() {
+            self.since = None;
+        } else if self.since.get_or_insert_with(Instant::now).elapsed() >= UNANSWERED {
+            self.unanswered.cancel();
+        }
+        answered
+    }
+
     /// `wait`, unless it has to end before. Only for what writes nothing: a write that is cut may be
     /// done all the same.
     async fn or<T>(&self, wait: impl Future<Output = T>) -> Result<T, LockError> {
@@ -577,7 +594,7 @@ fn told(put: Result<bool, Error>) -> Result<Option<bool>, LockError> {
 async fn take(
     agent: &impl Agent,
     place: &Place,
-    stops: &Stops,
+    stops: &mut Stops,
     wrote: &mut bool,
 ) -> Result<(), LockError> {
     let (mut index, mut again) = (0, false);
@@ -599,7 +616,7 @@ async fn take(
             stops.or(sleep(PAUSE)).await?;
         }
         *wrote = true;
-        if place.claim(agent, &place.lock()).await? == Some(true) {
+        if stops.note(place.claim(agent, &place.lock()).await?) == Some(true) {
             return Ok(());
         }
         (index, again) = (0, true);
@@ -610,7 +627,7 @@ async fn take(
 async fn enter(
     agent: &impl Agent,
     place: &Place,
-    stops: &Stops,
+    stops: &mut Stops,
     wrote: &mut bool,
 ) -> Result<(), LockError> {
     // ruling: M7-Q31. Before the own key, so that nothing is left of one that has no use here.
@@ -618,7 +635,7 @@ async fn enter(
     place.holders(place.find(&all)?)?;
     *wrote = true;
     loop {
-        match place.claim(agent, &place.own(&place.id)).await? {
+        match stops.note(place.claim(agent, &place.own(&place.id)).await?) {
             Some(true) => break,
             // unsu text
             Some(false) => return Err(LockError::failed("the server refused the session's key")),
@@ -657,7 +674,7 @@ async fn enter(
         }
         holders.insert(place.id.clone(), true);
         let at = lock.map_or(0, |e| e.modify_index);
-        match told(within(STEP, place.write(agent, holders, at)).await)? {
+        match stops.note(told(within(STEP, place.write(agent, holders, at)).await)?) {
             Some(true) => return Ok(()),
             Some(false) => {}
             None => stops.or(sleep(PAUSE)).await?,
@@ -688,7 +705,12 @@ impl<A: Agent> Hold<A> {
     ) -> Result<Self, LockError> {
         let mut place = Place::new(o)?;
         let at = o.timeout.and_then(|t| Instant::now().checked_add(t));
-        let stops = Stops { token, at };
+        let mut stops = Stops {
+            token,
+            at,
+            since: None,
+            unanswered: o.unanswered.clone(),
+        };
         let named = o.name.clone().filter(|n| !n.is_empty());
         let session = NewSession {
             // cli.md §6.5.1 and §6.5.2
@@ -718,7 +740,7 @@ impl<A: Agent> Hold<A> {
             failed: 0,
             wrote: false,
         };
-        let Err(mut e) = hold.wait(&stops).await else {
+        let Err(mut e) = hold.wait(&mut stops).await else {
             return Ok(hold);
         };
         // The first reason counts, and what is left.
@@ -726,7 +748,7 @@ impl<A: Agent> Hold<A> {
         Err(e)
     }
 
-    async fn wait(&mut self, stops: &Stops) -> Result<(), LockError> {
+    async fn wait(&mut self, stops: &mut Stops) -> Result<(), LockError> {
         let (agent, place, wrote) = (&self.agent, &self.place, &mut self.wrote);
         let taking = async {
             if place.is_semaphore() {
