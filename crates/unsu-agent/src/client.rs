@@ -119,7 +119,9 @@ impl Client {
 
     /// Has a server answer `request`. A server that cannot be reached is followed by the next one,
     /// for at most `performance.rpc_hold_timeout`. One that is lost after it got the request too, but
-    /// only for a read: a write may have been done (ruling M9-Q5). One that gossip marks as failed or
+    /// only for a read: a write may have been done (ruling M9-Q5). A request that waited for a free
+    /// stream until its server was given up has the hold once more, so a plain one that was never sent
+    /// ends after about eight holds at the latest. One that gossip marks as failed or
     /// left is lost at once.
     ///
     /// # Errors
@@ -161,17 +163,28 @@ impl Client {
                 addr: &addr,
                 since: blocking.is_none().then(Instant::now),
             };
+            let mut waited = false;
             let answer = tokio::select! {
                 answer = answer => answer,
-                () = self.0.servers.gone(&addr) => Err(CallError::Io(io::Error::other(GONE))),
+                () = self.0.servers.gone(&addr) => {
+                    waited = true;
+                    Err(CallError::Io(io::Error::other(GONE)))
+                }
             };
             asked.since = None;
-            let answer = sorted(answer, sent.load(Ordering::Acquire), write)?;
+            let sent = sent.load(Ordering::Acquire);
+            waited |= matches!(answer, Err(CallError::Timeout));
+            let answer = sorted(answer, sent, write)?;
             let lost = match answer {
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
                 Err(lost) => lost,
             };
             forward.forget(&addr);
+            if waited && !sent && !search.waited {
+                // The wait took the time of the search. Once, so that the call has an end.
+                search.waited = true;
+                search.until = Instant::now() + self.hold();
+            }
             search.lost(&addr, lost, write)?;
             if let (Some(ends), Some(options)) = (ends, &mut blocking) {
                 // As a follower that finds another leader (ruling M5-Q41): only the rest of the wait,
@@ -190,6 +203,7 @@ impl Client {
             until: Instant::now() + self.hold(),
             unsent: 0,
             sent: 0,
+            waited: false,
             last: None,
         }
     }
@@ -335,6 +349,8 @@ struct Search<'a> {
     /// How many could not be reached in a row, and how many were lost with the request.
     unsent: usize,
     sent: usize,
+    /// The request waited for a server until that was given up, and got its new hold.
+    waited: bool,
     last: Option<String>,
 }
 
@@ -536,6 +552,35 @@ mod tests {
         write.await.unwrap().unwrap();
         assert!(start.elapsed() <= ROUND);
         assert_eq!(net.took(), ["b KVS.Apply"]);
+    }
+
+    // req: WIRE-002 (ruling M9-Q5)
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_waits_for_a_frozen_server_goes_to_the_next_one() {
+        let (client, net, servers) = client();
+        let call = |request| {
+            let client = client.clone();
+            tokio::spawn(async move { client.call(request).await.map(drop) })
+        };
+        let write = || Request::KvsApply(Box::<KVSRequest>::default());
+        // As many as a connection takes.
+        let open: Vec<_> = (0..256).map(|_| call(write())).collect();
+        sleep(SOON).await;
+        assert_eq!(net.took().len(), 256);
+        let waiting = [call(read()), call(write())];
+        // Gossip needs longer than the search has.
+        sleep(client.hold() + SOON).await;
+        servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
+        for call in waiting {
+            call.await.unwrap().unwrap();
+        }
+        let mut took = net.took();
+        took.retain(|call| !call.ends_with("closed"));
+        took.sort();
+        assert_eq!(took, ["b KVS.Apply", "b KVS.Get"]);
+        for call in open {
+            assert!(call.await.unwrap().unwrap_err().ends_with(MAYBE_DONE));
+        }
     }
 
     fn waits() -> Request {
