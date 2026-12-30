@@ -424,38 +424,22 @@ async fn a_skipped_version_costs_nothing_but_the_way() {
     let (before, keeps) = (shares(&views), seen.keeps.lock().0);
     let mut own = super::way(&seen, &now).await;
     let changes = shares(&views).1 - before.1;
-    let (_, mut message) = own.next().unwrap().unwrap();
-    let length = message.len();
+    let length = own.next().unwrap().unwrap().1.len();
     assert!(changes > 0);
     assert_eq!(shares(&views), (before.0, before.1 + changes + length));
     let more = seen.keeps.lock().0 - keeps;
     assert_eq!(more, changes + length);
-    // HTTP/2 has a part of it until the client takes that.
-    let waits = message.split_off(length - 10);
-    drop((message, own));
+    drop(own);
     assert_eq!(seen.keeps.lock().0, keeps);
-    assert_eq!(shares(&views), (before.0, before.1 + length));
-    drop(waits);
     assert_eq!(shares(&views), before);
-    drop((seen, messages));
+    drop(seen);
     assert_eq!(shares(&views), (before.0, 0));
-    // The same for the bytes of a row and of a step, when the view is gone.
-    register(
-        &mut store,
-        2000,
-        &json!({"Node": "n1", "Address": "192.0.2.9"}),
-    );
-    register(&mut store, 2001, &instance("n21", "a", "web"));
+    // ruling: M10-Q22: a view that goes leaves nothing.
+    register(&mut store, 2000, &instance("n21", "a", "web"));
     slow.changed().await;
-    let last = version(&mut slow);
-    let kept = [last.rows[0].body.slice(..1), last.step[0].1.slice(..1)];
-    let kept_bytes = last.rows[0].body.len() + last.step[0].1.len();
-    drop((last, now, slow));
+    drop((version(&mut slow), now, slow));
     settled().await;
-    // A stream that has ended has its bytes for a second at most, then its reset drops them.
-    assert!(held(&views) >= kept_bytes);
-    drop(kept);
-    assert_eq!(held(&views), 0);
+    assert_eq!(shares(&views), (0, 0));
 }
 
 // req: STS-5, ARC-6

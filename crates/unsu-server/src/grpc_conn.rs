@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use h2::server::{Connection, SendResponse};
-use h2::{Ping, PingPong, Reason, RecvStream};
+use h2::{Ping, PingPong, RecvStream};
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Uri};
 use kiyome_rpc::{BoxIo, Conn};
@@ -24,7 +24,7 @@ use unsu_rpc::{FORWARDED, NO_LEADER, Route};
 
 use crate::Server;
 use crate::forward::Leader;
-use crate::subscribe;
+use crate::subscribe::{self, Out, PART};
 
 /// `rpc.md` §5.1, §9.14.
 pub(crate) const TRANSFER_LEADER: &str =
@@ -41,16 +41,9 @@ const MAX_STREAMS: u32 = 4096;
 /// Of the calls other than `Subscribe`.
 // ruling: M4c-Q138
 const MAX_CALLS: usize = 16;
-/// What is handed to HTTP/2 at a time, and waits there, for each stream (unsu value).
-// ruling: M10-Q4
-pub(crate) const CHUNK: usize = 64 << 10;
 // ruling: M4c-Q138
 const MAX_HEADER_LIST: u32 = 16 << 10;
 const MAX_MESSAGE: usize = 4 << 10;
-
-/// How long the end of a stream may wait for what was sent before (unsu value).
-// ruling: M10-Q20
-const TRAILERS: Duration = Duration::from_secs(1);
 
 /// How often a client is asked whether it still reads, and how long it has to answer (unsu value).
 // ruling: M10-Q12
@@ -139,8 +132,7 @@ fn success() -> Answer {
 }
 
 /// Waits until a PING, one each [`PING`], has no answer for as long: the client is dead, or takes
-/// nothing from its socket. Such a connection keeps what HTTP/2 was about to write, whether it has
-/// streams or not.
+/// nothing from its socket.
 async fn gone(ping: Option<PingPong>) {
     let Some(mut ping) = ping else {
         return pending().await;
@@ -162,7 +154,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     let mut builder = h2::server::Builder::new();
     builder
         .max_concurrent_streams(MAX_STREAMS)
-        .max_send_buffer_size(CHUNK)
+        .max_send_buffer_size(PART)
         .max_header_list_size(MAX_HEADER_LIST);
     let mut h2 = match timeout(handshake, builder.handshake::<_, Bytes>(conn.io)).await {
         Ok(Ok(h2)) => h2,
@@ -187,7 +179,7 @@ async fn serve(
     let idle = server.0.config.limits.rpc_client_timeout;
     // Dropped with the connection, so no call outlives it.
     let mut calls = JoinSet::new();
-    let others = Arc::new(Semaphore::new(MAX_CALLS));
+    let (room, others) = (subscribe::room(), Arc::new(Semaphore::new(MAX_CALLS)));
     let mut draining = false;
     loop {
         let next = tokio::select! {
@@ -204,7 +196,13 @@ async fn serve(
                 note_authority(server, &head.uri);
                 if head.uri.path() == SUBSCRIBE {
                     let stops = stops.clone();
-                    calls.spawn(subscribe(server.clone(), stops, body, respond));
+                    calls.spawn(subscribe(
+                        server.clone(),
+                        Arc::clone(&room),
+                        stops,
+                        body,
+                        respond,
+                    ));
                 } else {
                     let place = Arc::clone(&others).try_acquire_owned().ok();
                     let path = head.uri.path().to_owned();
@@ -265,6 +263,7 @@ async fn call(
 /// Serves one `Subscribe` until it ends, the client resets it or the listener stops.
 async fn subscribe(
     server: Server,
+    room: Arc<Semaphore>,
     draining: CancellationToken,
     body: RecvStream,
     mut respond: SendResponse<Bytes>,
@@ -288,18 +287,18 @@ async fn subscribe(
             *response.headers_mut() = grpc_head();
             async {
                 let mut out = respond.send_response(response, false)?;
+                let mut to = Out {
+                    stream: &mut out,
+                    room: &room,
+                };
                 let end = tokio::select! {
-                    end = stream.run(&mut out) => end,
+                    end = stream.run(&mut to) => end,
                     () = draining.cancelled() => Some(subscribe::stopping()),
                 };
                 let Some((code, text)) = end else {
                     return Ok(());
                 };
-                out.send_trailers(grpc_status(code, &text))?;
-                // What still waits then is for a client that takes nothing: HTTP/2 drops it.
-                sleep(TRAILERS).await;
-                out.send_reset(Reason::REFUSED_STREAM);
-                Ok(())
+                out.send_trailers(grpc_status(code, &text))
             }
             .await
         }
@@ -522,8 +521,10 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::{Context, Poll};
 
+    use h2::Reason;
     use serde_json::json;
     use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
+    use tokio::sync::oneshot;
     use unsu_rpc::subscribe::{Message as _, Named, SubscribeRequest};
     use unsu_structs::RegisterRequest;
 
@@ -567,21 +568,19 @@ mod tests {
         }
     }
 
-    // req: WIRE-001, STS-5, ARC-6
-    #[test]
-    fn who_reads_nothing_from_its_socket_is_cut_off() {
-        let mut sim = support::sim(200);
-        let c = Cluster::start(&mut sim, 1, &Opts::default());
-        sim.client("test", async move {
-            c.started().await?;
-            c.wait_leader(&[1]).await?;
-            let request = json!({"Node": "n1", "Address": "192.0.2.1",
-                "Service": {"ID": "a", "Service": "web"},
-                "Check": {"Node": "n1", "CheckID": "c", "ServiceID": "a",
-                    "Output": "x".repeat(1 << 20)}});
-            let request: RegisterRequest = serde_json::from_value(request)?;
-            rpc(&addr(1), "Catalog.Register", &enc(&request)).await?;
-            let server = c.server(1).unwrap();
+    /// A connection through a pipe of 1 KiB, whose client can stop to read it.
+    struct Client {
+        send: h2::client::SendRequest<Bytes>,
+        deaf: Arc<AtomicBool>,
+        /// Gives all streams a window of 1 MiB.
+        open: Option<oneshot::Sender<()>>,
+        serving: tokio::task::JoinHandle<()>,
+    }
+
+    type Answered = (Response<RecvStream>, h2::SendStream<Bytes>);
+
+    impl Client {
+        async fn connect(server: &Server, window: u32) -> support::Result<Self> {
             let (io, client) = tokio::io::duplex(1 << 10);
             let conn = Conn {
                 route: Route::Grpc,
@@ -596,39 +595,129 @@ mod tests {
                 io: client,
                 deaf: Arc::clone(&deaf),
             };
-            let (mut send, conn) = h2::client::handshake(io).await?;
-            tokio::spawn(conn);
-            let mut open = async |name: &str| -> support::Result<_> {
-                let request = SubscribeRequest {
-                    topic: 1,
-                    one: Some(Named { key: name.into() }),
-                    ..SubscribeRequest::default()
-                };
-                let request = request.encode_to_vec();
-                let length = u32::try_from(request.len())?.to_be_bytes();
-                let message = [&[0][..], &length, &request].concat();
-                let (answer, mut stream) = send.send_request(
-                    Request::post(format!("http://s{SUBSCRIBE}")).body(())?,
-                    false,
-                )?;
-                stream.send_data(message.into(), true)?;
-                Ok((answer.await?, stream))
+            let mut builder = h2::client::Builder::new();
+            builder
+                .initial_window_size(window)
+                .initial_connection_window_size(1 << 30)
+                .initial_max_send_streams(4096);
+            let (send, mut conn) = builder.handshake(io).await?;
+            let (open, opened) = oneshot::channel();
+            tokio::spawn(async move {
+                tokio::select! {
+                    done = &mut conn => return done,
+                    Ok(()) = opened => conn.set_initial_window_size(1 << 20)?,
+                }
+                conn.await
+            });
+            Ok(Self {
+                send,
+                deaf,
+                open: Some(open),
+                serving,
+            })
+        }
+
+        async fn subscribe(&mut self, name: &str) -> support::Result<Answered> {
+            let request = SubscribeRequest {
+                topic: 1,
+                one: Some(Named { key: name.into() }),
+                ..SubscribeRequest::default()
             };
+            let request = request.encode_to_vec();
+            let length = u32::try_from(request.len())?.to_be_bytes();
+            let message = [&[0][..], &length, &request].concat();
+            let path = format!("http://s{SUBSCRIBE}");
+            let request = Request::post(path).body(())?;
+            let (answer, mut stream) = self.send.send_request(request, false)?;
+            stream.send_data(message.into(), true)?;
+            Ok((answer.await?, stream))
+        }
+
+        fn stop_reading(&self) {
+            self.deaf.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Registers an instance with a check that says `bytes` bytes, or without a check.
+    async fn register(name: &str, id: &str, port: u16, bytes: usize) -> support::Result {
+        let mut request = json!({"Node": name, "Address": "192.0.2.1",
+            "Service": {"ID": id, "Service": name, "Port": port}});
+        if bytes > 0 {
+            request["Check"] = json!({"Node": name, "CheckID": id, "ServiceID": id,
+                "Output": "x".repeat(bytes)});
+        }
+        let request: RegisterRequest = serde_json::from_value(request)?;
+        rpc(&addr(1), "Catalog.Register", &enc(&request)).await?;
+        Ok(())
+    }
+
+    /// Runs `test` with a server that leads.
+    fn at_a_server<F: Future<Output = support::Result> + 'static>(
+        test: impl FnOnce(Server) -> F + 'static,
+    ) {
+        let mut sim = support::sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            test(c.server(1).unwrap()).await
+        });
+        sim.run().unwrap();
+    }
+
+    /// The memory of this process that is no file, in bytes.
+    fn memory() -> usize {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let line = status.lines().find_map(|l| l.strip_prefix("RssAnon:"));
+        let kib = line.unwrap().trim().trim_end_matches(" kB");
+        kib.parse::<usize>().unwrap() << 10
+    }
+
+    // req: WIRE-001, ARC-6
+    #[test]
+    fn streams_cost_little_when_nobody_reads_the_socket() {
+        // ruling: M10-Q22
+        at_a_server(async |server| {
+            for i in 0..400 {
+                register("web", &format!("a{i}"), 1, 0).await?;
+            }
+            let mut client = Client::connect(&server, 0).await?;
+            let mut streams = Vec::new();
+            for _ in 0..1000 {
+                streams.push(client.subscribe("web").await?);
+            }
+            let before = memory();
+            client.stop_reading();
+            client.open.take().unwrap().send(()).unwrap();
+            tokio::time::sleep(Duration::from_secs(25)).await;
+            // 1 MiB that waits, and what HTTP/2 has for itself.
+            let more = memory().saturating_sub(before);
+            assert!(more < 8 << 20, "{more}");
+            Ok(())
+        });
+    }
+
+    // req: WIRE-001, STS-5, ARC-6
+    #[test]
+    fn who_reads_nothing_from_its_socket_is_cut_off() {
+        at_a_server(async |server| {
+            register("web", "a", 1, 1 << 20).await?;
+            let mut client = Client::connect(&server, 1 << 20).await?;
             // One without a word to say keeps the connection from being idle.
-            let _db = open("db").await?;
-            let (_web, mut web) = open("web").await?;
-            deaf.store(true, Ordering::Relaxed);
+            let _db = client.subscribe("db").await?;
+            let (_web, mut web) = client.subscribe("web").await?;
+            client.stop_reading();
             tokio::time::sleep(Duration::from_secs(1)).await;
             web.send_reset(Reason::CANCEL);
             let open = || server.subscriptions();
+            // ruling: M10-Q22: nothing in HTTP/2 holds on to a view.
             within(Duration::from_secs(1), "the end of the stream", || {
-                open().views == 1
+                open().views == 1 && open().bytes < 10_000
             })
             .await?;
-            // The view is gone, and HTTP/2 still has its row in a frame.
-            assert!(open().bytes > 1 << 20, "{:?}", open());
+            assert_eq!(open().old_bytes, 0);
             within(2 * PING, "the end of the connection", || {
-                serving.is_finished()
+                client.serving.is_finished()
             })
             .await?;
             within(Duration::from_secs(1), "the end of the bytes", || {
@@ -636,7 +725,118 @@ mod tests {
             })
             .await
         });
-        sim.run().unwrap();
+    }
+
+    // req: WIRE-001, STS-5, ARC-6
+    #[test]
+    fn who_does_not_read_ends_nobody_else() {
+        // ruling: M10-Q22: more connections than the shares have room for the instance.
+        at_a_server(async |server| {
+            register("big", "a", 0, 3 << 20).await?;
+            register("db", "a", 0, 100 << 10).await?;
+            let mut honest = Client::connect(&server, 1 << 20).await?;
+            let (mut db, _send) = honest.subscribe("db").await?;
+            let mut reads = async |least: usize| -> support::Result {
+                let mut got = 0;
+                while got < least {
+                    let chunk = timeout(Duration::from_secs(1), db.body_mut().data()).await?;
+                    let chunk = chunk.ok_or("the end")??;
+                    db.body_mut().flow_control().release_capacity(chunk.len())?;
+                    got += chunk.len();
+                }
+                Ok(())
+            };
+            reads(100 << 10).await?;
+            let quiet = server.subscriptions();
+            let mut deaf = Vec::new();
+            for port in 1..=70 {
+                let mut client = Client::connect(&server, 1 << 20).await?;
+                let (_, mut stream) = client.subscribe("big").await?;
+                client.stop_reading();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                // The second half leaves an old version too.
+                if port > 35 {
+                    register("big", "a", port, 3 << 20).await?;
+                }
+                stream.send_reset(Reason::CANCEL);
+                deaf.push(client);
+            }
+            within(Duration::from_secs(1), "the end of the streams", || {
+                server.subscriptions() == quiet
+            })
+            .await?;
+            assert!(deaf.iter().all(|client| !client.serving.is_finished()));
+            // Two versions behind, and one of 3 MiB.
+            register("db", "a", 1, 100 << 10).await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            register("db", "a", 2, 100 << 10).await?;
+            tokio::time::sleep(Duration::from_millis(90)).await;
+            reads(200 << 10).await?;
+            register("db", "a", 3, 3 << 20).await?;
+            reads(3 << 20).await?;
+            Client::connect(&server, 1 << 20)
+                .await?
+                .subscribe("big")
+                .await?;
+            Ok(())
+        });
+    }
+
+    // req: WIRE-001, STS-5, ARC-6
+    #[test]
+    fn a_stream_that_waits_for_room_ends_when_it_is_too_old() {
+        // rulings: M10-Q20, Q22
+        at_a_server(async |server| {
+            for i in 0..100 {
+                register("web", &format!("a{i}"), 0, 40 << 10).await?;
+            }
+            let mut deaf = Vec::new();
+            for i in 0..12 {
+                let mut client = Client::connect(&server, 1 << 20).await?;
+                let mut streams = Vec::new();
+                // More than have room with 16 KiB each.
+                for _ in 0..80 {
+                    streams.push(client.subscribe("web").await?);
+                }
+                client.stop_reading();
+                deaf.push((client, streams));
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                // Another version, all of it.
+                let node = json!({"Node": "web", "Address": format!("192.0.2.{}", i + 2)});
+                let node: RegisterRequest = serde_json::from_value(node)?;
+                rpc(&addr(1), "Catalog.Register", &enc(&node)).await?;
+            }
+            let open = || server.subscriptions();
+            within(Duration::from_secs(1), "the end of the oldest", || {
+                open().old_bytes <= 64 << 20
+            })
+            .await?;
+            assert!(open().old_bytes > 32 << 20, "{:?}", open());
+            Ok(())
+        });
+    }
+
+    // req: WIRE-001, STS-5, ARC-6
+    #[test]
+    fn a_stream_without_a_window_holds_up_no_other() {
+        // ruling: M10-Q22: all on one connection.
+        at_a_server(async |server| {
+            register("web", "a", 1, 1 << 20).await?;
+            register("db", "a", 1, 0).await?;
+            // The windows of all these take more than the connection has room for.
+            let mut client = Client::connect(&server, 16 << 10).await?;
+            let mut stuck = Vec::new();
+            for _ in 0..200 {
+                stuck.push(client.subscribe("web").await?);
+            }
+            let (mut db, _send) = client.subscribe("db").await?;
+            for port in 2..50 {
+                let chunk = timeout(Duration::from_secs(1), db.body_mut().data()).await?;
+                assert!(!chunk.unwrap()?.is_empty());
+                register("db", "a", port, 0).await?;
+            }
+            Ok(())
+        });
     }
 
     // req: WIRE-007

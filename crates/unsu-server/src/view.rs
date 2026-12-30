@@ -107,23 +107,14 @@ impl Budget {
     fn replaced(&self, last: Arc<Version>, now: &[Arc<Row>], olds: &mut Vec<Weak<Version>>) {
         // One is that of the view itself. Nobody gets another any more.
         let read = Arc::strong_count(&last) > 1;
-        let (mut all, mut kept) = (0, 0);
-        let mut make_old = |held: &Held, more: usize, read: bool| {
-            // Not the concern of others while `last` is here, as most of it goes with that.
-            let bytes = held.bytes.load(Ordering::Relaxed) + more;
-            self.going.fetch_add(bytes, Ordering::Relaxed);
-            held.make_old(more);
-            all += bytes;
-            kept += if read { bytes } else { 0 };
-        };
-        make_old(&last.held, 0, read);
+        let mut kept = if read { last.held.make_old(0) } else { 0 };
         let mut now = now.iter().peekable();
         for row in &last.rows {
             while now.next_if(|now| now.key < row.key).is_some() {}
-            if now.next_if(|now| Arc::ptr_eq(now, row)).is_none() {
-                // An older version may have it too.
-                let read = read || Arc::strong_count(row) > 1;
-                make_old(&row.held, if read { row.records() } else { 0 }, read);
+            let stays = now.next_if(|now| Arc::ptr_eq(now, row)).is_some();
+            // An older version may have it too. Else it goes with `last`.
+            if !stays && (read || Arc::strong_count(row) > 1) {
+                kept += row.held.make_old(row.records());
             }
         }
         if read {
@@ -135,15 +126,14 @@ impl Budget {
             }
             versions.push_back(Arc::downgrade(&last));
         }
-        // A row is in all versions of its time, so the newest that is left has it.
-        if kept > 0
-            && let Some(newest) = olds.iter().rev().find_map(Weak::upgrade)
-        {
-            newest.keeps.add(kept);
-        }
         drop(last);
-        self.going.fetch_sub(all, Ordering::Relaxed);
-        self.make_room();
+        if kept > 0 {
+            // A row is in all versions of its time, so the newest that is left has it.
+            if let Some(newest) = olds.iter().rev().find_map(Weak::upgrade) {
+                newest.keeps.add(kept);
+            }
+            self.make_room();
+        }
     }
 }
 
@@ -156,14 +146,14 @@ struct Held {
 
 impl Held {
     /// Bytes that a view has now.
-    fn now(budget: &Arc<Budget>, bytes: usize) -> Result<Arc<Self>, End> {
+    fn now(budget: &Arc<Budget>, bytes: usize) -> Result<Self, End> {
         let held = Self {
             budget: Arc::clone(budget),
             bytes: AtomicUsize::new(0),
             old: AtomicBool::new(false),
         };
         held.grow(bytes)?;
-        Ok(Arc::new(held))
+        Ok(held)
     }
 
     fn grow(&self, bytes: usize) -> Result<(), End> {
@@ -176,22 +166,27 @@ impl Held {
     }
 
     /// Bytes that one slow stream alone has.
-    fn old(budget: &Arc<Budget>, bytes: usize) -> Arc<Self> {
+    fn old(budget: &Arc<Budget>, bytes: usize) -> Self {
         budget.old.fetch_add(bytes, Ordering::Relaxed);
-        Arc::new(Self {
+        Self {
             budget: Arc::clone(budget),
             bytes: AtomicUsize::new(bytes),
             old: AtomicBool::new(true),
-        })
+        }
     }
 
-    /// Only slow streams have these from now on, and `more` that others had too.
-    fn make_old(&self, more: usize) {
+    fn bytes(&self) -> usize {
+        self.bytes.load(Ordering::Relaxed)
+    }
+
+    /// Only slow streams have these from now on, and `more` that others had too; how many there are.
+    fn make_old(&self, more: usize) -> usize {
         let Budget { now, old, .. } = &*self.budget;
         let before = self.bytes.fetch_add(more, Ordering::Relaxed);
         self.old.store(true, Ordering::Relaxed);
         old.fetch_add(before + more, Ordering::Relaxed);
         now.fetch_sub(before, Ordering::Relaxed);
+        before + more
     }
 }
 
@@ -246,23 +241,6 @@ impl Drop for Keeps {
     }
 }
 
-/// Bytes that a [`Budget`] counts for as long as anybody has a part of them, as HTTP/2 does of what
-/// waits for a client.
-struct Counted(
-    Bytes,
-    #[expect(dead_code, reason = "kept for its drop")] Arc<Held>,
-);
-
-impl AsRef<[u8]> for Counted {
-    fn as_ref(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-fn counted(bytes: Bytes, held: &Arc<Held>) -> Bytes {
-    Bytes::from_owner(Counted(bytes, Arc::clone(held)))
-}
-
 /// An instance as it is sent.
 struct Row {
     /// The keys of its node and of the service's ID: the order of the rows.
@@ -270,7 +248,7 @@ struct Row {
     instance: Instance,
     /// The encoded payload.
     body: Bytes,
-    held: Arc<Held>,
+    held: Held,
 }
 
 impl Row {
@@ -296,7 +274,7 @@ pub(crate) struct Version {
     /// The way from the version before.
     step: Vec<Message>,
     /// Those of the lists and of the step.
-    held: Arc<Held>,
+    held: Held,
     /// Cancelled when the streams that have this have to end (ruling M10-Q20).
     pub(crate) too_old: CancellationToken,
     /// Dropped after all the others.
@@ -315,7 +293,7 @@ impl Version {
         restored_at: u64,
         rows: Vec<Arc<Row>>,
         step: Vec<Message>,
-        held: Arc<Held>,
+        held: Held,
     ) -> Self {
         let keeps = Keeps {
             budget: Arc::clone(&held.budget),
@@ -454,9 +432,9 @@ impl Iterator for Steps<'_> {
 struct Way<'a> {
     steps: Steps<'a>,
     keeps: &'a Keeps,
-    /// The bytes of the list of changes and of the last message.
-    list: Arc<Held>,
-    message: usize,
+    /// The bytes of the list of changes, and of the last message if it was made for this stream.
+    list: Held,
+    message: Option<Held>,
 }
 
 impl<'a> Way<'a> {
@@ -468,7 +446,7 @@ impl<'a> Way<'a> {
             steps: Steps::new(seen, latest.index, changes),
             keeps: &seen.keeps,
             list: Held::old(&seen.keeps.budget, list),
-            message: 0,
+            message: None,
         }
     }
 }
@@ -478,25 +456,23 @@ impl Iterator for Way<'_> {
     type Item = Latest<Message>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.keeps.remove(std::mem::take(&mut self.message));
-        let ((index, payload), own) = self.steps.next()?;
-        self.keeps.add(own);
-        self.message = own;
+        if let Some(sent) = self.message.take() {
+            self.keeps.remove(sent.bytes());
+        }
+        let (message, own) = self.steps.next()?;
         let budget = &self.keeps.budget;
-        let payload = if own == 0 {
-            payload
-        } else {
-            counted(payload, &Held::old(budget, own))
-        };
-        let room = budget.make_room();
-        Some(room.then_some((index, payload)).ok_or(End::Slow))
+        if own > 0 {
+            self.keeps.add(own);
+            self.message = Some(Held::old(budget, own));
+        }
+        Some(budget.make_room().then_some(message).ok_or(End::Slow))
     }
 }
 
 impl Drop for Way<'_> {
     fn drop(&mut self) {
-        let list = self.list.bytes.load(Ordering::Relaxed);
-        self.keeps.remove(list + self.message);
+        let message = self.message.as_ref().map_or(0, Held::bytes);
+        self.keeps.remove(self.list.bytes() + message);
     }
 }
 
@@ -546,7 +522,7 @@ fn look(
                         Arc::new(Row {
                             key,
                             instance,
-                            body: counted(body, &held),
+                            body,
                             held,
                         })
                     }
@@ -586,12 +562,9 @@ fn look(
     let held = Held::now(budget, VERSION + pointers)?;
     let mut step = Vec::new();
     if !first {
-        for ((index, mut payload), own) in Steps::new(last, index, changes) {
-            if own > 0 {
-                held.grow(own)?;
-                payload = counted(payload, &held);
-            }
-            step.push((index, payload));
+        for (message, own) in Steps::new(last, index, changes) {
+            held.grow(own)?;
+            step.push(message);
         }
     }
     let number = last.number + 1;
@@ -612,7 +585,7 @@ struct View {
     me: Weak<Self>,
     /// `None` until the first look.
     latest: watch::Receiver<Option<Latest>>,
-    _held: Arc<Held>,
+    _held: Held,
     _task: AbortOnDropHandle<()>,
 }
 
@@ -861,9 +834,16 @@ impl Subscription {
         drop(self.latest.changed().await);
     }
 
-    /// Whether the view has ended, and why.
-    pub(crate) fn ended(&self) -> Option<End> {
-        self.latest.borrow().as_ref()?.as_ref().err().cloned()
+    /// Waits until the view has ended, and says why.
+    pub(crate) async fn ended(&self) -> End {
+        let mut latest = self.latest.clone();
+        let ended = latest
+            .wait_for(|latest| matches!(latest, Some(Err(_))))
+            .await;
+        let end = ended
+            .ok()
+            .and_then(|latest| latest.as_ref()?.as_ref().err().cloned());
+        end.unwrap_or(End::Restored)
     }
 
     /// The end of a stream that is too slow, and a line in the log.

@@ -2,8 +2,8 @@
 //! of a service as a stream of messages, on every server from its own state.
 //!
 //! Each stream sends the way from the version of its [view](crate::view) that it sent last to the
-//! latest. It hands HTTP/2 only what the client has a window for, so a client that takes nothing
-//! holds one old version and holds up nobody.
+//! latest. It hands HTTP/2 only what the client has a window for, and that as a copy (ruling M10-Q22):
+//! so a client that takes nothing holds one old version until it is told to end, and holds up nobody.
 
 use std::future::poll_fn;
 use std::sync::Arc;
@@ -11,11 +11,12 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use h2::SendStream;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 use unsu_rpc::subscribe::{Message as _, Payload, SubscribeRequest, head};
 
 use crate::Server;
-use crate::grpc_conn::{CHUNK, RESOURCE_EXHAUSTED, UNIMPLEMENTED, UNKNOWN};
+use crate::grpc_conn::{RESOURCE_EXHAUSTED, UNIMPLEMENTED, UNKNOWN};
 use crate::view::{End, Latest, Message, Subscription, Version, way};
 
 /// How long a client may take nothing while something waits for it (unsu value).
@@ -26,6 +27,17 @@ const STALLED: Duration = Duration::from_secs(60);
 /// comes an agent waits for ever, and says that the service has no instances (`agent.md` §11.4).
 // ruling: M10-Q9
 const FIRST: Duration = Duration::from_secs(5);
+
+/// The most that a stream has in HTTP/2 (unsu values, as the next two): one frame of the size that
+/// every client takes (RFC 9113 §4.2).
+// ruling: M10-Q22
+pub(crate) const PART: usize = 16 << 10;
+
+/// What a frame counts at least: HTTP/2 needs some 250 bytes for one, whatever is in it.
+const FRAME: usize = 512;
+
+/// The most that all streams of a connection have in HTTP/2.
+const ROOM: usize = 1 << 20;
 
 // The codes of agent.md §11.1, §11.3, §11.5.
 const INVALID_ARGUMENT: u8 = 3;
@@ -152,11 +164,11 @@ pub(crate) async fn begin(server: &Server, message: Option<&[u8]>) -> Result<Str
 
 impl Stream {
     /// Sends until something ends the stream; gives its status, `None` when the client is gone.
-    pub(crate) async fn run(self, out: &mut SendStream<Bytes>) -> Option<Status> {
+    pub(crate) async fn run(self, out: &mut Out<'_>) -> Option<Status> {
         self.send_all(out).await.err().flatten()
     }
 
-    async fn send_all(mut self, out: &mut SendStream<Bytes>) -> Result<(), Option<Status>> {
+    async fn send_all(mut self, out: &mut Out<'_>) -> Result<(), Option<Status>> {
         let anew = self.anew.then(|| (0, Payload::StartAnew(true).encoded()));
         let mut seen = self.first;
         let too_old = seen.too_old.cancelled();
@@ -165,7 +177,7 @@ impl Stream {
         loop {
             tokio::select! {
                 () = self.subscription.changed() => {}
-                _ = poll_fn(|cx| out.poll_reset(cx)) => return Err(None),
+                () = out.reset() => return Err(None),
             }
             let latest = self.subscription.latest().map_err(|end| Some(end.into()))?;
             let subscription = &self.subscription;
@@ -190,21 +202,32 @@ impl Stream {
 }
 
 /// Sends `messages`, until the versions that they need are `too_old` (ruling M10-Q20) or the view
-/// has ended.
+/// has ended: at once then, also in the middle of a message. The client cannot read the status that
+/// follows half of one, and asks again as after any other end (`agent.md` §11.4).
 async fn send_of(
     subscription: &Subscription,
-    messages: impl Iterator<Item = Latest<Message>>,
+    mut messages: impl Iterator<Item = Latest<Message>>,
     too_old: impl Future<Output = ()>,
-    out: &mut SendStream<Bytes>,
+    out: &mut Out<'_>,
 ) -> Result<(), Option<Status>> {
     let slow = || Some(subscription.slow().into());
+    let mut next = || {
+        let message = messages.next().transpose().map_err(|_| slow())?;
+        Ok::<_, Option<Status>>(
+            message.map(|(index, payload)| [head(index, payload.len()), payload]),
+        )
+    };
     let all = async {
-        for message in messages {
-            if let Some(end) = subscription.ended() {
-                return Err(Some(end.into()));
+        let mut message = next()?;
+        while message.is_some() {
+            let mut part = out.part().await?;
+            // Small messages share one.
+            while let Some(left) = &mut message
+                && part.take(left)
+            {
+                message = next()?;
             }
-            let (index, payload) = message.map_err(|_| slow())?;
-            send(out, index, payload).await?;
+            out.send(part)?;
         }
         Ok(())
     };
@@ -212,28 +235,94 @@ async fn send_of(
         biased;
         done = all => done,
         () = too_old => Err(slow()),
+        end = subscription.ended() => Err(Some(end.into())),
     }
 }
 
-/// Sends one message, as fast as the client takes it.
-///
-/// # Errors
-/// The end of the stream, if the client takes nothing for [`STALLED`]; `None` when it is gone.
-async fn send(
-    out: &mut SendStream<Bytes>,
-    index: u64,
-    payload: Bytes,
-) -> Result<(), Option<Status>> {
-    for mut left in [head(index, payload.len()), payload] {
-        while !left.is_empty() {
-            out.reserve_capacity(left.len().min(CHUNK));
-            let given = timeout(STALLED, poll_fn(|cx| out.poll_capacity(cx))).await;
-            let given = given.map_err(|_| Some(anew()))?;
-            // Neither an error nor a stream that is closed can be sent anything.
-            let given = given.and_then(Result::ok).ok_or(None)?;
-            let part = left.split_to(given.min(left.len()));
-            out.send_data(part, false).map_err(|_| None)?;
+/// What a connection has room for in HTTP/2, which holds what it has not written yet: it counts only
+/// the bytes of the messages, neither its own nor those that they are a part of.
+// ruling: M10-Q22
+pub(crate) fn room() -> Arc<Semaphore> {
+    Arc::new(Semaphore::new(ROOM))
+}
+
+/// Where the messages of a stream go.
+pub(crate) struct Out<'a> {
+    pub(crate) stream: &'a mut SendStream<Bytes>,
+    /// That of its connection.
+    pub(crate) room: &'a Arc<Semaphore>,
+}
+
+/// A copy of what goes out next, so that HTTP/2 never holds on to a view.
+struct Part {
+    bytes: Vec<u8>,
+    most: usize,
+    room: OwnedSemaphorePermit,
+}
+
+impl Part {
+    /// Takes what it can of `message`; whether that was all.
+    fn take(&mut self, message: &mut [Bytes; 2]) -> bool {
+        for left in &mut *message {
+            let fits = left.len().min(self.most - self.bytes.len());
+            self.bytes.extend_from_slice(&left.split_to(fits));
         }
+        message.iter().all(Bytes::is_empty)
     }
-    Ok(())
+}
+
+impl AsRef<[u8]> for Part {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl Out<'_> {
+    /// Waits until the client has reset the stream or is gone.
+    async fn reset(&mut self) {
+        drop(poll_fn(|cx| self.stream.poll_reset(cx)).await);
+    }
+
+    /// Waits until the client takes something more, and the connection has room for that.
+    ///
+    /// # Errors
+    /// The end of the stream, if that takes longer than [`STALLED`]; `None` when the client is gone.
+    async fn part(&mut self) -> Result<Part, Option<Status>> {
+        let part = async {
+            loop {
+                self.stream.reserve_capacity(PART);
+                if self.stream.capacity() == 0 {
+                    let more = poll_fn(|cx| self.stream.poll_capacity(cx)).await;
+                    // Neither an error nor a stream that is closed can be sent anything.
+                    more.and_then(Result::ok).ok_or(None)?;
+                }
+                let window = self.stream.capacity().min(PART);
+                let count = u32::try_from(window.max(FRAME)).unwrap_or(u32::MAX);
+                let room = tokio::select! {
+                    room = Arc::clone(self.room).acquire_many_owned(count) => room.map_err(|_| None)?,
+                    () = self.reset() => return Err(None),
+                };
+                // The client can have taken some of the window back.
+                let most = self.stream.capacity().min(window);
+                if most > 0 {
+                    let bytes = Vec::with_capacity(most);
+                    return Ok(Part { bytes, most, room });
+                }
+            }
+        };
+        timeout(STALLED, part).await.map_err(|_| Some(anew()))?
+    }
+
+    fn send(&mut self, mut part: Part) -> Result<(), Option<Status>> {
+        part.bytes.shrink_to_fit();
+        let count = part.bytes.len().max(FRAME);
+        drop(
+            part.room
+                .split(part.room.num_permits().saturating_sub(count)),
+        );
+        let sent = self.stream.send_data(Bytes::from_owner(part), false);
+        // What is left of the window is for the other streams.
+        self.stream.reserve_capacity(0);
+        sent.map_err(|_| None)
+    }
 }
