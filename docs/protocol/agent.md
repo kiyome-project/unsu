@@ -459,7 +459,7 @@ Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a s
 | 3 mesh, 4 service-resolver, 5 ingress-gateway, 6 service-intentions, 8 service-defaults, 9 api-gateway, 10 tcp-route, 11 http-route, 13 the bound gateway, 16 jwt-provider, 17 exported-services | config entries | all, or one key |
 | 12, 15, 18 | nothing seen; an empty snapshot | |
 | 14 `IPRateLimit` | nothing seen | all; one key is refused |
-| 0 `Unknown`, 19 `GlobalRateLimit`, 20 `InferenceGateway`, 99 | not looked into | one key is refused: `grpc-status` 3 `cannot construct subject for topic Unknown` |
+| 0 `Unknown`, 19 `GlobalRateLimit`, 20 `InferenceGateway`, 99 | not looked into | one key is refused: `grpc-status` 3 `cannot construct subject for topic NAME`, with the name of the topic, or its number if it has none (`99`) |
 
 Neither field 9 nor 10: `grpc-status` 3 `either WildcardSubject or NamedSubject.Key is required`. Every refusal comes as headers alone, with status 200, `grpc-status` and `grpc-message`.
 
