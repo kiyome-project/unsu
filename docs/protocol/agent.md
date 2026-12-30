@@ -1,6 +1,6 @@
 # What a client agent does
 
-Status: M9r, 2026-12-30: recordings A1 to A9 of Consul 2.1.1, two runs each.
+Status: M9r, 2026-12-30: recordings A1 to A9, B1 to B3, S1 and S2 of Consul 2.1.1, two runs each.
 
 ## 1. Method
 
@@ -284,6 +284,37 @@ Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
 - **M9-Q5**, the case without a server: **refuted** in text and time. It is not `No cluster leader` but `No known Consul servers`, and it comes at once. The agent's own routes work on: confirmed.
 
 ## 8. A server that goes under a client agent (A7)
+
+`a7.py`: three servers and a client agent c1. Sixteen loops ask c1 for writes, reads and new sessions without a pause and four more hold blocking reads, each write with a key and each session with a name of its own, while one server is killed, frozen (SIGSTOP, the connections stay open) or stopped for 40 s: about 17000 requests a case.
+
+### 8.1 What a client of the agent sees
+
+| What happens | Writes and sessions | Default reads | `?stale` | How long |
+|---|---|---|---|---|
+| **the follower that c1 uses is killed** | **those in flight: 500 `rpc error making call: EOF`**, at once; later ones go to another server | in flight: **tried again at another server, 200** | the same | a moment |
+| the leader that c1 uses is killed | in flight: the same 500. In the first 0.6 s: 500 at once with `rpc error making call: rpc error getting client: failed to get conn: dial tcp ...: connect: connection refused` or `...: lead thread didn't get connection`. Then they wait for the new leader, 1 to 3 s if it is near | in flight at c1's server: tried again; else the same errors | 200, or a few of the same errors | 6 to 14 s to the new leader |
+| the leader that c1 does not use is killed | the same, in flight as `rpc error making call: rpc error making call: EOF` | the same errors | a few of the same errors, as c1 changes its server at each error and comes to the dead one too | the same |
+| a follower that c1 does not use is killed | 200, some take 1 to 4 s | 200 | 200 | |
+| **the server that c1 uses is frozen** | in flight: **500 `EOF` after 11 to 35 s**, when the agent gives up the connection | the same 500, not tried again | the same | the first call to another server came 6 to 11 s after the freeze; until then all loops waited, so a request made in between was not seen |
+| the leader that c1 does not use is frozen | in flight: 500 `rpc error making call: rpc error making call: EOF` after 35 to 36 s | the same | 200 | |
+| c1's server is stopped by SIGTERM | in flight: 500 `EOF`, one or none | tried again, 200 | 200 | a moment |
+
+A blocking read whose server is killed is tried again and goes on; with a frozen one it either ends after its `wait` and 8 s more with 500 `rpc error making call: i/o deadline reached`, or, if the connection is given up before, goes on at another server and takes up to 49 s with `wait=20s`.
+
+**What the answers are worth**, over all nine cases, both runs:
+
+- **No write that got a 200 is missing**, nor a session.
+- **A write that got a 500 may be there all the same**: of those that ended with `EOF`, from none to all of a case, for a killed server as for a frozen one. The error does not tell.
+- **No write and no session was sent twice**: the agent tries reads again, as `[WARN] agent.client: Retrying RPC to server`, and writes never after they were sent, `[ERROR] agent.client: RPC failed to server`. No name of a session came twice.
+
+### 8.2 Which server the agent uses
+
+- **One server for all calls** until an error or a rebalance. After an error it goes to the next at once (`[DEBUG] agent.router.manager: cycled away from server`); without a leader it goes round the servers many times in the first half second.
+- A server that gossip reports failed is removed: 5 to 8 s after a kill or a freeze (`[INFO]  agent.client: removing server`, later once more), and is back within 2 s of its return.
+- **It does not go back** to the old server by itself.
+- **It moves without a reason every 2 to 3 min**: `Rebalanced servers, new active server` came 121 to 172 s apart in 12 min of quiet, and picked one of the three at random, the same one too. Calls that run stay where they are, and so do the streams of `Subscribe` (11.3).
+
+**Ruling.** M9-Q5 is confirmed where it matters: a write is not repeated by the agent, and reads are. Consul's error does not say that the write may have been done. An agent of ours that gives up its connection when gossip removes the server would do better than these 11 to 36 s.
 
 ### 8.3 A sync that loses its server on the way
 

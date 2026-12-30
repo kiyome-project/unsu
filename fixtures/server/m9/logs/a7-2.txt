@@ -1,0 +1,334 @@
+  38.150 c1: PUT /v1/kv/w0 "x" -> 200 true
+  41.233 === kill the follower that c1 uses: c1 uses s2, s1 leads, kill s2
+  44.278 === KILL to s2
+  44.468    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+  44.468    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.102.12:8300 error="rpc error making call: EOF"
+  44.468    log c1 [WARN]  agent.client: Retrying RPC to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: EOF" (x6)
+  44.468    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: EOF" (x3)
+  44.468    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.12:8300 error="rpc error making call: EOF"
+  45.705    s2 has ended, exit code 137
+  50.193    log c1 [INFO]  agent.client: removing server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+  55.200    log c1 [INFO]  agent.client: removing server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+  85.705 === s2 starts
+  86.393    log c1 [INFO]  agent.client: adding server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+ 126.589    s2 was away for 42 s; of 15082 requests:
+ 126.591       write: 2266, not 200: 3; 200 but slow: 8, 2.0 to 3.0 s, sent 12.2 to 31.6 s after the kill
+ 126.591          3 times 500 rpc error making call: EOF: sent 0.1 to 0.2 s after the kill, answered after 0.02 to 0.05 s
+ 126.619          200 but not there: 0; not 200 but there: 2; sent to a server more than once: 0
+ 126.628       session: 2269, not 200: 1; 200 but slow: 8, 2.0 to 3.1 s, sent 12.2 to 31.6 s after the kill
+ 126.628          1 times 500 rpc error making call: EOF: sent 0.2 to 0.2 s after the kill, answered after 0.04 to 0.04 s
+ 126.660          200 but not there: 0; not 200 but there: 1; sent to a server more than once: 0; made more than once: 0
+ 126.677       read: 5205, not 200: 0; 200 but slow: 0
+ 126.699       stale: 5329, not 200: 0; 200 but slow: 0
+ 126.699       blocking: 13, not 200: 13; 200 but slow: 0
+ 126.699          13 times 404 : sent -3.0 to 61.8 s after the kill, answered after 20.05 to 24.59 s
+ 126.768       c1's calls go to: s2 from -3.0 s, s3 from 0.2 s
+ 127.558    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 225.917 === kill the leader that c1 uses: c1 uses s3, s3 leads, kill s3
+ 228.948 === KILL to s3
+ 230.949    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)" (x2)
+ 230.949    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.102.13:8300 error="rpc error making call: EOF"
+ 230.949    log c1 [WARN]  agent.client: Retrying RPC to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error making call: EOF" (x12)
+ 230.949    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error making call: EOF" (x4)
+ 230.949    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error making call: EOF" (x4)
+ 230.985    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)" (x2)
+ 230.985    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused"
+ 230.987    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+ 230.987    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error making call: stream closed"
+ 230.994    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused"
+ 230.997    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused"
+ 231.001    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)" (x25)
+ 231.001    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused" (x16)
+ 231.005    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)" (x24)
+ 231.005    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused" (x5)
+ 231.014    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)" (x24)
+ 231.014    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused" (x12)
+ 231.020    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused" (x13)
+ 231.020    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused" (x6)
+ 231.029    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused" (x12)
+ 231.068    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x2)
+ 231.076    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused" (x13)
+ 231.099    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused" (x8)
+ 231.116    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x2)
+ 231.116    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused" (x15)
+ 231.132    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 231.133    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x6)
+ 231.133    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x4)
+ 231.169    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x4)
+ 231.248    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 231.281    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 231.841    s3 has ended, exit code 137
+ 236.194    log c1 [INFO]  agent.client: removing server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 241.435    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: i/o timeout"
+ 241.435    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x8)
+ 241.435    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: i/o timeout"
+ 241.435    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x3)
+ 241.435    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x4)
+ 241.435    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x3)
+ 242.762    log c1 [INFO]  agent.client: New leader elected: payload=s2
+ 246.559    log c1 [INFO]  agent.client: removing server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 271.841 === s3 starts
+ 272.790    log c1 [INFO]  agent.client: adding server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 300.800    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 308.010    s3 was away for 43 s; of 14867 requests:
+ 308.019       write: 1629, not 200: 46; 200 but slow: 21, 1.0 to 3.1 s, sent -3.0 to 60.7 s after the kill
+ 308.019          4 times 500 rpc error making call: EOF: sent 2.0 to 2.0 s after the kill, answered after 0.02 to 0.04 s
+ 308.019          13 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.5 s after the kill, answered after 0.00 to 0.02 s
+ 308.019          5 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.4 s after the kill, answered after 0.01 to 0.01 s
+ 308.019          16 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.5 s after the kill, answered after 0.01 to 0.03 s
+ 308.019          3 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.2 to 2.4 s after the kill, answered after 0.01 to 0.02 s
+ 308.019          4 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.2 to 2.5 s after the kill, answered after 0.01 to 10.01 s
+ 308.019          1 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: i/o timeout: sent 2.5 to 2.5 s after the kill, answered after 10.02 to 10.02 s
+ 308.030          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0
+ 308.037       session: 1626, not 200: 48; 200 but slow: 24, 1.0 to 3.1 s, sent -3.0 to 60.7 s after the kill
+ 308.037          4 times 500 rpc error making call: EOF: sent 1.9 to 2.0 s after the kill, answered after 0.03 to 0.06 s
+ 308.037          13 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.5 s after the kill, answered after 0.00 to 0.02 s
+ 308.037          1 times 500 rpc error making call: rpc error making call: stream closed: sent 2.0 to 2.0 s after the kill, answered after 0.01 to 0.01 s
+ 308.037          7 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.4 s after the kill, answered after 0.00 to 0.02 s
+ 308.037          13 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused: sent 2.1 to 2.5 s after the kill, answered after 0.00 to 0.04 s
+ 308.037          2 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.1 to 2.2 s after the kill, answered after 0.01 to 0.02 s
+ 308.037          8 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.2 to 2.5 s after the kill, answered after 0.00 to 10.01 s
+ 308.050          200 but not there: 0; not 200 but there: 1; sent to a server more than once: 0; made more than once: 0
+ 308.068       read: 5598, not 200: 24; 200 but slow: 4, 1.4 to 2.0 s, sent 12.5 to 12.6 s after the kill
+ 308.068          5 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.5 s after the kill, answered after 0.00 to 0.15 s
+ 308.068          10 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.5 s after the kill, answered after 0.00 to 0.37 s
+ 308.068          3 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused: sent 2.0 to 2.3 s after the kill, answered after 0.01 to 0.23 s
+ 308.068          3 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.4 to 2.5 s after the kill, answered after 0.01 to 10.02 s
+ 308.068          1 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: i/o timeout: sent 2.5 to 2.5 s after the kill, answered after 10.01 to 10.01 s
+ 308.068          2 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.5 to 2.5 s after the kill, answered after 10.00 to 10.00 s
+ 308.087       stale: 5976, not 200: 9; 200 but slow: 0
+ 308.087          1 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused: sent 2.3 to 2.3 s after the kill, answered after 0.01 to 0.01 s
+ 308.087          8 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.4 to 2.5 s after the kill, answered after 0.01 to 10.01 s
+ 308.087       blocking: 38, not 200: 38; 200 but slow: 0
+ 308.087          5 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.13:8300: connect: connection refused: sent -3.0 to 2.5 s after the kill, answered after 0.01 to 5.39 s
+ 308.087          7 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.13:8300: connect: connection refused: sent -3.0 to 2.5 s after the kill, answered after 0.00 to 5.14 s
+ 308.087          4 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 2.2 to 2.5 s after the kill, answered after 0.00 to 10.00 s
+ 308.087          5 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent -3.0 to 2.5 s after the kill, answered after 0.02 to 10.02 s
+ 308.087          5 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.11:0->10.92.102.13:8300: connect: connection refused: sent 2.3 to 2.4 s after the kill, answered after 0.00 to 0.02 s
+ 308.087          12 times 404 : sent 12.5 to 57.8 s after the kill, answered after 20.15 to 25.04 s
+ 308.164       c1's calls go to: s3 from -3.0 s, s1 from 2.0 s, s2 from 2.0 s, s1 from 2.1 s, s2 from 2.1 s, s1 from 2.1 s, s2 from 2.1 s, s1 from 2.1 s, s2 from 2.1 s, s1 from 2.1 s, s2 from 2.1 s, s1 from 2.1 s and 43 more changes
+ 380.790 === kill the leader that c1 does not use: c1 uses s3, s1 leads, kill s1
+ 383.834 === KILL to s1
+ 383.954    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)" (x3)
+ 383.954    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error making call: rpc error making call: EOF" (x2)
+ 383.954    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error making call: rpc error making call: EOF" (x4)
+ 383.971    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused"
+ 383.973    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)" (x2)
+ 383.973    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused"
+ 383.976    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 383.981    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)" (x2)
+ 383.981    log c1 [WARN]  agent.client: Retrying RPC to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error making call: stream closed"
+ 383.988    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 383.992    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused"
+ 384.000    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused" (x9)
+ 384.000    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)" (x6)
+ 384.001    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused" (x3)
+ 384.004    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)" (x5)
+ 384.005    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 384.011    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)" (x5)
+ 384.014    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused" (x4)
+ 384.020    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 384.027    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 384.053    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x2)
+ 384.053    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x2)
+ 384.053    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused"
+ 384.053    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 384.058    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 384.060    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x2)
+ 384.088    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 384.089    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused" (x2)
+ 384.099    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 385.809    s1 has ended, exit code 137
+ 389.789    log c1 [INFO]  agent.client: New leader elected: payload=s3
+ 389.819    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 392.987    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 394.129    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: i/o timeout"
+ 394.130    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x10)
+ 394.130    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x4)
+ 394.130    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection" (x4)
+ 394.382    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 394.382    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: i/o timeout"
+ 425.809 === s1 starts
+ 426.756    log c1 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 457.186    s1 was away for 42 s; of 15780 requests:
+ 457.189       write: 2203, not 200: 18; 200 but slow: 5, 1.0 to 1.4 s, sent 24.4 to 60.2 s after the kill
+ 457.189          2 times 500 rpc error making call: rpc error making call: EOF: sent 0.1 to 0.1 s after the kill, answered after 0.03 to 0.07 s
+ 457.189          4 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused: sent 0.1 to 0.3 s after the kill, answered after 0.01 to 0.02 s
+ 457.189          4 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused: sent 0.1 to 0.3 s after the kill, answered after 0.01 to 0.02 s
+ 457.189          6 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.2 to 0.3 s after the kill, answered after 0.02 to 10.02 s
+ 457.189          1 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused: sent 0.2 to 0.2 s after the kill, answered after 0.03 to 0.03 s
+ 457.189          1 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.2 to 0.2 s after the kill, answered after 0.02 to 0.02 s
+ 457.196          200 but not there: 0; not 200 but there: 1; sent to a server more than once: 0
+ 457.199       session: 2199, not 200: 20; 200 but slow: 6, 1.0 to 1.4 s, sent 24.4 to 60.2 s after the kill
+ 457.199          4 times 500 rpc error making call: rpc error making call: EOF: sent 0.1 to 0.1 s after the kill, answered after 0.03 to 0.05 s
+ 457.199          3 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused: sent 0.2 to 0.3 s after the kill, answered after 0.00 to 0.01 s
+ 457.199          3 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused: sent 0.2 to 0.3 s after the kill, answered after 0.01 to 0.01 s
+ 457.199          6 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.2 to 0.3 s after the kill, answered after 0.01 to 10.00 s
+ 457.199          2 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.2 to 0.2 s after the kill, answered after 0.01 to 0.02 s
+ 457.199          2 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused: sent 0.2 to 0.3 s after the kill, answered after 0.02 to 0.02 s
+ 457.205          200 but not there: 0; not 200 but there: 2; sent to a server more than once: 0; made more than once: 0
+ 457.215       read: 5582, not 200: 10; 200 but slow: 0
+ 457.215          2 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused: sent 0.1 to 0.3 s after the kill, answered after 0.01 to 0.02 s
+ 457.215          3 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused: sent 0.1 to 0.2 s after the kill, answered after 0.01 to 0.11 s
+ 457.215          1 times 500 rpc error making call: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.3 to 0.3 s after the kill, answered after 0.01 to 0.01 s
+ 457.215          3 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.1 to 0.3 s after the kill, answered after 9.99 to 10.17 s
+ 457.215          1 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: i/o timeout: sent 0.1 to 0.1 s after the kill, answered after 10.45 to 10.45 s
+ 457.222       stale: 5770, not 200: 7; 200 but slow: 0
+ 457.222          2 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: connect: connection refused: sent 0.2 to 0.2 s after the kill, answered after 0.01 to 0.02 s
+ 457.222          5 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.2 to 0.3 s after the kill, answered after 0.03 to 10.01 s
+ 457.222       blocking: 26, not 200: 26; 200 but slow: 0
+ 457.222          7 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.13:0->10.92.102.11:8300: connect: connection refused: sent -3.0 to 0.3 s after the kill, answered after 0.01 to 3.22 s
+ 457.222          3 times 500 rpc error making call: rpc error getting client: failed to get conn: dial tcp 10.92.102.12:0->10.92.102.11:8300: connect: connection refused: sent 0.2 to 0.2 s after the kill, answered after 0.01 to 0.02 s
+ 457.222          3 times 500 rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection: sent 0.3 to 0.3 s after the kill, answered after 9.98 to 10.02 s
+ 457.222          1 times 500 rpc error getting client: failed to get conn: dial tcp 10.92.102.21:0->10.92.102.11:8300: i/o timeout: sent 0.3 to 0.3 s after the kill, answered after 10.03 to 10.03 s
+ 457.222          12 times 404 : sent 10.3 to 52.2 s after the kill, answered after 20.18 to 21.22 s
+ 457.328       c1's calls go to: s3 from -3.0 s, s2 from 0.1 s, s3 from 0.2 s, s2 from 0.2 s, s3 from 0.2 s, s2 from 0.2 s, s3 from 0.2 s, s2 from 0.2 s, s3 from 0.2 s, s2 from 0.2 s, s3 from 0.2 s, s2 from 0.2 s and 6 more changes
+ 537.417 === kill a follower that c1 does not use: c1 uses s3, s2 leads, kill s1
+ 540.445 === KILL to s1
+ 542.345    s1 has ended, exit code 137
+ 545.562    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 546.554    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 582.348 === s1 starts
+ 583.150    log c1 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 620.105    s1 was away for 42 s; of 19431 requests:
+ 620.109       write: 2864, not 200: 0; 200 but slow: 4, 1.3 to 1.3 s, sent 0.5 to 0.5 s after the kill
+ 620.117          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0
+ 620.121       session: 2854, not 200: 0; 200 but slow: 4, 1.3 to 1.3 s, sent 0.4 to 0.5 s after the kill
+ 620.135          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0; made more than once: 0
+ 620.149       read: 6740, not 200: 0; 200 but slow: 0
+ 620.160       stale: 6957, not 200: 0; 200 but slow: 0
+ 620.160       blocking: 16, not 200: 16; 200 but slow: 0
+ 620.160          16 times 404 : sent -3.0 to 59.2 s after the kill, answered after 20.02 to 21.08 s
+ 620.346       c1's calls go to: s3 from -3.0 s
+ 739.810 === freeze the follower that c1 uses: c1 uses s3, s1 leads, freeze s3
+ 742.832 === STOP to s3
+ 749.560    log c1 [INFO]  agent.client: removing server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 753.332    log c1 [INFO]  agent.client: removing server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 754.015    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error making call: EOF" (x8)
+ 754.015    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.13:8300 error="rpc error making call: EOF" (x4)
+ 754.016    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.13:8300 error="rpc error making call: EOF" (x4)
+ 754.018    log c1 [WARN]  agent.client: Retrying RPC to server: method=KVS.Get server=10.92.102.13:8300 error="rpc error making call: EOF" (x4)
+ 754.018    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.102.13:8300 error="rpc error making call: EOF"
+ 783.340 === CONT to s3
+ 783.664    log c1 [INFO]  agent.client: adding server: server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+ 786.784    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+ 816.808    s3 was away for 41 s; of 15030 requests:
+ 816.812       write: 2315, not 200: 4; 200 but slow: 0
+ 816.812          4 times 500 rpc error making call: EOF: sent 0.3 to 0.3 s after the freeze, answered after 10.85 to 10.90 s
+ 816.817          200 but not there: 0; not 200 but there: 1; sent to a server more than once: 0
+ 816.821       session: 2310, not 200: 4; 200 but slow: 0
+ 816.821          4 times 500 rpc error making call: EOF: sent 0.3 to 0.3 s after the freeze, answered after 10.86 to 10.90 s
+ 816.828          200 but not there: 0; not 200 but there: 1; sent to a server more than once: 0; made more than once: 0
+ 816.837       read: 5115, not 200: 4; 200 but slow: 0
+ 816.837          4 times 500 rpc error making call: EOF: sent 0.3 to 0.3 s after the freeze, answered after 10.84 to 10.88 s
+ 816.845       stale: 5278, not 200: 4; 200 but slow: 0
+ 816.845          4 times 500 rpc error making call: EOF: sent 0.3 to 0.3 s after the freeze, answered after 10.85 to 10.87 s
+ 816.845       blocking: 12, not 200: 12; 200 but slow: 0
+ 816.845          12 times 404 : sent -3.0 to 52.9 s after the freeze, answered after 20.06 to 34.83 s
+ 817.083       c1's calls go to: s3 from -3.0 s, s2 from 11.2 s
+ 916.643 === freeze the leader that c1 uses: c1 uses s2, s2 leads, freeze s2
+ 919.678 === STOP to s2
+ 925.134    log c1 [INFO]  agent.client: removing server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+ 938.932    log c1 [INFO]  agent.client: New leader elected: payload=s1
+ 943.331    log c1 [INFO]  agent.client: removing server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+ 944.052    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.12:8300 error="rpc error making call: EOF" (x4)
+ 944.052    log c1 [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.102.12:8300 error="rpc error making call: EOF"
+ 944.052    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: EOF" (x8)
+ 944.052    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.12:8300 error="rpc error making call: EOF" (x4)
+ 944.052    log c1 [WARN]  agent.client: Retrying RPC to server: method=KVS.Get server=10.92.102.12:8300 error="rpc error making call: EOF" (x4)
+ 948.913    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=2 active_server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+ 960.091 === CONT to s2
+ 960.282    log c1 [INFO]  agent.client: adding server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+ 986.567    s2 was away for 41 s; of 12240 requests:
+ 986.571       write: 2034, not 200: 4; 200 but slow: 0
+ 986.571          4 times 500 rpc error making call: EOF: sent 0.2 to 0.2 s after the freeze, answered after 24.14 to 24.15 s
+ 986.578          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0
+ 986.582       session: 2023, not 200: 4; 200 but slow: 0
+ 986.582          4 times 500 rpc error making call: EOF: sent 0.2 to 0.2 s after the freeze, answered after 24.13 to 24.16 s
+ 986.593          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0; made more than once: 0
+ 986.604       read: 4098, not 200: 4; 200 but slow: 0
+ 986.604          4 times 500 rpc error making call: EOF: sent 0.2 to 0.2 s after the freeze, answered after 24.13 to 24.15 s
+ 986.615       stale: 4077, not 200: 4; 200 but slow: 0
+ 986.615          4 times 500 rpc error making call: EOF: sent 0.2 to 0.2 s after the freeze, answered after 24.13 to 24.14 s
+ 986.615       blocking: 8, not 200: 8; 200 but slow: 0
+ 986.615          8 times 404 : sent -3.0 to 45.6 s after the freeze, answered after 20.77 to 48.54 s
+ 986.920       c1's calls go to: s2 from -3.0 s, s1 from 11.2 s
+1051.538 === freeze the leader that c1 does not use: c1 uses s1, s2 leads, freeze s2
+1054.575 === STOP to s2
+1060.186    log c1 [INFO]  agent.client: removing server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+1067.788    log c1 [INFO]  agent.client: New leader elected: payload=s3
+1072.987    log c1 [INFO]  agent.client: removing server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+1079.844    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1079.844    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error making call: i/o deadline reached" (x4)
+1089.113    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=2 active_server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1091.160    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1091.160    log c1 [ERROR] agent.client: RPC failed to server: method=Coordinate.Update server=10.92.102.11:8300 error="rpc error making call: rpc error making call: EOF"
+1091.160    log c1 [ERROR] agent.client: RPC failed to server: method=Session.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error making call: EOF" (x4)
+1091.160    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error making call: rpc error making call: EOF" (x4)
+1091.160    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error making call: rpc error making call: EOF" (x4)
+1095.200 === CONT to s2
+1095.430    log c1 [INFO]  agent.client: adding server: server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+1122.325    s2 was away for 41 s; of 12984 requests:
+1122.327       write: 1387, not 200: 4; 200 but slow: 0
+1122.327          4 times 500 rpc error making call: rpc error making call: EOF: sent 0.2 to 0.3 s after the freeze, answered after 36.33 to 36.42 s
+1122.329          200 but not there: 0; not 200 but there: 1; sent to a server more than once: 0
+1122.331       session: 1374, not 200: 4; 200 but slow: 0
+1122.331          4 times 500 rpc error making call: rpc error making call: EOF: sent 0.2 to 0.3 s after the freeze, answered after 36.34 to 36.40 s
+1122.334          200 but not there: 0; not 200 but there: 2; sent to a server more than once: 0; made more than once: 0
+1122.340       read: 2698, not 200: 4; 200 but slow: 0
+1122.340          4 times 500 rpc error making call: rpc error making call: EOF: sent 0.3 to 0.4 s after the freeze, answered after 36.22 to 36.29 s
+1122.357       stale: 7513, not 200: 0; 200 but slow: 0
+1122.357       blocking: 12, not 200: 12; 200 but slow: 0
+1122.357          4 times 500 rpc error making call: i/o deadline reached: sent -3.0 to -3.0 s after the freeze, answered after 28.26 to 28.27 s
+1122.357          8 times 404 : sent 25.3 to 46.5 s after the freeze, answered after 20.18 to 21.19 s
+1122.648       c1's calls go to: s1 from -3.0 s, s3 from 25.3 s, s1 from 34.5 s, s3 from 36.6 s
+1168.354 === freeze a follower that c1 does not use: c1 uses s3, s2 leads, freeze s1
+1171.402 === STOP to s1
+1177.787    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1186.555    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1211.832 === CONT to s1
+1212.109    log c1 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1230.791    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1252.662    s1 was away for 41 s; of 17669 requests:
+1252.665       write: 2762, not 200: 0; 200 but slow: 4, 1.2 to 1.4 s, sent 3.0 to 3.5 s after the freeze
+1252.670          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0
+1252.672       session: 2758, not 200: 0; 200 but slow: 3, 1.2 to 1.2 s, sent 3.5 to 3.5 s after the freeze
+1252.680          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0; made more than once: 0
+1252.686       read: 5954, not 200: 0; 200 but slow: 0
+1252.691       stale: 6179, not 200: 0; 200 but slow: 0
+1252.691       blocking: 16, not 200: 16; 200 but slow: 0
+1252.691          16 times 404 : sent -3.0 to 60.1 s after the freeze, answered after 20.03 to 21.26 s
+1252.919       c1's calls go to: s3 from -3.0 s, s1 from 59.4 s
+1360.605 === the follower that c1 uses leaves: c1 uses s1, s2 leads, leave s1
+1363.635 === TERM to s1
+1363.762    log c1 [DEBUG] agent.router.manager: cycled away from server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1363.766    log c1 [WARN]  agent.client: Retrying RPC to server: method=KVS.Get server=10.92.102.11:8300 error="rpc error making call: EOF" (x5)
+1363.808    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Apply server=10.92.102.11:8300 error="rpc error making call: EOF" (x3)
+1364.084    s1 has ended, exit code 1
+1369.560    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1376.555    log c1 [INFO]  agent.client: removing server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1380.094    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=2 active_server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+1404.087 === s1 starts
+1405.155    log c1 [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1426.522    s1 was away for 41 s; of 18970 requests:
+1426.525       write: 2790, not 200: 3; 200 but slow: 0
+1426.525          3 times 500 rpc error making call: EOF: sent 0.1 to 0.1 s after the leave, answered after 0.07 to 0.08 s
+1426.531          200 but not there: 0; not 200 but there: 3; sent to a server more than once: 0
+1426.533       session: 2799, not 200: 0; 200 but slow: 0
+1426.547          200 but not there: 0; not 200 but there: 0; sent to a server more than once: 0; made more than once: 0
+1426.553       read: 6676, not 200: 0; 200 but slow: 0
+1426.561       stale: 6693, not 200: 0; 200 but slow: 0
+1426.561       blocking: 12, not 200: 12; 200 but slow: 0
+1426.561          12 times 404 : sent -3.0 to 41.9 s after the leave, answered after 20.02 to 24.01 s
+1426.790       c1's calls go to: s1 from -3.0 s, s2 from 0.2 s
+1512.751 === 12 min with all three servers: the server that c1 uses, asked once a second
+1513.097    s2
+1535.532    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s3 (Addr: tcp/10.92.102.13:8300) (DC: dc1)"
+1536.078    s3
+1684.126    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+1685.060    s2
+1804.994    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+1958.353    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s1 (Addr: tcp/10.92.102.11:8300) (DC: dc1)"
+1958.711    s1
+2108.306    log c1 [DEBUG] agent.router.manager: Rebalanced servers, new active server: number_of_servers=3 active_server="s2 (Addr: tcp/10.92.102.12:8300) (DC: dc1)"
+2109.139    s2
