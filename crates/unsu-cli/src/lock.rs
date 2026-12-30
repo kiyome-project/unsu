@@ -223,10 +223,11 @@ impl Lock {
                 stop.cancel();
                 match taking.await {
                     // It had it in the same moment.
-                    Ok(held) => match held.release().await {
-                        Ok(_) => Err(LockError { failure: LockFailure::Stopped, why: String::new(), left: None }),
-                        Err(e) => Err(e),
-                    },
+                    Ok(held) => held.release().await.and(Err(LockError {
+                        failure: LockFailure::Stopped,
+                        why: String::new(),
+                        left: None,
+                    })),
                     taken => taken,
                 }
             }
@@ -372,22 +373,17 @@ impl Lock {
         // If this fails the guard is dropped, and does it.
         let mut ended = child.end(signal, over).await.map_err(cannot_end)?;
         if !ended.left.is_empty() && lost.is_none() {
-            // The next one must not come in while somebody works. unsu text
-            io.err(&format!(
-                "{}. The lock is kept until they end; a second signal gives it up",
-                not_ended(&ended.left, false)
-            ));
-            while !ended.left.is_empty() {
+            // The next one must not come in while somebody works.
+            io.err(&(not_ended(&ended.left, false) + KEPT));
+            let second = async {
                 tokio::select! {
-                    now = held.lost() => {
-                        lost = Some(now);
-                        break;
-                    }
-                    _ = signals.end() => break,
-                    () = sleep(Duration::from_millis(500)) => {}
+                    now = held.lost() => lost = Some(now),
+                    _ = signals.end() => {}
                 }
-                ended.left = child.left().map_err(cannot_end)?;
-            }
+            };
+            ended.left = until_gone(|| child.left(), second)
+                .await
+                .map_err(cannot_end)?;
         }
         let lost = lost.map(|lost| lost.why);
         if ended.left.is_empty() {
@@ -494,6 +490,27 @@ impl Signals {
 fn cannot_end(e: io::Error) -> Stop {
     Stop::Failed(format!("Error running handler: {}", os_text(&e)))
 }
+
+/// Waits until nobody is `left`, or for `gives_up`. Who is left then.
+async fn until_gone(
+    mut left: impl FnMut() -> io::Result<Vec<i32>>,
+    gives_up: impl Future<Output = ()>,
+) -> io::Result<Vec<i32>> {
+    tokio::pin!(gives_up);
+    loop {
+        let left = left()?;
+        if left.is_empty() {
+            return Ok(left);
+        }
+        tokio::select! {
+            () = &mut gives_up => return Ok(left),
+            () = sleep(Duration::from_millis(500)) => {}
+        }
+    }
+}
+
+// unsu text
+const KEPT: &str = ". The lock is kept until they end; a second signal gives it up";
 
 /// Who goes on.
 fn not_ended(left: &[i32], is_lost: bool) -> String {

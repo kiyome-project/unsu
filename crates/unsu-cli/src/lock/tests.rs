@@ -78,3 +78,21 @@ fn a_command_that_goes_on_is_named() {
     let want = format!("The lock was lost, but {why}7, 12");
     assert_eq!(not_ended(&[7, 12], true), want);
 }
+
+// req: LOCK-001: the lock is kept until then.
+#[tokio::test]
+async fn it_waits_until_nobody_is_left() {
+    let three_looks = || {
+        let mut looks = [vec![], vec![7], vec![7, 8]].to_vec();
+        move || looks.pop().ok_or_else(|| io::ErrorKind::Other.into())
+    };
+    let began = Instant::now();
+    let never = std::future::pending;
+    let left = until_gone(three_looks(), never()).await;
+    assert_eq!(left.expect("looks"), [0; 0]);
+    assert!(began.elapsed() >= Duration::from_secs(1));
+    let left = until_gone(three_looks(), sleep(Duration::from_millis(700))).await;
+    assert_eq!(left.expect("looks"), [7]);
+    let fails = || Err(io::ErrorKind::Other.into());
+    assert!(until_gone(fails, never()).await.is_err());
+}
