@@ -148,7 +148,7 @@ fn unsu_raft_runs_inside_tls_when_verify_incoming() {
     sim.run().unwrap();
 }
 
-// req: WIRE-006
+// req: WIRE-006, SEC-001
 // rpc.md §8.3: with verify_server_hostname the Raft peer's certificate must be valid for
 // server.<dc>.<domain>.
 #[test]

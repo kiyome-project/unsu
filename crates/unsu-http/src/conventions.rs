@@ -907,7 +907,7 @@ mod tests {
         }
     }
 
-    // req: ARC-6, SEC-003, API-008
+    // req: ARC-6, API-008
     #[tokio::test]
     async fn a_large_answer_is_charged_until_it_is_dropped() {
         use crate::budget::{ALL, room};

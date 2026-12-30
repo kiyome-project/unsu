@@ -103,7 +103,7 @@ fn any_case_finds_name_and_tag() {
     });
 }
 
-// req: DNS-003
+// req: DNS-003, DNSS-002
 #[test]
 fn answers_without_a_leader() {
     on_three(async |t| {
@@ -135,7 +135,7 @@ async fn no_leader(t: &Three) {
     wait_until("no leader", none).await.unwrap();
 }
 
-// req: DNS-003
+// req: DNS-003, DNSS-002
 #[test]
 fn max_stale_asks_the_leader() {
     on_three(async |t| {

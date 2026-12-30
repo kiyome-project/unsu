@@ -329,7 +329,7 @@ fn idle_raft_connection_is_closed() {
     sim.run().unwrap();
 }
 
-// req: ARC-7
+// req: ARC-7, AGT-004
 #[test]
 fn node_id_is_kept_in_the_data_dir() {
     // ruling: M4c-Q16.
@@ -432,7 +432,7 @@ fn options_refuse_what_they_cannot_use() {
     assert!(r.unwrap_err().to_string().starts_with("data_dir: "));
 }
 
-// req: WIRE-006
+// req: WIRE-006, SEC-001
 #[test]
 fn tls_verify_flags_without_material_refuse_start() {
     // ruling: M4c-Q47: fail closed rather than serve plain Raft.
@@ -1158,7 +1158,7 @@ fn node_id_refusal(r: Result<Server, StartError>) -> String {
     }
 }
 
-// req: RFT-001, RFT-003
+// req: RFT-001, RFT-003, AGT-004
 #[test]
 fn configured_node_id_is_kept_for_later_starts() {
     // ruling: M4d-Q104.

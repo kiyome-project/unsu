@@ -503,7 +503,7 @@ fn large_writes_replicate_under_the_frame_limit() {
     sim.run().unwrap();
 }
 
-// req: RFT-002, WIRE-004
+// req: RFT-002, WIRE-004, SEC-001
 #[test]
 fn raft_runs_over_tls_with_verify_server_hostname() {
     // ruling: M4c-Q22: with verify_server_hostname, Raft peers present a certificate for

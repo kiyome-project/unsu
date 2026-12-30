@@ -1501,7 +1501,7 @@ mod tests {
         assert!(read.ends_with("\r\n\r\n5\r\nhello\r\n"), "{read}");
     }
 
-    // req: ARC-6, API-003, SEC-003
+    // req: ARC-6, API-003
     #[tokio::test]
     async fn stalled_bodies_leave_room_for_small_ones() {
         // ruling: M5-Q60

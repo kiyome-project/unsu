@@ -359,7 +359,7 @@ mod tests {
         json!({ "KV": { "Verb": verb, "Key": key } })
     }
 
-    // req: ARC-6, SEC-003, TXN-001
+    // req: ARC-6, TXN-001
     #[test]
     fn a_transaction_that_reads_waits_for_a_place() {
         on_server(async |request, app| {
@@ -419,7 +419,7 @@ mod tests {
         });
     }
 
-    // req: ARC-6, SEC-003, TXN-001
+    // req: ARC-6, TXN-001
     #[test]
     fn the_wait_for_a_place_ends() {
         on_server(async |request, app| {
@@ -440,7 +440,7 @@ mod tests {
         });
     }
 
-    // req: ARC-6, SEC-003, TXN-001
+    // req: ARC-6, TXN-001
     #[test]
     fn a_place_is_kept_until_the_answer_is_made() {
         on_server(async |request, app| {

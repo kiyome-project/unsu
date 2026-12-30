@@ -983,7 +983,7 @@ fn a_missing_certificate_refuses_the_start() {
     assert!(!dir.exists());
 }
 
-// req: AGT-001
+// req: AGT-001, SEC-001
 #[test]
 fn https_serves_with_the_configured_certificate() {
     let tmp = tmp();

@@ -1835,7 +1835,7 @@ fn stalled_replies_of_one_ip_are_capped_in_bytes() {
     sim.run().unwrap();
 }
 
-// req: WIRE-004, WIRE-006
+// req: WIRE-004, WIRE-006, SEC-001
 #[test]
 fn follower_forwards_over_tls() {
     let pki = support::Pki::new();
