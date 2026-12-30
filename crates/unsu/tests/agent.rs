@@ -620,6 +620,10 @@ fn a_client_agent_gets_no_directory_from_dev() {
     // `fixtures/config/golden/fail-dev-client.log`
     let text = refused(&["-dev", "-server=false"]);
     assert!(text.contains("data_dir"), "{text}");
+    assert!(
+        !Path::new("agent").exists(),
+        "written to the working directory"
+    );
 }
 
 /// The flags of the recorded help.

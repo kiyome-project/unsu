@@ -735,7 +735,7 @@ impl Agent {
         let tls = unsu_config::https_tls(&config)?;
         Dns::check(&config)?;
         // Before the node ID is there, which tells the store that the agent has run before.
-        let of = dir.unwrap_or(Path::new(""));
+        let of = dir.ok_or(StartError::NoDataDir)?;
         let store =
             RedbStore::open(of).map_err(|e| anyhow!("data directory {}: {e}", of.display()))?;
         let opts = Options::from_config(&config, &env)?;
