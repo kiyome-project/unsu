@@ -64,7 +64,7 @@ run cli-server "$SERVER" '^(members($|-[^w])|catalog-(datacenters|nodes|services
 down
 failed=
 ./dev cargo xtask fixtures compat-cli --recorded fixtures/cli/golden --actual "$OUT/cli" \
-    --known fixtures/cli/compat-known-failures.txt --least 94 || failed="$failed (comparison)"
+    --known fixtures/cli/compat-known-failures.txt --least 95 || failed="$failed (comparison)"
 [ -n "$(ls "$OUT/cli-server")" ] || failed="$failed (no second pass)"
 for file in "$OUT"/cli-server/*; do
     # An error has this prefix unless the server that is asked leads, which is a matter of chance.
