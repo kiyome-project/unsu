@@ -432,12 +432,42 @@ fn tags_that_find_no_room_are_not_taken_over() {
         let s = r.services.iter_mut().find(|s| s.id == id).unwrap();
         s.tags = tag(len);
     }
-    let change = l.adopt_tags(&r, &own());
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let log = tracing_subscriber::fmt()
+        .with_writer(file.reopen().unwrap())
+        .finish();
+    let change = tracing::subscriber::with_default(log, || {
+        let change = l.adopt_tags(&r, &own());
+        assert!(l.adopt_tags(&r, &own()).is_empty());
+        change
+    });
     let changed: Vec<_> = change.services.keys().collect();
     assert_eq!(changed, ["a", "c"]);
     assert_eq!(l.sent_service("b").unwrap().tags, None);
+    let log = std::fs::read_to_string(file.path()).unwrap();
+    assert_eq!(log.matches("tags of the catalog").count(), 1, "{log}");
     // The catalog keeps them.
     assert_eq!(plan(&l, &r, &own()), []);
+}
+
+// req: AE-001, AE-002
+#[test]
+fn tags_are_taken_over_up_to_the_limit() {
+    let mut l = Local::default();
+    let mut def = service("a", "a", &[]);
+    def.enable_tag_override = true;
+    put(&mut l, def).unwrap();
+    let mut r = synced(&l);
+    let mut adopt = |l: &mut Local, len| {
+        let a = r.services.iter_mut().find(|s| s.id == "a").unwrap();
+        a.tags = Some(vec!["t".repeat(len)]);
+        !l.adopt_tags(&r, &own()).is_empty()
+    };
+    assert!(adopt(&mut l, 100_000));
+    let most = 100_000 + crate::SIZE_MAX - l.size;
+    assert!(!adopt(&mut l, most + 1));
+    assert!(adopt(&mut l, most));
+    assert_eq!(l.size, crate::SIZE_MAX);
 }
 
 // req: AE-003

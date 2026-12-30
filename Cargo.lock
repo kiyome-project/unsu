@@ -3201,6 +3201,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
  "turmoil",
  "unsu-api",
  "unsu-checks",

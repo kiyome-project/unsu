@@ -346,6 +346,17 @@ fn what_is_refused_changes_nothing() {
         def.weights = Some(Box::new(Weights { passing, warning }));
         assert_eq!(refused(&mut l, def), text);
     }
+    // agent.md §6
+    for (address, passing, warning, taken) in [("0.0.0.0", 0, 0, true), ("", 0, 1, false)] {
+        let def = ServiceDefinition {
+            address: address.to_owned(),
+            weights: Some(Box::new(Weights { passing, warning })),
+            ..web()
+        };
+        let mut l = Local::default();
+        let done = l.register(def.into(), false, Source::File, at(0));
+        assert_eq!(done.is_ok(), taken);
+    }
     let mut def = check("d", "");
     if let Definition::Check(def) = &mut def {
         def.check.status = "good".into();

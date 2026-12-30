@@ -49,6 +49,7 @@ proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "test-util"] }
+tracing-subscriber.workspace = true
 turmoil.workspace = true
 unsu-fsm.workspace = true
 yamux.workspace = true

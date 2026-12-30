@@ -255,7 +255,7 @@ pub struct Local {
     checks: OrdMap<String, Arc<Check>>,
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
-    size: usize,
+    pub(crate) size: usize,
     /// Whether the log has it that tags found no room.
     told: bool,
 }
@@ -702,7 +702,7 @@ impl Local {
                 let mut next = self.clone();
                 let mut more = Change::default();
                 next.put_service(&mut more, key, Some(own));
-                if next.size > SIZE_MAX && next.size > self.size {
+                if next.size > SIZE_MAX.max(self.size) {
                     if !self.told {
                         tracing::warn!(
                             service = ?there.id,
