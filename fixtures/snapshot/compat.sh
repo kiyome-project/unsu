@@ -218,7 +218,9 @@ def only_presence($names): with_entries(if .key | IN($names[]) then .value = "pr
 def of_a_node: ["checks", "coordinates", "nodes", "services", "service_kind.typical"
   | "16/" + ., "16/peer.~:" + .] + ["16/peer.~:service.consul"];
 def less_own_records($name): with_entries(select(.key | contains($name) | not)) | only_presence(of_a_node);
-def less_drawn: if $round == "acl" then only_presence(["16/system-metadata", "31/server-management-token"]) else . end;
+# Consul also wrote the serial of its CA again once, between the restore and its save (CI, 2026-12-30).
+def less_drawn: only_presence(["16/connect-ca-builtin-serial"])
+  | if $round == "acl" then only_presence(["16/system-metadata", "31/server-management-token"]) else . end;
 # What step 2 writes: each of these records is another one then, or gone, or new.
 def written: ["0/ext-1/Service/unsu-1", "0/ext-1/Check/unsu-c", "2/unsu/new", "2/unsu/lock", "2/app/config/b",
   "2/tmp/y", "5/tmp/y", "3/unsu-s", "7/unsu-q", "9"];
