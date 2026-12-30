@@ -242,7 +242,8 @@ fn a_lost_write_is_not_repeated() {
             .err()
             .ok_or("an answer")?;
         assert!(start.elapsed() <= 3 * HOLD + S, "{:?}", start.elapsed());
-        assert_eq!(e, format!("{FORWARDED}RPC call timed out"));
+        let want = "RPC call timed out; the write may have been done";
+        assert_eq!(e, format!("{FORWARDED}{want}"));
         let read = |j: &usize| {
             let snap = c.server(*j).unwrap().reader().snapshot();
             let entry = snap.kv_get("a").0.unwrap();

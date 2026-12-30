@@ -112,6 +112,7 @@ impl<T: Transport> ClientNode<T> {
         );
         let pool = lan();
         drop(work.spawn(|stop| follow(pool, events, dc, servers, known, e, stop)));
+        drop(work.spawn(|stop| client.clone().close_gone(stop)));
         let (pool, call, e, c) = (lan(), caller(client.clone()), env.clone(), Arc::clone(&cfg));
         drop(work.spawn(|stop| send_own(c, call, pool, e, stop)));
         let (ended, tx, name) = (

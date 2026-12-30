@@ -158,8 +158,23 @@ impl Servers {
             .await;
     }
 
+    /// Gives each server to `gone` that is none to ask any more. Never ends.
+    pub(crate) async fn each_gone(&self, gone: impl Fn(&str)) {
+        let mut order = self.0.subscribe();
+        let mut before = order.borrow_and_update().servers.clone();
+        // The sender lives as long as `self`.
+        while order.changed().await.is_ok() {
+            let now = order.borrow_and_update().servers.clone();
+            before
+                .iter()
+                .filter(|s| !now.contains(s))
+                .for_each(|s| gone(s));
+            before = now;
+        }
+    }
+
     /// Takes over the sorted `servers`, in a new random order if they are others than before.
-    fn set(&self, mut servers: Vec<String>, rng: &dyn Rng) {
+    pub(crate) fn set(&self, mut servers: Vec<String>, rng: &dyn Rng) {
         self.0.send_if_modified(|order| {
             let mut before = order.servers.clone();
             before.sort();

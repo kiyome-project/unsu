@@ -9,6 +9,7 @@ use kiyome_rpc::{BoxIo, CallError, HeldReply, Net};
 use tokio::io::AsyncRead;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{Class, FORWARDED, NO_SERVERS, Request};
 use unsu_server::{
@@ -26,6 +27,10 @@ pub const NO_ADDRESSES: &str = "resolver error: resolver produced no addresses";
 /// Why a request to a server that is gone from the pool was given up.
 // unsu text
 const GONE: &str = "the server is gone from the pool";
+
+/// After the error of a write that a server may have got.
+// unsu text
+const MAYBE_DONE: &str = "; the write may have been done";
 
 /// How long the search waits once it has tried every server (unsu value).
 const ROUND: Duration = Duration::from_millis(250);
@@ -90,7 +95,8 @@ impl Client {
 
     /// Has a server answer `request`. A server that cannot be reached is followed by the next one,
     /// for at most `performance.rpc_hold_timeout`. One that is lost after it got the request too, but
-    /// only for a read: a write may have been done (ruling M9-Q5).
+    /// only for a read: a write may have been done (ruling M9-Q5). One that gossip marks as failed or
+    /// left is lost at once.
     ///
     /// # Errors
     /// The error text of the server after the prefix of `rpc.md` §9.4, or why none answered;
@@ -118,8 +124,7 @@ impl Client {
             };
             let answer = tokio::select! {
                 answer = answer => sorted(answer)?,
-                // A server that leaves in good order still answers a write.
-                () = self.0.servers.gone(&addr), if !write => Err(Lost::Sent(GONE.to_owned())),
+                () = self.0.servers.gone(&addr) => Err(Lost::Sent(GONE.to_owned())),
             };
             let lost = match answer {
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
@@ -225,8 +230,19 @@ impl Client {
         let slot = self.0.snapshots.slot(true)?;
         let archive = slot.read(archive, &self.0.cfg).await?;
         let mut search = self.search();
-        let (io, _) = self.dial(&mut search, SNAPSHOT_BYTE).await?;
-        slot.restore(io, request, archive, &self.0.cfg).await
+        let (io, addr) = self.dial(&mut search, SNAPSHOT_BYTE).await?;
+        tokio::select! {
+            restored = slot.restore(io, request, archive, &self.0.cfg) => restored,
+            () = self.0.servers.gone(&addr) => Err(format!("{FORWARDED}{GONE}{MAYBE_DONE}")),
+        }
+    }
+
+    /// Closes the connection to each server that is gone from the pool, also one without a call under
+    /// way: if the server comes back it could be dead, and a write on it lost.
+    pub(crate) async fn close_gone(self, stop: CancellationToken) {
+        let close = |addr: &str| self.0.forward.forget(addr);
+        stop.run_until_cancelled(self.0.servers.each_gone(close))
+            .await;
     }
 
     /// The group `consul` of `Stats` in `/v1/agent/self` (`http-api.md` §7.6).
@@ -291,6 +307,7 @@ impl Search<'_> {
                 self.sent += 1;
                 self.unsent = 0;
                 self.until = Instant::now() + self.client.hold();
+                let e = if write { e + MAYBE_DONE } else { e };
                 (e, write || self.sent > servers.len())
             }
         };
@@ -311,5 +328,120 @@ pub(crate) fn caller(
     move |request| {
         let client = client.clone();
         Box::pin(async move { client.call(request).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::net::SocketAddr;
+    use std::sync::Mutex;
+
+    use kiyome_rpc::{Reply, Router, SessionConfig, serve_session};
+    use kiyome_testkit::SeededRng;
+    use tokio::io::{AsyncReadExt as _, DuplexStream};
+    use unsu_config::{Source, Sources, load};
+    use unsu_structs::{KVSRequest, KeyRequest};
+
+    use super::*;
+
+    /// The servers `a` and `b`: `a` answers no write.
+    #[derive(Clone, Default)]
+    struct Fake {
+        /// What was called, and which connections ended.
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[derive(Clone)]
+    struct At(String, Fake);
+
+    impl Fake {
+        fn note(&self, what: String) {
+            self.seen.lock().unwrap().push(what);
+        }
+
+        fn took(&self) -> Vec<String> {
+            std::mem::take(&mut self.seen.lock().unwrap())
+        }
+    }
+
+    impl Router for At {
+        async fn call(&self, method: String, _: Vec<u8>, _: SocketAddr) -> Reply {
+            self.1.note(format!("{} {method}", self.0));
+            if self.0 == "a" && method == "KVS.Apply" {
+                std::future::pending::<()>().await;
+            }
+            Ok(vec![0x80])
+        }
+    }
+
+    impl Net for Fake {
+        type Stream = DuplexStream;
+        type Listener = ();
+
+        async fn accept(&self, (): &()) -> io::Result<(DuplexStream, SocketAddr)> {
+            std::future::pending().await
+        }
+
+        fn connect(&self, addr: &str) -> impl Future<Output = io::Result<DuplexStream>> {
+            let (near, mut far) = tokio::io::duplex(4096);
+            let at = At(addr.to_owned(), self.clone());
+            tokio::spawn(async move {
+                let peer = SocketAddr::from(([10, 0, 0, 1], 1));
+                let (name, fake) = (at.0.clone(), at.1.clone());
+                // rpc.md §1
+                assert_eq!(far.read_u8().await.unwrap(), 0x04);
+                let _ = serve_session(Box::new(far), peer, at, SessionConfig::default()).await;
+                fake.note(format!("{name} closed"));
+            });
+            std::future::ready(Ok(near))
+        }
+    }
+
+    fn read() -> Request {
+        Request::KvsGet(Box::<KeyRequest>::default())
+    }
+
+    // req: WIRE-002 (rulings of Phase 2 after A7: a server that gossip marks as gone)
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_to_a_server_that_is_gone_is_closed() {
+        const SOON: Duration = Duration::from_secs(1);
+        let net = Fake::default();
+        let mut sources = Sources::default();
+        let hcl = "data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"";
+        sources.sources.push(Source::Hcl(hcl.into()));
+        let cfg = Arc::new(load(&sources).unwrap().config);
+        let both = || vec!["a".to_owned(), "b".to_owned()];
+        let servers = Arc::new(Servers::fixed(both()));
+        let client = Client::new(net.clone(), cfg, None, Arc::clone(&servers));
+        let closing = tokio::spawn(client.clone().close_gone(CancellationToken::new()));
+        let gone = || servers.set(vec!["b".to_owned()], &SeededRng::new(1));
+
+        // One without a call under way.
+        client.call(read()).await.unwrap();
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a KVS.Get"]);
+        gone();
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a closed"]);
+
+        // One with a write: it ends, and is not sent again.
+        servers.set(both(), &SeededRng::new(1));
+        if client.server().as_deref() == Some("b") {
+            servers.failed("b");
+        }
+        let write = Request::KvsApply(Box::<KVSRequest>::default());
+        let (writer, start) = (client.clone(), Instant::now());
+        let write = tokio::spawn(async move { writer.call(write).await });
+        sleep(SOON).await;
+        gone();
+        let e = write.await.unwrap().err().unwrap();
+        assert_eq!(start.elapsed(), SOON);
+        assert_eq!(e, format!("{FORWARDED}{GONE}{MAYBE_DONE}"));
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a KVS.Apply", "a closed"]);
+        client.call(read()).await.unwrap();
+        assert_eq!(net.took(), ["b KVS.Get"]);
+        closing.abort();
     }
 }
