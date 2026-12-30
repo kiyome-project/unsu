@@ -525,6 +525,38 @@ async fn what_somebody_does_to_the_keys_is_seen_at_once() {
     }
 }
 
+// req: LOCK-001 (cli.md §6.5.3, §6.5.5): a change that means nothing does not hide the next one.
+#[tokio::test(start_paused = true)]
+async fn the_second_of_two_changes_is_seen_at_once() {
+    let world = Arc::<World>::default();
+    let mut held = take(&Sim::sound(&world), 1).await.unwrap();
+    let next = Sim::sound(&world);
+    let changes = async {
+        sleep(2 * S).await;
+        let how = KvPut {
+            flags: LOCK_FLAGS,
+            ..KvPut::default()
+        };
+        world.with(|s| assert!(s.put("p/.lock", b"x", &how).unwrap()));
+        sleep(S / 10).await;
+        world.with(|s| s.end("s-1"));
+        Instant::now()
+    };
+    let lost = async {
+        held.lost().await;
+        Instant::now()
+    };
+    let taken = async {
+        take(&next, 1).await.unwrap();
+        Instant::now()
+    };
+    let (ended, lost, taken) = tokio::join!(changes, lost, taken);
+    for (what, at) in [("lost", lost), ("taken", taken)] {
+        let took = at.duration_since(ended);
+        assert!(took < S / 2, "{what} after {took:?}");
+    }
+}
+
 // req: LOCK-001 (ruling M7-Q32)
 #[tokio::test(start_paused = true)]
 async fn a_host_that_has_slept_has_lost_its_lock() {
@@ -918,6 +950,8 @@ async fn a_wait_ends_with_its_time_or_a_stop() {
                 let e = held.err().expect("an error");
                 if hangs && secs == 40 {
                     assert_eq!(e.failure, LockFailure::Failed, "{e}");
+                    // The wait of 15 s, what the server may add to it, and 10 s
+                    assert_took(began.elapsed(), Duration::from_millis(25_937));
                 } else {
                     assert_eq!(e.failure, LockFailure::TimedOut, "{e}");
                     // The clean-up of a semaphore reads too.
