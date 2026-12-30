@@ -119,7 +119,8 @@ impl Dns {
             }
             Read::Ignore => return (None, false),
         };
-        // ruling: REC-Q2: a name of unsu's own goes to nobody else, there or not.
+        // A name of unsu's own goes to nobody else, there or not (dns.md §19), nor for DS, which
+        // Consul passes on (§19.1; ruling: REC-Q2).
         let is_ours = self.0.zone.of(&asked.query.name).is_some();
         let outgoing = recursion.filter(|_| !is_ours);
         let outgoing = outgoing.and_then(|r| Some((r, Question::of(&asked)?)));
@@ -187,9 +188,8 @@ impl Dns {
         }
     }
 
-    /// Puts what the recursors know of `hosts` into `m` (dns.md §19): after a CNAME, or beside SRV,
-    /// with the TTL `ttl` unless they keep their own. One that they do not know stands alone (ruling:
-    /// REC-Q10).
+    /// Puts what the recursors know of `hosts` into `m` (dns.md §19.4): after a CNAME, or beside SRV,
+    /// with the TTL `ttl` unless they keep their own. One that they do not know stands alone (§19).
     async fn follow(
         &self,
         recursion: &Arc<Recursion>,
@@ -203,6 +203,8 @@ impl Dns {
         for host in hosts {
             let (recursion, mut asked) = (Arc::clone(recursion), asked.clone());
             asked.query = Query::query(host, RecordType::A);
+            // dns.md §19.4: a client that asks without RD needs the addresses as well.
+            asked.rd = true;
             asked.dnssec_ok = false;
             chains.spawn(async move {
                 let question = Question::of(&asked).ok_or(NoAnswer::Failed)?;
@@ -249,7 +251,8 @@ impl Dns {
     }
 }
 
-/// The most host names of an answer that are followed (unsu value; ruling: REC-Q10).
+/// The most host names of an answer that are followed (unsu value; ruling: REC-Q10; dns.md
+/// §19.4 has no limit).
 const HOSTS: usize = 8;
 
 /// What comes after a lookup.
@@ -285,7 +288,7 @@ impl Inner {
         let looked = timeout(LOOKUP_TIME, looked).await;
         // unsu text
         let looked = looked.unwrap_or_else(|_| Err("no answer within 10 s".into()));
-        // ruling: M8-Q9. unsu text
+        // Consul denies it: dns.md §15.1; ruling: M8-Q9. unsu text
         let looked = looked.and_then(|(found, permit)| match found {
             found if !can_deny && is_missing(&found) => {
                 Err("the server is still catching up".into())

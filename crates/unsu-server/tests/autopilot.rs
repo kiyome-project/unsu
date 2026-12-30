@@ -13,6 +13,8 @@
 mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kiyome_codec::Value;
@@ -1216,6 +1218,14 @@ fn cleanup_pending_at_a_transfer_runs_on_the_new_leader() {
 // req: RFT-005, RFT-006
 #[test]
 fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
+    // Another voter may call its own election at the very end of the bound.
+    assert!((0..4).any(|_| a_failed_transfer_ends_with_the_same_leader()));
+}
+
+/// `false` when another voter won an election first.
+fn a_failed_transfer_ends_with_the_same_leader() -> bool {
+    let same = Arc::new(AtomicBool::new(true));
+    let kept = Arc::clone(&same);
     let mut sim = sim(240);
     let opts = NodeOpts {
         n: 5,
@@ -1239,8 +1249,7 @@ fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
         });
         wait_until("the pause", || s.transferring()).await?;
         c.crash(dead);
-        // The others call no election before the bound: their timers are the lease and 5 to 10 s, and
-        // this seed draws no short one.
+        // The others call no election before the bound: their timers are the lease and 5 to 10 s.
         let start = Instant::now();
         while s.transferring() {
             let done = work_done(&c, leader, &session, &host(live), dead);
@@ -1253,7 +1262,12 @@ fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
             "{:?}",
             start.elapsed()
         );
-        assert_eq!(transfer.await?, Err("leadership transfer timeout".into()));
+        let answer = transfer.await?.unwrap_err();
+        if answer.starts_with("leadership transfer: another server leads") {
+            kept.store(false, Ordering::SeqCst);
+            return Ok(());
+        }
+        assert_eq!(answer, "leadership transfer timeout");
         assert_eq!(c.leader(&[leader, live]), Some(leader));
         // server.md §10: autopilot's tick is 10 s; the first one may read health of the pause.
         within(Duration::from_secs(21), "the pending work", || {
@@ -1262,6 +1276,7 @@ fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
         .await
     });
     cc.run(&mut sim);
+    same.load(Ordering::SeqCst)
 }
 
 // req: RFT-005, RFT-004

@@ -10,6 +10,7 @@ use std::time::Duration;
 use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics, RaftState, ServerState};
 use kiyome_rpc::{CallError, EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
+use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Elect, Method, Request, encode_reply};
 use unsu_state::Table;
@@ -140,7 +141,7 @@ impl Transfers {
     /// Why none can begin now (unsu texts).
     fn refusal(&self) -> Option<String> {
         if self.running {
-            return Some("another leadership transfer is in progress".to_owned());
+            return Some(IN_PROGRESS.to_owned());
         }
         let left = self.refused_until?.checked_duration_since(Instant::now())?;
         // Rounded up to a second.
@@ -155,6 +156,9 @@ impl Transfers {
 /// How long the target of a transfer may take to answer the probe, and then to lead (ruling
 /// M8-Q20; `http-api.md` §7.3).
 pub(super) const TARGET_WAIT: Duration = Duration::from_secs(5);
+
+// unsu text
+const IN_PROGRESS: &str = "another leadership transfer is in progress";
 
 /// `http-api.md` §7.3
 const TRANSFER_TIMEOUT: &str = "leadership transfer timeout";
@@ -310,6 +314,10 @@ impl Server {
         if let Some(refused) = self.0.transfers.borrow().refusal() {
             return Err(refused);
         }
+        // Nothing is held before the target answers, but one call at a time asks the voters.
+        let Ok(probing) = self.0.probing.try_lock() else {
+            return Err(IN_PROGRESS.to_owned());
+        };
         let term = self.0.raft.metrics().borrow().current_term;
         let few = self.few_voters();
         if few {
@@ -322,6 +330,7 @@ impl Server {
             self.lease_after_pause()
         };
         let transfer = Transfer::begin(self, lease.saturating_add(TARGET_WAIT))?;
+        drop(probing);
         let changed = || {
             let m = self.0.raft.metrics();
             let m = m.borrow();
@@ -450,7 +459,7 @@ impl Server {
             .into_iter()
             .map(|voter| {
                 let this = self.clone();
-                tokio::spawn(async move {
+                AbortOnDropHandle::new(tokio::spawn(async move {
                     let answers = async {
                         while this.elect(&voter, false, TARGET_WAIT).await.is_err() {
                             tokio::time::sleep(NEXT_VOTER).await;
@@ -462,7 +471,7 @@ impl Server {
                     };
                     let answered = tokio::time::timeout(TARGET_WAIT, answers).await;
                     answered.map(|()| voter)
-                })
+                }))
             })
             .collect();
         for answer in asked {

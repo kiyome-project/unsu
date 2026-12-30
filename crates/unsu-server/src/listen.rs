@@ -214,7 +214,15 @@ impl Handler<Route> for Serving {
             Route::Rpc => {
                 let mut cfg = session_config(Arc::clone(&self.budget), self.write_deadline);
                 cfg.draining = Some(conn.draining.clone());
-                let router = RpcRouter(Endpoint(self.server.clone()));
+                let named = authorize_server_conn(
+                    conn.tls.as_ref(),
+                    &self.name,
+                    self.verify_server_hostname,
+                );
+                let router = RpcRouter(Endpoint {
+                    server: self.server.clone(),
+                    from_server: named.is_ok(),
+                });
                 if let Err(e) = serve_session(conn.io, conn.peer, router, cfg).await {
                     let e = logged(&e.to_string());
                     tracing::debug!("RPC session from {}: {e:?}", conn.peer);
@@ -630,7 +638,12 @@ impl WriteSlots {
 
 /// The endpoints through a weak reference to the server.
 #[derive(Clone)]
-struct Endpoint(Weak<Inner>);
+struct Endpoint {
+    server: Weak<Inner>,
+    /// Whether the caller may be a server, as for Raft. Client agents have certificates of the same
+    /// CA, and what only servers send ends a term or serves reads as the leader's.
+    from_server: bool,
+}
 
 impl Endpoints for Endpoint {
     fn call(
@@ -640,7 +653,7 @@ impl Endpoints for Endpoint {
         peer: SocketAddr,
         forwarded: bool,
     ) -> impl Future<Output = ChargedReply> + Send {
-        let server = self.0.upgrade();
+        let server = self.server.upgrade();
         async move {
             match server {
                 Some(inner) => Server(inner).handle(request, body, peer, forwarded).await,
@@ -651,8 +664,15 @@ impl Endpoints for Endpoint {
     }
 
     fn takes(&self, to: &Target) -> bool {
+        if !self.from_server {
+            // unsu text
+            tracing::debug!("refusing a forwarded call: the certificate is not a server's");
+            return false;
+        }
         // A stopped server answers the call itself.
-        self.0.upgrade().is_none_or(|inner| Server(inner).takes(to))
+        self.server
+            .upgrade()
+            .is_none_or(|inner| Server(inner).takes(to))
     }
 }
 

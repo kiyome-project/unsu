@@ -731,6 +731,8 @@ pub(crate) struct Inner {
     pub(crate) joining: Option<Joining>,
     /// The leadership transfer, if one runs (rulings M4c-Q139, M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
+    /// Held while a transfer looks for a target that answers.
+    pub(crate) probing: tokio::sync::Mutex<()>,
     /// Set for good when this server begins to hand over because it leaves (ruling M4d-Q107).
     pub(crate) leaving: AtomicBool,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
@@ -866,6 +868,7 @@ impl Server {
             strangers: Mutex::default(),
             joining: opts.pooled.then(Joining::default),
             transfers: watch::Sender::default(),
+            probing: tokio::sync::Mutex::default(),
             leaving: AtomicBool::new(false),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),

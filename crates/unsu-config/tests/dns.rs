@@ -267,7 +267,7 @@ fn recursors_and_their_defaults() {
     let loaded = load(&hcl(&(recursors(list) + keys))).unwrap();
     assert_eq!((loaded.ignored, loaded.warnings), (vec![], vec![]));
     let d = loaded.config.dns;
-    // dns.md §19 for another port; ruling: REC-Q11
+    // dns.md §19.5; brackets without a port: ruling: REC-Q11
     let want = [
         "192.0.2.1:53",
         "192.0.2.2:5300",
@@ -284,7 +284,7 @@ fn recursors_and_their_defaults() {
 // req: DNSS-003
 #[test]
 fn bad_recursors_are_refused() {
-    // dns.md §19; ruling: REC-Q11
+    // dns.md §19.5; ruling: REC-Q11 for those that Consul takes.
     for bad in [
         "resolver.test",
         "resolver.test:53",

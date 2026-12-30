@@ -362,7 +362,7 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
 /// this group's ID (ruling M4d-Q97); an `unknown` one has none, so a new member at its address or
 /// under its name stays (ruling M4d-Q57). The first removal that fails ends the prune (ruling
 /// M4d-Q72 (e)): the confirmation may be stale by then. After the last one it warns if the voters
-/// left stand no further loss (ruling M8-Q16).
+/// left stand no further loss (`server.md` §9.8).
 async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
     server.unpaused().await;
     let (_, p) = dead_now(server, lan, steps);
@@ -411,8 +411,7 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
             membership.get_node(&s.id).is_none()
         };
         if gone && now.thin && now.remove.last() == Some(&s.id) {
-            // unsu text
-            // ruling: M8-Q16
+            // server.md §9.8. unsu text
             warn!(
                 "the voters left stand no further loss: if one more stops, the cluster has no leader until it is back; with three servers, min_quorum = 3 of autopilot keeps a failed one a voter"
             );
