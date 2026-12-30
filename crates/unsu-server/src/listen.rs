@@ -133,11 +133,13 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
                 tracing::warn!(%peer, left_out, "too many open connections on the RPC port: a quarter of the open files (LimitNOFILE), at most {CONNS_MAX}. This one is closed, and further ones are until others end");
             }
         }
-        (Some(Closed::Refused(reason)), Some(peer))
-            if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
-        {
-            // unsu text
-            tracing::warn!(%peer, "connection refused (further ones are logged at debug): {reason}");
+        (Some(Closed::Refused(reason)), Some(peer)) if GO_RAFT.contains(reason) => {
+            if warned.swap(true, Ordering::Relaxed) {
+                tracing::debug!(?report, "RPC connection");
+            } else {
+                // unsu text
+                tracing::warn!(%peer, "connection refused (further ones are logged at debug): {reason}");
+            }
         }
         (
             Some(
@@ -151,7 +153,7 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
                 | Closed::TooManyConns),
             ),
             Some(peer),
-        ) if !matches!(closed, Closed::Refused(reason) if GO_RAFT.contains(reason)) => {
+        ) => {
             tracing::debug!(?report, "RPC connection");
             if let Some(left_out) = refused.due() {
                 let reason = closed.to_string();
