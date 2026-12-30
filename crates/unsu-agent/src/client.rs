@@ -468,7 +468,8 @@ mod tests {
         }
 
         async fn connect(&self, addr: &str) -> io::Result<DuplexStream> {
-            if addr == "a" && self.cut.load(Ordering::SeqCst) {
+            // Nobody ever answers at `c0`, `c1` and so on.
+            if addr == "a" && self.cut.load(Ordering::SeqCst) || addr.starts_with('c') {
                 std::future::pending::<()>().await;
             }
             let (near, mut far) = tokio::io::duplex(4096);
@@ -581,6 +582,28 @@ mod tests {
         for call in open {
             assert!(call.await.unwrap().unwrap_err().ends_with(MAYBE_DONE));
         }
+    }
+
+    // req: WIRE-002 (ruling M9-Q5)
+    #[tokio::test(start_paused = true)]
+    async fn a_call_gets_its_time_once_more_and_no_more() {
+        let (client, _net, servers) = client();
+        let gone = async {
+            // Each server is gone before the dial to it ends.
+            for i in 0..u64::MAX {
+                servers.set(vec![format!("c{i}")], None, &SeededRng::new(1));
+                sleep(SOON * 2).await;
+            }
+        };
+        let start = Instant::now();
+        let answer = tokio::select! {
+            biased;
+            () = gone => unreachable!(),
+            answer = client.call(read()) => answer.map(drop),
+        };
+        assert!(answer.unwrap_err().ends_with(GONE));
+        // The first loss, the hold from there, and the next loss.
+        assert_eq!(start.elapsed().as_secs(), 10);
     }
 
     fn waits() -> Request {
