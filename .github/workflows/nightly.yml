@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), a snapshot from Consul to unsu and back (compat-snapshot), and fuzzing for longer.
 name: nightly
 
 on:
@@ -196,6 +196,30 @@ jobs:
             target/compat/cli/
             target/compat/cli-server/
             target/compat/cli-logs/
+
+  # SNAP-004: a snapshot of Consul in unsu, and the one of unsu in Consul.
+  compat-snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
+      PODMAN_COMPOSE_PROVIDER: podman-compose
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install podman-compose
+        run: |
+          pipx install podman-compose==1.3.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Restore, write, save and restore again
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 30
+        run: fixtures/snapshot/compat.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: compat-snapshot
+          # Never an archive: it holds the private key of a CA.
+          path: target/snapshot/out/*.log
 
   # Every target for 600 s; `ci` runs them for 60 s on each pull request.
   fuzz:
