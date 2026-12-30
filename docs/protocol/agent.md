@@ -307,3 +307,71 @@ Not tried: a second signal during the leave; which other keys a reload takes (E2
 Without a server: `status/leader`, `status/peers` and `catalog/datacenters` 500 `No known Consul servers`; `agent/self` 200, as in section 7.
 
 **Rulings.** M9-Q4 is confirmed, for PTR to the letter: `ListNodes` first, `ServiceNodes` with `ServiceAddress` second. The `NXDOMAIN` for PTR without a server is worth a ruling: it tells a resolver something false.
+
+## 11. `Subscribe` on the RPC port (B1 to B3)
+
+The transport is in `rpc.md` 8.2. Messages are written here as `{field: value}` without a schema, since none was read: the numbers are recorded, the names next to them are given by what the field holds.
+
+### 11.1 The messages (B1)
+
+`b1.py`: `sub.py` calls `/subscribe.StateChangeSubscription/Subscribe` at a server itself, while entries come, change and go.
+
+**The request:**
+
+| Field | Holds |
+|---|---|
+| 1 | the topic, a number (below) |
+| 4 | an index to go on from (11.3); absent for a new stream |
+| 5 | the datacenter |
+| 9 | 1: everything of the topic, for topics that allow it |
+| 10 | `{1: key}`: one name. `web` and `WEB` are the same |
+
+Field 3 is a text in the agent's request with a token (11.2). A field of a wrong type or number is ignored.
+
+**The answer** is a stream of messages, each with the index in field 1 and one of these:
+
+| Field | Holds |
+|---|---|
+| 2: 1 | the snapshot ends here |
+| 4 | `{1: message, 1: message, ...}`: several events of one index, each with its own field 1 |
+| 10 | an event of a service's health: `{1: 1 if it goes, else absent, 2: instance}` |
+| 11 | an event of a config entry: `{2: entry}` |
+| 12 | an event of the service list: `{1: 1 if it goes, 2: name, 3: {}}` |
+
+**The snapshot** comes at once: for a service **one message for each instance**, never a batch (6 instances, 6 messages), then `{1: index, 2: 1}`. All carry the same index. A service without an instance: only `{1: index, 2: 1}`. The service list comes as one batch.
+
+**An instance** is `{1: node, 2: service, 3: check, 3: check, ...}`, the checks of the node and of the service together:
+
+| Node | Service | Check |
+|---|---|---|
+| 1 `ID`, 2 `Node`, 3 `Address`, 4 `Datacenter`, 5 `TaggedAddresses` `{1: key, 2: value}` repeated, 6 `Meta` the same, 7 `{1: CreateIndex, 2: ModifyIndex}`, 10 `Locality` `{1: region, 2: zone}` | 1 `Kind`, 2 `ID`, 3 `Service`, 4 `Tags` repeated, 5 `Address`, 6 `Meta`, 7 `Port`, 8 `Weights` `{1: passing, 2: warning}`, 9 `EnableTagOverride`, 11 `Proxy` (`{1: destination}` and the empty 7, 8, 10, 13), 12 `Connect` `{1: native}`, 14 the indexes, 15 `TaggedAddresses` `{1: key, 2: {1: address, 2: port}}`, 16 `{}`, 17 `SocketPath`, 19 `Locality`, 20 `Ports` `{1: port, 2: name, 3: default}` repeated | 1 `Node`, 2 `CheckID`, 3 `Name`, 4 `Status`, 5 `Notes`, 6 `Output`, 7 `ServiceID`, 8 `ServiceName`, 9 `ServiceTags`, 10 `Definition` (1 `HTTP`, 2 `TLSSkipVerify`, 3 `Header` `{1: key, 2: {1: value, ...}}`, 4 `Method`, 5 `TCP`, 6 `Interval`, 7 `Timeout`, 8 `DeregisterCriticalServiceAfter`, each `{1: seconds}`, 17 a fourth duration, 18 `Body`, 19 `TLSServerName`, 23 `UDP`, 24 `OSService`), 11 the indexes, 12 `Type`, 13 `{}`, 14 `ExposedPort`, 15 `Interval`, 16 `Timeout` as text |
+
+Fields with an empty value are absent, but the messages 7, 11, 12, 14, 16 of a service and 10, 11, 13 of a check are always there. The first message of the log has every field that the catalog's route takes.
+
+**What makes an event:**
+
+| Change | Events |
+|---|---|
+| an instance comes; a field of the service or of one of its checks changes, the `Output` too; a check comes or goes | the whole instance, with all its checks |
+| the same registration again | none, though the Raft index goes on |
+| the node's address, or a check of the node | every instance of the node, in one batch if there is more than one |
+| an instance goes, or its node | field 1 is 1; of the instance **only the node's name and the service as it was, no checks**. Several instances of one node: one batch |
+| the service gets another name | it goes from the old name and comes under the new one |
+| several instances in one transaction | one batch |
+| `WEB` beside `web` | the same stream |
+
+**Topics.** Refusals name some of them; the others were found by writing config entries.
+
+| Topic | Holds | Asked for |
+|---|---|---|
+| 1 `ServiceHealth` | the instances of a service, by its name | one key; all: `grpc-status` 2 `topic ServiceHealth does not support wildcard subscriptions` |
+| 2 `ServiceHealthConnect` | its Connect-native instances and its proxies, by the *destination's* name | one key |
+| 7 `ServiceList` | the names of the services. A name comes with its first instance and goes with its last | all; one key: `grpc-status` 3 `topic ServiceList can only be consumed using WildcardSubject` |
+| 3 mesh, 4 service-resolver, 5 ingress-gateway, 6 service-intentions, 8 service-defaults, 9 api-gateway, 10 tcp-route, 11 http-route, 13 the bound gateway, 16 jwt-provider, 17 exported-services | config entries | all, or one key |
+| 12, 15, 18 | nothing seen; an empty snapshot | |
+| 14 `IPRateLimit` | nothing seen | all; one key is refused |
+| 0 `Unknown`, 19 `GlobalRateLimit`, 20 `InferenceGateway`, 99 | not looked into | one key is refused: `grpc-status` 3 `cannot construct subject for topic Unknown` |
+
+Neither field 9 nor 10: `grpc-status` 3 `either WildcardSubject or NamedSubject.Key is required`. Every refusal comes as headers alone, with status 200, `grpc-status` and `grpc-message`.
+
+service-router, service-splitter, proxy-defaults and terminating-gateway show up in no topic.
