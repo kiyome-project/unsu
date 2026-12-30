@@ -596,7 +596,7 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 
 ### When the leader fails
 
-- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`, also those that still tried to reach the old one; a write that had gone out to it fails at once or after up to 14 s. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
+- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`, also those that still tried to reach the old one. A write that had gone out to it fails at once or after up to 14 s, and can have been done. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
 - `the leader is heard from, but refuses the connections of this server` in the log of another server: it can hear the leader and not reach it, so what clients ask there waits 7 s and fails with `No cluster leader`. Look for a firewall on port 8300 of the leader. At most one line a minute.
 - **Before a planned stop move the leadership**, which takes a moment: `unsu operator raft transfer-leader`.
 - `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` ends it.

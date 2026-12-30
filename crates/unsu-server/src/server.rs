@@ -766,8 +766,8 @@ pub(crate) struct Inner {
     pub(crate) writes: Arc<Semaphore>,
     /// The reads inside `block` now.
     pub(crate) blocking_reads: AtomicUsize,
-    /// The leader that refused the last dial, and when it was last asked (ruling M8-Q28).
-    pub(crate) refused: Mutex<Option<(Peer, tokio::time::Instant)>>,
+    /// The leader that could not be reached, when it was last asked, and why (ruling M8-Q28).
+    pub(crate) refused: Mutex<Option<(Peer, tokio::time::Instant, String)>>,
     pub(crate) refused_line: Rare,
     /// The read budget of `0x04` sessions (ruling M4c-Q33).
     pub(crate) listener_budget: Arc<Semaphore>,
