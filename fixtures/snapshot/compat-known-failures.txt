@@ -4,9 +4,9 @@
 # `record/TYPE-ID` and `ca/root`. Never a whole record type (M8-Q4); Consul's own node is left out by compat.sh.
 # A difference that is not here fails the job, and so does a line that nothing differs for. An answer that is
 # missing is always a failure.
-plain/unsu/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
-plain/consul/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
-acl/unsu/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
-acl/consul/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
-acl/limited/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
-acl/none/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot
+plain/unsu/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)
+plain/consul/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)
+acl/unsu/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)
+acl/consul/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)
+acl/limited/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)
+acl/none/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)

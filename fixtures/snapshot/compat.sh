@@ -41,7 +41,7 @@ end() {
 rm -rf "$OUT" "$SECRET" "$CONF"
 mkdir -p "$OUT" "$CONF" target/snapshot/snap-unsu
 mkdir -m 700 "$SECRET"
-./dev sh -c 'cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu target/snapshot/bin/unsu'
+./dev sh -c 'export CARGO_INCREMENTAL=0; cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu target/snapshot/bin/unsu'
 round=
 trap end EXIT
 trap 'exit 130' INT TERM
@@ -57,7 +57,7 @@ wait_for() {
     done
 }
 start() { ./dev compose -p "$PROJECT" --profile snapshot up -d "$1" >>"$OUT/compose.log" 2>&1; }
-in_dev() { ./dev sh -euc "$1"; }
+in_dev() { ./dev sh -euc "export CARGO_INCREMENTAL=0; $1"; }
 on_unsu() { podman exec -i "$UNSU" sh -euc "$1"; }
 # With the token of use_token, if there is one.
 on_consul() {
@@ -188,19 +188,22 @@ EOF
     round=
 }
 
-# Consul writes its own node again after a restore, at any time (snapshot.md §11): it is left out by its name,
-# and of the counts one record of each type that such a node has.
+# A server writes its own node again after a restore, unsu at once and Consul at any time (snapshot.md §11): it
+# is left out by its name, and of the counts one record of each type that Consul's node has. Consul gets the
+# node of unsu with the file; only its coordinate can come between the last question to unsu and the save.
 cat >"$OUT/merge.jq" <<'EOF'
 def under(p): with_entries(.key |= p + .);
-def less_own_node: with_entries(if (.key | IN("/v1/catalog/nodes", "/v1/coordinate/nodes"))
-  then .value |= map(select(.Node != "snap-consul")) else . end);
+def less_node($name): walk(if type == "array" then map(select((type == "object"
+  and (.Node | if type == "object" then .Node else . end) == $name) | not)) else . end);
+def less_coordinate($name): ."/v1/coordinate/nodes" |= map(select(.Node != $name));
 def counts: .Stats | map({key: .Name, value: .Count}) | from_entries;
 def less_own_records($saved): with_entries(
   if (.key | IN("Register", "Index", "CoordinateBatchUpdate")) and .value == $saved[.key] + 1 then .value -= 1 else . end);
 # snapshot.md §5: the CA, then tokens, policies, roles, binding rules and auth methods.
 def unchanged: with_entries(select(.key | IN("13", "14", "15", "17", "19", "23", "25", "27")));
 def unheld: with_entries(select(.key | test("/ext-|/web|/v1/query|/autopilot/|/v1/kv/app/")));
-($unsu[0] | under("unsu")) + ($consul[0] | less_own_node | under("consul"))
+($unsu[0] | less_node("snap-unsu") | under("unsu"))
+  + ($consul[0] | less_node("snap-consul") | less_coordinate("snap-unsu") | under("consul"))
   + ($restart[0] | unheld | under("restart"))
   + ($acl[0] | under("consul")) + ($limited[0] | under("limited")) + ($none[0] | under("none"))
   + ($inspect[0] | counts | less_own_records($saved[0] | counts) | under("count/"))
