@@ -56,7 +56,7 @@ save() {
     podman exec "$1" sh -c "$2 snapshot save /tmp/out.snap"
     podman exec "$1" cat /tmp/out.snap >"$3"
 }
-# The oracle of the server at address $1 into $OUT/$2.json.
+# The oracle of the server at address $1 into $OUT/$2/.
 oracle() {
     NETWORK=${PROJECT}_snapshot ./dev sh -c "mkdir -p $OUT/$2 && BASE=http://$1:8500 fixtures/snapshot/oracle.sh $OUT/$2"
 }
