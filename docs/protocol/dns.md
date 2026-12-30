@@ -1,6 +1,6 @@
 # DNS interface
 
-Status: M8 task 1, 2026-12-30: sections 19.1 to 19.6 (recursors, R1 to R9) are new. M6 task 1, 2026-12-28: sections 13 to 28, and section 29 of 2026-12-29, are new (what a UDP answer keeps, malformed packets, lookups without a leader, `domain`, `recursors`, TTLs, odd names, NS set, TCP connections, precedence and case of the names of prepared queries), and sections 2, 4, 5, 7, 9, 11 and 12 are corrected by them. Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
+Status: M8 task 1, 2026-12-30: sections 15.1 (a server that catches up, G3) and 19.1 to 19.6 (recursors, R1 to R9) are new. M6 task 1, 2026-12-28: sections 13 to 28, and section 29 of 2026-12-29, are new (what a UDP answer keeps, malformed packets, lookups without a leader, `domain`, `recursors`, TTLs, odd names, NS set, TCP connections, precedence and case of the names of prepared queries), and sections 2, 4, 5, 7, 9, 11 and 12 are corrected by them. Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
 negative answers) for the default `dns_config` of Consul 2.1.1, and in sections 10 and 11 the prepared-query
 templates, the `.dc` form, PTR, health filtering and the `dns_config` variants of DNS-003 (answer limits,
 `enable_truncate`, `only_passing`, TTLs, SOA, node-meta TXT), all observed as a black box. DNS-005 (ACLs) and a few forms that
@@ -402,6 +402,22 @@ Afterwards that third one is restarted, still alone (`restarted`). All forms are
 - **The wait** before such a reply was 7 to 20 s for a node, service or query, with a part that changes from query to query, and 17 to 29 s for a PTR. No reply came sooner. The same holds for the empty NS and the bare SOA (8 to 14 s).
 - A failed PTR lookup is therefore not told from an address that nobody has.
 - A server that starts without a leader has its data but does not serve it over DNS, **also with the default `max_stale` of 87600h**. It was asked from 5 s after its start on.
+
+### 15.1 A server that does not have the data yet (M8 G3)
+
+`fixtures/server/m8/g3.py`, `logs/g3-{1,2}.txt` (2026-12-30): three servers with 100 000 keys and 100 000 services (a snapshot of 108 MB and some 3000 entries after it), default `dns_config`. One server is asked every 20 ms over UDP for a service registered first, a service and a node registered last, and two names that do not exist. Seconds are from its start.
+
+| The server | Names that exist | Names that do not |
+|---|---|---|
+| **joins** (DNS listens after 0.8 and 1.0 s; the snapshot is installed after 9.6 and 14.9 s) | **NXDOMAIN with SOA, at once, until it has them**: for 8.8 and 13.7 s for the first one, 9.1 and 14.6 s for the last two | NXDOMAIN |
+| the same, questions of its first 0.6 s | about half of the answers are right: those that took 50 to 1300 ms; the ones given within 5 ms are NXDOMAIN | NXDOMAIN |
+| **restarts, the others have a quorum** | no answer for 5.8 and 19 s, as DNS listens only after the snapshot is restored; then the first name at once, and **NXDOMAIN for 0.2 and 0.6 s for the last two**, which stand in the log behind the snapshot | NXDOMAIN |
+| **restarts alone** (all four were killed) | no answer for 5.8 and 12 s; then **SERVFAIL**, each after 7 to 34 s, to the end of the 40 s | **the same SERVFAIL**, not NXDOMAIN |
+| the others come back and it is elected | right for the first one; **NXDOMAIN for 0.6 and 0.9 s for the last two**, though it leads | NXDOMAIN |
+
+- So 2.1.1 says NXDOMAIN of names that exist while it catches up, and nothing in the answer tells it from a true one: AA=1 and SOA as always. The names come in the order of the log.
+- The joining server named the leader from its first 0.2 s on, so a known leader is no sign of having the data. The row without a quorum is the last column of the table above.
+- *Not tried:* `allow_stale = false` or a small `max_stale` while it catches up; SRV, PTR and prepared queries.
 
 ## 16. A server agent as against a client agent (F6)
 

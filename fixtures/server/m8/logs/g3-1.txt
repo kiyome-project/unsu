@@ -1,0 +1,231 @@
+# g3, run 1: 100000 keys and 100000 services written in 290 s; seconds after the start of the server that is asked
+## join: s4, started at 0.3
+first.service.consul, by the time of the answer:
+     1.112 to    1.139: NXDOMAIN, 0 answers, SOA (10 times, after 2 to 622 ms)
+     1.139 to    1.139: NOERROR, 1 answers (1 times, after 49 to 49 ms)
+     1.140 to    1.143: NXDOMAIN, 0 answers, SOA (4 times, after 69 to 673 ms)
+     1.143 to    1.150: NOERROR, 1 answers (6 times, after 293 to 698 ms)
+     1.150 to    1.150: NXDOMAIN, 0 answers, SOA (2 times, after 320 to 560 ms)
+     1.155 to    1.155: NOERROR, 1 answers (2 times, after 284 to 364 ms)
+     1.155 to    1.155: NXDOMAIN, 0 answers, SOA (1 times, after 25 to 25 ms)
+     1.158 to    1.159: NOERROR, 1 answers (7 times, after 425 to 968 ms)
+     1.159 to    1.191: NXDOMAIN, 0 answers, SOA (5 times, after 1 to 348 ms)
+     1.202 to    1.202: NOERROR, 1 answers (1 times, after 872 to 872 ms)
+     1.218 to    1.252: NXDOMAIN, 0 answers, SOA (3 times, after 1 to 8 ms)
+     1.266 to    1.266: NOERROR, 1 answers (1 times, after 1015 to 1015 ms)
+     1.271 to    1.312: NXDOMAIN, 0 answers, SOA (3 times, after 1 to 2 ms)
+     1.314 to    1.314: NOERROR, 1 answers (2 times, after 944 to 1104 ms)
+     1.331 to    1.331: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.337 to    1.337: NOERROR, 1 answers (1 times, after 926 to 926 ms)
+     1.351 to    1.351: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.366 to    1.366: NOERROR, 1 answers (1 times, after 756 to 756 ms)
+     1.371 to    1.412: NXDOMAIN, 0 answers, SOA (3 times, after 1 to 2 ms)
+     1.414 to    1.423: NOERROR, 1 answers (3 times, after 1064 to 1253 ms)
+     1.432 to    1.432: NXDOMAIN, 0 answers, SOA (1 times, after 2 to 2 ms)
+     1.432 to    1.432: NOERROR, 1 answers (1 times, after 1142 to 1142 ms)
+     1.451 to    1.451: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.460 to    1.460: NOERROR, 1 answers (1 times, after 890 to 890 ms)
+     1.472 to    1.472: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.481 to    1.481: NOERROR, 1 answers (1 times, after 1051 to 1051 ms)
+     1.492 to    1.492: NXDOMAIN, 0 answers, SOA (1 times, after 2 to 2 ms)
+     1.500 to    1.508: NOERROR, 1 answers (2 times, after 978 to 1270 ms)
+     1.512 to   14.852: NXDOMAIN, 0 answers, SOA (668 times, after 1 to 40 ms)
+    14.872 to   40.151: NOERROR, 1 answers (1265 times, after 0 to 27 ms)
+last.service.consul, by the time of the answer:
+     1.050 to    1.050: no answer (1 times)
+     1.112 to    1.139: NXDOMAIN, 0 answers, SOA (15 times, after 18 to 658 ms)
+     1.142 to    1.143: NOERROR, 1 answers (2 times, after 52 to 492 ms)
+     1.143 to    1.143: NXDOMAIN, 0 answers, SOA (1 times, after 552 to 552 ms)
+     1.143 to    1.149: NOERROR, 1 answers (7 times, after 273 to 698 ms)
+     1.154 to    1.154: NXDOMAIN, 0 answers, SOA (1 times, after 343 to 343 ms)
+     1.155 to    1.155: NOERROR, 1 answers (1 times, after 404 to 404 ms)
+     1.155 to    1.155: NXDOMAIN, 0 answers, SOA (1 times, after 25 to 25 ms)
+     1.155 to    1.159: NOERROR, 1 answers (9 times, after 245 to 968 ms)
+     1.159 to    1.159: NXDOMAIN, 0 answers, SOA (1 times, after 9 to 9 ms)
+     1.176 to    1.176: NOERROR, 1 answers (1 times, after 605 to 605 ms)
+     1.177 to    1.177: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.188 to    1.188: NOERROR, 1 answers (1 times, after 977 to 977 ms)
+     1.191 to    1.293: NXDOMAIN, 0 answers, SOA (6 times, after 1 to 4 ms)
+     1.297 to    1.311: NOERROR, 1 answers (2 times, after 1021 to 1047 ms)
+     1.312 to    1.351: NXDOMAIN, 0 answers, SOA (3 times, after 1 to 1 ms)
+     1.355 to    1.360: NOERROR, 1 answers (2 times, after 990 to 1044 ms)
+     1.371 to    1.371: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.392 to    1.392: NOERROR, 1 answers (1 times, after 1222 to 1222 ms)
+     1.392 to    1.432: NXDOMAIN, 0 answers, SOA (3 times, after 2 to 2 ms)
+     1.433 to    1.433: NOERROR, 1 answers (1 times, after 903 to 903 ms)
+     1.451 to    1.472: NXDOMAIN, 0 answers, SOA (2 times, after 0 to 1 ms)
+     1.478 to    1.478: NOERROR, 1 answers (1 times, after 1087 to 1087 ms)
+     1.491 to    1.491: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.504 to    1.504: NOERROR, 1 answers (1 times, after 1173 to 1173 ms)
+     1.512 to    1.512: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.519 to    1.519: NOERROR, 1 answers (1 times, after 1289 to 1289 ms)
+     1.531 to   15.712: NXDOMAIN, 0 answers, SOA (710 times, after 0 to 40 ms)
+    15.731 to   40.152: NOERROR, 1 answers (1222 times, after 1 to 27 ms)
+last-node.node.consul, by the time of the answer:
+     1.050 to    1.050: no answer (1 times)
+     1.113 to    1.139: NXDOMAIN, 0 answers, SOA (16 times, after 19 to 622 ms)
+     1.143 to    1.154: NOERROR, 1 answers (6 times, after 58 to 699 ms)
+     1.155 to    1.155: NXDOMAIN, 0 answers, SOA (1 times, after 343 to 343 ms)
+     1.155 to    1.155: NOERROR, 1 answers (2 times, after 685 to 985 ms)
+     1.158 to    1.158: NXDOMAIN, 0 answers, SOA (1 times, after 28 to 28 ms)
+     1.158 to    1.158: NOERROR, 1 answers (3 times, after 448 to 808 ms)
+     1.159 to    1.159: NXDOMAIN, 0 answers, SOA (1 times, after 9 to 9 ms)
+     1.159 to    1.159: NOERROR, 1 answers (1 times, after 469 to 469 ms)
+     1.159 to    1.233: NXDOMAIN, 0 answers, SOA (5 times, after 1 to 569 ms)
+     1.235 to    1.248: NOERROR, 1 answers (3 times, after 684 to 878 ms)
+     1.252 to    1.252: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.254 to    1.269: NOERROR, 1 answers (2 times, after 1019 to 1064 ms)
+     1.271 to    1.293: NXDOMAIN, 0 answers, SOA (2 times, after 0 to 3 ms)
+     1.302 to    1.302: NOERROR, 1 answers (1 times, after 1072 to 1072 ms)
+     1.312 to    1.312: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.314 to    1.323: NOERROR, 1 answers (2 times, after 564 to 752 ms)
+     1.331 to    1.331: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.339 to    1.339: NOERROR, 1 answers (1 times, after 809 to 809 ms)
+     1.351 to    1.371: NXDOMAIN, 0 answers, SOA (2 times, after 1 to 1 ms)
+     1.375 to    1.383: NOERROR, 1 answers (2 times, after 865 to 973 ms)
+     1.392 to    1.412: NXDOMAIN, 0 answers, SOA (2 times, after 2 to 2 ms)
+     1.414 to    1.414: NOERROR, 1 answers (1 times, after 1024 to 1024 ms)
+     1.432 to    1.451: NXDOMAIN, 0 answers, SOA (2 times, after 1 to 2 ms)
+     1.464 to    1.464: NOERROR, 1 answers (1 times, after 1154 to 1154 ms)
+     1.472 to    1.472: NXDOMAIN, 0 answers, SOA (1 times, after 1 to 1 ms)
+     1.481 to    1.486: NOERROR, 1 answers (3 times, after 1150 to 1275 ms)
+     1.492 to    1.492: NXDOMAIN, 0 answers, SOA (1 times, after 2 to 2 ms)
+     1.492 to    1.492: NOERROR, 1 answers (1 times, after 1222 to 1222 ms)
+     1.512 to   15.712: NXDOMAIN, 0 answers, SOA (711 times, after 1 to 40 ms)
+    15.732 to   40.152: NOERROR, 1 answers (1222 times, after 1 to 27 ms)
+missing.service.consul, by the time of the answer:
+     1.050 to    1.050: no answer (1 times)
+     1.112 to   40.151: NXDOMAIN, 0 answers, SOA (1999 times, after 0 to 1299 ms)
+missing.node.consul, by the time of the answer:
+     1.050 to    1.050: no answer (1 times)
+     1.113 to   40.151: NXDOMAIN, 0 answers, SOA (1999 times, after 0 to 1290 ms)
+the server of itself, and whom it names as leader (10 a second, at most 25 changes):
+     1.077 Follower, term 0, applied 0 of 0, snapshot 0; leader ""
+     1.193 Follower, term 2, applied 0 of 0, snapshot 0; leader "10.92.83.11:8300"
+    14.864 Follower, term 2, applied 196973 of 0, snapshot 196973; leader "10.92.83.11:8300"
+    14.968 Follower, term 2, applied 197677 of 197677, snapshot 196973; leader "10.92.83.11:8300"
+    15.076 Follower, term 2, applied 198317 of 198317, snapshot 196973; leader "10.92.83.11:8300"
+    15.193 Follower, term 2, applied 199085 of 199085, snapshot 196973; leader "10.92.83.11:8300"
+    15.342 Follower, term 2, applied 199405 of 199405, snapshot 196973; leader "10.92.83.11:8300"
+    15.446 Follower, term 2, applied 199981 of 199981, snapshot 196973; leader "10.92.83.11:8300"
+    15.554 Follower, term 2, applied 200075 of 200075, snapshot 196973; leader "10.92.83.11:8300"
+    18.597 Follower, term 2, applied 200076 of 200076, snapshot 196973; leader "10.92.83.11:8300"
+    18.721 Follower, term 2, applied 200077 of 200077, snapshot 196973; leader "10.92.83.11:8300"
+    19.357 Follower, term 2, applied 200078 of 200078, snapshot 196973; leader "10.92.83.11:8300"
+    25.977 Follower, term 2, applied 200078 of 200079, snapshot 196973; leader "10.92.83.11:8300"
+    26.080 Follower, term 2, applied 200079 of 200079, snapshot 196973; leader "10.92.83.11:8300"
+    31.016 Follower, term 2, applied 200080 of 200080, snapshot 196973; leader "10.92.83.11:8300"
+  log    1.039 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.14:8300 [Follower]" leader-address= leader-id=
+  log    1.045 [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+  log    1.046 [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+  log    1.305 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-196973-1798593261907.tmp
+  log    1.703 [INFO]  agent.server.raft: snapshot network transfer progress: read-bytes=108634006 percent-complete="100.00%"
+  log    1.825 [INFO]  agent.server.raft: copied to local snapshot: bytes=108634006
+  log   11.967 [INFO]  agent.server.raft: snapshot restore progress: id=2-196973-1798593261907 last-index=196973 last-term=2 size-in-bytes=108634006 read-bytes=72056609 percent-complete="66.33%"
+  log   14.855 [INFO]  agent.server.raft: Installed remote snapshot
+## restart: s4, started at 0.3
+first.service.consul, by the time of the answer:
+     0.327 to   18.967: no answer (933 times)
+    19.031 to   30.309: NOERROR, 1 answers (567 times, after 1 to 250 ms)
+last.service.consul, by the time of the answer:
+     0.327 to   18.967: no answer (933 times)
+    19.031 to   19.053: NOERROR, 1 answers (3 times, after 2 to 66 ms)
+    19.068 to   19.169: NXDOMAIN, 0 answers, SOA (6 times, after 1 to 2 ms)
+    19.181 to   19.181: NOERROR, 1 answers (1 times, after 171 to 171 ms)
+    19.189 to   19.648: NXDOMAIN, 0 answers, SOA (24 times, after 1 to 3 ms)
+    19.668 to   30.309: NOERROR, 1 answers (533 times, after 1 to 11 ms)
+last-node.node.consul, by the time of the answer:
+     0.327 to   18.967: no answer (933 times)
+    19.031 to   19.049: NOERROR, 1 answers (2 times, after 2 to 4 ms)
+    19.068 to   19.109: NXDOMAIN, 0 answers, SOA (3 times, after 1 to 2 ms)
+    19.124 to   19.124: NOERROR, 1 answers (1 times, after 137 to 137 ms)
+    19.129 to   19.388: NXDOMAIN, 0 answers, SOA (14 times, after 1 to 4 ms)
+    19.393 to   19.393: NOERROR, 1 answers (1 times, after 384 to 384 ms)
+    19.408 to   19.649: NXDOMAIN, 0 answers, SOA (13 times, after 1 to 3 ms)
+    19.668 to   30.309: NOERROR, 1 answers (533 times, after 1 to 7 ms)
+missing.service.consul, by the time of the answer:
+     0.327 to   18.967: no answer (933 times)
+    19.031 to   30.309: NXDOMAIN, 0 answers, SOA (567 times, after 1 to 261 ms)
+missing.node.consul, by the time of the answer:
+     0.327 to   18.967: no answer (933 times)
+    19.032 to   30.309: NXDOMAIN, 0 answers, SOA (567 times, after 0 to 427 ms)
+the server of itself, and whom it names as leader (10 a second, at most 25 changes):
+     5.385 no answer; leader none
+    19.014 Follower, term 2, applied 196973 of 200083, snapshot 196973; leader ""
+    19.120 Follower, term 2, applied 200092 of 200092, snapshot 196973; leader "10.92.83.11:8300"
+    19.437 Follower, term 2, applied 200093 of 200094, snapshot 196973; leader "10.92.83.11:8300"
+    19.543 Follower, term 2, applied 200094 of 200094, snapshot 196973; leader "10.92.83.11:8300"
+    19.857 Follower, term 2, applied 200094 of 200095, snapshot 196973; leader "10.92.83.11:8300"
+    19.962 Follower, term 2, applied 200095 of 200095, snapshot 196973; leader "10.92.83.11:8300"
+  log    7.383 [INFO]  agent.server.raft: starting restore from snapshot: id=2-196973-1798593261907 last-index=196973 last-term=2 size-in-bytes=108634006
+  log   17.641 [INFO]  agent.server.raft: snapshot restore progress: id=2-196973-1798593261907 last-index=196973 last-term=2 size-in-bytes=108634006 read-bytes=88337243 percent-complete="81.32%"
+  log   18.915 [INFO]  agent.server.raft: restored from snapshot: id=2-196973-1798593261907 last-index=196973 last-term=2 size-in-bytes=108634006
+  log   18.975 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.14:8300 [Follower]" leader-address= leader-id=
+  log   18.987 [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+  log   18.987 [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+## alone: s1, started at 0.3
+first.service.consul, by the time of the answer:
+     0.536 to    0.559: OSError (2 times)
+     0.576 to   11.936: no answer (569 times)
+    19.361 to   59.005: SERVFAIL, 0 answers (1428 times, after 7002 to 32557 ms)
+last.service.consul, by the time of the answer:
+     0.536 to    0.559: OSError (2 times)
+     0.576 to   11.936: no answer (569 times)
+    19.648 to   63.461: SERVFAIL, 0 answers (1428 times, after 7029 to 33765 ms)
+last-node.node.consul, by the time of the answer:
+     0.536 to    0.559: OSError (2 times)
+     0.576 to   11.936: no answer (569 times)
+    19.276 to   31.616: SERVFAIL, 0 answers (459 times, after 7004 to 18260 ms)
+    31.676 to   31.676: no answer (1 times)
+    31.679 to   60.698: SERVFAIL, 0 answers (968 times, after 7007 to 32318 ms)
+missing.service.consul, by the time of the answer:
+     0.536 to    0.559: OSError (2 times)
+     0.576 to   11.936: no answer (569 times)
+    19.642 to   62.975: SERVFAIL, 0 answers (1428 times, after 7004 to 33843 ms)
+missing.node.consul, by the time of the answer:
+     0.536 to    0.559: OSError (2 times)
+     0.576 to   11.936: no answer (569 times)
+    19.504 to   63.173: SERVFAIL, 0 answers (1428 times, after 7005 to 27887 ms)
+the server of itself, and whom it names as leader (10 a second, at most 25 changes):
+     0.594 no answer; leader none
+    12.010 Follower, term 2, applied 196973 of 200100, snapshot 196973; leader ""
+    17.680 Candidate, term 2, applied 196973 of 200100, snapshot 196973; leader ""
+  log    1.395 [INFO]  agent.server.raft: starting restore from snapshot: id=2-196973-1798593253433 last-index=196973 last-term=2 size-in-bytes=108634006
+  log   11.547 [INFO]  agent.server.raft: snapshot restore progress: id=2-196973-1798593253433 last-index=196973 last-term=2 size-in-bytes=108634006 read-bytes=108634006 percent-complete="100.00%"
+  log   11.899 [INFO]  agent.server.raft: restored from snapshot: id=2-196973-1798593253433 last-index=196973 last-term=2 size-in-bytes=108634006
+  log   11.938 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+  log   11.947 [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+  log   11.948 [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+  log   17.661 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.11:8300 [Candidate]" term=3
+## others: s1, started at 0.3
+first.service.consul, by the time of the answer:
+     7.689 to   12.554: SERVFAIL, 0 answers (128 times, after 7048 to 11661 ms)
+    12.614 to   34.813: NOERROR, 1 answers (1372 times, after 0 to 30952 ms)
+last.service.consul, by the time of the answer:
+     7.699 to   12.606: SERVFAIL, 0 answers (118 times, after 7035 to 11647 ms)
+    12.613 to   13.562: NXDOMAIN, 0 answers, SOA (251 times, after 0 to 12013 ms)
+    13.574 to   30.282: NOERROR, 1 answers (1131 times, after 1 to 20629 ms)
+last-node.node.consul, by the time of the answer:
+     8.163 to   12.586: SERVFAIL, 0 answers (116 times, after 7078 to 11641 ms)
+    12.622 to   13.562: NXDOMAIN, 0 answers, SOA (233 times, after 0 to 12443 ms)
+    13.573 to   30.282: NOERROR, 1 answers (1151 times, after 0 to 20087 ms)
+missing.service.consul, by the time of the answer:
+     7.446 to   12.589: SERVFAIL, 0 answers (122 times, after 7015 to 11667 ms)
+    12.614 to   30.282: NXDOMAIN, 0 answers, SOA (1378 times, after 0 to 19351 ms)
+missing.node.consul, by the time of the answer:
+     7.877 to   12.589: SERVFAIL, 0 answers (120 times, after 7051 to 11571 ms)
+    12.615 to   30.282: NXDOMAIN, 0 answers, SOA (1380 times, after 0 to 19993 ms)
+the server of itself, and whom it names as leader (10 a second, at most 25 changes):
+     0.328 Candidate, term 2, applied 196973 of 200100, snapshot 196973; leader ""
+    12.694 Leader, term 3, applied 196973 of 200102, snapshot 196973; leader "10.92.83.11:8300"
+    12.798 Leader, term 3, applied 200102 of 200104, snapshot 196973; leader "10.92.83.11:8300"
+    12.904 Leader, term 3, applied 200104 of 200104, snapshot 196973; leader "10.92.83.11:8300"
+    13.644 Leader, term 3, applied 200108 of 200109, snapshot 196973; leader "10.92.83.11:8300"
+    13.748 Leader, term 3, applied 200109 of 200109, snapshot 196973; leader "10.92.83.11:8300"
+    15.319 Leader, term 3, applied 200110 of 200110, snapshot 196973; leader "10.92.83.11:8300"
+    15.528 Leader, term 3, applied 200111 of 200111, snapshot 196973; leader "10.92.83.11:8300"
+    16.278 Leader, term 3, applied 200112 of 200112, snapshot 196973; leader "10.92.83.11:8300"
+    28.020 Leader, term 3, applied 200113 of 200113, snapshot 196973; leader "10.92.83.11:8300"
+    28.125 Leader, term 3, applied 200114 of 200114, snapshot 196973; leader "10.92.83.11:8300"
+  log    0.386 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.11:8300 [Candidate]" term=3
+  log   12.611 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.11:8300 [Leader]"
