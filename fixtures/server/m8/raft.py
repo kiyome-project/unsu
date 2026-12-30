@@ -4,7 +4,7 @@ server.md 9.8). Black box.
   raft.py g4|g4-follower|g5|g5-lost|g6|g6-min3 RUN      writes logs/ITEM-RUN.txt
 g4: both followers are killed, what the leader says of itself. g4-follower: the leader and a follower are killed, then the
 survivor is started again. g5: transfer-leader?id=, 20 times idle and 20 under writes. g5-lost: the same to a server that is
-stopped or frozen, at once and 8 s later, with autopilot's cleanup off. g6: the leader is frozen for 40 s, woken, and its
+stopped or frozen and comes back, at once and 8 s later, with autopilot's cleanup off. g6: the leader is frozen for 40 s, woken, and its
 successor killed 2 s later. g6-min3: the same with autopilot's min_quorum 3.
 An internal network of its own with static addresses, joined by address, no port published. Needs rootless podman.
 Processes in the network (`podman unshare --rootless-netns`) ask over HTTP; the one on the host stops and starts.
@@ -119,11 +119,11 @@ def transfers(count, writes):
         print("  writes that failed: " + ("; ".join(f"{errors.count(e)} times {e}" for e in sorted(set(errors))) or "none"))
 
 
-def transfer_to(old, x):
-    """One transfer to a server that does not answer; asked at the leader."""
+def transfer_to(old, x, ask):
+    """One transfer to a server that does not answer."""
     at = time.time()
-    code, text = http(old, f"/v1/operator/raft/transfer-leader?id={ID[x]}", "POST", timeout=60)
-    print(f"  {old} -> {x}: {code} {text.strip()} after {time.time() - at:.3f} s", flush=True)
+    code, text = http(ask, f"/v1/operator/raft/transfer-leader?id={ID[x]}", "POST", timeout=60)
+    print(f"  {old} -> {x}, asked at {ask}: {code} {text.strip()} after {time.time() - at:.3f} s", flush=True)
 
 
 # ---- on the host
@@ -182,7 +182,7 @@ class Run:
             seen = set()
             for l in subprocess.run(["podman", "logs", PRE + n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.splitlines():
                 m = re.match(r"(\d{4}-\S+?)Z? +(\[.*)", l)
-                if not m or not re.search(r"raft|autopilot|serf\.lan: serf: Event|leader|member|Raft", m[2]) or re.search(r"\[DEBUG\]|routine:|memberlist|area=wan|verifier", m[2]):
+                if not m or not re.search(r"raft|autopilot|serf\.lan: serf: Event|leader|member|Raft", m[2]) or re.search(r"\[DEBUG\]|routine:|memberlist|area=wan|verifier|\[core\]|leaf-certs|cert-manager", m[2]):
                     continue
                 t = datetime.datetime.fromisoformat(m[1] + "+00:00").timestamp() - self.t0
                 key = (sum(s < t for s in steps), re.sub(r"[\d.]+", "", m[2]))
@@ -231,14 +231,16 @@ def main(item, run):
         r.lines += [f"# g5, run {run}: the first leader is {old}", "## 20 transfers", net("transfers", 20, 0).rstrip(), "## 20 transfers while six clients write", net("transfers", 20, 6).rstrip()]
     elif item == "g5-lost":
         r.poll("/v1/status/leader", "/v1/agent/self")
-        for verb, back, wait in (("kill", "start", 0), ("kill", "start", 8), ("freeze", "wake", 0), ("freeze", "wake", 8)):
+        # what is done to X, seconds until the transfer, whether the leader is asked, seconds until X is back
+        for verb, wait, at_leader, rest in (("kill", 0, True, 10), ("kill", 8, True, 10), ("freeze", 0, True, 10), ("freeze", 8, True, 10),
+                                            ("kill", 0, False, 0), ("freeze", 0, False, 0), ("freeze", 0, False, 10)):
             old = net("ready").strip()
-            x = next(n for n in S if n != old)
+            x, third = [n for n in S if n != old]
             r.do(verb, x)
             time.sleep(wait)
-            r.say(net("transfer_to", old, x).strip())
-            time.sleep(10)
-            r.do(back, x)
+            r.say(net("transfer_to", old, x, old if at_leader else third).strip())
+            time.sleep(rest)
+            r.do({"kill": "start", "freeze": "wake"}[verb], x)
             time.sleep(15)
     else:
         r.poll(CONF + "?stale", "/v1/status/leader", "/v1/agent/self", "/v1/kv/a?consistent")

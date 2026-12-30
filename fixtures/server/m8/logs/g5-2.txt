@@ -1,0 +1,84 @@
+# g5, run 2: the first leader is s2
+## 20 transfers
+   1 s2 -> s1, asked at s2: 200 {"Success":true} after 17 ms; then s1 names s1; all name s1 after 21 ms, one second later s1; term Leader term 3
+   2 s1 -> s3, asked at s3: 200 {"Success":true} after 19 ms; then s3 names s3; all name s3 after 22 ms, one second later s3; term Leader term 4
+   3 s3 -> s1, asked at s2: 200 {"Success":true} after 17 ms; then s1 names s1; all name s1 after 20 ms, one second later s1; term Leader term 5
+   4 s1 -> s3, asked at s1: 200 {"Success":true} after 10 ms; then s3 names s3; all name s3 after 14 ms, one second later s3; term Leader term 6
+   5 s3 -> s1, asked at s1: 200 {"Success":true} after 17 ms; then s1 names s1; all name s1 after 20 ms, one second later s1; term Leader term 7
+   6 s1 -> s3, asked at s2: 200 {"Success":true} after 13 ms; then s3 names s3; all name s3 after 17 ms, one second later s3; term Leader term 8
+   7 s3 -> s1, asked at s3: 200 {"Success":true} after 17 ms; then s1 names s1; all name s1 after 21 ms, one second later s1; term Leader term 9
+   8 s1 -> s3, asked at s3: 200 {"Success":true} after 13 ms; then s3 names s3; all name s3 after 16 ms, one second later s3; term Leader term 10
+   9 s3 -> s1, asked at s2: 200 {"Success":true} after 16 ms; then s1 names s1; all name s1 after 20 ms, one second later s1; term Leader term 11
+  10 s1 -> s3, asked at s1: 200 {"Success":true} after 13 ms; then s3 names s3; all name s3 after 17 ms, one second later s3; term Leader term 12
+  11 s3 -> s1, asked at s1: 200 {"Success":true} after 17 ms; then s1 names s1; all name s1 after 21 ms, one second later s1; term Leader term 13
+  12 s1 -> s3, asked at s2: 200 {"Success":true} after 11 ms; then s3 names s3; all name s3 after 14 ms, one second later s3; term Leader term 14
+  13 s3 -> s1, asked at s3: 200 {"Success":true} after 16 ms; then s1 names s1; all name s1 after 20 ms, one second later s1; term Leader term 15
+  14 s1 -> s3, asked at s3: 200 {"Success":true} after 11 ms; then s3 names s3; all name s3 after 15 ms, one second later s3; term Leader term 16
+  15 s3 -> s1, asked at s2: 200 {"Success":true} after 17 ms; then s1 names s1; all name s1 after 20 ms, one second later s1; term Leader term 17
+  16 s1 -> s3, asked at s1: 200 {"Success":true} after 11 ms; then s3 names s3; all name s3 after 15 ms, one second later s3; term Leader term 18
+  17 s3 -> s1, asked at s1: 200 {"Success":true} after 16 ms; then s1 names s1; all name s1 after 21 ms, one second later s1; term Leader term 19
+  18 s1 -> s3, asked at s2: 200 {"Success":true} after 19 ms; then s3 names s3; all name s3 after 25 ms, one second later s3; term Leader term 20
+  19 s3 -> s1, asked at s3: 200 {"Success":true} after 16 ms; then s1 names s1; all name s1 after 20 ms, one second later s1; term Leader term 21
+  20 s1 -> s3, asked at s3: 200 {"Success":true} after 11 ms; then s3 names s3; all name s3 after 16 ms, one second later s3; term Leader term 22
+## 20 transfers while six clients write
+   1 s3 -> s1, asked at s3: 200 {"Success":true} after 23 ms; then s1 names s1; all name s1 after 27 ms, one second later s1; term Leader term 23
+   2 s1 -> s3, asked at s3: 200 {"Success":true} after 26 ms; then s3 names s3; all name s3 after 30 ms, one second later s3; term Leader term 24
+   3 s3 -> s1, asked at s2: 200 {"Success":true} after 29 ms; then s1 names s1; all name s1 after 33 ms, one second later s1; term Leader term 25
+   4 s1 -> s3, asked at s1: 200 {"Success":true} after 551 ms; then s3 names s3; all name s3 after 555 ms, one second later s3; term Leader term 26
+   5 s3 -> s1, asked at s1: 200 {"Success":true} after 28 ms; then s1 names s1; all name s1 after 31 ms, one second later s1; term Leader term 27
+   6 s1 -> s3, asked at s2: 200 {"Success":true} after 200 ms; then s3 names s3; all name s3 after 203 ms, one second later s3; term Leader term 28
+   7 s3 -> s1, asked at s3: 200 {"Success":true} after 192 ms; then s1 names s1; all name s1 after 196 ms, one second later s1; term Leader term 29
+   8 s1 -> s3, asked at s3: 200 {"Success":true} after 26 ms; then s3 names s3; all name s3 after 30 ms, one second later s3; term Leader term 30
+   9 s3 -> s1, asked at s2: 200 {"Success":true} after 75 ms; then s1 names s1; all name s1 after 79 ms, one second later s1; term Leader term 31
+  10 s1 -> s3, asked at s1: 200 {"Success":true} after 36 ms; then s3 names s3; all name s3 after 40 ms, one second later s3; term Leader term 32
+  11 s3 -> s1, asked at s1: 200 {"Success":true} after 128 ms; then s1 names s1; all name s1 after 133 ms, one second later s1; term Leader term 33
+  12 s1 -> s3, asked at s2: 200 {"Success":true} after 30 ms; then s3 names s3; all name s3 after 35 ms, one second later s3; term Leader term 34
+  13 s3 -> s1, asked at s3: 200 {"Success":true} after 3175 ms; then s1 names s1; all name s1 after 3299 ms, one second later s1; term Leader term 35
+  14 s1 -> s3, asked at s3: 200 {"Success":true} after 15 ms; then s3 names s3; all name s3 after 20 ms, one second later s3; term Leader term 36
+  15 s3 -> s1, asked at s2: 200 {"Success":true} after 54 ms; then s1 names s1; all name s1 after 58 ms, one second later s1; term Leader term 37
+  16 s1 -> s3, asked at s1: 200 {"Success":true} after 34 ms; then s3 names s3; all name s3 after 38 ms, one second later s3; term Leader term 38
+  17 s3 -> s1, asked at s1: 200 {"Success":true} after 71 ms; then s1 names s1; all name s1 after 76 ms, one second later s1; term Leader term 39
+  18 s1 -> s3, asked at s2: 200 {"Success":true} after 41 ms; then s3 names s3; all name s3 after 44 ms, one second later s3; term Leader term 40
+  19 s3 -> s1, asked at s3: 200 {"Success":true} after 31 ms; then s1 names s1; all name s1 after 34 ms, one second later s1; term Leader term 41
+  20 s1 -> s3, asked at s3: 200 {"Success":true} after 612 ms; then s3 names s3; all name s3 after 617 ms, one second later s3; term Leader term 42
+  writes that failed: 371 times 500 raft apply failed: leadership transfer in progress; 860 times 500 rpc error making call: raft apply failed: leadership transfer in progress
+## the logs of the servers (raft, autopilot, members; a line that repeats stands once for each server and step)
+   0.093 s1 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.11:8300 [Candidate]" term=3
+   0.108 s1 [INFO]  agent.server.raft: election won: term=3 tally=2
+   0.108 s1 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.11:8300 [Leader]"
+   0.108 s1 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f2
+   0.108 s1 [INFO]  agent.server: cluster leadership acquired
+   0.108 s1 [INFO]  agent.server: New leader elected: payload=s1
+   0.108 s2 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.12:8300 [Follower]" leader-address= leader-id=
+   0.108 s2 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+   0.108 s2 [INFO]  agent.server.autopilot: reconciliation now disabled
+   0.108 s2 [INFO]  agent.server: cluster leadership lost
+   0.109 s1 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+   0.120 s1 [INFO]  agent.server.autopilot: reconciliation now enabled
+   0.121 s3 [INFO]  agent.server: New leader elected: payload=s1
+   0.290 s2 [INFO]  agent.server: New leader elected: payload=s1
+   1.123 s3 [INFO]  agent.server.raft: entering candidate state: node="Node at 10.92.83.13:8300 [Candidate]" term=4
+   1.132 s1 [ERROR] agent.server.raft: peer has newer term, stopping replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+   1.132 s1 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f3 10.92.83.13:8300}"
+   1.134 s1 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.11:8300 [Follower]" leader-address= leader-id=
+   1.134 s1 [INFO]  agent.server.autopilot: reconciliation now disabled
+   1.134 s1 [INFO]  agent.server: cluster leadership lost
+   1.134 s3 [INFO]  agent.server.raft: election won: term=4 tally=2
+   1.134 s3 [INFO]  agent.server.raft: entering leader state: leader="Node at 10.92.83.13:8300 [Leader]"
+   1.134 s3 [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000f2
+   1.136 s3 [INFO]  agent.server: cluster leadership acquired
+   1.136 s3 [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+   1.148 s3 [INFO]  agent.server.autopilot: reconciliation now enabled
+   2.165 s3 [INFO]  agent.server.raft: entering follower state: follower="Node at 10.92.83.13:8300 [Follower]" leader-address= leader-id=
+   2.165 s3 [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-0000000000f2 10.92.83.12:8300}"
+   2.165 s3 [INFO]  agent.server.autopilot: reconciliation now disabled
+   2.165 s3 [INFO]  agent.server: cluster leadership lost
+   4.207 s3 [ERROR] agent.server.raft: peer has newer term, stopping replication: peer="{Voter 00000000-0000-4000-8000-0000000000f1 10.92.83.11:8300}"
+   8.320 s2 [ERROR] agent.server.raft: failed to decode incoming command: error="read tcp 10.92.83.12:8300->10.92.83.13:35179: read: connection reset by peer"
+  13.660 s1 [WARN]  agent.server.coordinate: Batch update failed: error="node is not the leader"
+  19.101 s3 [WARN]  agent.server.coordinate: Batch update failed: error="node is not the leader"
+  20.782 s2 [ERROR] agent.http: Request error: method=PUT url=/v1/kv/w1 from=10.92.83.1:37220 error="rpc error making call: raft apply failed: leadership transfer in progress"
+  20.782 s3 [ERROR] agent.http: Request error: method=PUT url=/v1/kv/w5 from=10.92.83.1:37830 error="raft apply failed: leadership transfer in progress"
+  20.783 s1 [ERROR] agent.http: Request error: method=PUT url=/v1/kv/w3 from=10.92.83.1:36912 error="rpc error making call: raft apply failed: leadership transfer in progress"
+  21.819 s1 [ERROR] agent.http: Request error: method=PUT url=/v1/kv/w3 from=10.92.83.1:43070 error="raft apply failed: leadership transfer in progress"
+  21.820 s3 [ERROR] agent.http: Request error: method=PUT url=/v1/kv/w5 from=10.92.83.1:55986 error="rpc error making call: raft apply failed: leadership transfer in progress"
