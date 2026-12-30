@@ -88,10 +88,15 @@ fn tar_of(name: &str) -> Vec<u8> {
     tar[..name.len()].copy_from_slice(name.as_bytes());
     tar[124..135].fill(b'0');
     tar[156] = b'0';
-    // The checksum counts its own place as blanks.
-    let sum: u32 = tar.iter().map(|&b| u32::from(b)).sum::<u32>() + 8 * 32;
-    tar[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    sum(&mut tar[..512]);
     tar
+}
+
+/// Writes the checksum of a `header`, which counts its own place as blanks.
+fn sum(header: &mut [u8]) {
+    header[148..156].fill(b' ');
+    let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
 }
 
 /// The reference's snapshot with `more` behind the end of its tar.
@@ -100,6 +105,30 @@ fn with_tail(more: &[u8]) -> Vec<u8> {
     let read = flate2::read::GzDecoder::new(&*reference()).read_to_end(&mut tar);
     read.expect("gzip");
     tar.extend(more);
+    gzip(&tar)
+}
+
+/// The members of the reference's snapshot in the `order` of their places. The `link`th is a link, with all
+/// its bytes.
+fn members(order: [usize; 3], link: Option<usize>) -> Vec<u8> {
+    let mut tar = Vec::new();
+    let read = flate2::read::GzDecoder::new(&*reference()).read_to_end(&mut tar);
+    read.expect("gzip");
+    let (mut rest, mut all) = (&*tar, Vec::new());
+    for at in 0..3 {
+        let size = std::str::from_utf8(&rest[124..135]).expect("digits");
+        let size = usize::from_str_radix(size, 8).expect("a size");
+        let (member, next) = rest.split_at(512 + size.next_multiple_of(512));
+        let mut member = member.to_vec();
+        if link == Some(at) {
+            member[156] = b'2';
+            sum(&mut member[..512]);
+        }
+        all.push(member);
+        rest = next;
+    }
+    let mut tar = order.map(|at| &*all[at]).concat();
+    tar.extend([0; 1024]);
     gzip(&tar)
 }
 
@@ -163,6 +192,16 @@ pub(crate) fn bad() -> Vec<(&'static str, Vec<u8>, &'static str)> {
             "another file in it",
             gzip(&tar_of("x")),
             "failed to read snapshot file: snapshot archive has an unexpected file \"x\"",
+        ),
+        (
+            "its checksums first",
+            members([2, 0, 1], None),
+            "snapshot archive: expected the regular file meta.json, found \"SHA256SUMS\" of tar type '0'",
+        ),
+        (
+            "a link in it",
+            members([0, 1, 2], Some(1)),
+            "snapshot archive: expected the regular file state.bin, found \"state.bin\" of tar type '2'",
         ),
         (
             "wrong checksum",
@@ -352,23 +391,6 @@ fn what_cannot_be_replaced_says_why() {
     let link = fs::symlink_metadata(at("daily")).expect("there");
     assert!(link.is_symlink());
     assert_eq!(lines(&requests), [""; 0]);
-}
-
-// req: SNAP-001: 8 GiB do not fit into the octal digits.
-#[test]
-fn sizes_in_a_tar() {
-    let large = [&[0x80, 0, 0, 0][..], &(9_u64 << 30).to_be_bytes()].concat();
-    for (field, want) in [
-        (&b"00000000012\0"[..], Some(10)),
-        (b"         12 ", Some(10)),
-        (&large, Some(9 << 30)),
-        (b"\0\0\0\0\0\0\0\0\0\0\0\0", None),
-        (b"0000000009x\0", None),
-        (b"\xff", None),
-        (b"", None),
-    ] {
-        assert_eq!(tar_size(field), want, "{field:?}");
-    }
 }
 
 // req: SNAP-001, SEC-004 (`fixtures/cli/more/f14-save.txt`; ruling M7-Q24)

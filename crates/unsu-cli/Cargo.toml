@@ -10,8 +10,6 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
-# `snapshot save` reads the end of the gzip stream, which kiyome-snapshot does not
-flate2.workspace = true
 # `snapshot inspect -kvdetails` reads the key of a record
 kiyome-codec.workspace = true
 # `kv import` reads JSON with the errors of Go
@@ -33,6 +31,7 @@ unsu-config.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
 percent-encoding.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

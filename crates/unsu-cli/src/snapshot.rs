@@ -3,12 +3,14 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, BufRead as _, BufReader, Read, Seek as _};
+use std::io::{self, Read, Seek as _};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
-use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, read_archive_streamed};
+use kiyome_snapshot::{
+    ArchiveError, EndError, Limits, SnapshotMeta, check_archive_end_streamed, read_archive_streamed,
+};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use unsu_api::{Client, Error, Query, os_text};
@@ -474,52 +476,27 @@ pub(crate) fn read<T>(
     })?;
     // It stops at the end of the tar: the checksum of gzip comes behind that.
     file.rewind().map_err(|e| os_text(&e))?;
-    let mut gzip = flate2::bufread::GzDecoder::new(BufReader::new(file));
-    // Room for the other two members, and for what a tar has around them.
-    let most = limits.state_bin.saturating_add(4 << 20);
-    let mut tar = gzip.by_ref().take(most);
-    let unread = behind_tar(&mut tar).map_err(|e| eof(&e))?;
-    if tar.limit() == 0 {
+    // With the 1 MiB that the check adds: room for the other two members, and for what a tar has around them.
+    let most = limits.state_bin.saturating_add(3 << 20);
+    check_archive_end_streamed(file, most).map_err(|e| match e {
         // unsu text
-        return Err(format!("it is larger than the limit of {most} bytes"));
-    }
-    if unread > 0 {
-        return Err(format!("{unread} unread uncompressed bytes remain"));
-    }
-    let behind = gzip.into_inner().fill_buf().map(|rest| !rest.is_empty());
-    if behind.map_err(|e| os_text(&e))? {
+        EndError::TooLarge { limit } => format!("it is larger than the limit of {limit} bytes"),
+        EndError::Unread(n) => format!("{n} unread uncompressed bytes remain"),
         // unsu text
-        return Err("there are bytes behind the end of the snapshot".to_owned());
-    }
+        EndError::AfterGzip(_) => "there are bytes behind the end of the snapshot".to_owned(),
+        // unsu text: that of the server.
+        EndError::Member {
+            expected,
+            found,
+            kind,
+        } => format!(
+            "snapshot archive: expected the regular file {expected}, found {found:?} of tar type {:?}",
+            char::from(kind)
+        ),
+        EndError::Io(e) => eof(&e),
+        other => other.to_string(),
+    })?;
     Ok(whole)
-}
-
-/// Reads `tar`, which [`read_archive_streamed`] took, to its end: the bytes behind its two empty blocks,
-/// which no server takes.
-fn behind_tar(mut tar: impl Read) -> io::Result<u64> {
-    let filled = |block: &[u8]| block.iter().any(|&b| b != 0);
-    let mut block = Vec::new();
-    while tar.by_ref().take(512).read_to_end(&mut block)? > 0 && filled(&block) {
-        let size = tar_size(block.get(124..136).unwrap_or_default());
-        let padded = size.and_then(|size| size.checked_next_multiple_of(512));
-        let padded = padded.ok_or(io::ErrorKind::InvalidData)?;
-        io::copy(&mut tar.by_ref().take(padded), &mut io::sink())?;
-        block.clear();
-    }
-    block.clear();
-    let second = tar.by_ref().take(512).read_to_end(&mut block)?;
-    let rest = io::copy(&mut tar, &mut io::sink())?;
-    let second = if filled(&block) { second } else { 0 };
-    Ok(rest.saturating_add(u64::try_from(second).unwrap_or(u64::MAX)))
-}
-
-/// The size in the header of a member: octal digits, or from 8 GiB on a number behind a set bit.
-fn tar_size(field: &[u8]) -> Option<u64> {
-    if field.first()? & 0x80 != 0 {
-        return Some(u64::from_be_bytes(*field.last_chunk()?));
-    }
-    let digits = std::str::from_utf8(field).ok()?;
-    u64::from_str_radix(digits.trim_matches(['\0', ' ']), 8).ok()
 }
 
 /// `e`, or Go's words for an early end. The tar reader has only a text for that.
