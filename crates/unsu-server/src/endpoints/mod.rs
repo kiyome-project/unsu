@@ -170,6 +170,11 @@ fn rest_of(
     request.encode().map(Body::new)
 }
 
+/// Whether the call that failed with `e` was not sent at all: only dialling is refused so.
+fn unsent(e: &CallError) -> bool {
+    matches!(e, CallError::Io(e) if e.kind() == io::ErrorKind::ConnectionRefused)
+}
+
 fn leader_changed() -> ChargedReply {
     Err(ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
 }
@@ -283,8 +288,8 @@ impl Server {
                             None => self.forward(&leader, method, &body, false, until).await,
                         };
                         match answer {
-                            // ruling: M4d-Q107: not taken, so held here, without its slot, as a
-                            // call without a leader.
+                            // ruling: M4d-Q107, M8-Q28: not taken, so held here, without its slot,
+                            // as a call without a leader.
                             Some(Err(e)) if e.text.strip_prefix(FORWARDED) == Some(LEAVING) => {
                                 drop(write_slot);
                                 if blocking.is_some() && held_until.is_none() {
@@ -591,7 +596,16 @@ impl Server {
                 return None;
             }
         };
-        Some(called.map(HeldReply::into_charged).map_err(prefixed))
+        let refused = |e| {
+            // ruling: M8-Q28: held as a call that the leader puts off.
+            let e = if unsent(&e) {
+                CallError::Remote(LEAVING.to_owned())
+            } else {
+                e
+            };
+            prefixed(e)
+        };
+        Some(called.map(HeldReply::into_charged).map_err(refused))
     }
 
     /// Runs `request`'s method on this server.
@@ -1390,6 +1404,27 @@ mod tests {
             };
             assert!(crate::may_have_been_done(&e.text), "{}", e.text);
         }
+    }
+
+    // req: WIRE-004
+    #[test]
+    fn only_a_refused_connection_is_unsent() {
+        // ruling: M8-Q28
+        use std::io::{Error, ErrorKind as Kind};
+
+        assert!(unsent(&CallError::Io(Kind::ConnectionRefused.into())));
+        for kind in [
+            Kind::ConnectionReset,
+            Kind::ConnectionAborted,
+            Kind::BrokenPipe,
+            Kind::UnexpectedEof,
+            Kind::NotConnected,
+            Kind::TimedOut,
+        ] {
+            assert!(!unsent(&CallError::Io(Error::from(kind))), "{kind}");
+        }
+        assert!(!unsent(&CallError::Timeout));
+        assert!(!unsent(&CallError::Remote("Connection refused".into())));
     }
 
     // req: FSM-2

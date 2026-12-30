@@ -500,6 +500,66 @@ fn held_call_proceeds_when_a_leader_is_elected() {
 
 // req: WIRE-004, ARC-7
 #[test]
+fn a_call_that_the_dead_leader_refuses_waits_for_the_next_one() {
+    // ruling: M8-Q28
+    let mut sim = sim(180);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        // Its host stays up and refuses, as that of a process that ended.
+        c.server(leader).unwrap().shutdown().await;
+        // Its followers still take it for the leader, and nothing listens there.
+        assert!(current_leader(&c, f).is_some());
+        let (set, one) = (kvs("set", "r", ""), get("a", |_| {}));
+        let wait = blocked(&c, f, Duration::from_secs(1));
+        let write = async |after| {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            timed(f, "KVS.Apply", &set).await
+        };
+        let (w0, w1, w2, read, blocking) = tokio::join!(
+            write(0),
+            write(100),
+            write(200),
+            timed(f, "KVS.Get", &one),
+            timed(f, "KVS.Get", &wait),
+        );
+        let mut held = 0;
+        for (answer, took) in [w0, w1, w2] {
+            match answer {
+                Ok(set) => assert!(!de::<bool>(&set)),
+                // One that dials the old leader when the next one comes, for all it knows was sent.
+                Err(CallError::Remote(e)) if e.ends_with("the leader changed during the call") => {
+                    continue;
+                }
+                Err(e) => panic!("{e:?}"),
+            }
+            assert!(took > Duration::from_millis(500) && took < HOLD, "{took:?}");
+            held += 1;
+        }
+        // They dial every 250 ms, each at another moment.
+        assert!(held >= 2, "{held}");
+        let read: IndexedDirEntries = de(&read.0?);
+        assert!(read.known_leader);
+        blocking.0?;
+        // With the last one too there is no leader until the hold ends.
+        let new = c.wait_leader(&but(&c, leader)).await?;
+        assert!(has(&c, new, "r"));
+        let last = but(&c, leader).into_iter().find(|i| *i != new).unwrap();
+        c.server(new).unwrap().shutdown().await;
+        let (write, took) = timed(last, "KVS.Apply", &kvs("set", "s", "")).await;
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if e == NO_LEADER),
+            "{write:?}"
+        );
+        at(took, HOLD, Duration::ZERO);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, ARC-7
+#[test]
 fn stale_read_without_raft_state_is_held() {
     let mut sim = sim(60);
     let opts = Opts {
