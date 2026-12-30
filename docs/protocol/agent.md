@@ -91,3 +91,42 @@ The agent **starts**, logs an error, and goes on without that entry. **The first
 
 - **M9-Q6** (a damaged store refuses the start): Consul does the opposite and loses the service, also in the catalog. A deviation on purpose. The files are plain JSON, so **M16's import (P2-Q7) can read them**.
 - **M9-Q7**: confirmed for the last status and for the TTL that starts anew. **Refuted** in two places: a TTL that ran out while the agent was down is `critical` at once in Consul, not one TTL late; and a check without a beat is `critical`, not in the status of its definition.
+
+## 7. Without a server (A6)
+
+`a6.py`: c1 has never seen a server; c2 has one until it is killed. Every route is asked twice, all at the same time.
+
+### 7.1 The answers
+
+| Route | No server known: never seen, or failed in the pool | The only server was killed less than 5 s ago |
+|---|---|---|
+| all that need a server (KV, catalog, health, session, txn, query, coordinate, operator, `status/*`, `internal/ui`, `event/fire`, `agent/connect/ca/roots`), read and write alike, also with `?stale`, `?consistent`, `?dc=other`, `?index=` | **500 `No known Consul servers`, at once** | 500 `rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection` after 9.7 to 9.9 s, also if the server was taken out of the list meanwhile |
+| `GET` and `PUT /v1/snapshot` | the same, at once | 500 `dial tcp 10.92.88.22:0->10.92.88.12:8300: i/o timeout` after 10.0 s |
+| `operator/raft/transfer-leader` | **503** `resolver error: resolver produced no addresses`, at once | 503 `connection error: desc = "transport: Error while dialing: dial tcp ...: connect: connection refused"`, at once |
+| `agent/*` but the CA roots, `event/list` | 200, as with a server | the same |
+| `/ui/` (off) | 404 | 404 |
+
+- **Nothing is held when no server is known**, not even for `rpc_hold_timeout`.
+- Catalog, health, session, query, coordinate and `internal/ui` errors come with `X-Consul-Index: 1`, `X-Consul-Knownleader: false`, `X-Consul-Lastcontact: 0` and `X-Consul-Query-Backend: blocking-query`; those of KV, `health/service/:name` and operator come without.
+- `agent/connect/ca/roots` waits as long as the others, but in most cases its text is `No known Consul servers` even then.
+- The server leaves the list when Serf calls it failed, some 5 s after the kill (`[INFO] agent.client: removing server: ...`). From then on the left column holds.
+
+**Health of a service from the stream or the cache** is the exception:
+
+| Request | Never seen a server | Had one, and had asked before |
+|---|---|---|
+| `health/service/own?cached` | 503 `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses` after 11.8 to 13.4 s | **200 with the last answer**, at once, `X-Cache: HIT`, `X-Consul-Knownleader: false` |
+| `health/service/own?index=5&wait=5s` | **200 `[]`** after the 5 s, `X-Consul-Knownleader: false` | 200 with the last answer, at once |
+| `catalog/services?cached` | 500 `No known Consul servers` | 200 with the last answer, `X-Cache: HIT`, and even `X-Consul-Knownleader: true` |
+
+### 7.2 What is registered meanwhile
+
+- Registrations, deregistrations and beats are answered 200 at once, work in `/v1/agent/*`, and are kept over a `kill -9` of the agent.
+- Each of them logs `[ERROR] agent.anti_entropy: failed to sync changes`, a full sync `failed to sync remote state: error="No known Consul servers"`.
+- All of it reaches the catalog when a server is there: 9.7 and 12.2 s after the start of the killed one, which includes its election. In one run a sync that met it before the election was refused with `rpc error making call: No cluster leader` and came again 3 s later. **A service that was deregistered without a server goes from the catalog then**, with its checks.
+- An agent that has never seen a server joins by `retry_join` every 30 s, and syncs 1.3 and 1.9 s after the join.
+- After a restart it finds the pool again through the members it knew (`serf/local.snapshot`), clients too.
+
+### 7.3 Rulings
+
+- **M9-Q5**, the case without a server: **refuted** in text and time. It is not `No cluster leader` but `No known Consul servers`, and it comes at once. The agent's own routes work on: confirmed.
