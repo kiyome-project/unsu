@@ -82,6 +82,24 @@ fn fixtures_compat_cli_is_a_command_of_unsu() {
     }
 }
 
+// req: SNAP-004
+#[test]
+fn fixtures_compat_snapshot_and_snapshot_records_are_commands_of_unsu() {
+    for (known, missing) in [("/nope", "reading /nope"), ("/dev/null", "reading /nofile")] {
+        xtask()
+            .args(["fixtures", "compat-snapshot", "--recorded=/nofile"])
+            .args(["--actual=a", "--known", known])
+            .assert()
+            .code(1)
+            .stderr(predicate::str::contains(missing));
+    }
+    xtask()
+        .args(["fixtures", "snapshot-records", "/nofile"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("reading /nofile"));
+}
+
 // req: DNS-001
 #[test]
 fn other_fixtures_commands_go_to_kiyome_xtask() {
