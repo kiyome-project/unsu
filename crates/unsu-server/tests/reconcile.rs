@@ -1421,16 +1421,24 @@ fn a_new_leader_after_a_restore_gives_the_agents_time_too() -> Result {
     sim.run()
 }
 
-/// Kills the leader `l` and starts it at once on its data; when it leads again. Its Raft is
-/// faster than its gossip: it leads before its pool has the members.
+/// Kills the leader `l` and starts it at once on its data; when it leads again, which is before its
+/// pool has `c1`: its Raft is faster than its gossip.
 async fn restart_the_leader(c: &Cluster, l: usize) -> Result<Instant> {
     let starts = c.starts(l);
     c.restart_node(l);
-    wait_until("the leader is back", || c.starts(l) > starts).await?;
-    wait_until("it leads", || {
-        c.node(l).is_some_and(|n| n.establishments() > 0)
-    })
-    .await?;
+    // It leads on in the first moment, and the pool follows some milliseconds later.
+    let leads = || {
+        c.node(l)
+            .filter(|n| c.starts(l) > starts && n.establishments() > 0)
+    };
+    let n = loop {
+        if let Some(n) = leads() {
+            break n;
+        }
+        tokio::time::sleep(support::TICK).await;
+    };
+    let members = n.membership().lan().members();
+    assert!(members.iter().all(|m| m.name != "c1"), "{members:?}");
     Ok(Instant::now())
 }
 
@@ -1470,24 +1478,73 @@ fn a_lone_server_that_restarts_keeps_the_agents() {
     a_leader_restarts(1);
 }
 
+/// unsu text (ruling M8-Q26).
+const ALONE: &str = "this leader sees no other living member";
+
 // req: WIRE-001, RFT-004
 #[test]
-fn a_member_that_is_gone_after_a_restart_is_reaped_after_an_interval() {
+fn a_lone_server_reaps_after_ten_minutes_without_a_member() {
     // ruling: M8-Q26
-    let mut sim = sim(200);
+    let mut sim = sim(700);
     let c = Cluster::start_nodes(&mut sim, &NodeOpts { n: 1, ..three() });
     let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 1);
     let cc = c.clone();
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
     sim.client("test", async move {
         let l = with_c1(&c, &mut c1).await?;
         with_locks(l, "c1").await?;
         isolate_agent("c1", 1);
         let led = restart_the_leader(&c, l).await?;
         sleep_until(led + 59 * SECOND).await;
+        assert_eq!(seen.count(Level::WARN, ALONE), 0);
+        sleep_until(led + 598 * SECOND).await;
         assert_eq!(left_of(&c, l, "c1"), WHOLE);
-        sleep_until(led + 62 * SECOND).await;
+        assert_eq!(seen.count(Level::WARN, ALONE), 1);
+        sleep_until(led + 602 * SECOND).await;
         assert_eq!(left_of(&c, l, "c1"), REAPED);
+        assert_eq!(seen.count(Level::WARN, ALONE), 1);
         Ok(())
     });
-    cc.run(&mut sim);
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
+// req: WIRE-001, RFT-004
+#[test]
+fn a_leader_cut_off_from_the_gossip_of_its_cluster_reaps_nothing() -> Result {
+    // ruling: M8-Q26: `s3` has another gossip key than the others, and leads by Raft all the same.
+    let mut sim = sim(900);
+    let key = format!("encrypt = \"{}AQE=\"", "AQEB".repeat(10));
+    let opts = NodeOpts {
+        host_hcl: vec![String::new(), String::new(), key],
+        ..three()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 2);
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        if established(&c, &c.all()).await? == 3 {
+            transfer_leader(3).await?;
+        }
+        let l = established(&c, &[1, 2]).await?;
+        c1.join().await?;
+        within(5 * SECOND, "c1 is registered", || {
+            serf_health(&c, l, "c1").is_some()
+        })
+        .await?;
+        with_locks(l, "c1").await?;
+        let to = node_uuid(3).to_string();
+        support::transfer_to(l, Some(&to)).await??;
+        established(&c, &[3]).await?;
+        assert_eq!(support::alive(&c, 3), 1);
+        let led = Instant::now();
+        sleep_until(led + 700 * SECOND).await;
+        assert_eq!(c.leader(&c.all()), Some(3));
+        assert_eq!(left_of(&c, 3, "c1"), WHOLE);
+        assert_eq!(seen.count(Level::WARN, ALONE), 1, "{:?}", seen.lines());
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || sim.run())
 }

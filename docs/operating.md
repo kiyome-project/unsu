@@ -675,3 +675,10 @@ Keys that unsu knows but does not use yet are listed in the log at the start.
 ## Consul client agents beside unsu servers
 
 Set `use_streaming_backend = false` on every Consul (Go) client agent. Without it, blocking and cached reads of `/v1/health/service/<name>` through such an agent fail with a 500, and after a while they answer `[]` with a 200, as if the service had no instances.
+
+### When the node of an agent is removed
+
+An agent that leaves, or that stays failed for 72 hours, loses its node, with its services, checks and sessions, as in Consul. A leader also removes the nodes that have no agent in its member list. **What differs from Consul:**
+
+- **A new leader does that only 60 seconds after it began to lead**, as after a restart its member list may still be empty. Consul does it at once. The price: the node of an agent that left while no server led stays up to 60 seconds longer, and as passing, so DNS gives it out for that time.
+- **A leader that sees no other living member removes none of them.** Then its own gossip is broken, not the agents. It logs `this leader sees no other living member` once: check `encrypt`, port 8301 and `retry_join` on that server. A server that is alone in its cluster removes them after 10 minutes, as its agents may really be gone.
