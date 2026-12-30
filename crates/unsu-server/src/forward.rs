@@ -21,7 +21,7 @@ use crate::server::leading;
 
 // rpc.md §1: the TLS upgrade byte and the msgpack-RPC yamux session byte.
 const RPC_TLS: u8 = 0x03;
-const RPC_MULTIPLEX_V2: u8 = 0x04;
+pub(crate) const RPC_MULTIPLEX_V2: u8 = 0x04;
 
 /// The streams of one forwarding session (ruling M4c-Q60).
 const STREAMS: usize = 256;

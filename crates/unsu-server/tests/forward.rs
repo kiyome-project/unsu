@@ -524,21 +524,10 @@ fn a_call_that_the_dead_leader_refuses_waits_for_the_next_one() {
             timed(f, "KVS.Get", &one),
             timed(f, "KVS.Get", &wait),
         );
-        let mut held = 0;
         for (answer, took) in [w0, w1, w2] {
-            match answer {
-                Ok(set) => assert!(!de::<bool>(&set)),
-                // One that dials the old leader when the next one comes, for all it knows was sent.
-                Err(CallError::Remote(e)) if e.ends_with("the leader changed during the call") => {
-                    continue;
-                }
-                Err(e) => panic!("{e:?}"),
-            }
+            assert!(!de::<bool>(&answer?));
             assert!(took > Duration::from_millis(500) && took < HOLD, "{took:?}");
-            held += 1;
         }
-        // They dial every 250 ms, each at another moment.
-        assert!(held >= 2, "{held}");
         let read: IndexedDirEntries = de(&read.0?);
         assert!(read.known_leader);
         blocking.0?;

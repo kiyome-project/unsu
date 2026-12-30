@@ -174,7 +174,10 @@ pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
 /// the frame; one per connection),
 /// and their peer IP and first byte.
 #[derive(Clone, Default)]
-pub struct TapNet(Option<(Frames, Accepted)>);
+pub struct TapNet(Option<(Frames, Accepted)>, Dials);
+
+/// The address that refuses a host's dials, if one does, and how many it refused.
+pub type Dials = Arc<Mutex<(Option<String>, usize)>>;
 
 impl Net for TapNet {
     type Stream = Tap;
@@ -187,6 +190,13 @@ impl Net for TapNet {
     }
 
     async fn connect(&self, addr: &str) -> io::Result<Tap> {
+        {
+            let mut dials = self.1.lock().unwrap();
+            if dials.0.as_deref() == Some(addr) {
+                dials.1 += 1;
+                return Err(io::ErrorKind::ConnectionRefused.into());
+            }
+        }
         Ok(Tap::new(TurmoilNet.connect(addr).await?, None))
     }
 }
@@ -315,6 +325,7 @@ pub struct Cluster {
     frames: Vec<Frames>,
     /// The connections each host accepted.
     accepted: Vec<Accepted>,
+    dials: Vec<Dials>,
 }
 
 impl Cluster {
@@ -342,6 +353,7 @@ impl Cluster {
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
             accepted: (0..n).map(|_| Accepted::default()).collect(),
+            dials: (0..n).map(|_| Dials::default()).collect(),
         };
         let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
         for i in 1..=n {
@@ -404,7 +416,8 @@ impl Cluster {
                         ids(),
                     );
                     let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
-                    let server = Server::start(TapNet(tap), listener, opts, env).await?;
+                    let server =
+                        Server::start(TapNet(tap, c.dials(i)), listener, opts, env).await?;
                     c.servers.lock().unwrap().insert(i, server);
                     std::future::pending::<()>().await;
                     Ok(())
@@ -424,6 +437,10 @@ impl Cluster {
 
     pub fn frames(&self, i: usize) -> &Frames {
         &self.frames[i - 1]
+    }
+
+    pub fn dials(&self, i: usize) -> Dials {
+        Arc::clone(&self.dials[i - 1])
     }
 
     /// The peer IP and first byte of each connection host `i` accepted.
@@ -690,6 +707,7 @@ impl Cluster {
             requests: Arc::default(),
             frames: Vec::new(),
             accepted: Vec::new(),
+            dials: Vec::new(),
         };
         for _ in 0..opts.n {
             cluster.add_node(sim, opts);
