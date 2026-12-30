@@ -647,7 +647,7 @@ async fn a_refused_node_holds_up_the_other_refusals() {
     assert_eq!(node + 1, writes.len(), "{writes:?}");
 }
 
-// req: AE-001, OBS-001
+// req: AE-001
 #[tokio::test(start_paused = true)]
 async fn ten_minutes_without_a_server() {
     let set = agent("").await;

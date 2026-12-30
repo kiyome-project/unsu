@@ -254,7 +254,7 @@ fn the_services_come_back_after_a_restore() {
     });
 }
 
-// req: AE-003, AGT-004, OBS-001
+// req: AE-003, AGT-004
 #[test]
 fn a_name_with_another_node_id_is_left_alone() {
     let logs = support::capture::Logs::default();
@@ -282,7 +282,7 @@ fn a_name_with_another_node_id_is_left_alone() {
     tracing::subscriber::with_default(logs, run);
 }
 
-// req: AE-001, OBS-001
+// req: AE-001
 #[test]
 fn ten_minutes_without_a_server_are_a_line_a_minute() {
     let logs = support::capture::Logs::default();
