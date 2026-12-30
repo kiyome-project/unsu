@@ -1829,8 +1829,12 @@ fn an_open_gossip_pool_warns_on_a_public_bind() {
         for (line, pool) in got.iter().zip(*pools) {
             assert!(line.contains(pool) && !line.contains("dW5z"), "{line}");
         }
+        // A client agent has the LAN pool only.
         cfg.server = false;
-        assert_eq!(start_warnings(&cfg), [""; 0]);
+        let mut got = start_warnings(&cfg);
+        got.retain(|w| w.contains("any host that reaches it can join"));
+        assert_eq!(got.len(), usize::from(pools.contains(&lan)), "{got:?}");
+        assert!(got.iter().all(|w| w.contains(lan)), "{got:?}");
     }
 }
 
