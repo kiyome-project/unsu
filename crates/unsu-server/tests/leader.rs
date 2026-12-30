@@ -15,10 +15,11 @@ use std::time::Duration;
 
 use kiyome_gossip::MemberStatus;
 use support::{
-    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, rpc, sim, wait_until,
-    within,
+    Cluster, NodeOpts, Result, addr, archive_with, capture, enc, heal, host, isolate, rpc, sim,
+    wait_until, within,
 };
 use tokio::sync::broadcast::error::RecvError;
+use tracing::Level;
 use unsu_server::GossipEvent;
 use unsu_structs::{CoordinateCoordinate, CoordinateUpdateRequest, Session, SessionRequest};
 
@@ -256,6 +257,48 @@ fn a_restarted_leader_and_an_added_node_start_without_subsystems() {
         Ok(())
     });
     c.run(&mut sim);
+}
+
+// req: RFT-004
+#[test]
+fn a_leader_logs_that_its_majority_is_gone_and_back() {
+    // ruling: M8-Q29
+    const GONE: &str = "no majority of the voters answers: this server no longer leads";
+    const BACK: &str = "a majority of the voters answers again: this server leads";
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = established(&c, &c.all()).await?;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let others: Vec<usize> = c.all().into_iter().filter(|f| *f != l).collect();
+        c.crash(others[0]);
+        // Before cleanup makes it a cluster of two.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let count = || {
+            let gone = seen.count(Level::WARN, GONE);
+            (gone, seen.count(Level::INFO, BACK))
+        };
+        assert_eq!(count(), (0, 0), "two of three are enough");
+        c.crash(others[1]);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(count(), (1, 0));
+        let lines = seen.lines();
+        let line = lines.iter().find(|x| x.contains(GONE)).unwrap();
+        assert!(line.contains(&host(others[1])), "{line}");
+        c.restart(others[1]);
+        within(Duration::from_secs(20), "the majority is back", || {
+            count() == (1, 1)
+        })
+        .await?;
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(count(), (1, 1));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
 }
 
 // req: RFT-004, ARC-3

@@ -18,10 +18,10 @@ use tracing::{error, info, warn};
 use unsu_fsm::{Applied, MessageType, STATE_FULL};
 use unsu_rpc::group_hex;
 use unsu_state::{Data, folds_equal, node_key};
-use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest, Weights};
+use unsu_structs::{DeregisterRequest, HealthCheck, Node, NodeService, RegisterRequest, Weights};
 
 use crate::endpoints::entry;
-use crate::gossip::{GROUP_TAG, GossipEvent, MemberView, UNSU_TAG};
+use crate::gossip::{GROUP_TAG, GossipEvent, MemberView, UNSU_TAG, WAN_TAG};
 use crate::group::{GroupTag, Groups, LOOK_AGAIN};
 use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
@@ -30,6 +30,9 @@ use crate::server::{ADDRESS_TAKEN, Server};
 
 /// How often every member is reconciled; the timer is armed again after each reconcile.
 pub(crate) const RECONCILE_INTERVAL: Duration = Duration::from_secs(60); // server.md §10
+
+/// How long a lone server without another living member keeps the nodes that are no members.
+const ALONE: Duration = Duration::from_secs(600); // ruling: M8-Q26
 
 /// The node check of every member (`server.md` §10).
 const SERF_CHECK: &str = "serfHealth"; // server.md §10
@@ -113,6 +116,9 @@ fn build_version(m: &MemberView) -> String {
     build.split(':').next().unwrap_or("").to_owned()
 }
 
+/// Pairs of a catalog node.
+type Pairs = Option<IndexMap<String, String>>;
+
 /// The LAN members at the start of a full reconcile, and the groups they showed then.
 type Seen<'a> = (&'a [MemberView], &'a Groups);
 
@@ -156,28 +162,39 @@ impl Reconciler {
     /// until `stop`. Each handler is awaited before the next, so membership changes are made one
     /// at a time (ruling M4d-Q34). Lost events are logged; the next reconcile repairs them.
     ///
-    /// Right after a restore (`restored`) no reconcile reaps for a whole interval: the agents of the
-    /// restored nodes may still be about to join (ruling M8-Q15). The members are reconciled at once
-    /// all the same, as the state restored can be from before they joined.
+    /// For the first interval no reconcile reaps: the pool of a leader that has just started may not
+    /// have the members yet (ruling M8-Q26), and after a restore the agents of the restored nodes may
+    /// still be about to join (ruling M8-Q15). The members are reconciled at once all the same.
+    /// Later none reaps while the pool cannot tell who is gone ([`Self::can_tell`]).
     pub(crate) async fn run(
         self,
-        restored: bool,
         stop: CancellationToken,
         mut events: broadcast::Receiver<GossipEvent>,
         clock: Arc<dyn Clock>,
         state: Arc<LeaderState>,
     ) {
-        let wait = if restored {
-            RECONCILE_INTERVAL
-        } else {
-            Duration::ZERO
-        };
-        let reaps_from = clock.monotonic().saturating_add(wait);
+        let reaps_from = clock.monotonic().saturating_add(RECONCILE_INTERVAL);
         stop.run_until_cancelled(async move {
+            let (mut alone_from, mut told) = (None, false);
             loop {
                 // Read before the pass, which adds no server while it holds.
                 let open = self.server.group_open();
-                self.reconcile_all(clock.monotonic() >= reaps_from).await;
+                let now = clock.monotonic();
+                let can_tell = self.can_tell(now, &mut alone_from);
+                if can_tell {
+                    told = false;
+                } else if now >= reaps_from && !told {
+                    let nodes = self.gone(&self.lan.members()).len();
+                    if nodes > 0 {
+                        told = true;
+                        // unsu text
+                        warn!(
+                            nodes,
+                            "this leader sees no other living member, so it keeps the nodes that are no members: check the encrypt key, port 8301 and retry_join"
+                        );
+                    }
+                }
+                self.reconcile_all(now >= reaps_from && can_tell).await;
                 state.reconciles.fetch_add(1, Ordering::SeqCst);
                 let left = reaps_from.saturating_sub(clock.monotonic());
                 let mut tick = clock.sleep(if left.is_zero() {
@@ -225,6 +242,34 @@ impl Reconciler {
         .await;
     }
 
+    /// Whether a node that is no member is taken for gone at `now` (ruling M8-Q26): not while the
+    /// pool has no other living member. With other servers in the Raft configuration the pool is
+    /// wrong then, not the agents; those of a lone server may be gone, so it waits for [`ALONE`].
+    /// `alone_from` is when a pass first saw the pool so.
+    fn can_tell(&self, now: Duration, alone_from: &mut Option<Duration>) -> bool {
+        let own = self.lan.local_name();
+        let other = |m: &MemberView| m.status == MemberStatus::Alive && m.name != own;
+        if self.lan.members().iter().any(other) {
+            *alone_from = None;
+            return true;
+        }
+        let since = *alone_from.get_or_insert(now);
+        let (_, servers) = self.server.nodes();
+        servers.len() <= 1 && now.saturating_sub(since) >= ALONE
+    }
+
+    /// The catalog's nodes with a `serfHealth` check that are none of `members`.
+    fn gone(&self, members: &[MemberView]) -> BTreeSet<String> {
+        // server.md §5.6: a catalog node is one with a member of its name in another spelling; the
+        // pool's own members are told apart by their exact names.
+        let nodes: BTreeSet<String> = members.iter().map(|m| node_key(&m.name)).collect();
+        let snap = self.server.reader().snapshot();
+        snap.checks_in_state("any")
+            .filter(|c| folds_equal(&c.check_id, SERF_CHECK) && !nodes.contains(&node_key(&c.node)))
+            .map(|c| c.node.clone())
+            .collect()
+    }
+
     /// Waits until the group has an ID in the log ([`Server::group_open`]).
     async fn named(&self) {
         let mut metrics = self.server.metrics();
@@ -263,22 +308,10 @@ impl Reconciler {
         if !reaps {
             return;
         }
-        // server.md §5.6: a catalog node is one with a member of its name in another spelling; the
-        // pool's own members are told apart by their exact names.
-        let nodes: BTreeSet<String> = names.iter().map(|n| node_key(n)).collect();
-        let gone: BTreeSet<String> = {
-            let snap = self.server.reader().snapshot();
-            snap.checks_in_state("any")
-                .filter(|c| {
-                    folds_equal(&c.check_id, SERF_CHECK) && !nodes.contains(&node_key(&c.node))
-                })
-                .map(|c| c.node.clone())
-                .collect()
-        };
         // ruling: a synthesised member is reaped as a plain node, never removed from
         // Raft; a catalog write is unauthenticated, and Raft members unknown to Serf are
         // autopilot's (server.md §9.6 (2)).
-        for node in gone {
+        for node in self.gone(&members) {
             // The members were read before the writes above, and before a transfer that began since.
             // Behind a restore that this term's subsystems have yet to end for, no node is gone.
             let back = |_: &Data| {
@@ -287,7 +320,7 @@ impl Reconciler {
                         .lan
                         .members()
                         .iter()
-                        .any(|m| folds_equal(&m.name, &node) && m.status == MemberStatus::Alive)
+                        .any(|m| folds_equal(&m.name, &node) && m.status != MemberStatus::Left)
             };
             if let Err(e) = self.deregister(&node, "reaped", back).await {
                 error!(member = ?logged(&node), error = ?logged(&e), "failed to reconcile member");
@@ -456,7 +489,9 @@ impl Reconciler {
         let service = version.map(|v| consul_service(m, v));
         let current = |snap: &Data| {
             other_id(m, snap).is_none()
-                && snap.node(&m.name).is_some_and(|n| n.address == ip)
+                && snap.node(&m.name).is_some_and(|n| {
+                    n.address == ip && node_fields(m, Some(n)) == (n.meta.clone(), n.tagged_addresses.clone())
+                })
                 && service.as_ref().is_none_or(|s| {
                     snap.node_service(&m.name, CONSUL_SERVICE)
                         .is_some_and(|c| c.meta == s.meta)
@@ -518,16 +553,7 @@ impl Reconciler {
                     .map(str::to_owned);
             }
             // The node's own fields as they are now: its agent may have written them since.
-            let (node_meta, tagged_addresses) = match node {
-                Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
-                None => (
-                    Some(IndexMap::from([(
-                        "consul-version".to_owned(), // server.md §5.1
-                        build_version(m),
-                    )])),
-                    None,
-                ),
-            };
+            let (node_meta, tagged_addresses) = node_fields(m, node.map(|n| &**n));
             Some(RegisterRequest {
                 node: m.name.clone(),
                 id: id_tag(m).to_owned(),
@@ -985,6 +1011,39 @@ fn same_id(a: &str, b: &str) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => folds_equal(a, b),
     }
+}
+
+/// The `Meta` and the `TaggedAddresses` of the node of alive member `m`: those that `node` has, of a
+/// new one the version (`server.md` §5.1). An unsu server has no agent that writes its own, so it
+/// gets here what the agent of a Consul server writes (ruling M8-Q29).
+fn node_fields(m: &MemberView, node: Option<&Node>) -> (Pairs, Pairs) {
+    let (mut meta, mut tagged) = match node {
+        Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
+        None => (
+            Some(IndexMap::from([(
+                "consul-version".to_owned(),
+                build_version(m),
+            )])),
+            None,
+        ),
+    };
+    if m.tags.contains_key(UNSU_TAG) {
+        let segment = "consul-network-segment".to_owned();
+        meta.get_or_insert_default().entry(segment).or_default();
+        let lan = m.addr.ip();
+        let wan = m.tags.get(WAN_TAG).and_then(|ip| ip.parse().ok());
+        let tagged = tagged.get_or_insert_default();
+        for (name, ip) in [("lan", lan), ("wan", wan.unwrap_or(lan))] {
+            tagged.insert(name.to_owned(), ip.to_string());
+            let v4 = format!("{name}_ipv4");
+            if ip.is_ipv4() {
+                tagged.insert(v4, ip.to_string());
+            } else {
+                tagged.shift_remove(&v4);
+            }
+        }
+    }
+    (meta, tagged)
 }
 
 /// The `consul` service of server `m` (`server.md` §5.1).
@@ -1889,6 +1948,17 @@ mod tests {
             s.0.transfers.send_modify(|t| t.running = true);
             tokio::join!(r.reconcile_all(true), comes_back(&lan, &c1, &s));
             assert!(s.reader().snapshot().node("c1").is_some());
+            // Nor one that is seen for the first time as failed: it turns critical.
+            lan.0.lock().unwrap().clear();
+            s.0.transfers.send_modify(|t| t.running = true);
+            let failed = member("c1", MemberStatus::Failed, &[]);
+            tokio::join!(r.reconcile_all(true), comes_back(&lan, &failed, &s));
+            assert!(s.reader().snapshot().node("c1").is_some());
+            r.reconcile_all(true).await;
+            assert_eq!(
+                serf_check(&s.reader().snapshot(), "c1").unwrap().status,
+                CRITICAL
+            );
             // Without it, the next reconcile reaps it.
             lan.0.lock().unwrap().clear();
             r.reconcile_all(true).await;
@@ -2471,6 +2541,43 @@ mod tests {
         });
         assert_eq!(count(&logs, SHARED), 1);
         assert_eq!(count(&logs, REPLACED), 0);
+    }
+
+    // req: CAT-001
+    #[test]
+    fn a_server_gets_the_fields_that_its_agent_would_write() {
+        // ruling: M8-Q29
+        let pairs = |p: &[(&str, &str)]| {
+            let p = p.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
+            Some(p.collect::<IndexMap<_, _>>())
+        };
+        let client = member("c", MemberStatus::Alive, &[]);
+        let version = ("consul-version", "2.1.1");
+        assert_eq!(node_fields(&client, None), (pairs(&[version]), None));
+        let mut server = member(
+            "s",
+            MemberStatus::Alive,
+            &[(UNSU_TAG, "1"), (WAN_TAG, "::1")],
+        );
+        let segment = ("consul-network-segment", "");
+        let v4 = [("lan", "192.0.2.7"), ("lan_ipv4", "192.0.2.7")];
+        let (meta, tagged) = node_fields(&server, None);
+        assert_eq!(meta, pairs(&[version, segment]));
+        assert_eq!(tagged, pairs(&[v4[0], v4[1], ("wan", "::1")]));
+        // What somebody else entered stays.
+        let node = Node {
+            meta: pairs(&[("rack", "r1"), segment]),
+            tagged_addresses: pairs(&[("own", "x"), ("wan_ipv4", "192.0.2.9"), v4[0]]),
+            ..Node::default()
+        };
+        let (meta, tagged) = node_fields(&server, Some(&node));
+        assert_eq!(meta, node.meta);
+        assert_eq!(tagged, pairs(&[("own", "x"), v4[0], v4[1], ("wan", "::1")]));
+        // No address: that of the LAN.
+        server.tags.insert(WAN_TAG.into(), "x".into());
+        let (_, tagged) = node_fields(&server, None);
+        let wan = [("wan", "192.0.2.7"), ("wan_ipv4", "192.0.2.7")];
+        assert_eq!(tagged, pairs(&[v4[0], v4[1], wan[0], wan[1]]));
     }
 
     // req: RFT-004, CAT-001
@@ -3221,7 +3328,7 @@ mod tests {
             let r = Reconciler::new(s.clone(), lan);
             let running = [
                 tokio::spawn(naming),
-                tokio::spawn(r.run(false, stop.clone(), rx, clock, Arc::clone(&state))),
+                tokio::spawn(r.run(stop.clone(), rx, clock, Arc::clone(&state))),
             ];
             tokio::time::sleep(Duration::from_millis(7500)).await;
             assert!(s.group_open());
@@ -3251,8 +3358,8 @@ mod tests {
 
     // req: RFT-004, SNAP-001
     #[test]
-    fn a_reconcile_soon_after_a_restore_reaps_nothing() {
-        // ruling: M8-Q15
+    fn a_new_leader_reaps_nothing_for_an_interval() {
+        // ruling: M8-Q15, M8-Q26
         let mut sim = sim(120);
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
@@ -3260,7 +3367,10 @@ mod tests {
             c.wait_leader(&[1]).await?;
             let s = c.server(1).unwrap();
             s.propose_group(s.group().unwrap_or(OURS)).await?;
-            let r = Reconciler::new(s.clone(), Arc::new(Fake::from(vec![])));
+            // Without another member nothing would be reaped.
+            let id = uuid::Uuid::from_u128(8).to_string();
+            let other = member("other", MemberStatus::Alive, &[("id", &id)]);
+            let r = Reconciler::new(s.clone(), Arc::new(Fake::from(vec![other])));
             let there = {
                 let s = s.clone();
                 move || s.reader().snapshot().node("old").is_some()
@@ -3272,7 +3382,7 @@ mod tests {
             let (stop, state) = (CancellationToken::new(), Arc::new(LeaderState::default()));
             let passes = || state.reconciles.load(Ordering::SeqCst);
             let (_events, rx) = broadcast::channel(8);
-            let running = tokio::spawn(r.run(true, stop.clone(), rx, clock, Arc::clone(&state)));
+            let running = tokio::spawn(r.run(stop.clone(), rx, clock, Arc::clone(&state)));
             tokio::time::sleep(Duration::from_secs(40)).await;
             // The living members are looked at at once.
             assert_eq!((passes(), there()), (1, true));

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics, RaftState, ServerState};
+use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics, ServerState};
 use kiyome_rpc::{CallError, EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
@@ -429,9 +429,14 @@ impl Server {
 
     /// When this server votes for another one: a lease after its election.
     async fn own_lease_ends(&self) -> Instant {
-        let elected = self.0.raft.with_raft_state(RaftState::vote_last_modified);
-        let elected = elected.await.ok().flatten();
-        elected.map_or_else(Instant::now, |at| at + self.lease())
+        let lease = self.lease();
+        // What is left goes by Raft's clock, which in a simulation is not the caller's.
+        let left = self.0.raft.with_raft_state(move |state| {
+            let ends = state.vote_last_modified()? + lease;
+            Some(ends.saturating_duration_since(Instant::now()))
+        });
+        let left = left.await.ok().flatten().unwrap_or_default();
+        Instant::now() + left
     }
 
     /// Waits until the voter `id` has all of this server's log, or this server leads no more. The

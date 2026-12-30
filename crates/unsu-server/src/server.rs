@@ -43,7 +43,7 @@ use unsu_structs::go::quote;
 
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
-use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, QuorumAck, forwarder};
+use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, Peer, QuorumAck, forwarder};
 use crate::gossip::keyring_file;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
@@ -53,6 +53,7 @@ use crate::raft::{
     APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig,
     UNSU_RAFT_FRAME, has_pair, logged, sync_dir,
 };
+use crate::rare::Rare;
 use crate::session_ttl::SessionTimers;
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -714,6 +715,9 @@ pub(crate) struct Inner {
     pub(crate) writes: Arc<Semaphore>,
     /// The reads inside `block` now.
     pub(crate) blocking_reads: AtomicUsize,
+    /// The leader that refused the last dial, and when it was last asked (ruling M8-Q28).
+    pub(crate) refused: Mutex<Option<(Peer, tokio::time::Instant)>>,
+    pub(crate) refused_line: Rare,
     /// The read budget of `0x04` sessions (ruling M4c-Q33).
     pub(crate) listener_budget: Arc<Semaphore>,
     /// When a request of a leader was last accepted (rulings M4c-Q62, Q71, M5-Q9).
@@ -807,6 +811,13 @@ impl Server {
         let raft_dir = data_dir.join("raft");
         // First: its file lock keeps a second process from changing the running server's files.
         let mut log = open_log(&raft_dir)?;
+        // ruling: M8-Q29: Consul's way back after most servers are lost.
+        if raft_dir.join("peers.json").exists() {
+            // unsu text
+            tracing::warn!(
+                "raft/peers.json in the data directory is not read: see \"Most servers are lost for good\" in docs/operating.md"
+            );
+        }
         // Before `Machine::open`, whose refusal can send the operator to another version of unsu:
         // that one must not start under a wrong node ID.
         let group = open_group(&mut log, data_dir, &opts).await?;
@@ -862,6 +873,8 @@ impl Server {
             propose_timeout: opts.propose_timeout,
             forward: Arc::new(forward),
             blocking_reply_budget: replies,
+            refused: Mutex::default(),
+            refused_line: Rare::default(),
             last_contact: Mutex::new(None),
             raft_started,
             health: Mutex::default(),

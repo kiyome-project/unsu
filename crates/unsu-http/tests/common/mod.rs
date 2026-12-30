@@ -69,7 +69,7 @@ impl Three {
     }
 }
 
-fn cluster(sim: &mut turmoil::Sim<'_>, n: usize, hcl: &str) -> support::Cluster {
+pub fn cluster(sim: &mut turmoil::Sim<'_>, n: usize, hcl: &str) -> support::Cluster {
     let opts = support::Opts {
         hcl: hcl.into(),
         ..support::Opts::default()

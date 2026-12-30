@@ -16,8 +16,8 @@ mod txn;
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, MutexGuard, PoisonError};
 
 use kiyome_codec::Options;
 use kiyome_rpc::{
@@ -36,9 +36,10 @@ use unsu_rpc::{
 use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
-use crate::forward::{Leader, Peer};
+use crate::forward::{Leader, Peer, RPC_MULTIPLEX_V2};
 use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
 use crate::offload::{Kind, LARGE, offload};
+use crate::raft::logged;
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
@@ -170,6 +171,11 @@ fn rest_of(
     request.encode().map(Body::new)
 }
 
+/// Whether the call that failed with `e` was not sent at all: only dialling is refused so.
+fn unsent(e: &CallError) -> bool {
+    matches!(e, CallError::Io(e) if e.kind() == io::ErrorKind::ConnectionRefused)
+}
+
 fn leader_changed() -> ChargedReply {
     Err(ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
 }
@@ -283,8 +289,8 @@ impl Server {
                             None => self.forward(&leader, method, &body, false, until).await,
                         };
                         match answer {
-                            // ruling: M4d-Q107: not taken, so held here, without its slot, as a
-                            // call without a leader.
+                            // ruling: M4d-Q107, M8-Q28: not taken, so held here, without its slot,
+                            // as a call without a leader.
                             Some(Err(e)) if e.text.strip_prefix(FORWARDED) == Some(LEAVING) => {
                                 drop(write_slot);
                                 if blocking.is_some() && held_until.is_none() {
@@ -297,6 +303,7 @@ impl Server {
                                 if self.led_by_other(&leader, again).await {
                                     held_until = None;
                                 } else if again == until {
+                                    self.log_refusal(&leader);
                                     return no_leader();
                                 }
                                 continue;
@@ -563,8 +570,9 @@ impl Server {
     /// The leader's reply to the client's `body`, or the call's failure with one prefix
     /// (`rpc.md` §9.4, ruling M4c-Q60), ended at `until` (ruling M4c-Q82). `None` when this
     /// server sees another leader first: the sessions to `leader` are dropped, and so is the
-    /// call. A client that goes away or resets its stream drops this future too, and with it
-    /// the stream to the leader, which drops its call in turn (ruling M4c-Q89).
+    /// call. While the leader refuses connections nothing is sent, and the answer is [`LEAVING`]
+    /// ([`Server::refuses`]). A client that goes away or resets its stream drops this future too,
+    /// and with it the stream to the leader, which drops its call in turn (ruling M4c-Q89).
     async fn forward(
         &self,
         leader: &Peer,
@@ -573,6 +581,9 @@ impl Server {
         blocking: bool,
         until: Instant,
     ) -> Option<Forwarded> {
+        if self.refuses(leader).await {
+            return Some(Err(prefixed(CallError::Remote(LEAVING.to_owned()))));
+        }
         let addr = &leader.addr;
         // ruling: M4d-Q118: named by each call, as the server at `addr` may be a new one.
         let method = format!("{}@{}", method.name(), self.target(leader));
@@ -591,7 +602,61 @@ impl Server {
                 return None;
             }
         };
-        Some(called.map(HeldReply::into_charged).map_err(prefixed))
+        let refused = |e| {
+            // ruling: M8-Q28: held as a call that the leader puts off.
+            let e = if unsent(&e) {
+                *self.refusal() = Some((leader.clone(), Instant::now()));
+                CallError::Remote(LEAVING.to_owned())
+            } else {
+                e
+            };
+            prefixed(e)
+        };
+        Some(called.map(HeldReply::into_charged).map_err(refused))
+    }
+
+    fn refusal(&self) -> MutexGuard<'_, Option<(Peer, Instant)>> {
+        let refused = self.0.refused.lock();
+        refused.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a call to `leader` is to be held without a dial of its own, as `leader` refused the
+    /// last one: every [`ASK_AGAIN`] one call dials for all. Many calls would wait for each other's
+    /// dials else, and one that waits so when the next leader comes, for all it knows was sent
+    /// (ruling M8-Q28).
+    async fn refuses(&self, leader: &Peer) -> bool {
+        match &mut *self.refusal() {
+            Some((by, asked)) if by == leader => {
+                if asked.elapsed() < ASK_AGAIN {
+                    return true;
+                }
+                *asked = Instant::now();
+            }
+            _ => return false,
+        }
+        let dial = self.0.forward.dial(&leader.addr, RPC_MULTIPLEX_V2);
+        let dialled = tokio::time::timeout(ASK_AGAIN, dial).await;
+        if matches!(dialled, Ok(Err(e)) if e.kind() == io::ErrorKind::ConnectionRefused) {
+            return true;
+        }
+        self.refusal().take_if(|(by, _)| by == leader);
+        // Nothing is sent yet: a call that another leader takes now is routed again.
+        self.led_by_other(leader, Instant::now()).await
+    }
+
+    /// Says so if the call was held because only the way to `leader` is closed, which the client
+    /// cannot know from its answer (ruling M8-Q28): a follower hears from one that leads several
+    /// times a second.
+    fn log_refusal(&self, leader: &Peer) {
+        let refused = matches!(&*self.refusal(), Some((by, _)) if by == leader);
+        let age = self.last_contact_age();
+        if refused
+            && age.is_some_and(|age| age < std::time::Duration::from_secs(1))
+            && let Some(left_out) = self.0.refused_line.due()
+        {
+            // unsu text
+            tracing::warn!(leader = ?logged(&leader.addr), left_out, "the leader is heard from, but refuses the connections of this server: look for a firewall on the way to its RPC port");
+        }
     }
 
     /// Runs `request`'s method on this server.
@@ -1392,6 +1457,27 @@ mod tests {
         }
     }
 
+    // req: WIRE-004
+    #[test]
+    fn only_a_refused_connection_is_unsent() {
+        // ruling: M8-Q28
+        use std::io::{Error, ErrorKind as Kind};
+
+        assert!(unsent(&CallError::Io(Kind::ConnectionRefused.into())));
+        for kind in [
+            Kind::ConnectionReset,
+            Kind::ConnectionAborted,
+            Kind::BrokenPipe,
+            Kind::UnexpectedEof,
+            Kind::NotConnected,
+            Kind::TimedOut,
+        ] {
+            assert!(!unsent(&CallError::Io(Error::from(kind))), "{kind}");
+        }
+        assert!(!unsent(&CallError::Timeout));
+        assert!(!unsent(&CallError::Remote("Connection refused".into())));
+    }
+
     // req: FSM-2
     #[test]
     fn internal_failures_answer_a_fixed_text() {
@@ -1411,6 +1497,87 @@ mod tests {
             )),
             "raft apply failed: internal error: raft"
         );
+    }
+
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn one_dial_asks_for_all_calls_whether_the_leader_still_refuses() {
+        // ruling: M8-Q28: only the way from the follower to the leader is closed.
+        use std::time::Duration;
+
+        use unsu_structs::{DirEntry, KVSRequest, KeyRequest};
+
+        use crate::support::{Cluster, Opts, addr, capture, enc, rpc, sim, wait_until};
+
+        const HOLD: Duration = Duration::from_secs(7); // config.md §5.7
+        // unsu text
+        const REFUSED: &str =
+            "the leader is heard from, but refuses the connections of this server";
+        let logs = capture::Logs::default();
+        let seen = logs.clone();
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let leader = c.wait_leader(&c.all()).await?;
+            let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+            let s = c.server(f).unwrap();
+            wait_until("the leader", || s.leader_addr() == Some(addr(leader))).await?;
+            c.dials(f).lock().unwrap().0 = Some(addr(leader));
+            s.0.forward.forget(&addr(leader));
+            let call = |n: u32| {
+                let key = format!("k{n}");
+                let (method, body) = if n.is_multiple_of(4) {
+                    let set = KVSRequest {
+                        op: "set".into(),
+                        dir_ent: DirEntry {
+                            key,
+                            ..DirEntry::default()
+                        },
+                        ..KVSRequest::default()
+                    };
+                    ("KVS.Apply", enc(&set))
+                } else {
+                    let get = KeyRequest {
+                        key,
+                        ..KeyRequest::default()
+                    };
+                    ("KVS.Get", enc(&get))
+                };
+                tokio::spawn(async move {
+                    let start = Instant::now();
+                    (rpc(&addr(f), method, &body).await, start.elapsed())
+                })
+            };
+            let warned = || seen.count(tracing::Level::WARN, REFUSED);
+            let mut calls = vec![call(1)];
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            calls.extend((0..200).map(call));
+            for call in calls {
+                let (answer, took) = call.await?;
+                assert!(
+                    matches!(&answer, Err(CallError::Remote(e)) if e == NO_LEADER),
+                    "{answer:?}"
+                );
+                assert!(took >= HOLD && took < HOLD + ASK_AGAIN, "{took:?}");
+            }
+            // Every 250 ms for 7.1 s.
+            let dials = c.dials(f).lock().unwrap().1;
+            assert!((20..=30).contains(&dials), "{dials}");
+            assert_eq!(warned(), 1);
+            // Those that wait as the way opens are answered soon.
+            let calls: Vec<_> = (0..200).map(call).collect();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            c.dials(f).lock().unwrap().0 = None;
+            for call in calls {
+                let (answer, took) = call.await?;
+                answer?;
+                assert!(took < Duration::from_secs(2), "{took:?}");
+            }
+            assert_eq!(warned(), 1);
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs, || sim.run()).unwrap();
     }
 
     // req: RFT-004

@@ -108,7 +108,8 @@ pub(crate) fn listener_config(
 /// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN, and so
 /// is the first accept error; the others are DEBUG lines, as a Go leader comes back every 2.5 s and
 /// an accept that fails is tried again every second. A connection above the limit of all is a WARN
-/// once a minute.
+/// once a minute, and so is a client that is refused, as for want of a certificate (ruling M8-Q29);
+/// not one that sends nothing, which can be a health check.
 pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     const GO_RAFT: [&str; 4] = [
         GO_RAFT_REASON_0X01,
@@ -119,6 +120,7 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     let warned = AtomicBool::new(false);
     let failed = AtomicBool::new(false);
     let full = Rare::default();
+    let refused = Rare::default();
     move |report| match (&report.closed, report.peer) {
         (Some(Closed::Accept(e)), _) if !failed.swap(true, Ordering::Relaxed) => {
             // unsu text
@@ -131,11 +133,33 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
                 tracing::warn!(%peer, left_out, "too many open connections on the RPC port: a quarter of the open files (LimitNOFILE), at most {CONNS_MAX}. This one is closed, and further ones are until others end");
             }
         }
-        (Some(Closed::Refused(reason)), Some(peer))
-            if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
-        {
-            // unsu text
-            tracing::warn!(%peer, "connection refused (further ones are logged at debug): {reason}");
+        (Some(Closed::Refused(reason)), Some(peer)) if GO_RAFT.contains(reason) => {
+            if warned.swap(true, Ordering::Relaxed) {
+                tracing::debug!(?report, "RPC connection");
+            } else {
+                // unsu text
+                tracing::warn!(%peer, "connection refused (further ones are logged at debug): {reason}");
+            }
+        }
+        (
+            Some(
+                closed @ (Closed::Refused(_)
+                | Closed::Unknown(_)
+                | Closed::TlsInTls(_)
+                | Closed::NoTls(_)
+                | Closed::PlainRefused(_)
+                | Closed::NoAlpn
+                | Closed::Handshake(_)
+                | Closed::TooManyConns),
+            ),
+            Some(peer),
+        ) => {
+            tracing::debug!(?report, "RPC connection");
+            if let Some(left_out) = refused.due() {
+                let reason = closed.to_string();
+                // unsu text
+                tracing::warn!(%peer, left_out, reason = ?logged(&reason), "refused a client on the RPC port");
+            }
         }
         _ => tracing::debug!(?report, "RPC connection"),
     }

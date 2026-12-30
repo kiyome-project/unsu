@@ -233,6 +233,26 @@ fn raft_peer() {
     });
 }
 
+/// Each host of the simulation has a clock of its own, which starts when the host is made. Here the
+/// caller's is far ahead of the leader's, as it is by chance on a busy machine.
+// req: API-001
+#[test]
+fn transfer_leader_from_a_clock_that_is_ahead() {
+    let mut sim = support::sim(120);
+    let c = common::cluster(&mut sim, 3, common::DC);
+    std::thread::sleep(Duration::from_millis(200)); // Real time: the clocks start at it.
+    let driver = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let host = Host::new(&c, leader, common::DC);
+        let got = ask(&host.app, "POST", TRANSFER).await;
+        assert_eq!(got, (200, r#"{"Success":true}"#.to_owned()));
+        Ok(())
+    });
+    driver.run(&mut sim);
+}
+
 // req: API-001, API-004, API-006
 #[test]
 fn transfer_leader() {

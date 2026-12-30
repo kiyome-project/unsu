@@ -975,10 +975,14 @@ fn resolve_query_tries_id_then_static_name_then_template() {
         snap.resolve_query("geo-").unwrap().unwrap().service.service,
         ""
     );
-    // By ID, as stored.
+    // By ID, as stored; a template only by name (ruling M8-Q29).
     assert_eq!(
-        snap.resolve_query(&id(1)).unwrap().unwrap(),
-        **snap.prepared_query(&id(1)).unwrap()
+        snap.resolve_query(&id(2)).unwrap().unwrap(),
+        **snap.prepared_query(&id(2)).unwrap()
+    );
+    assert_eq!(
+        snap.resolve_query(&id(1)).unwrap_err().to_string(),
+        "prepared query templates can only be resolved up by name, not by ID"
     );
     assert_eq!(snap.resolve_query("nope"), Ok(None));
 

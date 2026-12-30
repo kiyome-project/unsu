@@ -639,6 +639,12 @@ fn explain_expands_templates() {
             q.service.tags.unwrap(),
             ["abc", "var-abc", "var-", "abc", "var-abc"]
         );
+        // ruling: M8-Q29: a template goes by its name only.
+        let b = enc(&exec_req(&template));
+        assert_eq!(
+            refused(1, "PreparedQuery.Execute", &b).await,
+            "prepared query templates can only be resolved up by name, not by ID"
+        );
         // A static query explains to itself, by name and by ID.
         let id = apply(1, "create", query("static", "api")).await;
         for name in ["static", id.as_str()] {

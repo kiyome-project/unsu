@@ -1218,8 +1218,14 @@ fn cleanup_pending_at_a_transfer_runs_on_the_new_leader() {
 // req: RFT-005, RFT-006
 #[test]
 fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
-    // Another voter may call its own election at the very end of the bound.
-    assert!((0..4).any(|_| a_failed_transfer_ends_with_the_same_leader()));
+    // Another voter may call its own election at the very end of the bound. `rpc`'s pool is per
+    // thread, and does not outlive its simulation.
+    let run = |_| {
+        std::thread::spawn(a_failed_transfer_ends_with_the_same_leader)
+            .join()
+            .unwrap()
+    };
+    assert!((0..4).any(run));
 }
 
 /// `false` when another voter won an election first.

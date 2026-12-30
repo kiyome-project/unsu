@@ -204,6 +204,9 @@ pub enum StateError {
     /// A second template with an empty name.
     #[error("a query template with an empty name already exists")]
     QueryTemplateEmptyName,
+    /// A template that is to be run or explained by its ID (http-api.md §7.2).
+    #[error("prepared query templates can only be resolved up by name, not by ID")]
+    QueryTemplateById,
     /// An update or delete of a query that does not exist.
     #[error("Cannot modify non-existent prepared query: '{0}'")]
     QueryNotFound(String),

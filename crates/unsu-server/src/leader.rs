@@ -91,8 +91,6 @@ pub(crate) struct LeaderCtx {
 /// One establishment: its term, token and tracker (ruling M4d-Q16).
 struct Held {
     term: u64,
-    /// Whether it follows a restore in a term that this server led already.
-    restored: bool,
     token: CancellationToken,
     tracker: TaskTracker,
 }
@@ -176,7 +174,6 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
             let r = Reconciler::new(ctx.server.clone(), Arc::clone(&ctx.lan));
             let clock = Arc::clone(ctx.env.clock());
             r.run(
-                t.restored,
                 t.token.clone(),
                 ctx.events.resubscribe(),
                 clock,
@@ -208,7 +205,6 @@ async fn follow(
             .as_ref()
             .is_some_and(|t| Some(t.term) == want && !reassert);
         if !keep {
-            let held = current.as_ref().map(|t| t.term);
             if let Some(t) = current.take() {
                 revoke(&*clock, t).await;
             }
@@ -221,7 +217,6 @@ async fn follow(
                 state.establishments.fetch_add(1, Ordering::SeqCst);
                 let t = Held {
                     term,
-                    restored: held == Some(term),
                     token: leader.token(),
                     tracker: TaskTracker::new(),
                 };

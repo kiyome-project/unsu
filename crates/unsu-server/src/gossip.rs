@@ -50,6 +50,10 @@ const RECONNECT_TIMEOUT: Duration = Duration::from_hours(72); // gossip.md §9.2
 const S: Duration = Duration::from_secs(1);
 const MS: Duration = Duration::from_millis(1);
 
+/// The tag with a server's `advertise_addr_wan`, if it has one: the leader enters the server in the
+/// catalog (unsu name; ruling M8-Q29).
+pub(crate) const WAN_TAG: &str = "unsu_wan";
+
 /// The tags of a server's LAN pool, or with `wan` its WAN pool (`gossip.md` §4, server
 /// columns), with [`UNSU_TAG`] (ruling M4d-Q10).
 #[must_use]
@@ -91,6 +95,10 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
     }
     if !wan && cfg.ports.serf_wan > 0 {
         set("wan_join_port", cfg.ports.serf_wan.to_string()); // §4 wan_join_port, LAN only
+    }
+    // ruling: M8-Q29
+    if let Some(ip) = cfg.advertise_addr_wan.filter(|_| !wan) {
+        set(WAN_TAG, ip.to_canonical().to_string());
     }
     // ruling: M4d-Q25
     if cfg.bootstrap_expect >= 2 {
@@ -1259,6 +1267,7 @@ mod tests {
         let options = |dc: &str| {
             let hcl = format!(
                 "node_name = \"{}\"\ndatacenter = \"{dc}\"\nbootstrap_expect = 2147483647\n\
+                 advertise_addr_wan = \"2001:db8:1111:2222:3333:4444:5555:6666\"\n\
                  ports {{\n  server = 65535\n  grpc = 65534\n  grpc_tls = 65533\n  serf_wan = 65532\n}}\n\
                  tls {{\n  internal_rpc {{\n    ca_file = \"ca.pem\"\n  }}\n}}",
                 "n".repeat(63)
@@ -1270,6 +1279,7 @@ mod tests {
         // gossip.md §8.7: 512 bytes.
         let mut lan = options(&"d".repeat(63)).unwrap().lan.serf;
         assert_eq!(lan.tags.get(GROUP_TAG), None);
+        assert!(lan.tags.contains_key(WAN_TAG));
         lan.tags.insert(GROUP_TAG.into(), "f".repeat(32));
         lan.validate().unwrap();
         let used = encode_tags(&lan.tags, 512).unwrap().len();

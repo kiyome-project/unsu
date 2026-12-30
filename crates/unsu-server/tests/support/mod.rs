@@ -30,8 +30,9 @@ use kiyome_raft::openraft::raft::InstallSnapshotRequest;
 use kiyome_raft::openraft::{
     BasicNode, CommittedLeaderId, LogId, Membership, SnapshotMeta, StoredMembership, Vote,
 };
+use kiyome_rpc::rustls::client::WantsClientCert;
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
+use kiyome_rpc::rustls::{ClientConfig, ConfigBuilder, RootCertStore};
 use kiyome_rpc::{
     CallError, Net, Pool, PoolConfig, Preamble, RequestHeader, ResponseHeader, TurmoilNet,
     ValueReader,
@@ -173,7 +174,10 @@ pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
 /// the frame; one per connection),
 /// and their peer IP and first byte.
 #[derive(Clone, Default)]
-pub struct TapNet(Option<(Frames, Accepted)>);
+pub struct TapNet(Option<(Frames, Accepted)>, Dials);
+
+/// The address that refuses a host's dials, if one does, and how many it refused.
+pub type Dials = Arc<Mutex<(Option<String>, usize)>>;
 
 impl Net for TapNet {
     type Stream = Tap;
@@ -186,6 +190,13 @@ impl Net for TapNet {
     }
 
     async fn connect(&self, addr: &str) -> io::Result<Tap> {
+        {
+            let mut dials = self.1.lock().unwrap();
+            if dials.0.as_deref() == Some(addr) {
+                dials.1 += 1;
+                return Err(io::ErrorKind::ConnectionRefused.into());
+            }
+        }
         Ok(Tap::new(TurmoilNet.connect(addr).await?, None))
     }
 }
@@ -314,6 +325,7 @@ pub struct Cluster {
     frames: Vec<Frames>,
     /// The connections each host accepted.
     accepted: Vec<Accepted>,
+    dials: Vec<Dials>,
 }
 
 impl Cluster {
@@ -341,6 +353,7 @@ impl Cluster {
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
             accepted: (0..n).map(|_| Accepted::default()).collect(),
+            dials: (0..n).map(|_| Dials::default()).collect(),
         };
         let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
         for i in 1..=n {
@@ -403,7 +416,8 @@ impl Cluster {
                         ids(),
                     );
                     let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
-                    let server = Server::start(TapNet(tap), listener, opts, env).await?;
+                    let server =
+                        Server::start(TapNet(tap, c.dials(i)), listener, opts, env).await?;
                     c.servers.lock().unwrap().insert(i, server);
                     std::future::pending::<()>().await;
                     Ok(())
@@ -423,6 +437,10 @@ impl Cluster {
 
     pub fn frames(&self, i: usize) -> &Frames {
         &self.frames[i - 1]
+    }
+
+    pub fn dials(&self, i: usize) -> Dials {
+        Arc::clone(&self.dials[i - 1])
     }
 
     /// The peer IP and first byte of each connection host `i` accepted.
@@ -689,6 +707,7 @@ impl Cluster {
             requests: Arc::default(),
             frames: Vec::new(),
             accepted: Vec::new(),
+            dials: Vec::new(),
         };
         for _ in 0..opts.n {
             cluster.add_node(sim, opts);
@@ -1162,7 +1181,8 @@ pub async fn call<T: serde::de::DeserializeOwned>(addr: &str, method: &str) -> T
 thread_local! {
     /// The test host's pool for [`rpc`].
     // shortcut: one pool per thread, not per host or simulation; correct while only one client
-    // host calls `rpc`. Under `cargo test` a thread's pool outlives its simulation and re-dials.
+    // host calls `rpc`. A second simulation on the thread gets no answer over the sessions of the
+    // first: run each on a thread of its own.
     static POOL: Arc<Pool<TurmoilNet>> = Arc::new(Pool::new(TurmoilNet, {
         let mut cfg = PoolConfig::new(Preamble { tls: None, byte: 0x04 });
         // ruling: M4c-Q60: the forwarding pools' sizes, so a blocking call outlives its wait.
@@ -1259,19 +1279,29 @@ impl Pki {
     /// Client TLS trusting this CA, presenting a certificate for `name`.
     pub fn client(&self, name: &str) -> Arc<ClientConfig> {
         let (cert, key) = leaf(&self.issuer, name);
-        let mut roots = RootCertStore::empty();
-        roots.add(self.ca.clone()).unwrap();
-        let provider = Arc::new(kiyome_rpc::rustls::crypto::aws_lc_rs::default_provider());
-        let cfg = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
+        let cfg = self
+            .trusting()
             .with_client_auth_cert(
                 vec![cert.der().clone()],
                 PrivateKeyDer::Pkcs8(key.serialize_der().into()),
             )
             .unwrap();
         Arc::new(cfg)
+    }
+
+    /// Client TLS trusting this CA, without a certificate.
+    pub fn stranger(&self) -> Arc<ClientConfig> {
+        Arc::new(self.trusting().with_no_client_auth())
+    }
+
+    fn trusting(&self) -> ConfigBuilder<ClientConfig, WantsClientCert> {
+        let mut roots = RootCertStore::empty();
+        roots.add(self.ca.clone()).unwrap();
+        let provider = Arc::new(kiyome_rpc::rustls::crypto::aws_lc_rs::default_provider());
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
     }
 }
 

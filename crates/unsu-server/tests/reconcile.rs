@@ -12,7 +12,7 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use kiyome_gossip::{MemberStatus, Pool, TurmoilTransport};
@@ -278,6 +278,17 @@ fn server_member_is_registered_with_the_consul_service() -> Result {
         let got: BTreeMap<String, String> = svc.meta.clone().unwrap().into_iter().collect();
         assert_eq!(got, meta);
         assert!(svc.tags.is_none() && svc.address.is_empty());
+        // ruling: M8-Q29: as its own agent writes the node of a Consul server.
+        let want = &oracle["/v1/catalog/node/server-1"]["Node"];
+        let node = s.node("s2").unwrap();
+        let meta: BTreeMap<String, String> = serde_json::from_value(want["Meta"].clone()).unwrap();
+        let got: BTreeMap<String, String> = node.meta.clone().unwrap().into_iter().collect();
+        assert_eq!(got, meta);
+        let tagged = node.tagged_addresses.clone().unwrap();
+        assert!(tagged.values().all(|a| *a == node.address));
+        let names: BTreeSet<String> = tagged.into_keys().collect();
+        let want = want["TaggedAddresses"].as_object().unwrap();
+        assert_eq!(names, want.keys().cloned().collect());
         Ok(())
     });
     sim.run()
@@ -1146,8 +1157,8 @@ fn the_address_is_corrected_after_the_cleanup() {
     assert_eq!(logs.count(Level::INFO, CORRECTED), 1);
 }
 
-/// Registers node `name` with a passing `serfHealth`, as the leader wrote it for a member, and a
-/// session on it for each behaviour, which holds the key `<name>/<behaviour>`.
+/// Registers node `name` with a passing `serfHealth`, as the leader wrote it for a member, and
+/// its locks ([`with_locks`]).
 async fn as_a_member(l: usize, name: &str, id: String, address: String) -> Result {
     let node = enc(&RegisterRequest {
         node: name.into(),
@@ -1161,6 +1172,11 @@ async fn as_a_member(l: usize, name: &str, id: String, address: String) -> Resul
         ..RegisterRequest::default()
     });
     rpc(&addr(l), "Catalog.Register", &node).await?;
+    with_locks(l, name).await
+}
+
+/// A session on node `name` for each behaviour, which holds the key `<name>/<behaviour>`.
+async fn with_locks(l: usize, name: &str) -> Result {
     for behavior in ["release", "delete"] {
         let create = enc(&SessionRequest {
             op: "create".into(),
@@ -1391,23 +1407,155 @@ fn a_restore_with_a_living_member_critical_marks_it_passing_at_once() -> Result 
 
 // req: WIRE-001, RFT-004, SNAP-001
 #[test]
-fn a_new_leader_after_a_restore_reconciles_at_once() -> Result {
-    // ruling: M8-Q15; server.md §5.5 R2
+fn a_new_leader_after_a_restore_gives_the_agents_time_too() -> Result {
+    // ruling: M8-Q15, M8-Q26
     let mut sim = sim(300);
     let c = Cluster::start_nodes(&mut sim, &three());
-    let c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
     sim.client("test", async move {
         let (l, archive) = with_an_archive(&c, &c1).await?;
-        let at = restore(l, &archive).await?;
+        restore(l, &archive).await?;
         transfer_leader(l).await?;
         let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
         let new = c.wait_leader(&others).await?;
-        within(3 * SECOND, "the foreign node is reaped", || {
-            left_of(&c, new, "old") == REAPED
-        })
-        .await?;
-        assert!(at.elapsed() < 50 * SECOND, "{:?}", at.elapsed());
+        let led = Instant::now();
+        sleep_until(led + 40 * SECOND).await;
+        for name in ["old", "c1"] {
+            assert_eq!(left_of(&c, new, name), WHOLE, "{name}");
+        }
+        c1.join().await?;
+        sleep_until(led + 62 * SECOND).await;
+        assert_eq!(left_of(&c, new, "old"), REAPED);
+        assert_eq!(left_of(&c, new, "c1"), WHOLE);
         Ok(())
     });
     sim.run()
+}
+
+/// Kills the leader `l` and starts it at once on its data; when it leads again, which is before its
+/// pool has `c1`: its Raft is faster than its gossip.
+async fn restart_the_leader(c: &Cluster, l: usize) -> Result<Instant> {
+    let starts = c.starts(l);
+    c.restart_node(l);
+    // It leads on in the first moment, and the pool follows some milliseconds later.
+    let leads = || {
+        c.node(l)
+            .filter(|n| c.starts(l) > starts && n.establishments() > 0)
+    };
+    let n = loop {
+        if let Some(n) = leads() {
+            break n;
+        }
+        tokio::time::sleep(support::TICK).await;
+    };
+    let members = n.membership().lan().members();
+    assert!(members.iter().all(|m| m.name != "c1"), "{members:?}");
+    Ok(Instant::now())
+}
+
+/// `n` servers and the client `c1` with its locks, whose leader is killed and starts at once:
+/// nothing of `c1` is lost.
+fn a_leader_restarts(n: usize) {
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &NodeOpts { n, ..three() });
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, n);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let l = with_c1(&c, &mut c1).await?;
+        with_locks(l, "c1").await?;
+        let led = restart_the_leader(&c, l).await?;
+        while led.elapsed() < 130 * SECOND {
+            tokio::time::sleep(SECOND).await;
+            assert_eq!(left_of(&c, l, "c1"), WHOLE, "{:?}", led.elapsed());
+            assert_eq!(serf_health(&c, l, "c1").unwrap().status, "passing");
+        }
+        assert_eq!(support::alive(&c, l), n + 1);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-001, RFT-004
+#[test]
+fn a_leader_that_restarts_quickly_keeps_the_agents() {
+    // ruling: M8-Q26
+    a_leader_restarts(3);
+}
+
+// req: WIRE-001, RFT-004
+#[test]
+fn a_lone_server_that_restarts_keeps_the_agents() {
+    // ruling: M8-Q26
+    a_leader_restarts(1);
+}
+
+/// unsu text (ruling M8-Q26).
+const ALONE: &str = "this leader sees no other living member";
+
+// req: WIRE-001, RFT-004
+#[test]
+fn a_lone_server_reaps_after_ten_minutes_without_a_member() {
+    // ruling: M8-Q26
+    let mut sim = sim(700);
+    let c = Cluster::start_nodes(&mut sim, &NodeOpts { n: 1, ..three() });
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 1);
+    let cc = c.clone();
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
+    sim.client("test", async move {
+        let l = with_c1(&c, &mut c1).await?;
+        with_locks(l, "c1").await?;
+        isolate_agent("c1", 1);
+        let led = restart_the_leader(&c, l).await?;
+        sleep_until(led + 59 * SECOND).await;
+        assert_eq!(seen.count(Level::WARN, ALONE), 0);
+        sleep_until(led + 598 * SECOND).await;
+        assert_eq!(left_of(&c, l, "c1"), WHOLE);
+        assert_eq!(seen.count(Level::WARN, ALONE), 1);
+        sleep_until(led + 602 * SECOND).await;
+        assert_eq!(left_of(&c, l, "c1"), REAPED);
+        assert_eq!(seen.count(Level::WARN, ALONE), 1);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
+// req: WIRE-001, RFT-004
+#[test]
+fn a_leader_cut_off_from_the_gossip_of_its_cluster_reaps_nothing() -> Result {
+    // ruling: M8-Q26: `s3` has another gossip key than the others, and leads by Raft all the same.
+    let mut sim = sim(900);
+    let key = format!("encrypt = \"{}AQE=\"", "AQEB".repeat(10));
+    let opts = NodeOpts {
+        host_hcl: vec![String::new(), String::new(), key],
+        ..three()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 2);
+    let logs = capture::Logs::default();
+    let seen = logs.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        if established(&c, &c.all()).await? == 3 {
+            transfer_leader(3).await?;
+        }
+        let l = established(&c, &[1, 2]).await?;
+        c1.join().await?;
+        within(5 * SECOND, "c1 is registered", || {
+            serf_health(&c, l, "c1").is_some()
+        })
+        .await?;
+        with_locks(l, "c1").await?;
+        let to = node_uuid(3).to_string();
+        support::transfer_to(l, Some(&to)).await??;
+        established(&c, &[3]).await?;
+        assert_eq!(support::alive(&c, 3), 1);
+        let led = Instant::now();
+        sleep_until(led + 700 * SECOND).await;
+        assert_eq!(c.leader(&c.all()), Some(3));
+        assert_eq!(left_of(&c, 3, "c1"), WHOLE);
+        assert_eq!(seen.count(Level::WARN, ALONE), 1, "{:?}", seen.lines());
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || sim.run())
 }

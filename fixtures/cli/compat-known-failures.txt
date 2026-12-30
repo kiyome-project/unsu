@@ -5,7 +5,6 @@
 # the stream and the names of the flags and commands are compared, if there are any (M7-Q36). The help of
 # commands of later phases is not listed: compat-cli knows them (M7-Q6).
 
-catalog-nodes-detailed.stdout # the servers get `TaggedAddresses` and `consul-network-segment` with anti-entropy in Phase 2
 help-agent.stdout # flags that unsu does not have yet are not in its help
 help-version-flag.stdout # names unsu and the version of Consul that it is compatible with (M7-Q29)
 kv-import-empty-list.stderr # a `[WARN]` on stderr says that nothing was imported

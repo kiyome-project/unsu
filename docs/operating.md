@@ -4,6 +4,35 @@ For administrators who know Consul: where an unsu server needs care or differs f
 
 Below `/v1/agent` the HTTP API has only `/v1/agent/self`, `/v1/agent/members` and `/v1/agent/host` yet, and nothing below `/v1/event`, among others: the rest answers 404. `/v1/agent/service/register` is missing too, which most programs register with. Use `/v1/catalog/register` until it comes.
 
+## A first cluster of three
+
+Make a CA, and with it a certificate for each server and each client agent. unsu cannot do that yet; the `consul` program can, without a running agent: `consul tls ca create`, `consul tls cert create -server -dc dc1` and `consul tls cert create -client -dc dc1`. A server certificate needs the name `server.<datacenter>.<domain>`, here `server.dc1.consul`, for `verify_server_hostname`; these have it. Then on each server, with its own name and address, and a config file that only unsu can read:
+
+```hcl
+server           = true
+bootstrap_expect = 3
+datacenter       = "dc1"
+node_name        = "s1"
+data_dir         = "/var/lib/unsu"
+bind_addr        = "192.0.2.11"
+retry_join       = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
+encrypt          = "<openssl rand -base64 32, the same everywhere>"
+autopilot {
+  min_quorum = 3
+}
+tls {
+  internal_rpc {
+    ca_file                = "/etc/unsu/ca.pem"
+    cert_file              = "/etc/unsu/server.pem"
+    key_file               = "/etc/unsu/server-key.pem"
+    verify_incoming        = true
+    verify_server_hostname = true
+  }
+}
+```
+
+`unsu operator raft list-peers` then shows three voters, and `unsu operator autopilot state` a failure tolerance of 1. A Consul client agent takes the same `encrypt`, `retry_join` and `tls`, with its own certificate, and needs `use_streaming_backend = false`. If its certificate is missing or wrong, it joins all the same and looks healthy, but its calls fail: the servers then log `refused a client on the RPC port`, at most once a minute, with its address and the reason.
+
 ## Who can reach the API, and what they can do
 
 unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md)), so tokens protect nothing. **Whoever can connect to a port can use all of it:**
@@ -43,7 +72,7 @@ Three routes tell about the server itself, to everybody who can connect and with
 | `/v1/agent/members` | name, address, port, tags and state of every gossip member | |
 | `/v1/agent/host` | host name, Linux distribution, kernel, processor with its flags, memory, uptime, and the size and use of the file system of the data directory | `hostId` is always empty, since the `machine-id` is confidential |
 
-**`node_meta` of a server is only shown here for now.** It does not reach the catalog, so `/v1/catalog/nodes`, `?node-meta=` and DNS do not know it, and the log names it at the start among the keys that have no effect yet. It is checked all the same: an agent with a pair that is not allowed does not start.
+**`node_meta` of a server is only shown here for now.** It does not reach the catalog, so `/v1/catalog/nodes`, `?node-meta=` and DNS do not know it (nor `tagged_addresses` of the config), and the log names it at the start among the keys that have no effect yet. It is checked all the same: an agent with a pair that is not allowed does not start.
 
 Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
 
@@ -199,7 +228,7 @@ A port below 1024 needs the capability `CAP_NET_BIND_SERVICE`. Know what that me
 - By default (`dns_config.allow_stale = true`) every server answers from its own data, also **without a leader**, and also after a restart in which it has found none yet. The data can then be old.
 - `max_stale` limits that: an answer that is older, or whose age is not known, is asked for again at the leader. The default of 87600h is as good as no limit.
 - **After its start a server does not say "there is no such name" before it has caught up** with what the leader had. It answers what it finds, and what it does not find under `domain` is `SERVFAIL`, so that a client with a second server in its list asks that one. A type of record that a node does not have is still an empty answer. This takes less than a second as a rule, longer if much is missing, and up to a second more for addresses (PTR). **Without a leader since the start it stays so**, as the server cannot know what it missed. It ends once: a server that is only cut off later answers from its data, also with `NXDOMAIN`. With `recursors` an address that is not known is `SERVFAIL` too until then, also one of the internet, and is not passed on.
-- With `allow_stale = false` the leader is asked each time. Without one a lookup waits up to 7 seconds (`performance.rpc_hold_timeout`) and is then `SERVFAIL`, or fails at once if the last leader refuses the connection. Many programs give up earlier. **While there is no leader, a burst of lookups stops UDP for all**, names outside of the domain and PTR too: the queries that the kernel keeps wait 7 seconds each, 16 at a time. With the 2 MiB of buffer that unsu asks for it keeps some 5450 small ones, by calculation 40 minutes. It ends when there is a leader again.
+- With `allow_stale = false` the leader is asked each time. Without one a lookup waits up to 7 seconds (`performance.rpc_hold_timeout`) and is then `SERVFAIL`. Many programs give up earlier. **While there is no leader, a burst of lookups stops UDP for all**, names outside of the domain and PTR too: the queries that the kernel keeps wait 7 seconds each, 16 at a time. With the 2 MiB of buffer that unsu asks for it keeps some 5450 small ones, by calculation 40 minutes. It ends when there is a leader again.
 - A lookup that fails is `SERVFAIL`, never "there is no such name". `a DNS lookup failed` in the log is a warning, at most one a minute; the reason is logged at `debug`, since it can hold the name that was asked for.
 - The names of addresses (PTR) always come from the server's own data and can be some seconds old. Right after the start these lookups wait until the names are read for the first time. If the API is busy with many large lists then, they can hold all 16 places (see below): each for up to 10 seconds, and the next ones after them, as long as the API is that busy.
 
@@ -466,7 +495,8 @@ unsu snapshot restore /var/backups/unsu/today.snap
 **Restore**
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
-- **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. **A change or a restart of the leader ends this time early**: whoever leads then looks at once. So restart no server in this minute; with one server alone its restart counts too. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined.
+- **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. A new leader, or one that restarts, gives them the whole 60 seconds again. A single server that no agent has joined waits 10 minutes instead. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined. Their sessions are those of the backup.
+- **The settings of autopilot are those of the backup afterwards**, `min_quorum` too, and the config files do not count any more. Consul has 0 by default. So after a restore from Consul: `unsu operator autopilot set-config -min-quorum=3`, and look with `get-config`.
 - **End what runs under a lock before**, with `unsu lock`, `consul lock` or a client of your own: see "Locks".
 - **The file is checked first**, and one that is cut, damaged or followed by more bytes, as by a tar program that pads its archives, is not sent: `Nothing was sent to the server.`
 - **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
@@ -496,6 +526,10 @@ Four risks to know, as long as there are no ACLs:
 - **An upload is held in memory as a whole**, in addition to the 256 MiB for request bodies: up to 3 MiB more than `limits.restore_max_bytes`, and never more than 4 GiB, once for each server.
 - **A crafted snapshot takes more memory than its size shows**: one of 68 KiB took a server to 2.0 GiB at the default limits, and sent again to 4 GiB, where it stayed however often it came. See below. Who may send one can also replace all data.
 
+### Coming from Consul
+
+Set up the unsu servers in the same datacenter and wait until they have a leader. Stop what writes to Consul, then `consul snapshot save` there and `unsu snapshot restore` here. **Stop the Consul servers after the backup, before the first agent changes**: an agent remembers its old servers, and with the same datacenter and `encrypt` it can join both clusters into one. Set `min_quorum` again (above), and let the agents join within 60 seconds. Config entries, intentions, ACLs and the CA are kept, but have no effect in unsu.
+
 ### Going back to Consul
 
 A backup of unsu restores into Consul 2.1.1, so you can leave the way you came. Set up new Consul servers in the same datacenter, wait until they have a leader, stop what writes to unsu, and then:
@@ -512,7 +546,7 @@ consul snapshot restore back.snap  # asks Consul
 - **Let the agents join the Consul servers right after the restore**, as above: Consul too removes nodes that had an agent and are no members, at the latest 60 seconds later, with their sessions.
 - Do not restore into the old Consul servers while clients still use them: a restore replaces everything there.
 
-The job `compat-snapshot` tests this for every change of unsu, with one server on each side: every record of two backups of Consul 2.1.1, one of them with ACLs, on the way through unsu and back. **Neither of them has a config entry or an intention.** unsu keeps these byte for byte like all it does not use, but their way back was never tried.
+The job `compat-snapshot` tests this for every change of unsu, with one server on each side: every record of two backups of Consul 2.1.1, one of them with ACLs, on the way through unsu and back. **Neither of them has a config entry or an intention.** unsu keeps these byte for byte like all it does not use. Tried once by hand, with two config entries and an intention: they came back equal.
 
 ## Limits
 
@@ -561,6 +595,20 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 
 `?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it. It takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
 
+### When the leader fails
+
+- **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`; one that the old leader may have taken already fails at once or after up to 14 s. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
+- `the leader is heard from, but refuses the connections of this server` in the log of another server: it can hear the leader and not reach it, so what clients ask there waits 7 s and fails with `No cluster leader`. Look for a firewall on port 8300 of the leader. At most one line a minute.
+- **Before a planned stop move the leadership**, which takes a moment: `unsu operator raft transfer-leader`.
+- `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` ends it.
+- **What differs from Consul:** a server that was frozen or cut off for longer than some seconds can cost the leader its place when it comes back. Nothing is lost, but there are no writes for 6 to 17 s until the next leader is there.
+
+### Most servers are lost for good
+
+With two of three servers gone there is no leader, and `remove-peer` needs one. unsu does not read Consul's `raft/peers.json`, and says so at the start if there is one. If a lost server can come back with its data directory, wait for it instead: the state of a single server can lack the last writes.
+
+If one server still runs, save its state with `unsu snapshot save -stale left.snap` and copy the file away. Then make "A new cluster from what is left", see below.
+
 ### One server failed, then another
 
 About 10 to 20 s after a server failed, the leader takes it out of the voters, as Consul does (`cleanup_dead_servers`). Of three voters two are left, and **both are needed**. When the failed server is back, it soon has all data, but it is a voter again only some 20 s later. If one of the two voters stops before that, no server leads, although two of three run.
@@ -578,6 +626,7 @@ About 10 to 20 s after a server failed, the leader takes it out of the voters, a
 - **`advertise_addr`** is what the other servers connect to. With `bind_addr = "0.0.0.0"`, the default, and no `advertise_addr`, unsu takes the machine's one private IPv4 address (RFC 1918 or 100.64.0.0/10). A VPN or a container bridge adds another one: then the agent does not start and says `Multiple private IPv4 addresses found`. If the VPN or the bridge has the *only* private address, unsu takes that one, and the other servers cannot reach it. Set `advertise_addr` on every machine that has either. With `bind_addr = "::"` it is always needed.
 - **Moving a server to another address:** one at a time, with all others running, and wait until it is a voter again before the next: `GET /v1/status/peers` lists the addresses of the voters. That works only if the others are a majority without it.
 - **A cluster of two does not heal** when one of its servers moves: it can stay without a leader for good. Let the server leave first: restart it at the old address with `leave_on_terminate = true`, stop it with SIGTERM, wait until it has ended with exit code 0 and without the warning `probably still in the Raft configuration`, then start it at the new address.
+- **In the catalog** a server has the tagged addresses `lan` and `wan` (`advertise_addr_wan`, else as `lan`), and for IPv4 `lan_ipv4` and `wan_ipv4`, as in Consul. unsu writes nothing like that for an IPv6 address yet.
 
 ## Starting and stopping a server
 
@@ -675,3 +724,10 @@ Keys that unsu knows but does not use yet are listed in the log at the start.
 ## Consul client agents beside unsu servers
 
 Set `use_streaming_backend = false` on every Consul (Go) client agent. Without it, blocking and cached reads of `/v1/health/service/<name>` through such an agent fail with a 500, and after a while they answer `[]` with a 200, as if the service had no instances.
+
+### When the node of an agent is removed
+
+An agent that leaves, or that stays failed for 72 hours, loses its node, with its services, checks and sessions, as in Consul. A leader also removes the nodes that have no agent in its member list. **What differs from Consul:**
+
+- **A new leader does that only 60 seconds after it began to lead**, as after a restart its member list may still be empty. Consul does it at once. The price: the node of an agent that left while no server led stays up to 60 seconds longer, and as passing, so DNS gives it out for that time.
+- **A leader that sees no other living member removes none of them.** Then its own gossip is broken, not the agents. It logs `this leader sees no other living member` once: check `encrypt`, port 8301 and `retry_join` on that server. A server that is alone in its cluster removes them after 10 minutes, as its agents may really be gone.
