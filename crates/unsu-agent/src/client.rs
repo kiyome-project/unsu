@@ -438,6 +438,13 @@ mod tests {
         let e = write.await.unwrap().err().unwrap();
         assert_eq!(start.elapsed(), SOON);
         assert_eq!(e, format!("{FORWARDED}{GONE}{MAYBE_DONE}"));
+        // The CLI knows this text by its end.
+        let e = unsu_api::Error::Status {
+            code: 500,
+            body: e,
+            index: None,
+        };
+        assert!(e.may_have_been_done());
         sleep(SOON).await;
         assert_eq!(net.took(), ["a KVS.Apply", "a closed"]);
         client.call(read()).await.unwrap();

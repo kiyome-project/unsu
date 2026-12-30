@@ -91,7 +91,12 @@ fn was_proposed(text: &str) -> bool {
         "reply Seq ",
     ];
     // yamux below kiyome-rpc, and `MAY_APPLY` of unsu-server
-    const ENDS: [&str; 2] = [": connection is closed", "; the restore may still apply"];
+    const ENDS: [&str; 3] = [
+        ": connection is closed",
+        "; the restore may still apply",
+        // of a client agent of unsu
+        "; the write may have been done",
+    ];
     let mut text = text;
     while let Some(rest) = BEFORE.iter().find_map(|b| text.strip_prefix(b)) {
         text = rest;
@@ -339,6 +344,16 @@ mod tests {
             // `MAY_APPLY` of unsu-server, `snapshot_conn.rs`
             (
                 "rpc error making call: no reply within the timeout; the restore may still apply",
+                true,
+            ),
+            // `MAYBE_DONE` of unsu-agent, `client.rs`
+            (
+                "rpc error making call: the server is gone from the pool; the write may have been \
+                 done",
+                true,
+            ),
+            (
+                "rpc error making call: 5a1b/3: connection is closed; the write may have been done",
                 true,
             ),
             // unsu-server, `endpoints/mod.rs`: `unexpected`; it was applied
