@@ -1,8 +1,8 @@
 {
    "Meta": {
-      "ID": "2-73-1798587974797",
-      "Size": 29112,
-      "Index": 73,
+      "ID": "2-74-1798588753489",
+      "Size": 29111,
+      "Index": 74,
       "Term": 2,
       "Version": 1
    },
@@ -14,7 +14,7 @@
       },
       {
          "Name": "ACLToken",
-         "Sum": 2960,
+         "Sum": 2959,
          "Count": 7
       },
       {
@@ -104,6 +104,6 @@
       }
    ],
    "StatsKV": null,
-   "TotalSize": 29112,
+   "TotalSize": 29111,
    "TotalSizeKV": 0
 }

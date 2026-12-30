@@ -12,6 +12,7 @@ Status: Phase 1 M2 task 5, 2026-12-21 (sections 5, 5.1, 5.2, 8, 9 and the open l
 | `hashicorp/consul` v1.16.1, `agent/structs/structs.go` (the constant block, the `IgnoreUnknownTypeFlag` constant, the type-to-label map) | MPL-2.0 | Full ID list 0 to 43, the flag value, the labels `snapshot inspect` prints |
 | `hashicorp/consul` v1.16.1, `agent/consul/fsm/commands_oss.go`, `fsm.go` (the apply registration list, the apply and restore dispatch) | MPL-2.0 | Which IDs have an apply handler, which request struct each decodes, the ignore-unknown rule, the restore rejection of unknown IDs |
 | `fixtures/snapshot/consul-2.1.1/snapshot.snap`, `oracle.json`, `oracle.raw.json`, `inspect.txt`, `inspect.json` (Phase 1 recording; image digest in `PROVENANCE`; `consul snapshot inspect` run in the reference client container) | observed | Counts, record order, field values and the SNAP-001 oracle of section 8 |
+| `fixtures/snapshot/consul-2.1.1-acl/` and `fixtures/server/m8/` (`g2.sh`, `records.py`, `logs/`): black-box runs of 2.1.1, 2026-12-30 | observed | Sections 10 and 11 |
 
 No file at v1.16.5 or later, and no BUSL path at v2.1.1, was read. Record field names are read from the capture itself, not from source. Go type names in sections 5 and 5.2 are quoted as names of wire shapes (what a message decodes into); no code or comment text is copied. The log and error strings quoted in section 5.1 are runtime messages taken from the v1.16.1 source; they were not observed on 2.1.1.
 
@@ -176,7 +177,7 @@ Runs `names-1` and `names-2` in `fixtures/server/m4d3-nodeid/logs/` (`run.sh nam
 
 ## 7. *Open*
 
-- Record shapes of types absent from both captures are not observed: ACL tokens/policies/roles, config entries, intentions, and IDs 32, 33, 35, 38, 40, 42 (virtual IPs, peerings, trust bundles, peering secrets, resource operations); need a richer capture. Sessions, prepared queries and coordinates are observed in section 8.
+- Record shapes of types absent from both captures are not observed: config entries, intentions, and IDs 32, 33, 35, 38, 40, 42 (virtual IPs, peerings, trust bundles, peering secrets, resource operations); need a richer capture. Sessions, prepared queries and coordinates are observed in section 8, the ACL types in section 10.
 - Whether 2.1.1 adds type IDs above 43 *open (2.x)*, and whether 2.1.1 restore tolerates unknown IDs (v1.16.1 does not, section 5.1).
 - Whether the `0x80` flag still has the same meaning in 2.1.1 and whether a Raft entry with an unknown flagged type is skipped there (section 5.1) *open (2.x)*; needs a hand-built entry.
 - Why one SystemMetadata record is written before the CA records (section 5, persist order) *open (2.x)*.
@@ -263,3 +264,40 @@ Secrets: `snapshot.snap` contains the reference cluster's throwaway Connect CA E
 - JSON output: `Meta` (`ID`, `Size`, `Index`, `Term`, `Version`), `Stats` (list of `{Name, Sum, Count}`, same order, `Sum` in bytes), `StatsKV` (null here), `TotalSize` (22490, equal to the `state.bin` size and the `Size` in `meta.json`), `TotalSizeKV` (0). JSON is indented with 3 spaces.
 - The per-type counts equal section 8.2 (Register 21, ConnectCA 1, ConnectCAProviderState 1, CoordinateBatchUpdate 6, Index 31, SystemMetadata 5, KVS 8, PreparedQuery 2, Session 2, Tombstone 3, Autopilot 1, ConnectCAConfig 1, FederationState 1, ChunkingState 1). `Sum` is the byte size of the type's records including the type byte. `Register` is 12 bytes above its records' own size (14666), which is the size of the FSM header: the header is counted in the first row, so the `Sum`s add up to the file size.
 - `inspect.txt` and `inspect.json` change with every snapshot (the `ID` has a timestamp); they describe the committed `snapshot.snap` only.
+
+## 10. A cluster with ACLs (M8 G1)
+
+`fixtures/snapshot/consul-2.1.1-acl/`, recorded 2026-12-30 by its `populate.sh`: a cluster of its own (3 servers, 1 client agent, `server.hcl`: `acl { enabled = true, default_policy = "deny" }`), the state of section 8.1, and before it the ACL objects below. 106 records.
+
+| Object | Content |
+|---|---|
+| Tokens (7) | the bootstrap token (`PUT /v1/acl/bootstrap`); `agents`, which the four agents use; `limited` (policy `app-read`); `expiring` (the same policy, `ExpirationTime` 2126-01-01); `local` (`Local` true, a role and a service identity); one from `POST /v1/acl/login`; `Anonymous Token`, which Consul makes |
+| Policies (4) | `app-read` (with `Datacenters`: keys `app/` but not `app/config/b`, nodes `ext-`, service `web`, queries `web`), `agents`; Consul makes `global-management` and `builtin/global-read-only` |
+| Role | `app`: a policy, a service identity, a node identity and a templated policy (`builtin/service`) |
+| Auth method, binding rules | `jwt` with a static RSA key; a rule to the role `app` with a selector and one to a service with `${value.name}` |
+
+- **Records.** The types new against section 8.2, in the order of the file: after the sessions 17 (ACLToken) x7, 19 (ACLPolicy) x4, 23 (ACLRole), 25 (ACLBindingRule) x2, 27 (ACLAuthMethod), then the keys. This is the order of section 5. Type 31 has a sixth key, `server-management-token`.
+- **Fields.** 17: `AccessorID AuthMethod CreateIndex CreateTime Description ExpirationTTL ExpirationTime Hash IDPLogoutURL Local ModifyIndex Name NodeIdentities Policies Roles SecretID ServiceIdentities TemplatedPolicies`. 19: `CreateIndex Datacenters Description Hash ID ModifyIndex Name Rules`. 23: `CreateIndex Description Hash ID ModifyIndex Name NodeIdentities Policies ServiceIdentities TemplatedPolicies`. 25: `AuthMethod BindName BindType BindVars CreateIndex Description ID ModifyIndex Selector`. 27: `Config CreateIndex Description DisplayName MaxTokenTTL ModifyIndex Name TokenLocality TokenNameFormat Type`. Times are Go's 15-byte binary form as a string, `Hash` is 32 raw bytes, `ExpirationTime` is nil without an expiry; an expiry given as `ExpirationTTL` is stored as `ExpirationTime`, and `ExpirationTTL` 0. A link to a policy or role is `{ID, Name}`.
+- **The oracle** is four files. `oracle.json` holds the routes of section 8.4 and `oracle-acl.json` 21 ACL routes, both asked with the bootstrap token; `oracle-limited.json` and `oracle-none.json` hold both lists asked with the token `limited` and with none. An answer that is not 200 is `{"status", "body"}`. `populate.sh` lists what is masked beyond 8.4. Three runs gave the same four files, byte for byte. The SecretIDs that a test needs are in `oracle-acl.raw.json` (`/v1/acl/tokens`).
+- **With no token** the lists are empty (`[]`, `{}`), a node is `null`, a key and an ACL route 403; `/v1/kv/?recurse` is 404, `/v1/kv/?keys` 200 `[]`. `/v1/catalog/datacenters`, `/v1/coordinate/datacenters` and `/v1/acl/replication` answer everybody.
+- **With `limited`** the nodes `ext-1` and `ext-2` come without `ID`, `Meta` and `TaggedAddresses` on the catalog routes (`""` and `null`).
+- **Expiry of a token** (`fixtures/server/m8/logs/g2-expired-{1,2}.txt`): at least one minute, `ExpirationTime cannot be less than 1m0s in the future (was 59s)`; no upper limit was found (2 000 000 hours are taken). `0s` is no expiry.
+
+## 11. What Consul does with a restored archive (M8 G2)
+
+`fixtures/server/m8/g2.sh` restores an archive with `PUT /v1/snapshot` into one fresh server `fresh` (`bootstrap_expect = 1`), which leads already, and compares the records and the oracle's answers after 10, 60 and 150 s. Logs `g2-{plain,acl,expired}-{1,2}.txt`: the archive of section 8, that of section 10, and one of the second kind whose token `expiring` had expired before the restore. In run 1 the restore came 5 s, in run 2 30 s after the server led.
+
+- **Ready:** the request answers 200 with an empty body after 0.07 to 0.19 s; a `?consistent` read had the new state after 0.07 to 0.18 s. The leader stays the leader. While the restore runs, a plain read can still get the old state (404, or 403 `ACL not found` with a token of the archive); the next read, or one with `?consistent`, has the new one.
+- **The first pass of the leader over its members, 60 s after the server began to lead and every 60 s,** removes what belongs to the old cluster; the restore does not start this time anew, so it came 55 s (run 1) and 30 s (run 2) after it. Gone are the nodes that have a check `serfHealth` and are no members now (`client-1`, `server-1` to `server-3`) with their services, checks and coordinates; **and the sessions on them, so their locks**: `locks/leader` and `locks/second` lose their `Session` (behaviour `release`), `locks/ephemeral` is deleted and leaves a tombstone (behaviour `delete`). The nodes `ext-1` and `ext-2` stay whole.
+- **Until that pass** the records are those of the archive but for:
+  - with ACLs, the value of `server-management-token` and its Index record; an expired token;
+  - of the oracle's answers, `/v1/coordinate/datacenters`, which lists the servers that are members (only `fresh`), and `ResolvedByAgent` of an expanded token.
+  - In a run that is not kept, `fresh` was in the catalog 0.2 s after the restore: its agent happened to synchronise then. A comparison has to allow for the node `fresh` at any time.
+- **What Consul adds with that pass or its agent's next synchronisation:** the node `fresh` with `serfHealth`, the service `consul` and its coordinate (with ACLs the coordinate is refused until the agent has a token), and the Index records of the tables written.
+- **Never changed** in any run, after 150 s: keys without a lock, prepared queries, Autopilot, the three CA records, `FederationState`, all ACL policies, roles, binding rules, auth methods and tokens but for the one that had expired, and the other SystemMetadata.
+- **ACLs after the restore.** The tokens of the archive are valid at once, with the policies they had; that of the fresh cluster is gone (`token does not exist: ACL not found`), and `PUT /v1/acl/bootstrap` is refused, `Permission denied: ACL bootstrap no longer allowed (reset index: 30)`. Consul draws a new `server-management-token` at every restore. An expired token is deleted 0.1 s after the restore.
+- **For a comparison:** ask within the time before the first pass (start the server and restore at once), or leave out by name the four nodes above, `fresh`, and the two sessions with their three keys. The Index records of the tables touched change with the pass.
+
+The order of the tags in `/v1/catalog/services` changes from one answer to the next (as in 8.4).
+
+Not tried: a restore into a cluster of three, or into one that has other nodes of its own; whether the login still works with a restored auth method.

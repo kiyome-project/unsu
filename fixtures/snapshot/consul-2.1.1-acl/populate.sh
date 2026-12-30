@@ -2,7 +2,8 @@
 # As ../consul-2.1.1/populate.sh, on a Consul 2.1.1 cluster of its own with ACLs (server.hcl): 3 servers and 1 client agent,
 # started here and removed at the end. Same state, and before it the ACL objects below; same oracle, and the ACL routes.
 #   fixtures/snapshot/consul-2.1.1-acl/populate.sh [OUTDIR]     (OUTDIR defaults to this directory)
-#   EXPIRES: how long the token `expiring` lives. Consul takes 1m to 24h, so in the committed archive it has expired.
+#   EXPIRES=1m: the token `expiring` lives that long, for an archive that holds an expired one; else until 2126, so that a
+#   test finds it alive in the committed archive
 # Writes OUTDIR/
 #   snapshot.snap, inspect.txt, inspect.json
 #   oracle.json       the routes of ../consul-2.1.1, asked with the management token (oracle.raw.json: not normalised)
@@ -20,6 +21,7 @@ if [ -z "${IN_NETNS:-}" ]; then
     OUT=$(cd "$OUT" && pwd)
     IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$HERE/../../../devenv/compose.yaml" | head -n 1)
     TMP=$(mktemp -d)
+    # shellcheck disable=SC2329 # called by the trap
     down() {
         podman rm -f -v -t 0 m8acl-server-1 m8acl-server-2 m8acl-server-3 m8acl-client-1 >/dev/null 2>&1 || true
         podman network rm unsu_m8acl >/dev/null 2>&1 || true
@@ -83,7 +85,9 @@ put /v1/acl/role '{"Name":"app","Description":"a role","Policies":[{"Name":"app-
  "NodeIdentities":[{"NodeName":"ext-1","Datacenter":"unsu-ref"}],
  "TemplatedPolicies":[{"TemplateName":"builtin/service","TemplateVariables":{"Name":"db"}}]}' >/dev/null
 put /v1/acl/token '{"Description":"limited","Policies":[{"Name":"app-read"}]}' >"$TMP/limited.json"
-put /v1/acl/token '{"Description":"expiring","ExpirationTTL":"'"${EXPIRES:-24h}"'","Policies":[{"Name":"app-read"}]}' >/dev/null
+EXPIRY='"ExpirationTime":"2126-01-01T00:00:00Z"'
+[ -z "${EXPIRES:-}" ] || EXPIRY="\"ExpirationTTL\":\"$EXPIRES\""
+put /v1/acl/token '{"Description":"expiring",'"$EXPIRY"',"Policies":[{"Name":"app-read"}]}' >/dev/null
 put /v1/acl/token '{"Description":"local","Local":true,"Roles":[{"Name":"app"}],"ServiceIdentities":[{"ServiceName":"web"}]}' >/dev/null
 
 # --- an auth method with a static key, two binding rules, and a token that came from a login ---
@@ -93,6 +97,7 @@ jq -n --arg k "$(openssl pkey -in "$TMP/jwt.key" -pubout)" '{Name: "jwt", Type: 
     ClaimMappings: {name: "name"}, ListClaimMappings: {groups: "groups"}}}' >"$TMP/method.json"
 curl -sSf -X PUT "$BASE/v1/acl/auth-method" --data-binary @"$TMP/method.json" >/dev/null
 put /v1/acl/binding-rule '{"AuthMethod":"jwt","Description":"to a role","BindType":"role","BindName":"app","Selector":"\"ops\" in list.groups"}' >/dev/null
+# shellcheck disable=SC2016 # Consul reads ${value.name}
 put /v1/acl/binding-rule '{"AuthMethod":"jwt","Description":"to a service","BindType":"service","BindName":"${value.name}"}' >/dev/null
 b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 JWT=$(printf '{"alg":"RS256","typ":"JWT"}' | b64).$(jq -cn --argjson n "$(date +%s)" '{iss: "unsu-test", aud: "unsu", sub: "u", name: "web", groups: ["ops"], iat: $n, exp: ($n + 3600)}' | b64)
@@ -151,7 +156,7 @@ normalise() {
               (if has("Policies") or has("Roles") then .Hash = "<hash>" else . end)
               | with_entries(if (.key == "CreateIndex" or .key == "ModifyIndex") then .value = "<index>"
                 elif .key == "Coord" then .value = "<coord>"
-                elif (.key == "CreateTime" or .key == "ExpirationTime" or .key == "LastSuccess" or .key == "LastError") and (.value | type) == "string" then .value = "<time>"
+                elif (.key == "CreateTime" or .key == "LastSuccess" or .key == "LastError") and (.value | type) == "string" then .value = "<time>"
                 elif .key == "ResolvedByAgent" then .value = "<server>"
                 elif .key == "JWTValidationPubKeys" then .value = ["<key>"]
                 else . end)
