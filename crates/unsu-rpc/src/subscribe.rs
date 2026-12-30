@@ -117,12 +117,13 @@ pub enum Kind {
     /// True or false.
     #[prost(bool, tag = "4")]
     Bool(bool),
-    /// A map.
-    #[prost(message, tag = "5")]
-    Map(Map),
-    /// A list.
-    #[prost(message, tag = "6")]
-    List(List),
+    /// An encoded [`Map`]. The length of a message comes before it, and that of one within others
+    /// would be counted again for each of them.
+    #[prost(bytes = "bytes", tag = "5")]
+    Map(Bytes),
+    /// An encoded [`List`].
+    #[prost(bytes = "bytes", tag = "6")]
+    List(Bytes),
 }
 
 /// One name of a topic, in any case.
@@ -1036,15 +1037,17 @@ impl From<&Opaque> for Value {
             Opaque::F32(n) => Kind::Number(f64::from(*n)),
             Opaque::F64(n) => Kind::Number(*n),
             Opaque::Raw(bytes) => Kind::Text(String::from_utf8_lossy(bytes).into_owned()),
-            Opaque::Array(values) => Kind::List(List {
-                values: list(values),
-            }),
-            Opaque::Map(pairs) => Kind::Map(Map {
-                entries: pairs
+            Opaque::Array(values) => {
+                let values = list(values);
+                Kind::List(List { values }.encode_to_vec().into())
+            }
+            Opaque::Map(pairs) => {
+                let entries = pairs
                     .iter()
                     .map(|(k, v)| (k.as_str().unwrap_or_default().to_owned(), v.into()))
-                    .collect(),
-            }),
+                    .collect();
+                Kind::Map(Map { entries }.encode_to_vec().into())
+            }
         };
         Self { kind: Some(kind) }
     }

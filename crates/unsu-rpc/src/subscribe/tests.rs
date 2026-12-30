@@ -342,3 +342,42 @@ proptest! {
         prop_assert_eq!(Event::decode(&*bytes).unwrap(), sent);
     }
 }
+
+// req: WIRE-001, ARC-6
+#[test]
+fn deep_values_cost_what_their_size_does() {
+    let entries = (0..8000).map(|i| (Opaque::str(&format!("key-{i:05}")), Opaque::Uint(i)));
+    let small = Opaque::Map(entries.collect());
+    let nested = |levels: usize| {
+        (0..levels).fold(small.clone(), |value, level| {
+            if level % 2 == 0 {
+                Opaque::Array(vec![value])
+            } else {
+                Opaque::Map(vec![(Opaque::str("k"), value)])
+            }
+        })
+    };
+    let encode = |value: &Opaque| {
+        let took = (0..5).map(|_| {
+            let start = std::time::Instant::now();
+            std::hint::black_box(Value::from(value).encode_to_vec());
+            start.elapsed()
+        });
+        (Value::from(value).encode_to_vec(), took.min().unwrap())
+    };
+    // A registration can have 195 levels.
+    let (_, flat) = encode(&nested(0));
+    let (deep, took) = encode(&nested(195));
+    assert!(took < 10 * flat, "{took:?}, flat {flat:?}");
+    // It is what it was, level by level.
+    let mut bytes = Bytes::from(deep);
+    for level in (0..195).rev() {
+        let value = match Value::decode(bytes).unwrap().kind {
+            Some(Kind::List(list)) if level % 2 == 0 => List::decode(list).unwrap().values.pop(),
+            Some(Kind::Map(map)) if level % 2 == 1 => Map::decode(map).unwrap().entries.remove("k"),
+            other => panic!("{other:?} at {level}"),
+        };
+        bytes = value.unwrap().encode_to_vec().into();
+    }
+    assert_eq!(bytes, encode(&small).0);
+}
