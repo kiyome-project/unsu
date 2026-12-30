@@ -261,7 +261,12 @@ pub fn query(name: &str, kind: RecordType) -> Vec<u8> {
 
 /// The answer over TCP to a query of `kind`; its labels may be any text.
 pub async fn ask(dns: &Dns, name: &str, kind: RecordType) -> Message {
-    let reply = dns.answer(&query(name, kind), client(), true).await;
+    ask_as(client(), dns, name, kind).await
+}
+
+/// [`ask`] of another client.
+pub async fn ask_as(client: SocketAddr, dns: &Dns, name: &str, kind: RecordType) -> Message {
+    let reply = dns.answer(&query(name, kind), client, true).await;
     Message::from_vec(&reply.unwrap()).unwrap()
 }
 

@@ -3,84 +3,138 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::net::IpAddr;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::time::Instant;
+use tokio::sync::watch;
+use tokio::time::{Instant, timeout};
 
-/// An answer or the error of asking for it, kept for a time after it came. Those who want it
-/// meanwhile wait for the one that asks.
-pub(crate) struct Kept<T>(tokio::sync::Mutex<Option<(Instant, Result<T, String>)>>);
+use crate::find::NAMES_EVERY;
 
-impl<T> Default for Kept<T> {
-    fn default() -> Self {
-        Self(tokio::sync::Mutex::new(None))
+/// An answer, or the error of asking for it, once it is there. Clones share it.
+pub(crate) struct Shared<T>(watch::Receiver<Option<(Instant, Result<T, String>)>>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
     }
 }
 
-impl<T: Clone> Kept<T> {
-    /// The answer, from `ask` if there is none from the last `time`.
-    pub(crate) async fn get(
-        &self,
-        time: Duration,
-        ask: impl Future<Output = Result<T, String>>,
-    ) -> Result<T, String> {
-        let mut kept = self.0.lock().await;
-        if let Some((_, answer)) = kept.as_ref().filter(|(at, _)| at.elapsed() < time) {
-            return answer.clone();
+impl<T: Clone + Send + Sync + 'static> Shared<T> {
+    /// Asks in a task of its own, for at most `limit`: whoever waits for it may go.
+    pub(crate) fn ask(
+        limit: Duration,
+        ask: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Self {
+        let (tx, rx) = watch::channel(None);
+        tokio::spawn(async move {
+            // unsu text
+            let late = |_| Err("the servers did not answer in time".to_owned());
+            let answer = timeout(limit, ask).await.unwrap_or_else(late);
+            tx.send_replace(Some((Instant::now(), answer)));
+        });
+        Self(rx)
+    }
+
+    pub(crate) async fn get(mut self) -> Result<T, String> {
+        let answer = self.0.wait_for(Option::is_some).await;
+        let answer = answer.ok().and_then(|a| a.as_ref().map(|(_, a)| a.clone()));
+        // unsu text
+        answer.unwrap_or_else(|| Err("the lookup ended without an answer".to_owned()))
+    }
+
+    /// The answer, if one is there and no error.
+    pub(crate) fn good(&self) -> Option<T> {
+        self.0.borrow().as_ref()?.1.as_ref().ok().cloned()
+    }
+
+    /// Whether it is on its way, or came within [`NAMES_EVERY`].
+    pub(crate) fn is_kept(&self) -> bool {
+        match &*self.0.borrow() {
+            Some((at, _)) => at.elapsed() < NAMES_EVERY,
+            None => self.0.has_changed().is_ok(),
         }
-        // It stays if this is dropped while it waits: the servers were asked. unsu text
-        *kept = Some((Instant::now(), Err("the lookup before was given up".into())));
-        let answer = ask.await;
-        *kept = Some((Instant::now(), answer.clone()));
-        answer
-    }
-
-    fn is_over(&self, time: Duration) -> bool {
-        let kept = self.0.try_lock();
-        kept.is_ok_and(|kept| kept.as_ref().is_none_or(|(at, _)| at.elapsed() >= time))
     }
 }
 
-/// The answers for at most `most` keys at a time.
-pub(crate) struct KeptBy<K, T> {
+/// The answers for some keys. A client may ask the servers for half as many within [`NAMES_EVERY`] as this
+/// keeps.
+pub(crate) struct Answers<K, T> {
     most: usize,
-    time: Duration,
-    by_key: Mutex<HashMap<K, Arc<Kept<T>>>>,
+    table: Mutex<Table<K, T>>,
 }
 
-impl<K: Eq + Hash, T: Clone> KeptBy<K, T> {
-    pub(crate) fn new(most: usize, time: Duration) -> Self {
+struct Table<K, T> {
+    by_key: HashMap<K, Shared<T>>,
+    /// Since when each client asks, and for how many.
+    asked: HashMap<IpAddr, (Instant, usize)>,
+}
+
+impl<K: Eq + Hash, T: Clone + Send + Sync + 'static> Answers<K, T> {
+    pub(crate) fn new(most: usize) -> Self {
+        let table = Table {
+            by_key: HashMap::new(),
+            asked: HashMap::new(),
+        };
         Self {
             most,
-            time,
-            by_key: Mutex::default(),
+            table: Mutex::new(table),
         }
     }
 
-    /// As [`Kept::get`], for `key`; an error if there is no room for it.
+    /// The answer for `key`: the one that is kept, else that of `ask`, as [`Shared::ask`]. With no
+    /// room for it, it is for this client alone.
+    ///
+    /// # Errors
+    /// That of `ask`, or `client` has asked for too many.
     pub(crate) async fn get(
         &self,
         key: K,
-        ask: impl Future<Output = Result<T, String>>,
+        client: IpAddr,
+        limit: Duration,
+        ask: impl Future<Output = Result<T, String>> + Send + 'static,
     ) -> Result<T, String> {
+        let answer = self.share(key, client.to_canonical(), limit, ask);
         // unsu text
-        let kept = self
-            .kept(key)
-            .ok_or("too many names to ask the servers for")?;
-        kept.get(self.time, ask).await
+        answer
+            .ok_or("the client asks for too many names that are not there")?
+            .get()
+            .await
     }
 
-    fn kept(&self, key: K) -> Option<Arc<Kept<T>>> {
-        let mut by_key = self.by_key.lock().unwrap_or_else(PoisonError::into_inner);
-        if by_key.len() >= self.most && !by_key.contains_key(&key) {
-            // Clones are made under the lock only.
-            by_key.retain(|_, kept| Arc::strong_count(kept) > 1 || !kept.is_over(self.time));
-            if by_key.len() >= self.most {
-                return None;
-            }
+    fn share(
+        &self,
+        key: K,
+        client: IpAddr,
+        limit: Duration,
+        ask: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Option<Shared<T>> {
+        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(answer) = table.by_key.get(&key).filter(|a| a.is_kept()) {
+            return Some(answer.clone());
         }
-        Some(Arc::clone(by_key.entry(key).or_default()))
+        if table.asked.len() >= self.most {
+            table
+                .asked
+                .retain(|_, (since, _)| since.elapsed() < NAMES_EVERY);
+        }
+        let (since, count) = table.asked.entry(client).or_insert((Instant::now(), 0));
+        if since.elapsed() >= NAMES_EVERY {
+            (*since, *count) = (Instant::now(), 0);
+        }
+        if *count >= self.most / 2 {
+            return None;
+        }
+        *count += 1;
+        let answer = Shared::ask(limit, ask);
+        if table.by_key.len() >= self.most {
+            table.by_key.retain(|_, a| a.is_kept());
+        }
+        if table.by_key.len() < self.most {
+            table.by_key.insert(key, answer.clone());
+        }
+        Some(answer)
     }
 }
 
@@ -88,30 +142,75 @@ impl<K: Eq + Hash, T: Clone> KeptBy<K, T> {
 mod tests {
     use std::future::{pending, ready};
 
-    use tokio::time::{advance, timeout};
+    use tokio::time::{advance, sleep};
 
     use super::*;
 
-    const TIME: Duration = Duration::from_secs(1);
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    fn client(i: u8) -> IpAddr {
+        [10, 0, 0, i].into()
+    }
 
     // req: SEC-007
     #[tokio::test(start_paused = true)]
-    async fn who_gives_up_leaves_no_place_to_ask_again() {
+    async fn who_goes_changes_nothing_for_the_others() {
         // ruling: M9-Q16
-        let kept = KeptBy::new(1, TIME);
-        let half = TIME / 2;
-        assert!(timeout(half, kept.get(1, pending())).await.is_err());
-        assert!(kept.get(1, ready(Ok(1))).await.is_err());
-        assert!(kept.get(2, ready(Ok(2))).await.is_err());
-        advance(half).await;
-        assert_eq!(kept.get(2, ready(Ok(2))).await, Ok(2));
-        assert!(kept.get(1, ready(Ok(1))).await.is_err());
-        advance(TIME).await;
-        // One that is asked for keeps its place, however long that takes.
-        let mut long = Box::pin(kept.get(1, pending()));
-        assert!(timeout(TIME * 2, &mut long).await.is_err());
-        assert!(kept.get(2, ready(Ok(2))).await.is_err());
-        drop(long);
-        assert_eq!(kept.get(2, ready(Ok(2))).await, Ok(2));
+        let answers = Answers::new(4);
+        let slow = async {
+            sleep(NAMES_EVERY * 3).await;
+            Ok(1)
+        };
+        let first = answers.get("a", client(1), LIMIT, slow);
+        assert!(timeout(NAMES_EVERY, first).await.is_err());
+        let second = answers.get("a", client(2), LIMIT, ready(Ok(2)));
+        assert_eq!(second.await, Ok(1));
+        advance(NAMES_EVERY).await;
+        let third = answers.get("a", client(2), LIMIT, ready(Ok(3)));
+        assert_eq!(third.await, Ok(3));
+
+        let never = answers.get("b", client(1), LIMIT, pending());
+        let start = Instant::now();
+        assert!(never.await.is_err());
+        assert_eq!(start.elapsed(), LIMIT);
+        // An error is kept too.
+        assert!(
+            answers
+                .get("b", client(2), LIMIT, ready(Ok(4)))
+                .await
+                .is_err()
+        );
+        advance(NAMES_EVERY).await;
+        assert_eq!(
+            answers.get("b", client(2), LIMIT, ready(Ok(4))).await,
+            Ok(4)
+        );
+    }
+
+    // req: SEC-007
+    #[tokio::test(start_paused = true)]
+    async fn a_client_has_half_of_the_places() {
+        // ruling: M9-Q16
+        let answers = Answers::new(4);
+        let get = |key, i| answers.get(key, client(i), LIMIT, ready(Ok(i)));
+        for key in 0..2 {
+            assert_eq!(get(key, 1).await, Ok(1));
+        }
+        assert!(get(2, 1).await.is_err());
+        // What is kept takes no place.
+        assert_eq!(get(0, 1).await, Ok(1));
+        for key in 2..4 {
+            assert_eq!(get(key, 2).await, Ok(2));
+        }
+        // The table is full: these are not kept, and count all the same.
+        for i in [3, 4] {
+            assert_eq!((get(5, i).await, get(6, i).await), (Ok(i), Ok(i)));
+            assert!(get(5, i).await.is_err());
+        }
+        assert_eq!(answers.table.lock().unwrap().by_key.len(), 4);
+        advance(NAMES_EVERY).await;
+        assert_eq!(get(5, 1).await, Ok(1));
+        assert_eq!(get(5, 3).await, Ok(1));
+        assert_eq!(answers.table.lock().unwrap().by_key.len(), 1);
     }
 }

@@ -5,12 +5,14 @@ mod common;
 
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::support::{self, EPOCH, wait_until};
 use common::{
-    Three, ask, client, create_query, data, dns, dns_of_client, on_server, on_three, register,
+    Three, ask, ask_as, client, create_query, data, dns, dns_of_client, on_server, on_three,
+    register,
 };
 use hickory_proto::op::ResponseCode;
 use hickory_proto::op::ResponseCode::{NXDomain, NoError, Refused, ServFail};
@@ -71,6 +73,8 @@ fn empty<T: serde::Serialize + Default>() -> Vec<u8> {
 struct Fresh {
     leader: Option<Server>,
     behind: bool,
+    /// It answers nothing any more.
+    down: Arc<AtomicBool>,
     /// How many reads were stale, and how many were not.
     asked: Arc<Mutex<[usize; 2]>>,
 }
@@ -84,6 +88,9 @@ impl kiyome_rpc::Router for Fresh {
             other => other.read_options().unwrap().allow_stale,
         };
         self.asked.lock().unwrap()[usize::from(!stale)] += 1;
+        if self.down.load(Ordering::SeqCst) {
+            return Err("No cluster leader".into());
+        }
         match &self.leader {
             _ if stale && self.behind => Ok(match request {
                 Request::PreparedQueryExecute(_) => return Err("Query not found".into()),
@@ -137,6 +144,7 @@ fn a_client_agent_denies_only_what_the_leader_lacks() {
         let fresh = |leader, behind| Fresh {
             leader,
             behind,
+            down: Arc::default(),
             asked: Arc::clone(&asked),
         };
         let took = || std::mem::take(&mut *asked.lock().unwrap());
@@ -167,12 +175,22 @@ fn a_client_agent_denies_only_what_the_leader_lacks() {
     });
 }
 
-/// The codes of the replies to these queries, all asked at once.
-async fn codes(dns: &Dns, names: impl Iterator<Item = (String, RecordType)>) -> Vec<ResponseCode> {
+/// The codes of the replies to these queries of the client `of`, all asked at once.
+async fn codes(
+    dns: &Dns,
+    of: u8,
+    names: impl Iterator<Item = (String, RecordType)>,
+) -> Vec<ResponseCode> {
     let mut asked = JoinSet::new();
+    let client = SocketAddr::from(([10, 0, 0, of], 40000));
     for (name, kind) in names {
         let dns = dns.clone();
-        asked.spawn(async move { ask(&dns, &name, kind).await.metadata.response_code });
+        asked.spawn(async move {
+            ask_as(client, &dns, &name, kind)
+                .await
+                .metadata
+                .response_code
+        });
     }
     asked.join_all().await
 }
@@ -193,9 +211,11 @@ fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
         register(&server, db).await;
         let asked = Arc::<Mutex<[usize; 2]>>::default();
         let took = || std::mem::take(&mut *asked.lock().unwrap());
+        let down = Arc::new(AtomicBool::new(false));
         let fresh = |leader| Fresh {
             leader,
             behind: false,
+            down: Arc::clone(&down),
             asked: Arc::clone(&asked),
         };
         let address = |i: usize| (format!("{}.{}.9.10.in-addr.arpa", i % 256, i / 256), PTR);
@@ -206,50 +226,74 @@ fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
 
         let dns = fresh(Some(server.clone())).serve(9001).await;
         // The nodes and the services, each from any server and from the leader.
-        let equal = codes(&dns, (0..300).map(|_| address(0))).await;
+        let equal = codes(&dns, 1, (0..300).map(|_| address(0))).await;
         assert_eq!((count(&equal, NXDomain), took()), (300, [2, 2]));
-        let node = codes(&dns, same("1.0.0.10.in-addr.arpa", PTR)).await;
+        let node = codes(&dns, 1, same("1.0.0.10.in-addr.arpa", PTR)).await;
         assert_eq!((count(&node, NoError), took()), (300, [0, 0]));
         sleep(EVERY).await;
         // What one of them has is not asked at the leader.
-        let service = codes(&dns, same("1.1.0.10.in-addr.arpa", PTR)).await;
+        let service = codes(&dns, 1, same("1.1.0.10.in-addr.arpa", PTR)).await;
         assert_eq!((count(&service, NoError), took()), (300, [2, 0]));
         sleep(EVERY).await;
-        // 64 addresses, and the nodes once.
-        let different = codes(&dns, (0..600).map(address)).await;
-        assert_eq!(count(&different, NXDomain), 64);
-        assert_eq!(count(&different, ServFail), 600 - 64);
-        assert_eq!(took(), [65, 65]);
+        // 32 addresses of a client, and the nodes once.
+        let different = codes(&dns, 1, (0..600).map(address)).await;
+        assert_eq!(count(&different, NXDomain), 32);
+        assert_eq!(count(&different, ServFail), 600 - 32);
+        assert_eq!(took(), [33, 33]);
+        // Another client has its own, also when 64 are kept.
+        for of in 2..=3 {
+            let first = 1000 * usize::from(of);
+            let other = codes(&dns, of, (first..first + 32).map(address)).await;
+            assert_eq!((count(&other, NXDomain), took()), (32, [32, 32]));
+        }
         assert_found(&dns).await;
         assert_eq!(took(), [3, 0]);
         sleep(EVERY).await;
         // There is room again.
-        assert_eq!(codes(&dns, std::iter::once(address(700))).await, [NXDomain]);
+        assert_eq!(
+            codes(&dns, 1, std::iter::once(address(700))).await,
+            [NXDomain]
+        );
         assert_eq!(took(), [2, 2]);
 
         // Any server is asked each time, the leader once for a name.
         for (name, kind) in [
-            ("none.node.consul", A),
+            ("None.node.consul", A),
+            ("nonE.node.consul", A),
             ("none.service.consul", SRV),
             ("v9.web.service.consul", A),
             ("none.query.consul", A),
         ] {
-            let equal = codes(&dns, same(name, kind)).await;
-            assert_eq!((count(&equal, NXDomain), took()), (300, [300, 1]), "{name}");
+            let equal = codes(&dns, 1, same(name, kind)).await;
+            // In any case it is the same name.
+            let leader = usize::from(name != "nonE.node.consul");
+            let want = (300, [300, leader]);
+            assert_eq!((count(&equal, NXDomain), took()), want, "{name}");
         }
         sleep(EVERY).await;
         let names = (0..600).map(|i| (format!("none{i}.node.consul"), A));
-        let different = codes(&dns, names).await;
-        assert_eq!(count(&different, NXDomain), 256);
-        assert_eq!(count(&different, ServFail), 600 - 256);
-        assert_eq!(took(), [600, 256]);
+        let different = codes(&dns, 1, names).await;
+        assert_eq!(count(&different, NXDomain), 128);
+        assert_eq!(count(&different, ServFail), 600 - 128);
+        assert_eq!(took(), [600, 128]);
+        let other = codes(&dns, 2, std::iter::once(("other.node.consul".into(), A))).await;
+        assert_eq!((other, took()), (vec![NXDomain], [1, 1]));
         assert_found(&dns).await;
         assert_eq!(took()[1], 0);
+
+        // The nodes last read stay when they cannot be read again.
+        sleep(EVERY).await;
+        down.store(true, Ordering::SeqCst);
+        let node = codes(&dns, 1, same("1.0.0.10.in-addr.arpa", PTR)).await;
+        assert_eq!((count(&node, NoError), took()), (300, [1, 0]));
+        let unknown = codes(&dns, 1, (0..300).map(|_| address(0))).await;
+        assert_eq!((count(&unknown, ServFail), took()), (300, [1, 0]));
+        down.store(false, Ordering::SeqCst);
 
         // A failure is asked for no more often.
         let alone = fresh(None).serve(9002).await;
         for (name, kind) in [("none.node.consul", A), ("1.0.0.10.in-addr.arpa", PTR)] {
-            let equal = codes(&alone, same(name, kind)).await;
+            let equal = codes(&alone, 1, same(name, kind)).await;
             assert_eq!(count(&equal, ServFail), 300, "{name}");
             assert!(took()[1] <= 1, "{name}");
         }

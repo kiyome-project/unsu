@@ -101,6 +101,22 @@ pub(crate) enum Lookup {
     Outside,
 }
 
+impl Lookup {
+    /// It in lower case, as names are the same in any (dns.md §21).
+    pub(crate) fn folded(&self) -> Self {
+        let lower = |s: &String| s.to_ascii_lowercase();
+        match self {
+            Self::Node(name) => Self::Node(lower(name)),
+            Self::Service { name, tag } => Self::Service {
+                name: lower(name),
+                tag: tag.as_ref().map(lower),
+            },
+            Self::Query(name) => Self::Query(lower(name)),
+            other => other.clone(),
+        }
+    }
+}
+
 pub(crate) fn lookup(name: &Name, zone: &Zone) -> Lookup {
     let labels: Vec<&[u8]> = name.iter().collect();
     let known = |found: Option<Lookup>| found.unwrap_or(Lookup::Unknown);
