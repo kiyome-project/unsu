@@ -35,3 +35,59 @@ The order: `Catalog.NodeServiceList`, `Health.NodeChecks` (both `AllowStale` wit
 Not tried: a sync that breaks off in the middle or reads only a part; a server that is a follower; Connect services.
 
 **Rulings.** M9-Q9 is confirmed but for one row: the service ID `consul` is left alone **on every agent, not on servers only**. That a deregistered service takes its checks with it does not spare the agent a request for each check.
+
+## 5. Restart after `kill -9`, and the data directory (A4)
+
+`a4.py`: a client agent with services and TTL checks over HTTP, killed and started again.
+
+### 5.1 The files
+
+Paths are below `data_dir`. All belong to the user of the agent.
+
+| Path | Mode | Holds |
+|---|---|---|
+| `services/`, `checks/`, `checks/state/` | 0700 | made with the first entry, not at the start |
+| `services/HASH` | 0600 | `{"Token": "", "Service": {...}, "Source": "remote"}`; `Service` has the fields of a sync (`ID`, `Service`, `Tags`, `Address`, `Meta`, `Port`, `Weights`, ...), `Port` missing if 0 |
+| `checks/HASH` | 0600 | `{"Check": {...}, "ChkType": {...}, "Token": "", "Source": "remote"}`; `Check` as the health API shows it, `ChkType` the definition with its `TTL`, `Interval` and so on. A maintenance mode is a check with `ChkType` null and `Source` `local` |
+| `checks/state/HASH` | 0600 | `{"CheckID": "t30-pass", "Output": "from-pass", "Status": "passing", "Expires": 1798625701}`: the last beat of a TTL check. `Expires` is that beat plus the TTL, in seconds since 1970 |
+| `node-id`, `checkpoint-signature`, `serf/local.snapshot` | | not looked at here; `node-id` is missing as these agents get their ID by flag |
+
+- `HASH` is 64 hex digits and depends on the ID alone: a service or check has the same name in every run, and a check's state the same as the check.
+- **`checks/HASH` keeps the status of the registration.** A later status is only in `checks/state/HASH`, and only TTL checks have that file: a beat writes it, an expiry does not. A check that nobody has beaten since its registration has none.
+- They are written as `HASH-UUID.tmp` first and then renamed: a kill left such files in `services/` in both runs.
+
+### 5.2 What is there after the start
+
+- **No change that was answered 200 was lost.** One client wrote without a pause until the kill, six times services, six times deregistrations, six times beats, over both runs: all that were answered were there after the start, the last of them as little as some milliseconds old. In some cases the one without an answer was there too. A `kill -9` does not say what a power failure does.
+- The agent has its services and checks before its HTTP port answers, and before its first sync.
+
+| Check before the kill (down for 8 s) | Right after the start |
+|---|---|
+| beaten, TTL not yet over (30 s, 1 h): passing, warning or critical | **the same status and `Output`** |
+| beaten, TTL over (5 s, or expired before the kill) | `critical`, **`Output` empty** |
+| registered with `Status: passing`, never beaten, 30 s | **`critical`**, `Output` empty |
+| registered without a status, never beaten | `critical`, `Output` empty |
+| TCP check, passing | `critical`, `Output` empty, until its first run 2 to 4 s later. The catalog shows it too |
+| maintenance of a service, of the node | still on |
+
+- **Every TTL starts anew with its full time**: a check of 30 s that had 28 s left at the kill turned critical 30.0 s after the start, not 20 s. The text is then `TTL expired`, without the last output; without a restart it is `TTL expired (last output before timeout follows): from-pass`.
+- A second kill, 45 s later and after the TTL had run out, brings back `critical` with an empty `Output`, no more `passing`.
+- The first sync follows within 0.1 s of the start if a server is known, and sends all of this to the catalog.
+
+So a service with `"Check": {"TTL": "30s", "Status": "passing"}` that nobody has beaten yet goes critical through a restart of its agent.
+
+### 5.3 Damaged files
+
+The agent **starts**, logs an error, and goes on without that entry. **The first sync then removes it from the catalog**; the damaged file stays where it is.
+
+| Damage | Log | What follows |
+|---|---|---|
+| `services/HASH` cut or empty, or a file that is no JSON | `[ERROR] agent: Failed decoding service file: file=... error="unexpected end of JSON input"` | the service is gone, and deregistered from the catalog. Its checks go with it: `[WARN] agent: Failed to restore check: check=service:web/1 error="ServiceID \"web/1\" does not exist"` |
+| `services/*.tmp` | `[WARN] agent: Ignoring temporary service file: file=...` | nothing; the file stays |
+| `checks/HASH` cut or empty | `[ERROR] agent: Failed decoding check file: ...` | the check is gone, and deregistered. A maintenance mode ends |
+| `checks/state/HASH` cut or empty | `[ERROR] agent: failed decoding check state: error="unexpected end of JSON input"` | the check is there and `critical`, `Output` empty |
+
+### 5.4 Rulings
+
+- **M9-Q6** (a damaged store refuses the start): Consul does the opposite and loses the service, also in the catalog. A deviation on purpose. The files are plain JSON, so **M16's import (P2-Q7) can read them**.
+- **M9-Q7**: confirmed for the last status and for the TTL that starts anew. **Refuted** in two places: a TTL that ran out while the agent was down is `critical` at once in Consul, not one TTL late; and a check without a beat is `critical`, not in the status of its definition.
