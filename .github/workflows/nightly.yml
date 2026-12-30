@@ -28,11 +28,12 @@ jobs:
     needs: image
     runs-on: ubuntu-24.04
     # The last run in one job took 253 minutes of the 360 that GitHub allows.
+    # In shards the longest took 122.
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3]
-    timeout-minutes: 150
+    timeout-minutes: 240
     container:
       image: ${{ needs.image.outputs.ref }}
       credentials:
