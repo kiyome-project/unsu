@@ -257,9 +257,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
-| all other commands of Consul, such as `lock`, `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
+| all other commands of Consul, such as `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
 
 `unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
 
@@ -278,7 +278,7 @@ A flag counts over its variable, and an empty one counts as not given.
 | `-token-file`, `-token` | `CONSUL_HTTP_TOKEN_FILE`, `CONSUL_HTTP_TOKEN` | the first of the four that is given counts: `-token-file`, `-token`, then the two variables in this order |
 | | `CONSUL_HTTP_AUTH` | `user:password` for a proxy in front of the API. An address with a user in it is refused |
 
-`catalog`, `kv`, `operator`, `services` and `snapshot` also have `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
+`catalog`, `kv`, `lock`, `operator`, `services` and `snapshot` also have `-datacenter` and `-stale`. unsu servers do not look at tokens yet (no ACLs).
 
 **Use `-token-file`, not `-token`**: every user of the machine can read the command lines of all processes. The same holds for a value: `unsu kv put KEY -` reads it from standard input, and `unsu kv put KEY @path` from a file.
 
@@ -319,11 +319,39 @@ More is under "Writes that fail" below.
 - A flag that describes a service beside a file is refused, not only `-name`: what it says would be lost.
 - `operator autopilot set-config` changes only what its flags name. If somebody else writes at the same moment, it changes nothing, says `Configuration could not be atomically updated, please try again` and ends with exit code 1, as in Consul.
 - An argument that is no flag is refused by `set-config`, `remove-peer`, `transfer-leader`, `get-config` and `state`: `transfer-leader ID` without `-id=` would make any server the leader.
-- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with.
+- `operator raft list-peers -stale` without a leader shows a number near 2^64 under `Trails Leader By`, as in Consul: there is no index to compare with. Asked of the last leader, it still shows that server as `leader`, with `-` there, though it has lost its quorum.
 - `transfer-leader -id=` with an empty ID, as of `-id="$X"` when `X` is not set, is refused. Consul lets any server lead then. Without `-id` unsu does so too.
-- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
+- **`Success` of `transfer-leader -id=ID` does not always mean that this server leads**: another one can have won, even several times in a row, so trying again may not help. `unsu operator raft list-peers` shows which one does. Look there too after a lost answer to `remove-peer` or `transfer-leader`, before you try again.
 - `services register`, `services deregister`, `remove-peer`, `snapshot restore`, `kv put`, `kv delete` and `kv import` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
 - `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
+
+### Locks
+
+`unsu lock jobs/backup 'tar -cf "$FILE" /srv && sync'` waits until nobody else holds the lock `jobs/backup`, runs the command, and gives the lock back. With `-n=3` up to three may hold it at once (a semaphore). `consul lock` and `unsu lock` keep each other out if both use the same prefix and the same `-n`.
+
+**Write the command as one quoted word.** All words behind the prefix are joined by blanks and run by a shell, as with Consul: `unsu lock x sh -c 'echo hi; exit 3'` prints an empty line. With `-shell=false` the words reach the program as they are.
+
+**What it promises:** as long as the lock can be shown to be held, the command runs, and before somebody else can have the lock, it is ended:
+
+- `unsu lock` renews its session every 5 s, and the lock counts as held for 15 s from the sending of the last renewal that succeeded. If none succeeds, the command gets SIGTERM after 10 s and SIGKILL after 15 s, even if the agent just does not answer. If the lock is lost at once, as when somebody ends its session, it is SIGTERM at once and SIGKILL 5 s later. A line on standard error says so.
+- These signals, and SIGINT, SIGTERM and SIGHUP to `unsu lock`, go to the command and all that it started, also in process groups of their own, as `timeout` and `set -m` make them, but for what stands under "What it does not promise". A second signal to `unsu lock` kills at once.
+- If `unsu lock` itself is killed, with SIGKILL or for want of memory, a second process, `unsu lock-guard`, ends the command in the same way. The lock is free up to 45 s later. Only if it is killed in the very moment in which it starts the command, one that leaves its process group (`timeout`), or that has `-pass-stdin`, can go on.
+
+**What it does not promise:**
+
+- **The work itself is not protected.** A command has up to 5 s after the loss, and a request that it sent before can arrive later still. Where that does harm, the target has to check too, for instance by `?cas=`.
+- Work that the command hands on gets no signal: to a service with `systemctl start`, to a container, or to a process that has left it for good, such as a daemon or one started with `setsid -f`. With `-pass-stdin` neither to a program that ignores SIGTERM and goes on by starting itself again and again. Neither do processes that it leaves in the background when it ends in order: they go on without the lock.
+- **A command that runs as another user, as through `sudo`, may get no signal** if `unsu lock` does not run as root. `unsu lock` names the processes that are still running on standard error. After a loss it ends then, and they go on without the lock. After a signal to `unsu lock` it keeps the lock until they have ended; one more signal gives it up, and then too they go on without it.
+- A command that asks for something at the terminal, as `ssh` and `sudo` do for a password, needs `-pass-stdin`. Without it `unsu lock` ends the command, gives the lock back and says why. It does not notice this if the command has a process group of its own, as in `timeout 60 ssh ...`: that waits, with the lock, until `timeout` ends it.
+- **With `-pass-stdin`, a terminal that closes can leave a part of the command at work without the lock**, as when an SSH connection breaks: a program in a process group of its own, as `timeout 3600 tar ...` makes one. Write `timeout --foreground` then.
+- If the host was suspended for longer than the lock lasts, the command can run for up to 0.25 s after it wakes up, until `unsu` sees it.
+- **Never send SIGSTOP to `unsu lock` alone**: nothing renews the lock then, and nothing ends the command. Ctrl-Z has no effect for this reason. The same holds if somebody kills both `unsu` processes with SIGKILL, as `pkill -9 -f unsu` does.
+- **Use `-n=1` and a larger `-n` never at the same prefix.** Nor different numbers: the second one is refused, but `-n=1` can take the lock in the same moment in which a semaphore begins.
+- **Before `snapshot restore`, end what runs under a lock.** The servers forget the locks and their times of protection then, and somebody else can enter at once.
+- **Do not touch the keys below the prefix by hand.** If somebody deletes those of a semaphore, others can enter at once, while the command still has its 5 s.
+- **A semaphore that `consul lock` shares can hold one too many** when the agent of a holder dies: Consul gives the place to the next one at once, though the command of the dead holder's machine may still run for some seconds. With `unsu lock` alone, or with a lock (`-n=1`), this does not happen.
+
+**The exit code is 0 even if the command failed, or if the lock was lost.** In a script use `-child-exit-code`: then a command that failed, or that the loss ended by a signal, is 2. It is 1 if there was no lock (as after `-timeout`), if the lock could not be given back, or if the command could not be ended or asked at the terminal without `-pass-stdin`. A signal during the wait is 0 too, though the command never ran. So let the command itself write down that it is done if that matters.
 
 ### Exit codes
 
@@ -331,7 +359,7 @@ More is under "Writes that fail" below.
 |---|---|
 | 0 | done. `catalog nodes` and `catalog services` without a match too, with a line on standard error |
 | 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `kv`, `operator`, `services` or `snapshot` |
-| 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing |
+| 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing. Or the command of `lock -child-exit-code` failed |
 | 127 | no command, or an unknown one |
 | 141 | whoever read the output had gone before all of it was written, as `head` can be in a pipe |
 
@@ -362,6 +390,10 @@ It does not say either that other users can read a file with secrets in it: the 
 - Output that cannot be written, as on a full disk, is exit code 1. Consul ends with 0.
 - Control characters in names, tags and error texts are shown as escapes, such as `\x1b`, so that nobody can steer your terminal with the name of a node.
 - `members -wan` shows only the server that is asked: the servers of a datacenter do not join over the WAN port yet, which comes with WAN federation. Those of Consul find each other there, and each shows them all.
+- `lock` ends its command when the agent does not answer, and not only when it answers that the lock is lost. Consul lets it run on, and somebody else can have the lock meanwhile.
+- **After the crash of a holder a place in a semaphore is free 15 s later** than with Consul, some 45 s after the crash if the session has to run out. A lock takes as long with both.
+- `lock` sends its signals to the command and all that it started, and SIGHUP too. Consul ends only the first process, which is the shell, and with SIGHUP none. The command is not in the process group of the terminal, but for `-pass-stdin`. So a command that asks at the terminal needs `-pass-stdin`, which Consul does not ask for.
+- `lock` leaves no session behind after `-timeout`, and `-timeout` also counts for an agent that does not answer. The session is called `unsu lock at '<prefix>'`, without the words of the command: every reader of the sessions sees the name, and a password can be among them.
 - `version -format=json` has Consul's version in `Version`, for the tools that compare it, and its own in `UnsuVersion`.
 - `validate` refuses the old names of the ACL keys, such as `acl_datacenter`, as `unsu agent` does. Consul takes them.
 - `validate` names only the first problem of a config, Consul names several at once. Its warning about `bootstrap_expect = 2` has words of its own.
@@ -423,6 +455,7 @@ unsu snapshot restore /var/backups/unsu/today.snap
 
 - **It replaces everything**, on all servers: what was written after the backup is gone, nodes and sessions too. `X-Consul-Index` can go backwards.
 - **After a restore into another cluster the agents have 60 seconds to join.** Then the leader removes each node of the backup that had an agent and is no member of the cluster, with its services, checks and sessions; the locks of these sessions are released, and the keys of sessions with `Behavior` `delete` are deleted. So start the agents, or let them join, before or right after the restore. **A change or a restart of the leader ends this time early**: whoever leads then looks at once. So restart no server in this minute; with one server alone its restart counts too. Nodes that were registered without an agent stay. Agents that are members already, and the servers, are put right within seconds, also if the backup is from before they joined.
+- **End what runs under a lock before**, with `unsu lock`, `consul lock` or a client of your own: see "Locks".
 - **The file is checked first**, and one that is cut, damaged or followed by more bytes, as by a tar program that pads its archives, is not sent: `Nothing was sent to the server.`
 - **`Restored snapshot` and exit code 0 mean that it was done.** `The restore may still be applied: look before you try again.` means that nobody can say: the connection broke, or the server lost its leader or its place. After any other error of an unsu server nothing was restored; `unsu` does not know every text of a Consul server, so look there after any 500. Two ends say that the output was lost, not the restore: `The restore was done.` and code 141.
 - **It may take long, and has no limit of 900 seconds.** Only the upload must not pause for 60 s. A restore goes on without its client, once all of the file has arrived. So Ctrl-C and SIGTERM end `unsu` with exit code 1 and `The restore may still be applied`. Only one that still waits for the restore before it (below) may end with its client, and then changes nothing.

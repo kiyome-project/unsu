@@ -14,33 +14,3 @@ validate-bad-syntax.stderr # the text of a syntax error is unsu's own; it names 
 validate-wrong-format.stderr # the text of a syntax error is unsu's own; it names the line and the column
 version-json.stdout # no build revision or date of Consul, and the field `UnsuVersion` more (M7-Q29)
 version.stdout # names unsu and the version of Consul that it is compatible with (M7-Q29)
-
-help-lock.code # not built yet
-help-lock.stdout # not built yet
-help-lock.stderr # not built yet
-lock-child-fails.code # not built yet
-lock-child-fails.stderr # not built yet
-lock-child-fails-exit-code.code # not built yet
-lock-child-fails-exit-code.stderr # not built yet
-lock-child-ok.code # not built yet
-lock-child-ok.stdout # not built yet
-lock-child-ok.stderr # not built yet
-lock-child-output.code # not built yet
-lock-child-output.stdout # not built yet
-lock-child-output.stderr # not built yet
-lock-held-key.stdout # not built yet
-lock-name.code # not built yet
-lock-name.stdout # not built yet
-lock-name.stderr # not built yet
-lock-no-args.stderr # not built yet
-lock-no-child.stderr # not built yet
-lock-semaphore.code # not built yet
-lock-semaphore.stdout # not built yet
-lock-semaphore.stderr # not built yet
-lock-semaphore-zero.stderr # not built yet
-lock-timeout.stderr # not built yet
-lock-timeout-verbose.stdout # not built yet
-lock-timeout-verbose.stderr # not built yet
-lock-unquoted-words.code # not built yet
-lock-unquoted-words.stdout # not built yet
-lock-unquoted-words.stderr # not built yet

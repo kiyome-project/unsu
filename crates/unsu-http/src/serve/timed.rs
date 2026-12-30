@@ -292,7 +292,8 @@ impl<S> Timed<S> {
     where
         S: AsyncRead + Unpin,
     {
-        // An error is the client's end as well.
+        // An error is the client's end as well. On a forged TLS record rustls panics here in a debug
+        // build, as it wants to send an alert behind its last one; only this connection ends.
         let _ = copy(&mut (&mut self.io).take(max), &mut sink()).await;
     }
 }

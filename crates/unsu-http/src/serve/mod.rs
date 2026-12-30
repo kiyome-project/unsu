@@ -336,10 +336,12 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
             ended = served.as_mut() => ended,
         }
     };
-    // hyper has ended the write side. It gives its own refusal of a header back as an error.
-    let is_early = ended
-        .as_ref()
-        .map_or_else(hyper::Error::is_parse, |()| last.owes_body());
+    // hyper has ended the write side. It gives its own refusal of a header back as an error. The
+    // preface of HTTP/2 is one too, but gets no answer.
+    let is_early = ended.as_ref().map_or_else(
+        |e| e.is_parse() && !e.is_parse_version_h2(),
+        |()| last.owes_body(),
+    );
     if is_early {
         let rest = timeout(LINGER, io.discard(LINGER_MAX));
         let _ = stopping.run_until_cancelled(rest).await;
@@ -1179,13 +1181,16 @@ mod tests {
             (b"GET / HTTP/1.1\r\nno header\r\n\r\n".to_vec(), 1),
             // Nothing is owed.
             (put_body("Content-Length: 0\r\nConnection: close"), 0),
+            // No answer.
+            (b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec(), 0),
         ] {
             for sends in [false, true] {
                 let (mut client, conn) = connect();
                 let start = Instant::now();
                 client.write_all(&sent).await.unwrap();
                 // The write side ends at once.
-                assert!(rest(&mut client).await.starts_with(b"HTTP/1.1 "));
+                let read = rest(&mut client).await;
+                assert_eq!(read.is_empty(), sent.starts_with(b"PRI"));
                 assert_at(start, Instant::now(), 0);
                 let steps = async {
                     loop {

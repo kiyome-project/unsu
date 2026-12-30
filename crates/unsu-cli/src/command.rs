@@ -8,12 +8,14 @@ use clap::ArgMatches;
 use clap::error::ErrorKind;
 
 use crate::catalog;
+use crate::child::Guard;
 use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
 use crate::info::Info;
 use crate::inspect::Inspect;
 use crate::io::{Exit, Io, Stop};
 use crate::kv;
+use crate::lock::Lock;
 use crate::members::Members;
 use crate::operator;
 use crate::services;
@@ -59,8 +61,6 @@ const ACLS: &str = "ACLs";
 const CLIENTS: &str = "client agents and their routes";
 const CONNECT: &str = "Connect";
 const ENTRIES: &str = "config entries";
-/// Of the commands that come with the next steps of M7.
-const LATER: &str = "a later version of unsu";
 const PEERING: &str = "cluster peering";
 const RECORDING: &str = "a recording of its flags and output";
 
@@ -121,7 +121,9 @@ const TREE: &[Entry] = &[
         ]),
     ),
     waits("leave", CLIENTS),
-    waits("lock", LATER),
+    ("lock", "Run a command while a lock is held", leaf::<Lock>()),
+    // `lock` starts it. No help shows it.
+    ("lock-guard", "", leaf::<Guard>()),
     waits("login", ACLS),
     waits("logout", ACLS),
     waits("maint", CLIENTS),
@@ -341,6 +343,7 @@ fn usage(path: &str, entries: &[Entry]) -> String {
     for (name, about, node) in entries {
         match node {
             Node::Waits(_) => waiting.push(*name),
+            _ if about.is_empty() => {}
             _ => rows.push(vec![format!("  {name}"), (*about).to_owned()]),
         }
     }

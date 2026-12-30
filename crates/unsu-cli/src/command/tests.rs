@@ -307,6 +307,10 @@ fn an_unknown_command_is_named_unless_it_may_be_a_secret() {
         (&["b3aa1c5e-0000"], hidden),
         (&["operator", "bogus"], hidden),
         (&["help", "bogus"], "unknown command: bogus"),
+        // These have a meaning only as the first word.
+        (&["help", "help"], "unknown command: help"),
+        (&["kv", "help"], hidden),
+        (&["kv", "-version"], hidden),
     ] {
         let (_, _, err) = run_with(TREE, args, &[]);
         assert_eq!(err.lines().next(), Some(want), "{args:?}");
@@ -334,8 +338,7 @@ fn commands_that_wait_say_so() {
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
         event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
-        resource,operator feature,operator usage,operator utilization,snapshot decode,\
-        lock"
+        resource,operator feature,operator usage,operator utilization,snapshot decode"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -362,7 +365,7 @@ fn commands_that_wait_say_so() {
         "{top}"
     );
     assert!(
-        top.contains("  version ") && !top.contains("  acl "),
+        top.contains("  version ") && !top.contains("  acl ") && !top.contains("lock-guard"),
         "{top}"
     );
 }
@@ -421,6 +424,11 @@ fn the_help_says_more_than_one_line() {
             &["All of DATA is checked before the first key is written"],
         ),
         (&["kv", "delete", "-h"], &["`/` means all"]),
+        // rulings M7-Q33, Q35
+        (
+            &["lock", "-h"],
+            &["one quoted word", "Never send SIGSTOP to unsu alone"],
+        ),
         (
             &["kv", "export", "-h"],
             &["Keys that `kv import` cannot write are named on standard error"],
@@ -636,11 +644,7 @@ fn each_command_says_what_was_refused() {
         };
         // `members` does not ask for the segment, which only Enterprise has. `snapshot` wants files, and
         // has tests of its own.
-        // shortcut: `lock` waits for its command; then take it out here.
-        if ["members", "lock ", "snapshot "]
-            .iter()
-            .any(|c| line.starts_with(c))
-        {
+        if ["members", "snapshot "].iter().any(|c| line.starts_with(c)) {
             continue;
         }
         let words = line
@@ -657,7 +661,7 @@ fn each_command_says_what_was_refused() {
         assert_eq!(format!("exit 1\nstderr: {first}"), want, "{line}");
         tried += 1;
     }
-    assert_eq!(tried, 25);
+    assert_eq!(tried, 26);
 }
 
 // req: CLI-002 (cli.md §3.3 and §3.5; ruling M7-Q8): what Consul's agent refuses, unsu refuses itself.

@@ -78,8 +78,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 # kiyome-snapshot's hash
 sha2 = "0.11.3"
 # unsu-sys: interface addresses, with the flag that says whether the interface is up; SO_RCVBUF;
-# RLIMIT_NOFILE; statvfs (`fs`) and uname (`feature`) for `/v1/agent/host`
-nix = { version = "0.32.0", features = ["feature", "fs", "net", "resource"] }
+# RLIMIT_NOFILE; statvfs (`fs`) and uname (`feature`) for `/v1/agent/host`; CLOCK_BOOTTIME (`time`)
+nix = { version = "0.32.0", features = ["feature", "fs", "net", "resource", "time"] }
 thiserror = "2.0.21"
 uuid = { version = "1.28.0", features = ["v4"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
