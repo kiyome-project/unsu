@@ -62,6 +62,10 @@ impl Run for Save {
             &format!("Saved and verified snapshot to index {index}"),
             "The snapshot was saved.",
         );
+        let len = fs::metadata(&path).map_or(0, |m| m.len());
+        if let Some(warning) = too_large(len) {
+            io.err(&warning);
+        }
         Ok(Exit::Ok)
     }
 }
@@ -311,6 +315,20 @@ impl Drop for Part {
             let _ = fs::remove_file(&self.path);
         }
     }
+}
+
+/// The largest upload that an unsu server takes for a restore, whatever its config says
+/// (`RESTORE_ARCHIVE_CEILING` of unsu-server, which this crate may not use).
+const RESTORABLE: u64 = 4 << 30;
+
+/// The warning for a backup of `len` bytes that no unsu server takes back.
+fn too_large(len: u64) -> Option<String> {
+    // unsu text
+    (len > RESTORABLE).then(|| {
+        format!(
+            "[WARN] unsu cannot restore this file: it has {len} bytes, and {RESTORABLE} is the most"
+        )
+    })
 }
 
 /// Saves to `path` and gives the index (ruling M7-Q24). After an error `path` is as it was.

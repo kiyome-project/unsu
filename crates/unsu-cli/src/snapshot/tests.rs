@@ -634,3 +634,13 @@ fn a_full_output_does_not_hide_the_end() {
         assert_eq!(fs::read(&file).expect("there"), reference());
     }
 }
+
+#[test]
+fn a_backup_too_large_for_a_restore_is_told() {
+    assert_eq!(too_large(4 << 30), None);
+    let warning = too_large((4 << 30) + 1).expect("a warning");
+    assert!(
+        warning.starts_with("[WARN] unsu cannot restore this file"),
+        "{warning}"
+    );
+}
