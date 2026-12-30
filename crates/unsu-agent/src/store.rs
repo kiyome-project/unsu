@@ -335,8 +335,13 @@ impl RedbStore {
         own.then(|| kiyome_codec::to_vec(&row)).transpose()
     }
 
-    fn check_row(c: &Check) -> Result<Vec<u8>, kiyome_codec::Error> {
-        kiyome_codec::to_vec(&CheckRow {
+    /// The row of `c`; none if it belongs to a service of a file, as it starts anew each time
+    /// (`agent.md` §6).
+    fn check_row(c: &Check) -> Result<Option<Vec<u8>>, kiyome_codec::Error> {
+        if c.source == Source::File && c.service.is_some() {
+            return Ok(None);
+        }
+        let row = CheckRow {
             status: c.status().as_str().to_owned(),
             output: c.output().to_owned(),
             expires: c.expires,
@@ -351,7 +356,8 @@ impl RedbStore {
                     .ttl()
                     .map(|t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX)),
             }),
-        })
+        };
+        kiyome_codec::to_vec(&row).map(Some)
     }
 
     fn write(db: &Database, rows: &[(Rows, &str, Option<Vec<u8>>)], synced: bool) -> Written {
@@ -426,7 +432,7 @@ impl Store for RedbStore {
         }
         for (key, c) in &change.checks {
             let row = c.as_ref().map(|c| Self::check_row(c)).transpose();
-            rows.push((CHECKS, &**key, row.map_err(codec)?));
+            rows.push((CHECKS, &**key, row.map_err(codec)?.flatten()));
         }
         let mut slot = self.db.lock().unwrap_or_else(PoisonError::into_inner);
         let db = match slot.take() {

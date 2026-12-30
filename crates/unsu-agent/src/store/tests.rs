@@ -108,6 +108,7 @@ fn filled(store: &dyn Store) -> Local {
         service_id: String::new(),
         token: "secret-of-check".into(),
         check: CheckType {
+            name: "alone".into(),
             notes: "n".into(),
             ..ttl("alone")
         },
@@ -154,7 +155,7 @@ fn what_went_in_comes_out() {
 
 // req: AGT-003
 #[test]
-fn of_a_file_only_the_states_of_checks_are_stored() {
+fn of_a_file_only_the_states_of_checks_of_the_node_are_stored() {
     let dir = TempDir::new().unwrap();
     let store = RedbStore::open(dir.path()).unwrap();
     let mut l = Local::default();
@@ -164,8 +165,16 @@ fn of_a_file_only_the_states_of_checks_are_stored() {
     let def = || Definition::from(service("", "web", &["c"]));
     let file = |l: &mut Local, now| l.register(def(), true, Source::File, now);
     store.commit(&file(&mut l, at(0)).unwrap(), true).unwrap();
-    let beat = l.set_status("C", Status::Warning, "w", at(9)).unwrap();
-    store.commit(&beat, false).unwrap();
+    let of_node = |l: &mut Local, now| l.register(check("n", ""), true, Source::File, now);
+    store
+        .commit(&of_node(&mut l, at(0)).unwrap(), true)
+        .unwrap();
+    for id in ["C", "N"] {
+        let beat = l.set_status(id, Status::Warning, "w", at(9)).unwrap();
+        store.commit(&beat, false).unwrap();
+    }
+    let saved = store.load(at(9)).unwrap();
+    assert_eq!(saved.last.keys().collect::<Vec<_>>(), ["n"]);
     drop(store);
 
     // Its TTL began at 9 s.
@@ -173,8 +182,11 @@ fn of_a_file_only_the_states_of_checks_are_stored() {
         let mut l = load(&dir, at(now)).unwrap();
         assert!(all(&l).is_empty());
         file(&mut l, at(now)).unwrap();
-        let c = l.check("c").unwrap();
+        of_node(&mut l, at(now)).unwrap();
+        let c = l.check("n").unwrap();
         assert_eq!((c.status(), c.output()), state);
+        // agent.md §6
+        assert_eq!(l.check("c").unwrap().status(), Status::Critical);
     }
 }
 

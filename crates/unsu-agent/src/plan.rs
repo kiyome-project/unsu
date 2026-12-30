@@ -1,6 +1,6 @@
 //! What a sync has to do (AE-003): `(local, remote) → operations`, without I/O.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use indexmap::IndexMap;
 use unsu_state::{fold, folds_equal};
@@ -115,9 +115,10 @@ impl Remote {
 
 /// The requests that make the catalog agree with `local` (ruling M9-Q9, `agent.md` §3), in order.
 /// Nothing is removed that the servers own: the service `consul`, the check `serfHealth`. Nor is
-/// anything while the catalog has the node under another ID.
+/// anything while the catalog has the node under another ID. `waiting` has the [`fold`]ed IDs of the
+/// checks whose new output waits for its time (`agent.md` §2.2): it alone is no difference.
 #[must_use]
-pub fn plan(local: &Local, remote: &Remote, own: &Own) -> Vec<Op> {
+pub fn plan(local: &Local, remote: &Remote, own: &Own, waiting: &BTreeSet<String>) -> Vec<Op> {
     let mut ops = Vec::new();
     let node = remote.node.as_ref();
     if !node.is_some_and(|n| same_node(n, own)) {
@@ -135,10 +136,14 @@ pub fn plan(local: &Local, remote: &Remote, own: &Own) -> Vec<Op> {
     let mut due: HashMap<Option<&String>, Vec<String>> = HashMap::new();
     for (key, check) in local.checks() {
         // Without its service it cannot be sent; it is not removed either.
-        let Some(sent) = local.sent_check(key, &own.name) else {
+        let Some(mut sent) = local.sent_check(key, &own.name) else {
             continue;
         };
-        if !checks.get(key).is_some_and(|c| same_check(c, &sent)) {
+        let there = checks.get(key);
+        if let Some(there) = there.filter(|_| waiting.contains(key)) {
+            sent.output.clone_from(&there.output);
+        }
+        if !there.is_some_and(|c| same_check(c, &sent)) {
             let of = due.entry(check.service.as_ref()).or_default();
             of.push(check.id.clone());
         }

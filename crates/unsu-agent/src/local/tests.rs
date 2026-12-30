@@ -34,7 +34,10 @@ pub(crate) fn check(id: &str, service: &str) -> Definition {
     Definition::Check(Box::new(CheckDefinition {
         service_id: service.to_owned(),
         token: String::new(),
-        check: ttl(id),
+        check: CheckType {
+            name: id.to_owned(),
+            ..ttl(id)
+        },
     }))
 }
 
@@ -245,6 +248,7 @@ fn ports_are_shown_with_a_port_and_sent_without() {
 
 // req: AE-002
 #[test]
+#[allow(clippy::too_many_lines, reason = "a table")]
 fn what_is_refused_changes_nothing() {
     let mut l = Local::default();
     put(&mut l, service("", "web", &["c"])).unwrap();
@@ -322,11 +326,36 @@ fn what_is_refused_changes_nothing() {
     assert!(refused(&mut l, def).contains("SidecarService"));
     assert!(refused(&mut l, service("Consul", "web", &[])).contains("consul"));
     assert!(refused(&mut l, check("SerfHealth", "")).contains("serfHealth"));
-    assert!(refused(&mut l, check("", "")).contains("Name"));
-    // agent.md §5.3
+    // agent.md §4.2
+    assert_eq!(refused(&mut l, check("", "")), "Missing check name");
+    for address in ["0.0.0.0", "[::]"] {
+        let address = address.to_owned();
+        let def = ServiceDefinition { address, ..web() };
+        assert_eq!(refused(&mut l, def), "Invalid service address");
+    }
+    let range = "Invalid Weights: DNS Weight must be between 0 and 65535";
+    for (passing, warning, text) in [
+        (0, 0, "Invalid Weights: Passing must be greater than 0"),
+        (0, 1, "Invalid Weights: Passing must be greater than 0"),
+        (-1, 1, range),
+        (1, -1, range),
+        (65_536, 1, range),
+        (1, 65_536, range),
+    ] {
+        let mut def = web();
+        def.weights = Some(Box::new(Weights { passing, warning }));
+        assert_eq!(refused(&mut l, def), text);
+    }
+    let mut def = check("d", "");
+    if let Definition::Check(def) = &mut def {
+        def.check.status = "good".into();
+    }
+    assert_eq!(refused(&mut l, def), "Bad check status");
     assert_eq!(
-        refused(&mut l, check("d", "web/1")),
-        "ServiceID \"web/1\" does not exist"
+        put(&mut l, check("d", "web/1")).err(),
+        Some(Refusal::Unknown(
+            "ServiceID \"web/1\" does not exist".into()
+        ))
     );
     assert_eq!(ids(&l), (vec!["web"], vec!["c"]));
 }
@@ -335,7 +364,7 @@ fn what_is_refused_changes_nothing() {
 #[test]
 fn a_check_of_another_type_or_status_is_refused() {
     type Set = fn(&mut CheckType);
-    let set: [(&str, Set); 11] = [
+    let set: [(&str, Set); 13] = [
         ("Docker", |c| {
             c.docker_container_id = "x".into();
             c.script_args = Some(vec!["a".into()]);
@@ -349,7 +378,17 @@ fn a_check_of_another_type_or_status_is_refused() {
         ("OSService", |c| c.os_service = "x".into()),
         ("alias", |c| c.alias_node = "x".into()),
         ("alias", |c| c.alias_service = "x".into()),
-        ("Status \"well\" is none", |c| c.status = "well".into()),
+        // agent.md §4.2
+        (
+            "Status for checks must 'passing', 'warning', 'critical'",
+            |c| c.status = "well".into(),
+        ),
+        ("Invalid check: Interval and TTL cannot both be", |c| {
+            c.interval = 1;
+        }),
+        ("Invalid check: MaxOutputMaxSize must be positive", |c| {
+            c.output_max_size = -1;
+        }),
     ];
     let mut l = Local::default();
     for (text, set) in set {
@@ -362,7 +401,8 @@ fn a_check_of_another_type_or_status_is_refused() {
     for no_ttl in [0, -1] {
         let mut def = service("", "web", &["good", "bad"]);
         def.checks.as_mut().unwrap()[1].ttl = no_ttl;
-        assert!(refused(&mut l, def).contains("no TTL"));
+        let text = "Invalid check: TTL must be > 0 for TTL checks";
+        assert_eq!(refused(&mut l, def), text);
     }
     assert!(l.services().next().is_none() && l.checks().next().is_none());
 }
@@ -470,10 +510,9 @@ fn maintenance_goes_on_and_off_twice() {
             assert_eq!((&*c.notes, &*c.status), (reason, "critical"));
         }
         // It has no TTL.
-        assert!(matches!(
-            l.set_status(id, Status::Passing, "", at(0)),
-            Err(Refusal::Invalid(_))
-        ));
+        let text = format!("CheckID \"{id}\" does not have associated TTL");
+        let beat = l.set_status(id, Status::Passing, "", at(0));
+        assert_eq!(beat.err(), Some(Refusal::Failed(text)));
         assert!(l.expire(at(9999)).is_empty());
         assert!(!l.maintenance(of, None, false).unwrap().is_empty());
         assert!(l.maintenance(of, None, false).unwrap().is_empty());
@@ -497,7 +536,9 @@ fn only_a_new_status_is_urgent() {
     assert!(!beat(Status::Passing, "y"));
     assert_eq!(l.check("a").unwrap().expires, at(40).wall);
     assert!(l.expire(at(29)).is_empty());
-    assert_eq!(l.expire(at(30)).checks.len(), 1);
+    // "b" was critical before.
+    let change = l.expire(at(30));
+    assert!(!change.urgent && change.checks.contains_key("b"));
     let change = l.expire(at(40));
     assert!(change.urgent && change.checks.contains_key("a"));
     assert_eq!(l.next_expiry(), None);
@@ -523,7 +564,7 @@ fn all_of_it_has_a_limit() {
     exact.tags.as_mut().unwrap()[0].push('t');
     refused(&mut l, exact);
     l.deregister("exact").unwrap();
-    big.tags = tag(SIZE_MAX / 2 - 10_000);
+    big.tags = tag(SIZE_MAX / 2 - 1_500);
     put(&mut l, big.clone()).unwrap();
     // Once more takes no more room.
     put(&mut l, big).unwrap();
@@ -537,10 +578,10 @@ fn all_of_it_has_a_limit() {
     let mut c = Check::clone(l.check("c").unwrap());
     "note".clone_into(&mut c.notes);
     let own = "c".len() + c.name.len() + "note".len();
-    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 10_000) + 5;
+    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 1_500) + 5;
     assert_eq!(l.check_size(&c), 700 + own + copies);
     // A beat counts all the same.
-    let output = "o".repeat(30_000);
+    let output = "o".repeat(4_000);
     l.set_status("c", Status::Passing, &output, at(0)).unwrap();
     assert_eq!(state(&l, "c"), (Status::Passing, ""));
     l.set_status("c", Status::Passing, "o", at(0)).unwrap();
@@ -553,6 +594,24 @@ fn all_of_it_has_a_limit() {
     );
     l.deregister("big").unwrap();
     assert_eq!(l.size, 0);
+}
+
+// req: CHK-001
+#[test]
+fn a_long_output_is_cut() {
+    let mut l = Local::default();
+    put(&mut l, service("", "web", &["c"])).unwrap();
+    let mut beat = |output: &str| {
+        l.set_status("c", Status::Passing, output, at(0)).unwrap();
+        l.check("c").unwrap().output().to_owned()
+    };
+    let most = "o".repeat(4096);
+    assert_eq!(beat(&most), most);
+    // agent.md §4.3
+    let cut = format!("{most} ... (captured 4096 of 5000 bytes)");
+    assert_eq!(beat(&"o".repeat(5000)), cut);
+    let cut = format!("a{} ... (captured 4095 of 6001 bytes)", "ä".repeat(2047));
+    assert_eq!(beat(&format!("a{}", "ä".repeat(3000))), cut);
 }
 
 // req: AGT-003
@@ -622,17 +681,25 @@ fn checks_of_files_take_their_last_state_and_the_rest_is_dropped() {
         ("runs".to_owned(), last(at(30).wall)),
         ("ran-out".to_owned(), last(at(4).wall)),
         ("no-more".to_owned(), last(at(30).wall)),
+        ("of-web".to_owned(), last(at(30).wall)),
     ];
     let mut l = Local::restore(Saved {
         checks: vec![orphan],
         last: last.into(),
         ..Saved::default()
     });
-    let mut def = service("", "web", &["Runs", "ran-out", "new"]);
-    for c in def.checks.iter_mut().flatten() {
-        c.status = "passing".into();
+    for id in ["Runs", "ran-out", "new"] {
+        let mut def = check(id, "");
+        if let Definition::Check(def) = &mut def {
+            def.check.status = "passing".into();
+        }
+        l.register(def, false, Source::File, at(5)).unwrap();
     }
+    // agent.md §6: one of a service is as its definition has it.
+    let mut def = service("", "web", &["of-web"]);
+    def.checks.as_mut().unwrap()[0].status = "passing".into();
     l.register(def.into(), false, Source::File, at(5)).unwrap();
+    assert_eq!(state(&l, "of-web"), (Status::Passing, ""));
     assert_eq!(state(&l, "runs"), (Status::Warning, "w"));
     assert_eq!(state(&l, "ran-out"), (Status::Critical, ""));
     assert_eq!(state(&l, "new"), (Status::Passing, ""));
@@ -640,7 +707,7 @@ fn checks_of_files_take_their_last_state_and_the_rest_is_dropped() {
     let gone: Vec<_> = change.checks.keys().map(String::as_str).collect();
     assert_eq!(gone, ["no-more", "orphan"]);
     assert!(change.checks.values().all(Option::is_none));
-    assert_eq!(ids(&l).1, ["new", "ran-out", "Runs"]);
+    assert_eq!(ids(&l).1, ["new", "of-web", "ran-out", "Runs"]);
     assert!(l.settle().is_empty());
 }
 
@@ -671,6 +738,12 @@ fn what_comes_and_goes_is_urgent() {
         put(&mut l, service("", "web", &[])),
         put(&mut l, check("c", "")),
     ];
+    // agent.md §2.1: the same once more sends nothing.
+    let same = [
+        put(&mut l, service("", "web", &[])),
+        put(&mut l, check("c", "")),
+    ];
+    assert!(same.into_iter().all(|c| !c.unwrap().urgent));
     urgent.push(l.deregister_check("c"));
     urgent.push(l.deregister("web"));
     assert!(urgent.into_iter().all(|c| c.unwrap().urgent));

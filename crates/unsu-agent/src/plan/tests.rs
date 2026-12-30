@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use proptest::prelude::*;
 use unsu_checks::Status;
 use unsu_structs::{NodeServiceList, ServiceAddress, ServiceDefinition, ServicePort};
@@ -130,6 +132,25 @@ fn put_op(service: Option<&str>, checks: &[&str]) -> Op {
         service: service.map(ToOwned::to_owned),
         checks: checks.iter().map(|c| (*c).to_owned()).collect(),
     }
+}
+
+/// The plan while no output waits.
+fn plan(local: &Local, remote: &Remote, own: &Own) -> Vec<Op> {
+    super::plan(local, remote, own, &BTreeSet::new())
+}
+
+// req: CHK-001, AE-003
+#[test]
+fn an_output_that_waits_is_not_sent() {
+    let l = local();
+    let mut r = synced(&l);
+    let waits = BTreeSet::from(["web-1".to_owned()]);
+    one(&mut r).output = "old".into();
+    assert_eq!(super::plan(&l, &r, &own(), &waits), []);
+    // Any other difference sends the check, with its new output.
+    one(&mut r).notes = "x".into();
+    let ops = super::plan(&l, &r, &own(), &waits);
+    assert_eq!(ops, [put_op(None, &["web-1"])]);
 }
 
 // req: AE-003

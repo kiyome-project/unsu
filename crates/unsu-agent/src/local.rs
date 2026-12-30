@@ -23,6 +23,9 @@ use crate::plan::{Own, Remote};
 /// a sync reads stays below the largest reply (ruling M9-Q11).
 pub const SIZE_MAX: usize = 32 << 20;
 
+/// The most bytes of an output that are kept (`agent.md` §4.3).
+const OUTPUT_MAX: usize = 4096;
+
 /// What the servers own on every node (`agent.md` §3): the service of a server and its health.
 pub(crate) const CONSUL: &str = "consul";
 pub(crate) const SERF_HEALTH: &str = "serfHealth";
@@ -100,6 +103,9 @@ pub enum Refusal {
     /// 400
     #[error("{0}")]
     Invalid(String),
+    /// 500
+    #[error("{0}")]
+    Failed(String),
 }
 
 /// A service of the agent. Not `Debug`, as it has a token.
@@ -221,7 +227,8 @@ pub struct Change {
     pub services: BTreeMap<String, Option<Arc<Service>>>,
     /// The checks.
     pub checks: BTreeMap<String, Option<Arc<Check>>>,
-    /// Whether it is more than a new output of a check, which can wait (ruling M9-Q8).
+    /// Whether the catalog should have it at once: more than a new output of a check, which waits
+    /// (`agent.md` §2.2), or a new time to store.
     pub urgent: bool,
 }
 
@@ -326,6 +333,24 @@ impl Local {
             // http-api.md §3.7
             return Err(Refusal::Invalid("Missing service name".to_owned()));
         }
+        // agent.md §4.2, §6: a file may have these.
+        let api = source == Source::Api;
+        if api && matches!(&*def.address, "0.0.0.0" | "[::]") {
+            return Err(Refusal::Invalid("Invalid service address".to_owned()));
+        }
+        if let Some(w) = def.weights.as_deref() {
+            let range = 0..=65535;
+            let why = if w.passing == 0 && (api || w.warning != 0) {
+                "Passing must be greater than 0"
+            } else if !range.contains(&w.passing) || !range.contains(&w.warning) {
+                "DNS Weight must be between 0 and 65535"
+            } else {
+                ""
+            };
+            if !why.is_empty() {
+                return Err(Refusal::Invalid(format!("Invalid Weights: {why}")));
+            }
+        }
         // http-api.md §4.3.1
         check_meta(def.meta.iter().flatten())
             .map_err(|why| Refusal::Invalid(format!("Invalid Service Meta: {why}")))?;
@@ -370,7 +395,8 @@ impl Local {
                 // agent.md §5.1
                 check.name = format!("Service '{name}' check");
             }
-            let check = self.new_check(check, Some(key.clone()), token.clone(), source, now)?;
+            let check =
+                self.new_check(check, Some(key.clone()), token.clone(), source, false, now)?;
             stay.push(fold(&check.id));
             self.put_check(&mut change, fold(&check.id), Some(check));
         }
@@ -393,28 +419,24 @@ impl Local {
         now: Now,
     ) -> Result<Change, Refusal> {
         let mut check = def.check;
+        // agent.md §4.1, §4.2
+        if check.name.is_empty() {
+            return Err(Refusal::Invalid("Missing check name".to_owned()));
+        }
         if check.check_id.is_empty() {
             check.check_id.clone_from(&check.name);
-        }
-        if check.name.is_empty() {
-            check.name.clone_from(&check.check_id);
-        }
-        if check.name.is_empty() {
-            // unsu text
-            return Err(Refusal::Invalid("the check has no Name".to_owned()));
         }
         let service = (!def.service_id.is_empty()).then(|| fold(&def.service_id));
         if service
             .as_ref()
             .is_some_and(|s| !self.services.contains_key(s))
         {
-            // agent.md §5.3
+            // agent.md §4.2
             let id = quote(&def.service_id);
-            return Err(Refusal::Invalid(format!("ServiceID {id} does not exist")));
+            return Err(Refusal::Unknown(format!("ServiceID {id} does not exist")));
         }
         let token = Secret::new(def.token);
-        let mut check = self.new_check(check, service, token, source, now)?;
-        check.alone = true;
+        let check = self.new_check(check, service, token, source, true, now)?;
         let mut change = Change::default();
         self.put_check(&mut change, fold(&check.id), Some(check));
         Ok(change)
@@ -427,6 +449,7 @@ impl Local {
         service: Option<String>,
         token: Secret,
         source: Source,
+        alone: bool,
         now: Now,
     ) -> Result<Check, Refusal> {
         let ttl = ttl_of(&def)?;
@@ -440,16 +463,20 @@ impl Local {
             // http-api.md §4.2
             "" => Status::Critical,
             word => Status::parse(word).ok_or_else(|| {
-                // unsu text
-                let word = quote(word);
-                Refusal::Invalid(format!(
-                    "Status {word} is none of passing, warning, critical"
-                ))
+                // agent.md §4.2
+                let text = if alone {
+                    "Bad check status"
+                } else {
+                    "Status for checks must 'passing', 'warning', 'critical'"
+                };
+                Refusal::Invalid(text.to_owned())
             })?,
         };
         let old = self.checks.get(&key).filter(|c| c.service == service);
+        // agent.md §6: a check of a service of a file starts as its definition has it.
+        let last = self.last.get(&key).filter(|_| service.is_none());
         let mut expires = now.after(ttl);
-        let kind = match (old.map(|c| &c.kind), self.last.get(&key)) {
+        let kind = match (old.map(|c| &c.kind), last) {
             (Some(Kind::Ttl(old)), _) => Kind::Ttl(old.clone().again(ttl, now.monotonic)),
             (_, Some(last)) => {
                 expires = last.expires;
@@ -472,7 +499,7 @@ impl Local {
             token,
             source,
             expires,
-            alone: false,
+            alone,
             kind,
         })
     }
@@ -508,8 +535,8 @@ impl Local {
         Ok(change)
     }
 
-    /// A beat of the TTL check `check`. An `output` for which there is no room left is dropped, not the
-    /// beat.
+    /// A beat of the TTL check `check`. A long `output` is cut, one for which there is no room left is
+    /// dropped; the beat counts all the same.
     ///
     /// # Errors
     /// There is no such check, or it has no TTL.
@@ -524,17 +551,22 @@ impl Local {
         let old = self.checks.get(&key).cloned();
         let old = old.ok_or_else(|| unknown("check", check))?;
         let Kind::Ttl(ttl) = &old.kind else {
-            // unsu text
-            let id = quote(check);
-            return Err(Refusal::Invalid(format!("check {id} is no TTL check")));
+            // agent.md §4.3
+            let text = format!("CheckID {} does not have associated TTL", quote(check));
+            return Err(Refusal::Failed(text));
         };
+        let mut output = output.to_owned();
+        if output.len() > OUTPUT_MAX {
+            // agent.md §4.3
+            let (all, cut) = (output.len(), output.floor_char_boundary(OUTPUT_MAX));
+            output.truncate(cut);
+            output = format!("{output} ... (captured {cut} of {all} bytes)");
+        }
         let room = SIZE_MAX.saturating_sub(self.size);
         let fits = output.len() <= old.output().len().saturating_add(room);
-        let output = if fits {
-            output.to_owned()
-        } else {
-            String::new()
-        };
+        if !fits {
+            output.clear();
+        }
         let beat = Event::Beat(State { status, output });
         let (next, update) = ttl.step(beat, now.monotonic);
         let mut change = Change::default();
@@ -562,7 +594,9 @@ impl Local {
                     kind: Kind::Ttl(next),
                     ..Check::clone(check)
                 };
+                let urgent = change.urgent || update == Update::Status;
                 self.put_check(&mut change, key.clone(), Some(next));
+                change.urgent = urgent;
             }
         }
         change
@@ -693,17 +727,19 @@ impl Local {
         };
         let before = weigh(self);
         let new = new.map(Arc::new);
+        let old = self.services.get(&key).map(|s| &s.service);
+        change.urgent |= old != new.as_ref().map(|s| &s.service);
         match &new {
             Some(new) => self.services.insert(key.clone(), Arc::clone(new)),
             None => self.services.remove(&key),
         };
         self.size = (self.size + weigh(self)).saturating_sub(before);
         change.services.insert(key, new);
-        change.urgent = true;
     }
 
     fn put_check(&mut self, change: &mut Change, key: String, new: Option<Check>) {
         let before = self.checks.get(&key).map_or(0, |c| self.check_size(c));
+        let sent = self.sent_check(&key, "");
         let new = new.map(Arc::new);
         match &new {
             Some(new) => self.checks.insert(key.clone(), Arc::clone(new)),
@@ -711,8 +747,8 @@ impl Local {
         };
         let after = new.as_ref().map_or(0, |c| self.check_size(c));
         self.size = (self.size + after).saturating_sub(before);
+        change.urgent |= sent != self.sent_check(&key, "");
         change.checks.insert(key, new);
-        change.urgent = true;
     }
 
     /// About the bytes of `c` in the catalog: each check has a copy of the tags of its service.
@@ -917,9 +953,17 @@ fn ttl_of(c: &CheckType) -> Result<Duration, Refusal> {
         let text = format!("a check of the type {name} comes with a later version of unsu");
         return Err(Refusal::Invalid(text));
     }
+    // agent.md §4.2
+    let invalid = |why| Err(Refusal::Invalid(format!("Invalid check: {why}")));
+    if c.output_max_size < 0 {
+        return invalid("MaxOutputMaxSize must be positive");
+    }
     let ttl = u64::try_from(c.ttl).unwrap_or_default();
     if ttl == 0 {
-        return Err(Refusal::Invalid("the check has no TTL".to_owned()));
+        return invalid("TTL must be > 0 for TTL checks");
+    }
+    if c.interval != 0 {
+        return invalid("Interval and TTL cannot both be specified");
     }
     Ok(Duration::from_nanos(ttl))
 }
