@@ -604,3 +604,28 @@ async fn an_update_beyond_the_limit_ends_the_view() {
     assert_eq!(run(most - 1).await.0, Some(End::Full));
     assert_eq!(run(most - step - 1).await.0, Some(End::Full));
 }
+
+// req: STS-5, ARC-6
+#[tokio::test]
+async fn many_writes_to_a_large_service_leave_pauses() {
+    // ruling: M10-Q5. The time is the real one, which the length of a look needs.
+    let mut store = Store::new();
+    for i in 0..3000 {
+        register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
+    }
+    let (views, reader) = (Views::default(), store.reader());
+    let mut web = views.subscribe(&reader, "web").await.unwrap();
+    let (first, start) = (version(&mut web).number, Instant::now());
+    let mut index = 3000;
+    while start.elapsed() < Duration::from_millis(500) {
+        index += 1;
+        let mut request = instance("n0", "a", "web");
+        request["Service"]["Port"] = index.into();
+        register(&mut store, index, &request);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    // A look takes 1 ms at least, and ten times that is the pause.
+    let most = start.elapsed().as_millis() / 11 + 2;
+    let looks = version(&mut web).number - first;
+    assert!(looks > 0 && u128::from(looks) <= most, "{looks} of {most}");
+}
