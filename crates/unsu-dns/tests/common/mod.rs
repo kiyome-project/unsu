@@ -8,17 +8,19 @@ pub mod support;
 
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 
 use hickory_proto::op::{Message, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
 use kiyome_core::Env;
-use kiyome_rpc::TokioNet;
+use kiyome_rpc::{TokioNet, TurmoilNet};
 use kiyome_testkit::SeqIdGen;
 use regex::Regex;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
+use unsu_agent::Client;
 use unsu_dns::Dns;
 use unsu_rpc::Request;
 use unsu_server::{Bootstrap, Server, ServerOptions};
@@ -39,6 +41,13 @@ pub fn dns(server: &Server, hcl: &str) -> Dns {
 /// The same for the server of [`on_m6`].
 pub fn dns_m6(server: &Server, hcl: &str) -> Dns {
     dns_with(server, &format!("{M6}{hcl}"))
+}
+
+/// The DNS of a client agent of the server at `addr`.
+pub fn dns_of_client(addr: String, hcl: &str) -> Dns {
+    let config = support::config(Path::new("/unused"), "", &format!("{DC}{hcl}"));
+    let client = Client::of(TurmoilNet, Arc::clone(&config), vec![addr]);
+    Dns::new(client, config, support::env(1)).unwrap()
 }
 
 fn dns_with(server: &Server, hcl: &str) -> Dns {

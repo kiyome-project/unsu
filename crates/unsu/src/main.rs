@@ -20,7 +20,7 @@ use unsu_config::Sources;
 /// The command line of `unsu agent`.
 fn agent_command() -> clap::Command {
     let cmd = clap::Command::new("unsu").bin_name("unsu agent");
-    agent::Args::augment_args(cmd).about("Run a server")
+    agent::Args::augment_args(cmd).about("Run a server or a client agent")
 }
 
 /// Reads `args`, the words after `agent`.

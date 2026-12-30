@@ -1,5 +1,5 @@
-//! `unsu agent`: the flags, and a server from its start to its exit code (rulings M4d-Q105,
-//! Q106). Client agents come later.
+//! `unsu agent`: the flags, and a server or client agent from its start to its exit code (rulings
+//! M4d-Q105, Q106, M9-Q13).
 
 use std::fs::{self, Permissions};
 use std::io::{self, Write as _};
@@ -22,14 +22,18 @@ use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpSocket, UdpSocket};
 use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{error, info, warn};
+use unsu_agent::{ClientNode, ClientOptions, Upstream};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
 use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
 use unsu_dns::{Dns, DnsServer};
 use unsu_http::{Api, HttpServer, Listener};
-use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
+use unsu_server::{
+    Bootstrap, Gossip, GossipOptions, GossipSockets, NodeOptions, ServerNode, StartError,
+    start_warnings,
+};
 
 use crate::logging::{self, Stderr};
 
@@ -91,7 +95,7 @@ pub(crate) fn unsupported(text: &str) -> String {
 #[derive(clap::Args)]
 #[command(args_override_self = true)]
 pub(crate) struct Args {
-    /// Run as a server
+    /// Run as a server; without it the agent is a client of the servers that it joins
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     server: Option<bool>,
     /// Run one development server on loopback, with a data directory in the temporary directory that
@@ -436,18 +440,12 @@ async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Ag
 fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> {
     let mut loaded = load(sources).map_err(|e| e.refusal())?;
     let config = &mut loaded.config;
-    if !config.server {
-        // unsu text
-        return Err(
-            "unsu has no client agents yet: run a server with -server (or server = true in a \
-             file), or a development server with -dev"
-                .to_owned(),
-        );
-    }
     let private = unsu_sys::private_ipv4()
         .map_err(|e| format!("cannot list the addresses of this host: {e}"))?;
     unsu_config::resolve_advertise(config, &private).map_err(|e| e.refusal())?;
-    if let Some(dev) = dev
+    // `fixtures/config/golden/fail-dev-client.log`: a client agent has to name its own.
+    if config.server
+        && let Some(dev) = dev
         && let Some(given) = config.data_dir.replace(dev)
     {
         // unsu text (ruling M4d-Q105)
@@ -605,10 +603,115 @@ fn named(e: StartError, dir: Option<&Path>) -> anyhow::Error {
     }
 }
 
-/// A running agent: a server.
+/// The part of an agent that is in the cluster.
+enum Node {
+    Server(ServerNode<TokioTransport>),
+    Client(ClientNode<TokioTransport>),
+}
+
+impl Node {
+    fn upstream(&self) -> Upstream {
+        match self {
+            Self::Server(node) => node.server().clone().into(),
+            Self::Client(node) => node.client().clone().into(),
+        }
+    }
+
+    fn gossip(&self) -> Gossip {
+        match self {
+            Self::Server(node) => node.gossip(),
+            Self::Client(node) => node.gossip(),
+        }
+    }
+
+    fn fatal(&self) -> watch::Receiver<Option<String>> {
+        match self {
+            Self::Server(node) => node.fatal(),
+            Self::Client(node) => node.fatal(),
+        }
+    }
+
+    async fn shutdown(self, leave: bool) {
+        match self {
+            Self::Server(node) => node.shutdown(leave).await,
+            Self::Client(node) => node.shutdown(leave).await,
+        }
+    }
+}
+
+/// What [`Node`] starts with.
+enum Options {
+    /// With the address of the RPC port.
+    Server(Box<NodeOptions>, SocketAddr),
+    Client(Box<ClientOptions>),
+}
+
+impl Options {
+    fn from_config(config: &Arc<Config>, env: &Env) -> anyhow::Result<Self> {
+        let (cfg, ids) = (Arc::clone(config), &**env.ids());
+        let named = |e| named(e, config.data_dir.as_deref());
+        if !config.server {
+            let opts = ClientOptions::from_config(cfg, ids);
+            return opts.map(|o| Self::Client(Box::new(o))).map_err(named);
+        }
+        let mut opts = NodeOptions::from_config(cfg, ids).map_err(named)?;
+        if config.dev {
+            opts.server.bootstrap = Bootstrap::Single;
+        }
+        let rpc = at("server", config.bind_addr, config.ports.server)?;
+        Ok(Self::Server(Box::new(opts), rpc))
+    }
+
+    fn gossip(&self) -> &GossipOptions {
+        match self {
+            Self::Server(opts, _) => &opts.gossip,
+            Self::Client(opts) => &opts.gossip,
+        }
+    }
+
+    /// The node ID, where the others reach the node, and the RPC port.
+    fn identity(&self) -> (u128, String, Option<SocketAddr>) {
+        match self {
+            Self::Server(opts, rpc) => {
+                let server = &opts.server;
+                (server.node_id, server.rpc_addr.clone(), Some(*rpc))
+            }
+            Self::Client(opts) => {
+                let own = &opts.identity;
+                (own.node_id, own.ip.to_string(), None)
+            }
+        }
+    }
+
+    /// The outer error is that of the RPC port.
+    async fn start(
+        self,
+        gossip: GossipSockets<TokioTransport>,
+        env: Env,
+    ) -> anyhow::Result<Result<Node, StartError>> {
+        Ok(match self {
+            Self::Server(opts, rpc) => {
+                let rpc = listen("server", rpc).await?;
+                let node = ServerNode::start(TokioNet, rpc, gossip, *opts, env).await;
+                node.map(Node::Server)
+            }
+            Self::Client(opts) => {
+                let node = Box::pin(ClientNode::start(TokioNet, gossip, *opts, env)).await;
+                node.map(Node::Client)
+            }
+        })
+    }
+}
+
+/// What the agent is, for its log.
+fn kind(config: &Config) -> &'static str {
+    if config.server { "server" } else { "client" }
+}
+
+/// A running agent.
 pub(crate) struct Agent {
     config: Arc<Config>,
-    node: ServerNode<TokioTransport>,
+    node: Node,
     http: HttpServer,
     dns: DnsServer,
     /// Logs the line of the start.
@@ -616,7 +719,7 @@ pub(crate) struct Agent {
 }
 
 impl Agent {
-    /// Listens on the ports of the server, the API and DNS, then starts all three. An error leaves
+    /// Listens on the ports of the node, the API and DNS, then starts all three. An error leaves
     /// nothing running.
     pub(crate) async fn start(loaded: Loaded, env: Env) -> anyhow::Result<Self> {
         report(&loaded);
@@ -629,23 +732,17 @@ impl Agent {
         // Before anything is written or a port is bound.
         let tls = unsu_config::https_tls(&config)?;
         Dns::check(&config)?;
-        let mut opts = NodeOptions::from_config(Arc::clone(&config), &**env.ids())
-            .map_err(|e| named(e, dir))?;
-        if config.dev {
-            opts.server.bootstrap = Bootstrap::Single;
-        }
+        let opts = Options::from_config(&config, &env)?;
         let ports = config.ports;
-        let rpc = at("server", config.bind_addr, ports.server)?;
         let lan = config.serf_lan.unwrap_or(config.bind_addr);
         let lan = at("serf_lan", lan, ports.serf_lan)?;
-        let listener = listen("server", rpc).await?;
         let mut sockets = GossipSockets {
             transport: TokioTransport,
             lan: gossip("serf_lan", lan).await?,
             wan: None,
         };
         let mut wan = None;
-        if opts.gossip.wan.is_some() {
+        if opts.gossip().wan.is_some() {
             let ip = config.serf_wan.unwrap_or(config.bind_addr);
             let addr = wan.insert(at("serf_wan", ip, ports.serf_wan)?);
             sockets.wan = Some(gossip("serf_wan", *addr).await?);
@@ -657,11 +754,12 @@ impl Agent {
         for (addr, v6_only) in client_addrs("dns", &config.addresses.dns, ports.dns)? {
             dns_udp.push(listen_dns(addr, v6_only).await?);
         }
-        let (id, advertise) = (opts.server.node_id, opts.server.rpc_addr.clone());
-        let node = ServerNode::start(TokioNet, listener, sockets, opts, env.clone())
-            .await
-            .map_err(|e| named(e, dir))?;
+        let (id, advertise, rpc) = opts.identity();
+        let node = Box::pin(opts.start(sockets, env.clone())).await?;
+        let node = node.map_err(|e| named(e, dir))?;
         let on = [&http, &https, &dns_tcp].map(|bound| addresses(bound));
+        let off =
+            |addr: Option<SocketAddr>| addr.map_or_else(|| "off".to_owned(), |a| a.to_string());
         let c = Arc::clone(&config);
         let started = Box::new(move || {
             info!(
@@ -671,13 +769,14 @@ impl Agent {
                 datacenter = c.datacenter,
                 data_dir = %c.data_dir.as_deref().unwrap_or(Path::new("")).display(),
                 %advertise,
-                %rpc,
+                rpc = %off(rpc),
                 serf_lan = %lan,
-                serf_wan = %wan.map_or_else(|| "off".to_owned(), |a| a.to_string()),
+                serf_wan = %off(wan),
                 http = %on[0],
                 https = %on[1],
                 dns = %on[2],
-                "unsu server started"
+                "unsu {} started",
+                kind(&c)
             );
         });
         let plain = http.into_iter().map(|tcp| Listener { tcp, tls: None });
@@ -685,9 +784,9 @@ impl Agent {
             tcp,
             tls: tls.clone(),
         });
-        let api = Api::new(node.server().clone(), Arc::clone(&config), node.gossip());
+        let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
-        let dns = Dns::new(node.server().clone(), Arc::clone(&config), env)?;
+        let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?;
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);
         Ok(Self {
             config,
@@ -698,13 +797,14 @@ impl Agent {
         })
     }
 
-    /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the API, DNS and the
-    /// server; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
+    /// Runs until a signal or [`Node::fatal`] ends the agent, then stops the API, DNS and the
+    /// node; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
     pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
         // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
         // the operator to this line for the right one (ruling M4d-Q104). And a signal before this
         // ends the start without a leave, whatever the config says.
         (self.started)();
+        let kind = kind(&self.config);
         let mut fatal = self.node.fatal();
         let leave = tokio::select! {
             s = ending(&mut signals) => {
@@ -715,7 +815,7 @@ impl Agent {
             _ = fatal.wait_for(Option::is_some) => false,
         };
         // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
-        // The server ends no blocked read.
+        // The node ends no blocked read.
         let stop = async {
             tokio::join!(self.http.shutdown(), self.dns.shutdown());
             self.node.shutdown(leave).await;
@@ -723,7 +823,7 @@ impl Agent {
         tokio::select! {
             () = stop => {}
             s = ending(&mut signals) => {
-                warn!(signal = ?s, "ending at once, before the server has stopped");
+                warn!(signal = ?s, "ending at once, before the {kind} has stopped");
                 return ExitCode::FAILURE;
             }
         }
@@ -733,11 +833,11 @@ impl Agent {
             return ExitCode::FAILURE;
         }
         if leave {
-            // Whether it is out of the cluster, `ServerNode::shutdown` says.
-            info!("the server has stopped after a leave");
+            // Whether it is out of the cluster, `Node::shutdown` says.
+            info!("the {kind} has stopped after a leave");
             ExitCode::SUCCESS
         } else {
-            info!("the server has stopped without a leave");
+            info!("the {kind} has stopped without a leave");
             ExitCode::FAILURE
         }
     }
@@ -1357,7 +1457,10 @@ mod tests {
         for leaving in [false, true] {
             let tmp = tempfile::tempdir().unwrap();
             let agent = dev(tmp.path(), "leave_on_terminate = true").await;
-            let (server, steps) = (agent.node.server().clone(), agent.node.shutdown_log());
+            let Node::Server(node) = &agent.node else {
+                panic!("a client");
+            };
+            let (server, steps) = (node.server().clone(), node.shutdown_log());
             let mut leads = server.leadership();
             let led = tokio::time::timeout(BOUND, leads.wait_for(Option::is_some)).await;
             drop(led.unwrap().unwrap());

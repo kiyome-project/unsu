@@ -338,18 +338,16 @@ fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError
     )))
 }
 
-/// What the operator of a server with `cfg` should know at its start: which of its RPC, gossip and
+/// What the operator of an agent with `cfg` should know at its start: which of its RPC, gossip and
 /// API ports any host can use (WIRE-006, SEC-002, M5-Q29; the accepted risks in the crate docs),
 /// which gossip pool does not listen where it is announced, and whether the API is open to the web
 /// pages of other sites.
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
     let mut all = Vec::new();
-    if !cfg.server {
-        return all;
-    }
     let rpc = &cfg.tls.internal_rpc;
-    if is_open(cfg.bind_addr) && !(rpc.verify_incoming && rpc.verify_server_hostname) {
+    if cfg.server && is_open(cfg.bind_addr) && !(rpc.verify_incoming && rpc.verify_server_hostname)
+    {
         let who = if rpc.verify_incoming {
             "any host with a certificate of the CA, a client agent's too, can act as a server"
         } else {
@@ -363,7 +361,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         ));
     }
     let wan = ("WAN", cfg.serf_wan, cfg.advertise_addr_wan, "remote");
-    let wan = (cfg.ports.serf_wan > 0).then_some(wan);
+    let wan = (cfg.server && cfg.ports.serf_wan > 0).then_some(wan);
     for (pool, ip, to, stem) in [Some(("LAN", cfg.serf_lan, None, "local")), wan]
         .into_iter()
         .flatten()

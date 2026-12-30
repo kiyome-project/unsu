@@ -1,5 +1,5 @@
-//! Answers a packet with what the server knows. All goes through [`Server::call`], but for the names
-//! of addresses (ruling: M6-Q3).
+//! Answers a packet with what the servers know. All goes through [`Upstream::call`], but for the names
+//! of addresses at a server (ruling: M6-Q3).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -20,8 +20,9 @@ use unsu_rpc::{FORWARDED, Request};
 use unsu_server::{Permit, Rare, Server, with_places};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::{
-    CheckServiceNode, IndexedCheckServiceNodes, IndexedNodeServices, NodeSpecificRequest,
-    PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, QuerySource, ServiceSpecificRequest,
+    CheckServiceNode, DCSpecificRequest, IndexedCheckServiceNodes, IndexedNodeServices,
+    IndexedNodes, IndexedServiceNodes, NodeSpecificRequest, PreparedQueryExecuteRequest,
+    PreparedQueryExecuteResponse, QuerySource, ServiceSpecificRequest,
 };
 
 use crate::answer::{Answering, Found, answer, seconds};
@@ -281,17 +282,34 @@ impl Inner {
         // Before the lookup, which then sees all that this stands for. A name that cannot exist is
         // denied at any time.
         let can_deny = (lookup == Lookup::Unknown && !of_servers)
-            || self.agent.server().is_none_or(Server::caught_up);
-        let looked = async {
+            || match &self.agent {
+                Upstream::Server(server) => server.caught_up(),
+                // `confirmed` asks the leader.
+                Upstream::Client(_) => true,
+            };
+        let look = async |stale| {
             if of_servers {
                 // dns.md §5
-                let servers = self.service("consul", false, client).await;
+                let servers = self.service("consul", false, client, stale).await;
                 servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
             } else {
-                self.look_up(lookup, client).await
+                self.look_up(&lookup, client, stale).await
             }
         };
-        let looked = timeout(LOOKUP_TIME, looked).await;
+        let confirmed = async {
+            let stale = self.config.dns.allow_stale;
+            let looked = look(stale).await;
+            let denies = matches!(&looked, Ok((found, _)) if is_missing(found));
+            match &self.agent {
+                // ruling: M9-Q16: the server that was asked may lack what the leader has.
+                Upstream::Client(_) if stale && denies => {
+                    drop(looked);
+                    look(false).await
+                }
+                Upstream::Client(_) | Upstream::Server(_) => looked,
+            }
+        };
+        let looked = timeout(LOOKUP_TIME, confirmed).await;
         // unsu text
         let looked = looked.unwrap_or_else(|_| Err("no answer within 10 s".into()));
         // Consul denies it: dns.md §15.1; ruling: M8-Q9. unsu text
@@ -349,33 +367,36 @@ impl Inner {
         }
     }
 
-    async fn look_up(&self, lookup: Lookup, client: SocketAddr) -> Looked {
+    async fn look_up(&self, lookup: &Lookup, client: SocketAddr, stale: bool) -> Looked {
         let found = match lookup {
-            Lookup::Node(name) => return self.node(&name, client).await,
+            Lookup::Node(name) => return self.node(name, client, stale).await,
             // dns.md §21
             Lookup::Service { name, .. } if name.is_empty() => Found::Failed,
             Lookup::Service { name, tag } => {
                 let only_passing = self.config.dns.only_passing;
-                let (mut nodes, permit) = self.service(&name, only_passing, client).await?;
+                let (mut nodes, permit) = self.service(name, only_passing, client, stale).await?;
                 if let Some(tag) = tag {
                     // dns.md §21
                     let has_tag = |n: &CheckServiceNode| {
                         let mut tags = n.service.iter().flat_map(|s| s.tags.iter().flatten());
-                        tags.any(|t| t.eq_ignore_ascii_case(&tag))
+                        tags.any(|t| t.eq_ignore_ascii_case(tag))
                     };
                     permit.run(|| nodes.retain(has_tag));
                 }
                 let found = Found::Instances {
-                    service: name,
+                    service: name.clone(),
                     ttl: None,
                     ordered: false,
                     nodes,
                 };
                 return Ok((found, permit));
             }
-            Lookup::Query(name) => return self.query(&name, client).await,
-            Lookup::Reverse(ip) => self.reverse(ip).await?,
-            Lookup::Address(ip) => Found::Address(ip),
+            Lookup::Query(name) => return self.query(name, client, stale).await,
+            Lookup::Reverse(ip) => match self.agent.server() {
+                Some(server) => self.reverse(server, *ip).await?,
+                None => return self.reverse_asked(*ip, client, stale).await,
+            },
+            Lookup::Address(ip) => Found::Address(*ip),
             Lookup::Virtual => Found::Empty,
             Lookup::Unknown => Found::Nothing,
             Lookup::Outside => Found::Outside,
@@ -383,7 +404,7 @@ impl Inner {
         Ok((found, Permit::default()))
     }
 
-    async fn node(&self, name: &str, client: SocketAddr) -> Looked {
+    async fn node(&self, name: &str, client: SocketAddr, stale: bool) -> Looked {
         let request = |allow_stale| {
             Request::CatalogNodeServices(Box::new(NodeSpecificRequest {
                 datacenter: self.config.datacenter.clone(),
@@ -393,7 +414,7 @@ impl Inner {
             }))
         };
         let age = |r: &IndexedNodeServices| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, request, age).await?;
+        let (reply, permit) = self.read(client, stale, request, age).await?;
         // The services are freed.
         let node = permit.run(|| reply.node_services.and_then(|n| n.node));
         Ok((node.map_or(Found::Nothing, Found::Node), permit))
@@ -405,6 +426,7 @@ impl Inner {
         name: &str,
         only_passing: bool,
         client: SocketAddr,
+        stale: bool,
     ) -> Result<(Vec<CheckServiceNode>, Permit), String> {
         let request = |allow_stale| {
             Request::HealthServiceNodes(Box::new(ServiceSpecificRequest {
@@ -417,19 +439,19 @@ impl Inner {
             }))
         };
         let age = |r: &IndexedCheckServiceNodes| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, request, age).await?;
+        let (reply, permit) = self.read(client, stale, request, age).await?;
         Ok((reply.nodes.unwrap_or_default(), permit))
     }
 
-    async fn query(&self, name: &str, client: SocketAddr) -> Looked {
+    async fn query(&self, name: &str, client: SocketAddr, stale: bool) -> Looked {
         let request = |allow_stale| {
             let request = execute(&self.config, name, client, allow_stale);
             Request::PreparedQueryExecute(Box::new(request))
         };
         let age = |r: &PreparedQueryExecuteResponse| (r.known_leader, r.last_contact);
-        let (reply, permit) = match self.read(client, request, age).await {
+        let (reply, permit) = match self.read(client, stale, request, age).await {
             // http-api.md §7.2; ruling: M6-Q10
-            Err(e) if e.strip_prefix(FORWARDED).unwrap_or(&e) == "Query not found" => {
+            Err(e) if e.trim_start_matches(FORWARDED) == "Query not found" => {
                 return Ok((Found::Nothing, Permit::default()));
             }
             reply => reply?,
@@ -446,12 +468,7 @@ impl Inner {
         Ok((found, permit))
     }
 
-    async fn reverse(&self, ip: IpAddr) -> Result<Found, String> {
-        // shortcut: a client agent has no store to read; its PTR lookups come with `unsu agent` as a
-        // client (M9 Task 4).
-        let Some(server) = self.agent.server() else {
-            return Err("no names of a client agent's servers".to_owned()); // unsu text
-        };
+    async fn reverse(&self, server: &Server, ip: IpAddr) -> Result<Found, String> {
         let caught_up = server.caught_up();
         let name = self
             .names
@@ -460,22 +477,62 @@ impl Inner {
         Ok(name.map_or(Found::Nothing, Found::Name))
     }
 
-    /// The reply to `request`, which gets `AllowStale`; `age` gives its `KnownLeader` and
+    /// [`Self::reverse`] of a client agent, which has no store and asks a server as Consul does
+    /// (`agent.md` §10.1; ruling: M9-Q4).
+    // shortcut: every query asks for all nodes; keep them for `NAMES_EVERY` if a client agent gets
+    // many PTR queries in a large cluster.
+    async fn reverse_asked(&self, ip: IpAddr, client: SocketAddr, stale: bool) -> Looked {
+        let domain = &self.zone.domain.name;
+        let request = |allow_stale| {
+            Request::CatalogListNodes(Box::new(DCSpecificRequest {
+                datacenter: self.config.datacenter.clone(),
+                allow_stale,
+                ..DCSpecificRequest::default()
+            }))
+        };
+        let age = |r: &IndexedNodes| (r.known_leader, r.last_contact);
+        let (reply, permit) = self.read(client, stale, request, age).await?;
+        let node = permit.run(|| {
+            let nodes = reply.nodes.iter().flatten();
+            let mut nodes = nodes.filter(|n| n.address.parse() == Ok(ip));
+            nodes.find_map(|n| self.zone.name(&n.node, "node", domain))
+        });
+        if let Some(name) = node {
+            return Ok((Found::Name(name), permit));
+        }
+        drop(permit);
+        let request = |allow_stale| {
+            Request::CatalogServiceNodes(Box::new(ServiceSpecificRequest {
+                datacenter: self.config.datacenter.clone(),
+                service_address: ip.to_string(),
+                allow_stale,
+                ..ServiceSpecificRequest::default()
+            }))
+        };
+        let age = |r: &IndexedServiceNodes| (r.known_leader, r.last_contact);
+        let (reply, permit) = self.read(client, stale, request, age).await?;
+        let mut services = reply.service_nodes.iter().flatten();
+        let name = services.find_map(|s| self.zone.name(&s.service_name, "service", domain));
+        Ok((name.map_or(Found::Nothing, Found::Name), permit))
+    }
+
+    /// The reply to `request`, which gets `stale` for `AllowStale`; `age` gives its `KnownLeader` and
     /// `LastContact`. One that is too old is read again from the leader (ruling: M6-Q9).
     async fn read<T: DeserializeOwned>(
         &self,
         client: SocketAddr,
+        stale: bool,
         request: impl Fn(bool) -> Request,
         age: impl Fn(&T) -> (bool, i64),
     ) -> Result<(T, Permit), String> {
         let dns = &self.config.dns;
-        let (reply, permit) = self.ask(client, request(dns.allow_stale)).await?;
+        let (reply, permit) = self.ask(client, request(stale)).await?;
         let (known_leader, contact) = age(&reply);
         let contact = Duration::from_nanos(u64::try_from(contact).unwrap_or_default());
         // Without a leader since its start, a server does not know the age.
         let is_unknown = !known_leader && contact.is_zero();
         let is_old = contact > dns.max_stale || (is_unknown && dns.max_stale < MAX_STALE);
-        if !(dns.allow_stale && is_old) {
+        if !(stale && is_old) {
             return Ok((reply, permit));
         }
         // Whoever has a permit waits for nothing.

@@ -70,6 +70,13 @@ impl Client {
         }))
     }
 
+    /// Test hook: a client of the servers at `addrs`, in this order, without a pool.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn of<N: Net>(net: N, cfg: Arc<Config>, addrs: Vec<String>) -> Self {
+        Self::new(net, cfg, None, Arc::new(Servers::fixed(addrs)))
+    }
+
     /// Test hook: the server that is asked now.
     #[doc(hidden)]
     #[must_use]

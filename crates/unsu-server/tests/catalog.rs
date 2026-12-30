@@ -1596,6 +1596,56 @@ fn service_nodes_answer_empty_not_nil() {
     });
 }
 
+// req: CAT-001, DNS-001 (ruling M9-Q4)
+#[test]
+fn service_nodes_are_found_by_their_address() {
+    on_reference(async |s| {
+        let own = |id: &str, address: &str| json!({"Service": {"ID": id, "Service": id, "Address": address}});
+        // Registered in another order than that of dns.md §24.
+        put(&s, "b", own("one", "192.0.2.7")).await?;
+        put(&s, "a", own("two", "192.0.2.7")).await?;
+        put(&s, "a", own("six", "2001:DB8::7")).await?;
+        put(&s, "a", own("host", "a.example.com")).await?;
+        // agent.md §10.1: no `ServiceName`.
+        let at = |address: &str| ServiceSpecificRequest {
+            service_address: address.into(),
+            allow_stale: true,
+            ..ServiceSpecificRequest::default()
+        };
+        for (address, want) in [
+            ("192.0.2.7", vec!["two", "one"]),
+            ("2001:db8::7", vec!["six"]),
+            ("a.example.com", vec!["host"]),
+            // That of the node.
+            ("192.0.2.1", vec![]),
+            ("192.0.2.8", vec![]),
+        ] {
+            let request = Request::CatalogServiceNodes(Box::new(at(address)));
+            let found: IndexedServiceNodes = called(&s, request).await?;
+            let found = found.service_nodes.unwrap_or_default();
+            let ids: Vec<_> = found.into_iter().map(|n| n.service_id).collect();
+            assert_eq!(ids, want, "{address}");
+        }
+        let index = |s: &Server| s.reader().snapshot().index();
+        let blocked = ServiceSpecificRequest {
+            min_query_index: index(&s),
+            max_query_time: nanos(Duration::from_secs(30)),
+            ..at("192.0.2.8")
+        };
+        let request = Request::CatalogServiceNodes(Box::new(blocked));
+        let write = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            put(&s, "c", own("new", "192.0.2.8")).await
+        };
+        let start = Instant::now();
+        let (found, written) = tokio::join!(called::<IndexedServiceNodes>(&s, request), write);
+        written?;
+        assert_eq!(found?.service_nodes.map(|n| n.len()), Some(1));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        Ok(())
+    });
+}
+
 /// Asserts that `more` on `node` is refused with `text`, and that nothing is stored.
 async fn refuses(s: &Server, node: &str, more: Value, text: &str) {
     let sent = more.to_string();

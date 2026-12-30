@@ -123,6 +123,11 @@ struct Order {
 pub(crate) struct Servers(watch::Sender<Order>);
 
 impl Servers {
+    /// `servers` in this order.
+    pub(crate) fn fixed(servers: Vec<String>) -> Self {
+        Self(watch::Sender::new(Order { servers, at: 0 }))
+    }
+
     /// The server to ask.
     pub(crate) fn current(&self) -> Option<String> {
         let order = self.0.borrow();

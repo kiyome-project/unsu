@@ -26,11 +26,10 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent::{Agent, BOUND, collect, command, ports, unsu, wait_until};
+use agent::{Agent, BOUND, collect, command, ports, tcp_sockets, unsu, wait_until};
 use kiyome_rpc::{Pool, PoolConfig, Preamble, TokioNet};
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
-use nix::sys::signal::{Signal, kill};
-use nix::unistd::Pid;
+use nix::sys::signal::Signal;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use tempfile::TempDir;
@@ -41,15 +40,6 @@ const AT_ONCE: Duration = Duration::from_millis(2500);
 /// base64 of `unsu-test-key-not-a-secret-00001`.
 const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
 const PLAIN: &str = "unsu-test-key-not-a-secret-00001";
-
-/// The fields of each TCP socket of this host (`proc_net_tcp(5)`, Linux).
-fn tcp_sockets() -> Vec<Vec<String>> {
-    let tables = ["/proc/net/tcp", "/proc/net/tcp6"];
-    let tables = tables.map(|t| fs::read_to_string(t).unwrap_or_default());
-    let lines = tables.iter().flat_map(|t| t.lines().skip(1));
-    let fields = |l: &str| l.split_whitespace().map(str::to_owned).collect();
-    lines.map(fields).collect()
-}
 
 /// Waits until the other end has read all that was sent on `io`.
 fn wait_read(io: &TcpStream) {
@@ -70,40 +60,8 @@ fn wait_read(io: &TcpStream) {
 }
 
 impl Agent {
-    /// The value of `field` in the line of the start.
-    fn started(&self, field: &str) -> String {
-        let log = self.log();
-        let line = log
-            .lines()
-            .find(|l| l.contains("unsu server started"))
-            .unwrap();
-        let (_, value) = line.split_once(&format!(" {field}=")).unwrap();
-        value
-            .split(' ')
-            .next()
-            .unwrap()
-            .trim_matches('"')
-            .to_owned()
-    }
-
-    fn signal(&self, s: Signal) {
-        kill(Pid::from_raw(self.child.id().cast_signed()), s).unwrap();
-    }
-
     fn rpc_addr(&self) -> String {
         format!("127.0.0.1:{}", self.ports[0])
-    }
-
-    /// How many TCP ports the process listens on (proc(5), Linux).
-    fn listening(&self) -> usize {
-        // Refused for one that has ended, as on a port that was taken.
-        let Ok(fds) = fs::read_dir(format!("/proc/{}/fd", self.child.id())) else {
-            return 0;
-        };
-        let links = fds.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
-        let own: Vec<String> = links.map(|l| l.display().to_string()).collect();
-        let listens = |s: &Vec<String>| s[3] == "0A" && own.contains(&format!("socket:[{}]", s[9]));
-        tcp_sockets().iter().filter(|s| listens(s)).count()
     }
 
     /// Calls `method` until it is served.
@@ -658,19 +616,10 @@ fn unknown_flag_is_refused() {
 
 // req: CLI-002
 #[test]
-fn agent_without_server_or_dev_is_refused() {
-    for args in [
-        &["-data-dir=/x"][..],
-        &["-data-dir=/x", "-server=false"],
-        &["-dev", "-server=false"],
-    ] {
-        let text = refused(args);
-        assert!(
-            text.starts_with("==> unsu has no client agents yet: "),
-            "{text}"
-        );
-        assert!(text.contains("-server") && text.contains("-dev"), "{text}");
-    }
+fn a_client_agent_gets_no_directory_from_dev() {
+    // `fixtures/config/golden/fail-dev-client.log`
+    let text = refused(&["-dev", "-server=false"]);
+    assert!(text.contains("data_dir"), "{text}");
 }
 
 /// The flags of the recorded help.

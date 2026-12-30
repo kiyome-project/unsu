@@ -3,19 +3,29 @@
 
 mod common;
 
+use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::support::{self, EPOCH, wait_until};
-use common::{Three, ask, client, create_query, data, dns, on_server, on_three, register};
+use common::{
+    Three, ask, client, create_query, data, dns, dns_of_client, on_server, on_three, register,
+};
 use hickory_proto::op::ResponseCode::{NXDomain, NoError, Refused, ServFail};
 use hickory_proto::rr::{RData, RecordType};
+use kiyome_rpc::{SessionConfig, serve_session};
 use serde_json::{Value, json};
+use tokio::io::AsyncReadExt as _;
 use tokio::time::{Instant, sleep, timeout};
 use unsu_dns::{BadDomain, Dns};
 use unsu_fsm::Fsm;
+use unsu_rpc::{Request, decode_request, parse_method};
 use unsu_server::{Permit, Server};
-use unsu_structs::RegisterRequest;
+use unsu_structs::{
+    IndexedCheckServiceNodes, IndexedNodeServices, IndexedNodes, IndexedServiceNodes,
+    RegisterRequest,
+};
 
 use RecordType::{A, AAAA, NS, PTR, SOA, SRV};
 
@@ -47,6 +57,112 @@ async fn assert_found(dns: &Dns) {
             "{name}"
         );
     }
+}
+
+fn empty<T: serde::Serialize + Default>() -> Vec<u8> {
+    kiyome_codec::to_vec(&T::default()).unwrap()
+}
+
+/// A server that has just started: to a stale read it answers that there is nothing if it is `behind`,
+/// else what the leader has. A read that is not stale the leader answers, if there is one.
+#[derive(Clone)]
+struct Fresh {
+    leader: Option<Server>,
+    behind: bool,
+    /// How many reads were stale, and how many were not.
+    asked: Arc<Mutex<[usize; 2]>>,
+}
+
+impl kiyome_rpc::Router for Fresh {
+    async fn call(&self, method: String, body: Vec<u8>, peer: SocketAddr) -> kiyome_rpc::Reply {
+        let request = decode_request(parse_method(&method)?, &body)?;
+        let stale = match &request {
+            Request::PreparedQueryExecute(r) => r.allow_stale,
+            Request::CatalogListNodes(r) => r.allow_stale,
+            other => other.read_options().unwrap().allow_stale,
+        };
+        self.asked.lock().unwrap()[usize::from(!stale)] += 1;
+        match &self.leader {
+            _ if stale && self.behind => Ok(match request {
+                Request::PreparedQueryExecute(_) => return Err("Query not found".into()),
+                Request::CatalogNodeServices(_) => empty::<IndexedNodeServices>(),
+                Request::CatalogListNodes(_) => empty::<IndexedNodes>(),
+                Request::CatalogServiceNodes(_) => empty::<IndexedServiceNodes>(),
+                Request::HealthServiceNodes(_) => empty::<IndexedCheckServiceNodes>(),
+                other => panic!("{other:?}"),
+            }),
+            Some(leader) => match leader.call(request, peer).await {
+                Ok(reply) => Ok(reply.bytes().to_vec()),
+                Err(e) => Err(e.into()),
+            },
+            None => Err("No cluster leader".into()),
+        }
+    }
+}
+
+impl Fresh {
+    /// Serves this on a port of the test's host; the DNS of a client agent of it.
+    async fn serve(self, port: u16) -> Dns {
+        let listener = turmoil::net::TcpListener::bind(("0.0.0.0", port))
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut io, peer) = listener.accept().await.unwrap();
+                let router = self.clone();
+                tokio::spawn(async move {
+                    // rpc.md §1
+                    assert_eq!(io.read_u8().await.unwrap(), 0x04);
+                    let session = SessionConfig::default();
+                    let _ = serve_session(Box::new(io), peer, router, session).await;
+                });
+            }
+        });
+        dns_of_client(format!("{}:{port}", turmoil::lookup("test")), "")
+    }
+}
+
+// req: DNS-001, AGT-004
+#[test]
+fn a_client_agent_denies_only_what_the_leader_lacks() {
+    // ruling: M9-Q16
+    on_server(async |server| {
+        with_web(&server).await;
+        let of_service = json!({"Service": "db", "Address": "10.0.1.1"});
+        let db = json!({"Node": "n2", "Address": "10.0.0.2", "Service": of_service});
+        register(&server, db).await;
+        let asked = Arc::<Mutex<[usize; 2]>>::default();
+        let fresh = |leader, behind| Fresh {
+            leader,
+            behind,
+            asked: Arc::clone(&asked),
+        };
+        let took = || std::mem::take(&mut *asked.lock().unwrap());
+        let service = ("1.1.0.10.in-addr.arpa", PTR, "db.service.unsu-ref.consul.");
+        let tagged = ("v1.web.service.consul", A, "10.0.0.1");
+
+        let behind = fresh(Some(server.clone()), true).serve(9001).await;
+        for (name, kind, want) in FOUND.into_iter().chain([service, tagged]) {
+            let found = data(&behind, name, kind).await;
+            assert_eq!(found, (NoError, vec![want.into()]), "{name}");
+            let [stale, not] = took();
+            assert!(stale > 0 && not > 0, "{name}");
+        }
+        assert_eq!(data(&behind, "none.node.consul", A).await.0, NXDomain);
+        assert_eq!(took(), [1, 1]);
+
+        // What is found, or can be nowhere, costs the leader nothing.
+        let ready = fresh(Some(server.clone()), false).serve(9002).await;
+        assert_found(&ready).await;
+        assert_eq!(data(&ready, "n1.node.consul", SRV).await, (NoError, vec![]));
+        assert_eq!(data(&ready, "nothing.consul", A).await.0, NXDomain);
+        assert_eq!(took(), [5, 0]);
+
+        let alone = fresh(None, true).serve(9003).await;
+        for (name, kind, _) in FOUND.into_iter().chain([service, tagged]) {
+            assert_failed(&alone, name, kind).await;
+        }
+    });
 }
 
 /// SERVFAIL with AA and without a record (dns.md §15).

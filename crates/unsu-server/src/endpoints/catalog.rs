@@ -5,6 +5,7 @@
 //! `watch.rs` (ruling M4c-Q129).
 
 use std::collections::{BTreeMap, HashSet};
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
@@ -139,6 +140,19 @@ pub(super) fn watch_service(s: &Snapshot, name: &str, set: &mut WatchSet<Table>)
         set.table(Table::Nodes).table(Table::Services);
     }
     s.service_index(name)
+}
+
+/// The instances with the service address `address`, an IP in any spelling, by node then ID
+/// (dns.md §24).
+fn instances_at<'a>(
+    s: &'a Data,
+    address: &str,
+) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> {
+    let ip: Option<IpAddr> = address.parse().ok();
+    s.instances().filter(move |(_, service)| {
+        let own = &service.address;
+        *own == address || (ip.is_some() && own.parse().ok() == ip)
+    })
 }
 
 /// The instances of `r`'s service that pass `NodeMetaFilters` and the tags, by node then ID;
@@ -669,7 +683,8 @@ impl Server {
         .await
     }
 
-    /// The instances of `ServiceName` as service-node entries; index `service_index`.
+    /// The instances of `ServiceName` as service-node entries; index `service_index`. Without a name
+    /// those at `ServiceAddress`, of any service (`agent.md` §10.1); with both the name alone counts.
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
         let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| {
             let mut node = service_node(n, svc);
@@ -680,15 +695,28 @@ impl Server {
         };
         let filter = compile::<ServiceNode>(&r.filter).await?;
         let name = &r.service_name;
+        let address = Some(&*r.service_address).filter(|a| name.is_empty() && !a.is_empty());
         self.read_list(
             Asked {
                 min_index: r.min_query_index,
                 max_query_time: r.max_query_time,
                 kind: Kind::filter(filter.is_some()),
             },
-            |s, set| (watch_service(s, name, set), many(s.service_nodes(name))),
+            |s, set| {
+                if address.is_none() {
+                    return (watch_service(s, name, set), many(s.service_nodes(name)));
+                }
+                let tables = [Table::Nodes, Table::Services];
+                set.table(Table::Nodes).table(Table::Services);
+                // The search looks at each.
+                (s.table_index_for(&tables), many(s.instances()))
+            },
             |s| {
-                let rows = instances(s, r).into_iter();
+                let rows = match address {
+                    Some(address) => instances_at(s, address).collect(),
+                    None => instances(s, r),
+                };
+                let rows = rows.into_iter();
                 let rows = rows.map(|(n, svc)| (Arc::clone(n), Arc::clone(svc)));
                 let near = &r.source.node;
                 listed(s, rows, parts, item, filter.as_ref(), near, |x| &x.0.node)

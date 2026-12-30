@@ -2,25 +2,38 @@
 # compat-api: replays the API scenarios against a fresh cluster of unsu servers each and compares
 # them with the recordings of a Consul 2.1.1 server that leads (fixtures/api/recorded-server/).
 #   fixtures/api/compat.sh [SCENARIO ...]       such as `status kv`; all without a name
-# What may differ is in compat-known-failures.txt. The recordings, and the agents' logs of each
-# scenario in logs/, stay in target/compat/. Never beside the profile `reference`, which
+# With CLIENT=unsu in the environment it asks a client agent of unsu beside them instead, and compares with
+# the recordings of a Consul client agent (fixtures/api/recorded/).
+# What may differ is in compat-known-failures.txt and compat-known-failures-client.txt. The
+# recordings, and the agents' logs of each scenario in logs/, stay in target/compat/. Never beside the profile `reference`, which
 # record.sh starts: the addresses are the same.
 set -eu
 cd "$(dirname "$0")/../.."
 OUT=target/compat
+PROFILE=compat
+CONTAINER=compat-client
 API=http://10.89.240.11:8500
+RECORDED=fixtures/api/recorded-server
+KNOWN=compat-known-failures.txt
+if [ "${CLIENT:-}" = unsu ]; then
+    PROFILE=compat-client
+    CONTAINER=compat-client-unsu
+    API=http://10.89.240.31:8500
+    RECORDED=fixtures/api/recorded
+    KNOWN=compat-known-failures-client.txt
+fi
 if [ $# -eq 0 ]; then
     for file in fixtures/api/scenarios/*.toml; do set -- "$@" "$(basename "$file" .toml)"; done
 fi
 # A compose project of its own: `down -v` removes every volume and network of its project, those of
 # the other profiles too.
 PROJECT=unsu-compat
-# Runs a command in the container of server-1, whose localhost:8500 is unsu.
+# Runs a command in the container of server-1, whose localhost:8500 is unsu's.
 on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
-down() { ./dev compose -p "$PROJECT" --profile compat down -v >/dev/null 2>&1 || true; }
+down() { ./dev compose -p "$PROJECT" --profile "$PROFILE" down -v >/dev/null 2>&1 || true; }
 # Else `down` would take away the cluster of another run.
 [ -z "$(podman ps -q --filter "name=^${PROJECT}_")" ] || {
-    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile compat down -v\`" >&2
+    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile $PROFILE down -v\`" >&2
     exit 1
 }
 trap down EXIT
@@ -32,7 +45,7 @@ leads() { [ "$(on_server curl -s "$API/v1/status/leader")" = '"10.89.240.11:8300
 # leader, and it draws that time once, at its start. So a cluster gets one transfer.
 start() {
     down
-    ./dev compose -p "$PROJECT" --profile compat up -d >>"$OUT/logs/compose" 2>&1
+    ./dev compose -p "$PROJECT" --profile "$PROFILE" up -d >>"$OUT/logs/compose" 2>&1
     on_server sh -s <devenv/reference/ready.sh || return 1
     leads || on_server curl -s -X POST "$API/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-000000000001" >/dev/null
     for _ in 1 2 3 4 5; do
@@ -45,7 +58,8 @@ start() {
 keep_logs() {
     mkdir -p "$OUT/logs/$name"
     for i in 1 2 3; do cp "$OUT/server-$i/log" "$OUT/logs/$name/server-$i"; done
-    podman logs "${PROJECT}_compat-client_1" >"$OUT/logs/$name/client-1" 2>&1
+    podman logs "${PROJECT}_${CONTAINER}_1" >"$OUT/logs/$name/client-1" 2>&1
+    [ "$CONTAINER" = compat-client ] || cp "$OUT/client-1/log" "$OUT/logs/$name/client-1"
 }
 fail() {
     echo "compat.sh: $name: $1" >&2
@@ -80,6 +94,6 @@ for name in "$@"; do
     keep_logs
 done
 down
-./dev cargo xtask fixtures compat --recorded fixtures/api/recorded-server --actual "$OUT/recorded" \
-    --known fixtures/api/compat-known-failures.txt "$@" || lost="$lost (comparison)"
+./dev cargo xtask fixtures compat --recorded "$RECORDED" --actual "$OUT/recorded" \
+    --known "fixtures/api/$KNOWN" "$@" || lost="$lost (comparison)"
 [ -z "$lost" ] || { echo "compat.sh: failed:$lost" >&2; exit 1; }
