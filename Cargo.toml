@@ -61,6 +61,8 @@ critical-section = { version = "1.2.0", features = ["std"] }
 bytes = "1.12.2"
 h2 = "0.4.21"
 http = "1.6.0"
+# unsu-rpc: the messages of `Subscribe`, spec 09's choice (ruling M10-Q1); the derive only, no `protoc`
+prost = "0.14.6"
 clap = { version = "4.6.7", features = ["derive"] }
 # kiyome-snapshot's gzip; unsu-server's tests repack archives. Only with the default backend
 # (miniz_oxide) does a save that streams compress to the same bytes as one written at once
