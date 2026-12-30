@@ -32,7 +32,8 @@ struct Args {
     known: PathBuf,
 }
 
-/// Prints the SHA-256 of each record of an archive, by its type ID: a snapshot holds private keys and tokens.
+/// Prints the SHA-256 of each record of an archive, by its type ID and its name: a snapshot holds private keys
+/// and tokens.
 #[derive(Debug, Parser)]
 #[command(name = "xtask fixtures snapshot-records")]
 struct RecordsArgs {
@@ -91,27 +92,50 @@ fn load(path: &Path) -> Result<BTreeMap<String, Value>> {
     serde_json::from_str(&text).with_context(reading)
 }
 
-/// Prints `{TYPE ID: [SHA-256, …]}`, the records of a type in the order of the archive.
+/// Prints `{"TYPE ID/NAME": [SHA-256, …]}`, records of one name in the order of the archive.
 fn records(args: &RecordsArgs, out: &mut dyn Write) -> Result<bool> {
     let reading = || format!("reading {}", args.archive.display());
     let file = std::fs::File::open(&args.archive).with_context(reading)?;
     let archive = read_archive(file).with_context(reading)?;
     let (_, records) = StateBin::parse(&archive.state_bin).with_context(reading)?;
-    let mut hashes: BTreeMap<u8, Vec<String>> = BTreeMap::new();
+    let mut hashes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for record in records {
         let record = record.with_context(reading)?;
-        let hash = hash(record.raw).with_context(reading)?;
-        hashes.entry(record.kind).or_default().push(hash);
+        let mut value = kiyome_codec::from_slice(record.raw).with_context(reading)?;
+        let name = name(record.kind, &value);
+        hashes.entry(name).or_default().push(hash(&mut value)?);
     }
     writeln!(out, "{}", serde_json::to_string(&hashes)?)?;
     Ok(true)
 }
 
+/// The type ID of a record and what tells it from the others of its type (snapshot.md §6), never a secret.
+fn name(kind: u8, record: &kiyome_codec::Value) -> String {
+    use kiyome_codec::Value;
+    let text = |of: &Value, key| Some(of.get(key)?.as_str()?.to_owned());
+    let name = match kind {
+        0 => text(record, "Node").map(|node| {
+            let part = |kind, id| Some(format!("{node}/{kind}/{}", text(record.get(kind)?, id)?));
+            let part = part("Service", "ID").or_else(|| part("Check", "CheckID"));
+            part.unwrap_or(node)
+        }),
+        2 | 5 | 16 | 31 => text(record, "Key"),
+        3 | 7 | 27 => text(record, "Name"),
+        6 => match record {
+            Value::Array(nodes) => nodes.first().and_then(|node| text(node, "Node")),
+            _ => None,
+        },
+        13 | 14 | 19 | 23 | 25 => text(record, "ID"),
+        17 => text(record, "AccessorID"),
+        _ => None,
+    };
+    name.map_or_else(|| kind.to_string(), |name| format!("{kind}/{name}"))
+}
+
 /// The SHA-256 of a record with its maps sorted: Consul writes some in another order each time.
-fn hash(raw: &[u8]) -> Result<String> {
-    let mut record: kiyome_codec::Value = kiyome_codec::from_slice(raw)?;
-    sort_maps(&mut record);
-    let sum = Sha256::digest(kiyome_codec::to_vec(&record)?);
+fn hash(record: &mut kiyome_codec::Value) -> Result<String> {
+    sort_maps(record);
+    let sum = Sha256::digest(kiyome_codec::to_vec(record)?);
     let hex: Vec<_> = sum.iter().map(|b| format!("{b:02x}")).collect();
     Ok(hex.concat())
 }
@@ -208,9 +232,9 @@ mod tests {
         assert!(out.starts_with("error: reading "), "{out}");
     }
 
-    /// The exit code and the output of `snapshot-records` for the recorded archive or another file.
+    /// The exit code and the output of `snapshot-records` for a file below `fixtures/snapshot`.
     fn hashes(file: &str) -> (u8, String) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/snapshot/consul-2.1.1");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/snapshot");
         let args: [OsString; 2] = ["snapshot-records".into(), path.join(file).into()];
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = run_records(args, &mut out, &mut err);
@@ -220,36 +244,65 @@ mod tests {
 
     // req: SNAP-004
     #[test]
-    fn records_are_told_apart_by_type_and_hash() {
-        let (code, out) = hashes("snapshot.snap");
+    fn records_are_told_apart_by_type_name_and_hash() {
+        let (code, out) = hashes("consul-2.1.1-acl/snapshot.snap");
         assert_eq!(code, 0, "{out}");
         let found: BTreeMap<String, Vec<String>> = serde_json::from_str(&out).unwrap();
-        // snapshot.md §8.2
-        for (kind, count) in [("0", 21), ("2", 8), ("13", 1), ("14", 1), ("15", 1)] {
-            assert_eq!(found[kind].len(), count, "{kind}");
+        // Every record of the archive (inspect.txt) has a name of its own.
+        assert_eq!(found.len(), 106, "{:?}", found.keys());
+        assert!(
+            found.values().all(|h| h.len() == 1 && h[0].len() == 64),
+            "{out}"
+        );
+        for name in [
+            "0/ext-1",
+            "0/server-1/Service/consul",
+            "0/server-1/Check/serfHealth",
+            "2/app/config/b",
+            "3/holder",
+            "5/tmp/x",
+            "6/server-1",
+            "7/web-q",
+            "9",
+            "15",
+            "16/tombstones",
+            "29",
+            "30",
+            "31/server-management-token",
+        ] {
+            assert!(found.contains_key(name), "{name}: {:?}", found.keys());
         }
-        assert!(found.values().flatten().all(|h| h.len() == 64), "{out}");
-        let (code, out) = hashes("oracle.json");
+        // Types with a random ID, and how many of each there are.
+        for (kind, count) in [(13, 1), (14, 1), (17, 7), (19, 4), (23, 1), (25, 2)] {
+            let kind = format!("{kind}/");
+            let named = found.keys().filter(|name| name.starts_with(&kind));
+            assert_eq!(named.count(), count, "{kind}");
+        }
+        let (code, out) = hashes("consul-2.1.1/oracle.json");
         assert_eq!(code, 1);
         assert!(out.contains("oracle.json"), "{out}");
     }
 
     // req: SNAP-004
     #[test]
+    fn a_record_without_its_name_is_named_by_its_type() {
+        // An empty map and an empty list.
+        for (kind, raw) in [(0, b"\x80"), (6, b"\x90"), (6, b"\x80"), (200, b"\x80")] {
+            let record = kiyome_codec::from_slice(raw).unwrap();
+            assert_eq!(name(kind, &record), kind.to_string());
+        }
+    }
+
+    // req: SNAP-004
+    #[test]
     fn the_order_of_a_map_does_not_change_the_hash() {
+        let hash = |raw: &[u8]| hash(&mut kiyome_codec::from_slice(raw).unwrap()).unwrap();
         // {"C": {"a": 1, "b": [{"x": 1, "y": 2}]}}, and the same with both inner maps the other way round.
         let one = b"\x81\xa1C\x82\xa1a\x01\xa1b\x91\x82\xa1x\x01\xa1y\x02";
         let two = b"\x81\xa1C\x82\xa1b\x91\x82\xa1y\x02\xa1x\x01\xa1a\x01";
-        assert_eq!(hash(one).unwrap(), hash(two).unwrap());
+        assert_eq!(hash(one), hash(two));
         // Another value, and another order of a list.
-        assert_ne!(
-            hash(b"\x81\xa1a\x01").unwrap(),
-            hash(b"\x81\xa1a\x02").unwrap()
-        );
-        assert_ne!(
-            hash(b"\x92\x01\x02").unwrap(),
-            hash(b"\x92\x02\x01").unwrap()
-        );
-        assert!(hash(b"\x81").is_err());
+        assert_ne!(hash(b"\x81\xa1a\x01"), hash(b"\x81\xa1a\x02"));
+        assert_ne!(hash(b"\x92\x01\x02"), hash(b"\x92\x02\x01"));
     }
 }

@@ -1,7 +1,10 @@
 # What may differ on the way from Consul to unsu and back, read by `cargo xtask fixtures compat-snapshot`:
 # `ARCHIVE/NAME # reason`, ARCHIVE `plain` or `acl`, NAME as compat.sh gives it: `unsu/ROUTE`, `consul/ROUTE`,
-# `limited/ROUTE` and `none/ROUTE` (Consul, asked with that token and with none), `restart/ROUTE`, `count/TYPE`,
-# `record/TYPE-ID` and `ca/root`. Never a whole record type (M8-Q4); Consul's own node is left out by compat.sh.
+# `limited/ROUTE` and `none/ROUTE` (Consul, asked with that token and with none), `restart/ROUTE`,
+# `ca/root`, and for the records of the archives, as `cargo xtask fixtures snapshot-records` names them,
+# `saved/TYPE/NAME` (the recorded archive and what unsu saves at once), `kept/TYPE/NAME` (the same after the
+# writes to unsu), `written/TYPE/NAME` (a write to unsu is in what it saves) and `record/TYPE/NAME` (what unsu
+# saves and what Consul then saves). What a server writes itself is left out by compat.sh, by name.
 # A difference that is not here fails the job, and so does a line that nothing differs for. An answer that is
 # missing is always a failure.
 plain/unsu/v1/coordinate/datacenters # the WAN pool of the server that is asked: no part of a snapshot (M8-Q17)
