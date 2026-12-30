@@ -36,6 +36,72 @@ Not tried: a sync that breaks off in the middle or reads only a part; a server t
 
 **Rulings.** M9-Q9 is confirmed but for one row: the service ID `consul` is left alone **on every agent, not on servers only**. That a deregistered service takes its checks with it does not spare the agent a request for each check.
 
+## 4. The agent's routes at their edges (A3)
+
+`a3.py`: one server, HTTP to its own agent; the body, code and answer of each request are in the log.
+
+### 4.1 Check IDs and a service sent again
+
+- **One check in a registration (`Check`, or `Checks` with one) is `service:ID`. Several are `service:ID:1`, `service:ID:2`, ... by position**; `Check` and `Checks` count together, and one with a `CheckID` of its own keeps that but takes a number away. The name is `Service 'NAME' check` unless `Name` is given.
+- **The key for the ID differs**: `CheckID` in a service (`ID` there: 400, unknown field), `ID` for `/v1/agent/check/register` (`CheckID` there: 400, unknown field). Without it the ID is the `Name`.
+- **A service sent again keeps all checks it had**, also those the new body lacks and those registered separately. `?replace-existing-checks` (bare or `=true`) removes every check the body lacks, the separate ones too; `=false` or `=x` counts as absent.
+- **A check that is there keeps its status and `Output` when it is registered again**, whatever `Status`, TTL or `Notes` the new definition has, and with `replace-existing-checks` too.
+- A check ID that belongs to another service, or to the node, is taken over by the last registration without a word.
+- `"Check": {}` or `null` in a service: 200, no check. `"Checks": [{}]`: 400. **`"Checks": [null]` closes the connection without an answer.**
+
+### 4.2 Refusals
+
+Nothing is stored on a refusal. The order for a service: JSON, name, address, weights, meta, kind, checks valid, status of the checks.
+
+| `/v1/agent/service/register` | Answer |
+|---|---|
+| no name | 400 `Missing service name` |
+| `Address` `0.0.0.0` or `[::]` | 400 `Invalid service address` |
+| `Weights` `{}` or `Passing` 0 | 400 `Invalid Weights: Passing must be greater than 0`; the catalog's route takes it |
+| a weight below 0 or above 65535 | 400 `Invalid Weights: DNS Weight must be between 0 and 65535` |
+| bad `Meta` | 400 `Invalid Service Meta: ...` |
+| a proxy without what it needs | 400 `Validation failed: ...` |
+| `Status` of a check | 400 `Status for checks must 'passing', 'warning', 'critical'` |
+| **200:** names with spaces, dots, umlauts; `Port` -1 and 70000; `Kind` `x`; a tagged address `0.0.0.0`; name or ID `consul` | |
+
+| `/v1/agent/check/register` | Answer |
+|---|---|
+| no name | 400 `Missing check name` |
+| no TTL | 400 `Invalid check: TTL must be > 0 for TTL checks` |
+| HTTP, TCP and so on without an interval | 400 `Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks` |
+| both | 400 `Invalid check: Interval and TTL cannot both be specified` |
+| `Status` | 400 `Bad check status` |
+| a negative `OutputMaxSize` | 400 `Invalid check: MaxOutputMaxSize must be positive` |
+| an unknown service | 404 `ServiceID "nope" does not exist` |
+| a script | 500 `Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true` |
+| **200:** `TTL` as the number 5; HTTP and TCP in one check | |
+
+- An unknown field, a duration that is none, an empty or cut body: 400 `Request decode failed: ...`. Something after the JSON object is ignored: 200.
+- Deregistration of what is not there: 404 `Unknown service ID "nope". Ensure that the service ID is passed, not the service name.`, for a check `Unknown check ID "nope". Ensure that the check ID is passed, not the check name.`
+- A wrong method: 405 with `Allow`. `GET /v1/agent/service/`: 404 `unknown service ID: `.
+
+### 4.3 Beats, expiry, critical for too long
+
+- `update`: the status is looked at before the check: 400 `Invalid check status: 'good'`, also for an empty one and `maintenance`; then 404 for an unknown check. The keys may have any case.
+- `Output` and `?note=` are cut to 4096 bytes and end in ` ... (captured 4096 of 5000 bytes)`. A beat without a note empties `Output`. The body of `pass`, `warn` and `fail` is ignored.
+- A beat on a check that is not a TTL check: **500** `CheckID "t" does not have associated TTL`.
+- **A TTL runs out after exactly the TTL** (2.00 s for 2 s): `critical`, `TTL expired (last output before timeout follows): last`; if there was no beat, `TTL expired`.
+- `DeregisterCriticalServiceAfter`: less than a minute counts as `1m0s`. The service went 68 and 71 s after the `fail`, with `[INFO] agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=... check=... timeout=1m0s`. **A check that was critical from its registration on and never beaten did not remove its service** within 217 s.
+
+### 4.4 `/v1/agent/health/*` and maintenance
+
+- 200 passing, **429** warning, 503 critical or maintenance; `health/service/name/:name` has the code of the worst instance. **Checks of the node count for every service**; a service without checks is passing with `Checks` `[]`. The order of instances varies.
+- `?format=text` gives the word, any other `format` JSON. Unknown: 404 `ServiceId nope not found`. No ID: 500 `Missing serviceID`; no name: 500 `Missing service Name`.
+- Maintenance that is on keeps its first reason when switched on again; switched off twice: 200. `enable=x` or empty: 400 `Invalid value for enable: "x"`. No ID: 400 `Missing service ID`.
+
+### 4.5 Token and other parameters
+
+`X-Consul-Token`, `?token=` and `Authorization: Bearer` of a registration go into the `Token` of its `Catalog.Register`. **`Token` in the body is taken and not sent**: the call had an empty one. `?ns` and `?partition`: 400. `?index=abc` and `?dc=other` are ignored.
+
+Not tried: the same on a client agent (its registrations in the other sections were answered alike), Connect services beyond the refusal, ACLs that are on.
+
+**Rulings.** M9-Q11: these are the texts and codes. M9-Q14: the token in the body does not reach the server as `Token` of the call.
+
 ## 5. Restart after `kill -9`, and the data directory (A4)
 
 `a4.py`: a client agent with services and TTL checks over HTTP, killed and started again.
@@ -91,6 +157,34 @@ The agent **starts**, logs an error, and goes on without that entry. **The first
 
 - **M9-Q6** (a damaged store refuses the start): Consul does the opposite and loses the service, also in the catalog. A deviation on purpose. The files are plain JSON, so **M16's import (P2-Q7) can read them**.
 - **M9-Q7**: confirmed for the last status and for the TTL that starts anew. **Refuted** in two places: a TTL that ran out while the agent was down is `critical` at once in Consul, not one TTL late; and a check without a beat is `critical`, not in the status of its definition.
+
+## 6. Definitions in the configuration (A5)
+
+`a5.py`: a client agent with `services`, `service`, `checks` and `check` in its files; each refused form in an agent of its own.
+
+| In the files | What the agent does |
+|---|---|
+| **the same service ID twice**, in `services` or in two files | **starts without a word; the last one counts** |
+| the same ID in `services` and `service` of one file | the one in `service` counts |
+| the same check ID in a service and in `check` or `checks` | the later one counts, a `check` of its own before the one in the service |
+| two `service {}` blocks in one HCL file | exit 1, `decoding failed` |
+| a check with a `service_id` whose service is in a later file | works |
+| a check with an unknown `service_id` | exit 1, `Failed to register check 'k': ServiceID "nope" does not exist` |
+| `ports` with a `default` | works; without `default`, or beside `port`: exit 1 |
+| no name | exit 1, `Failed to register service "": Service name missing` |
+| bad `meta`, a weight of -1, an unknown key, `EnableTagOverride` (only `enable_tag_override` works), a check without a kind or a name, a script that is not enabled | exit 1 |
+| **taken here, refused over HTTP:** `address` `0.0.0.0`; `weights {}` (then 1 and 1); a check with the status `good` | starts |
+
+**What a restart does**
+
+- A service of the files is not written to `services/`, only the beats of its checks to `checks/state/`.
+- **The status of its checks:** a check on a service of the files is back at its definition after a restart: `status` if it has one, else `critical`, with an empty `Output`, though its last beat is on the disk and its TTL not over. A check of the *node* in the same file keeps status and `Output` of the last beat, and so does a check of a service registered over HTTP, with a `Status` in its definition or without.
+- **In a file and over HTTP with the same ID:** HTTP changes the service until the restart, then the file's is back and the stored one is deleted from `services/`. A service of a file that is deregistered over HTTP is back after the restart.
+- **Taken out of the files:** deregistered from the catalog with its checks by the first sync after the restart. Its `checks/state/` stays behind.
+
+Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
+
+**Rulings.** M9-Q12 is **refuted** for a double ID: Consul starts and takes the last. A definition that is refused does refuse the start, as ruled.
 
 ## 7. Without a server (A6)
 

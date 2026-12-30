@@ -195,9 +195,9 @@ class Lab:
             threading.Thread(target=self.read, daemon=True).start()
 
     def signal(self, n, sig, text=None):
-        """Process 1 of the image is an init that hands a signal on; SIGKILL ends all. Notes when the container ended and its exit code, but for STOP and CONT."""
+        """Process 1 of the image is an init that hands a signal on; SIGKILL ends all. Notes when the container ended and its exit code, but for STOP, CONT and HUP."""
         self.say(f"=== {sig} to {n}" + (f": {text}" if text else ""))
-        if sig in ("STOP", "CONT"):
+        if sig in ("STOP", "CONT", "HUP"):
             return podman("exec", self.pre + n, "killall", f"-{sig}", "consul")
         podman("kill", "-s", sig, self.pre + n)
         code = podman("wait", self.pre + n).strip()
@@ -322,9 +322,11 @@ class Lab:
             b = {k: v for k, v in b.items() if k in ("Service", "Check", "Checks", "Token")}
         return f"   RPC {m['from']} -> {m['to']} {m['method']} " + json.dumps({k: v for k, v in b.items() if k != "Datacenter"}, sort_keys=True)
 
+    def output(self, n):
+        return subprocess.run(["podman", "logs", self.pre + n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.splitlines()
+
     def logs(self, n, pattern, since=0, until=1e12):
-        seen = subprocess.run(["podman", "logs", self.pre + n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
-        for l in seen.splitlines():
+        for l in self.output(n):
             m = re.match(r"(\d{4}-\S+?)Z? +(\[.*)", l)
             if m and re.search(pattern, m[2]):
                 t = datetime.datetime.fromisoformat(m[1] + "+00:00").timestamp()
