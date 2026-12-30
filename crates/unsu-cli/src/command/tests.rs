@@ -644,11 +644,7 @@ fn each_command_says_what_was_refused() {
         };
         // `members` does not ask for the segment, which only Enterprise has. `snapshot` wants files, and
         // has tests of its own.
-        // shortcut: `lock` waits for its command; then take it out here.
-        if ["members", "lock ", "snapshot "]
-            .iter()
-            .any(|c| line.starts_with(c))
-        {
+        if ["members", "snapshot "].iter().any(|c| line.starts_with(c)) {
             continue;
         }
         let words = line
@@ -665,7 +661,7 @@ fn each_command_says_what_was_refused() {
         assert_eq!(format!("exit 1\nstderr: {first}"), want, "{line}");
         tried += 1;
     }
-    assert_eq!(tried, 25);
+    assert_eq!(tried, 26);
 }
 
 // req: CLI-002 (cli.md §3.3 and §3.5; ruling M7-Q8): what Consul's agent refuses, unsu refuses itself.
