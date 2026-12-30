@@ -1,0 +1,234 @@
+
+=== good: both reads and every write are answered
+   3.861 Catalog.NodeServiceList: ok
+   3.863 Health.NodeChecks: ok
+   3.904 Catalog.Register the node: ok
+   3.948 Catalog.Register own-1: ok
+   3.992 Catalog.Register own-2: ok
+   4.036 Catalog.Deregister foreign: ok
+   4.079 Catalog.Deregister foreign-2: ok
+   4.124 Catalog.Deregister foreign-check: ok
+  90.184 Catalog.NodeServiceList: ok
+  90.228 Health.NodeChecks: ok
+  90.272 Catalog.Register the node: ok
+  90.316 Catalog.Register own-1: ok
+  90.360 Catalog.Register own-2: ok
+  90.404 Catalog.Deregister foreign: ok
+  90.448 Catalog.Deregister foreign-2: ok
+  90.492 Catalog.Deregister foreign-check: ok
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+
+=== services-error: Catalog.NodeServiceList answers with an error
+   3.133 Catalog.NodeServiceList: No cluster leader
+   3.567 Catalog.NodeServiceList: No cluster leader
+   4.252 Catalog.NodeServiceList: No cluster leader
+   5.733 Catalog.NodeServiceList: No cluster leader
+   8.434 Catalog.NodeServiceList: No cluster leader
+  12.827 Catalog.NodeServiceList: No cluster leader
+  33.045 Catalog.NodeServiceList: No cluster leader
+  33.312 Catalog.NodeServiceList: No cluster leader
+  33.977 Catalog.NodeServiceList: No cluster leader
+  35.198 Catalog.NodeServiceList: No cluster leader
+  38.330 Catalog.NodeServiceList: No cluster leader
+  45.141 Catalog.NodeServiceList: No cluster leader
+  71.365 Catalog.NodeServiceList: No cluster leader
+  71.720 Catalog.NodeServiceList: No cluster leader
+  72.474 Catalog.NodeServiceList: No cluster leader
+  73.613 Catalog.NodeServiceList: No cluster leader
+  77.084 Catalog.NodeServiceList: No cluster leader
+  81.383 Catalog.NodeServiceList: No cluster leader
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+
+=== checks-error: Health.NodeChecks answers with an error
+   4.949 Catalog.NodeServiceList: ok
+   4.952 Health.NodeChecks: No cluster leader
+   5.250 Health.NodeChecks: No cluster leader
+   5.828 Health.NodeChecks: No cluster leader
+   7.183 Health.NodeChecks: No cluster leader
+  10.605 Health.NodeChecks: No cluster leader
+  15.117 Health.NodeChecks: No cluster leader
+  33.117 Catalog.NodeServiceList: ok
+  33.160 Health.NodeChecks: No cluster leader
+  33.317 Health.NodeChecks: No cluster leader
+  33.906 Health.NodeChecks: No cluster leader
+  34.804 Health.NodeChecks: No cluster leader
+  37.487 Health.NodeChecks: No cluster leader
+  40.444 Health.NodeChecks: No cluster leader
+  66.554 Catalog.NodeServiceList: ok
+  66.596 Health.NodeChecks: No cluster leader
+  66.849 Health.NodeChecks: No cluster leader
+  67.554 Health.NodeChecks: No cluster leader
+  68.495 Health.NodeChecks: No cluster leader
+  71.217 Health.NodeChecks: No cluster leader
+  78.205 Health.NodeChecks: No cluster leader
+  94.026 Catalog.NodeServiceList: ok
+  94.070 Health.NodeChecks: No cluster leader
+  94.420 Health.NodeChecks: No cluster leader
+  94.864 Health.NodeChecks: No cluster leader
+  96.390 Health.NodeChecks: No cluster leader
+  99.856 Health.NodeChecks: No cluster leader
+ 105.962 Health.NodeChecks: No cluster leader
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: No cluster leader"
+
+=== checks-close: the connection ends at Health.NodeChecks
+   4.592 Catalog.NodeServiceList: ok
+   4.596 Health.NodeChecks: the connection is closed
+   4.720 Health.NodeChecks: the connection is closed
+   5.357 Health.NodeChecks: the connection is closed
+   6.511 Health.NodeChecks: the connection is closed
+   9.645 Health.NodeChecks: the connection is closed
+  15.287 Health.NodeChecks: the connection is closed
+  40.331 Catalog.NodeServiceList: ok
+  40.377 Health.NodeChecks: the connection is closed
+  40.461 Health.NodeChecks: the connection is closed
+  40.669 Health.NodeChecks: the connection is closed
+  41.463 Health.NodeChecks: the connection is closed
+  44.557 Health.NodeChecks: the connection is closed
+  48.035 Health.NodeChecks: the connection is closed
+  71.499 Catalog.NodeServiceList: ok
+  71.544 Health.NodeChecks: the connection is closed
+  71.683 Health.NodeChecks: the connection is closed
+  72.531 Health.NodeChecks: the connection is closed
+  73.691 Health.NodeChecks: the connection is closed
+  76.360 Health.NodeChecks: the connection is closed
+  79.404 Health.NodeChecks: the connection is closed
+ 100.697 Catalog.NodeServiceList: ok
+ 100.740 Health.NodeChecks: the connection is closed
+ 100.797 Health.NodeChecks: the connection is closed
+ 101.366 Health.NodeChecks: the connection is closed
+ 102.815 Health.NodeChecks: the connection is closed
+ 105.024 Health.NodeChecks: the connection is closed
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: EOF"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: EOF"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: EOF"
+
+=== node-unknown: the server does not know the node
+ 110.166 Catalog.NodeServiceList: ok
+ 110.167 Health.NodeChecks: ok
+ 110.212 Catalog.Register the node: ok
+ 110.260 Catalog.Register own-1: ok
+ 110.308 Catalog.Register own-2: ok
+ 205.462 Catalog.NodeServiceList: ok
+ 205.507 Health.NodeChecks: ok
+ 205.551 Catalog.Register the node: ok
+ 205.596 Catalog.Register own-2: ok
+ 205.644 Catalog.Register own-1: ok
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+
+=== refuses-one: the writes of own-2 and foreign are refused
+ 113.011 Catalog.NodeServiceList: ok
+ 113.015 Health.NodeChecks: ok
+ 113.060 Catalog.Register the node: ok
+ 113.104 Catalog.Register own-1: ok
+ 113.148 Catalog.Register own-2: rpc error: refused by the stub
+ 113.192 Catalog.Deregister foreign: rpc error: refused by the stub
+ 113.236 Catalog.Deregister foreign-2: ok
+ 113.280 Catalog.Deregister foreign-check: ok
+ 140.541 Catalog.NodeServiceList: ok
+ 140.584 Health.NodeChecks: ok
+ 140.628 Catalog.Register the node: ok
+ 140.672 Catalog.Register own-1: ok
+ 140.716 Catalog.Register own-2: rpc error: refused by the stub
+ 140.761 Catalog.Deregister foreign: rpc error: refused by the stub
+ 140.804 Catalog.Deregister foreign-2: ok
+ 140.848 Catalog.Deregister foreign-check: ok
+ 156.078 Catalog.NodeServiceList: ok
+ 156.120 Health.NodeChecks: ok
+ 156.164 Catalog.Register the node: ok
+ 156.208 Catalog.Deregister foreign-2: ok
+ 156.252 Catalog.Register own-1: ok
+ 156.300 Catalog.Register own-2: rpc error: refused by the stub
+ 156.348 Catalog.Deregister foreign: rpc error: refused by the stub
+ 156.392 Catalog.Deregister foreign-check: ok
+ 181.220 Catalog.NodeServiceList: ok
+ 181.263 Health.NodeChecks: ok
+ 181.308 Catalog.Register the node: ok
+ 181.352 Catalog.Register own-1: ok
+ 181.396 Catalog.Register own-2: rpc error: refused by the stub
+ 181.440 Catalog.Deregister foreign: rpc error: refused by the stub
+ 181.484 Catalog.Deregister foreign-2: ok
+ 181.528 Catalog.Deregister foreign-check: ok
+ 200.118 Catalog.NodeServiceList: ok
+ 200.159 Health.NodeChecks: ok
+ 200.204 Catalog.Register the node: ok
+ 200.248 Catalog.Register own-2: rpc error: refused by the stub
+ 200.292 Catalog.Deregister foreign: rpc error: refused by the stub
+ 200.336 Catalog.Deregister foreign-2: ok
+ 200.380 Catalog.Register own-1: ok
+ 200.424 Catalog.Deregister foreign-check: ok
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+         | [ERROR] agent.anti_entropy: failed to sync remote state:
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | [ERROR] agent.anti_entropy: failed to sync remote state:
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | [ERROR] agent.anti_entropy: failed to sync remote state:
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | [ERROR] agent.anti_entropy: failed to sync remote state:
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | [ERROR] agent.anti_entropy: failed to sync remote state:
+         | | \t* rpc error making call: rpc error: refused by the stub
+         | | \t* rpc error making call: rpc error: refused by the stub
+
+=== refuses-all: every write is refused
+ 112.606 Catalog.NodeServiceList: ok
+ 112.609 Health.NodeChecks: ok
+ 112.657 Catalog.Register the node: rpc error: refused by the stub
+ 135.741 Catalog.NodeServiceList: ok
+ 135.784 Health.NodeChecks: ok
+ 135.829 Catalog.Register the node: rpc error: refused by the stub
+ 163.832 Catalog.NodeServiceList: ok
+ 163.879 Health.NodeChecks: ok
+ 163.924 Catalog.Register the node: rpc error: refused by the stub
+ 190.701 Catalog.NodeServiceList: ok
+ 190.744 Health.NodeChecks: ok
+ 190.788 Catalog.Register the node: rpc error: refused by the stub
+ 212.965 Catalog.NodeServiceList: ok
+ 213.007 Health.NodeChecks: ok
+ 213.052 Catalog.Register the node: rpc error: refused by the stub
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error: refused by the stub"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error: refused by the stub"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error: refused by the stub"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error: refused by the stub"
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error: refused by the stub"
+
+=== close-at-second-write: the connection ends at the second write
+ 114.749 Catalog.NodeServiceList: ok
+ 114.751 Health.NodeChecks: ok
+ 114.792 Catalog.Register the node: ok
+ 114.839 Catalog.Register own-1: the connection is closed
+ 114.844 Catalog.Register own-2: ok
+ 114.845 Catalog.Deregister foreign: ok
+ 114.888 Catalog.Deregister foreign-2: ok
+ 114.932 Catalog.Deregister foreign-check: ok
+ 137.552 Catalog.NodeServiceList: ok
+ 137.595 Health.NodeChecks: ok
+ 137.640 Catalog.Register the node: ok
+ 137.688 Catalog.Register own-1: ok
+ 137.732 Catalog.Register own-2: ok
+ 137.776 Catalog.Deregister foreign-2: ok
+ 137.819 Catalog.Deregister foreign: ok
+ 137.868 Catalog.Deregister foreign-check: ok
+ 198.332 Catalog.NodeServiceList: ok
+ 198.376 Health.NodeChecks: ok
+ 198.420 Catalog.Register the node: ok
+ 198.464 Catalog.Deregister foreign: ok
+ 198.507 Catalog.Deregister foreign-2: ok
+ 198.552 Catalog.Register own-1: ok
+ 198.596 Catalog.Register own-2: ok
+ 198.640 Catalog.Deregister foreign-check: ok
+         | [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+         | [ERROR] agent.anti_entropy: failed to sync remote state:
+         | | \t* rpc error making call: EOF

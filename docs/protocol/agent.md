@@ -6,7 +6,7 @@ Status: M9r, 2026-12-30: recordings A1 to A9 of Consul 2.1.1, two runs each.
 
 Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.yaml`), its HTTP API, its log at level `debug`, the files in its data directory, and the packets between its agents. No Consul source, release note or changelog was read.
 
-`fixtures/server/m9/` has one script for each case, named after it (`a2.py RUN`), on top of `lab.py`; what a run saw is in `logs/CASE-RUN.txt`, with seconds since its start. Every run has an `--internal` podman network of its own with static addresses, 10.92.86.0/24 and up, joined by address, and removes it with its containers and their volumes. `lab.py` reads the calls on port 8300 from the packets on the bridge, looks at `/v1/catalog/node-services/:node` and `/v1/health/node/:node` of a server ten times a second (*catalog*), and at the agent's own `/v1/agent/services` and `/v1/agent/checks` twenty times a second (*itself*).
+`fixtures/server/m9/` has one script for each case, named after it (`a2.py RUN`), on top of `lab.py`; what a run saw is in `logs/CASE-RUN.txt`, with seconds since its start. Every run has an `--internal` podman network of its own with static addresses, 10.92.86.0/24 and up, joined by address, and removes it with its containers and their volumes. `fake.py` puts members into the pool that do not exist, `stub.py` is a server's RPC port without a server behind it, `sub.py` a client for `Subscribe`. `lab.py` reads the calls on port 8300 from the packets on the bridge, looks at `/v1/catalog/node-services/:node` and `/v1/health/node/:node` of a server ten times a second (*catalog*), and at the agent's own `/v1/agent/services` and `/v1/agent/checks` twenty times a second (*itself*).
 
 Every section ends with the rulings of the M9 plan that it confirms or refutes.
 
@@ -32,7 +32,7 @@ The order: `Catalog.NodeServiceList`, `Health.NodeChecks` (both `AllowStale` wit
 
 **After the restore of an older snapshot** the catalog shows the old state until the next full sync: nothing wakes the agent. That was 5 to 72 s here and can be as long as the interval (section 2). Then the service registered since the snapshot is back, the changed one has its new port, the deregistered one is gone. Tags of a service with `EnableTagOverride` are those of the snapshot, as the catalog's count.
 
-Not tried: a sync that breaks off in the middle or reads only a part; a server that is a follower; Connect services.
+A sync that breaks off in the middle: section 8.3. Not tried: a server that is a follower; Connect services.
 
 **Rulings.** M9-Q9 is confirmed but for one row: the service ID `consul` is left alone **on every agent, not on servers only**. That a deregistered service takes its checks with it does not spare the agent a request for each check.
 
@@ -224,6 +224,26 @@ Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
 ### 7.3 Rulings
 
 - **M9-Q5**, the case without a server: **refuted** in text and time. It is not `No cluster leader` but `No known Consul servers`, and it comes at once. The agent's own routes work on: confirmed.
+
+## 8. A server that goes under a client agent (A7)
+
+### 8.3 A sync that loses its server on the way
+
+`a7sync.py`: an agent with the services `own-1` and `own-2`; its only server is a program (`stub.py`) whose catalog lacks `own-2` and has `foreign`, `foreign-2` and `foreign-check` besides.
+
+| What goes wrong | What the agent does |
+|---|---|
+| `Catalog.NodeServiceList` answers with an error | asks 6 times within 7 to 12 s, then gives up: **no write at all** |
+| `Health.NodeChecks` answers with an error, or the connection ends there; the services have been read | the same: **no write at all**, neither registration nor removal |
+| the write of the node is refused | **nothing after it is sent**: no service, no check |
+| the write of one service, or the removal of one, is refused | all others are sent, in the same sync |
+| the connection ends at a write | that one is not sent again; the others go over a new connection, in the same sync |
+| the server does not know the node (`NodeServices` null) | registers the node and all of its own |
+
+- After every one of these the whole sync, both reads included, comes again after 15 to 29 s, not after the full interval.
+- A read is tried again on any error, a write that was refused or cut off is not. So the retry of a write is the next sync, which reads first.
+
+**Ruling.** "A sync that breaks off removes nothing" (M9-Q9) is **what Consul does too, if it breaks off while reading**. After both reads each write stands alone: a server that goes in the middle of the writes leaves the rest of them undone, among them removals that are right all the same, as both lists had been read.
 
 ## 9. Signals and leaving (A8)
 
