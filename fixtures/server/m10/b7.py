@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """B7: several changes of one service in one transaction, so with one index (docs/protocol/agent.md 11.6). b7.py RUN
-One server; sub.py subscribes to a service, its Connect side and the service list, then each /v1/txn makes one kind of change."""
-import os, sys, time
+One server; sub.py subscribes to a service and the service list, then each /v1/txn makes one kind of change."""
+import json, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/../m9")
 from lab import Lab, subscription  # noqa: E402
@@ -25,12 +25,12 @@ CASES = {
 with Lab("b7", 115, sys.argv[1]) as lab:
     lab.agent("s1", 11, "-bootstrap-expect=1", server=True)
     lab.ready("s1")
-    lab.do("s1", "/v1/txn", [node("n1", "192.0.2.1"), node("n2", "192.0.2.2")])
+    lab.get("s1", "/v1/txn", method="PUT", body=[node("n1", "192.0.2.1"), node("n2", "192.0.2.2")])
     lab.subscribe("s1", {"web": subscription(1, "web"), "list": subscription(7)})
     time.sleep(2)
     for what, ops in CASES.items():
         lab.say(f"=== {what}")
-        lab.do("s1", "/v1/txn", ops)
+        lab.say(f"   PUT /v1/txn {json.dumps(ops)} -> {lab.get('s1', '/v1/txn', method='PUT', body=ops).code}")
         time.sleep(1)
     lab.subscribe("s1", {"a new one": subscription(1, "web")})
     time.sleep(1)
