@@ -1,6 +1,6 @@
 # Consul server leader behaviour
 
-Status: Phase 1 M4a task 3, 2026-12-21; M4d-2 task 18b, 2026-12-23 (section 9.2 gains what the answers show for a killed server: figures kept, `StableSince` unmoved; 9.1 and 11 corrected to match); M4d-2 task 16, 2026-12-23 (section 9.1 corrected: every server polls `Status.RaftStats`; section 9.3 gains `OptimisticFailureTolerance` with non-voters and failed servers, observed on 2.1.1; section 11 updated); M4d-3, 2026-12-23 (new section 5.6: a node name that comes back with another node ID, observed on 2.1.1). What a Consul server leader does besides serving RPC: bootstrap, the member reconciler and `serfHealth`, sessions (TTL timers, lock delay, invalidation), tombstone GC, coordinate batching and Autopilot. It closes the "Carried from M2" and "Carried from M3" items of the Phase 1 plan that name these subsystems. Rules are marked **(v1.16.1)** when they come from the MPL source at that tag and **(obs: RUN)** when the 2.1.1 reference binary showed them; where both exist, the observation decides. Gaps are marked *open*, with the method that would close them (section 11).
+Status: M8 task 1, 2026-12-30 (section 9.8 is new). Phase 1 M4a task 3, 2026-12-21; M4d-2 task 18b, 2026-12-23 (section 9.2 gains what the answers show for a killed server: figures kept, `StableSince` unmoved; 9.1 and 11 corrected to match); M4d-2 task 16, 2026-12-23 (section 9.1 corrected: every server polls `Status.RaftStats`; section 9.3 gains `OptimisticFailureTolerance` with non-voters and failed servers, observed on 2.1.1; section 11 updated); M4d-3, 2026-12-23 (new section 5.6: a node name that comes back with another node ID, observed on 2.1.1). What a Consul server leader does besides serving RPC: bootstrap, the member reconciler and `serfHealth`, sessions (TTL timers, lock delay, invalidation), tombstone GC, coordinate batching and Autopilot. It closes the "Carried from M2" and "Carried from M3" items of the Phase 1 plan that name these subsystems. Rules are marked **(v1.16.1)** when they come from the MPL source at that tag and **(obs: RUN)** when the 2.1.1 reference binary showed them; where both exist, the observation decides. Gaps are marked *open*, with the method that would close them (section 11).
 
 ## 1. Sources (CR-1)
 
@@ -485,6 +485,20 @@ Rule (autopilot v0.1.6 `reconcile.go pruneDeadServers`), per tick and when a ser
 ### 9.7 Leader leave
 
 A leader that runs `consul leave` transfers leadership first (LV2: a new leader 0.11 s later) and is removed by its successor 4.96 s later. A follower's `leave` is removed as in 5.3.
+
+### 9.8 A server that was frozen and removed comes back, and the next leader is lost (M8 G6)
+
+Three servers with the default Autopilot configuration; `consul` on the leader `A` is frozen with SIGSTOP for 40 s and let go; 2 s later the next leader `B` is killed, and started again 90 s after that. The third one is `C`. Three runs, and three with `autopilot { min_quorum = 3 }`; each server's `raft/configuration?stale`, `status/leader`, Raft state and `kv?consistent` ten times a second (`fixtures/server/m8/raft.py g6 | g6-min3`, `logs/g6-{1,2,3}.txt`, `logs/g6-min3-{1,2,3}.txt`; the network is an `--internal` one).
+
+| | Default | `min_quorum = 3` |
+|---|---|---|
+| A new leader after the freeze | 9.3 to 13.9 s | 10.8 to 13.3 s |
+| `A` in the Raft configuration | **removed by `B` 6.6 to 8.3 s later** (`Attempting removal of failed server node`) | stays a voter |
+| After SIGCONT | `A` steps down and is **added at once as a non-voter** (`AddNonvoter` within 0.1 s, on its join) | `A` follows again at once |
+| `B` killed 2 s later (3.6 s in one run on the right) | voters are `B` and `C`: **no leader and no consistent read for the 90 s until `B` was started** (`No cluster leader`) | **a new leader after 11.1 to 12.1 s**, a consistent read after 11.2 to 12.5 s |
+| `B` started | **`C` leads after 0.2, 4.6 and 5.1 s**, consistent reads after 0.6 to 5.6 s; `A` becomes a voter 8 to 10 s after that | `B` follows |
+
+So the outage of the first column **ends only with the server that was lost last**, although two of three servers run all the time. During it `C` stays a candidate with one vote of two; `A`, the non-voter, never stands (`not part of stable configuration, aborting election`) and stays in the configuration as `(non-voter)`. A leader change without a removal costs one election in both columns. The rules of 9.4 to 9.6 explain all of it. *Not run:* a wait for the promotion before `B` is lost, five servers, a `B` that is stopped with SIGTERM or that never comes back.
 
 ## 10. Constants for M4d
 
