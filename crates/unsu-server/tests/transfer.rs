@@ -18,15 +18,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
-use kiyome_rpc::CallError;
+use kiyome_rpc::{CallError, EMPTY_MAP};
 use support::{
-    Cluster, ELECTION_MAX, NodeOpts, Opts, Result, addr, enc, host, kv_set, node_id, node_uuid,
-    rpc, transfer_to, wait_until,
+    Cluster, ELECTION_MAX, NodeOpts, Opts, Result, addr, enc, host, isolate, kv_set, node_id,
+    node_uuid, rpc, transfer_to, wait_until, within,
 };
 use tokio::time::Instant;
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
-use unsu_structs::{DirEntry, IndexedDirEntries, KVSRequest, KeyRequest};
+use unsu_structs::{
+    DCSpecificRequest, DirEntry, IndexedDirEntries, KVSRequest, KeyRequest,
+    RaftConfigurationResponse,
+};
 
 const S: Duration = Duration::from_secs(1);
 /// ruling: M8-Q20: for the probe, and again for the election.
@@ -527,4 +530,67 @@ fn the_old_leader_answers_no_consistent_read_from_the_old_state() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// Who is `Leader` in the Raft configuration that host `i` answers without a leader too.
+async fn marked(i: usize) -> Result<Vec<String>> {
+    let stale = enc(&DCSpecificRequest {
+        allow_stale: true,
+        ..DCSpecificRequest::default()
+    });
+    let reply = rpc(&addr(i), "Operator.RaftGetConfiguration", &stale).await?;
+    let reply: RaftConfigurationResponse = kiyome_codec::from_slice(&reply)?;
+    let servers = reply.servers.unwrap_or_default();
+    Ok(servers
+        .into_iter()
+        .filter(|s| s.leader)
+        .map(|s| s.id)
+        .collect())
+}
+
+// req: RFT-001, CLI-001
+#[test]
+fn a_leader_without_a_quorum_is_not_marked() {
+    // http-api.md §7.3; ruling: M8-Q8
+    let mut sim = sim(1);
+    let c = Cluster::start(&mut sim, 5, &opts(1));
+    sim.client("test", async move {
+        let l = up(&c, ELECTION_MAX).await?;
+        let own = uuid(l, 5);
+        assert_eq!(marked(l).await?, std::slice::from_ref(&own));
+        let s = c.server(l).unwrap();
+        let x = l % 5 + 1;
+        let transfer =
+            tokio::spawn(async move { transfer_to(l, Some(&uuid(x, 5))).await.unwrap() });
+        wait_until("the transfer", || s.transferring()).await?;
+        // Past the age at which a leader that hears nobody is none.
+        tokio::time::sleep(Duration::from_millis(2_050)).await;
+        assert_eq!(marked(l).await?, std::slice::from_ref(&own));
+        transfer.await??;
+        known(&c, x).await?;
+        assert_eq!(marked(l).await?, [uuid(x, 5)]);
+        isolate(x, &but(&c, x));
+        assert_eq!(marked(x).await?, [uuid(x, 5)]);
+        tokio::time::sleep(ELECTION_MAX + SLACK).await;
+        assert_eq!(marked(x).await?, [] as [String; 0]);
+        Ok(())
+    });
+    sim.run().unwrap();
+
+    std::thread::spawn(|| {
+        let mut sim = self::sim(1);
+        let c = Cluster::start(&mut sim, 1, &opts(1));
+        sim.client("test", async move {
+            up(&c, ELECTION_MAX).await?;
+            tokio::time::sleep(3 * ELECTION_MAX).await;
+            let id = c.server(1).unwrap().metrics().borrow().id;
+            assert_eq!(marked(1).await?, [uuid::Uuid::from_u128(id).to_string()]);
+            // The pool of this thread is used.
+            rpc(&addr(1), "Status.Leader", &EMPTY_MAP).await?;
+            within(S, "it leads", || c.leader(&[1]) == Some(1)).await
+        });
+        sim.run().unwrap();
+    })
+    .join()
+    .unwrap();
 }

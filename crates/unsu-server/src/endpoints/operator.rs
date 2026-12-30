@@ -545,7 +545,8 @@ impl Server {
                     address: node.addr.clone(),
                     id: uuid::Uuid::from_u128(*id).to_string(),
                     last_index: m.last_log_index.unwrap_or(0),
-                    leader: m.current_leader == Some(*id),
+                    // http-api.md §7.3; ruling: M8-Q8
+                    leader: m.current_leader == Some(*id) && (*id != m.id || self.leads(&m)),
                     node: if *id == m.id {
                         self.0.config.node_name.clone()
                     } else {
