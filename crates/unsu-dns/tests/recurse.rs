@@ -803,6 +803,8 @@ async fn host_names_are_followed() {
             let got = &got[..];
             assert_eq!((got.len(), got[0].tcp), (1, tcp), "{name}");
             assert_eq!(got[0].query.queries[0].query_type, a);
+            // dns.md §19.4: also for a client that did not set it, as here.
+            assert!(got[0].query.metadata.recursion_desired, "{name}");
         }
     }
     let (m, _) = ask("alias.service.consul", srv, udp).await;

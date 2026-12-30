@@ -203,6 +203,8 @@ impl Dns {
         for host in hosts {
             let (recursion, mut asked) = (Arc::clone(recursion), asked.clone());
             asked.query = Query::query(host, RecordType::A);
+            // dns.md §19.4: a client that asks without RD needs the addresses as well.
+            asked.rd = true;
             asked.dnssec_ok = false;
             chains.spawn(async move {
                 let question = Question::of(&asked).ok_or(NoAnswer::Failed)?;
