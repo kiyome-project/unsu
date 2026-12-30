@@ -156,9 +156,9 @@ impl Reconciler {
     /// until `stop`. Each handler is awaited before the next, so membership changes are made one
     /// at a time (ruling M4d-Q34). Lost events are logged; the next reconcile repairs them.
     ///
-    /// Right after a restore (`restored`) the first full reconcile comes after a whole interval, and
-    /// one that is asked for before reaps nothing: the agents of the restored nodes may still be
-    /// about to join (ruling M8-Q15).
+    /// Right after a restore (`restored`) no reconcile reaps for a whole interval: the agents of the
+    /// restored nodes may still be about to join (ruling M8-Q15). The members are reconciled at once
+    /// all the same, as the state restored can be from before they joined.
     pub(crate) async fn run(
         self,
         restored: bool,
@@ -174,14 +174,11 @@ impl Reconciler {
         };
         let reaps_from = clock.monotonic().saturating_add(wait);
         stop.run_until_cancelled(async move {
-            let mut skip = restored;
             loop {
                 // Read before the pass, which adds no server while it holds.
                 let open = self.server.group_open();
-                if !std::mem::take(&mut skip) {
-                    self.reconcile_all(clock.monotonic() >= reaps_from).await;
-                    state.reconciles.fetch_add(1, Ordering::SeqCst);
-                }
+                self.reconcile_all(clock.monotonic() >= reaps_from).await;
+                state.reconciles.fetch_add(1, Ordering::SeqCst);
                 let left = reaps_from.saturating_sub(clock.monotonic());
                 let mut tick = clock.sleep(if left.is_zero() {
                     RECONCILE_INTERVAL
@@ -3277,13 +3274,14 @@ mod tests {
             let (_events, rx) = broadcast::channel(8);
             let running = tokio::spawn(r.run(true, stop.clone(), rx, clock, Arc::clone(&state)));
             tokio::time::sleep(Duration::from_secs(40)).await;
-            assert_eq!(passes(), 0);
+            // The living members are looked at at once.
+            assert_eq!((passes(), there()), (1, true));
             s.0.reconcile_kick.notify_one();
             // It does not put off the one that reaps, 60 s after the start.
             tokio::time::sleep(Duration::from_secs(19)).await;
-            assert_eq!((passes(), there()), (1, true));
+            assert_eq!((passes(), there()), (2, true));
             tokio::time::sleep(Duration::from_secs(2)).await;
-            assert_eq!((passes(), there()), (2, false));
+            assert_eq!((passes(), there()), (3, false));
             stop.cancel();
             running.await?;
             Ok(())

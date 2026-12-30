@@ -1314,6 +1314,81 @@ fn a_member_that_fails_after_a_restore_is_marked() -> Result {
     sim.run()
 }
 
+/// Restores `archive`, in which the foreign node `old` is whole: `right` within 5 s, and `old` is there
+/// until the 60 s have passed.
+async fn right_at_once(c: &Cluster, l: usize, archive: &[u8], right: impl Fn() -> bool) -> Result {
+    let at = restore(l, archive).await?;
+    within(5 * SECOND, "the living members are right", right).await?;
+    sleep_until(at + 59 * SECOND).await;
+    assert_eq!(left_of(c, l, "old"), WHOLE);
+    sleep_until(at + 62 * SECOND).await;
+    assert_eq!(left_of(c, l, "old"), REAPED);
+    Ok(())
+}
+
+// req: WIRE-001, SNAP-001
+#[test]
+fn a_restore_from_before_a_member_joined_registers_it_at_once() -> Result {
+    // ruling: M8-Q15
+    let mut sim = sim(300);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        c.started().await?;
+        let l = established(&c, &c.all()).await?;
+        next_tick(&c, l).await?;
+        let id = node_uuid(100).to_string();
+        as_a_member(l, "old", id, "192.0.2.9".into()).await?;
+        // The server's own node is missing too.
+        let own = format!("s{l}");
+        let delete = enc(&DeregisterRequest {
+            node: own.clone(),
+            ..DeregisterRequest::default()
+        });
+        rpc(&addr(l), "Catalog.Deregister", &delete).await?;
+        let archive = save(l).await?;
+        c1.join().await?;
+        let passing = |name: &str| serf_health(&c, l, name).is_some_and(|h| h.status == "passing");
+        within(5 * SECOND, "c1 is registered", || passing("c1")).await?;
+        right_at_once(&c, l, &archive, || passing("c1") && passing(&own)).await
+    });
+    sim.run()
+}
+
+// req: WIRE-001, SNAP-001
+#[test]
+fn a_restore_with_a_living_member_critical_marks_it_passing_at_once() -> Result {
+    // ruling: M8-Q15
+    let mut sim = sim(300);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        let l = with_c1(&c, &mut c1).await?;
+        next_tick(&c, l).await?;
+        let id = node_uuid(100).to_string();
+        as_a_member(l, "old", id, "192.0.2.9".into()).await?;
+        let critical = enc(&RegisterRequest {
+            node: "c1".into(),
+            id: node_uuid(101).to_string(),
+            address: c1.ip(),
+            check: Some(Box::new(HealthCheck {
+                check_id: "serfHealth".into(), // server.md §10
+                status: "critical".into(),
+                ..HealthCheck::default()
+            })),
+            ..RegisterRequest::default()
+        });
+        rpc(&addr(l), "Catalog.Register", &critical).await?;
+        assert_eq!(serf_health(&c, l, "c1").unwrap().status, "critical");
+        let archive = save(l).await?;
+        right_at_once(&c, l, &archive, || {
+            serf_health(&c, l, "c1").is_some_and(|h| h.status == "passing")
+        })
+        .await
+    });
+    sim.run()
+}
+
 // req: WIRE-001, RFT-004, SNAP-001
 #[test]
 fn a_new_leader_after_a_restore_reconciles_at_once() -> Result {
