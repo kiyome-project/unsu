@@ -32,7 +32,7 @@ struct Args {
     known: PathBuf,
 }
 
-/// Prints the SHA-256 of each record of an archive, by its type ID: a snapshot holds private keys.
+/// Prints the SHA-256 of each record of an archive, by its type ID: a snapshot holds private keys and tokens.
 #[derive(Debug, Parser)]
 #[command(name = "xtask fixtures snapshot-records")]
 struct RecordsArgs {
@@ -100,12 +100,34 @@ fn records(args: &RecordsArgs, out: &mut dyn Write) -> Result<bool> {
     let mut hashes: BTreeMap<u8, Vec<String>> = BTreeMap::new();
     for record in records {
         let record = record.with_context(reading)?;
-        let sum = Sha256::digest(record.raw);
-        let hex: Vec<_> = sum.iter().map(|b| format!("{b:02x}")).collect();
-        hashes.entry(record.kind).or_default().push(hex.concat());
+        let hash = hash(record.raw).with_context(reading)?;
+        hashes.entry(record.kind).or_default().push(hash);
     }
     writeln!(out, "{}", serde_json::to_string(&hashes)?)?;
     Ok(true)
+}
+
+/// The SHA-256 of a record with its maps sorted: Consul writes some in another order each time.
+fn hash(raw: &[u8]) -> Result<String> {
+    let mut record: kiyome_codec::Value = kiyome_codec::from_slice(raw)?;
+    sort_maps(&mut record);
+    let sum = Sha256::digest(kiyome_codec::to_vec(&record)?);
+    let hex: Vec<_> = sum.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(hex.concat())
+}
+
+fn sort_maps(value: &mut kiyome_codec::Value) {
+    use kiyome_codec::Value;
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(sort_maps),
+        Value::Map(entries) => {
+            for (_, v) in entries.iter_mut() {
+                sort_maps(v);
+            }
+            entries.sort_by_cached_key(|(k, _)| format!("{k:?}"));
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -210,5 +232,24 @@ mod tests {
         let (code, out) = hashes("oracle.json");
         assert_eq!(code, 1);
         assert!(out.contains("oracle.json"), "{out}");
+    }
+
+    // req: SNAP-004
+    #[test]
+    fn the_order_of_a_map_does_not_change_the_hash() {
+        // {"C": {"a": 1, "b": [{"x": 1, "y": 2}]}}, and the same with both inner maps the other way round.
+        let one = b"\x81\xa1C\x82\xa1a\x01\xa1b\x91\x82\xa1x\x01\xa1y\x02";
+        let two = b"\x81\xa1C\x82\xa1b\x91\x82\xa1y\x02\xa1x\x01\xa1a\x01";
+        assert_eq!(hash(one).unwrap(), hash(two).unwrap());
+        // Another value, and another order of a list.
+        assert_ne!(
+            hash(b"\x81\xa1a\x01").unwrap(),
+            hash(b"\x81\xa1a\x02").unwrap()
+        );
+        assert_ne!(
+            hash(b"\x92\x01\x02").unwrap(),
+            hash(b"\x92\x02\x01").unwrap()
+        );
+        assert!(hash(b"\x81").is_err());
     }
 }

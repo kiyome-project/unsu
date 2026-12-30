@@ -55,7 +55,7 @@ Same gates as ronin (COV-1…COV-8), with these crate lists:
 | `compat-config` | Corpus of agent config files (docs examples, Helm chart output, generated) → `unsu validate` and `/v1/agent/self` config view compared. |
 | `compat-wire` | Codec golden tests, plus **mixed clusters**: unsu servers + Go agents, Go servers + unsu agents, Go DC ↔ unsu DC WAN federation and peering in both roles. |
 | `compat-xds` | Per scenario, Envoy `config_dump` from Go Consul vs unsu (normalised), plus the traffic suite (XDS-003) with real Envoys. |
-| `compat-snapshot` | SNAP-004: the archive recorded from Consul 2.1.1 restored into unsu, written to, saved, and restored into a real Consul 2.1.1 (`fixtures/snapshot/compat.sh`); what both answer, the record counts and the CA records are compared with `cargo xtask fixtures compat-snapshot` against a list of known failures, each with its reason. |
+| `compat-snapshot` | SNAP-004: the archives recorded from Consul 2.1.1, one with ACLs, each restored into unsu, written to, saved, and restored into a real Consul 2.1.1 (`fixtures/snapshot/compat.sh`); what both answer, with ACLs as three tokens see it, the record counts and the CA and ACL records are compared with `cargo xtask fixtures compat-snapshot` against a list of known failures, each with its reason. |
 | `compat-k8s` | consul-k8s Helm install against unsu servers in kind: connect-inject, catalog sync, API gateway (nightly, Phase 4). |
 
 ## 6. Linearizability & chaos

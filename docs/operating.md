@@ -461,6 +461,7 @@ consul snapshot restore back.snap  # asks Consul
 ```
 
 - **What unsu carries but does not use comes back unchanged**: ACLs, config entries and the CA of Consul Connect with its private keys, as they were in the last backup that came from Consul. unsu enforces no ACLs. Consul does, where its config enables them, from the restore on.
+- **With ACLs on, the tokens of the backup count from the restore on**, those with an expiry too, and the ones of the new cluster are gone. A restore there needs the management token of the new cluster (`consul acl bootstrap`), and everything after it the one of the old.
 - **What was written to unsu after the save is not in the file.** So stop the writers first.
 - **Let the agents join the Consul servers right after the restore**, as above: Consul too removes nodes that had an agent and are no members, at the latest 60 seconds later, with their sessions.
 - Do not restore into the old Consul servers while clients still use them: a restore replaces everything there.

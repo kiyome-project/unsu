@@ -1,13 +1,16 @@
 #!/bin/sh
-# compat-snapshot: from Consul to unsu and back (SNAP-004). unsu restores the archive recorded from Consul,
-# writes to the state and saves it; a real Consul 2.1.1 restores that, saves it again and is restarted.
+# compat-snapshot: from Consul to unsu and back (SNAP-004). unsu restores an archive recorded from Consul,
+# writes to the state and saves it; a real Consul 2.1.1 restores that, saves it again and is restarted. Once
+# with the archive consul-2.1.1, and once with consul-2.1.1-acl and a Consul that has ACLs on.
 #   fixtures/snapshot/compat.sh
 # What may differ is in compat-known-failures.txt. The answers and the logs stay in target/snapshot/out/.
-# The archives do not: they hold the private key of the recorded cluster's CA.
+# The archives, the tokens and the answers that hold them do not.
 set -eu
 cd "$(dirname "$0")/../.."
-RECORDED=fixtures/snapshot/consul-2.1.1
 OUT=target/snapshot/out
+CONF=target/snapshot/conf
+# Archives with the private key of the recorded cluster's CA, and tokens.
+SECRET=target/snapshot/secret
 # A compose project of its own, as in fixtures/api/compat.sh.
 PROJECT=unsu-compat-snapshot
 UNSU=${PROJECT}_snap-unsu_1
@@ -16,24 +19,34 @@ CONSUL=${PROJECT}_snap-consul_1
     echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile snapshot down -v\`" >&2
     exit 1
 }
-ARCHIVES=target/snapshot/archives
 down() { ./dev compose -p "$PROJECT" --profile snapshot down -v >/dev/null 2>&1 || true; }
+keep_logs() {
+    podman logs "$CONSUL" >"$OUT/$round-consul.log" 2>&1 || true
+    cp target/snapshot/snap-unsu/log "$OUT/$round-unsu.log" || true
+}
 end() {
     code=$?
-    podman logs "$CONSUL" >"$OUT/snap-consul.log" 2>&1 || true
-    cp target/snapshot/snap-unsu/log "$OUT/snap-unsu.log" || true
+    [ -z "$round" ] || keep_logs
     down
-    rm -rf "$ARCHIVES"
+    # What stays may become an artifact.
+    if [ -s "$SECRET/values" ] && grep -rqF -f "$SECRET/values" "$OUT"; then
+        echo "compat.sh: a token got into $OUT, which is removed" >&2
+        rm -rf "$OUT"
+        code=1
+    fi
+    rm -rf "$SECRET"
     exit $code
 }
 
-rm -rf "$OUT" "$ARCHIVES"
-mkdir -p "$OUT" "$ARCHIVES" target/snapshot/snap-unsu
+rm -rf "$OUT" "$SECRET" "$CONF"
+mkdir -p "$OUT" "$CONF" target/snapshot/snap-unsu
+mkdir -m 700 "$SECRET"
 ./dev sh -c 'cargo build -p unsu -p xtask && install -D /cache/target/debug/unsu target/snapshot/bin/unsu'
+round=
 trap end EXIT
 trap 'exit 130' INT TERM
 
-fail() { echo "compat.sh: $1" >&2; exit 1; }
+fail() { echo "compat.sh: $round: $1" >&2; exit 1; }
 # Waits until command "$@" is true.
 wait_for() {
     n=0
@@ -44,34 +57,61 @@ wait_for() {
     done
 }
 start() { ./dev compose -p "$PROJECT" --profile snapshot up -d "$1" >>"$OUT/compose.log" 2>&1; }
-# Whether the server in container $1 leads and has registered itself: then it does not do so soon after the
-# restore. Nodes whose agents are no members are reaped some time after it, by unsu 60 s after (M8-Q15), by
-# Consul at the next tick, 60 s after it was elected. So what follows a restore has to be quick.
-is_settled() { podman exec "$1" curl -sf "localhost:8500/v1/health/node/$2" | grep -q serfHealth; }
-# Whether Consul has written its own node again, which the restore took away: it does so within seconds.
-has_own_node() { podman exec "$CONSUL" curl -sf localhost:8500/v1/catalog/nodes | grep -q '"snap-consul"'; }
-# Restores archive $3 and saves archive $4 with the command $2 in container $1.
-restore() { podman exec -i "$1" sh -c "cat >/tmp/in.snap && $2 snapshot restore /tmp/in.snap" <"$3"; }
-save() {
-    podman exec "$1" sh -c "$2 snapshot save /tmp/out.snap"
-    podman exec "$1" cat /tmp/out.snap >"$3"
+in_dev() { ./dev sh -euc "$1"; }
+on_unsu() { podman exec -i "$UNSU" sh -euc "$1"; }
+# With the token of use_token, if there is one.
+on_consul() {
+    podman exec -i "$CONSUL" sh -euc "export CURL_HOME=/tmp
+        [ ! -f /tmp/token ] || export CONSUL_HTTP_TOKEN_FILE=/tmp/token
+        $1"
 }
-# The oracle of the server at address $1 into $OUT/$2/.
+# Makes the token on stdin that of on_consul.
+use_token() {
+    # shellcheck disable=SC2016 # expanded in the container
+    on_consul 'umask 077; cat >/tmp/token; printf "header = \"X-Consul-Token: %s\"\n" "$(cat /tmp/token)" >/tmp/.curlrc'
+}
+# The management token of the new cluster: without it nothing can be restored there.
+bootstrap() {
+    on_consul 'curl -sf -X PUT localhost:8500/v1/acl/bootstrap' 2>/dev/null |
+        sed -n 's/.*"SecretID": *"\([^"]*\)".*/\1/p' >"$SECRET/new-token"
+    [ -s "$SECRET/new-token" ]
+}
+# Whether the server leads and has registered itself: then it does not do so soon after the restore. Nodes
+# whose agents are no members are reaped some time after that, by unsu 60 s after the restore (M8-Q15), by
+# Consul 60 s after it began to lead (snapshot.md §11). So what follows a restore has to be quick.
+is_settled() { "on_$1" "curl -sf localhost:8500/v1/health/node/snap-$1" | grep -q serfHealth; }
+# The oracle of the server at address $1 into $OUT/$round/$2/, with the token in the home $3.
 oracle() {
-    NETWORK=${PROJECT}_snapshot ./dev sh -c "mkdir -p $OUT/$2 && BASE=http://$1:8500 fixtures/snapshot/oracle.sh $OUT/$2"
+    NETWORK=${PROJECT}_snapshot ./dev sh -c "mkdir -p $OUT/$round/$2 && export BASE=http://$1:8500 &&
+        CURL_HOME=/work/$SECRET/$3 fixtures/snapshot/oracle.sh $OUT/$round/$2"
 }
-in_dev() { ./dev sh -c "$1"; }
+# The other half of it, with ACLs. The raw answers hold the tokens.
+oracle_acl() {
+    NETWORK=${PROJECT}_snapshot ./dev sh -c "mkdir $SECRET/acl && cp $OUT/$round/consul/oracle.raw.json $SECRET/acl/ &&
+        BASE=http://10.89.246.12:8500 fixtures/snapshot/oracle-acl.sh $SECRET/acl $SECRET &&
+        cp $SECRET/acl/oracle-acl.json $SECRET/acl/oracle-limited.json $SECRET/acl/oracle-none.json $OUT/$round/consul/"
+}
+# The server management token in archive $1, the one ACL secret that no route shows (snapshot.md §11).
+management_token() {
+    tar -xzOf "$1" state.bin | tr -cs '[:print:]' '\n' | grep -A 6 server-management-token |
+        grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' >>"$SECRET/values" || fail "no server management token in an archive"
+}
 
-# 1. unsu restores what Consul saved.
-start snap-unsu
-wait_for is_settled "$UNSU" snap-unsu
-restore "$UNSU" /opt/unsu/unsu "$RECORDED/snapshot.snap"
-oracle 10.89.246.11 unsu
-# 2. unsu writes: a round trip without that would also pass if unsu only copied the file.
-podman exec -i "$UNSU" sh -eu >"$OUT/writes.log" <<'EOF'
+# The whole way, $1 (`plain` or `acl`) with the archive in $2.
+there_and_back() {
+    round=$1
+    mkdir "$OUT/$round"
+    # 1. unsu restores what Consul saved.
+    start snap-unsu
+    wait_for is_settled unsu
+    on_unsu 'cat >/tmp/in.snap; /opt/unsu/unsu snapshot restore /tmp/in.snap' <"$2/snapshot.snap"
+    oracle 10.89.246.11 unsu none
+    # 2. unsu writes: a round trip without that would also pass if unsu only copied the file. The token `limited`
+    # reads none of it, so its answers are still the recorded ones.
+    podman exec -i "$UNSU" sh -eu >"$OUT/$round/writes.txt" <<'EOF'
 api() { curl -sSf -X "$1" "localhost:8500/v1/$2" ${3:+--data "$3"}; echo; }
 api PUT kv/unsu/new 'written by unsu'
-api PUT kv/app/config/a changed
+api PUT kv/app/config/b changed
 api DELETE kv/tmp/y
 api PUT catalog/register '{"Node":"ext-1","Address":"10.99.0.1","SkipNodeUpdate":true,
   "Service":{"ID":"unsu-1","Service":"unsu-svc","Tags":["new"],"Port":4711,"Meta":{"by":"unsu"}},
@@ -83,55 +123,105 @@ api POST query '{"Name":"unsu-q","Service":{"Service":"unsu-svc","Tags":["new"]}
 api PUT operator/autopilot/configuration '{"CleanupDeadServers":true,"LastContactThreshold":"250ms",
   "MaxTrailingLogs":321,"MinQuorum":0,"ServerStabilizationTime":"15s","RedundancyZoneTag":"zone"}'
 EOF
-! grep -q false "$OUT/writes.log" || fail "a write was refused"
-oracle 10.89.246.11 written
-save "$UNSU" /opt/unsu/unsu "$ARCHIVES/unsu.snap"
-# 3. Consul restores what unsu saved.
-start snap-consul
-wait_for is_settled "$CONSUL" snap-consul
-restore "$CONSUL" consul "$ARCHIVES/unsu.snap" || fail "Consul refused the archive of unsu"
-wait_for has_own_node
-oracle 10.89.246.12 consul
-podman exec "$CONSUL" curl -sSf localhost:8500/v1/connect/ca/roots >"$OUT/roots.json"
-# 4. and 5. Consul saves.
-save "$CONSUL" consul "$ARCHIVES/consul.snap"
-in_dev "for a in unsu consul; do
-    target/snapshot/bin/unsu snapshot inspect -format=json $ARCHIVES/\$a.snap >$OUT/inspect-\$a.json
-    cargo xtask fixtures snapshot-records $ARCHIVES/\$a.snap >$OUT/records-\$a.json
-done
-cargo xtask fixtures snapshot-records $RECORDED/snapshot.snap >$OUT/records-recorded.json"
-# 6. Consul is restarted. It is a new leader then, which reaps at once: only what no agent holds is compared.
-podman restart -t 10 "$CONSUL" >/dev/null
-wait_for is_settled "$CONSUL" snap-consul
-oracle 10.89.246.12 restart
+    ! grep -q false "$OUT/$round/writes.txt" || fail "a write was refused"
+    oracle 10.89.246.11 written none
+    on_unsu '/opt/unsu/unsu snapshot save /tmp/out.snap'
+    on_unsu 'cat /tmp/out.snap' >"$SECRET/unsu.snap"
+    # 3. Consul restores what unsu saved. From then on the tokens of the archive count.
+    start snap-consul
+    if [ "$round" = acl ]; then
+        wait_for bootstrap
+        cat "$SECRET/new-token" >>"$SECRET/values"
+        use_token <"$SECRET/new-token"
+    fi
+    wait_for is_settled consul
+    on_consul 'cat >/tmp/in.snap; consul snapshot restore /tmp/in.snap' <"$SECRET/unsu.snap" ||
+        fail "Consul refused the archive of unsu"
+    [ "$round" = plain ] || use_token <"$SECRET/token"
+    oracle 10.89.246.12 consul management
+    [ "$round" = plain ] || oracle_acl
+    on_consul 'curl -sSf localhost:8500/v1/connect/ca/roots' >"$OUT/$round/roots.json"
+    # 4. and 5. Consul saves.
+    on_consul 'consul snapshot save /tmp/out.snap'
+    on_consul 'cat /tmp/out.snap' >"$SECRET/consul.snap"
+    if [ "$round" = acl ]; then
+        for a in "$2/snapshot.snap" "$SECRET/unsu.snap" "$SECRET/consul.snap"; do management_token "$a"; done
+    fi
+    in_dev "for a in unsu consul; do
+        target/snapshot/bin/unsu snapshot inspect -format=json $SECRET/\$a.snap >$OUT/$round/inspect-\$a.json
+        cargo xtask fixtures snapshot-records $SECRET/\$a.snap >$OUT/$round/records-\$a.json
+    done
+    cargo xtask fixtures snapshot-records $2/snapshot.snap >$OUT/$round/records-recorded.json"
+    # 6. Consul is restarted. It is a new leader then, which reaps at once: only what no agent holds is compared.
+    podman restart -t 10 "$CONSUL" >/dev/null
+    wait_for is_settled consul
+    oracle 10.89.246.12 restart management
 
-root=$(sed -n 's/.*"ActiveRootID": *"\([^"]*\)".*/\1/p' "$OUT/roots.json" | head -n 1)
-is_recorded=false
-[ -z "$root" ] || ! tar -xzOf "$RECORDED/snapshot.snap" state.bin | grep -qaF "$root" || is_recorded=true
-# Two parts have their members as names of their own, so that the list cannot hide more than it says: the
-# nodes, and what a type counts above the number in unsu's file: `count/Register +1`.
+    root=$(sed -n 's/.*"ActiveRootID": *"\([^"]*\)".*/\1/p' "$OUT/$round/roots.json" | head -n 1)
+    is_recorded=false
+    [ -z "$root" ] || ! tar -xzOf "$2/snapshot.snap" state.bin | grep -qaF "$root" || is_recorded=true
+    # What is expected and what came, in files of the same names.
+    in_dev "cd $OUT/$round
+    mkdir expected actual
+    cp /work/$2/oracle.json expected/unsu.json; cp unsu/oracle.json actual/unsu.json
+    cp written/oracle.json expected/consul.json; cp consul/oracle.json actual/consul.json
+    cp written/oracle.json expected/restart.json; cp restart/oracle.json actual/restart.json
+    cp inspect-unsu.json expected/inspect.json; cp inspect-consul.json actual/inspect.json
+    cp records-recorded.json expected/records.json; cp records-consul.json actual/records.json
+    echo '{\"active\":1,\"recorded\":true}' >expected/root.json
+    jq '{active: [.Roots[] | select(.Active)] | length, recorded: $is_recorded}' roots.json >actual/root.json
+    for i in acl limited none; do
+        if [ $round = acl ]; then
+            cp /work/$2/oracle-\$i.json expected/; cp consul/oracle-\$i.json actual/
+        else
+            echo {} | tee expected/oracle-\$i.json >actual/oracle-\$i.json
+        fi
+    done
+    for i in expected actual; do
+        jq -n -f ../merge.jq --arg round $round --slurpfile saved inspect-unsu.json \
+            --slurpfile unsu \$i/unsu.json --slurpfile consul \$i/consul.json --slurpfile restart \$i/restart.json \
+            --slurpfile acl \$i/oracle-acl.json --slurpfile limited \$i/oracle-limited.json --slurpfile none \$i/oracle-none.json \
+            --slurpfile inspect \$i/inspect.json --slurpfile records \$i/records.json --slurpfile root \$i/root.json >\$i.json
+    done"
+    keep_logs
+    down
+    round=
+}
+
+# Consul writes its own node again after a restore, at any time (snapshot.md §11): it is left out by its name,
+# and of the counts one record of each type that such a node has.
 cat >"$OUT/merge.jq" <<'EOF'
 def under(p): with_entries(.key |= p + .);
-def by_node: . as $all | del(."/v1/catalog/nodes")
-  + ($all."/v1/catalog/nodes" // [] | map({key: "/v1/catalog/nodes/\(.Node)", value: .}) | from_entries);
+def less_own_node: with_entries(if (.key | IN("/v1/catalog/nodes", "/v1/coordinate/nodes"))
+  then .value |= map(select(.Node != "snap-consul")) else . end);
 def counts: .Stats | map({key: .Name, value: .Count}) | from_entries;
-def above($saved): with_entries((.value - ($saved[.key] // 0)) as $more
-  | if $saved[.key] and $more > 0
-    then {key, value: $saved[.key]}, {key: "\(.key) +\($more)", value: $more} else . end);
-def ca: with_entries(select(.key | IN("13", "14", "15"))); # snapshot.md §5
+def less_own_records($saved): with_entries(
+  if (.key | IN("Register", "Index", "CoordinateBatchUpdate")) and .value == $saved[.key] + 1 then .value -= 1 else . end);
+# snapshot.md §5: the CA, then tokens, policies, roles, binding rules and auth methods.
+def unchanged: with_entries(select(.key | IN("13", "14", "15", "17", "19", "23", "25", "27")));
 def unheld: with_entries(select(.key | test("/ext-|/web|/v1/query|/autopilot/|/v1/kv/app/")));
-($unsu[0] | by_node | under("unsu")) + ($consul[0] | by_node | under("consul"))
-  + ($restart[0] | by_node | unheld | under("restart"))
-  + ($inspect[0] | counts | above($saved[0] | counts) | under("count/"))
-  + ($records[0] | ca | under("ca/")) + {"ca/root": $root}
+($unsu[0] | under("unsu")) + ($consul[0] | less_own_node | under("consul"))
+  + ($restart[0] | unheld | under("restart"))
+  + ($acl[0] | under("consul")) + ($limited[0] | under("limited")) + ($none[0] | under("none"))
+  + ($inspect[0] | counts | less_own_records($saved[0] | counts) | under("count/"))
+  + ($records[0] | unchanged | under("record/")) + {"ca/root": $root[0]}
+  | under($round + "/")
 EOF
-in_dev "cd $OUT
-merge() { jq -S -n -f merge.jq --slurpfile saved inspect-unsu.json --slurpfile unsu \$1 --slurpfile consul \$2 \
-    --slurpfile restart \$3 --slurpfile inspect \$4 --slurpfile records \$5 --argjson root \"\$6\"; }
-merge /work/$RECORDED/oracle.json written/oracle.json written/oracle.json inspect-unsu.json records-recorded.json \
-    '{\"active\":1,\"recorded\":true}' >expected.json
-active=\$(jq '[.Roots[] | select(.Active)] | length' roots.json)
-merge unsu/oracle.json consul/oracle.json restart/oracle.json inspect-consul.json records-consul.json \
-    \"{\\\"active\\\":\$active,\\\"recorded\\\":$is_recorded}\" >actual.json
-cd /work && cargo xtask fixtures compat-snapshot --recorded $OUT/expected.json --actual $OUT/actual.json \
+
+there_and_back plain fixtures/snapshot/consul-2.1.1
+ACL=fixtures/snapshot/consul-2.1.1-acl
+sed -n '/^acl {/,$p' "$ACL/server.hcl" >"$CONF/acl.hcl"
+in_dev "cd $SECRET
+jq -r '.\"/v1/acl/tokens\"[].SecretID | select(test(\"^[0-9a-f]{8}-\"))' /work/$ACL/oracle-acl.raw.json >values
+secret() { jq -j --arg d \"\$1\" '.\"/v1/acl/tokens\"[] | select(.Description == \$d).SecretID' /work/$ACL/oracle-acl.raw.json; }
+secret 'Bootstrap Token (Global Management)' >token
+mkdir management limited none
+printf 'header = \"X-Consul-Token: %s\"\n' \"\$(cat token)\" >management/.curlrc
+printf 'header = \"X-Consul-Token: %s\"\n' \"\$(secret limited)\" >limited/.curlrc
+: >none/.curlrc"
+there_and_back acl "$ACL"
+
+in_dev "jq -s add $OUT/plain/expected.json $OUT/acl/expected.json >$OUT/expected.json
+jq -s add $OUT/plain/actual.json $OUT/acl/actual.json >$OUT/actual.json
+cargo xtask fixtures compat-snapshot --recorded $OUT/expected.json --actual $OUT/actual.json \
     --known fixtures/snapshot/compat-known-failures.txt"
