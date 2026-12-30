@@ -607,8 +607,8 @@ fn unknown_flag_is_refused() {
         assert_eq!(out.stderr, b"");
         let help = String::from_utf8(out.stdout).unwrap();
         assert!(help.contains("-serf-lan-port"), "{help}");
-        // -node-meta, -rejoin and -ui.
-        assert_eq!(help.matches("no effect yet").count(), 3, "{help}");
+        // -rejoin and -ui.
+        assert_eq!(help.matches("no effect yet").count(), 2, "{help}");
         assert!(help.contains("SIGKILL"), "{help}");
         assert!(help.contains("API and DNS listen on"), "{help}");
     }
@@ -1070,6 +1070,9 @@ fn an_unusable_data_dir_ends_the_start() {
     let warned = format!("the data directory {} (mode 0755)", used.display());
     assert!(first.has(&warned), "{}", first.log());
     assert_eq!(mode(&used.join("raft")), 0o700);
+    assert_eq!(mode(&used.join("agent/state.redb")), 0o600);
+    // Only an agent that ran before can have lost it.
+    assert!(!first.has("state.redb is not there"), "{}", first.log());
 
     // Not a directory, and a link to nothing.
     let (serf, raft) = (tmp.path().join("serf-file"), tmp.path().join("raft-link"));
@@ -1077,6 +1080,10 @@ fn an_unusable_data_dir_ends_the_start() {
     fs::write(serf.join("serf"), "").unwrap();
     fs::create_dir(&raft).unwrap();
     std::os::unix::fs::symlink("none", raft.join("raft")).unwrap();
+    // What an agent registers is not to be lost unnoticed (AGT-003).
+    let broken = tmp.path().join("broken");
+    fs::create_dir_all(broken.join("agent")).unwrap();
+    fs::write(broken.join("agent/state.redb"), "x").unwrap();
 
     // Nothing can be created in it, by root either; it is in use; what is in it cannot be used, and
     // is named.
@@ -1085,6 +1092,10 @@ fn an_unusable_data_dir_ends_the_start() {
         (&used, String::new()),
         (&serf, format!("{}/serf: ", serf.display())),
         (&raft, format!("{}/raft is a symlink", raft.display())),
+        (
+            &broken,
+            format!("{}/agent/state.redb is damaged", broken.display()),
+        ),
     ] {
         let args = on(dir);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();

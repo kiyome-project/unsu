@@ -29,6 +29,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         // The route adds the one in use.
         node_id: _,
         node_meta,
+        check_update_interval,
         bind_addr,
         advertise_addr,
         advertise_addr_wan,
@@ -183,6 +184,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("BindAddr", json!(bind_addr)),
         ("Bootstrap", json!(bootstrap)),
         ("BootstrapExpect", json!(bootstrap_expect)),
+        ("CheckUpdateInterval", duration(*check_update_interval)),
         ("ClientAddrs", json!(client_addr)),
         ("ConsulRaftElectionTimeout", duration(election)),
         ("ConsulRaftHeartbeatTimeout", duration(election)),

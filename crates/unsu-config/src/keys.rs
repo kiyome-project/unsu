@@ -52,8 +52,7 @@ const KEYS: &[Key] = &[
     // §5.1: general, node, join, bootstrap, log
     Key("node_name", Ty::Str, U),
     Key("node_id", Ty::Str, U),
-    // ruling: M8-Q22: checked, and shown by `/v1/agent/self`, but not in the catalog yet.
-    Key("node_meta", Ty::StrMap, I),
+    Key("node_meta", Ty::StrMap, U),
     Key("tagged_addresses", Ty::StrMap, I),
     Key("disable_host_node_id", Ty::Bool, I),
     Key("primary_datacenter", Ty::Str, I),
@@ -289,6 +288,7 @@ const KEYS: &[Key] = &[
     Key("raft_logstore.boltdb.no_freelist_sync", Ty::Bool, I),
     Key("raft_logstore.wal.segment_size_mb", Ty::Int, I),
     Key("session_ttl_min", Ty::Dur, U),
+    Key("check_update_interval", Ty::Dur, U),
     Key("reconnect_timeout", Ty::Dur, U),
     Key("reconnect_timeout_wan", Ty::Dur, U),
     Key("serf_lan", Ty::Str, U),

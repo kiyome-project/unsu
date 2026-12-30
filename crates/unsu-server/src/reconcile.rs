@@ -2,7 +2,7 @@
 //! the catalog and the Raft membership in step with the LAN pool, one member at a time.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -1014,8 +1014,8 @@ fn same_id(a: &str, b: &str) -> bool {
 }
 
 /// The `Meta` and the `TaggedAddresses` of the node of alive member `m`: those that `node` has, of a
-/// new one the version (`server.md` §5.1). An unsu server has no agent that writes its own, so it
-/// gets here what the agent of a Consul server writes (ruling M8-Q29).
+/// new one the version (`server.md` §5.1). An unsu member gets what its agent writes here already, as
+/// an older one has none that does (ruling M8-Q29).
 fn node_fields(m: &MemberView, node: Option<&Node>) -> (Pairs, Pairs) {
     let (mut meta, mut tagged) = match node {
         Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
@@ -1033,17 +1033,26 @@ fn node_fields(m: &MemberView, node: Option<&Node>) -> (Pairs, Pairs) {
         let lan = m.addr.ip();
         let wan = m.tags.get(WAN_TAG).and_then(|ip| ip.parse().ok());
         let tagged = tagged.get_or_insert_default();
-        for (name, ip) in [("lan", lan), ("wan", wan.unwrap_or(lan))] {
-            tagged.insert(name.to_owned(), ip.to_string());
-            let v4 = format!("{name}_ipv4");
-            if ip.is_ipv4() {
-                tagged.insert(v4, ip.to_string());
-            } else {
-                tagged.shift_remove(&v4);
-            }
+        for name in ["lan_ipv4", "wan_ipv4"] {
+            tagged.shift_remove(name);
         }
+        tagged.extend(tagged_addresses(lan, wan.unwrap_or(lan)));
     }
     (meta, tagged)
+}
+
+/// The `TaggedAddresses` of a node (`agent.md` §3, `cli.md` §8): `lan`, `wan`, and `lan_ipv4`,
+/// `wan_ipv4` for one of IPv4.
+#[must_use]
+pub fn tagged_addresses(lan: IpAddr, wan: IpAddr) -> IndexMap<String, String> {
+    let mut all = IndexMap::new();
+    for (name, ip) in [("lan", lan), ("wan", wan)] {
+        all.insert(name.to_owned(), ip.to_string());
+        if ip.is_ipv4() {
+            all.insert(format!("{name}_ipv4"), ip.to_string());
+        }
+    }
+    all
 }
 
 /// The `consul` service of server `m` (`server.md` §5.1).

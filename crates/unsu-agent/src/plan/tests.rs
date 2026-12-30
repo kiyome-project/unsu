@@ -15,6 +15,7 @@ fn own() -> Own {
     Own {
         name: "n1".into(),
         id: ID.into(),
+        address: "10.0.0.1".into(),
         meta: map("consul-version", "2.1.1"),
         tagged_addresses: map("lan", "10.0.0.1"),
     }

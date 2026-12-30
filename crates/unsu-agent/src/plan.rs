@@ -3,6 +3,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use indexmap::IndexMap;
+use unsu_config::Config;
+use unsu_server::{BUILD_VERSION, tagged_addresses};
 use unsu_state::{fold, folds_equal};
 use unsu_structs::go::Opaque;
 use unsu_structs::{HealthCheck, IndexedHealthChecks, IndexedNodeServiceList, Node, NodeService};
@@ -17,10 +19,33 @@ pub struct Own {
     pub name: String,
     /// Its ID.
     pub id: String,
+    /// Its address.
+    pub address: String,
     /// `NodeMeta`, with `consul-version` and `consul-network-segment`.
     pub meta: IndexMap<String, String>,
     /// `TaggedAddresses`
     pub tagged_addresses: IndexMap<String, String>,
+}
+
+impl Own {
+    /// That of the agent with `cfg` and the ID `node_id`.
+    #[must_use]
+    pub fn new(cfg: &Config, node_id: u128) -> Self {
+        let meta = [
+            ("consul-version", BUILD_VERSION),
+            ("consul-network-segment", ""),
+        ];
+        let meta = meta.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let ip = cfg.advertise_addr.unwrap_or(cfg.bind_addr).to_canonical();
+        let wan = cfg.advertise_addr_wan.map_or(ip, |ip| ip.to_canonical());
+        Self {
+            name: cfg.node_name.clone(),
+            id: uuid::Uuid::from_u128(node_id).to_string(),
+            address: ip.to_string(),
+            meta: cfg.node_meta.clone().into_iter().chain(meta).collect(),
+            tagged_addresses: tagged_addresses(ip, wan),
+        }
+    }
 }
 
 /// One request of a sync. The IDs of `Put` are those of [`Local`].

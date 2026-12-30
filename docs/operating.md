@@ -72,7 +72,7 @@ Three routes tell about the server itself, to everybody who can connect and with
 | `/v1/agent/members` | name, address, port, tags and state of every gossip member | |
 | `/v1/agent/host` | host name, Linux distribution, kernel, processor with its flags, memory, uptime, and the size and use of the file system of the data directory | `hostId` is always empty, since the `machine-id` is confidential |
 
-**`node_meta` of a server is only shown here for now.** It does not reach the catalog, so `/v1/catalog/nodes`, `?node-meta=` and DNS do not know it (nor `tagged_addresses` of the config), and the log names it at the start among the keys that have no effect yet. It is checked all the same: an agent with a pair that is not allowed does not start.
+**`node_meta` is in the catalog too**, of a server as of a client agent, so `/v1/catalog/nodes`, `?node-meta=` and DNS know it. Each agent writes its own, with `consul-version` and `consul-network-segment`, and takes away what others wrote there. An agent with a pair that is not allowed does not start. `tagged_addresses` of the config has no effect yet.
 
 Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
 
@@ -733,7 +733,7 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
 ```
 
 - **Ports:** 8301, TCP and UDP, for the LAN gossip, and 8500 and 8600 on 127.0.0.1 for programs on the machine. It opens neither 8300 nor 8302. It has to reach port 8300 of every server, and port 8301 of every agent.
-- **Files:** `data_dir` has the `node-id`, and the gossip keys in `serf/`. An agent that was a server has Raft data there: it starts as a client only under the same node ID.
+- **Files:** `data_dir` has the `node-id`, the gossip keys in `serf/`, and the services and checks of the agent in `agent/state.redb`. An agent that was a server has Raft data there: it starts as a client only under the same node ID.
 - **TLS to the servers** has the settings of a server: the certificate of a server has to be valid for `server.<datacenter>.<domain>`. A client agent may do without `cert_file` and `key_file`: `ca_file` and `verify_outgoing` in `tls.internal_rpc` are enough if the servers do not set `verify_incoming`. If they do, the log says each minute that they refuse an agent without a certificate.
 - **Which server it asks:** one, until that does not answer, then the next, in an order of its own. Every 2 to 3 minutes it takes one at random, so a server that comes back gets clients again. A server also counts as one that does not answer if a program gave up its request after more than `performance.rpc_hold_timeout`. A read goes on at the next server, and so does a write that never went out, as when a server that hangs has more requests than a connection takes; such a write ends after about 8 times `performance.rpc_hold_timeout`, 56 s, at the latest. **A write that was sent is not repeated**: it ends with a 500, whose text says `the write may have been done`, so read before you write again. When gossip calls a server failed or left, the agent closes its connection at once: reads go on at the next server, and writes that were sent there end with that error.
 - **Without a server** it answers `No known Consul servers` with a 500 at once, and DNS with SERVFAIL. On purpose that also counts for the name of an address (PTR), where Consul says that there is none (NXDOMAIN). With servers that it knows but cannot reach it tries for up to `performance.rpc_hold_timeout`, 7 s.
@@ -743,7 +743,29 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
 - **It leaves the cluster on SIGTERM and SIGINT** and ends with exit code 0: its node goes from the catalog with all that was registered on it. A server stays by default. Set `leave_on_terminate = false` and `skip_leave_on_interrupt = true` if the node should turn critical instead.
 - **A second agent with its name** ends with an error, once the pool has settled which of the two stays.
 
-Not there yet: services and checks of the agent itself (`/v1/agent/service/register` and the others below `/v1/agent`), the cache (`?cached` asks a server), `reload`, and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
+Not there yet: the routes for services and checks of the agent itself (`/v1/agent/service/register` and the others below `/v1/agent`), the cache (`?cached` asks a server), `reload`, and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
+
+## The services and checks of an agent
+
+Every agent, a server too, has services and checks of its own, and **the catalog has to agree with them**. The agent looks at its node there as it starts, after each change, and every 1 to 2 minutes (up to 3 minutes from 129 members on, 4 from 257 on), and registers what is missing or different.
+
+**Before you update from a version without this: the first start removes services.** What the catalog has on the node of an agent and the agent does not have goes, with its checks, as with an agent of Consul. That counts for servers and client agents, as soon as they start:
+
+- services and checks that you registered with `/v1/catalog/register` under the name of a server or a client agent, also if that entry has no node ID;
+- services of the agents of a Consul cluster whose snapshot you restored, if an unsu agent has the same node name;
+- `NodeMeta` and `TaggedAddresses` that somebody wrote on such a node.
+
+Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each agent. Give what should stay a node of its own that no agent has, for example `"Node": "external"`. The service `consul` and the check `serfHealth` belong to the servers and always stay.
+
+- **Nothing is removed on a guess.** If the catalog cannot be read whole, as without a leader, the agent changes nothing and tries again after 15 to 30 s, or as soon as a server is there. A node name that the catalog has under another node ID belongs to another agent: its entries stay, and the log has the refusal with both IDs, `refused by the catalog, and tried again`.
+- **A refused entry does not hold up the others.** It is tried again every 15 to 30 s, and logged once.
+- **`the catalog does not follow the services and checks of this agent`** comes at most once a minute, with the reason. The catalog then shows the old state until a server with a leader answers.
+- **A new output of a check with the same status waits** for half of `check_update_interval` to one and a half (5 min by default), a new status does not.
+- **After a restore** the services of the servers come back at once, those of client agents with their next full sync, so within 1 to 2 minutes in a small cluster.
+- **`agent/state.redb` in `data_dir` has what was registered over the API**, also the tokens of the definitions, in clear text: the file is 0600, so keep its backups as you keep a password. It is not in a snapshot of the cluster. Without it the agent starts with nothing, removes its services from the catalog, and warns that the file is not there, which is right once, after the update.
+- **An agent whose file is damaged does not start**, since it would remove its services from the catalog. Bring the file back from a backup of the stopped agent, or move it away and register the services again. A file that a later version wrote is refused too.
+- **A TTL check goes on over a restart**: it keeps its status until its TTL has run out since the last beat, however long the agent was away. After a kill up to a quarter of the TTL can be missing, so a check with a beat just in time can turn critical early, until the next one.
+- `DeregisterCriticalServiceAfter` of a check is not built yet: the agent warns, and the service stays.
 
 ## Consul client agents beside unsu servers
 

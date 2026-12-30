@@ -114,6 +114,14 @@ impl Gossip {
         Ok((kept, permit))
     }
 
+    /// How many members of the LAN pool are alive.
+    #[must_use]
+    pub fn alive(&self) -> usize {
+        let members = self.pool(false).map(|pool| pool.members());
+        let alive = |m: &&SerfMember| m.status == MemberStatus::Alive;
+        members.iter().flatten().filter(alive).count()
+    }
+
     /// This server in its pools, with the permit under which the pools were counted.
     pub async fn own(&self) -> (Own, Permit) {
         offload_on(Kind::Long, || {

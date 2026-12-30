@@ -857,6 +857,7 @@ pub use node::{
 pub use offload::{LARGE, Permit, has_place, place, places, with_places};
 pub use propose::ProposeError;
 pub use rare::Rare;
+pub use reconcile::tagged_addresses;
 pub use restore::RestoreError;
 pub use server::{
     Bootstrap, Identity, MembershipError, Server, ServerOptions, StartError, private_dir,

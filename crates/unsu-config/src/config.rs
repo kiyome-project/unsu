@@ -89,6 +89,9 @@ pub struct Config {
     pub performance: Performance,
     /// `limits` (§5.7, ruling M4c-Q10).
     pub limits: Limits,
+    /// `check_update_interval`, 5 min (`golden/server.json`): how long a new output of a check waits
+    /// for the catalog, half of it more or less (`agent.md` §2.2). A negative one counts as 0.
+    pub check_update_interval: Duration,
     /// `session_ttl_min` (§9.2); unset, 0 and below mean 10 s (server.md §6.1; ruling M4d-Q102).
     /// Above 24 h, the largest TTL, it leaves no TTL that a session can have.
     pub session_ttl_min: Option<Duration>,
@@ -1306,6 +1309,9 @@ pub(crate) fn build(
                 RESTORE_MAX_ELEMENTS_CEILING,
             )?,
         },
+        check_update_interval: t
+            .dur("check_update_interval")?
+            .unwrap_or(Duration::from_secs(300)),
         // ruling: M4d-Q102
         session_ttl_min: t.dur("session_ttl_min")?.filter(|d| !d.is_zero()),
         acl_enabled: t.bool("acl.enabled").unwrap_or(false),
