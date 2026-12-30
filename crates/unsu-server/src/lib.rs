@@ -859,6 +859,7 @@ pub use propose::ProposeError;
 pub use rare::Rare;
 pub use restore::RestoreError;
 pub use server::{
-    Bootstrap, Identity, MembershipError, Server, ServerOptions, StartError, start_warnings,
+    Bootstrap, Identity, MembershipError, Server, ServerOptions, StartError, private_dir,
+    start_warnings,
 };
 pub use snapshot_conn::{Archive, SNAPSHOT_BYTE, SnapshotSlot, Snapshots};

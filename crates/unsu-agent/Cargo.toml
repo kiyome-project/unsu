@@ -15,6 +15,8 @@ kiyome-codec.workspace = true
 kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
+redb.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -45,7 +47,6 @@ kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-snapshot.workspace = true
 proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
-serde.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "test-util"] }
 turmoil.workspace = true

@@ -7,6 +7,7 @@ mod local;
 mod node;
 mod plan;
 mod servers;
+mod store;
 mod upstream;
 
 pub use client::{Client, NO_ADDRESSES};
@@ -17,4 +18,5 @@ pub use local::{
 pub use node::{ClientNode, ClientOptions};
 pub use plan::{Op, Own, Remote, Unread, plan};
 pub use servers::{Choice, Group, choose};
+pub use store::{ChangeError, RedbStore, StopsAt, Store, StoreError, change};
 pub use upstream::Upstream;

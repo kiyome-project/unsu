@@ -638,7 +638,10 @@ pub(crate) fn write_aside(file: &Path, bytes: &[u8]) -> io::Result<()> {
 /// key included, as the snapshot files do (SEC-004). An existing `dir` is
 /// tightened to that mode; a symlink is refused, so no mode change reaches its target. One of
 /// another user gets a WARN.
-pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
+///
+/// # Errors
+/// It cannot be made or tightened, or is a symlink.
+pub fn private_dir(dir: &Path) -> io::Result<()> {
     let made = fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

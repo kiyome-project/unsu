@@ -3192,6 +3192,7 @@ dependencies = [
  "kiyome-testkit",
  "proptest",
  "rcgen",
+ "redb",
  "serde",
  "serde_json",
  "tempfile",

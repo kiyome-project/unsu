@@ -79,6 +79,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls", 
 serde = { version = "1.0.230", features = ["derive"] }
 # kiyome-snapshot's hash
 sha2 = "0.11.3"
+# unsu-agent: the store of the local state (ADR-0003), at the version of kiyome-raft
+redb = "4.6.0"
 # unsu-sys: interface addresses, with the flag that says whether the interface is up; SO_RCVBUF;
 # RLIMIT_NOFILE; statvfs (`fs`) and uname (`feature`) for `/v1/agent/host`; CLOCK_BOOTTIME (`time`)
 nix = { version = "0.32.0", features = ["feature", "fs", "net", "resource", "time"] }
