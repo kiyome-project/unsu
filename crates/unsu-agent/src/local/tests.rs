@@ -8,6 +8,8 @@ const TTL: Duration = Duration::from_secs(30);
 thread_local! {
     /// How often the tags of a service were counted, which is long work with many of them.
     pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often all checks were gone through to count those of a service.
+    pub(crate) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How often `work` counts the tags of a service.
@@ -600,7 +602,8 @@ fn all_of_it_has_a_limit() {
     let mut c = Check::clone(l.check("c").unwrap());
     "note".clone_into(&mut c.notes);
     let own = "c".len() + c.name.len() + "note".len();
-    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 1_500) + 5;
+    // Each of the three texts of the service is one more in memory (ruling M9-Q20).
+    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 1_500) + 3 * 48;
     assert_eq!(l.check_size(&c), 700 + own + copies);
     // A beat counts all the same.
     let output = "o".repeat(4_000);
@@ -633,9 +636,9 @@ fn many(count: usize) -> Vec<CheckType> {
 // req: AE-002 (ruling M9-Q18)
 #[test]
 fn a_registration_stops_at_the_limit_not_behind_it() {
-    let tags = || Some(vec!["a".to_owned(); 64_000]);
+    let tags = || Some(vec!["a".to_owned(); 32_000]);
     let empty = Local::default();
-    // A body of 516 KB with 20 000 checks, each of which has a copy of the tags.
+    // A body of 388 KB with 20 000 checks, each of which has a copy of the tags.
     let mut def = service("", "web", &[]);
     (def.tags, def.checks) = (tags(), Some(many(20_000)));
     let work = copies(|| assert!((1..100).contains(&built(&empty, def, false))));
@@ -726,7 +729,7 @@ fn what_is_not_built_yet_is_one_line_for_a_registration() {
 fn the_tags_are_not_counted_for_each_check() {
     const MANY: usize = 5_000;
     let mut web = service("", "web", &[]);
-    web.tags = Some(vec!["a".to_owned(); 64_000]);
+    web.tags = Some(vec!["a".to_owned(); 32_000]);
     // Each takes the place of the one before, so nothing grows: one ID, and two that are one.
     for ids in [["k", "k"], ["k", "K"]] {
         let mut def = web.clone();
@@ -782,6 +785,81 @@ fn the_tags_are_not_counted_for_each_check() {
     assert!(work < 10, "{work}");
     let work = copies(|| assert_eq!(l.deregister("web").unwrap().checks.len(), MANY));
     assert!(work < 10 && l.size == 0, "{work}");
+}
+
+// req: AE-001, AE-002 (ruling M9-Q20)
+#[test]
+fn a_short_body_does_not_take_hundreds_of_megabytes() {
+    // 125 KB, of which 180 checks would have 5.4 million copies of a tag.
+    let mut web = service("", "web", &[]);
+    (web.tags, web.checks) = (Some(vec!["a".to_owned(); 30_000]), Some(many(180)));
+    let mut l = Local::default();
+    assert!(refused(&mut l, web.clone()).contains(&SIZE_MAX.to_string()));
+    web.checks = Some(many(20));
+    put(&mut l, web).unwrap();
+    // What nobody notices: 1 000 services with 10 tags and 2 checks each.
+    let mut l = Local::default();
+    for i in 0..1_000 {
+        let mut def = service("", &format!("service-{i}"), &[]);
+        def.tags = Some((0..10).map(|t| format!("some-tag-{t}")).collect());
+        def.checks = Some(many(2));
+        put(&mut l, def).unwrap();
+    }
+    assert!(l.size < SIZE_MAX / 5, "{}", l.size);
+}
+
+// req: AE-002 (ruling M9-Q20)
+#[test]
+fn a_service_with_more_values_than_a_write_takes_is_refused() {
+    let web = |tags| {
+        let mut web = service("", "web", &["c"]);
+        web.tags = Some(vec!["a".to_owned(); tags]);
+        web
+    };
+    let fits = |tags| {
+        let done = put(&mut Local::default(), web(tags));
+        if let Err(why) = &done {
+            assert!(why.to_string().contains("65024 values"), "{why}");
+        }
+        done.is_ok()
+    };
+    let most = (0..65_536)
+        .collect::<Vec<_>>()
+        .partition_point(|n| fits(*n))
+        - 1;
+    assert!(most > 32_000, "{most}");
+    // With the largest node, the catalog takes it.
+    let taken = |l: &Local| {
+        let map = |n: usize| (0..n).map(|i| (i.to_string(), i.to_string())).collect();
+        let request = unsu_structs::RegisterRequest {
+            node: "n".to_owned(),
+            node_meta: Some(map(64)),
+            tagged_addresses: Some(map(6)),
+            service: l.sent_service("web").map(Box::new),
+            check: l.sent_check("c", "n").map(Box::new),
+            ..Default::default()
+        };
+        let body = kiyome_codec::to_vec(&request).unwrap();
+        unsu_rpc::decode_body::<unsu_structs::RegisterRequest>(&body).is_ok()
+    };
+    let mut l = Local::default();
+    put(&mut l, web(most)).unwrap();
+    assert!(taken(&l));
+    // A check can come later, and be that of maintenance.
+    let mut alone = web(most + 1);
+    alone.checks = None;
+    for source in [Source::Api, Source::File] {
+        let refused = l.register(alone.clone().into(), false, source, at(0));
+        assert!(matches!(refused, Err(Refusal::Invalid(_))));
+    }
+    // One in the store is left out, as it would be tried for ever.
+    let mut stored = Service::clone(l.service("web").unwrap());
+    stored.service.tags = Some(vec!["a".to_owned(); 40_000]);
+    let l = Local::restore(Saved {
+        services: vec![stored],
+        ..Saved::default()
+    });
+    assert_eq!(ids(&l).0, [""; 0]);
 }
 
 // req: AE-002 (ruling M9-Q18)

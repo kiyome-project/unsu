@@ -5,7 +5,7 @@ use unsu_checks::Status;
 use unsu_structs::{NodeServiceList, ServiceAddress, ServiceDefinition, ServicePort};
 
 use super::*;
-use crate::local::tests::{at, check, copies, put, service, ttl};
+use crate::local::tests::{SCANS, at, check, copies, put, service, ttl};
 use crate::{Source, Target};
 
 const ID: &str = "00000000-0000-4000-8000-0000000000aa";
@@ -485,9 +485,87 @@ fn many_tags_of_the_catalog_for_many_checks_are_little_work() {
     put(&mut l, def).unwrap();
     let mut r = synced(&l);
     let web = r.services.iter_mut().find(|s| s.id == "web").unwrap();
-    web.tags = Some(vec!["a".to_owned(); 64_000]);
+    web.tags = Some(vec!["a".to_owned(); 32_000]);
     let work = copies(|| assert!(l.adopt_tags(&r, &own()).is_empty()));
     assert!(work < 10, "{work}");
+}
+
+// req: AE-001, AE-002 (ruling M9-Q20)
+#[test]
+fn tags_without_room_are_tried_again_after_a_change_only() {
+    let mut l = Local::default();
+    for id in ["a", "b"] {
+        let mut def = service(id, id, &[]);
+        def.enable_tag_override = true;
+        put(&mut l, def).unwrap();
+    }
+    let mut full = service("full", "full", &[]);
+    full.tags = Some(vec!["t".repeat(crate::SIZE_MAX - 100_000)]);
+    put(&mut l, full).unwrap();
+    put(&mut l, check("c", "")).unwrap();
+    let mut r = synced(&l);
+    let tag = |r: &mut Remote, id: &str, len| {
+        let s = r.services.iter_mut().find(|s| s.id == id).unwrap();
+        s.tags = Some(vec!["t".repeat(len)]);
+    };
+    // Those of `a` are taken over, and leave less room.
+    tag(&mut r, "a", 10);
+    tag(&mut r, "b", 200_000);
+    assert!(!l.adopt_tags(&r, &own()).is_empty());
+    assert_eq!(copies(|| drop(l.adopt_tags(&r, &own()))), 2);
+    let again = |l: &mut Local, r: &Remote| copies(|| assert!(l.adopt_tags(r, &own()).is_empty()));
+    assert_eq!(again(&mut l, &r), 0);
+    // A beat without news is no change, a longer output is one; so are other tags.
+    let beat = |l: &mut Local, output| {
+        l.set_status("c", Status::Passing, output, at(0)).unwrap();
+    };
+    beat(&mut l, "one");
+    assert_eq!((again(&mut l, &r), again(&mut l, &r)), (2, 0));
+    beat(&mut l, "two");
+    assert_eq!(again(&mut l, &r), 0);
+    tag(&mut r, "b", 200_001);
+    assert_eq!((again(&mut l, &r), again(&mut l, &r)), (2, 0));
+    // Nor are they lost when there is room.
+    l.deregister("full").unwrap();
+    assert!(!l.adopt_tags(&r, &own()).is_empty());
+    assert_eq!(l.sent_service("b").unwrap().tags.unwrap()[0].len(), 200_001);
+}
+
+// req: AE-002 (ruling M9-Q20)
+#[test]
+fn more_tags_than_a_write_takes_are_not_taken_over() {
+    let mut l = Local::default();
+    let mut def = service("a", "a", &[]);
+    def.enable_tag_override = true;
+    put(&mut l, def).unwrap();
+    let mut r = synced(&l);
+    let there = r.services.iter_mut().find(|s| s.id == "a").unwrap();
+    there.tags = Some(vec!["a".to_owned(); 40_000]);
+    assert!(l.adopt_tags(&r, &own()).is_empty());
+    assert_eq!(plan(&l, &r, &own()), []);
+}
+
+// req: AE-002 (ruling M9-Q20)
+#[test]
+fn the_checks_are_gone_through_once_for_the_tags() {
+    // 2 000 services with other tags beside 2 000 checks.
+    const MANY: usize = 2_000;
+    let mut l = Local::default();
+    let mut def = service("web", "web", &[]);
+    def.checks = Some(vec![ttl(""); MANY]);
+    put(&mut l, def).unwrap();
+    for i in 0..MANY {
+        let mut def = service(&i.to_string(), "s", &[]);
+        def.enable_tag_override = true;
+        put(&mut l, def).unwrap();
+    }
+    let mut r = synced(&l);
+    for s in &mut r.services {
+        s.tags = Some(vec!["theirs".into()]);
+    }
+    let before = SCANS.get();
+    assert_eq!(l.adopt_tags(&r, &own()).services.len(), MANY);
+    assert_eq!(SCANS.get() - before, 1);
 }
 
 // req: AE-003

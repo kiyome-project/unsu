@@ -1,6 +1,7 @@
 //! The services and checks that an agent owns, and the rules for a change of them (AE-002).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,12 +10,13 @@ use indexmap::IndexMap;
 use kiyome_core::Clock;
 use unsu_checks::{Event, State, Status, Ttl, Update};
 use unsu_config::{CheckDefinition, Definition, Secret};
+use unsu_rpc::BODY_MAX_ELEMENTS;
 use unsu_server::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
 use unsu_state::fold;
 use unsu_structs::go::{GoZero, Opaque, quote};
 use unsu_structs::{
     AgentService, AgentServiceConnect, AgentWeights, CheckType, HealthCheck, NodeService,
-    ServiceAddress, ServiceDefinition, ServicePort, check_meta,
+    RegisterRequest, ServiceAddress, ServiceDefinition, ServicePort, check_meta,
 };
 
 use crate::plan::{Own, Remote};
@@ -28,6 +30,13 @@ const OUTPUT_MAX: usize = 4096;
 
 /// What a check takes besides its texts: the names of its keys and those of its `Definition`.
 const CHECK_KEYS: usize = 700;
+
+/// What a copy of a text takes in memory besides its bytes (ruling M9-Q20).
+const COPY: usize = 48;
+
+/// The most values of a service with one check: what one body may have, without those of the node (at
+/// most 64 pairs of meta), which a write sends along (ruling M9-Q20).
+const VALUES_MAX: u64 = BODY_MAX_ELEMENTS - 512;
 
 /// What the servers own on every node (`agent.md` §3): the service of a server and its health.
 pub(crate) const CONSUL: &str = "consul";
@@ -257,6 +266,9 @@ pub struct Local {
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
     pub(crate) size: usize,
+    /// The hash of the tags of the catalog that found no room, by service; until something changes
+    /// (ruling M9-Q20).
+    no_room: OrdMap<String, u64>,
     /// Whether the log has it that tags found no room.
     told: bool,
 }
@@ -291,7 +303,8 @@ impl Local {
         let mut skipped = 0;
         for s in saved.services {
             // The catalog would never take it (ruling M9-Q18). Its checks go with it, see `settle`.
-            if service_names(&s.service.id, &s.service.service).is_err() {
+            let names = service_names(&s.service.id, &s.service.service);
+            if names.and_then(|()| values(&s.service)).is_err() {
                 skipped += 1;
                 continue;
             }
@@ -309,8 +322,9 @@ impl Local {
             // unsu text
             tracing::warn!(
                 skipped,
-                "stored services or checks are left out, as their ID or name is too long for the \
-                 catalog: at most {NAME_MAX} bytes for a service, {TEXT_MAX} for a check"
+                "stored services or checks are left out, as the catalog does not take them: an ID or \
+                 a name has at most {NAME_MAX} bytes for a service and {TEXT_MAX} for a check, and a \
+                 service with one check {VALUES_MAX} values"
             );
         }
         local.last = saved.last.into_iter().collect();
@@ -438,6 +452,7 @@ impl Local {
         }
         let token = Secret::new(std::mem::take(&mut def.token));
         let service = node_service(def)?;
+        values(&service)?;
         let (id, name) = (service.id.clone(), service.service.clone());
         let key = fold(&id);
         if key == CONSUL {
@@ -811,36 +826,53 @@ impl Local {
         if remote.is_of_another(own) {
             return change;
         }
-        let mut full = false;
+        let mut full = OrdMap::new();
+        let mut counts = None;
         for there in remote.services() {
             let key = fold(&there.id);
             let Some(own) = self.services.get(&key) else {
                 continue;
             };
-            let same = tags(&own.service) == tags(there);
-            if own.service.enable_tag_override && !same {
-                let mut own = Service::clone(own);
-                own.service.tags.clone_from(&there.tags);
-                let mut next = self.clone();
-                let mut more = Change::default();
-                next.put_service(&mut more, key, Some(own));
-                if next.size > SIZE_MAX.max(self.size) {
-                    if !self.told {
-                        tracing::warn!(
-                            service = ?there.id,
-                            "the tags of the catalog are not taken over: the services and checks of \
-                             this agent would take {} bytes, the most is {SIZE_MAX}",
-                            next.size
-                        );
-                    }
-                    (full, self.told) = (true, true);
-                    continue;
-                }
-                *self = next;
-                change.merge(more);
+            if !own.service.enable_tag_override || tags(&own.service) == tags(there) {
+                continue;
             }
+            let mut hash = DefaultHasher::new();
+            tags(there).hash(&mut hash);
+            let hash = hash.finish();
+            if self.no_room.get(&key) == Some(&hash) {
+                full.insert(key, hash);
+                continue;
+            }
+            let mut own = Service::clone(own);
+            own.service.tags.clone_from(&there.tags);
+            let checks = counts.get_or_insert_with(|| self.check_counts());
+            let checks = checks.get(&key).copied().unwrap_or_default();
+            let mut next = self.clone();
+            let mut more = Change::default();
+            let fit = values(&own.service).and_then(|()| {
+                next.replace_service(&mut more, key.clone(), Some(own), checks);
+                fits(next.size, SIZE_MAX.max(self.size))
+            });
+            if let Err(why) = fit {
+                if !self.told {
+                    let service = &there.id;
+                    // unsu text
+                    tracing::warn!(?service, %why, "the tags of the catalog are not taken over");
+                }
+                self.told = true;
+                full.insert(key, hash);
+                continue;
+            }
+            *self = next;
+            change.merge(more);
         }
-        self.told = full;
+        self.told = !full.is_empty();
+        // What was taken over may have left more room than there was for the others.
+        self.no_room = if change.is_empty() {
+            full
+        } else {
+            OrdMap::new()
+        };
         change.urgent = false;
         change
     }
@@ -897,9 +929,34 @@ impl Local {
         checks.map(|(key, _)| key.clone()).collect()
     }
 
+    /// How many checks each service has.
+    fn check_counts(&self) -> HashMap<String, usize> {
+        #[cfg(test)]
+        tests::SCANS.set(tests::SCANS.get() + 1);
+        let mut counts = HashMap::new();
+        for service in self.checks.values().filter_map(|c| c.service.as_ref()) {
+            if let Some(count) = counts.get_mut(service) {
+                *count += 1;
+            } else {
+                counts.insert(service.clone(), 1);
+            }
+        }
+        counts
+    }
+
     fn put_service(&mut self, change: &mut Change, key: String, new: Option<Service>) {
-        let checks = self.checks.values();
-        let checks = checks.filter(|c| c.service.as_ref() == Some(&key)).count();
+        let checks = self.check_counts().remove(&key).unwrap_or_default();
+        self.replace_service(change, key, new, checks);
+    }
+
+    /// [`Local::put_service`] of one that has so many `checks`.
+    fn replace_service(
+        &mut self,
+        change: &mut Change,
+        key: String,
+        new: Option<Service>,
+        checks: usize,
+    ) {
         // Each check has a copy of what `copies` counts, which is long to count for each.
         let weigh = |all: &Self| -> usize {
             let service = all.services.get(&key).map_or(0, |s| service_size(s));
@@ -916,6 +973,7 @@ impl Local {
             None => self.services.remove(&key),
         };
         self.size = (self.size + weigh(self)).saturating_sub(before);
+        self.no_room.clear();
         change.services.insert(key, new);
     }
 
@@ -938,6 +996,9 @@ impl Local {
         };
         let after = new.as_ref().map_or(0, |c| copies.check_size(self, c));
         self.size = (self.size + after).saturating_sub(before);
+        if after != before {
+            self.no_room.clear();
+        }
         change.checks.insert(key, new);
     }
 
@@ -957,13 +1018,15 @@ impl Local {
         Copies::default().check_size(self, c)
     }
 
-    /// What each check of `service` has a copy of: its ID, its name and its tags.
+    /// What each check of `service` has a copy of: its ID, its name and its tags, as they are in
+    /// memory (ruling M9-Q20).
     fn copies(&self, service: &str) -> usize {
         self.services.get(service).map_or(0, |s| {
             #[cfg(test)]
             tests::COPIES.set(tests::COPIES.get() + 1);
-            let tags = s.service.tags.iter().flatten().map(|t| text_size(t) + 5);
-            text_size(&s.service.id) + text_size(&s.service.service) + tags.sum::<usize>()
+            let tags = s.service.tags.iter().flatten().map(|t| text_size(t) + COPY);
+            let names = [&s.service.id, &s.service.service].map(|t| text_size(t) + COPY);
+            names.iter().sum::<usize>() + tags.sum::<usize>()
         })
     }
 
@@ -1084,6 +1147,32 @@ fn check_names(id: &str, name: &str) -> Result<(), Refusal> {
     short("ID of the check", id, TEXT_MAX)
         .and_then(|()| short("name of the check", name, TEXT_MAX))
         .map_err(Refusal::Invalid)
+}
+
+/// Refuses a service that the catalog would for its number of values. A write has the tags twice, in
+/// the service and in its check, and one check cannot be split. One without a check is refused
+/// alike, as that of its maintenance can come at any time (ruling M9-Q20).
+fn values(service: &NodeService) -> Result<(), Refusal> {
+    let request = RegisterRequest {
+        service: Some(Box::new(service.clone())),
+        check: Some(Box::new(HealthCheck {
+            service_tags: service.tags.clone(),
+            ..HealthCheck::default()
+        })),
+        ..RegisterRequest::default()
+    };
+    let mut opts = kiyome_codec::Options::consul();
+    opts.max_elements = Some(VALUES_MAX);
+    let read = kiyome_codec::to_vec(&request)
+        .and_then(|body| kiyome_codec::from_slice_with::<RegisterRequest>(&body, opts));
+    match read {
+        // unsu text
+        Err(kiyome_codec::Error::Budget { .. }) => Err(Refusal::Invalid(format!(
+            "the service has more than {VALUES_MAX} values, the most that the catalog takes at once \
+             with one check: every field and every element of a list, and each tag twice"
+        ))),
+        _ => Ok(()),
+    }
 }
 
 /// What `c` takes without the copies of what its service has. Its token is not in the catalog, but
