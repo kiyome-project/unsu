@@ -569,6 +569,25 @@ fn of_body(body: &str) -> Definition {
     def.into()
 }
 
+// req: SEC-005
+#[test]
+fn each_key_allows_its_scripts() {
+    for (remote, local) in [(false, false), (true, false), (false, true)] {
+        let hcl = format!("enable_script_checks = {remote}\nenable_local_script_checks = {local}");
+        let loaded = unsu_config::load(&unsu_config::Sources {
+            sources: vec![unsu_config::Source::Hcl(hcl)],
+            flags: unsu_config::Flags {
+                data_dir: Some("/tmp".to_owned()),
+                bind: Some("127.0.0.1".to_owned()),
+                ..unsu_config::Flags::default()
+            },
+            ..unsu_config::Sources::default()
+        });
+        let scripts = Scripts::from(&loaded.unwrap().config);
+        assert_eq!((scripts.remote, scripts.local), (remote, local));
+    }
+}
+
 // req: CHK-001, SEC-005 (ruling M11-Q10)
 #[test]
 fn no_way_to_a_script_without_its_key() {
