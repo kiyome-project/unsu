@@ -1,0 +1,129 @@
+  14.427    log c1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  14.480 c1: GET /v1/agent/monitor begins
+  14.682    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:02 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  14.884    comes: '39\r\n2026-12-31T10:33:03.001Z [INFO]  agent: Synced node info\n\r\n'
+  15.481 === with no parameter: a service comes and goes, a reload
+  15.684    comes: '8a\r\n2026-12-31T10:33:03.680Z [INFO]  agent: Synced service: service=m\n2026-12-31T10:33:03.694Z [INFO]  agent: Deregistered service: service=m\n\r\n'
+  16.532    levels seen: ['INFO']; pieces 3
+  16.567 c1: GET /v1/agent/monitor?loglevel=debug begins
+  16.663    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:04 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  17.568 === with ?loglevel=debug: a service comes and goes, a reload
+  17.664    comes: '749\r\n2026-12-31T10:33:05.756Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:05.761Z [INFO]  agent: Synced service: service=m\n2026-12-31T10:33:05.761Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/service/register from=10.92.211.1:48398 latency=18.639494ms\n2026-12-31T10:33:05.761Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/service/register\n2026-12-31T10:33:05.761Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/service/register\n2026-12-31T10:33:05.762Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:05.762Z [DEBUG] agent: Service in sync: service=m\n2026-12-31T10:33:05.766Z [DEBUG] agent: removed service: service=m\n2026-12-31T10:33:05.766Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:05.778Z [INFO]  agent: Deregistered service: service=m\n2026-12-31T10:33:05.778Z [DEBUG] a'… (1872)
+  18.615    levels seen: ['DEBUG', 'INFO']; pieces 2
+  18.652 c1: GET /v1/agent/monitor?loglevel=DEBUG begins
+  19.011    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:07 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  19.612    comes: 'ef\r\n2026-12-31T10:33:07.595Z [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots\n2026-12-31T10:33:07.595Z [DEBUG] agent.proxycfg: feature-gate refresh: dispatching to feature-gate-aware states: count=0\n\r\n'
+  19.654 === with ?loglevel=DEBUG: a service comes and goes, a reload
+  19.812    comes: '783\r\n2026-12-31T10:33:07.847Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:07.854Z [INFO]  agent: Synced service: service=m\n2026-12-31T10:33:07.854Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/service/register from=10.92.211.1:48416 latency=24.798854ms\n2026-12-31T10:33:07.854Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/service/register\n2026-12-31T10:33:07.854Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/service/register\n2026-12-31T10:33:07.855Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:07.855Z [DEBUG] agent: Service in sync: service=m\n2026-12-31T10:33:07.859Z [DEBUG] agent: removed service: service=m\n2026-12-31T10:33:07.859Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:07.875Z [INFO]  agent: Deregistered service: service=m\n2026-12-31T10:33:07.876Z [DEBUG] a'… (1930)
+  20.712    levels seen: ['DEBUG', 'INFO']; pieces 3
+  20.734 c1: GET /v1/agent/monitor?loglevel=trace begins
+  21.003    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:09 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  21.737 === with ?loglevel=trace: a service comes and goes, a reload
+  21.804    comes: '3de\r\n2026-12-31T10:33:09.913Z [TRACE] agent.proxycfg.agent-state: syncing proxy services from local state\n2026-12-31T10:33:09.932Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:09.955Z [INFO]  agent: Synced service: service=m\n2026-12-31T10:33:09.955Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/service/register from=10.92.211.1:48460 latency=42.66724ms\n2026-12-31T10:33:09.955Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/service/register\n2026-12-31T10:33:09.955Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/service/register\n2026-12-31T10:33:09.956Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:09.956Z [DEBUG] agent: Service in sync: service=m\n2026-12-31T10:33:09.961Z [DEBUG] agent: removed service: service=m\n2026-12-31T10:33:09.961Z [DEBUG] agent: Node info in sync\n2026-1'… (997)
+  22.004    comes: '434\r\n2026-12-31T10:33:09.976Z [INFO]  agent: Deregistered service: service=m\n2026-12-31T10:33:09.977Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/service/deregister/m from=10.92.211.1:48466 latency=15.904288ms\n2026-12-31T10:33:09.977Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:09.977Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/service/deregister/m\n2026-12-31T10:33:09.977Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/service/deregister/m\n2026-12-31T10:33:09.988Z [DEBUG] agent: Cache options have not been modified\n2026-12-31T10:33:09.988Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/reload from=10.92.211.1:48480 latency=5.734131ms\n2026-12-31T10:33:09.988Z [DEBUG] agent: Node info in sync\n2026-12-31T10:33:09.988Z [DEBUG] agent: warning: request content-t'… (1083)
+  22.819    levels seen: ['DEBUG', 'INFO', 'TRACE']; pieces 3
+  22.845 c1: GET /v1/agent/monitor?loglevel=warn begins
+  22.951    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:11 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  23.845 === with ?loglevel=warn: a service comes and goes, a reload
+  24.904    levels seen: []; pieces 1
+  24.930 c1: GET /v1/agent/monitor?loglevel=error begins
+  25.195    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:13 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  25.931 === with ?loglevel=error: a service comes and goes, a reload
+  26.974    levels seen: []; pieces 1
+  27.006 c1: GET /v1/agent/monitor?loglevel=err begins
+  27.217    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:15 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  28.007 === with ?loglevel=err: a service comes and goes, a reload
+  29.094    levels seen: []; pieces 1
+  29.116 c1: GET /v1/agent/monitor?loglevel= begins
+  29.255    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:17 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  30.119 === with ?loglevel=: a service comes and goes, a reload
+  30.438 load 26.32, a sleep of 100 ms late by up to 10 ms
+  30.660    comes: '8a\r\n2026-12-31T10:33:18.698Z [INFO]  agent: Synced service: service=m\n2026-12-31T10:33:18.721Z [INFO]  agent: Deregistered service: service=m\n\r\n'
+  31.559    levels seen: ['INFO']; pieces 2
+  31.590 c1: GET /v1/agent/monitor?logjson begins
+  32.592 === with ?logjson: a service comes and goes, a reload
+  32.885    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:21 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  33.756    levels seen: []; pieces 1
+  33.810 c1: GET /v1/agent/monitor?logjson=true&loglevel=debug begins
+  34.047    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:22 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  34.648    comes: '16f\r\n{"@level":"error","@message":"Failed to check for updates","@module":"agent","@timestamp":"2026-12-31T10:33:22.763280Z","error":"Get \\"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64\\u0026os=linux\\u0026signature=d0646ca6-eb1c-6e81-cdc8-fa6789805cd6\\u0026version=2.1.1\\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.92.211.1:53: no such host"}\n\r\n'
+  34.810 === with ?logjson=true&loglevel=debug: a service comes and goes, a reload
+  34.847    comes: '50e\r\n{"@level":"debug","@message":"Node info in sync","@module":"agent","@timestamp":"2026-12-31T10:33:22.994165Z"}\n{"@level":"info","@message":"Synced service","@module":"agent","@timestamp":"2026-12-31T10:33:23.010908Z","service":"m"}\n{"@level":"debug","@message":"Request finished","@module":"agent.http","@timestamp":"2026-12-31T10:33:23.010953Z","from":"10.92.211.1:37994","latency":"24.58728ms","method":"PUT","url":"/v1/agent/service/register"}\n{"@level":"debug","@message":"warning: request content-type is not supported","@module":"agent","@timestamp":"2026-12-31T10:33:23.010986Z","request-path":"/v1/agent/service/register"}\n{"@level":"debug","@message":"warning: response content-type header not explicitly set.","@module":"agent","@timestamp":"2026-12-31T10:33:23.010998Z","request-path":"/v1/agent/service/register"}\n{"@level":"debug","@message":"Node info in sync","@module":"agent","@'… (1301)
+  35.048    comes: '672\r\n{"@level":"info","@message":"Deregistered service","@module":"agent","@timestamp":"2026-12-31T10:33:23.031360Z","service":"m"}\n{"@level":"debug","@message":"Request finished","@module":"agent.http","@timestamp":"2026-12-31T10:33:23.031462Z","from":"10.92.211.1:38000","latency":"16.789203ms","method":"PUT","url":"/v1/agent/service/deregister/m"}\n{"@level":"debug","@message":"warning: request content-type is not supported","@module":"agent","@timestamp":"2026-12-31T10:33:23.031490Z","request-path":"/v1/agent/service/deregister/m"}\n{"@level":"debug","@message":"warning: response content-type header not explicitly set.","@module":"agent","@timestamp":"2026-12-31T10:33:23.031502Z","request-path":"/v1/agent/service/deregister/m"}\n{"@level":"debug","@message":"Node info in sync","@module":"agent","@timestamp":"2026-12-31T10:33:23.031703Z"}\n{"@level":"debug","@message":"Cache options have n'… (1657)
+  35.880    levels seen: ['debug', 'error', 'info']; pieces 4
+  35.920 c1: GET /v1/agent/monitor?logjson=false begins
+  36.059    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:24 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  36.922 === with ?logjson=false: a service comes and goes, a reload
+  37.059    comes: 'f8\r\n{"@level":"info","@message":"Synced service","@module":"agent","@timestamp":"2026-12-31T10:33:25.127635Z","service":"m"}\n{"@level":"info","@message":"Deregistered service","@module":"agent","@timestamp":"2026-12-31T10:33:25.144317Z","service":"m"}\n\r\n'
+  38.012    levels seen: ['info']; pieces 2
+  38.047 c1: GET /v1/agent/monitor?logjson=x begins
+  38.216    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:26 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  39.048 === with ?logjson=x: a service comes and goes, a reload
+  39.217    comes: 'f8\r\n{"@level":"info","@message":"Synced service","@module":"agent","@timestamp":"2026-12-31T10:33:27.249856Z","service":"m"}\n{"@level":"info","@message":"Deregistered service","@module":"agent","@timestamp":"2026-12-31T10:33:27.260674Z","service":"m"}\n\r\n'
+  40.102    levels seen: ['info']; pieces 2
+  40.127 === what the agent says of a monitor itself; its own log is at warn
+  40.128 c1: GET /v1/agent/monitor?loglevel=trace begins
+  40.131 c1: GET /v1/agent/monitor?loglevel=debug begins
+  40.374    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:33:28 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  41.175    comes: '194\r\n2026-12-31T10:33:29.311Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/monitor?loglevel=trace from=10.92.211.1:38092 latency=877.099351ms\n2026-12-31T10:33:29.311Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/monitor\n2026-12-31T10:33:29.311Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/monitor\n\r\n'
+  42.187 === who does not read: small buffers, 20 s without reading, while 40000 requests are made of the agent at level debug
+  42.189 c1: GET /v1/agent/monitor?loglevel=debug begins
+  43.190 c1$ sh -c for i in $(seq 8); do (yes http://127.0.0.1:8500/v1/agent/checks | head -5000 | xargs -n 500 curl -s >/dev/null) & done; wait => 0, 9.75 s
+  52.936    40000 requests took 9.7 s: the agent does not wait for the reader
+  60.516 load 28.06, a sleep of 100 ms late by up to 5 ms
+  69.192    the reader got 1501 lines of them; lines about loss: []
+  69.194    log c1 [WARN]  agent: Dropped logs during monitor request: dropped_count=118493
+  69.589 === the command
+  73.443 c1$ consul monitor , INT after 3 s: code 0, 0 lines
+           | code 0
+  76.707 c1$ consul monitor , TERM after 3 s: code 0, 0 lines
+           | code 0
+  79.983 c1$ consul monitor -log-level=debug, INT after 3 s: code 0, 6 lines
+           | 2026-12-31T10:34:06.387Z [DEBUG] agent: Cache options have not been modified
+           | 2026-12-31T10:34:06.387Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/reload from=10.92.211.1:37374 latency=4.80929ms
+           | 2026-12-31T10:34:06.387Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/reload
+  83.316 c1$ consul monitor -log-level=debug, TERM after 3 s: code 0, 7 lines
+           | 2026-12-31T10:34:08.865Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with: s1 10.92.211.11:8301
+           | 2026-12-31T10:34:09.665Z [DEBUG] agent: Cache options have not been modified
+           | 2026-12-31T10:34:09.665Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/reload from=10.92.211.1:37386 latency=4.761756ms
+  86.584 c1$ consul monitor -log-json -log-level=debug, INT after 3 s: code 0, 6 lines
+           | {"@level":"debug","@message":"Cache options have not been modified","@module":"agent","@timestamp":"2026-12-31T10:34:12.997545Z"}
+           | {"@level":"debug","@message":"Request finished","@module":"agent.http","@timestamp":"2026-12-31T10:34:12.997603Z","from":"10.92.211.1:33652","latency":"2.889892ms","method":"PUT","url":"/v1/agent/reload"}
+           | {"@level":"debug","@message":"Node info in sync","@module":"agent","@timestamp":"2026-12-31T10:34:12.997638Z"}
+  89.953 c1$ consul monitor -log-json -log-level=debug, TERM after 3 s: code 0, 8 lines
+           | {"@level":"debug","@message":"Skipping remote check since it is managed automatically","@module":"agent","@timestamp":"2026-12-31T10:34:16.184694Z","check":"serfHealth"}
+           | {"@level":"debug","@message":"Node info in sync","@module":"agent","@timestamp":"2026-12-31T10:34:16.184762Z"}
+           | {"@level":"debug","@message":"Cache options have not been modified","@module":"agent","@timestamp":"2026-12-31T10:34:16.268783Z"}
+  90.594 load 22.86, a sleep of 100 ms late by up to 5 ms
+  93.115 c1$ consul monitor -log-level=trace -log-json, INT after 3 s: code 0, 6 lines
+           | {"@level":"debug","@message":"Cache options have not been modified","@module":"agent","@timestamp":"2026-12-31T10:34:19.636879Z"}
+           | {"@level":"debug","@message":"Request finished","@module":"agent.http","@timestamp":"2026-12-31T10:34:19.636947Z","from":"10.92.211.1:33658","latency":"7.282638ms","method":"PUT","url":"/v1/agent/reload"}
+           | {"@level":"debug","@message":"warning: request content-type is not supported","@module":"agent","@timestamp":"2026-12-31T10:34:19.636986Z","request-path":"/v1/agent/reload"}
+  96.329 c1$ consul monitor -log-level=trace -log-json, TERM after 3 s: code 0, 6 lines
+           | {"@level":"debug","@message":"Cache options have not been modified","@module":"agent","@timestamp":"2026-12-31T10:34:22.794921Z"}
+           | {"@level":"debug","@message":"Request finished","@module":"agent.http","@timestamp":"2026-12-31T10:34:22.794996Z","from":"10.92.211.1:45736","latency":"4.170504ms","method":"PUT","url":"/v1/agent/reload"}
+           | {"@level":"debug","@message":"Node info in sync","@module":"agent","@timestamp":"2026-12-31T10:34:22.795035Z"}
+  96.329 === the agent leaves while two watch
+  96.333 c1: GET /v1/agent/monitor?loglevel=info begins
+  96.468    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:34:24 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  97.846 c1: PUT /v1/agent/leave -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 4.38 s; ''
+  97.870    comes: '45\r\n2026-12-31T10:34:26.020Z [INFO]  agent.client: client starting leave\n\r\n'
+  98.470    comes: '60\r\n2026-12-31T10:34:26.590Z [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c1 10.92.211.31\n\r\n'
+ 102.269    comes: '345\r\n2026-12-31T10:34:30.390Z [INFO]  agent: Requesting shutdown\n2026-12-31T10:34:30.392Z [INFO]  agent.client: shutting down client\n2026-12-31T10:34:30.399Z [INFO]  agent: consul client down\n2026-12-31T10:34:30.399Z [INFO]  agent: shutdown complete\n2026-12-31T10:34:30.399Z [INFO]  agent.dns: Stoppi'… (844)
+ 103.234    comes: '[closed]'
+ 104.379 c1$ consul monitor, asked from another host:
+           | 2026-12-31T10:34:26.021Z [INFO]  agent.client: client starting leave
+           | 2026-12-31T10:34:26.590Z [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c1 10.92.211.31
+           | 2026-12-31T10:34:30.390Z [INFO]  agent: Requesting shutdown
+           | 2026-12-31T10:34:30.392Z [INFO]  agent.client: shutting down client
+           | 2026-12-31T10:34:30.399Z [INFO]  agent: consul client down
+           | 2026-12-31T10:34:30.399Z [INFO]  agent: shutdown complete
+           | 2026-12-31T10:34:30.399Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+           | 2026-12-31T10:34:30.399Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+           | 2026-12-31T10:34:30.399Z [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+           | 2026-12-31T10:34:30.400Z [WARN]  agent.client: Retrying RPC to server: method=Operator.FeatureGateGet server=10.92.211.11:8300 error="rpc error making call: EOF"
+           | 2026-12-31T10:34:30.402Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: EOF"
+           | 
+           | Remote side ended the monitor! This usually means that the
+           | remote side has exited or crashed.
+           | code 1

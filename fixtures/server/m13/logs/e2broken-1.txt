@@ -1,0 +1,132 @@
+  12.754 === syntax: {"services": [
+  13.110 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; 'failed to parse /consul/config/own.json: unexpected end of JSON input'
+  13.112    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:60958 error="failed to parse /consul/config/own.json: unexpected end of JSON input"
+  13.642    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  13.642 c1$ consul reload => 1, 0.31 s
+           e| Error reloading: Unexpected response code: 500 (failed to parse /consul/config/own.json: unexpected end of JSON input)
+  13.871    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=[::1]:58988 error="failed to parse /consul/config/own.json: unexpected end of JSON input"
+  13.955 === HUP to c1
+  14.145    log c1 [INFO]  agent: Caught: signal=hangup
+  14.148    log c1 [ERROR] agent: Reload config failed: error="failed to parse /consul/config/own.json: unexpected end of JSON input"
+  16.203    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  16.203 === unknown key: {"bogus": 1}
+  16.431 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; 'failed to parse /consul/config/own.json: 1 error occurred:\n\t* invalid config key bogus\n\n'
+  16.433    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:59414
+  16.944    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  16.944 c1$ consul reload => 1, 0.22 s
+           e| Error reloading: Unexpected response code: 500 (failed to parse /consul/config/own.json: 1 error occurred:
+           e| 	* invalid config key bogus)
+  17.121    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=[::1]:40418
+  17.169 === HUP to c1
+  17.248    log c1 [INFO]  agent: Caught: signal=hangup
+  17.250    log c1 [ERROR] agent: Reload config failed:
+  19.094    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  19.094 === wrong type: {"node_meta": 5}
+  19.259 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; "failed to parse /consul/config/own.json: decoding failed due to the following error(s):\n\n'node_meta' expected type 'map[string]string', got unconvertible type 'float64'"
+  19.261    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:59482
+  19.777    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  19.777 c1$ consul reload => 1, 0.24 s
+           e| Error reloading: Unexpected response code: 500 (failed to parse /consul/config/own.json: decoding failed due to the following error(s):
+           e| 
+           e| 'node_meta' expected type 'map[string]string', got unconvertible type 'float64')
+  19.918    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=[::1]:40420
+  20.013 === HUP to c1
+  20.139    log c1 [INFO]  agent: Caught: signal=hangup
+  20.145    log c1 [ERROR] agent: Reload config failed:
+  22.051    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  22.051 === bad duration: {"check_update_interval": "x"}
+  22.216 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '1 error occurred:\n\t* check_update_interval: invalid duration: "x": time: invalid duration "x"\n\n'
+  22.219    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:59536
+  22.728    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  23.482    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  23.482 === bad log level: {"log_level": "loud"}
+  23.688 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  24.204    services ['mark-4'], checks [], DNSNodeTTL in agent/self 14s
+  24.981    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  24.981 === data_dir empty: {"data_dir": ""}
+  25.189 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  25.704    services ['mark-5'], checks [], DNSNodeTTL in agent/self 15s
+  26.441    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  26.441 === encrypt that is no base64: {"encrypt": "x"}
+  26.665 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'encrypt has invalid key: illegal base64 data at input byte 0'
+  26.669    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:44686 error="encrypt has invalid key: illegal base64 data at input byte 0"
+  27.177    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  27.932    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  27.932 === node_name changed: {"node_name": "other"}
+  28.131 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  28.656    services ['mark-7'], checks [], DNSNodeTTL in agent/self 17s
+  29.460    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  29.460 === datacenter changed: {"datacenter": "dc9"}
+  29.708 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  30.235    services ['mark-8'], checks [], DNSNodeTTL in agent/self 18s
+  30.291 load 13.20, a sleep of 100 ms late by up to 4 ms
+  31.235    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  31.235 === server true: {"server": true}
+  31.513 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  32.036    services ['mark-9'], checks [], DNSNodeTTL in agent/self 19s
+  33.001    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  33.001 === data_dir changed: {"data_dir": "/tmp/other"}
+  33.335 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+  33.862    services ['mark-10'], checks [], DNSNodeTTL in agent/self 20s
+  34.758    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  34.758 === service without a name: {"services": [{"port": 9}]}
+  35.080 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading services: Failed to register service "": Service name missing'
+  35.087    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:45008 error="Failed reloading services: Failed to register service \"\": Service name missing"
+  35.600    services ['mark-11'], checks [], DNSNodeTTL in agent/self 0s
+  36.491    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  36.491 === service with a bad check: {"services": [{"name": "s", "check": {"interval": "10s"}}]}
+  36.760 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'service "s": check "": TTL must be > 0 for TTL checks'
+  36.764    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:44282 error="service \"s\": check \"\": TTL must be > 0 for TTL checks"
+  37.289    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  38.281    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  38.281 === script check that is not enabled: {"services": [{"name": "s", "check": {"args": ["true"], "interval": "10s"}}]}
+  38.608 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading services: Failed to register service "s": Scripts are disabled on this agent; to enable, configure \'enable_script_checks\' or \'enable_local_script_checks\' to true'
+  38.612    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:44348 error="Failed reloading services: Failed to register service \"s\": Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or 'enable_local_script_checks' to true"
+  39.127    services ['mark-13'], checks [], DNSNodeTTL in agent/self 0s
+  39.937    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  39.937 === two services with one ID: {"services": [{"name": "s", "id": "a"}, {"name": "t", "id": "a"}]}
+  40.206 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  40.729    services ['a', 'mark-14'], checks [], DNSNodeTTL in agent/self 24s
+  41.577    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  41.577 === check of a service that is not there: {"checks": [{"name": "c", "ttl": "10s", "service_id": "nosvc"}]}
+  41.768 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading checks: Failed to register check \'c\': ServiceID "nosvc" does not exist &{ c  nosvc   []   false map[]   false  false  0s    false   false   0s 10s 0 0 0 0s 4096 {}}'
+  41.772    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:44532 error="Failed reloading checks: Failed to register check 'c': ServiceID \"nosvc\" does not exist &{ c  nosvc   []   false map[]   false  false  0s    false   false   0s 10s 0 0 0 0s 4096 {}}"
+  42.287    services ['mark-15'], checks [], DNSNodeTTL in agent/self 0s
+  43.276    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  43.276 === watch of an unknown type: {"watches": [{"type": "bogus", "args": ["true"]}]}
+  43.690 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Unsupported watch type: bogus'
+  43.708    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:44598 error="Failed reloading watches: Failed to parse watch (map[string]interface {}{\"args\":\"true\"}): Unsupported watch type: bogus"
+  44.233    services ['mark-16'], checks [], DNSNodeTTL in agent/self 0s
+  45.356    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  45.356 === watch without a handler: {"watches": [{"type": "nodes"}]}
+  45.760 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading watches: Must define a watch handler'
+  45.769    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:44672 error="Failed reloading watches: Must define a watch handler"
+  46.290    services ['mark-17'], checks [], DNSNodeTTL in agent/self 0s
+  47.496    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  47.496 === prefix_filter without a sign: {"telemetry": {"prefix_filter": ["consul.x"]}}
+  47.903 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  47.914    log c1 [WARN]  agent.auto_config: Filter rule must begin with either '+' or '-': "consul.x"
+  48.437    services ['mark-18'], checks [], DNSNodeTTL in agent/self 28s
+  49.461    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  49.461 === node_meta with a reserved key: {"node_meta": {"consul-x": "1"}}
+  49.893 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; "node_meta invalid: Couldn't load metadata pair ('consul-x', '1'): Key prefix 'consul-' is reserved for internal use"
+  49.898    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:42848 error="node_meta invalid: Couldn't load metadata pair ('consul-x', '1'): Key prefix 'consul-' is reserved for internal use"
+  50.433    services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  51.545    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  51.545 === a certificate that is not there: {"tls": {"defaults": {"cert_file": "/nofile", "key_file": "/nofile"}}}
+  52.167 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading tls configuration: Failed to load cert/key pair: open /nofile: no such file or directory'
+  52.173    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/reload from=10.92.216.1:42908 error="Failed reloading tls configuration: Failed to load cert/key pair: open /nofile: no such file or directory"
+  52.686    services [], checks [], DNSNodeTTL in agent/self 0s
+  54.016    the good file again -> 200 ; services ['keep'], checks [], DNSNodeTTL in agent/self 0s
+  54.016 === the file is gone, then the directory is empty but for one that is not read
+  54.016 c1$ sh -c rm /consul/config/own.json; echo '{' >/consul/config/x.txt; ls /consul/config => 0, 0.30 s
+           o| x.txt
+  54.315 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  54.842    services [], checks [], DNSNodeTTL in agent/self 0s
+  54.842 === a file that cannot be read by the agent's user
+  55.297 c1$ sh -c chown root /consul/config/own.json; chmod 000 /consul/config/own.json => 0, 0.25 s
+  55.548 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'config: failed to read /consul/config/own.json: open /consul/config/own.json: permission denied'
+  56.076    services [], checks [], DNSNodeTTL in agent/self 0s
+  56.076 === 20 reloads at once
+  56.076 c1$ sh -c chmod 644 /consul/config/own.json => 0, 0.24 s
+  56.546    [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200], after 0.47 s

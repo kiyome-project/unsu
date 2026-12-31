@@ -1,0 +1,251 @@
+  16.043 the leader is s1; the keys are <K1> to <K3>, <K16> of 16 and <K24> of 24 bytes
+  16.338 === list
+  16.338 s1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.33 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  16.462    s1 -> s2: WAN query _serf_list-keys: LTime 1, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': ''} (136 bytes; encrypted(v1)+compress+compound(2))
+           | bytes: 048ba441646472a40a5cde0ba746696c74657273c0a5466c61677300a24944ce7ff095e2a54c54696d6501a44e616d65af5f736572665f6c6973742d6b657973a75061796c6f6164a70781a34b6579a0a4506f7274cd206eab52656c6179466163746f7200aa536f757263654e6f6465a673312e646331a754696d656f7574d300000001dcd65000 (x13, others to other nodes)
+  16.465    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (177 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673322e646331a24944ce7ff095e2a54c54696d6501a75061796c6f6164da00820884a44b65797391da002c6457357a645331305a584e304c57746c65533175623351745953317a5a574e795a5851744d4441774d44453da74d657373616765a0aa5072696d6172794b6579da002c6457357a645331305a584e304c57746c65533175623351745953317a5a574e795a5851744d4441774d44453da6526573756c74c3
+  16.468    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (177 bytes; encrypted(v1))
+  16.470    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (177 bytes; encrypted(v1))
+  16.662    s1 -> s2: LAN query _serf_list-keys: LTime 1, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  16.665    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  16.665    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  16.666    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  16.667    RPC call s1 -> t1 Internal.KeyringOperation {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "", "Filter": "", "Forwarded": true, "Key": "", "LocalOnly": false, "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Operation": "list", "RelayFactor": 0, "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  16.669    RPC reply s1 -> t1 Internal.KeyringOperation {"Backend": 0, "ConsistencyLevel": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "Responses": [{"Datacenter": "dc2", "Error": "", "Keys": {"<K1>": 1}, "Messages": {}, "NumNodes": 1, "Partition": "", "PrimaryKeys": {"<K1>": 1}, "Segment": "", "WAN": false}], "ResultsFilteredByACLs": false}
+  17.372 s2: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.44 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  17.822 c1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.59 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  17.824    RPC call c1 -> s2 Internal.KeyringOperation {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "", "Filter": "", "Forwarded": false, "Key": "", "LocalOnly": false, "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Operation": "list", "RelayFactor": 0, "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  18.401    RPC call s2 -> t1 Internal.KeyringOperation {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "", "Filter": "", "Forwarded": true, "Key": "", "LocalOnly": false, "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Operation": "list", "RelayFactor": 0, "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  18.403    RPC reply s2 -> t1 Internal.KeyringOperation {"Backend": 0, "ConsistencyLevel": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "Responses": [{"Datacenter": "dc2", "Error": "", "Keys": {"<K1>": 1}, "Messages": {}, "NumNodes": 1, "Partition": "", "PrimaryKeys": {"<K1>": 1}, "Segment": "", "WAN": false}], "ResultsFilteredByACLs": false}
+  18.405    RPC reply c1 -> s2 Internal.KeyringOperation {"Backend": 0, "ConsistencyLevel": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "Responses": [{"Datacenter": "dc1", "Error": "", "Keys": {"<K1>": 4}, "Messages": {}, "NumNodes": 4, "Partition": "", "PrimaryKeys": {"<K1>": 4}, "Segment": "", "WAN": true}, {"Datacenter": "dc1", "Error": "", "Keys": {"<K1>": 4}, "Messages": {}, "NumNodes": 4, "Partition": "", "PrimaryKeys": {"<K1>": 4}, "Segment": "", "WAN": false}, {"Datacenter": "dc2", "Error": "", "Keys": {"<K1>": 1}, "Messages": {}, "NumNodes": 1, "Partition": "", "PrimaryKeys": {"<K1>": 1}, "Segment": "", "WAN": false}], "ResultsFilteredByACLs": false}
+  18.410 t1: GET /v1/operator/keyring?local-only=true -> 200 {"Content-Type": "application/json"}; 0.00 s; '[{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  18.430    c1 -> s2: LAN query _serf_list-keys: LTime 3, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s2, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)) (x13, others to other nodes)
+  18.442    s3 -> s2: WAN query _serf_list-keys: LTime 3, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s2.dc1, Payload [7] {'Key': ''} (136 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x7, others to other nodes)
+  18.442    s3 -> s2: WAN query _serf_list-keys: LTime 2, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s2.dc1, Payload [7] {'Key': ''} (136 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x2, others to other nodes)
+  18.999 s1: GET /v1/operator/keyring?local-only -> 200 {"Content-Type": "application/json"}; 0.67 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  19.675 s1: GET /v1/operator/keyring?local-only=false -> 200 {"Content-Type": "application/json"}; 0.41 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  20.083 s1: GET /v1/operator/keyring?local-only=x -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.01 s; 'Error parsing local-only: strconv.ParseBool: parsing "x": invalid syntax'
+  20.091 s1: GET /v1/operator/keyring?relay-factor=6 -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Invalid relay-factor: Relay factor must be in range: [0, 5]'
+  20.097 s1: GET /v1/operator/keyring?relay-factor=x -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Error parsing relay factor: strconv.Atoi: parsing "x": invalid syntax'
+  20.102 s1: GET /v1/operator/keyring?relay-factor=-1 -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Invalid relay-factor: Relay factor must be in range: [0, 5]'
+  20.111 s1: GET /v1/operator/keyring?dc=dc2 -> 200 {"Content-Type": "application/json"}; 0.56 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  20.670 s1: GET /v1/operator/keyring?dc=nope -> 200 {"Content-Type": "application/json"}; 0.40 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  21.074 s1: GET /v1/operator/keyring?stale -> 200 {"Content-Type": "application/json"}; 0.59 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  21.670 s1: GET /v1/operator/keyring?list-primary -> 200 {"Content-Type": "application/json"}; 0.40 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  22.071 s1: GET /v1/operator/keyring?relay-factor=2&local-only=true -> 200 {"Content-Type": "application/json"}; 0.20 s; '[{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4}]'
+  22.076    s1 -> s2: LAN a relay for s1 ({'IP': '10.92.222.11', 'Port': 8301, 'Zone': ''}) around answer of s1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1)+compress)
+           | bytes: 0585a5466c61677300a446726f6da27331a24944ce4c9abf47a54c54696d650aa75061796c6f6164da00820884a44b65797391da002c6457357a645331305a584e304c57746c65533175623351745953317a5a574e795a5851744d4441774d44453da74d657373616765a0aa5072696d6172794b6579da002c6457357a645331305a584e304c57746c65533175623351745953317a5a574e795a5851744d4441774d44453da6526573756c74c3 (x2, others to other nodes)
+  22.077    s2 -> s1: LAN answer of s1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.081    c1 -> s1: LAN answer of s1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.143    s3 -> c1: LAN query _serf_list-keys: LTime 9, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)) (x13, others to other nodes)
+  22.197    s2 -> t1: WAN query _serf_list-keys: LTime 9, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': ''} (136 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x11, others to other nodes)
+  22.197    s2 -> t1: WAN query _serf_list-keys: LTime 8, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': ''} (136 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x3, others to other nodes)
+  22.263    s1 -> s3: LAN query _serf_list-keys: LTime 10, Flags 0, RelayFactor 2, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x16, others to other nodes)
+  22.264    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.265    s3 -> s2: LAN a relay for s1 ({'IP': '10.92.222.11', 'Port': 8301, 'Zone': ''}) around answer of s3: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1)+compress) (x2, others to other nodes)
+  22.265    s2 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.268    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.268    c1 -> s2: LAN a relay for s1 ({'IP': '10.92.222.11', 'Port': 8301, 'Zone': ''}) around answer of c1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1)) (x2, others to other nodes)
+  22.269    s2 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.271    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  22.271    s2 -> s1: LAN a relay for s1 ({'IP': '10.92.222.11', 'Port': 8301, 'Zone': ''}) around answer of s2: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1)+compress) (x2, others to other nodes)
+  22.272    c1 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': ['<K1>'], 'Message': '', 'PrimaryKey': '<K1>', 'Result': True} (173 bytes; encrypted(v1))
+  23.157 === install
+  23.157 s1: POST /v1/operator/keyring {"Key": "<K2>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.52 s; ''
+  23.200    s1 -> s2: WAN query _serf_install-key: LTime 10, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00002'} (174 bytes; encrypted(v1)+compound(2))
+           | bytes: 048ba441646472a40a5cde0ba746696c74657273c0a5466c61677300a24944ce527984fba54c54696d650aa44e616d65b15f736572665f696e7374616c6c2d6b6579a75061796c6f6164da00290781a34b6579da0020756e73752d746573742d6b65792d6e6f742d612d7365637265742d3030303032a4506f7274cd206eab52656c6179466163746f7200aa536f757263654e6f6465a673312e646331a754696d656f7574d300000001dcd65000 (x14, others to other nodes)
+  23.201    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673322e646331a24944ce527984fba54c54696d650aa75061796c6f6164da00250884a44b657973c0a74d657373616765a0aa5072696d6172794b6579a0a6526573756c74c3
+  23.465    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  23.472    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  23.663    s1 -> c1: LAN query _serf_install-key: LTime 11, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00002'} (170 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  23.667    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  23.667    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  23.668    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  23.669    RPC call s1 -> t1 Internal.KeyringOperation {"AllowNotModifiedResponse": false, "AllowStale": false, "Datacenter": "", "Filter": "", "Forwarded": true, "Key": "<K2>", "LocalOnly": false, "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Operation": "install", "RelayFactor": 0, "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  23.672    RPC reply s1 -> t1 Internal.KeyringOperation {"Backend": 0, "ConsistencyLevel": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "Responses": [{"Datacenter": "dc2", "Error": "", "Keys": {}, "Messages": {}, "NumNodes": 1, "Partition": "", "PrimaryKeys": {"": 1}, "Segment": "", "WAN": false}], "ResultsFilteredByACLs": false}
+  24.428 s1: POST /v1/operator/keyring {"Key": "<K2>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.24 s; ''
+  24.672 s1: POST /v1/operator/keyring -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Request decode failed: EOF'
+  24.678 s1: POST /v1/operator/keyring  -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Request decode failed: EOF'
+  24.684 s1: POST /v1/operator/keyring { -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Request decode failed: unexpected EOF'
+  24.689 s1: POST /v1/operator/keyring {} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 0.38 s; '12 errors occurred:\n\t* WAN error: 4/4 nodes reported failure\n\t* s1.dc1: key size must be 16, 24 or 32 bytes\n\t* s2.dc1: key size must be 16, 24 or 32 bytes\n\t* t1.dc2: key size must be 16, 24 or 32 bytes\n\t* s3.dc1: key size must be 16, 24 or 32 bytes\n\t* dc1 (LAN) error: 4/4 nodes reported failure\n\t* s1: key size must be 16, 24 or 32 bytes\n\t* s3: key size must be 16, 24 or 32 bytes\n\t* c1: key size must be 16, 24 or 32 bytes\n\t* s2: key size must be 16, 24 or 32 bytes\n\t* dc2 (LAN) error: 1/1 nodes reported failure\n\t* t1: key size must be 16, 24 or 32 bytes'
+  25.074 s1: POST /v1/operator/keyring {"Key": ""} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 0.60 s; '12 errors occurred:\n\t* WAN error: 4/4 nodes reported failure\n\t* s1.dc1: key size must be 16, 24 or 32 bytes\n\t* s3.dc1: key size must be 16, 24 or 32 bytes\n\t* t1.dc2: key size must be 16, 24 or 32 bytes\n\t* s2.dc1: key size must be 16, 24 or 32 bytes\n\t* dc1 (LAN) error: 4/4 nodes reported failure\n\t* s1: key size must be 16, 24 or 32 bytes\n\t* c1: key size must be 16, 24 or 32 bytes\n\t* s2: key size must be 16, 24 or 32 bytes\n\t* s3: key size must be 16, 24 or 32 bytes\n\t* dc2 (LAN) error: 1/1 nodes reported failure\n\t* t1: key size must be 16, 24 or 32 bytes'
+  25.673 s1: POST /v1/operator/keyring {"Key": "x"} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; '3 errors occurred:\n\t* WAN error: illegal base64 data at input byte 0\n\t* dc1 (LAN) error: illegal base64 data at input byte 0\n\t* dc2 (LAN) error: illegal base64 data at input byte 0'
+  25.679 s1: POST /v1/operator/keyring {"Key": "c2hvcnQ="} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 0.39 s; '12 errors occurred:\n\t* WAN error: 4/4 nodes reported failure\n\t* s1.dc1: key size must be 16, 24 or 32 bytes\n\t* t1.dc2: key size must be 16, 24 or 32 bytes\n\t* s2.dc1: key size must be 16, 24 or 32 bytes\n\t* s3.dc1: key size must be 16, 24 or 32 bytes\n\t* dc1 (LAN) error: 4/4 nodes reported failure\n\t* s1: key size must be 16, 24 or 32 bytes\n\t* c1: key size must be 16, 24 or 32 bytes\n\t* s2: key size must be 16, 24 or 32 bytes\n\t* s3: key size must be 16, 24 or 32 bytes\n\t* dc2 (LAN) error: 1/1 nodes reported failure\n\t* t1: key size must be 16, 24 or 32 bytes'
+  25.698    s2 -> s3: WAN query _serf_install-key: LTime 13, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': ''} (138 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x13, others to other nodes)
+  25.698    s2 -> s3: WAN query _serf_install-key: LTime 12, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': ''} (138 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x3, others to other nodes)
+  25.743    s3 -> s1: LAN query _serf_install-key: LTime 14, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (134 bytes; encrypted(v1)+crc(ok)) (x12, others to other nodes)
+  25.961    s1 -> s2: WAN query _serf_install-key: LTime 14, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'short'} (143 bytes; encrypted(v1)+crc(ok)+compress+compound(2)) (x14, others to other nodes)
+  25.963    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': 'key size must be 16, 24 or 32 bytes', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673322e646331a24944ce3776a73ca54c54696d650ea75061796c6f6164da004a0884a44b657973c0a74d657373616765da00236b65792073697a65206d7573742062652031362c203234206f72203332206279746573aa5072696d6172794b6579a0a6526573756c74c2
+  25.964    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': 'key size must be 16, 24 or 32 bytes', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  25.965    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': 'key size must be 16, 24 or 32 bytes', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  26.063    s1 -> c1: LAN query _serf_install-key: LTime 15, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'short'} (139 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  26.064    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': 'key size must be 16, 24 or 32 bytes', 'PrimaryKey': '', 'Result': False} (117 bytes; encrypted(v1))
+  26.069    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': 'key size must be 16, 24 or 32 bytes', 'PrimaryKey': '', 'Result': False} (117 bytes; encrypted(v1))
+  26.070    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': 'key size must be 16, 24 or 32 bytes', 'PrimaryKey': '', 'Result': False} (117 bytes; encrypted(v1))
+  26.842 s1: POST /v1/operator/keyring {"key": "<K2>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.23 s; ''
+  27.071 s1: POST /v1/operator/keyring {"Bogus": 1, "Key": "<K2>"} -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Request decode failed: json: unknown field "Bogus"'
+  27.078 s1: POST /v1/operator/keyring {"Key": 5} -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Request decode failed: json: cannot unmarshal number into Go struct field keyringArgs.Key of type string'
+  27.081 s1: POST /v1/operator/keyring ["<K2>"] -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Request decode failed: json: cannot unmarshal array into Go value of type agent.keyringArgs'
+  27.085 s1: POST /v1/operator/keyring?relay-factor=6 {"Key": "<K2>"} -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.01 s; 'Invalid relay-factor: Relay factor must be in range: [0, 5]'
+  27.093 s1: POST /v1/operator/keyring?local-only=true {"Key": "<K2>"} -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'Invalid use of local-only: local-only can only be set for list requests'
+  27.098 s1: POST /v1/operator/keyring {"Key": "<K16>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.58 s; ''
+  27.676 s1: POST /v1/operator/keyring {"Key": "<K24>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.40 s; ''
+  28.074 s1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.60 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K16>":4,"<K24>":4,"<K1>":4,"<K2>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K16>":4,"<K24>":4,"<K1>":4,"<K2>":4},"PrimaryKeys":{"<K1>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K16>":1,"<K24>":1,"<K1>":1,"<K2>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+  29.519    files of s1: 600 /consul/data/serf/local.keyring [   "<K1>",   "<K2>",   "<K16>",   "<K24>" ]; 600 /consul/data/serf/remote.keyring [   "<K1>",   "<K2>",   "<K16>",   "<K24>" ]
+  30.254 load 24.87, a sleep of 100 ms late by up to 8 ms
+  30.299    files of c1: 600 /consul/data/serf/local.keyring [   "<K1>",   "<K2>",   "<K16>",   "<K24>" ];
+  31.149    files of t1: 600 /consul/data/serf/local.keyring [   "<K1>",   "<K2>",   "<K16>",   "<K24>" ]; 600 /consul/data/serf/remote.keyring [   "<K1>",   "<K2>",   "<K16>",   "<K24>" ]
+  31.149 === use
+  31.149 s1: PUT /v1/operator/keyring {"Key": "<K2>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.52 s; ''
+  31.463    s1 -> s3: WAN query _serf_use-key: LTime 19, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00002'} (170 bytes; encrypted(v1)+compress+compound(2))
+           | bytes: 048ba441646472a40a5cde0ba746696c74657273c0a5466c61677300a24944ce59ce099ea54c54696d6513a44e616d65ad5f736572665f7573652d6b6579a75061796c6f6164da00290781a34b6579da0020756e73752d746573742d6b65792d6e6f742d612d7365637265742d3030303032a4506f7274cd206eab52656c6179466163746f7200aa536f757263654e6f6465a673312e646331a754696d656f7574d300000001dcd65000 (x13, others to other nodes)
+  31.465    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673332e646331a24944ce59ce099ea54c54696d6513a75061796c6f6164da00250884a44b657973c0a74d657373616765a0aa5072696d6172794b6579a0a6526573756c74c3
+  31.471    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  31.479    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  31.663    s1 -> s2: LAN query _serf_use-key: LTime 20, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00002'} (166 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  31.664    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  31.667    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  31.668    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  32.467 s1: PUT /v1/operator/keyring {"Key": "<K3>"} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 0.60 s; '12 errors occurred:\n\t* WAN error: 4/4 nodes reported failure\n\t* s3.dc1: requested key is not in the keyring\n\t* s2.dc1: requested key is not in the keyring\n\t* t1.dc2: requested key is not in the keyring\n\t* s1.dc1: requested key is not in the keyring\n\t* dc1 (LAN) error: 4/4 nodes reported failure\n\t* c1: requested key is not in the keyring\n\t* s1: requested key is not in the keyring\n\t* s2: requested key is not in the keyring\n\t* s3: requested key is not in the keyring\n\t* dc2 (LAN) error: 1/1 nodes reported failure\n\t* t1: requested key is not in the keyring'
+  32.963    s1 -> s3: WAN query _serf_use-key: LTime 20, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00003'} (170 bytes; encrypted(v1)+crc(ok)) (x15, others to other nodes)
+  32.963    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': 'requested key is not in the keyring', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673332e646331a24944ce3530b884a54c54696d6514a75061796c6f6164da004a0884a44b657973c0a74d657373616765da0023726571756573746564206b6579206973206e6f7420696e20746865206b657972696e67aa5072696d6172794b6579a0a6526573756c74c2
+  32.971    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': 'requested key is not in the keyring', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  32.971    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': 'requested key is not in the keyring', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  33.062    s1 -> s2: LAN query _serf_use-key: LTime 21, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00003'} (166 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  33.064    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': 'requested key is not in the keyring', 'PrimaryKey': '', 'Result': False} (117 bytes; encrypted(v1))
+  33.065    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': 'requested key is not in the keyring', 'PrimaryKey': '', 'Result': False} (117 bytes; encrypted(v1))
+  33.066    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': 'requested key is not in the keyring', 'PrimaryKey': '', 'Result': False} (117 bytes; encrypted(v1))
+  33.936 s1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.14 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K16>":4,"<K24>":4,"<K1>":4,"<K2>":4},"PrimaryKeys":{"<K2>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K16>":4,"<K24>":4,"<K1>":4,"<K2>":4},"PrimaryKeys":{"<K2>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K16>":1,"<K24>":1,"<K1>":1,"<K2>":1},"PrimaryKeys":{"<K2>":1},"NumNodes":1}]'
+  33.962    s1 -> s2: WAN query _serf_list-keys: LTime 21, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': ''} (136 bytes; encrypted(v1)+crc(ok)) (x13, others to other nodes)
+  33.963    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': ['<K2>', '<K1>', '<K16>', '<K24>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (284 bytes; encrypted(v1)+compress)
+  33.963    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': ['<K2>', '<K1>', '<K16>', '<K24>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (284 bytes; encrypted(v1)+compress)
+  33.964    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': ['<K2>', '<K1>', '<K16>', '<K24>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (284 bytes; encrypted(v1)+compress)
+  34.063    s1 -> c1: LAN query _serf_list-keys: LTime 22, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  34.064    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': ['<K2>', '<K1>', '<K16>', '<K24>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (280 bytes; encrypted(v1)+compress)
+  34.067    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': ['<K2>', '<K1>', '<K16>', '<K24>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (280 bytes; encrypted(v1)+compress)
+  34.069    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': ['<K2>', '<K1>', '<K16>', '<K24>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (280 bytes; encrypted(v1)+compress)
+  35.746    files of s1: 600 /consul/data/serf/local.keyring [   "<K2>",   "<K1>",   "<K16>",   "<K24>" ]; 600 /consul/data/serf/remote.keyring [   "<K2>",   "<K1>",   "<K16>",   "<K24>" ]
+  36.568    files of c1: 600 /consul/data/serf/local.keyring [   "<K2>",   "<K1>",   "<K16>",   "<K24>" ];
+  41.501    files of t1: 600 /consul/data/serf/local.keyring [   "<K2>",   "<K1>",   "<K16>",   "<K24>" ]; 600 /consul/data/serf/remote.keyring [   "<K2>",   "<K1>",   "<K16>",   "<K24>" ]
+  41.501 === remove
+  41.501 s1: DELETE /v1/operator/keyring {"Key": "<K1>"} -> 200 {"Content-Type": "application/x-www-form-urlencoded"}; 0.57 s; ''
+  41.965    s1 -> s2: WAN query _serf_remove-key: LTime 22, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00001'} (173 bytes; encrypted(v1)+crc(ok))
+           | bytes: 048ba441646472a40a5cde0ba746696c74657273c0a5466c61677300a24944ce2dc8d8f3a54c54696d6516a44e616d65b05f736572665f72656d6f76652d6b6579a75061796c6f6164da00290781a34b6579da0020756e73752d746573742d6b65792d6e6f742d612d7365637265742d3030303031a4506f7274cd206eab52656c6179466163746f7200aa536f757263654e6f6465a673312e646331a754696d656f7574d300000001dcd65000 (x13, others to other nodes)
+  41.965    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673322e646331a24944ce2dc8d8f3a54c54696d6516a75061796c6f6164da00250884a44b657973c0a74d657373616765a0aa5072696d6172794b6579a0a6526573756c74c3
+  41.965    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  41.971    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  42.063    s1 -> c1: LAN query _serf_remove-key: LTime 23, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00001'} (169 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  42.066    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  42.066    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  42.066    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  43.006 s1: DELETE /v1/operator/keyring {"Key": "<K1>"} -> 200 {"Content-Type": "application/x-www-form-urlencoded"}; 0.67 s; ''
+  43.208    s1 -> s2: WAN query _serf_remove-key: LTime 23, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00001'} (173 bytes; encrypted(v1)+compound(2)) (x14, others to other nodes)
+  43.208    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  43.465    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  43.467    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  43.669    s1 -> s3: LAN query _serf_remove-key: LTime 24, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00001'} (169 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  43.673    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  43.673    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  43.674    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  44.497 s1: DELETE /v1/operator/keyring {"Key": "<K2>"} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 0.58 s; '12 errors occurred:\n\t* WAN error: 4/4 nodes reported failure\n\t* s1.dc1: removing the primary key is not allowed\n\t* s3.dc1: removing the primary key is not allowed\n\t* t1.dc2: removing the primary key is not allowed\n\t* s2.dc1: removing the primary key is not allowed\n\t* dc1 (LAN) error: 4/4 nodes reported failure\n\t* c1: removing the primary key is not allowed\n\t* s1: removing the primary key is not allowed\n\t* s2: removing the primary key is not allowed\n\t* s3: removing the primary key is not allowed\n\t* dc2 (LAN) error: 1/1 nodes reported failure\n\t* t1: removing the primary key is not allowed'
+  44.962    s1 -> s3: WAN query _serf_remove-key: LTime 24, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00002'} (173 bytes; encrypted(v1)+crc(ok)) (x13, others to other nodes)
+  44.964    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': 'removing the primary key is not allowed', 'PrimaryKey': '', 'Result': False} (125 bytes; encrypted(v1))
+           | bytes: 0585a5466c61677300a446726f6da673332e646331a24944ce1d46b219a54c54696d6518a75061796c6f6164da004e0884a44b657973c0a74d657373616765da002772656d6f76696e6720746865207072696d617279206b6579206973206e6f7420616c6c6f776564aa5072696d6172794b6579a0a6526573756c74c2
+  44.965    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': 'removing the primary key is not allowed', 'PrimaryKey': '', 'Result': False} (125 bytes; encrypted(v1))
+  44.972    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': 'removing the primary key is not allowed', 'PrimaryKey': '', 'Result': False} (125 bytes; encrypted(v1))
+  45.063    s1 -> s2: LAN query _serf_remove-key: LTime 25, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00002'} (169 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  45.065    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': 'removing the primary key is not allowed', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  45.068    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': 'removing the primary key is not allowed', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  45.069    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': 'removing the primary key is not allowed', 'PrimaryKey': '', 'Result': False} (121 bytes; encrypted(v1))
+  45.968 s1: DELETE /v1/operator/keyring?key=<K2> -> 400 {"Content-Type": "text/plain; charset=utf-8"}; 0.01 s; 'Request decode failed: EOF'
+  45.978 s1: DELETE /v1/operator/keyring {"Key": "<K16>"} -> 200 {"Content-Type": "application/x-www-form-urlencoded"}; 0.69 s; ''
+  46.678 s1: DELETE /v1/operator/keyring {"Key": "<K24>"} -> 200 {"Content-Type": "application/x-www-form-urlencoded"}; 0.39 s; ''
+  47.075 s1: PATCH /v1/operator/keyring -> 405 {"Allow": "OPTIONS,GET,POST,PUT,DELETE", "Content-Type": "text/plain; charset=utf-8"}; 0.00 s; 'method PATCH not allowed'
+  47.080 s1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.59 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":4},"PrimaryKeys":{"<K2>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":4},"PrimaryKeys":{"<K2>":4},"NumNodes":4},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K2>":1},"PrimaryKeys":{"<K2>":1},"NumNodes":1}]'
+  48.562    files of s1: 600 /consul/data/serf/local.keyring [   "<K2>" ]; 600 /consul/data/serf/remote.keyring [   "<K2>" ]
+  49.870    files of c1: 600 /consul/data/serf/local.keyring [   "<K2>" ];
+  50.838    files of t1: 600 /consul/data/serf/local.keyring [   "<K2>" ]; 600 /consul/data/serf/remote.keyring [   "<K2>" ]
+  50.838 === c1 does not answer but is not yet failed: list, install <K3>, use <K3>
+  50.838 === STOP to c1
+  51.253 s1: GET /v1/operator/keyring?local-only=true -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 3.20 s; '1 error occurred:\n\t* dc1 (LAN) error: 3/4 nodes reported success'
+  51.262    s1 -> s3: LAN query _serf_list-keys: LTime 29, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)) (x12, others to other nodes)
+  51.263    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': ['<K2>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (173 bytes; encrypted(v1))
+  51.266    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': ['<K2>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (173 bytes; encrypted(v1))
+  55.676 s1: POST /v1/operator/keyring {"Key": "<K3>"} -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 3.50 s; '1 error occurred:\n\t* dc1 (LAN) error: 3/4 nodes reported success'
+  55.962    s1 -> s2: WAN query _serf_install-key: LTime 28, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00003'} (174 bytes; encrypted(v1)+crc(ok)) (x16, others to other nodes)
+  55.964    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  55.968    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  55.968    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  56.063    s1 -> c1: LAN query _serf_install-key: LTime 30, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00003'} (170 bytes; encrypted(v1)+crc(ok)) (x12, others to other nodes)
+  56.067    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  56.067    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  60.150    c1 is now 4 (1 alive, 4 failed)
+  60.158 === c1 is failed
+  60.158 s1: GET /v1/operator/keyring?local-only=true -> 200 {"Content-Type": "application/json"}; 0.11 s; '[{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":3,"<K3>":3},"PrimaryKeys":{"<K2>":3},"NumNodes":3}]'
+  60.262    s1 -> c1: LAN query _serf_list-keys: LTime 31, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': ''} (132 bytes; encrypted(v1)+crc(ok)) (x12, others to other nodes)
+  60.265    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': ['<K2>', '<K3>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (220 bytes; encrypted(v1)+compress)
+  60.266 load 25.23, a sleep of 100 ms late by up to 11 ms
+  60.266    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': ['<K2>', '<K3>'], 'Message': '', 'PrimaryKey': '<K2>', 'Result': True} (220 bytes; encrypted(v1)+compress)
+  60.909 s1: POST /v1/operator/keyring {"Key": "<K3>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.16 s; ''
+  61.073 s1: PUT /v1/operator/keyring {"Key": "<K3>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.60 s; ''
+  61.675 === c1 goes on: what came while it was stopped still waited in its socket
+  61.675 === CONT to c1
+  63.066 s1: GET /v1/operator/keyring?local-only=true -> 200 {"Content-Type": "application/json"}; 0.20 s; '[{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":4,"<K3>":4},"PrimaryKeys":{"<K3>":4},"NumNodes":4}]'
+  63.267 s1$ consul keyring -list -local-only => 0, 0.54 s
+           o| ==> Gathering installed encryption keys...
+           o| 
+           o| dc1 (LAN):
+           o|   dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI= [4/4]
+           o|   dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDM= [4/4]
+  63.811 s1$ consul keyring -list-primary -local-only => 1, 0.53 s
+           e| Error validating local-only: local-only can only be set for list requests
+  64.337 s1: PUT /v1/operator/keyring {"Key": "<K3>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.34 s; ''
+  64.465    s1 -> s2: WAN query _serf_use-key: LTime 31, Flags 0, RelayFactor 0, Timeout 8 s, Filters None, SourceNode s1.dc1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00003'} (170 bytes; encrypted(v1)+crc(ok)) (x13, others to other nodes)
+  64.469    s3 -> s1: WAN answer of s3.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  64.471    s2 -> s1: WAN answer of s2.dc1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  64.471    t1 -> s1: WAN answer of t1.dc2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (84 bytes; encrypted(v1))
+  64.638    s1 -> c1: LAN query _serf_use-key: LTime 36, Flags 0, RelayFactor 0, Timeout 3.2 s, Filters None, SourceNode s1, Payload [7] {'Key': 'unsu-test-key-not-a-secret-00003'} (166 bytes; encrypted(v1)+compound(2)) (x16, others to other nodes)
+  64.640    c1 -> s1: LAN answer of c1: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  64.665    s3 -> s1: LAN answer of s3: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  64.666    s2 -> s1: LAN answer of s2: Flags 0, Payload [8] {'Keys': None, 'Message': '', 'PrimaryKey': '', 'Result': True} (80 bytes; encrypted(v1))
+  65.660 s1: POST /v1/operator/keyring {"Key": "<K3>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.42 s; ''
+  66.085 s1: PUT /v1/operator/keyring {"Key": "<K3>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.59 s; ''
+  66.674 s1: GET /v1/operator/keyring?local-only=true -> 200 {"Content-Type": "application/json"}; 0.19 s; '[{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":4,"<K3>":4},"PrimaryKeys":{"<K3>":4},"NumNodes":4}]'
+  66.872 === s3 is killed: list at once, and when it is failed; then <K2> is removed while it is away, and it comes back
+  66.872 === KILL to s3
+  67.913    s3 has ended, exit code 137
+  67.913 s1: GET /v1/operator/keyring -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 8.15 s; '1 error occurred:\n\t* WAN error: 3/4 nodes reported success'
+  90.340 load 24.85, a sleep of 100 ms late by up to 8 ms
+ 110.918    s3 is failed in both pools
+ 110.918 s1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.16 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":3,"<K3>":3},"PrimaryKeys":{"<K3>":3},"NumNodes":3},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K2>":3,"<K3>":3},"PrimaryKeys":{"<K3>":3},"NumNodes":3},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K2>":1,"<K3>":1},"PrimaryKeys":{"<K3>":1},"NumNodes":1}]'
+ 111.079 s1: POST /v1/operator/keyring {"Key": "<K1>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.59 s; ''
+ 111.674 s1: PUT /v1/operator/keyring {"Key": "<K1>"} -> 200 {"Content-Type": "application/json; charset=utf-8"}; 0.39 s; ''
+ 112.070 s1: DELETE /v1/operator/keyring {"Key": "<K2>"} -> 200 {"Content-Type": "application/x-www-form-urlencoded"}; 0.60 s; ''
+ 112.672 s1: DELETE /v1/operator/keyring {"Key": "<K3>"} -> 200 {"Content-Type": "application/x-www-form-urlencoded"}; 0.40 s; ''
+ 113.072 === s3 starts
+ 113.617    log s3 [WARN]  agent:  keyring doesn't include key provided with -encrypt, using keyring: keyring=LAN
+ 113.617    log s3 [WARN]  agent:  keyring doesn't include key provided with -encrypt, using keyring: keyring=WAN
+ 113.711    log s3 [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.92.222.12:8302: no installed keys could decrypt the message
+ 113.711    log s3 [DEBUG] agent.server.memberlist.lan: memberlist: failed to join 10.92.222.12:8301: no installed keys could decrypt the message
+ 113.714    log s1 [ERROR] agent.server.memberlist.lan: memberlist: failed to receive: no installed keys could decrypt the message from=10.92.222.13:49646
+ 113.715    log s3 [DEBUG] agent.server.memberlist.lan: memberlist: failed to join 10.92.222.11:8301: no installed keys could decrypt the message
+ 113.717    log s3 [DEBUG] agent.server.memberlist.lan: memberlist: failed to join 10.92.222.31:8301: no installed keys could decrypt the message
+ 113.721    log s3 [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.92.222.21:8302: no installed keys could decrypt the message
+ 113.725    log s1 [ERROR] agent.server.memberlist.wan: memberlist: failed to receive: no installed keys could decrypt the message from=10.92.222.13:56160
+ 113.727    log s3 [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.92.222.11:8302: no installed keys could decrypt the message
+ 113.730    log s1 [ERROR] agent.server.memberlist.lan: memberlist: failed to receive: no installed keys could decrypt the message from=10.92.222.13:49656
+ 113.731    log s3 [DEBUG] agent.server.memberlist.lan: memberlist: failed to join 10.92.222.11:8301: no installed keys could decrypt the message
+ 113.733    log s3 [DEBUG] agent.server.memberlist.lan: memberlist: failed to join 10.92.222.12:8301: no installed keys could decrypt the message
+ 120.383 load 24.28, a sleep of 100 ms late by up to 3 ms
+ 128.598    s3 is 4 for s1
+ 128.598 s1: GET /v1/operator/keyring -> 200 {"Content-Type": "application/json"}; 0.47 s; '[{"WAN":true,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":3},"PrimaryKeys":{"<K1>":3},"NumNodes":3},{"WAN":false,"Datacenter":"dc1","Segment":"","Keys":{"<K1>":3},"PrimaryKeys":{"<K1>":3},"NumNodes":3},{"WAN":false,"Datacenter":"dc2","Segment":"","Keys":{"<K1>":1},"PrimaryKeys":{"<K1>":1},"NumNodes":1}]'
+ 129.383 === the datacenter dc2 is away (its server is stopped)
+ 129.383 === STOP to t1
+ 130.230 s1: GET /v1/operator/keyring -> 500 {"Content-Type": "text/plain; charset=utf-8"}; 15.81 s; 'rpc error making call: EOF'
+ 146.044 === CONT to t1

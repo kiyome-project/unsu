@@ -1,0 +1,50 @@
+   9.002 s1$ sh -c cd /tmp && consul tls ca create >/dev/null && for i in 0 1 2; do consul tls cert create -server >/dev/null; done; cat /tmp/dc1-server-consul-1.pem | wc -l => 0, 1.17 s
+           o| 16
+  18.221 === the first file, 0
+  21.401    services ['file-0', 'http'], checks {'check-0': '', 'ttl': 'n'}; debug lines False; node_ttl 10; HTTP connections 100; token {'unsu-test-key-0'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  21.401 === 1: all changed, no fault
+  22.074 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.03 s; ''
+  24.871    services ['file-1', 'http'], checks {'check-1': '', 'ttl': ''}; debug lines True; node_ttl 11; HTTP connections 101; token {'unsu-test-key-1'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  24.871 === 2: no fault
+  25.655 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  28.105    services ['file-2', 'http'], checks {'check-2': '', 'ttl': 'n'}; debug lines False; node_ttl 12; HTTP connections 102; token {'unsu-test-key-2'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  28.105 === 3: a key file that is not there
+  28.597 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.06 s; 'Failed reloading tls configuration: Failed to load cert/key pair: open /nofile: no such file or directory'
+  30.335 load 22.10, a sleep of 100 ms late by up to 9 ms
+  31.492    services [], checks {}; debug lines True; node_ttl 12; HTTP connections 102; token {'unsu-test-key-3'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  31.508    0 s later the catalog has for c1: [], checks ['serfHealth']
+  41.519    10 s later the catalog has for c1: [], checks ['serfHealth']
+  41.519 === 4: no fault
+  42.022 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.03 s; ''
+  44.606    services ['file-4', 'http'], checks {'check-4': '', 'ttl': 'n'}; debug lines False; node_ttl 14; HTTP connections 104; token {'unsu-test-key-4'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  44.606 === 5: a service without a name after the good one
+  45.049 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading services: Failed to register service "": Service name missing'
+  47.442    services ['file-5'], checks {}; debug lines True; node_ttl 14; HTTP connections 104; token {'unsu-test-key-5'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  47.455    0 s later the catalog has for c1: ['file-5'], checks ['serfHealth']
+  47.455 === 6: no fault
+  47.879 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  50.469    services ['file-6', 'http'], checks {'check-6': '', 'ttl': 'n'}; debug lines False; node_ttl 16; HTTP connections 106; token {'unsu-test-key-6'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  50.469 === 7: a check of a service that is not there
+  50.914 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading checks: Failed to register check \'d\': ServiceID "nosvc" does not exist &{ d  nosvc   []   false map[]   false  false  0s    false   false   0s 10m0s 0 0 0 0s 4096 {}}'
+  53.825    services ['file-7', 'http'], checks {'check-7': ''}; debug lines True; node_ttl 16; HTTP connections 106; token {'unsu-test-key-7'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  53.837    0 s later the catalog has for c1: ['file-7', 'http'], checks ['check-7', 'serfHealth']
+  53.837 === 8: no fault
+  54.207 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  56.755    services ['file-8', 'http'], checks {'check-8': '', 'ttl': 'n'}; debug lines False; node_ttl 18; HTTP connections 108; token {'unsu-test-key-8'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  56.755 === 9: a watch of an unknown type
+  57.219 c1: PUT /v1/agent/reload -> 500 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Unsupported watch type: bogus'
+  59.737    services ['file-9', 'http'], checks {'check-9': '', 'ttl': 'n'}; debug lines True; node_ttl 18; HTTP connections 108; token {'unsu-test-key-9'}; catalog's node_meta 0; HTTPS certificate ffa0f2df, 200
+  59.750    0 s later the catalog has for c1: ['file-9', 'http'], checks ['check-9', 'serfHealth', 'ttl']
+  59.750 === the certificate is another one; its files keep their names
+  60.132 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  60.365 load 23.25, a sleep of 100 ms late by up to 10 ms
+  62.494    before a reload: certificate ffa0f2df, 200
+  62.495 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  62.753    after it: certificate 093a5261, 200
+  63.179 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  63.502    verify_incoming True, asked without a certificate: certificate 093a5261, no answer: [SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required (_ssl.c:2650)
+  64.102 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+  64.562    verify_incoming False, asked without a certificate: certificate 093a5261, 200
+  64.562 === s1 had no TLS; it gets a certificate and the port 8501 by a reload
+  67.370 s1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+  67.877    no answer: [Errno 111] Connection refused

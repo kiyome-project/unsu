@@ -1,0 +1,249 @@
+  13.318 === debug on s1
+  13.318 s1$ consul debug -duration=11s -interval=5s -output=/tmp/all => 0, 13.61 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/all.tar.gz'
+           o|            Capture: 'metrics, logs, pprof, host, agent, members'
+           o| ==> Beginning capture interval 2026-12-31 10:33:01.616417892 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:33:01.655555814 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:33:06.616418361 +0000 UTC (1)
+           o| ==> Capture successful 2026-12-31 10:33:11.616422078 +0000 UTC (2)
+           o|     Saved debug archive: /tmp/all.tar.gz
+  13.713    request GET /v1/agent/self, took 1.725298ms
+  13.730    request GET /v1/agent/host, took 6.331947ms
+  13.735    request GET /v1/agent/self, took "966.711µs"
+  13.744    request GET /v1/agent/members?wan=1, took "108.885µs"
+  26.756    request GET /v1/agent/metrics/stream, took 12.999114832s
+  26.765    request GET /v1/operator/raft/configuration, took "417.373µs"
+  26.830    request GET /v1/agent/monitor?loglevel=TRACE, took 13.043632902s
+  27.109 s1$ sh -c rm -rf /tmp/open; mkdir /tmp/open; tar xzf /tmp/all.tar.gz -C /tmp/open; ls -l /tmp/all.tar.gz | cut -c1-10 => 0, 0.29 s
+           o| -rw-------
+  28.039    /all/2026-12-31T10-33-01Z/goroutine.prof: 15082 bytes
+  28.262    /all/2026-12-31T10-33-01Z/heap.prof: 13078 bytes
+  28.554    /all/2026-12-31T10-33-06Z/goroutine.prof: 15506 bytes
+  28.869    /all/2026-12-31T10-33-06Z/heap.prof: 14812 bytes
+  29.134    /all/2026-12-31T10-33-11Z/goroutine.prof: 15586 bytes
+  29.480    /all/2026-12-31T10-33-11Z/heap.prof: 15435 bytes
+  29.831    /all/agent.json: {Config: {BindAddr: str, BuildDate: str, Datacenter: str, NodeID: str, NodeName: str, PrimaryDatacenter: str, Revision: str, Server: bool, Version: str}, Coord: {Adjustment: int, Error: float, Height: float, Vec: [8 of int]}, DebugConfig: {ACLEnableKeyListPolicy: bool, ACLInitialManagementToken: str, ACLResolverSettings: {…}, ACLTokenReplication: bool, ACLTokens: {…}, ACLsEnabled: bool, AEInterval: str, AdvertiseAddrLAN: str, AdvertiseAddrWAN: str, AdvertiseReconnectTimeout: str, AllowWriteHTTPFrom: [], AutoConfig: {…}, AutoEncryptAllowTLS: bool, AutoEncryptDNSSAN: [], AutoEncryptIPSAN: [], AutoEncryptTLS: bool, AutoReloadConfig: bool, AutoReloadConfigCoalesceInterval: str, AutopilotCleanupDeadServers: bool, AutopilotDisableUpgradeMigration: bool, AutopilotLastContactThreshold: str, AutopilotMaxTrailingLogs: int, AutopilotMinQuorum: int, AutopilotRedundancyZoneTag: str, AutopilotServerStabilizationTime: str, AutopilotUpgradeVersionTag: str, BindAddr: str, Bootstrap: bool, BootstrapExpect: int, BuildDate: str, Cache: {…}, CheckDeregisterIntervalMin: str, CheckOutputMaxSize: int, CheckReapInterval: str, CheckUpdateInterval: str, Checks: [], ClientAddrs: [1 of str], ConfigEntryBootstrap: [], ConnectCAConfig: {…}, ConnectCAProvider: str, ConnectEnabled: bool, ConnectMeshGatewayWANFederationEnabled: bool, ConnectSidecarMaxPort: int, ConnectSidecarMinPort: int, ConnectTestCALeafRootChangeSpread: str, ConnectVirtualIPCIDRv4: str, ConnectVirtualIPCIDRv6: str, ConsulCoordinateUpdateBa
+  30.274    /all/consul.log: 5839 bytes, begins '2026-12-31T10:33:01.653Z [DEBUG] agent: warning: request content-type is not supported: request-path=/debug/pprof/goroutine\n2026-12-31T10:33:01.653Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/debug/pprof/goroutine\n2'
+  30.274    !! /all/consul.log holds the token: 
+           | 2026-12-31T10:33:04.054Z [DEBUG] agent.server.rpc: Failed to resolve identity from token: token=unsu-test-key-agent-token err="ACL system must be bootstrapped before making any requests that require authorization: ACL not found"
+           | 2026-12-31T10:33:04.056Z [DEBUG] agent.server.rpc: Failed to resolve identity from token: token=unsu-test-key-agent-token err="ACL system must be bootstrapped before making any requests that require authorization: ACL not found"
+           | 2026-12-31T10:33:06.070Z [DEBUG] agent.server.rpc: Failed to resolve identity from token: token=unsu-test-key-agent-token err="ACL system must be bootstrapped before making any requests that require authorization: ACL not found"
+           | 2026-12-31T10:33:06.072Z [DEBUG] agent.server.rpc: Failed to resolve identity from token: token=unsu-test-key-agent-token err="ACL system must be bootstrapped before making any requests that require authorization: ACL not found"
+  30.326 load 26.32, a sleep of 100 ms late by up to 8 ms
+  31.323    /all/host.json: {CPU: [14 of {cacheSize: int, coreId: str, cores: int, cpu: int, family: str, flags: [140 of str], mhz: int, microcode: str, model: str, modelName: str, physicalId: str, stepping: int, vendorId: str}], CollectionTime: int, Disk: {free: int, fstype: str, inodesFree: int, inodesTotal: int, inodesUsed: int, inodesUsedPercent: float, path: str, total: int, used: int, usedPercent: float}, Errors: NoneType, Host: {bootTime: int, hostId: str, hostname: str, kernelArch: str, kernelVersion: str, os: str, platform: str, platformFamily: str, platformVersion: str, procs: int, uptime: int, virtualizationRole: str, virtualizationSystem: str}, Memory: {active: int, anonHugePages: int, available: int, buffers: int, cached: int, commitLimit: int, committedAS: int, dirty: int, free: int, highFree: int, highTotal: int, hugePageSize: int, hugePagesFree: int, hugePagesRsvd: int, hugePagesSurp: int, hugePagesTotal: int, inactive: int, laundry: int, lowFree: int, lowTotal: int, mapped: int, pageTables: int, shared: int, slab: int, sreclaimable: int, sunreclaim: int, swapCached: int, swapFree: int, swapTotal: int, total: int, used: int, usedPercent: float, vmallocChunk: int, vmallocTotal: int, vmallocUsed: int, wired: int, writeBack: int, writeBackTmp: int}}
+  31.942    /all/index.json: {Version: int, AgentVersion: str, Interval: str, Duration: str, Targets: [6 of str]}
+  32.855    /all/listpeers.json: no single JSON value (Expecting value: line 1 column 1 (char 0)), begins 'Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By\ns1    00000000-0000-4000-8000-000000000901  10.92.213.11:8300  leader  true   3             21            -'
+  33.577    /all/members.json: [1 of {Name: str, Addr: str, Port: int, Tags: {acls: str, bootstrap: str, build: str, dc: str, ft_fs: str, ft_si: str, grpc_tls_port: str, id: str, port: str, raft_vsn: str, role: str, segment: str, vsn: str, vsn_max: str, vsn_min: str}, Status: int, ProtocolMin: int, ProtocolMax: int, ProtocolCur: int, DelegateMin: int, DelegateMax: int, DelegateCur: int}]
+  34.543    /all/metrics.json: {Timestamp: str, Gauges: [61 of {Name: str, Value: int, Labels: {…}}], PrecisionGauges: [], Points: [], Counters: [15 of {Name: str, Count: int, Rate: float, Sum: int, Min: int, Max: int, Mean: int, Stddev: int, Labels: {…}}], Samples: [25 of {Name: str, Count: int, Rate: float, Sum: float, Min: float, Max: float, Mean: float, Stddev: float, Labels: {…}}]}
+  34.869    /all/ports.json: {Open: [3 of str], Closed: [5 of str]}
+  35.353    /all/profile.prof: 5144 bytes
+  35.760    /all/trace.out: 288556 bytes
+  35.761 === debug on c1
+  35.761 c1$ consul debug -duration=11s -interval=5s -output=/tmp/all => 0, 13.41 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/all.tar.gz'
+           o|            Capture: 'metrics, logs, host, agent, members'
+           o| ==> Beginning capture interval 2026-12-31 10:33:23.90690879 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:33:23.906963844 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:33:28.906910775 +0000 UTC (1)
+           o| ==> Capture successful 2026-12-31 10:33:33.906909653 +0000 UTC (2)
+           o|     Saved debug archive: /tmp/all.tar.gz
+           e| [WARN] Unable to capture pprof. Set enable_debug to true on target agent to enable profiling.
+  36.013    request GET /v1/agent/self, took 1.066579ms
+  36.023    request GET /v1/agent/host, took 6.149885ms
+  36.034    request GET /v1/agent/self, took 3.140922ms
+  36.040    request GET /v1/agent/members?wan=1, took "56.979µs"
+  49.047    request GET /v1/agent/metrics/stream, took 12.99877239s
+  49.051    request GET /v1/operator/raft/configuration, took 2.785581ms
+  49.087    request GET /v1/agent/monitor?loglevel=TRACE, took 13.040235201s
+  49.365 c1$ sh -c rm -rf /tmp/open; mkdir /tmp/open; tar xzf /tmp/all.tar.gz -C /tmp/open; ls -l /tmp/all.tar.gz | cut -c1-10 => 0, 0.34 s
+           o| -rw-------
+  50.483    /all/agent.json: {Config: {BindAddr: str, BuildDate: str, Datacenter: str, NodeID: str, NodeName: str, PrimaryDatacenter: str, Revision: str, Server: bool, Version: str}, Coord: {Adjustment: float, Error: float, Height: float, Vec: [8 of float]}, DebugConfig: {ACLEnableKeyListPolicy: bool, ACLInitialManagementToken: str, ACLResolverSettings: {…}, ACLTokenReplication: bool, ACLTokens: {…}, ACLsEnabled: bool, AEInterval: str, AdvertiseAddrLAN: str, AdvertiseAddrWAN: str, AdvertiseReconnectTimeout: str, AllowWriteHTTPFrom: [], AutoConfig: {…}, AutoEncryptAllowTLS: bool, AutoEncryptDNSSAN: [], AutoEncryptIPSAN: [], AutoEncryptTLS: bool, AutoReloadConfig: bool, AutoReloadConfigCoalesceInterval: str, AutopilotCleanupDeadServers: bool, AutopilotDisableUpgradeMigration: bool, AutopilotLastContactThreshold: str, AutopilotMaxTrailingLogs: int, AutopilotMinQuorum: int, AutopilotRedundancyZoneTag: str, AutopilotServerStabilizationTime: str, AutopilotUpgradeVersionTag: str, BindAddr: str, Bootstrap: bool, BootstrapExpect: int, BuildDate: str, Cache: {…}, CheckDeregisterIntervalMin: str, CheckOutputMaxSize: int, CheckReapInterval: str, CheckUpdateInterval: str, Checks: [], ClientAddrs: [1 of str], ConfigEntryBootstrap: [], ConnectCAConfig: {…}, ConnectCAProvider: str, ConnectEnabled: bool, ConnectMeshGatewayWANFederationEnabled: bool, ConnectSidecarMaxPort: int, ConnectSidecarMinPort: int, ConnectTestCALeafRootChangeSpread: str, ConnectVirtualIPCIDRv4: str, ConnectVirtualIPCIDRv6: str, ConsulCoordinateUpda
+  50.801    /all/consul.log: 101 bytes, begins '2026-12-31T10:33:31.070Z [TRACE] agent.proxycfg.agent-state: syncing proxy services from local state\n'
+  51.189    /all/host.json: {CPU: [14 of {cacheSize: int, coreId: str, cores: int, cpu: int, family: str, flags: [140 of str], mhz: int, microcode: str, model: str, modelName: str, physicalId: str, stepping: int, vendorId: str}], CollectionTime: int, Disk: {free: int, fstype: str, inodesFree: int, inodesTotal: int, inodesUsed: int, inodesUsedPercent: float, path: str, total: int, used: int, usedPercent: float}, Errors: NoneType, Host: {bootTime: int, hostId: str, hostname: str, kernelArch: str, kernelVersion: str, os: str, platform: str, platformFamily: str, platformVersion: str, procs: int, uptime: int, virtualizationRole: str, virtualizationSystem: str}, Memory: {active: int, anonHugePages: int, available: int, buffers: int, cached: int, commitLimit: int, committedAS: int, dirty: int, free: int, highFree: int, highTotal: int, hugePageSize: int, hugePagesFree: int, hugePagesRsvd: int, hugePagesSurp: int, hugePagesTotal: int, inactive: int, laundry: int, lowFree: int, lowTotal: int, mapped: int, pageTables: int, shared: int, slab: int, sreclaimable: int, sunreclaim: int, swapCached: int, swapFree: int, swapTotal: int, total: int, used: int, usedPercent: float, vmallocChunk: int, vmallocTotal: int, vmallocUsed: int, wired: int, writeBack: int, writeBackTmp: int}}
+  51.717    /all/index.json: {Version: int, AgentVersion: str, Interval: str, Duration: str, Targets: [5 of str]}
+  52.035    /all/listpeers.json: no single JSON value (Expecting value: line 1 column 1 (char 0)), begins 'Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By\ns1    00000000-0000-4000-8000-000000000901  10.92.213.11:8300  leader  true   3             24            -'
+  52.331    /all/members.json: NoneType
+  52.591    /all/metrics.json: {Timestamp: str, Gauges: [8 of {Name: str, Value: int, Labels: {…}}], PrecisionGauges: [], Points: [], Counters: [2 of {Name: str, Count: int, Rate: float, Sum: int, Min: int, Max: int, Mean: float, Stddev: float, Labels: {…}}], Samples: [7 of {Name: str, Count: int, Rate: float, Sum: float, Min: float, Max: float, Mean: float, Stddev: int, Labels: {…}}]}
+  52.926    /all/ports.json: {Open: [2 of str], Closed: [6 of str]}
+  52.926 === debug on s1
+  52.926 s1$ consul debug -duration=11s -interval=5s -output=/tmp/dir -archive=false => 0, 13.38 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/dir'
+           o|            Capture: 'metrics, logs, pprof, host, agent, members'
+           o| ==> Beginning capture interval 2026-12-31 10:33:41.039207634 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:33:41.069301169 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:33:46.039211699 +0000 UTC (1)
+           o| ==> Capture successful 2026-12-31 10:33:51.039211421 +0000 UTC (2)
+           o|     Saved debug archive: /tmp/dir
+  53.163    request GET /v1/agent/self, took "785.392µs"
+  53.167    request GET /v1/agent/host, took 1.904351ms
+  53.173    request GET /v1/agent/self, took "684.907µs"
+  53.175    request GET /v1/agent/members?wan=1, took "36.253µs"
+  60.380 load 28.06, a sleep of 100 ms late by up to 4 ms
+  66.180    request GET /v1/agent/metrics/stream, took 12.999140754s
+  66.192    request GET /v1/operator/raft/configuration, took "453.945µs"
+  66.198    request GET /v1/agent/monitor?loglevel=TRACE, took 13.014734395s
+  67.085    /2026-12-31T10-33-41Z/goroutine.prof: 15943 bytes
+  67.411    /2026-12-31T10-33-41Z/heap.prof: 16763 bytes
+  67.714    /2026-12-31T10-33-46Z/goroutine.prof: 15960 bytes
+  68.220    /2026-12-31T10-33-46Z/heap.prof: 17057 bytes
+  68.798    /2026-12-31T10-33-51Z/goroutine.prof: 15177 bytes
+  69.098    /2026-12-31T10-33-51Z/heap.prof: 17238 bytes
+  69.415    /agent.json: {Config: {BindAddr: str, BuildDate: str, Datacenter: str, NodeID: str, NodeName: str, PrimaryDatacenter: str, Revision: str, Server: bool, Version: str}, Coord: {Adjustment: float, Error: float, Height: float, Vec: [8 of float]}, DebugConfig: {ACLEnableKeyListPolicy: bool, ACLInitialManagementToken: str, ACLResolverSettings: {…}, ACLTokenReplication: bool, ACLTokens: {…}, ACLsEnabled: bool, AEInterval: str, AdvertiseAddrLAN: str, AdvertiseAddrWAN: str, AdvertiseReconnectTimeout: str, AllowWriteHTTPFrom: [], AutoConfig: {…}, AutoEncryptAllowTLS: bool, AutoEncryptDNSSAN: [], AutoEncryptIPSAN: [], AutoEncryptTLS: bool, AutoReloadConfig: bool, AutoReloadConfigCoalesceInterval: str, AutopilotCleanupDeadServers: bool, AutopilotDisableUpgradeMigration: bool, AutopilotLastContactThreshold: str, AutopilotMaxTrailingLogs: int, AutopilotMinQuorum: int, AutopilotRedundancyZoneTag: str, AutopilotServerStabilizationTime: str, AutopilotUpgradeVersionTag: str, BindAddr: str, Bootstrap: bool, BootstrapExpect: int, BuildDate: str, Cache: {…}, CheckDeregisterIntervalMin: str, CheckOutputMaxSize: int, CheckReapInterval: str, CheckUpdateInterval: str, Checks: [], ClientAddrs: [1 of str], ConfigEntryBootstrap: [], ConnectCAConfig: {…}, ConnectCAProvider: str, ConnectEnabled: bool, ConnectMeshGatewayWANFederationEnabled: bool, ConnectSidecarMaxPort: int, ConnectSidecarMinPort: int, ConnectTestCALeafRootChangeSpread: str, ConnectVirtualIPCIDRv4: str, ConnectVirtualIPCIDRv6: str, ConsulCoordinateUpda
+  69.881    /consul.log: 3322 bytes, begins '2026-12-31T10:33:41.066Z [DEBUG] agent: warning: request content-type is not supported: request-path=/debug/pprof/heap\n2026-12-31T10:33:41.066Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/debug/pprof/heap\n2026-12-31T'
+  70.527    /host.json: {CPU: [14 of {cacheSize: int, coreId: str, cores: int, cpu: int, family: str, flags: [140 of str], mhz: int, microcode: str, model: str, modelName: str, physicalId: str, stepping: int, vendorId: str}], CollectionTime: int, Disk: {free: int, fstype: str, inodesFree: int, inodesTotal: int, inodesUsed: int, inodesUsedPercent: float, path: str, total: int, used: int, usedPercent: float}, Errors: NoneType, Host: {bootTime: int, hostId: str, hostname: str, kernelArch: str, kernelVersion: str, os: str, platform: str, platformFamily: str, platformVersion: str, procs: int, uptime: int, virtualizationRole: str, virtualizationSystem: str}, Memory: {active: int, anonHugePages: int, available: int, buffers: int, cached: int, commitLimit: int, committedAS: int, dirty: int, free: int, highFree: int, highTotal: int, hugePageSize: int, hugePagesFree: int, hugePagesRsvd: int, hugePagesSurp: int, hugePagesTotal: int, inactive: int, laundry: int, lowFree: int, lowTotal: int, mapped: int, pageTables: int, shared: int, slab: int, sreclaimable: int, sunreclaim: int, swapCached: int, swapFree: int, swapTotal: int, total: int, used: int, usedPercent: float, vmallocChunk: int, vmallocTotal: int, vmallocUsed: int, wired: int, writeBack: int, writeBackTmp: int}}
+  70.826    /index.json: {Version: int, AgentVersion: str, Interval: str, Duration: str, Targets: [6 of str]}
+  71.164    /listpeers.json: no single JSON value (Expecting value: line 1 column 1 (char 0)), begins 'Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By\ns1    00000000-0000-4000-8000-000000000901  10.92.213.11:8300  leader  true   3             25            -'
+  71.465    /members.json: [1 of {Name: str, Addr: str, Port: int, Tags: {acls: str, bootstrap: str, build: str, dc: str, ft_fs: str, ft_si: str, grpc_tls_port: str, id: str, port: str, raft_vsn: str, role: str, segment: str, vsn: str, vsn_max: str, vsn_min: str}, Status: int, ProtocolMin: int, ProtocolMax: int, ProtocolCur: int, DelegateMin: int, DelegateMax: int, DelegateCur: int}]
+  71.914    /metrics.json: {Timestamp: str, Gauges: [57 of {Name: str, Value: int, Labels: {…}}], PrecisionGauges: [], Points: [], Counters: [6 of {Name: str, Count: int, Rate: float, Sum: int, Min: int, Max: int, Mean: int, Stddev: int, Labels: {…}}], Samples: [21 of {Name: str, Count: int, Rate: float, Sum: float, Min: float, Max: float, Mean: float, Stddev: float, Labels: {…}}]}
+  72.232    /ports.json: {Open: [3 of str], Closed: [5 of str]}
+  72.723    /profile.prof: 5569 bytes
+  73.111    /trace.out: 276559 bytes
+  73.111 === -capture=metrics on s1
+  73.111 s1$ consul debug -duration=11s -interval=5s -capture=metrics -output=/tmp/one-metrics -archive=false => 0, 13.49 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/one-metrics'
+           o|            Capture: 'metrics'
+           o| ==> Beginning capture interval 2026-12-31 10:34:01.386865537 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:01.386912139 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:06.386874093 +0000 UTC (1)
+           o| ==> Capture successful 2026-12-31 10:34:11.38687746 +0000 UTC (2)
+           o|     Saved debug archive: /tmp/one-metrics
+  73.510    request GET /v1/agent/self, took "944.566µs"
+  86.527    request GET /v1/agent/metrics/stream, took 13.000748767s
+  86.529    request GET /v1/operator/raft/configuration, took "210.555µs"
+  86.948    files: ./index.json, ./listpeers.json, ./metrics.json, ./ports.json
+  86.948 === -capture=logs on s1
+  86.948 s1$ consul debug -duration=11s -interval=5s -capture=logs -output=/tmp/one-logs -archive=false => 0, 13.60 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/one-logs'
+           o|            Capture: 'logs'
+           o| ==> Beginning capture interval 2026-12-31 10:34:15.201038747 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:15.201288897 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:20.201039938 +0000 UTC (1)
+           o| ==> Capture successful 2026-12-31 10:34:25.20103909 +0000 UTC (2)
+           o|     Saved debug archive: /tmp/one-logs
+  87.334    request GET /v1/agent/self, took "771.94µs"
+  90.466 load 22.86, a sleep of 100 ms late by up to 4 ms
+ 100.344    request GET /v1/operator/raft/configuration, took "223.19µs"
+ 100.351    request GET /v1/agent/monitor?loglevel=TRACE, took 13.009537084s
+ 101.436    files: ./consul.log, ./index.json, ./listpeers.json, ./ports.json
+ 101.436 === -capture=pprof on s1
+ 101.436 s1$ consul debug -duration=11s -interval=5s -capture=pprof -output=/tmp/one-pprof -archive=false => 0, 13.30 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/one-pprof'
+           o|            Capture: 'pprof'
+           o| ==> Beginning capture interval 2026-12-31 10:34:29.490100638 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:29.507084816 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:34.490103529 +0000 UTC (1)
+           o| ==> Capture successful 2026-12-31 10:34:39.490103929 +0000 UTC (2)
+           o|     Saved debug archive: /tmp/one-pprof
+ 101.625    request GET /v1/agent/self, took 1.669985ms
+ 114.636    request GET /v1/operator/raft/configuration, took "203.389µs"
+ 115.139    files: ./2026-12-31T10-34-29Z/goroutine.prof, ./2026-12-31T10-34-29Z/heap.prof, ./2026-12-31T10-34-34Z/goroutine.prof, ./2026-12-31T10-34-34Z/heap.prof, ./2026-12-31T10-34-39Z/goroutine.prof, ./2026-12-31T10-34-39Z/heap.prof, ./index.json, ./listpeers.json, ./ports.json, ./profile.prof, ./trace.out
+ 115.139 === -capture=host on s1
+ 115.139 s1$ consul debug -duration=11s -interval=5s -capture=host -output=/tmp/one-host -archive=false => 0, 0.52 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/one-host'
+           o|            Capture: 'host'
+           o|     Saved debug archive: /tmp/one-host
+ 115.517    request GET /v1/agent/self, took "953.73µs"
+ 115.526    request GET /v1/agent/host, took 3.059644ms
+ 115.543    request GET /v1/operator/raft/configuration, took "130.775µs"
+ 116.056    files: ./host.json, ./index.json, ./listpeers.json, ./ports.json
+ 116.056 === -capture=agent on s1
+ 116.056 s1$ consul debug -duration=11s -interval=5s -capture=agent -output=/tmp/one-agent -archive=false => 0, 0.64 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/one-agent'
+           o|            Capture: 'agent'
+           o|     Saved debug archive: /tmp/one-agent
+ 116.394    request GET /v1/agent/self, took "853.467µs"
+ 116.399    request GET /v1/agent/self, took "840.651µs"
+ 116.494    request GET /v1/operator/raft/configuration, took "124.29µs"
+ 117.342    files: ./agent.json, ./index.json, ./listpeers.json, ./ports.json
+ 117.342 === -capture=members on s1
+ 117.342 s1$ consul debug -duration=11s -interval=5s -capture=members -output=/tmp/one-members -archive=false => 0, 0.46 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '5s'
+           o|           Duration: '11s'
+           o|             Output: '/tmp/one-members'
+           o|            Capture: 'members'
+           o|     Saved debug archive: /tmp/one-members
+ 117.649    request GET /v1/agent/self, took 1.128018ms
+ 117.659    request GET /v1/agent/members?wan=1, took "72.548µs"
+ 117.683    request GET /v1/operator/raft/configuration, took "143.768µs"
+ 118.204    files: ./index.json, ./listpeers.json, ./members.json, ./ports.json
+ 118.204 === without a flag for the output; ended by SIGINT, then by SIGTERM
+ 118.204 s1$ sh -c mkdir -p /tmp/wINT; cd /tmp/wINT; timeout -s INT 7 consul debug -capture=metrics -capture=logs; echo code $?; ls -l | cut -c1-10,45- => 0, 7.27 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '30s'
+           o|           Duration: '5m0s'
+           o|             Output: 'consul-debug-2026-12-31T10-34-46Z.tar.gz'
+           o|            Capture: 'metrics, logs'
+           o| ==> Beginning capture interval 2026-12-31 10:34:46.341573003 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:46.341792253 +0000 UTC (0)
+           o|     Saved debug archive: consul-debug-2026-12-31T10-34-46Z.tar.gz
+           o| code 0
+           o| total 4
+           o| -rw-------Dec 31 10:34 consul-debug-2026-12-31T10-34-46Z.tar.gz
+           e| ==> Error encountered during collection: stopping collection due to shutdown signal
+ 120.538 load 20.36, a sleep of 100 ms late by up to 3 ms
+ 125.477 s1$ sh -c mkdir -p /tmp/wTERM; cd /tmp/wTERM; timeout -s TERM 7 consul debug -capture=metrics -capture=logs; echo code $?; ls -l | cut -c1-10,45- => 0, 7.24 s
+           o| ==> Starting debugger and capturing static information...
+           o|      Agent Version: '2.1.1'
+           o|           Interval: '30s'
+           o|           Duration: '5m0s'
+           o|             Output: 'consul-debug-2026-12-31T10-34-53Z.tar.gz'
+           o|            Capture: 'metrics, logs'
+           o| ==> Beginning capture interval 2026-12-31 10:34:53.621592618 +0000 UTC (0)
+           o| ==> Capture successful 2026-12-31 10:34:53.62164602 +0000 UTC (0)
+           o|     Saved debug archive: consul-debug-2026-12-31T10-34-53Z.tar.gz
+           o| code 0
+           o| total 4
+           o| -rw-------Dec 31 10:35 consul-debug-2026-12-31T10-34-53Z.tar.gz
+           e| ==> Error encountered during collection: stopping collection due to shutdown signal
+ 132.717 === profiles by hand: on s1 (enable_debug) and on c1
+ 132.720 s1: GET /debug/pprof/ -> 200 text/html; charset=utf-8 0.0 s, 2600 bytes
+ 132.726 s1: GET /debug/pprof/heap -> 200 application/octet-stream 0.0 s, 20495 bytes
+ 132.744 s1: GET /debug/pprof/goroutine -> 200 application/octet-stream 0.0 s, 15487 bytes
+ 132.746 s1: GET /debug/pprof/cmdline -> 200 text/plain; charset=utf-8 0.0 s, 395 bytes, with the gossip key
+ 132.748 s1: GET /debug/pprof/symbol -> 200 text/plain; charset=utf-8 0.0 s, 15 bytes
+ 133.753 s1: GET /debug/pprof/profile?seconds=1 -> 200 application/octet-stream 1.0 s, 206 bytes
+ 134.765 s1: GET /debug/pprof/trace?seconds=1 -> 200 application/octet-stream 1.0 s, 79374 bytes
+ 134.770 s1: GET /debug/pprof/nosuch -> 404 text/plain; charset=utf-8 0.0 s, 16 bytes
+ 134.774 c1: GET /debug/pprof/ -> 404 None 0.0 s, 0 bytes
+ 134.781 c1: GET /debug/pprof/heap -> 404 None 0.0 s, 0 bytes
+ 134.785 c1: GET /debug/pprof/goroutine -> 404 None 0.0 s, 0 bytes
+ 134.789 c1: GET /debug/pprof/cmdline -> 404 None 0.0 s, 0 bytes
+ 134.792 c1: GET /debug/pprof/symbol -> 404 None 0.0 s, 0 bytes
+ 134.797 c1: GET /debug/pprof/profile?seconds=1 -> 404 None 0.0 s, 0 bytes
+ 134.801 c1: GET /debug/pprof/trace?seconds=1 -> 404 None 0.0 s, 0 bytes
+ 134.804 c1: GET /debug/pprof/nosuch -> 404 None 0.0 s, 0 bytes

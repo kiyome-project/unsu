@@ -304,12 +304,12 @@ class Lab:
         with self.lock:
             self.lines.append((at, f"{at - self.t0:8.3f} {text}"))
 
-    def agent(self, n, ip, *args, server=False, join=(), files=None, mem="1g", create=()):
-        """Starts an agent; files: name to text, in /consul/config if the name is not a path; create: more flags for podman."""
+    def agent(self, n, ip, *args, server=False, join=(), files=None, mem="1g", create=(), level="debug"):
+        """Starts an agent; files: name to text, in /consul/config if the name is not a path; create: more flags for podman; level: None for no flag, as a flag wins over a file."""
         self.agents[n] = self.p + str(ip)
         i = len(self.agents)
         podman("create", "--name", self.pre + n, "--hostname", n, "--network", self.net, "--ip", self.agents[n], "--memory", mem, "--log-driver", "k8s-file", *create, self.image,
-               "agent", f"-node={n}", f"-node-id=00000000-0000-4000-8000-0000000009{i:02}", "-data-dir=/consul/data", f"-bind={self.agents[n]}", "-client=0.0.0.0", "-log-level=debug",
+               "agent", f"-node={n}", f"-node-id=00000000-0000-4000-8000-0000000009{i:02}", "-data-dir=/consul/data", f"-bind={self.agents[n]}", "-client=0.0.0.0", *([f"-log-level={level}"] if level else []),
                *(["-server"] if server else []), *[f"-retry-join={self.p}{j}" for j in join], *args)
         for name, text in (files or {}).items():
             self.put(n, name, text)
