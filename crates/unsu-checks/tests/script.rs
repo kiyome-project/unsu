@@ -302,8 +302,17 @@ async fn only_its_own_group_is_signalled() {
     }
     assert!(neighbour.try_wait().unwrap().is_none());
     neighbour.kill().await.unwrap();
-    // And none of its own is left behind.
-    assert_eq!(children(), Vec::<String>::new());
+    // And none of its own is left behind: a timeout can come before a program has started.
+    none_is_left(&runner).await;
+}
+
+/// tokio reaps what was dropped when the next child ends.
+async fn none_is_left(runner: &unsu_checks::Runner) {
+    let start = Instant::now();
+    while !children().is_empty() {
+        assert!(start.elapsed() < LONG, "{:?}", children());
+        run(runner, &script("true", S)).await;
+    }
 }
 
 /// The processes whose parent is this one, zombies too.
@@ -403,11 +412,5 @@ async fn a_run_that_is_dropped_kills_its_group() {
     let (pids, runs) = three(&runner, dir.path()).await;
     drop(runs);
     all_end(&pids).await;
-    // tokio reaps them when the next child ends.
-    run(&runner, &script("true", S)).await;
-    let start = Instant::now();
-    while !children().is_empty() {
-        assert!(start.elapsed() < S, "{:?}", children());
-        sleep(5 * MS).await;
-    }
+    none_is_left(&runner).await;
 }
