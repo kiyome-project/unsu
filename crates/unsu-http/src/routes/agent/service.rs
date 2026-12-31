@@ -50,7 +50,9 @@ async fn one((State(api), _, Extension(query), _, uri): Args) -> Result<Response
     let (_, wait) = index_and_wait(&query)?;
     // 16 digits, zeros in front too. ruling: M9-Q10
     let digits = |hash: u64| format!("{hash:016x}");
-    if let Some(now) = agent.local().content_hash(&id)
+    // Apart: in the head of the `if` the whole state would live as long as the wait.
+    let now = agent.local().content_hash(&id);
+    if let Some(now) = now
         && query.get("hash") == Some(&*digits(now))
     {
         tokio::select! {

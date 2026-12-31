@@ -4,7 +4,7 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use axum::Router;
@@ -15,7 +15,7 @@ use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
 use serde_json::{Value, json};
 use tokio::time::Instant;
-use unsu_agent::{Agent, Client, Own, RedbStore};
+use unsu_agent::{Agent, Change, Client, Now, Own, RedbStore, Saved, Service, Store, StoreError};
 use unsu_http::{Api, router};
 use unsu_server::Gossip;
 
@@ -431,10 +431,13 @@ async fn hash(app: &Router) -> String {
 
 /// A client agent `node` without a server, whose services are in `dir`.
 async fn alone(dir: &Path, node: &str) -> (Router, Agent, Api) {
+    alone_with(dir, node, Arc::new(RedbStore::open(dir).unwrap())).await
+}
+
+async fn alone_with(dir: &Path, node: &str, store: Arc<dyn Store>) -> (Router, Agent, Api) {
     let hcl = format!("datacenter = \"{node}-dc\"\nnode_name = \"{node}\"\n");
     let cfg = support::config(dir, "", &hcl);
     let client = Client::of(TokioNet, Arc::clone(&cfg), Vec::new());
-    let store = Arc::new(RedbStore::open(dir).unwrap());
     let with = (Arc::clone(&cfg), Own::new(&cfg, 7));
     let started = Agent::start(
         client.clone().into(),
@@ -665,6 +668,48 @@ async fn waits_as_recorded() {
     let ((took, a), ()) = tokio::join!(timed(&app, &waits), stops);
     assert!((1.0..1.1).contains(&took.as_secs_f64()), "{took:?}");
     assert_eq!(a.header("x-consul-contenthash"), Some(&*own));
+}
+
+/// Knows whether the services that it was given are still in memory.
+#[derive(Default)]
+struct Watching(Mutex<Vec<Weak<Service>>>);
+
+impl Store for Watching {
+    fn load(&self, _: Now) -> Result<Saved, StoreError> {
+        Ok(Saved::default())
+    }
+
+    fn commit(&self, change: &Change, _: bool) -> Result<(), StoreError> {
+        let services = change.services.values().flatten().map(Arc::downgrade);
+        self.0.lock().unwrap().extend(services);
+        Ok(())
+    }
+}
+
+// Else each waiter can keep another whole state, up to the longest wait.
+// req: BQ-3
+#[tokio::test(start_paused = true)]
+async fn a_waiter_keeps_no_old_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Watching::default());
+    let (app, _agent, _) = alone_with(dir.path(), "n1", store.clone()).await;
+    let there = || {
+        let services = store.0.lock().unwrap();
+        let there = services.iter().map(|s| s.strong_count() > 0);
+        there.collect::<Vec<_>>()
+    };
+    done(&app, SERVICE, web(&json!({}))).await;
+    done(&app, SERVICE, r#"{"Name": "other"}"#).await;
+    let path = format!("{WEB}?wait=1m&hash={}", hash(&app).await);
+    let job = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(there(), [true, true]);
+        done(&app, SERVICE, r#"{"Name": "other", "Port": 5}"#).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(there(), [true, false, true]);
+    };
+    let ((took, _), ()) = tokio::join!(timed(&app, &path), job);
+    assert!(took >= Duration::from_secs(60), "{took:?}");
 }
 
 // ruling: M9-Q14
