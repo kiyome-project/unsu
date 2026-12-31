@@ -111,7 +111,7 @@ IDs and names are the v1.16.1 message-type constants (`agent/structs/structs.go`
 | 41 | RaftLogVerifierCheckpoint | RaftLogVerifierCheckpoint | none (no-op on the FSM; used by the log verifier) | not persisted | no |
 | 42 | ResourceOperationType | Resource | opaque bytes handed to the resource storage backend | opaque bytes, one per resource | no |
 | 43 | UpdateVirtualIPRequestType | UpdateManualVirtualIPRequestType | ServiceVirtualIP | not persisted | no |
-| 45 | *not in v1.16.1* | *not seen* | the feature gates, `agent-operations.md` 11.3 (2.1.1, in the Raft log with the flag of 5.1: byte `0xad`) | not as 45: kept as type 31, `feature-gates-state` | yes |
+| 45 | *not in v1.16.1* | (no label seen) | the feature gates, `agent-operations.md` 11.3 (2.1.1, in the Raft log with the flag of 5.1: byte `0xad`) | not as 45: kept as type 31, `feature-gates-state` | yes |
 
 The v1.16.1 source marks the constants as stored in snapshots: IDs are append-only, so an ID never changes meaning. 4 and 10 are named but have no working handler in OSS; 41 is a Raft log marker. The ID list ends at 43 in v1.16.1.
 
