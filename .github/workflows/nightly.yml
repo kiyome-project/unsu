@@ -252,7 +252,6 @@ jobs:
             target/compat/cli-server/
             target/compat/cli-logs/
 
-  # SNAP-004: a snapshot of Consul in unsu, and the one of unsu in Consul.
   # WIRE-001, WIRE-002, ECO-001: the same scenarios, queries and commands through a client agent, as they were
   # recorded. The commands through an agent of Consul at servers of unsu are the job compat-cli.
   compat-mixed:
@@ -313,6 +312,7 @@ jobs:
           name: streaming
           path: target/m10/logs/
 
+  # SNAP-004: a snapshot of Consul in unsu, and the one of unsu in Consul.
   compat-snapshot:
     runs-on: ubuntu-24.04
     timeout-minutes: 35

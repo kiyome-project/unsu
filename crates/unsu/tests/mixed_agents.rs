@@ -297,6 +297,11 @@ fn a_new_address(client: Program, servers: Program, port: u16) {
         std::thread::sleep(Duration::from_secs(1));
     };
     println!("{client:?} at {servers:?}: there after {there:?}, ended before: {ends:?}");
+    // Started at once it ends, and docs/operating.md says how.
+    assert!(
+        !ends.is_empty() && ends.iter().all(|(_, code)| *code == Some(1)),
+        "{ends:?}"
+    );
 }
 
 // req: AGT-002
