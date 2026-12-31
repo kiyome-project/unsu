@@ -15,6 +15,14 @@ mod plan;
 mod rows;
 mod servers;
 mod store;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the views of M12 Task 6 use it")
+)]
+mod stream;
+#[cfg(test)]
+#[path = "../../unsu-server/tests/support/mod.rs"]
+mod support;
 mod sync;
 mod upstream;
 

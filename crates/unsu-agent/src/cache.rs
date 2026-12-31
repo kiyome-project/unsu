@@ -34,7 +34,7 @@ use crate::{Client, Upstream};
 const FOLLOWING: usize = 256;
 const KEPT: usize = 1024;
 /// The bytes of all answers and their keys, and of one.
-const BYTES: usize = 128 << 20;
+pub(crate) const BYTES: usize = 128 << 20;
 const ENTRY: usize = 8 << 20;
 /// What an entry takes beside its answer and its key.
 const OVERHEAD: usize = 1 << 10;
@@ -139,8 +139,29 @@ impl Account {
         taken.ok().map(|_| Held(self.clone(), n))
     }
 
-    fn used(&self) -> usize {
+    /// Nothing of it, to [`Held::resize`].
+    pub(crate) fn none(&self) -> Held {
+        Held(self.clone(), 0)
+    }
+
+    pub(crate) fn used(&self) -> usize {
         self.0.load(Ordering::Acquire)
+    }
+}
+
+impl Held {
+    /// Has `n` from now on, less at once and more if there are at most `most` in use then.
+    pub(crate) fn resize(&mut self, n: usize, most: usize) -> bool {
+        if let Some(more) = n.checked_sub(self.1) {
+            let Some(mut more) = self.0.take(more, most) else {
+                return false;
+            };
+            more.1 = 0;
+        } else {
+            self.0.0.fetch_sub(self.1 - n, Ordering::AcqRel);
+        }
+        self.1 = n;
+        true
     }
 }
 

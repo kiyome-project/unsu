@@ -177,7 +177,8 @@ pub async fn chosen(
     let kind = if filter.is_some() {
         Kind::Filter
     } else {
-        Kind::from(many(&rows) || (needs_place() && rows.len() >= MANY_FOR_DNS))
+        let checks = rows.iter().flat_map(|row| row.checks.iter().flatten());
+        Kind::from(many(&rows) || many(checks) || (needs_place() && rows.len() >= MANY_FOR_DNS))
     };
     let kept = offload(kind, || {
         let wanted = wanted_tags(r);

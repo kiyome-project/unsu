@@ -43,6 +43,9 @@ const MAYBE_DONE: &str = "; the write may have been done";
 // ruling: M12-Q19
 const FOLLOWED_REPLY_BUDGET: usize = 64 << 20;
 
+/// A request without fields.
+const NO_FIELDS: &[u8] = &[0x80];
+
 /// How long the search waits once it has tried every server (unsu value).
 const ROUND: Duration = Duration::from_millis(250);
 
@@ -91,7 +94,7 @@ enum Lost {
 
 /// What a server says that could not answer: it found no leader or lost it, or it was full (rulings
 /// M12-Q18, Q20). Those of Consul are recorded.
-const NO_ANSWER: [&str; 10] = [
+const NO_ANSWER: [&str; 11] = [
     NO_PATH,
     NO_SERVERS,
     STOPPED,
@@ -102,6 +105,7 @@ const NO_ANSWER: [&str; 10] = [
     FULL_OF_BYTES,
     // agent.md §7.2
     "EOF",
+    "i/o deadline reached",
     // rpc.md §9.3
     "Raft leader not found in server lookup mapping",
 ];
@@ -205,6 +209,37 @@ impl Client {
     #[must_use]
     pub fn server(&self) -> Option<String> {
         self.0.servers.current()
+    }
+
+    /// Whether `addr` is a server to ask.
+    pub(crate) fn knows(&self, addr: &str) -> bool {
+        self.0.servers.knows(addr)
+    }
+
+    /// The server after `addr`, in the order in which they are asked.
+    pub(crate) fn after(&self, addr: &str) -> Option<String> {
+        self.0.servers.after(addr)
+    }
+
+    /// Ends once `addr` is gone from the pool.
+    pub(crate) async fn gone(&self, addr: &str) {
+        self.0.servers.gone(addr).await;
+    }
+
+    /// A new connection of the type `byte` to the server `addr`.
+    pub(crate) async fn dial_to(&self, addr: &str, byte: u8) -> io::Result<BoxIo> {
+        self.0.forward.dial(addr, byte).await
+    }
+
+    /// Whether the server `addr` says within that time that it knows a leader.
+    pub(crate) async fn has_leader(&self, addr: &str, within: Duration) -> bool {
+        // rpc.md §9.3: a text, empty without one.
+        let asked = self
+            .0
+            .forward
+            .call_to(addr, "Status.Leader", NO_FIELDS, within);
+        let answer = asked.await.map(|body| kiyome_codec::from_slice(&body));
+        matches!(answer, Ok(Ok(leader)) if !String::is_empty(&leader))
     }
 
     /// Only `servers` are there from now on.
@@ -692,6 +727,7 @@ mod tests {
             ),
             // of Consul
             ("EOF", true, false),
+            ("i/o deadline reached", true, false),
             (
                 "rpc error getting client: failed to get conn: x",
                 true,

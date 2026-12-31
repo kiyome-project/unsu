@@ -9,6 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes.workspace = true
+h2.workspace = true
+http.workspace = true
 imbl.workspace = true
 indexmap.workspace = true
 kiyome-codec.workspace = true
@@ -37,10 +40,7 @@ kiyome-testkit.workspace = true
 # whose `Error::may_have_been_done` knows the texts of this one
 unsu-api.workspace = true
 # What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).
-bytes.workspace = true
 flate2.workspace = true
-h2.workspace = true
-http.workspace = true
 jiff.workspace = true
 kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-raft.workspace = true

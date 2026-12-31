@@ -10,6 +10,7 @@ use prost::encoding::{encode_varint, encoded_len_varint};
 use unsu_structs as state;
 use unsu_structs::go::Opaque;
 
+mod elements;
 mod read;
 
 /// The path of the method (`agent.md` §11.1).
