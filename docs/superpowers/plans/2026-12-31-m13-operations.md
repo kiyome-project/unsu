@@ -157,7 +157,7 @@ kiyome-crates/crates/kiyome-gossip/src/pool.rs        Pool::key_op, answering
 crates/unsu/src/logging.rs, logfile.rs                level handle, targets, JSON, monitors; rotation
 crates/unsu/src/operate.rs                            Operate of the binary: reload, leave, monitor
 crates/unsu-config/src/live.rs                        Live, Config::reloaded
-crates/unsu-sys/src/metrics.rs                        the registry (or where `xtask layers` lets all use it)
+crates/unsu-telemetry/src/metrics.rs                  the registry (the crate is there, layer 1)
 crates/unsu-http/src/routes/agent/{operate,metrics}.rs, routes/operator/{keyring,usage,feature}.rs
 crates/unsu-server/src/{keyring.rs,endpoints/{operator,internal}.rs}
 crates/unsu-agent/src/{files,sync}.rs                 the set of files changes
@@ -270,7 +270,7 @@ pub trait Operate: Send + Sync {
 
 **Requirements:** API-009. **Rulings:** Q14.
 
-**Files:** Create: `crates/unsu-sys/src/metrics.rs`, `crates/unsu-http/src/routes/agent/metrics.rs`. Modify: `crates/unsu-http/src/lib.rs`, `crates/unsu-agent/src/client.rs`, `crates/unsu-config/src/{keys,config}.rs`, `crates/unsu/src/agent.rs`.
+**Files:** Create: `crates/unsu-telemetry/src/metrics.rs`, `crates/unsu-http/src/routes/agent/metrics.rs`. Modify: `crates/unsu-http/src/lib.rs`, `crates/unsu-agent/src/client.rs`, `crates/unsu-config/src/{keys,config}.rs`, `crates/unsu/src/agent.rs`.
 
 - [ ] **Step 1: failing tests:** `the_form_is_the_recorded_one` (keys and their order, indentation, `Timestamp`), `the_last_interval_that_is_over`, `the_first_one_grows`, `the_host_name_is_in_gauges_only`, `prometheus_only_with_retention` (three requests of §5), `the_text_is_valid_exposition` (label values with quotes and newlines), `a_path_is_a_template` (10 000 different URLs make no new series), `too_many_series_are_one`, `a_stream_gives_one_object_for_each_interval`, `a_slow_reader_gets_the_newest`; Stddev of one value is no NaN in JSON.
 - [ ] **Step 2: implement.** Two intervals are kept, no more. A count costs one lock at most and no allocation once its series is there.
