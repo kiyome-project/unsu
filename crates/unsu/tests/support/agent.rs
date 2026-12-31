@@ -1,7 +1,6 @@
 //! `unsu agent` as a process on loopback, for the tests of the binary.
 #![allow(dead_code)] // each test crate uses a different part
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -11,7 +10,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-use crate::support::port;
+pub use crate::support::ports;
 
 /// The most anything here is waited for.
 pub const BOUND: Duration = Duration::from_secs(60);
@@ -40,16 +39,6 @@ pub fn unsu() -> Command {
     // One worker: a start that blocks its thread must not hold up a signal.
     cmd.arg("agent").env("TOKIO_WORKER_THREADS", "1");
     cmd
-}
-
-/// No port twice, which the system may give: the config refuses that.
-pub fn ports() -> [u16; 5] {
-    loop {
-        let ports = std::array::from_fn(|_| port());
-        if HashSet::from(ports).len() == ports.len() {
-            return ports;
-        }
-    }
 }
 
 /// `unsu agent` with `args`, in which `HTTP_PORT` is that of the HTTP API, on loopback `ports`.
