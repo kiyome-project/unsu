@@ -1,0 +1,581 @@
+   9.075 s1: PUT /v1/catalog/register {"Node": "far", "Address": "192.0.2.7", "Service": {"Service": "web", "Port": 87, "Tags": ["t"]}} -> 200 true
+   9.085 s1: POST /v1/query {"Name": "q", "Service": {"Service": "web"}} -> 200 {"ID":"7f05b02b-c70f-c0f7-6986-02781a5bb0a7"}
+  11.092 === first questions
+  11.092 plain: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  11.092 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.093 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.093 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.094 age-alone: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  11.095 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.369 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  11.374 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  11.389 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  11.399 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  11.406 plain: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  11.412 age-alone: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  11.668 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.691 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.718 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.739 age-alone: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  11.745 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  11.752 plain: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  11.957 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 1, 5: "dc1", 10: {1: "none"}}
+  12.000 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 1, 5: "dc1", 10: {1: "none"}}
+  12.037 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 1, 5: "dc1", 10: {1: "none"}}
+  12.084 age-alone: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  12.097 plain: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  12.108 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 1, 5: "dc1", 10: {1: "none"}}
+  12.258 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 2, 5: "dc1", 10: {1: "web"}}
+  12.312 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 2, 5: "dc1", 10: {1: "web"}}
+  12.326 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 2, 5: "dc1", 10: {1: "web"}}
+  12.387 age-alone: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  12.398 plain: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  12.402 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Subscribe{1: 2, 5: "dc1", 10: {1: "web"}}
+  12.558 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far), Catalog.NodeServices(far index 28)
+  12.591 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far), Catalog.NodeServices(far index 28)
+  12.603 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far), Catalog.NodeServices(far index 28)
+  12.684 age-alone: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far)
+  12.713 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far), Catalog.NodeServices(far index 28)
+  12.737 plain: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far)
+  12.861 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none), Catalog.NodeServices(none index 1)
+  12.897 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none), Catalog.NodeServices(none index 1)
+  12.905 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none), Catalog.NodeServices(none index 1)
+  12.959 age-alone: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  13.030 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none), Catalog.NodeServices(none index 1)
+  13.049 plain: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  13.152 max-age: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  13.203 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  13.212 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  13.236 age-alone: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  13.312 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  13.339 plain: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  13.459 max-age: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  13.493 max-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  13.514 cache: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  13.530 age-alone: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  13.629 no-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  13.654 plain: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  13.731 max-age: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  13.794 max-stale: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  13.818 cache: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  13.829 age-alone: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  13.930 no-stale: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  13.960 plain: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  14.296 === again
+  14.296 plain: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  14.297 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  14.299 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  14.301 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  14.301 age-alone: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  14.303 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  14.665 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  14.672 plain: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  14.686 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  14.726 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  14.734 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  14.746 age-alone: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  14.988 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  14.999 plain: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  15.012 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  15.044 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  15.054 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  15.085 age-alone: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  15.271 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.284 plain: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  15.314 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.388 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.398 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.408 age-alone: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  15.551 plain: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  15.559 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.600 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.680 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.689 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  15.699 age-alone: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  15.828 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  15.844 plain: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far)
+  15.869 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  15.963 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  15.972 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  15.997 age-alone: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far)
+  16.126 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  16.137 plain: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  16.152 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  16.232 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  16.244 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  16.273 age-alone: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  16.370 max-age: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  16.403 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  16.422 plain: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  16.495 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  16.520 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  16.540 age-alone: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  16.665 max-age: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  16.690 cache: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  16.698 plain: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  16.770 no-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  16.800 max-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  16.848 age-alone: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  16.956 max-age: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  16.984 cache: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  16.994 plain: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  17.057 no-stale: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  17.076 max-stale: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  17.126 age-alone: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  22.398 === 5 s later
+  22.398 plain: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  22.398 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  22.399 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  22.400 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  22.401 age-alone: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  22.401 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.7; sent nothing
+  22.662 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  22.676 age-alone: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  22.686 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  22.697 plain: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  22.705 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  22.714 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 87 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.7; sent nothing
+  22.951 age-alone: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  22.967 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  22.976 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  22.982 plain: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent Health.ServiceNodes(web)
+  23.004 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  23.012 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.7; sent nothing
+  23.230 age-alone: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  23.251 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.259 plain: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  23.270 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.296 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.322 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.511 age-alone: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  23.515 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.555 plain: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  23.566 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.614 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.631 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  23.779 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  23.818 age-alone: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far)
+  23.833 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  23.844 plain: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent Catalog.NodeServices(far)
+  23.924 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  23.935 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.7; sent nothing
+  24.058 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  24.092 age-alone: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  24.117 plain: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  24.127 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  24.232 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  24.244 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  24.338 max-age: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  24.400 age-alone: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  24.411 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  24.419 plain: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent PreparedQuery.Execute(q)
+  24.519 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  24.561 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  24.646 max-age: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  24.697 age-alone: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  24.707 plain: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  24.715 max-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  24.818 no-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  24.854 cache: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  24.945 max-age: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  24.969 age-alone: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  24.978 plain: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  25.019 max-stale: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  25.119 cache: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  25.139 no-stale: 7.2.0.192.in-addr.arpa 12 -> NOERROR 7.2.0.192.in-addr.arpa PTR far.node.dc1.consul; sent Catalog.ListNodes()
+  25.441 === the address changes: when each agent says so
+  25.441 s1: PUT /v1/catalog/register {"Node": "far", "Address": "192.0.2.8", "Service": {"Service": "web", "Port": 88, "Tags": ["t"]}} -> 200 true
+  25.687    plain: q.query.consul has the new address after 0.2 s
+  25.731    age-alone: web.service.consul has the new address after 0.3 s
+  25.751    max-age: far.node.consul has the new address after 0.3 s
+  25.761    plain: web.service.consul has the new address after 0.3 s
+  25.844    cache: web.service.consul has the new address after 0.4 s
+  25.874    max-age: web.service.consul has the new address after 0.4 s
+  25.998    no-stale: web.service.consul has the new address after 0.5 s
+  26.044    plain: far.node.consul has the new address after 0.6 s
+  26.061    cache: far.node.consul has the new address after 0.6 s
+  26.070    age-alone: far.node.consul has the new address after 0.6 s
+  26.082    max-stale: far.node.consul has the new address after 0.6 s
+  26.095    max-stale: web.service.consul has the new address after 0.6 s
+  26.126    age-alone: q.query.consul has the new address after 0.7 s
+  26.135    no-stale: far.node.consul has the new address after 0.7 s
+  30.196 load 12.19, a sleep of 100 ms late by up to 5 ms
+  33.071    max-age: q.query.consul has the new address after 7.6 s
+  50.537    no-stale: q.query.consul has the old address after 25 s: NOERROR q.query.consul A 192.0.2.7
+  50.559    max-stale: q.query.consul has the old address after 25 s: NOERROR q.query.consul A 192.0.2.7
+  50.623    cache: q.query.consul has the old address after 25 s: NOERROR q.query.consul A 192.0.2.7
+  50.623 === after the change
+  50.624 plain: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent Health.ServiceNodes(web)
+  50.624 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  50.624 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  50.624 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  50.625 age-alone: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent Health.ServiceNodes(web)
+  50.625 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  50.992 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  51.029 age-alone: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent Health.ServiceNodes(web)
+  51.050 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  51.074 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  51.081 plain: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent Health.ServiceNodes(web)
+  51.110 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  51.345 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  51.373 age-alone: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent Health.ServiceNodes(web)
+  51.447 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  51.487 plain: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent Health.ServiceNodes(web)
+  51.498 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  51.512 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  51.713 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  51.731 age-alone: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  51.752 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  51.818 plain: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+  51.855 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  51.870 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  52.106 age-alone: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  52.148 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  52.163 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  52.221 plain: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+  52.283 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  52.310 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  52.486 age-alone: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent Catalog.NodeServices(far)
+  52.572 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  52.577 plain: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent Catalog.NodeServices(far)
+  52.610 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  52.674 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  52.704 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  52.948 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  52.973 age-alone: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  53.000 plain: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+  53.016 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  53.038 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  53.093 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  53.347 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  53.376 plain: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.8; sent PreparedQuery.Execute(q)
+  53.401 age-alone: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.8; sent PreparedQuery.Execute(q)
+  53.486 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  53.515 max-age: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.8; sent PreparedQuery.Execute(q)
+  53.597 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  53.730 max-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  53.757 plain: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  53.826 no-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  53.881 age-alone: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  53.930 cache: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  53.940 max-age: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+  54.147 no-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+  54.166 plain: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+  54.173 max-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+  54.242 age-alone: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+  54.307 max-age: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+  54.323 cache: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+  54.718 === KILL to s1: the only server
+  58.216    s1 has ended, exit code 137
+  59.216 === 1 s without a server
+  59.217 plain: web.service.consul 1 -> SERVFAIL (10.3 s); sent nothing
+  59.217 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  59.217 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  59.217 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  59.217 age-alone: web.service.consul 1 -> SERVFAIL (5.8 s); sent nothing
+  59.218 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  59.556 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  59.579 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  59.606 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  59.730 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  59.921 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  59.948 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  60.032 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  60.119 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  60.281 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.283 load 12.66, a sleep of 100 ms late by up to 5 ms
+  60.314 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.401 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.457 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.680 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.724 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.734 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  60.854 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  61.010 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  61.069 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  61.118 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  61.220 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  61.294 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  61.397 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  61.442 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  61.539 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  61.618 max-age: q.query.consul 1 -> SERVFAIL; sent nothing
+  61.710 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  61.816 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  61.863 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  61.941 max-age: none.query.consul 1 -> SERVFAIL; sent nothing
+  62.065 max-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+  62.218 no-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+  62.254 cache: none.query.consul 1 -> SERVFAIL; sent nothing
+  62.336 max-age: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  62.375 max-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  62.532 no-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  62.585 cache: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  65.080 age-alone: web.service.consul 33 -> SERVFAIL; sent nothing
+  65.348 age-alone: t.web.service.consul 1 -> SERVFAIL; sent nothing
+  65.621 age-alone: none.service.consul 1 -> SERVFAIL; sent nothing
+  65.860 age-alone: web.connect.consul 1 -> SERVFAIL; sent nothing
+  66.134 age-alone: far.node.consul 1 -> SERVFAIL; sent nothing
+  66.385 age-alone: none.node.consul 1 -> SERVFAIL; sent nothing
+  66.670 age-alone: q.query.consul 1 -> SERVFAIL; sent nothing
+  66.939 age-alone: none.query.consul 1 -> SERVFAIL; sent nothing
+  67.195 age-alone: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  69.663 plain: web.service.consul 33 -> SERVFAIL; sent nothing
+  69.959 plain: t.web.service.consul 1 -> SERVFAIL; sent nothing
+  70.229 plain: none.service.consul 1 -> SERVFAIL; sent nothing
+  70.506 plain: web.connect.consul 1 -> SERVFAIL; sent nothing
+  70.787 plain: far.node.consul 1 -> SERVFAIL; sent nothing
+  71.043 plain: none.node.consul 1 -> SERVFAIL; sent nothing
+  71.322 plain: q.query.consul 1 -> SERVFAIL; sent nothing
+  71.576 plain: none.query.consul 1 -> SERVFAIL; sent nothing
+  71.813 plain: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  72.089 === 8 s without a server
+  72.089 plain: web.service.consul 1 -> SERVFAIL; sent nothing
+  72.090 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  72.090 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  72.090 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  72.090 age-alone: web.service.consul 1 -> SERVFAIL; sent nothing
+  72.091 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  72.415 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  72.455 age-alone: web.service.consul 33 -> SERVFAIL; sent nothing
+  72.487 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  72.543 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  72.556 plain: web.service.consul 33 -> SERVFAIL; sent nothing
+  72.567 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  72.741 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  72.755 age-alone: t.web.service.consul 1 -> SERVFAIL; sent nothing
+  72.816 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  72.921 plain: t.web.service.consul 1 -> SERVFAIL; sent nothing
+  72.947 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  72.960 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  73.076 age-alone: none.service.consul 1 -> SERVFAIL; sent nothing
+  73.099 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.187 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.287 plain: none.service.consul 1 -> SERVFAIL; sent nothing
+  73.298 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.330 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.435 age-alone: web.connect.consul 1 -> SERVFAIL; sent nothing
+  73.478 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.516 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.630 plain: web.connect.consul 1 -> SERVFAIL; sent nothing
+  73.691 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.738 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  73.822 age-alone: far.node.consul 1 -> SERVFAIL; sent nothing
+  73.868 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  73.881 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  73.977 plain: far.node.consul 1 -> SERVFAIL; sent nothing
+  74.046 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  74.125 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  74.190 age-alone: none.node.consul 1 -> SERVFAIL; sent nothing
+  74.243 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  74.264 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  74.271 plain: none.node.consul 1 -> SERVFAIL; sent nothing
+  74.383 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  74.471 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  74.556 age-alone: q.query.consul 1 -> SERVFAIL; sent nothing
+  74.581 max-age: q.query.consul 1 -> SERVFAIL; sent nothing
+  74.613 plain: q.query.consul 1 -> SERVFAIL; sent nothing
+  74.659 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  74.745 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  74.796 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  74.880 age-alone: none.query.consul 1 -> SERVFAIL; sent nothing
+  74.957 max-age: none.query.consul 1 -> SERVFAIL; sent nothing
+  75.034 max-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+  75.062 plain: none.query.consul 1 -> SERVFAIL; sent nothing
+  75.075 cache: none.query.consul 1 -> SERVFAIL; sent nothing
+  75.138 no-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+  75.266 age-alone: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  75.280 max-age: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  75.398 plain: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  75.406 max-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  75.417 no-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  75.435 cache: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  88.216 === 30 s without a server
+  88.217 plain: web.service.consul 1 -> SERVFAIL; sent nothing
+  88.217 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  88.217 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  88.217 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  88.218 age-alone: web.service.consul 1 -> SERVFAIL; sent nothing
+  88.218 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+  88.578 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  88.594 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  88.596 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  88.611 plain: web.service.consul 33 -> SERVFAIL; sent nothing
+  88.630 age-alone: web.service.consul 33 -> SERVFAIL; sent nothing
+  88.635 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+  88.893 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  88.903 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  88.929 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  88.975 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+  88.984 age-alone: t.web.service.consul 1 -> SERVFAIL; sent nothing
+  89.004 plain: t.web.service.consul 1 -> SERVFAIL; sent nothing
+  89.191 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.208 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.243 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.334 age-alone: none.service.consul 1 -> SERVFAIL; sent nothing
+  89.357 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.370 plain: none.service.consul 1 -> SERVFAIL; sent nothing
+  89.532 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.539 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.601 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.645 age-alone: web.connect.consul 1 -> SERVFAIL; sent nothing
+  89.700 plain: web.connect.consul 1 -> SERVFAIL; sent nothing
+  89.755 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  89.923 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  89.985 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  89.990 age-alone: far.node.consul 1 -> SERVFAIL; sent nothing
+  90.035 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  90.075 plain: far.node.consul 1 -> SERVFAIL; sent nothing
+  90.123 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+  90.252 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  90.338 age-alone: none.node.consul 1 -> SERVFAIL; sent nothing
+  90.339 load 11.91, a sleep of 100 ms late by up to 3 ms
+  90.378 plain: none.node.consul 1 -> SERVFAIL; sent nothing
+  90.392 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  90.438 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  90.537 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+  90.566 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  90.653 age-alone: q.query.consul 1 -> SERVFAIL; sent nothing
+  90.763 plain: q.query.consul 1 -> SERVFAIL; sent nothing
+  90.771 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  90.798 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+  90.934 cache: none.query.consul 1 -> SERVFAIL; sent nothing
+  90.962 max-age: q.query.consul 1 -> SERVFAIL; sent nothing
+  91.043 age-alone: none.query.consul 1 -> SERVFAIL; sent nothing
+  91.088 no-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+  91.125 plain: none.query.consul 1 -> SERVFAIL; sent nothing
+  91.149 max-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+  91.260 cache: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  91.297 max-age: none.query.consul 1 -> SERVFAIL; sent nothing
+  91.385 age-alone: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  91.398 no-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  91.422 plain: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  91.539 max-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+  91.629 max-age: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 120.393 load 10.52, a sleep of 100 ms late by up to 14 ms
+ 148.217 === 90 s without a server
+ 148.217 plain: web.service.consul 1 -> SERVFAIL; sent nothing
+ 148.217 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+ 148.217 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+ 148.217 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+ 148.218 age-alone: web.service.consul 1 -> SERVFAIL; sent nothing
+ 148.218 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.8; sent nothing
+ 148.467 plain: web.service.consul 33 -> SERVFAIL; sent nothing
+ 148.498 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+ 148.510 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+ 148.517 age-alone: web.service.consul 33 -> SERVFAIL; sent nothing
+ 148.525 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+ 148.578 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 88 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.8; sent nothing
+ 148.728 plain: t.web.service.consul 1 -> SERVFAIL; sent nothing
+ 148.790 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+ 148.830 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+ 148.846 age-alone: t.web.service.consul 1 -> SERVFAIL; sent nothing
+ 148.897 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+ 148.913 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.8; sent nothing
+ 149.023 plain: none.service.consul 1 -> SERVFAIL; sent nothing
+ 149.080 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.106 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.183 age-alone: none.service.consul 1 -> SERVFAIL; sent nothing
+ 149.194 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.210 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.343 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.370 plain: web.connect.consul 1 -> SERVFAIL; sent nothing
+ 149.416 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.490 age-alone: web.connect.consul 1 -> SERVFAIL; sent nothing
+ 149.569 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.589 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 149.661 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+ 149.700 plain: far.node.consul 1 -> SERVFAIL; sent nothing
+ 149.755 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+ 149.806 age-alone: far.node.consul 1 -> SERVFAIL; sent nothing
+ 149.909 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+ 149.936 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.8; sent nothing
+ 150.026 plain: none.node.consul 1 -> SERVFAIL; sent nothing
+ 150.063 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 150.087 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 150.149 age-alone: none.node.consul 1 -> SERVFAIL; sent nothing
+ 150.224 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 150.258 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 150.316 plain: q.query.consul 1 -> SERVFAIL; sent nothing
+ 150.399 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+ 150.424 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+ 150.435 load 9.69, a sleep of 100 ms late by up to 8 ms
+ 150.447 age-alone: q.query.consul 1 -> SERVFAIL; sent nothing
+ 150.537 max-age: q.query.consul 1 -> SERVFAIL; sent nothing
+ 150.605 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+ 150.643 plain: none.query.consul 1 -> SERVFAIL; sent nothing
+ 150.746 age-alone: none.query.consul 1 -> SERVFAIL; sent nothing
+ 150.768 cache: none.query.consul 1 -> SERVFAIL; sent nothing
+ 150.781 max-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+ 150.840 max-age: none.query.consul 1 -> SERVFAIL; sent nothing
+ 150.930 plain: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 150.959 no-stale: none.query.consul 1 -> SERVFAIL; sent nothing
+ 151.123 age-alone: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 151.151 max-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 151.163 cache: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 151.278 max-age: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 151.330 no-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent nothing
+ 151.646 === s1 starts
+ 158.933 s1: PUT /v1/catalog/register {"Node": "far", "Address": "192.0.2.9", "Service": {"Service": "web", "Port": 89, "Tags": ["t"]}} -> 200 true
+ 178.940 === the server is back for 20 s, and the address is another
+ 178.941 plain: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.9; sent Health.ServiceNodes(web)
+ 178.941 cache: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.9; sent nothing
+ 178.941 max-age: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.9; sent nothing
+ 178.942 no-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.9; sent nothing
+ 178.943 age-alone: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.9; sent Health.ServiceNodes(web)
+ 178.944 max-stale: web.service.consul 1 -> NOERROR web.service.consul A 192.0.2.9; sent nothing
+ 179.181 age-alone: web.service.consul 33 -> NOERROR web.service.consul SRV 89 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.9; sent Health.ServiceNodes(web)
+ 179.186 plain: web.service.consul 33 -> NOERROR web.service.consul SRV 89 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.9; sent Health.ServiceNodes(web)
+ 179.192 cache: web.service.consul 33 -> NOERROR web.service.consul SRV 89 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.9; sent nothing
+ 179.199 no-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 89 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.9; sent nothing
+ 179.205 max-age: web.service.consul 33 -> NOERROR web.service.consul SRV 89 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.9; sent nothing
+ 179.217 max-stale: web.service.consul 33 -> NOERROR web.service.consul SRV 89 far.node.dc1.consul; far.node.dc1.consul A 192.0.2.9; sent nothing
+ 179.441 no-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.9; sent nothing
+ 179.450 max-age: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.9; sent nothing
+ 179.456 age-alone: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.9; sent Health.ServiceNodes(web)
+ 179.464 cache: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.9; sent nothing
+ 179.470 plain: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.9; sent Health.ServiceNodes(web)
+ 179.495 max-stale: t.web.service.consul 1 -> NOERROR t.web.service.consul A 192.0.2.9; sent nothing
+ 179.701 no-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 179.707 max-age: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 179.715 max-stale: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 179.723 age-alone: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+ 179.729 cache: none.service.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 179.736 plain: none.service.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(none)
+ 179.977 no-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 179.985 max-age: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 179.993 cache: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 180.000 max-stale: web.connect.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 180.009 age-alone: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+ 180.014 plain: web.connect.consul 1 -> NXDOMAIN consul type 6; sent Health.ServiceNodes(web)
+ 180.250 max-age: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.9; sent nothing
+ 180.254 no-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.9; sent nothing
+ 180.262 age-alone: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.9; sent Catalog.NodeServices(far)
+ 180.269 cache: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.9; sent nothing
+ 180.279 max-stale: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.9; sent nothing
+ 180.305 plain: far.node.consul 1 -> NOERROR far.node.consul A 192.0.2.9; sent Catalog.NodeServices(far)
+ 180.475 load 8.53, a sleep of 100 ms late by up to 2 ms
+ 180.516 max-age: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 180.528 no-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 180.534 age-alone: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+ 180.543 max-stale: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 180.552 cache: none.node.consul 1 -> NXDOMAIN consul type 6; sent nothing
+ 180.559 plain: none.node.consul 1 -> NXDOMAIN consul type 6; sent Catalog.NodeServices(none)
+ 180.776 max-age: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.9; sent PreparedQuery.Execute(q)
+ 180.807 age-alone: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.9; sent PreparedQuery.Execute(q)
+ 180.817 no-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+ 180.835 max-stale: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+ 180.838 cache: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.7; sent nothing
+ 180.849 plain: q.query.consul 1 -> NOERROR q.query.consul A 192.0.2.9; sent PreparedQuery.Execute(q)
+ 181.041 max-age: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+ 181.052 age-alone: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+ 181.077 no-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+ 181.099 max-stale: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+ 181.114 cache: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+ 181.124 plain: none.query.consul 1 -> NXDOMAIN consul type 6; sent PreparedQuery.Execute(none)
+ 181.299 age-alone: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+ 181.307 max-age: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+ 181.321 no-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+ 181.353 max-stale: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+ 181.374 cache: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)
+ 181.391 plain: 7.2.0.192.in-addr.arpa 12 -> NXDOMAIN consul type 6; sent Catalog.ListNodes(), Catalog.ServiceNodes(192.0.2.7)

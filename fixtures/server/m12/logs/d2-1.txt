@@ -1,0 +1,139 @@
+  10.506 === which routes know a hash: without, with a wrong one, with their own for 2 s
+  12.602 agent/service/web: 200, header 29395f8e28ef3018; wrong hash 0.0 s 200; own hash 2.1 s 200 29395f8e28ef3018
+  12.607 agent/services: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.611 agent/checks: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.616 agent/health/service/id/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.620 agent/health/service/name/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.627 agent/self: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.631 agent/members: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.648 agent/host: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.651 agent/version: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.654 agent/metrics: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.658 agent/connect/ca/roots: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.665 agent/connect/ca/leaf/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.670 catalog/service/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.674 catalog/services: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.680 catalog/node/c1: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.684 catalog/node-services/c1: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.688 health/service/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.691 health/checks/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.696 health/node/c1: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.700 kv/x: 404, header None; wrong hash 0.0 s 404; own hash 0.0 s 404 None
+  12.704 config/service-defaults/web: 404, header None; wrong hash 0.0 s 404; own hash 0.0 s 404 None
+  12.708 discovery-chain/web: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.712 query/q/execute: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.715 event/list: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.718 session/list: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.721 status/leader: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.725 coordinate/nodes: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.732 internal/ui/services: 200, header None; wrong hash 0.0 s 200; own hash 0.0 s 200 None
+  12.734    headers and body: {"Content-Type": "application/json", "Vary": "Accept-Encoding", "X-Consul-Contenthash": "29395f8e28ef3018", "X-Consul-Default-Acl-Policy": "allow", "Date": "Thu, 31 Dec 2026 08:27:31 GMT", "Content-Length": "326", "Connection": "close"} {"ID":"web","Service":"web","Tags":["a","b"],"Meta":{"k":"v","l":"w"},"Port":80,"Address":"192.0.2.1","TaggedAddresses":{"lan_ipv4":{"Address":"192.0.2.1","Port":80},"wan_ipv4":{"Address":"192.0.2.1","Port":80}},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"ContentHash":"29395f8e28ef3018","Datacenter":"dc1"}
+  12.735 === the parameter
+  12.735 c1 agent/service/web?hash=29395f8e28ef3018&wait=0s -> 0 no headers; 30.10 s; no answer: timed out
+  30.175 load 5.65, a sleep of 100 ms late by up to 1 ms
+  42.833 c1 agent/service/web?hash=29395f8e28ef3018&wait=1ms -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  42.836 c1 agent/service/web?hash=29395f8e28ef3018&wait=1 -> 400 no headers; 0.00 s; Invalid wait time
+  42.838 c1 agent/service/web?hash=29395f8e28ef3018&wait=abc -> 400 no headers; 0.00 s; Invalid wait time
+  42.840 c1 agent/service/web?hash=29395f8e28ef3018&wait=-1s -> 0 no headers; 30.10 s; no answer: timed out
+  60.211 load 7.48, a sleep of 100 ms late by up to 1 ms
+  72.941 c1 agent/service/web?hash=29395f8e28ef3018&wait=4s -> 200 hash 29395f8e28ef3018; 4.23 s; port 80
+  77.174 c1 agent/service/web?hash=&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  77.176 c1 agent/service/web?hash&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  77.177 c1 agent/service/web?hash=29395F8E28EF3018&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  77.179 c1 agent/service/web?hash=29395f8e&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  77.180 c1 agent/service/web?hash=%2029395f8e28ef3018&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  77.181 c1 agent/service/web?hash=x&hash=29395f8e28ef3018&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  77.182 c1 agent/service/web?hash=29395f8e28ef3018&hash=x&wait=2s -> 200 hash 29395f8e28ef3018; 2.11 s; port 80
+  79.295 c1 agent/service/web?HASH=29395f8e28ef3018&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  79.296 c1 agent/service/web?index=1&wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  79.298 c1 agent/service/web?index=abc&hash=29395f8e28ef3018&wait=2s -> 400 no headers; 0.00 s; Invalid index
+  79.299 c1 agent/service/web?hash=29395f8e28ef3018&wait=2s&stale -> 200 hash 29395f8e28ef3018; 2.09 s; port 80
+  81.388 c1 agent/service/web?hash=29395f8e28ef3018&wait=2s&cached -> 200 hash 29395f8e28ef3018; 2.04 s; port 80
+  83.426 c1 agent/service/web?hash=29395f8e28ef3018&wait=2s&pretty -> 200 hash 29395f8e28ef3018; 2.11 s; port 80
+  85.538 c1 agent/service/web?hash=29395f8e28ef3018&wait=2s&filter=Port==1 -> 200 hash 29395f8e28ef3018; 2.05 s; port 80
+  87.588 c1 agent/service/web?hash=29395f8e28ef3018&wait=2s&dc=nope -> 200 hash 29395f8e28ef3018; 2.07 s; port 80
+  89.660 c1 agent/service/web?wait=2s -> 200 hash 29395f8e28ef3018; 0.00 s; port 80
+  89.663 c1 agent/service/nope?hash=29395f8e28ef3018&wait=2s -> 404 no headers; 0.00 s; unknown service ID: nope
+  89.668 HEAD: 405 no headers; 0.00 s;
+  89.668 === what changes the hash; and whether one who waits with the hash of BASE wakes
+  90.245 load 8.60, a sleep of 100 ms late by up to 2 ms
+  93.579 the same again: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.08 s with 29395f8e28ef3018
+  94.231 tags in another order: 200  hash 29395f8e28ef3018 -> 6f8c654ee68bb27b ANOTHER; the waiter came after 0.52 s with 6f8c654ee68bb27b
+  94.869 a tag twice: 200  hash 29395f8e28ef3018 -> 293b84bfed36d3f0 ANOTHER; the waiter came after 0.51 s with 293b84bfed36d3f0
+  95.493 another tag: 200  hash 29395f8e28ef3018 -> bf6250c86308214 ANOTHER; the waiter came after 0.51 s with bf6250c86308214
+  96.128 no tags: 200  hash 29395f8e28ef3018 -> a317cc392084f872 ANOTHER; the waiter came after 0.51 s with a317cc392084f872
+  96.753 tags []: 200  hash 29395f8e28ef3018 -> a317cc392084f872 ANOTHER; the waiter came after 0.51 s with a317cc392084f872
+  98.918 meta in another order: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.05 s with 29395f8e28ef3018
+  99.540 another meta: 200  hash 29395f8e28ef3018 -> 260b6d6b7fbc805b ANOTHER; the waiter came after 0.51 s with 260b6d6b7fbc805b
+ 100.158 no meta: 200  hash 29395f8e28ef3018 -> 9e6df256ee2b382c ANOTHER; the waiter came after 0.51 s with 9e6df256ee2b382c
+ 100.782 meta {}: 200  hash 29395f8e28ef3018 -> 9e6df256ee2b382c ANOTHER; the waiter came after 0.51 s with 9e6df256ee2b382c
+ 101.411 port: 200  hash 29395f8e28ef3018 -> 800b5d584bcb4cc1 ANOTHER; the waiter came after 0.51 s with 800b5d584bcb4cc1
+ 102.034 no port: 200  hash 29395f8e28ef3018 -> 8a25b32fcd648ed5 ANOTHER; the waiter came after 0.51 s with 8a25b32fcd648ed5
+ 102.659 address: 200  hash 29395f8e28ef3018 -> 46a8c2c6d3b19015 ANOTHER; the waiter came after 0.51 s with 46a8c2c6d3b19015
+ 103.303 no address: 200  hash 29395f8e28ef3018 -> 99b20cb487c4d69 ANOTHER; the waiter came after 0.53 s with 99b20cb487c4d69
+ 103.963 EnableTagOverride: 200  hash 29395f8e28ef3018 -> 3839c31b3b8f5473 ANOTHER; the waiter came after 0.51 s with 3839c31b3b8f5473
+ 106.133 weights 1 1, the default: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.05 s with 29395f8e28ef3018
+ 106.752 weights: 200  hash 29395f8e28ef3018 -> 4d89d53a6c45de72 ANOTHER; the waiter came after 0.51 s with 4d89d53a6c45de72
+ 107.391 tagged address: 200  hash 29395f8e28ef3018 -> c047b8110b7a5839 ANOTHER; the waiter came after 0.53 s with c047b8110b7a5839
+ 108.021 another name: 200  hash 29395f8e28ef3018 -> d9ba5ba10dc9811 ANOTHER; the waiter came after 0.51 s with d9ba5ba10dc9811
+ 110.237 token: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.09 s with 29395f8e28ef3018
+ 112.503 a check: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.12 s with 29395f8e28ef3018
+ 114.677 a check, passing: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.04 s with 29395f8e28ef3018
+ 116.107 Connect.Native: 200  hash 29395f8e28ef3018 -> a2f671512547b5da ANOTHER; the waiter came after 1.28 s with a2f671512547b5da
+ 118.345 Kind typical by name: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.11 s with 29395f8e28ef3018
+ 118.992 a proxy: 200  hash 29395f8e28ef3018 -> e09917ff9e7daa99 ANOTHER; the waiter came after 0.52 s with e09917ff9e7daa99
+ 119.621 a proxy with config: 200  hash 29395f8e28ef3018 -> 7f2313baaef21fdf ANOTHER; the waiter came after 0.51 s with 7f2313baaef21fdf
+ 120.256 a proxy with an upstream: 200  hash 29395f8e28ef3018 -> db1902e1821bc3d9 ANOTHER; the waiter came after 0.51 s with db1902e1821bc3d9
+ 120.287 load 9.40, a sleep of 100 ms late by up to 3 ms
+ 122.431 locality: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.06 s with 29395f8e28ef3018
+ 124.628 ns default: 400 Request decode failed: json: unknown field "Namespace" hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.08 s with 29395f8e28ef3018
+ 125.334 socket: 200  hash 29395f8e28ef3018 -> b8c0dddf4fc247b2 ANOTHER; the waiter came after 0.57 s with b8c0dddf4fc247b2
+ 127.550 sidecar: 200  hash 29395f8e28ef3018 -> 29395f8e28ef3018 the same; the waiter came after 2.09 s with 29395f8e28ef3018
+ 134.702    all bases alike: True
+ 134.714 === what is not a registration, while one waits 3 s
+ 137.954 a check of the service passes: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.03 s; port 80
+ 140.987 a check of the service goes: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.03 s; port 80
+ 144.017 maintenance: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.03 s; port 80
+ 147.033 maintenance off: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.01 s; port 80
+ 150.091 another service comes: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.05 s; port 80
+ 150.327 load 11.46, a sleep of 100 ms late by up to 4 ms
+ 153.166 service-defaults of the service: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.07 s; port 80
+ 156.331 a tag in the catalog, no override: before 29395f8e28ef3018; the waiter: 200 hash 29395f8e28ef3018; 3.16 s; port 80
+ 156.869 the service changes and changes back: before 29395f8e28ef3018; the waiter: 200 hash 863a7e2b2b1620a9; 0.52 s; port 5
+ 158.218 the service goes: before 29395f8e28ef3018; the waiter: 404 no headers; 1.35 s; unknown service ID: web
+ 158.742 a waiter for a service that is not there yet: 404 no headers; 0.00 s; unknown service ID: web
+ 158.742 === the same service elsewhere
+ 158.790 c1 29395f8e28ef3018, c2 29395f8e28ef3018, the server 29395f8e28ef3018, with another ID 2ca4c7d7269c2b46
+ 158.790 === a restart while one waits
+ 159.290 === TERM to c1
+ 163.723    c1 has ended, exit code 0
+ 163.723 the waiter: 200 hash 29395f8e28ef3018; 4.19 s; port 80
+ 163.723 === c1 starts
+ 164.251 after the restart: 29395f8e28ef3018
+ 165.252 === KILL to s1: no server
+ 165.860    s1 has ended, exit code 137
+ 180.369 load 10.83, a sleep of 100 ms late by up to 3 ms
+ 185.181 the waiter meanwhile: 200 hash 29395f8e28ef3018; 20.93 s; port 80
+ 185.181 === how long without wait=, and with one that is too long
+ 210.430 load 10.77, a sleep of 100 ms late by up to 14 ms
+ 240.475 load 10.97, a sleep of 100 ms late by up to 3 ms
+ 270.543 load 11.41, a sleep of 100 ms late by up to 22 ms
+ 300.583 load 13.10, a sleep of 100 ms late by up to 3 ms
+ 330.625 load 12.39, a sleep of 100 ms late by up to 1 ms
+ 360.704 load 12.56, a sleep of 100 ms late by up to 9 ms
+ 390.779 load 12.50, a sleep of 100 ms late by up to 3 ms
+ 420.829 load 11.33, a sleep of 100 ms late by up to 2 ms
+ 450.866 load 10.19, a sleep of 100 ms late by up to 2 ms
+ 480.911 load 9.64, a sleep of 100 ms late by up to 3 ms
+ 491.196 no wait: 200 hash 29395f8e28ef3018; 306.01 s; port 80
+ 510.955 load 8.00, a sleep of 100 ms late by up to 2 ms
+ 540.999 load 8.79, a sleep of 100 ms late by up to 3 ms
+ 571.032 load 8.47, a sleep of 100 ms late by up to 1 ms
+ 601.069 load 9.13, a sleep of 100 ms late by up to 2 ms
+ 631.108 load 11.39, a sleep of 100 ms late by up to 1 ms
+ 661.176 load 11.69, a sleep of 100 ms late by up to 3 ms
+ 691.214 load 11.46, a sleep of 100 ms late by up to 1 ms
+ 721.257 load 9.74, a sleep of 100 ms late by up to 2 ms
+ 751.296 load 9.90, a sleep of 100 ms late by up to 3 ms
+ 781.342 load 10.84, a sleep of 100 ms late by up to 2 ms
+ 803.021 wait=20m: 200 hash 29395f8e28ef3018; 617.84 s; port 80

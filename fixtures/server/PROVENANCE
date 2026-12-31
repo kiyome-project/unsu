@@ -58,3 +58,10 @@ for each run and thrown away. Port 8099 is dropped by an nft rule in the agent's
 - c1docker: fakedocker.py was written from Docker's public API documentation, no Docker was asked.
 - c1: gRPC's own warnings ([core]) and requests after the third of a check are not in the logs.
 - The first, shorter versions of the scripts were run once each while they were written; those logs are not kept.
+
+M12 (m12/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 171 (d1time), 172 (d1gone), 173 (d1gone
+noleader), 174 (d1dns), 175 (d1idle), 176 (d2), 178 (d1stall), 179 (d1many), 180 (d1query), 181 (d1stale), 193 (d1back), 195 (d1node), 196 (d1kinds),
+and 10 more for run 2. Known limits of the runs:
+- d1time run 2 and d1stale run 1, d1gone run 2 and d1back would share a subnet at the same time; they ran one after the other. d1back run 2 was made on 192.
+- d1time run 1 and d1gone run 1 were repeated after a change of the script; d1noleader-1 is from before `ages()` was there, and d2-1 from before
+  the three waits without an end were moved to the last step. What is in both is the same.

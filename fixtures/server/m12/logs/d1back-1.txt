@@ -1,0 +1,170 @@
+  11.377 === away for 3 s
+  14.832 === KILL to s1
+  15.140    s1 has ended, exit code 137
+  15.676    entry 1: port 80, Age 1, 0.5 s
+  15.683    entry 5: port 80, Age 1, 0.5 s
+  15.685    entry 6: port 80, Age 1, 0.5 s
+  15.694    entry 11: port 80, Age 1, 0.6 s
+  15.705    entry 17: port 80, Age 1, 0.6 s
+  15.708    entry 19: port 80, Age 1, 0.6 s
+  18.409 === s1 starts
+  27.445    the server leads again and all have port 81; seconds from now on
+  27.466    entry 2: port 81, Age 0, 0.0 s
+  27.527    entry 10: port 81, Age 0, 0.1 s
+  27.562    entry 14: port 81, Age 0, 0.1 s
+  27.591    entry 18: port 81, Age 0, 0.1 s
+  27.612       metrics of 10 s: cache.catalog-services.fetch_error 13, cache.catalog-services.fetch_success 20, cache.fetch_error 13, cache.fetch_success 20, consul.cache.catalog-services.fetch_error 13, consul.cache.catalog-services.fetch_success 20, consul.cache.fetch_error 13, consul.cache.fetch_success 20
+  28.119    entry 0: port 81, Age 0, 0.7 s
+  28.222    entry 15: port 81, Age 0, 0.8 s
+  28.786    entry 3: port 81, Age 0, 1.3 s
+  28.866    entry 12: port 81, Age 0, 1.4 s
+  30.087    entry 8: port 81, Age 0, 2.6 s
+  30.336 load 14.68, a sleep of 100 ms late by up to 3 ms
+  30.707    entry 7: port 81, Age 0, 3.3 s
+  30.718    entry 9: port 81, Age 0, 3.3 s
+  30.770    entry 16: port 81, Age 0, 3.3 s
+  31.373    entry 13: port 81, Age 0, 3.9 s
+  33.914    entry 4: port 81, Age 0, 6.5 s
+  37.819       metrics of 10 s: cache.catalog-services.fetch_success 12, cache.fetch_success 12, consul.cache.catalog-services.fetch_success 12, consul.cache.fetch_success 12
+  48.232       metrics of 10 s: cache.catalog-services.fetch_success 2, cache.fetch_success 2, consul.cache.catalog-services.fetch_success 2, consul.cache.fetch_success 2
+  58.578       metrics of 10 s: no fetch
+  60.372 load 15.05, a sleep of 100 ms late by up to 29 ms
+  90.441 load 13.69, a sleep of 100 ms late by up to 3 ms
+ 120.499 load 14.01, a sleep of 100 ms late by up to 5 ms
+ 150.552 load 16.15, a sleep of 100 ms late by up to 4 ms
+ 180.609 load 18.05, a sleep of 100 ms late by up to 5 ms
+ 210.671 load 16.50, a sleep of 100 ms late by up to 14 ms
+ 240.726 load 14.27, a sleep of 100 ms late by up to 3 ms
+ 270.767 load 11.69, a sleep of 100 ms late by up to 2 ms
+ 300.819 load 10.60, a sleep of 100 ms late by up to 3 ms
+ 327.533    after 300 s: 14 of 20 have port 81; 6 have port 80 and an Age, 0 port 80 and Age 0
+ 327.533 === away for 30 s
+ 330.786 === KILL to s1
+ 330.859 load 9.71, a sleep of 100 ms late by up to 3 ms
+ 333.887    s1 has ended, exit code 137
+ 333.897    entry 5: port 80, Age 3, 0.0 s
+ 333.904    entry 10: port 80, Age 3, 0.0 s
+ 333.906    entry 11: port 80, Age 3, 0.0 s
+ 333.907    entry 12: port 80, Age 3, 0.0 s
+ 335.593       metrics of 10 s: cache.catalog-services.fetch_success 20, cache.fetch_success 20, consul.cache.catalog-services.fetch_success 20, consul.cache.fetch_success 20
+ 341.850    entry 0: port 80, Age 1, 8.0 s
+ 341.852    entry 1: port 80, Age 1, 8.0 s
+ 341.853    entry 2: port 80, Age 1, 8.0 s
+ 341.855    entry 3: port 80, Age 1, 8.0 s
+ 341.857    entry 4: port 80, Age 1, 8.0 s
+ 341.860    entry 6: port 80, Age 1, 8.0 s
+ 341.861    entry 7: port 80, Age 1, 8.0 s
+ 341.862    entry 8: port 80, Age 1, 8.0 s
+ 341.863    entry 9: port 80, Age 1, 8.0 s
+ 341.867    entry 13: port 80, Age 1, 8.0 s
+ 341.868    entry 14: port 80, Age 1, 8.0 s
+ 341.870    entry 15: port 80, Age 1, 8.0 s
+ 341.871    entry 16: port 80, Age 1, 8.0 s
+ 341.872    entry 17: port 80, Age 1, 8.0 s
+ 341.873    entry 18: port 80, Age 1, 8.0 s
+ 341.874    entry 19: port 80, Age 1, 8.0 s
+ 345.621       metrics of 10 s: cache.catalog-services.fetch_error 8, cache.fetch_error 8, consul.cache.catalog-services.fetch_error 8, consul.cache.fetch_error 8
+ 355.812       metrics of 10 s: cache.catalog-services.fetch_error 36, cache.fetch_error 36, consul.cache.catalog-services.fetch_error 36, consul.cache.fetch_error 36
+ 360.904 load 10.85, a sleep of 100 ms late by up to 2 ms
+ 364.374 === s1 starts
+ 374.122    the server leads again and all have port 81; seconds from now on
+ 374.151       metrics of 10 s: no fetch
+ 390.988 load 13.73, a sleep of 100 ms late by up to 8 ms
+ 421.040 load 14.90, a sleep of 100 ms late by up to 3 ms
+ 451.086 load 16.50, a sleep of 100 ms late by up to 3 ms
+ 481.160 load 20.51, a sleep of 100 ms late by up to 9 ms
+ 511.212 load 22.10, a sleep of 100 ms late by up to 3 ms
+ 541.264 load 16.64, a sleep of 100 ms late by up to 4 ms
+ 571.321 load 14.57, a sleep of 100 ms late by up to 11 ms
+ 601.373 load 16.54, a sleep of 100 ms late by up to 9 ms
+ 631.432 load 15.00, a sleep of 100 ms late by up to 4 ms
+ 661.506 load 15.87, a sleep of 100 ms late by up to 5 ms
+ 674.529    after 300 s: 0 of 20 have port 81; 20 have port 80 and an Age, 0 port 80 and Age 0
+ 674.529 === away for 90 s
+ 678.446 === KILL to s1
+ 679.327    s1 has ended, exit code 137
+ 679.336    entry 0: port 80, Age 1, 0.0 s
+ 679.342    entry 1: port 80, Age 1, 0.0 s
+ 679.353    entry 3: port 80, Age 1, 0.0 s
+ 679.380    entry 5: port 80, Age 1, 0.1 s
+ 679.396    entry 7: port 80, Age 1, 0.1 s
+ 679.403    entry 8: port 80, Age 1, 0.1 s
+ 679.413    entry 9: port 80, Age 1, 0.1 s
+ 679.423    entry 10: port 80, Age 1, 0.1 s
+ 679.430    entry 11: port 80, Age 1, 0.1 s
+ 679.434    entry 12: port 80, Age 1, 0.1 s
+ 679.440    entry 13: port 80, Age 1, 0.1 s
+ 679.445    entry 14: port 80, Age 1, 0.1 s
+ 679.454    entry 16: port 80, Age 1, 0.1 s
+ 679.456    entry 17: port 80, Age 1, 0.1 s
+ 679.469    entry 19: port 80, Age 1, 0.1 s
+ 681.345       metrics of 10 s: cache.catalog-services.fetch_error 28, cache.catalog-services.fetch_success 20, cache.fetch_error 28, cache.fetch_success 20, consul.cache.catalog-services.fetch_error 28, consul.cache.catalog-services.fetch_success 20, consul.cache.fetch_error 28, consul.cache.fetch_success 20
+ 689.834    entry 2: port 80, Age 1, 10.5 s
+ 689.844    entry 4: port 80, Age 1, 10.5 s
+ 689.855    entry 6: port 80, Age 1, 10.5 s
+ 689.887    entry 15: port 80, Age 1, 10.6 s
+ 689.898    entry 18: port 80, Age 1, 10.6 s
+ 691.567 load 20.24, a sleep of 100 ms late by up to 5 ms
+ 691.759       metrics of 10 s: cache.catalog-services.fetch_error 9, cache.fetch_error 9, consul.cache.catalog-services.fetch_error 9, consul.cache.fetch_error 9
+ 702.209       metrics of 10 s: no fetch
+ 721.626 load 20.07, a sleep of 100 ms late by up to 2 ms
+ 751.705 load 20.30, a sleep of 100 ms late by up to 4 ms
+ 769.520 === s1 starts
+ 779.591    the server leads again and all have port 81; seconds from now on
+ 781.743 load 21.29, a sleep of 100 ms late by up to 1 ms
+ 811.795 load 19.43, a sleep of 100 ms late by up to 5 ms
+ 841.846 load 19.50, a sleep of 100 ms late by up to 3 ms
+ 871.891 load 22.34, a sleep of 100 ms late by up to 3 ms
+ 901.963 load 20.91, a sleep of 100 ms late by up to 12 ms
+ 932.005 load 19.70, a sleep of 100 ms late by up to 3 ms
+ 962.059 load 18.59, a sleep of 100 ms late by up to 3 ms
+ 992.106 load 18.04, a sleep of 100 ms late by up to 3 ms
+1022.149 load 17.44, a sleep of 100 ms late by up to 2 ms
+1052.206 load 17.13, a sleep of 100 ms late by up to 6 ms
+1080.135    after 300 s: 0 of 20 have port 81; 20 have port 80 and an Age, 0 port 80 and Age 0
+1080.135 === away for 200 s
+1082.254 load 18.23, a sleep of 100 ms late by up to 3 ms
+1084.043 === KILL to s1
+1084.716    s1 has ended, exit code 137
+1084.795    entry 11: port 80, Age 1, 0.1 s
+1084.833    entry 16: port 80, Age 1, 0.1 s
+1084.850    entry 19: port 80, Age 1, 0.1 s
+1085.358    entry 0: port 80, Age 1, 0.6 s
+1092.423       metrics of 10 s: cache.catalog-services.fetch_error 10, cache.catalog-services.fetch_success 20, cache.fetch_error 10, cache.fetch_success 20, consul.cache.catalog-services.fetch_error 10, consul.cache.catalog-services.fetch_success 20, consul.cache.fetch_error 10, consul.cache.fetch_success 20
+1094.860    entry 12: port 80, Age 1, 10.1 s
+1094.868    entry 13: port 80, Age 1, 10.2 s
+1094.875    entry 14: port 80, Age 1, 10.2 s
+1094.882    entry 15: port 80, Age 1, 10.2 s
+1094.892    entry 17: port 80, Age 1, 10.2 s
+1095.411    entry 1: port 80, Age 1, 10.7 s
+1095.416    entry 2: port 80, Age 1, 10.7 s
+1095.423    entry 3: port 80, Age 1, 10.7 s
+1095.427    entry 4: port 80, Age 1, 10.7 s
+1095.434    entry 5: port 80, Age 1, 10.7 s
+1095.437    entry 6: port 80, Age 1, 10.7 s
+1095.447    entry 7: port 80, Age 1, 10.7 s
+1095.454    entry 8: port 80, Age 1, 10.7 s
+1095.460    entry 9: port 80, Age 1, 10.7 s
+1095.466    entry 10: port 80, Age 1, 10.8 s
+1102.905       metrics of 10 s: cache.catalog-services.fetch_error 23, cache.fetch_error 23, consul.cache.catalog-services.fetch_error 23, consul.cache.fetch_error 23
+1112.311 load 18.24, a sleep of 100 ms late by up to 5 ms
+1113.503       metrics of 10 s: no fetch
+1142.358 load 17.41, a sleep of 100 ms late by up to 3 ms
+1172.420 load 17.92, a sleep of 100 ms late by up to 18 ms
+1202.464 load 16.46, a sleep of 100 ms late by up to 1 ms
+1232.509 load 14.08, a sleep of 100 ms late by up to 1 ms
+1262.548 load 10.82, a sleep of 100 ms late by up to 3 ms
+1285.048 === s1 starts
+1292.586 load 8.67, a sleep of 100 ms late by up to 2 ms
+1293.508    the server leads again and all have port 81; seconds from now on
+1322.619 load 6.86, a sleep of 100 ms late by up to 0 ms
+1352.662 load 5.68, a sleep of 100 ms late by up to 2 ms
+1382.696 load 4.45, a sleep of 100 ms late by up to 0 ms
+1412.735 load 4.33, a sleep of 100 ms late by up to 4 ms
+1442.767 load 3.31, a sleep of 100 ms late by up to 0 ms
+1472.801 load 3.25, a sleep of 100 ms late by up to 1 ms
+1502.836 load 5.04, a sleep of 100 ms late by up to 3 ms
+1532.876 load 6.84, a sleep of 100 ms late by up to 0 ms
+1562.917 load 6.93, a sleep of 100 ms late by up to 0 ms
+1592.952 load 6.28, a sleep of 100 ms late by up to 0 ms
+1593.788    after 300 s: 0 of 20 have port 81; 19 have port 80 and an Age, 1 port 80 and Age 0

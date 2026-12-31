@@ -1,0 +1,24 @@
+  20.648 change 1, 1 s later, of 40: catalog/services 0, catalog/service 40, health/service, near 40, health/service, a stream 40, discovery-chain 40, intentions/match 40
+  26.422 change 2, 1 s later, of 40: catalog/services 0, catalog/service 16, health/service, near 22, health/service, a stream 40, discovery-chain 16, intentions/match 22
+  30.304 load 19.50, a sleep of 100 ms late by up to 3 ms
+  31.974 change 3, 1 s later, of 40: catalog/services 0, catalog/service 7, health/service, near 10, health/service, a stream 40, discovery-chain 10, intentions/match 9
+  37.564 change 4, 1 s later, of 40: catalog/services 0, catalog/service 4, health/service, near 8, health/service, a stream 40, discovery-chain 5, intentions/match 3
+  43.080 change 5, 1 s later, of 40: catalog/services 0, catalog/service 2, health/service, near 4, health/service, a stream 40, discovery-chain 3, intentions/match 0
+  48.550 change 6, 1 s later, of 40: catalog/services 0, catalog/service 0, health/service, near 3, health/service, a stream 40, discovery-chain 3, intentions/match 0
+  48.550 === entries of catalog/services, each read once before one change
+  48.556    call {'g': 'a'} index 0, AllowNotModifiedResponse False
+  48.558    reply {'g': 'a'} index 0, AllowNotModifiedResponse False: index 284, NotModified False, s0 ['t1006'], 40 services
+  48.560    call {'g': 'a'} index 284, AllowNotModifiedResponse True
+  48.599    reply {'g': 'a'} index 284, AllowNotModifiedResponse True: index 328, NotModified True, s0 ['t1007'], 40 services
+  54.352    call {'g': 'a'} index 0, AllowNotModifiedResponse False
+  54.352    reply {'g': 'a'} index 0, AllowNotModifiedResponse False: index 328, NotModified False, s0 ['t1007'], 40 services
+  54.353    another tag for every service, 5 s later: cached {"s0":["t1006"],"s1":["t1006"],"s10":["t index 284, Age 0; not cached {"s0":["t1007"],"s1":["t1007"],"s10":["t index 328
+  54.362    call {'h': 'a'} index 0, AllowNotModifiedResponse False
+  54.362    reply {'h': 'a'} index 0, AllowNotModifiedResponse False: index 328, NotModified False, s0 ['t1007'], 40 services
+  54.371    call {'h': 'a'} index 328, AllowNotModifiedResponse True
+  54.374 s1: PUT /v1/catalog/register {"Node": "n0", "Address": "192.0.2.1", "SkipNodeUpdate": true, "Service": {"Service": "a-new-one"}} -> 200 true
+  54.397    reply {'h': 'a'} index 328, AllowNotModifiedResponse True: index 370, NotModified True, s0 ['t1007'], 41 services
+  54.397    call {'h': 'a'} index 370, AllowNotModifiedResponse True
+  59.406    call {'h': 'a'} index 0, AllowNotModifiedResponse False
+  59.407    reply {'h': 'a'} index 0, AllowNotModifiedResponse False: index 370, NotModified False, s0 ['t1007'], 41 services
+  59.410    a new service, 5 s later: cached {"s0":["t1007"],"s1":["t1007"],"s10":["t index 328, Age 0; not cached {"a-new-one":[],"s0":["t1007"],"s1":["t1 index 370

@@ -1,0 +1,131 @@
+  10.999 s1: POST /v1/query {"Name": "q", "Service": {"Service": "web"}} -> 200 {"ID":"0e93efb6-5a5c-12b4-44ac-b2cd39616bd7"}
+  12.018    age4: NOERROR q.query.consul A 192.0.2.2
+  12.020    age2: NOERROR q.query.consul A 192.0.2.2
+  12.021    cache: NOERROR q.query.consul A 192.0.2.2
+  14.560    age2: NOERROR q.query.consul A 192.0.2.4
+  16.296    age4: NOERROR q.query.consul A 192.0.2.6
+  16.784    age2: NOERROR q.query.consul A 192.0.2.6
+  18.831    age2: NOERROR q.query.consul A 192.0.2.8
+  20.581    age4: NOERROR q.query.consul A 192.0.2.10
+  21.186    age2: NOERROR q.query.consul A 192.0.2.11
+  23.535    age2: NOERROR q.query.consul A 192.0.2.13
+  25.088    age4: NOERROR q.query.consul A 192.0.2.14
+  26.041    age2: NOERROR q.query.consul A 192.0.2.15
+  28.591    age2: NOERROR q.query.consul A 192.0.2.18
+  29.592    age4: NOERROR q.query.consul A 192.0.2.19
+  30.649    age2: NOERROR q.query.consul A 192.0.2.20
+  32.116 load 18.22, a sleep of 100 ms late by up to 6 ms
+  32.826    age2: NOERROR q.query.consul A 192.0.2.22
+  33.839    age4: NOERROR q.query.consul A 192.0.2.23
+  35.292    age2: NOERROR q.query.consul A 192.0.2.25
+  37.816    age2: NOERROR q.query.consul A 192.0.2.27
+  38.452    age4: NOERROR q.query.consul A 192.0.2.28
+  39.941    age2: NOERROR q.query.consul A 192.0.2.29
+  42.238    age2: NOERROR q.query.consul A 192.0.2.32
+  42.690    age4: NOERROR q.query.consul A 192.0.2.32
+  44.543    age2: NOERROR q.query.consul A 192.0.2.34
+  46.618    age2: NOERROR q.query.consul A 192.0.2.36
+  47.310    age4: NOERROR q.query.consul A 192.0.2.36
+  48.820    age2: NOERROR q.query.consul A 192.0.2.38
+  51.444    age2: NOERROR q.query.consul A 192.0.2.40
+  51.772    age4: NOERROR q.query.consul A 192.0.2.41
+  52.854 === only `cache` is asked now, every 10 s; the address does not change any more
+  62.132 load 19.16, a sleep of 100 ms late by up to 8 ms
+  92.193 load 19.82, a sleep of 100 ms late by up to 3 ms
+ 122.252 load 20.17, a sleep of 100 ms late by up to 3 ms
+ 152.290 load 18.80, a sleep of 100 ms late by up to 2 ms
+ 182.331 load 18.34, a sleep of 100 ms late by up to 3 ms
+ 212.367 load 17.88, a sleep of 100 ms late by up to 1 ms
+ 242.406 load 17.52, a sleep of 100 ms late by up to 3 ms
+ 272.449 load 16.97, a sleep of 100 ms late by up to 5 ms
+ 302.506 load 18.73, a sleep of 100 ms late by up to 18 ms
+ 332.542 load 21.33, a sleep of 100 ms late by up to 3 ms
+ 362.576 load 23.40, a sleep of 100 ms late by up to 1 ms
+ 392.629 load 24.06, a sleep of 100 ms late by up to 14 ms
+ 422.694 load 24.12, a sleep of 100 ms late by up to 17 ms
+ 452.738 load 22.19, a sleep of 100 ms late by up to 3 ms
+ 482.782 load 21.85, a sleep of 100 ms late by up to 6 ms
+ 512.827 load 19.48, a sleep of 100 ms late by up to 3 ms
+ 542.898 load 18.11, a sleep of 100 ms late by up to 8 ms
+ 572.946 load 16.02, a sleep of 100 ms late by up to 2 ms
+ 602.992 load 16.97, a sleep of 100 ms late by up to 3 ms
+ 633.051 load 15.70, a sleep of 100 ms late by up to 3 ms
+ 663.112 load 15.26, a sleep of 100 ms late by up to 16 ms
+ 693.175 load 15.89, a sleep of 100 ms late by up to 4 ms
+ 723.246 load 14.42, a sleep of 100 ms late by up to 23 ms
+ 753.294 load 16.79, a sleep of 100 ms late by up to 3 ms
+ 783.342 load 21.32, a sleep of 100 ms late by up to 5 ms
+ 813.396 load 19.24, a sleep of 100 ms late by up to 6 ms
+ 843.447 load 17.39, a sleep of 100 ms late by up to 2 ms
+ 873.501 load 16.78, a sleep of 100 ms late by up to 3 ms
+ 903.542 load 14.68, a sleep of 100 ms late by up to 2 ms
+ 933.591 load 14.46, a sleep of 100 ms late by up to 6 ms
+ 963.645 load 15.48, a sleep of 100 ms late by up to 4 ms
+ 993.699 load 17.71, a sleep of 100 ms late by up to 7 ms
+1023.745 load 18.76, a sleep of 100 ms late by up to 4 ms
+1053.791 load 17.04, a sleep of 100 ms late by up to 5 ms
+1083.834 load 17.78, a sleep of 100 ms late by up to 2 ms
+1113.910 load 18.51, a sleep of 100 ms late by up to 6 ms
+1143.964 load 17.20, a sleep of 100 ms late by up to 4 ms
+1174.016 load 16.06, a sleep of 100 ms late by up to 5 ms
+1204.059 load 16.25, a sleep of 100 ms late by up to 3 ms
+1234.092 load 17.01, a sleep of 100 ms late by up to 0 ms
+1264.125 load 16.48, a sleep of 100 ms late by up to 0 ms
+1294.189 load 19.03, a sleep of 100 ms late by up to 19 ms
+1324.235 load 18.41, a sleep of 100 ms late by up to 2 ms
+1354.279 load 18.18, a sleep of 100 ms late by up to 3 ms
+1384.315 load 16.80, a sleep of 100 ms late by up to 1 ms
+1414.365 load 17.03, a sleep of 100 ms late by up to 7 ms
+1444.409 load 17.92, a sleep of 100 ms late by up to 3 ms
+1474.450 load 19.07, a sleep of 100 ms late by up to 3 ms
+1504.499 load 17.48, a sleep of 100 ms late by up to 2 ms
+1534.550 load 18.65, a sleep of 100 ms late by up to 6 ms
+1564.603 load 18.97, a sleep of 100 ms late by up to 3 ms
+1594.651 load 17.68, a sleep of 100 ms late by up to 3 ms
+1624.694 load 18.05, a sleep of 100 ms late by up to 2 ms
+1654.755 load 16.10, a sleep of 100 ms late by up to 7 ms
+1684.794 load 18.05, a sleep of 100 ms late by up to 2 ms
+1714.844 load 18.51, a sleep of 100 ms late by up to 3 ms
+1744.885 load 16.74, a sleep of 100 ms late by up to 1 ms
+1774.945 load 15.85, a sleep of 100 ms late by up to 3 ms
+1804.997 load 14.07, a sleep of 100 ms late by up to 2 ms
+1835.053 load 13.45, a sleep of 100 ms late by up to 13 ms
+1865.119 load 14.86, a sleep of 100 ms late by up to 5 ms
+1895.172 load 14.97, a sleep of 100 ms late by up to 24 ms
+1925.227 load 14.12, a sleep of 100 ms late by up to 3 ms
+1955.279 load 14.33, a sleep of 100 ms late by up to 4 ms
+1985.316 load 16.38, a sleep of 100 ms late by up to 1 ms
+2015.392 load 18.29, a sleep of 100 ms late by up to 9 ms
+2045.464 load 16.38, a sleep of 100 ms late by up to 6 ms
+2075.522 load 13.61, a sleep of 100 ms late by up to 4 ms
+2105.558 load 11.71, a sleep of 100 ms late by up to 3 ms
+2135.603 load 11.52, a sleep of 100 ms late by up to 5 ms
+2165.648 load 10.29, a sleep of 100 ms late by up to 3 ms
+2195.710 load 11.58, a sleep of 100 ms late by up to 7 ms
+2225.777 load 14.07, a sleep of 100 ms late by up to 6 ms
+2255.839 load 14.91, a sleep of 100 ms late by up to 4 ms
+2285.935 load 17.18, a sleep of 100 ms late by up to 16 ms
+2315.980 load 21.43, a sleep of 100 ms late by up to 67 ms
+2346.045 load 21.29, a sleep of 100 ms late by up to 9 ms
+2376.091 load 15.86, a sleep of 100 ms late by up to 5 ms
+2406.141 load 14.61, a sleep of 100 ms late by up to 8 ms
+2436.219 load 16.41, a sleep of 100 ms late by up to 10 ms
+2466.259 load 14.60, a sleep of 100 ms late by up to 3 ms
+2496.310 load 16.12, a sleep of 100 ms late by up to 5 ms
+2526.388 load 20.46, a sleep of 100 ms late by up to 4 ms
+2556.457 load 19.90, a sleep of 100 ms late by up to 3 ms
+2586.517 load 20.28, a sleep of 100 ms late by up to 4 ms
+2616.559 load 20.71, a sleep of 100 ms late by up to 3 ms
+2646.605 load 20.04, a sleep of 100 ms late by up to 3 ms
+2676.657 load 19.22, a sleep of 100 ms late by up to 3 ms
+2706.723 load 22.55, a sleep of 100 ms late by up to 7 ms
+2736.771 load 20.76, a sleep of 100 ms late by up to 3 ms
+2766.812 load 19.64, a sleep of 100 ms late by up to 3 ms
+2796.852 load 18.46, a sleep of 100 ms late by up to 3 ms
+2826.891 load 17.80, a sleep of 100 ms late by up to 2 ms
+2856.929 load 17.41, a sleep of 100 ms late by up to 1 ms
+2886.971 load 17.28, a sleep of 100 ms late by up to 3 ms
+2913.952    the last answer: NOERROR q.query.consul A 192.0.2.2
+2913.953    age4 asked the server after s: 0.3 4.4 8.9 13.3 17.7 22.2 26.8 30.9 35.6 40.0
+2913.953    age2 asked the server after s: 0.3 2.9 4.9 7.1 9.4 11.9 14.2 16.7 18.9 21.0 23.6 26.0 28.3 30.8 32.8 34.9 37.1 39.6
+2913.954    cache asked the server after s: 0.4

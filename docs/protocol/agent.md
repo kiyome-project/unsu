@@ -250,6 +250,8 @@ Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
 
 ## 7. Without a server (A6)
 
+What the cache does then, and after it: `cache.md` 5.
+
 `a6.py`: c1 has never seen a server; c2 has one until it is killed. Every route is asked twice, all at the same time.
 
 ### 7.1 The answers

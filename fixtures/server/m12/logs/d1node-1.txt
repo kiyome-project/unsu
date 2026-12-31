@@ -1,0 +1,40 @@
+  12.166 first questions: 30 of 30
+  17.539 change 1, 2 s later: 30; sent nothing
+  22.664 change 2, 2 s later: 30; sent nothing
+  27.552 change 3, 2 s later: 30; sent nothing
+  30.227 load 15.19, a sleep of 100 ms late by up to 5 ms
+  31.852 change 4, 2 s later: 30; sent nothing
+  36.136 change 5, 2 s later: 30; sent nothing
+  40.622 change 6, 2 s later: 30; sent nothing
+  40.622 === the agent starts anew, then the server is away for 5 s
+  40.622 === KILL to c1
+  41.231    c1 has ended, exit code 137
+  41.231 === c1 starts
+  44.008 first questions: 30
+  44.008 === KILL to s1
+  44.459    s1 has ended, exit code 137
+  52.010 without a server: 30 answers
+  52.010 === s1 starts
+  60.279 load 15.13, a sleep of 100 ms late by up to 19 ms
+  61.618 2 s more after the change: 27
+  84.201 20 s more after the change: 30
+  90.333 load 13.87, a sleep of 100 ms late by up to 5 ms
+ 120.387 load 15.19, a sleep of 100 ms late by up to 11 ms
+ 147.140 60 s more after the change: 30
+ 147.140 === the agent starts anew, then the server is away for 40 s
+ 147.140 === KILL to c1
+ 148.604    c1 has ended, exit code 137
+ 148.604 === c1 starts
+ 150.455 load 17.71, a sleep of 100 ms late by up to 14 ms
+ 152.682 first questions: 30
+ 152.682 === KILL to s1
+ 153.257    s1 has ended, exit code 137
+ 180.503 load 18.10, a sleep of 100 ms late by up to 2 ms
+ 195.421 without a server: 30 answers
+ 195.421 === s1 starts
+ 210.587 load 16.03, a sleep of 100 ms late by up to 10 ms
+ 210.946 2 s more after the change: 17
+ 232.075 20 s more after the change: 29
+ 240.625 load 13.00, a sleep of 100 ms late by up to 1 ms
+ 270.659 load 11.26, a sleep of 100 ms late by up to 1 ms
+ 293.382 60 s more after the change: 30

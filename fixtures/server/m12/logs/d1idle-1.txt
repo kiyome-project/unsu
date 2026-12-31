@@ -1,0 +1,243 @@
+  12.667 c1 catalog/service/w5?cached -> 200 MISS, index 20, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(w5), Catalog.ServiceNodes(w5 index 20)
+  12.821 c1 health/service/w5?cached -> 200 MISS, index 20, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w5"}}
+  12.978 c1 query/q5/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q5)
+  13.131 c1 discovery-chain/w5?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w5","Namespace":"default","Partition":"defaul'; sent DiscoveryChain.Get(w5), DiscoveryChain.Get(w5 index 12)
+  13.285 c1 agent/connect/ca/leaf/w5?cached -> 200 MISS, index 35; 0.01 s; '{"SerialNumber":"0b","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFTCCA'; sent ConnectCA.Roots(), ConnectCA.Roots( index 11), ConnectCA.Sign()
+  13.443 c1 catalog/service/w15?cached -> 200 MISS, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(w15), Catalog.ServiceNodes(w15 index 22)
+  13.596 c1 health/service/w15?cached -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w15"}}
+  13.751 c1 query/q15/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q15)
+  13.905 c1 discovery-chain/w15?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w15","Namespace":"default","Partition":"defau'; sent DiscoveryChain.Get(w15), DiscoveryChain.Get(w15 index 12)
+  14.058 c1 agent/connect/ca/leaf/w15?cached -> 200 MISS, index 37; 0.01 s; '{"SerialNumber":"0c","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent ConnectCA.Sign()
+  14.216 c1 catalog/service/w25?cached -> 200 MISS, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(w25), Catalog.ServiceNodes(w25 index 24)
+  14.369 c1 health/service/w25?cached -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w25"}}
+  14.522 c1 query/q25/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q25)
+  14.676 c1 discovery-chain/w25?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w25","Namespace":"default","Partition":"defau'; sent DiscoveryChain.Get(w25), DiscoveryChain.Get(w25 index 12)
+  14.829 c1 agent/connect/ca/leaf/w25?cached -> 200 MISS, index 39; 0.01 s; '{"SerialNumber":"0d","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICGDCCA'; sent ConnectCA.Sign()
+  14.987 c1 catalog/service/w45?cached -> 200 MISS, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(w45), Catalog.ServiceNodes(w45 index 26)
+  15.140 c1 health/service/w45?cached -> 200 MISS, index 26, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w45"}}
+  15.294 c1 query/q45/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q45)
+  15.447 c1 discovery-chain/w45?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w45","Namespace":"default","Partition":"defau'; sent DiscoveryChain.Get(w45), DiscoveryChain.Get(w45 index 12)
+  15.601 c1 agent/connect/ca/leaf/w45?cached -> 200 MISS, index 41; 0.01 s; '{"SerialNumber":"0e","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFjCCA'; sent ConnectCA.Sign()
+  15.759 c1 catalog/service/w60?cached -> 200 MISS, index 28, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(w60), Catalog.ServiceNodes(w60 index 28)
+  15.913 c1 health/service/w60?cached -> 200 MISS, index 28, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w60"}}
+  16.066 c1 query/q60/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q60)
+  16.220 c1 discovery-chain/w60?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w60","Namespace":"default","Partition":"defau'; sent DiscoveryChain.Get(w60), DiscoveryChain.Get(w60 index 12)
+  16.373 c1 agent/connect/ca/leaf/w60?cached -> 200 MISS, index 43; 0.01 s; '{"SerialNumber":"0f","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent ConnectCA.Sign()
+  16.531 c1 catalog/service/w78?cached -> 200 MISS, index 30, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(w78), Catalog.ServiceNodes(w78 index 30)
+  16.684 c1 health/service/w78?cached -> 200 MISS, index 30, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w78"}}
+  16.838 c1 query/q78/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q78)
+  16.992 c1 discovery-chain/w78?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w78","Namespace":"default","Partition":"defau'; sent DiscoveryChain.Get(w78), DiscoveryChain.Get(w78 index 12)
+  17.145 c1 agent/connect/ca/leaf/w78?cached -> 200 MISS, index 45; 0.01 s; '{"SerialNumber":"10","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent ConnectCA.Sign()
+  17.302 c1 catalog/services?cached -> 200 MISS, index 30, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"w15":[],"w25":[],"w45":[],"w5":[],"w60":[],"w78":[]}'; sent Catalog.ListServices(), Catalog.ListServices( index 30)
+  17.455 c1 catalog/datacenters?cached -> 200 MISS; 0.00 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  17.608 c1 agent/connect/ca/roots?cached -> 200 HIT, Age 0, index 11, leader true, contact 0, blocking-query; 0.00 s; '{"ActiveRootID":"91:93:f7:aa:6c:10:86:93:2d:f3:92:a6:05:6b:f3:d6:30:11'; sent nothing
+  30.188 load 6.92, a sleep of 100 ms late by up to 2 ms
+  60.220 load 6.56, a sleep of 100 ms late by up to 0 ms
+  90.250 load 6.39, a sleep of 100 ms late by up to 0 ms
+ 120.283 load 6.03, a sleep of 100 ms late by up to 1 ms
+ 150.312 load 6.28, a sleep of 100 ms late by up to 1 ms
+ 180.343 load 6.60, a sleep of 100 ms late by up to 1 ms
+ 210.381 load 8.03, a sleep of 100 ms late by up to 2 ms
+ 240.417 load 8.58, a sleep of 100 ms late by up to 2 ms
+ 270.453 load 11.35, a sleep of 100 ms late by up to 2 ms
+ 300.489 load 11.06, a sleep of 100 ms late by up to 2 ms
+ 317.761 === 5 minutes later
+ 317.761 c1 catalog/service/w5?cached -> 200 HIT, Age 0, index 20, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 317.913 c1 health/service/w5?cached -> 200 HIT, Age 0, index 20, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 318.066 c1 query/q5/execute?cached -> 200 HIT, Age 305, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 318.222 c1 discovery-chain/w5?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w5","Namespace":"default","Partition":"defaul'; sent nothing
+ 318.375 c1 agent/connect/ca/leaf/w5?cached -> 200 MISS, index 35; 0.00 s; '{"SerialNumber":"0b","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFTCCA'; sent nothing
+ 318.531
+ 330.551 load 10.88, a sleep of 100 ms late by up to 9 ms
+ 360.582 load 10.76, a sleep of 100 ms late by up to 1 ms
+ 390.633 load 10.88, a sleep of 100 ms late by up to 4 ms
+ 420.668 load 12.45, a sleep of 100 ms late by up to 5 ms
+ 450.701 load 12.04, a sleep of 100 ms late by up to 4 ms
+ 480.748 load 12.19, a sleep of 100 ms late by up to 3 ms
+ 510.821 load 12.66, a sleep of 100 ms late by up to 4 ms
+ 540.874 load 11.91, a sleep of 100 ms late by up to 4 ms
+ 570.918 load 10.52, a sleep of 100 ms late by up to 4 ms
+ 600.965 load 9.69, a sleep of 100 ms late by up to 9 ms
+ 631.012 load 8.53, a sleep of 100 ms late by up to 4 ms
+ 661.047 load 8.53, a sleep of 100 ms late by up to 1 ms
+ 691.087 load 8.92, a sleep of 100 ms late by up to 3 ms
+ 721.121 load 8.15, a sleep of 100 ms late by up to 1 ms
+ 751.158 load 11.90, a sleep of 100 ms late by up to 1 ms
+ 781.205 load 11.44, a sleep of 100 ms late by up to 2 ms
+ 811.247 load 12.36, a sleep of 100 ms late by up to 2 ms
+ 841.296 load 10.60, a sleep of 100 ms late by up to 2 ms
+ 871.332 load 9.37, a sleep of 100 ms late by up to 1 ms
+ 901.378 load 10.99, a sleep of 100 ms late by up to 3 ms
+ 917.761 === 15 minutes later
+ 917.761 c1 catalog/service/w15?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 917.916 c1 health/service/w15?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 918.072 c1 query/q15/execute?cached -> 200 HIT, Age 904, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 918.228 c1 discovery-chain/w15?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w15","Namespace":"default","Partition":"defau'; sent nothing
+ 918.383 c1 agent/connect/ca/leaf/w15?cached -> 200 MISS, index 37; 0.00 s; '{"SerialNumber":"0c","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent nothing
+ 918.547
+ 931.428 load 11.02, a sleep of 100 ms late by up to 3 ms
+ 961.470 load 11.71, a sleep of 100 ms late by up to 2 ms
+ 991.510 load 11.55, a sleep of 100 ms late by up to 1 ms
+1021.563 load 11.54, a sleep of 100 ms late by up to 2 ms
+1051.642 load 14.06, a sleep of 100 ms late by up to 17 ms
+1081.700 load 15.08, a sleep of 100 ms late by up to 6 ms
+1111.753 load 16.02, a sleep of 100 ms late by up to 3 ms
+1141.805 load 17.35, a sleep of 100 ms late by up to 7 ms
+1171.853 load 16.23, a sleep of 100 ms late by up to 2 ms
+1201.911 load 17.04, a sleep of 100 ms late by up to 3 ms
+1231.912 load 16.62, a sleep of 100 ms late by up to 39 ms
+1261.976 load 17.17, a sleep of 100 ms late by up to 7 ms
+1292.036 load 16.66, a sleep of 100 ms late by up to 6 ms
+1322.079 load 16.27, a sleep of 100 ms late by up to 2 ms
+1352.181 load 17.73, a sleep of 100 ms late by up to 35 ms
+1382.229 load 18.69, a sleep of 100 ms late by up to 23 ms
+1412.242 load 18.98, a sleep of 100 ms late by up to 12 ms
+1442.315 load 19.36, a sleep of 100 ms late by up to 6 ms
+1472.414 load 19.99, a sleep of 100 ms late by up to 11 ms
+1502.441 load 18.74, a sleep of 100 ms late by up to 9 ms
+1517.761 === 25 minutes later
+1517.761 c1 catalog/service/w25?cached -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+1517.921 c1 health/service/w25?cached -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w25"}}
+1518.083 c1 query/q25/execute?cached -> 200 HIT, Age 1504, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent nothing
+1518.241 c1 discovery-chain/w25?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w25","Namespace":"default","Partition":"defau'; sent nothing
+1518.396 c1 agent/connect/ca/leaf/w25?cached -> 200 MISS, index 39; 0.00 s; '{"SerialNumber":"0d","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICGDCCA'; sent nothing
+1518.561
+1532.500 load 18.47, a sleep of 100 ms late by up to 3 ms
+1562.547 load 17.65, a sleep of 100 ms late by up to 5 ms
+1592.598 load 17.56, a sleep of 100 ms late by up to 13 ms
+1622.665 load 16.90, a sleep of 100 ms late by up to 15 ms
+1652.707 load 18.91, a sleep of 100 ms late by up to 3 ms
+1682.798 load 21.87, a sleep of 100 ms late by up to 24 ms
+1712.837 load 23.45, a sleep of 100 ms late by up to 4 ms
+1742.891 load 23.90, a sleep of 100 ms late by up to 12 ms
+1772.926 load 23.71, a sleep of 100 ms late by up to 2 ms
+1802.964 load 21.93, a sleep of 100 ms late by up to 3 ms
+1833.014 load 21.62, a sleep of 100 ms late by up to 5 ms
+1863.077 load 19.28, a sleep of 100 ms late by up to 3 ms
+1893.139 load 18.11, a sleep of 100 ms late by up to 11 ms
+1923.190 load 16.02, a sleep of 100 ms late by up to 2 ms
+1953.241 load 16.97, a sleep of 100 ms late by up to 3 ms
+1983.298 load 15.70, a sleep of 100 ms late by up to 21 ms
+2013.298 load 15.26, a sleep of 100 ms late by up to 42 ms
+2043.358 load 15.89, a sleep of 100 ms late by up to 7 ms
+2073.413 load 14.42, a sleep of 100 ms late by up to 6 ms
+2103.464 load 16.79, a sleep of 100 ms late by up to 3 ms
+2133.508 load 21.32, a sleep of 100 ms late by up to 4 ms
+2163.546 load 19.24, a sleep of 100 ms late by up to 3 ms
+2193.598 load 17.39, a sleep of 100 ms late by up to 4 ms
+2223.647 load 16.78, a sleep of 100 ms late by up to 3 ms
+2253.694 load 14.68, a sleep of 100 ms late by up to 2 ms
+2283.744 load 14.46, a sleep of 100 ms late by up to 3 ms
+2313.833 load 15.48, a sleep of 100 ms late by up to 7 ms
+2343.889 load 17.71, a sleep of 100 ms late by up to 3 ms
+2373.946 load 18.76, a sleep of 100 ms late by up to 3 ms
+2404.005 load 17.04, a sleep of 100 ms late by up to 3 ms
+2434.057 load 17.78, a sleep of 100 ms late by up to 3 ms
+2464.100 load 18.51, a sleep of 100 ms late by up to 2 ms
+2494.175 load 17.20, a sleep of 100 ms late by up to 12 ms
+2524.222 load 16.06, a sleep of 100 ms late by up to 3 ms
+2554.260 load 16.25, a sleep of 100 ms late by up to 1 ms
+2584.298 load 17.01, a sleep of 100 ms late by up to 2 ms
+2614.359 load 16.48, a sleep of 100 ms late by up to 12 ms
+2644.421 load 19.03, a sleep of 100 ms late by up to 10 ms
+2674.485 load 18.41, a sleep of 100 ms late by up to 4 ms
+2704.554 load 18.18, a sleep of 100 ms late by up to 7 ms
+2717.761 === 45 minutes later
+2717.761 c1 catalog/service/w45?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+2717.915 c1 health/service/w45?cached -> 200 MISS, index 26, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w45"}}
+2718.071 c1 query/q45/execute?cached -> 200 HIT, Age 2703, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+2718.230 c1 discovery-chain/w45?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w45","Namespace":"default","Partition":"defau'; sent nothing
+2718.385 c1 agent/connect/ca/leaf/w45?cached -> 200 MISS, index 41; 0.00 s; '{"SerialNumber":"0e","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFjCCA'; sent nothing
+2718.542
+2734.612 load 16.80, a sleep of 100 ms late by up to 2 ms
+2764.685 load 17.03, a sleep of 100 ms late by up to 9 ms
+2794.748 load 17.92, a sleep of 100 ms late by up to 11 ms
+2824.787 load 19.07, a sleep of 100 ms late by up to 2 ms
+2854.844 load 17.48, a sleep of 100 ms late by up to 8 ms
+2884.890 load 18.65, a sleep of 100 ms late by up to 2 ms
+2914.940 load 18.97, a sleep of 100 ms late by up to 3 ms
+2944.982 load 17.68, a sleep of 100 ms late by up to 3 ms
+2975.031 load 18.05, a sleep of 100 ms late by up to 5 ms
+3005.076 load 16.10, a sleep of 100 ms late by up to 2 ms
+3035.118 load 18.05, a sleep of 100 ms late by up to 2 ms
+3065.160 load 18.51, a sleep of 100 ms late by up to 2 ms
+3095.204 load 16.74, a sleep of 100 ms late by up to 2 ms
+3125.255 load 15.85, a sleep of 100 ms late by up to 3 ms
+3155.301 load 14.07, a sleep of 100 ms late by up to 2 ms
+3185.345 load 13.45, a sleep of 100 ms late by up to 3 ms
+3215.433 load 14.86, a sleep of 100 ms late by up to 9 ms
+3245.491 load 14.97, a sleep of 100 ms late by up to 11 ms
+3275.549 load 14.12, a sleep of 100 ms late by up to 6 ms
+3305.606 load 14.33, a sleep of 100 ms late by up to 11 ms
+3335.699 load 16.38, a sleep of 100 ms late by up to 19 ms
+3365.752 load 18.29, a sleep of 100 ms late by up to 7 ms
+3395.850 load 16.38, a sleep of 100 ms late by up to 21 ms
+3425.895 load 13.61, a sleep of 100 ms late by up to 3 ms
+3455.932 load 11.71, a sleep of 100 ms late by up to 2 ms
+3485.971 load 11.52, a sleep of 100 ms late by up to 1 ms
+3516.020 load 10.29, a sleep of 100 ms late by up to 3 ms
+3546.104 load 11.58, a sleep of 100 ms late by up to 15 ms
+3576.175 load 14.07, a sleep of 100 ms late by up to 7 ms
+3606.227 load 14.91, a sleep of 100 ms late by up to 3 ms
+3617.761 === 60 minutes later
+3617.761 c1 catalog/service/w60?cached -> 200 HIT, Age 0, index 28, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+3617.918 c1 health/service/w60?cached -> 200 MISS, index 28, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w60"}}
+3618.077 c1 query/q60/execute?cached -> 200 HIT, Age 3602, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+3618.234 c1 discovery-chain/w60?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w60","Namespace":"default","Partition":"defau'; sent nothing
+3618.390 c1 agent/connect/ca/leaf/w60?cached -> 200 MISS, index 43; 0.00 s; '{"SerialNumber":"0f","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent nothing
+3618.552
+3636.287 load 17.18, a sleep of 100 ms late by up to 32 ms
+3666.381 load 21.43, a sleep of 100 ms late by up to 12 ms
+3696.468 load 21.29, a sleep of 100 ms late by up to 9 ms
+3726.507 load 15.86, a sleep of 100 ms late by up to 3 ms
+3756.561 load 14.61, a sleep of 100 ms late by up to 4 ms
+3786.577 load 16.41, a sleep of 100 ms late by up to 14 ms
+3816.616 load 14.60, a sleep of 100 ms late by up to 2 ms
+3846.629 load 16.12, a sleep of 100 ms late by up to 11 ms
+3876.702 load 20.46, a sleep of 100 ms late by up to 16 ms
+3906.775 load 19.90, a sleep of 100 ms late by up to 6 ms
+3936.846 load 20.28, a sleep of 100 ms late by up to 3 ms
+3966.906 load 20.71, a sleep of 100 ms late by up to 4 ms
+3996.968 load 20.04, a sleep of 100 ms late by up to 6 ms
+4027.027 load 19.22, a sleep of 100 ms late by up to 4 ms
+4057.093 load 22.55, a sleep of 100 ms late by up to 5 ms
+4087.149 load 20.54, a sleep of 100 ms late by up to 4 ms
+4117.201 load 19.59, a sleep of 100 ms late by up to 5 ms
+4147.244 load 18.58, a sleep of 100 ms late by up to 2 ms
+4177.289 load 17.73, a sleep of 100 ms late by up to 3 ms
+4207.338 load 17.22, a sleep of 100 ms late by up to 7 ms
+4237.386 load 17.66, a sleep of 100 ms late by up to 6 ms
+4267.436 load 18.26, a sleep of 100 ms late by up to 3 ms
+4297.479 load 17.96, a sleep of 100 ms late by up to 2 ms
+4327.524 load 17.73, a sleep of 100 ms late by up to 2 ms
+4357.564 load 17.63, a sleep of 100 ms late by up to 2 ms
+4387.604 load 15.70, a sleep of 100 ms late by up to 1 ms
+4417.651 load 13.22, a sleep of 100 ms late by up to 3 ms
+4447.686 load 9.93, a sleep of 100 ms late by up to 0 ms
+4477.720 load 8.04, a sleep of 100 ms late by up to 0 ms
+4507.754 load 7.07, a sleep of 100 ms late by up to 1 ms
+4537.790 load 5.18, a sleep of 100 ms late by up to 2 ms
+4567.823 load 4.45, a sleep of 100 ms late by up to 2 ms
+4597.854 load 3.75, a sleep of 100 ms late by up to 0 ms
+4627.886 load 2.95, a sleep of 100 ms late by up to 0 ms
+4657.923 load 4.32, a sleep of 100 ms late by up to 3 ms
+4687.956 load 5.49, a sleep of 100 ms late by up to 0 ms
+4697.761 === 78 minutes later
+4697.761 c1 catalog/service/w78?cached -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+4697.915 c1 health/service/w78?cached -> 200 MISS, index 30, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "w78"}}
+4698.069 c1 query/q78/execute?cached -> 200 HIT, Age 4681, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+4698.223 c1 discovery-chain/w78?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"w78","Namespace":"default","Partition":"defau'; sent nothing
+4698.376 c1 agent/connect/ca/leaf/w78?cached -> 200 MISS, index 45; 0.00 s; '{"SerialNumber":"10","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent nothing
+4698.534
+4698.534 c1 catalog/services?cached -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"w15":[],"w25":[],"w45":[],"w5":[],"w60":[],"w78":[]}'; sent nothing
+4698.687 c1 catalog/datacenters?cached -> 200 HIT, Age 4681; 0.00 s; '["dc1"]'; sent nothing
+4698.839 c1 agent/connect/ca/roots?cached -> 200 HIT, Age 0, index 11, leader true, contact 0, blocking-query; 0.00 s; '{"ActiveRootID":"91:93:f7:aa:6c:10:86:93:2d:f3:92:a6:05:6b:f3:d6:30:11'; sent nothing
+4698.991 === the calls after the first two minutes
+4698.992    Catalog.NodeServiceList : at minute 2.9 4.0 5.3 6.4 7.8 9.1 10.4 11.6 13.0 14.2 16.1 17.8 19.5 20.5 21.9 23.9 25.3 26.4 27.7 28.9 30.0 31.6 32.8 33.9 35.1 36.3 38.1 39.2 40.5 41.8 42.9 44.3 45.4 46.9 48.5 50.1 51.6 53.5 55.5 57.0
+4698.992    Catalog.ServiceNodes w15: at minute 10.2 20.3
+4698.992    Catalog.ServiceNodes w45: at minute 10.2 20.5
+4698.992    Catalog.ServiceNodes w5: at minute 10.3 20.3
+4698.992    Catalog.ServiceNodes w78: at minute 10.2
+4698.992    ConnectCA.Roots : at minute 10.1 20.4 30.8 41.2 51.8 61.8 71.9
+4698.992    Health.NodeChecks : at minute 2.9 4.0 5.3 6.4 7.8 9.1 10.4 11.6 13.0 14.2 16.1 17.8 19.5 20.5 21.9 23.9 25.3 26.4 27.7 28.9 30.0 31.6 32.8 33.9 35.1 36.3 38.1 39.2 40.5 41.8 42.9 44.3 45.4 46.9 48.5 50.1 51.6 53.5 55.5 57.0
+4698.992    Status.Ping : at minute 4.1 6.3 8.4 10.4 13.1 15.6 18.5 21.5 23.6 26.3 28.7 31.0 33.7 35.9 38.5 41.4 43.5 46.1 48.3 50.6 53.0 55.3 57.8 60.3 62.8 65.4 68.3 70.4 72.5 75.0 77.6

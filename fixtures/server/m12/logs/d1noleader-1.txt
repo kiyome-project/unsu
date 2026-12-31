@@ -1,0 +1,717 @@
+  11.785 --- with a server, first
+  11.785 c1 catalog/service/w0?cached [None] -> 200 MISS, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w1?cached [max-age=0] -> 200 MISS, index 30, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w2?cached [max-age=5] -> 200 MISS, index 32, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 MISS, index 36, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 38, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w6?cached [must-revalidate] -> 200 MISS, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 MISS, index 42, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 health/service/w0?cached [None] -> 200 MISS, index 28, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  11.785 c1 health/service/w1?cached [max-age=0] -> 200 MISS, index 30, leader false, contact 0, streaming, leader; 0.03 s; port 80
+  11.785 c1 health/service/w2?cached [max-age=5] -> 200 MISS, index 32, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  11.785 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 34, leader false, contact 0, streaming, leader; 0.03 s; port 80
+  11.785 c1 health/service/w4?cached [stale-if-error=20] -> 200 MISS, index 36, leader false, contact 0, streaming, leader; 0.02 s; port 80
+  11.785 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 38, leader false, contact 0, streaming, leader; 0.02 s; port 80
+  11.785 c1 health/service/w6?cached [must-revalidate] -> 200 MISS, index 40, leader false, contact 0, streaming, leader; 0.02 s; port 80
+  11.785 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 MISS, index 42, leader false, contact 0, streaming, leader; 0.02 s; port 80
+  11.785 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 44, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  11.785 c1 query/q0/execute?cached [None] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.02 s; port 80
+  11.785 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q4/execute?cached [stale-if-error=20] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  11.785 c1 catalog/services?cached [None] -> 200 MISS, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+  11.785 c1 catalog/datacenters?cached [None] -> 200 MISS; 0.01 s; '["dc1"]'
+  11.785 c1 agent/connect/ca/roots [None] -> 200 MISS, index 11, leader true, contact 0, blocking-query; 0.02 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+  11.785 c1 catalog/service/w0 [None] -> 200 index 28, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  11.785 c1 catalog/service/new?cached [None] -> 200 MISS, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'
+  11.785 c1 health/service/new?cached [None] -> 200 MISS, index 44, leader false, contact 0, streaming, leader; 0.01 s; '[]'
+  12.878 --- with a server, again
+  12.878 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  12.878 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  12.878 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  12.878 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  12.878 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  12.878 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  12.878 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  12.878 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.02 s; port 80
+  12.878 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  12.878 c1 query/q0/execute?cached [None] -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q2/execute?cached [max-age=5] -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  12.878 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+  12.878 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 1; 0.00 s; '["dc1"]'
+  12.878 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 0, index 11, leader true, contact 0, blocking-query; 0.00 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+  12.878 c1 catalog/service/w0 [None] -> 200 index 28, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  12.878 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'
+  12.878 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  12.949 === KILL to s3
+  12.951    c1 -> s3 Catalog.ServiceNodes w0 index 0: after 0.00 s an answer
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ListServices server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.13:8300 error="rpc error making call: EOF"
+  13.020    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w7 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.020    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w8 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w1 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w3 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w2 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=new topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w0 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w4 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w6 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  13.021    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w5 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.104    s3 has ended, exit code 137
+  21.104 === KILL to s1
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w0 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w2 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=new topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w3 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w7 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w6 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w8 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w4 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w5 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unavailable desc = error reading from server: EOF" failure_count=1 key=w1 topic=ServiceHealth error="rpc error: code = Unavailable desc = error reading from server: EOF"
+  21.170    log c1 [WARN]  agent.client: Retrying RPC to server: method=Catalog.ListServices server=10.92.173.11:8300 error="rpc error making call: EOF"
+  21.691    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.11:8300 error="rpc error getting client: failed to get conn: dial tcp 10.92.173.21:0->10.92.173.11:8300: connect: connection refused"
+  21.693    c1 -> s2 Catalog.ServiceNodes w0 index 28: after 620.65 s an answer
+  22.978    s1 has ended, exit code 137
+  23.978 --- 1 s without a leader
+  23.978 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 2, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  23.978 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  23.978 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  23.978 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  23.978 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  23.978 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  23.978 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  23.978 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  23.978 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  23.978 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  23.978 c1 query/q0/execute?cached [None] -> 200 HIT, Age 12, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  23.978 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 11062, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader true, contact 11066, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader true, contact 11072, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 12, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader true, contact 11069, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader true, contact 11072, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader true, contact 11075, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader true, contact 11083, blocking-query, leader; 0.01 s; port 80
+  23.978 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+  23.978 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 12; 0.01 s; '["dc1"]'
+  23.978 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 2, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+  23.978 c1 catalog/service/w0 [None] -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Raft leader not found in server lookup mapping
+  23.978 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'
+  23.978 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  23.980    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w1?cached from=10.92.173.1:54420 latency="202.305µs"
+  23.980    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w1
+  23.980    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w1
+  23.982    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:54418 latency="193.827µs"
+  23.982    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  23.982    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  23.985    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w2?cached from=10.92.173.1:54434 latency="151.868µs"
+  23.985    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w2
+  23.985    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w2
+  23.987    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:54440 latency="355.831µs"
+  23.987    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+  23.987    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+  23.987    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w3?cached from=10.92.173.1:54446 latency="401.752µs"
+  23.987    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w3
+  23.987    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w3
+  23.988    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w5?cached from=10.92.173.1:54452 latency="138.986µs"
+  23.988    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w5
+  23.988    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w5
+  23.994    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w6?cached from=10.92.173.1:54466 latency="254.201µs"
+  23.994    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w6
+  23.994    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w6
+  23.995    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w7?cached from=10.92.173.1:54468 latency="173.013µs"
+  23.995    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w7
+  23.995    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w7
+  23.996    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w8?cached from=10.92.173.1:54480 latency="112.321µs"
+  23.996    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w8
+  23.996    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w8
+  23.996    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:54482 latency="248.145µs"
+  23.998    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w1?cached from=10.92.173.1:54486 latency="220.604µs"
+  24.003    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w2?cached from=10.92.173.1:54492 latency="163.366µs"
+  24.005    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w3?cached from=10.92.173.1:54504 latency="169.978µs"
+  24.005    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:54506 latency="85.154µs"
+  24.006    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w5?cached from=10.92.173.1:54514 latency="131.743µs"
+  24.009    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w6?cached from=10.92.173.1:54534 latency="281.711µs"
+  24.009    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w7?cached from=10.92.173.1:54522 latency="477.315µs"
+  24.011    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q0/execute?cached from=10.92.173.1:54554 latency="222.367µs"
+  24.012    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w8?cached from=10.92.173.1:54542 latency="488.947µs"
+  24.013    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q1/execute?cached from=10.92.173.1:54558 latency=1.411746ms
+  24.017    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q2/execute?cached from=10.92.173.1:54570 latency=1.170006ms
+  24.018    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q4/execute?cached from=10.92.173.1:54596 latency="244.643µs"
+  24.020    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q5/execute?cached from=10.92.173.1:54600 latency=1.378997ms
+  24.023    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q6/execute?cached from=10.92.173.1:54614 latency=1.296921ms
+  24.024    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q3/execute?cached from=10.92.173.1:54582 latency=1.610021ms
+  24.026    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q7/execute?cached from=10.92.173.1:54624 latency="825.139µs"
+  24.029    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services?cached from=10.92.173.1:54638 latency="191.392µs"
+  24.029    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/services
+  24.029    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/services
+  24.032    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/datacenters?cached from=10.92.173.1:54656 latency="119.457µs"
+  24.033    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/datacenters
+  24.033    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/datacenters
+  24.034    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q8/execute?cached from=10.92.173.1:54650 latency=1.444224ms
+  24.037    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/new?cached from=10.92.173.1:54686 latency="178.747µs"
+  24.038    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/new
+  24.038    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/new
+  24.038    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.12:8300 error="rpc error making call: Raft leader not found in server lookup mapping"
+  24.038    log c1 [ERROR] agent.http: Request error: method=GET url=/v1/catalog/service/w0 from=10.92.173.1:54672 error="rpc error making call: Raft leader not found in server lookup mapping"
+  24.038    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  24.038    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  24.039    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/new?cached from=10.92.173.1:54688 latency="166.224µs"
+  24.046    c1 -> s2 Catalog.ServiceNodes w0 index 0: after 0.00 s Raft leader not found in server lookup mapping
+  30.213 load 11.06, a sleep of 100 ms late by up to 2 ms
+  34.979 --- 12 s without a leader
+  34.979 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 13, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.04 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  34.979 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  34.979 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  34.979 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.04 s; port 80
+  34.979 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.04 s; port 80
+  34.979 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.03 s; port 80
+  34.979 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  34.979 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  34.979 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  34.979 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  34.979 c1 query/q0/execute?cached [None] -> 200 HIT, Age 23, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  34.979 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader false, contact 22146, blocking-query, leader; 0.02 s; port 80
+  34.979 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader false, contact 22146, blocking-query, leader; 0.01 s; port 80
+  34.979 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 22153, blocking-query, leader; 0.01 s; port 80
+  34.979 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 23, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  34.979 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 22170, blocking-query, leader; 0.01 s; port 80
+  34.979 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader false, contact 22169, blocking-query, leader; 0.01 s; port 80
+  34.979 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader false, contact 22179, blocking-query, leader; 0.01 s; port 80
+  34.979 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader false, contact 22188, blocking-query, leader; 0.01 s; port 80
+  34.979 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+  34.979 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 23; 0.01 s; '["dc1"]'
+  34.979 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 14, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+  34.979 c1 catalog/service/w0 [None] -> 500 index 1, leader false, contact 0, blocking-query; 16.05 s; rpc error making call: No cluster leader
+  34.979 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'
+  34.979 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; '[]'
+  34.984    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w1?cached from=10.92.173.1:52484 latency="284.274µs"
+  34.984    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w1
+  34.984    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w1
+  34.984    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:52478 latency="248.662µs"
+  34.984    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  34.984    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  34.994    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w2?cached from=10.92.173.1:52494 latency="306.148µs"
+  34.994    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w2
+  34.994    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w2
+  34.996    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w3?cached from=10.92.173.1:52498 latency="186.813µs"
+  34.996    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w3
+  34.996    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w3
+  35.005    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w5?cached from=10.92.173.1:52504 latency="208.209µs"
+  35.005    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w5
+  35.005    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w5
+  35.006    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w7?cached from=10.92.173.1:52530 latency="147.829µs"
+  35.006    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w7
+  35.006    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w7
+  35.006    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w6?cached from=10.92.173.1:52520 latency="131.116µs"
+  35.006    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w6
+  35.006    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w6
+  35.007    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:52500 latency="169.801µs"
+  35.007    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+  35.007    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+  35.009    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w8?cached from=10.92.173.1:52538 latency="164.48µs"
+  35.009    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w8
+  35.009    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w8
+  35.012    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:52542 latency="185.315µs"
+  35.016    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w1?cached from=10.92.173.1:52548 latency="203.801µs"
+  35.032    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w3?cached from=10.92.173.1:52560 latency="188.564µs"
+  35.044    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w2?cached from=10.92.173.1:52576 latency="171.494µs"
+  35.052    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:52594 latency="216.131µs"
+  35.053    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w6?cached from=10.92.173.1:52598 latency="163.599µs"
+  35.054    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w5?cached from=10.92.173.1:52588 latency="249.036µs"
+  35.063    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w7?cached from=10.92.173.1:52602 latency="264.695µs"
+  35.074    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w8?cached from=10.92.173.1:52606 latency="629.363µs"
+  35.079    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q0/execute?cached from=10.92.173.1:52614 latency="175.101µs"
+  35.097    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q2/execute?cached from=10.92.173.1:52628 latency=1.104281ms
+  35.097    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q1/execute?cached from=10.92.173.1:52626 latency=1.859876ms
+  35.104    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q3/execute?cached from=10.92.173.1:52644 latency=1.34931ms
+  35.116    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q4/execute?cached from=10.92.173.1:52646 latency="170.436µs"
+  35.119    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q6/execute?cached from=10.92.173.1:52654 latency=1.235218ms
+  35.121    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q5/execute?cached from=10.92.173.1:52656 latency=1.850873ms
+  35.130    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q7/execute?cached from=10.92.173.1:52660 latency="915.503µs"
+  35.139    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q8/execute?cached from=10.92.173.1:52666 latency=1.357563ms
+  35.140    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services?cached from=10.92.173.1:52678 latency="165.611µs"
+  35.140    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/services
+  35.140    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/services
+  35.150    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/datacenters?cached from=10.92.173.1:52692 latency="99.667µs"
+  35.150    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/datacenters
+  35.150    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/datacenters
+  35.169    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/new?cached from=10.92.173.1:52730 latency="315.363µs"
+  35.169    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/new
+  35.169    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/new
+  35.169    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/new?cached from=10.92.173.1:52734 latency="237.58µs"
+  35.187    c1 -> s2 Catalog.ServiceNodes w0 index 0: after 16.01 s No cluster leader
+  51.201    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.12:8300 error="rpc error making call: No cluster leader"
+  51.201    log c1 [ERROR] agent.http: Request error: method=GET url=/v1/catalog/service/w0 from=10.92.173.1:52714 error="rpc error making call: No cluster leader"
+  51.201    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  51.201    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  52.978 --- 30 s without a leader
+  52.978 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  52.978 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  52.978 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  52.978 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  52.978 c1 query/q0/execute?cached [None] -> 200 HIT, Age 41, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  52.978 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader false, contact 40068, blocking-query, leader; 0.00 s; port 80
+  52.978 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader false, contact 40076, blocking-query, leader; 0.01 s; port 80
+  52.978 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 40075, blocking-query, leader; 0.01 s; port 80
+  52.978 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 41, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  52.978 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 40078, blocking-query, leader; 0.00 s; port 80
+  52.978 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader false, contact 40078, blocking-query, leader; 0.01 s; port 80
+  52.978 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader false, contact 40083, blocking-query, leader; 0.01 s; port 80
+  52.978 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader false, contact 40083, blocking-query, leader; 0.01 s; port 80
+  52.978 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+  52.978 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 41; 0.01 s; '["dc1"]'
+  52.978 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 31, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+  52.978 c1 catalog/service/w0 [None] -> 500 index 1, leader false, contact 0, blocking-query; 9.53 s; rpc error making call: No cluster leader
+  52.978 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'
+  52.978 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; '[]'
+  52.979    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:33586 latency="167.618µs"
+  52.979    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  52.979    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  52.980    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w1?cached from=10.92.173.1:33592 latency="296.613µs"
+  52.980    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w1
+  52.980    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w1
+  52.982    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w2?cached from=10.92.173.1:33608 latency="257.513µs"
+  52.982    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w2
+  52.982    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w2
+  52.985    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:33626 latency="165.8µs"
+  52.986    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+  52.986    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+  52.986    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w5?cached from=10.92.173.1:33622 latency="176.025µs"
+  52.986    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w5
+  52.986    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w5
+  52.986    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w3?cached from=10.92.173.1:33618 latency="101.164µs"
+  52.986    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w3
+  52.986    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w3
+  52.990    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w7?cached from=10.92.173.1:33646 latency="111.234µs"
+  52.990    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w7
+  52.990    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w7
+  52.990    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w6?cached from=10.92.173.1:33638 latency="547.534µs"
+  52.990    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w6
+  52.990    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w6
+  52.991    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w8?cached from=10.92.173.1:33652 latency="112.567µs"
+  52.991    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w8
+  52.991    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w8
+  52.996    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:33668 latency="375.407µs"
+  52.999    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w1?cached from=10.92.173.1:33682 latency="152.707µs"
+  53.000    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w2?cached from=10.92.173.1:33686 latency="114.973µs"
+  53.001    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w3?cached from=10.92.173.1:33692 latency="90.644µs"
+  53.003    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:33702 latency="221.984µs"
+  53.007    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w5?cached from=10.92.173.1:33714 latency="149.391µs"
+  53.014    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w7?cached from=10.92.173.1:33738 latency="261.174µs"
+  53.014    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w6?cached from=10.92.173.1:33728 latency="463.323µs"
+  53.017    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q0/execute?cached from=10.92.173.1:33754 latency="130.327µs"
+  53.017    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w8?cached from=10.92.173.1:33764 latency="117.611µs"
+  53.019    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q1/execute?cached from=10.92.173.1:33768 latency="908.022µs"
+  53.025    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q4/execute?cached from=10.92.173.1:33784 latency="156.399µs"
+  53.028    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q2/execute?cached from=10.92.173.1:33772 latency=2.247272ms
+  53.028    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q3/execute?cached from=10.92.173.1:33778 latency=2.634234ms
+  53.029    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q6/execute?cached from=10.92.173.1:33812 latency="931.674µs"
+  53.029    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q5/execute?cached from=10.92.173.1:33798 latency=3.391843ms
+  53.034    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q7/execute?cached from=10.92.173.1:33824 latency=1.102968ms
+  53.034    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q8/execute?cached from=10.92.173.1:33834 latency="668.678µs"
+  53.035    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/datacenters?cached from=10.92.173.1:33838 latency="77.564µs"
+  53.035    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/datacenters
+  53.035    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/datacenters
+  53.042    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services?cached from=10.92.173.1:33864 latency="188.32µs"
+  53.042    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/services
+  53.042    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/services
+  53.042    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/new?cached from=10.92.173.1:33872 latency="153.426µs"
+  53.042    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/new
+  53.042    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/new
+  53.048    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/new?cached from=10.92.173.1:33878 latency="190.202µs"
+  53.051    c1 -> s2 Catalog.ServiceNodes w0 index 0: after 9.51 s No cluster leader
+  60.272 load 10.99, a sleep of 100 ms late by up to 13 ms
+  62.563    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.12:8300 error="rpc error making call: No cluster leader"
+  62.563    log c1 [ERROR] agent.http: Request error: method=GET url=/v1/catalog/service/w0 from=10.92.173.1:33840 error="rpc error making call: No cluster leader"
+  62.563    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  62.563    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  82.978 --- 60 s without a leader
+  82.978 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+  82.978 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  82.978 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.978 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  82.978 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  82.978 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.978 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.978 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.978 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.978 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.978 c1 query/q0/execute?cached [None] -> 200 HIT, Age 71, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader false, contact 70059, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader false, contact 70064, blocking-query, leader; 0.00 s; port 80
+  82.978 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 70066, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 71, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  82.978 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 70067, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader false, contact 70072, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader false, contact 70070, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader false, contact 70073, blocking-query, leader; 0.01 s; port 80
+  82.978 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+  82.978 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 71; 0.01 s; '["dc1"]'
+  82.978 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 61, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+  82.978 c1 catalog/service/w0 [None] -> 500 index 1, leader false, contact 0, blocking-query; 12.57 s; rpc error making call: No cluster leader
+  82.978 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'
+  82.978 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  82.981    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w1?cached from=10.92.173.1:50010 latency="342.804µs"
+  82.981    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w1
+  82.981    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w2?cached from=10.92.173.1:50014 latency="299.628µs"
+  82.981    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w2
+  82.981    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w2
+  82.981    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:50008 latency="480.991µs"
+  82.981    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  82.981    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+  82.981    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w1
+  82.985    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w3?cached from=10.92.173.1:50018 latency="170.3µs"
+  82.985    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w3
+  82.985    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w3
+  82.987    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:50032 latency="162.958µs"
+  82.987    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+  82.987    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+  82.989    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w6?cached from=10.92.173.1:50046 latency="156.923µs"
+  82.989    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w5?cached from=10.92.173.1:50042 latency="166.836µs"
+  82.989    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w6
+  82.989    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w6
+  82.989    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w5
+  82.989    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w5
+  82.993    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:50094 latency="134.004µs"
+  82.993    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w7?cached from=10.92.173.1:50062 latency="176.109µs"
+  82.993    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w7
+  82.993    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w7
+  82.993    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w8?cached from=10.92.173.1:50078 latency="100.585µs"
+  82.993    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w8
+  82.993    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w8
+  82.997    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w2?cached from=10.92.173.1:50106 latency="180.187µs"
+  82.998    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w1?cached from=10.92.173.1:50098 latency="279.82µs"
+  83.000    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w3?cached from=10.92.173.1:50110 latency="266.596µs"
+  83.002    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:50124 latency="279.733µs"
+  83.005    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w5?cached from=10.92.173.1:50130 latency="378.039µs"
+  83.005    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w8?cached from=10.92.173.1:50148 latency="119.407µs"
+  83.006    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w7?cached from=10.92.173.1:50132 latency="121.779µs"
+  83.009    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q0/execute?cached from=10.92.173.1:50160 latency="663.207µs"
+  83.010    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q1/execute?cached from=10.92.173.1:50174 latency=1.547789ms
+  83.010    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w6?cached from=10.92.173.1:50136 latency="233.708µs"
+  83.014    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q2/execute?cached from=10.92.173.1:50182 latency="720.311µs"
+  83.016    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q4/execute?cached from=10.92.173.1:50198 latency="112.942µs"
+  83.017    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q3/execute?cached from=10.92.173.1:50186 latency=1.172489ms
+  83.019    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q5/execute?cached from=10.92.173.1:50212 latency=1.496765ms
+  83.021    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q7/execute?cached from=10.92.173.1:50246 latency="712.906µs"
+  83.023    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q6/execute?cached from=10.92.173.1:50218 latency=1.034458ms
+  83.024    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q8/execute?cached from=10.92.173.1:50232 latency=1.171334ms
+  83.025    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services?cached from=10.92.173.1:50258 latency="132.906µs"
+  83.025    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/services
+  83.025    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/services
+  83.028    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/datacenters?cached from=10.92.173.1:50266 latency="80.541µs"
+  83.028    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/datacenters
+  83.028    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/datacenters
+  83.032    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/new?cached from=10.92.173.1:50300 latency="160.86µs"
+  83.032    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/new
+  83.032    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/new
+  83.032    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/new?cached from=10.92.173.1:50308 latency="122.963µs"
+  83.043    c1 -> s2 Catalog.ServiceNodes w0 index 0: after 12.55 s No cluster leader
+  90.326 load 10.75, a sleep of 100 ms late by up to 5 ms
+  95.591    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.12:8300 error="rpc error making call: No cluster leader"
+  95.591    log c1 [ERROR] agent.http: Request error: method=GET url=/v1/catalog/service/w0 from=10.92.173.1:50272 error="rpc error making call: No cluster leader"
+  95.592    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+  95.592    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+ 120.371 load 10.79, a sleep of 100 ms late by up to 3 ms
+ 142.978 --- 120 s without a leader
+ 142.978 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 142.978 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.02 s; port 80
+ 142.978 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 142.978 c1 query/q0/execute?cached [None] -> 200 HIT, Age 131, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader false, contact 130052, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader false, contact 130052, blocking-query, leader; 0.00 s; port 80
+ 142.978 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 130058, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 131, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 130061, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader false, contact 130063, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader false, contact 130067, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader false, contact 130069, blocking-query, leader; 0.01 s; port 80
+ 142.978 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+ 142.978 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 131; 0.01 s; '["dc1"]'
+ 142.978 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 121, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+ 142.978 c1 catalog/service/w0 [None] -> 500 index 1, leader false, contact 0, blocking-query; 10.31 s; rpc error making call: No cluster leader
+ 142.978 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'
+ 142.978 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+ 142.980    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w2?cached from=10.92.173.1:44348 latency="128.203µs"
+ 142.980    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w2
+ 142.980    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w2
+ 142.980    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w1?cached from=10.92.173.1:44346 latency="183.512µs"
+ 142.980    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w1
+ 142.980    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w1
+ 142.980    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:44344 latency="116.463µs"
+ 142.980    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+ 142.980    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+ 142.982    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w3?cached from=10.92.173.1:44362 latency="112.364µs"
+ 142.982    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w3
+ 142.982    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w3
+ 142.985    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w5?cached from=10.92.173.1:44392 latency="98.528µs"
+ 142.985    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w5
+ 142.985    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w5
+ 142.985    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:44376 latency="114.887µs"
+ 142.985    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+ 142.985    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+ 142.987    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w8?cached from=10.92.173.1:44430 latency="181.597µs"
+ 142.987    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w8
+ 142.987    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w8
+ 142.988    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w7?cached from=10.92.173.1:44420 latency="102.869µs"
+ 142.988    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w7
+ 142.988    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w7
+ 142.991    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w2?cached from=10.92.173.1:44442 latency="162.661µs"
+ 142.991    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w1?cached from=10.92.173.1:44456 latency="300.637µs"
+ 142.992    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:44440 latency="132.769µs"
+ 142.992    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w6?cached from=10.92.173.1:44406 latency="127.527µs"
+ 142.992    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w6
+ 142.992    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w6
+ 142.997    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w3?cached from=10.92.173.1:44468 latency="146.77µs"
+ 142.998    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w5?cached from=10.92.173.1:44480 latency="101.408µs"
+ 143.001    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w6?cached from=10.92.173.1:44488 latency="142.582µs"
+ 143.001    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:44494 latency="112.049µs"
+ 143.001    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w8?cached from=10.92.173.1:44484 latency="80.133µs"
+ 143.001    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q0/execute?cached from=10.92.173.1:44520 latency="98.817µs"
+ 143.002    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q1/execute?cached from=10.92.173.1:44522 latency="626.733µs"
+ 143.002    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q2/execute?cached from=10.92.173.1:44528 latency="906.203µs"
+ 143.005    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w7?cached from=10.92.173.1:44508 latency="163.789µs"
+ 143.009    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q3/execute?cached from=10.92.173.1:44536 latency=1.124817ms
+ 143.011    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q4/execute?cached from=10.92.173.1:44540 latency="166.682µs"
+ 143.012    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q5/execute?cached from=10.92.173.1:44548 latency="897.218µs"
+ 143.013    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q6/execute?cached from=10.92.173.1:44562 latency="811.134µs"
+ 143.017    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services?cached from=10.92.173.1:44588 latency="130.517µs"
+ 143.018    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/services
+ 143.018    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/services
+ 143.018    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q7/execute?cached from=10.92.173.1:44572 latency="653.495µs"
+ 143.020    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q8/execute?cached from=10.92.173.1:44598 latency="655.914µs"
+ 143.021    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/datacenters?cached from=10.92.173.1:44612 latency="41.758µs"
+ 143.021    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/datacenters
+ 143.021    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/datacenters
+ 143.023    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/new?cached from=10.92.173.1:44648 latency="137.343µs"
+ 143.023    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/new
+ 143.023    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/new
+ 143.024    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/new?cached from=10.92.173.1:44658 latency="131.932µs"
+ 143.027    c1 -> s2 Catalog.ServiceNodes w0 index 0: after 10.30 s No cluster leader
+ 150.418 load 11.62, a sleep of 100 ms late by up to 4 ms
+ 153.328    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.12:8300 error="rpc error making call: No cluster leader"
+ 153.328    log c1 [ERROR] agent.http: Request error: method=GET url=/v1/catalog/service/w0 from=10.92.173.1:44618 error="rpc error making call: No cluster leader"
+ 153.328    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+ 153.328    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+ 180.454 load 12.15, a sleep of 100 ms late by up to 2 ms
+ 210.499 load 11.64, a sleep of 100 ms late by up to 3 ms
+ 240.566 load 12.61, a sleep of 100 ms late by up to 4 ms
+ 270.639 load 12.02, a sleep of 100 ms late by up to 6 ms
+ 300.715 load 11.54, a sleep of 100 ms late by up to 7 ms
+ 330.749 load 10.29, a sleep of 100 ms late by up to 1 ms
+ 360.799 load 9.43, a sleep of 100 ms late by up to 4 ms
+ 390.832 load 8.35, a sleep of 100 ms late by up to 2 ms
+ 420.869 load 8.77, a sleep of 100 ms late by up to 1 ms
+ 450.904 load 8.77, a sleep of 100 ms late by up to 2 ms
+ 480.940 load 9.41, a sleep of 100 ms late by up to 1 ms
+ 510.987 load 11.60, a sleep of 100 ms late by up to 2 ms
+ 541.037 load 11.14, a sleep of 100 ms late by up to 2 ms
+ 571.086 load 11.76, a sleep of 100 ms late by up to 3 ms
+ 601.125 load 9.98, a sleep of 100 ms late by up to 1 ms
+ 622.978 --- 600 s without a leader
+ 622.978 c1 catalog/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 catalog/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 622.978 c1 health/service/w0?cached [None] -> 200 HIT, Age 0, index 28, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 622.978 c1 health/service/w1?cached [max-age=0] -> 200 HIT, Age 0, index 30, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 622.978 c1 health/service/w2?cached [max-age=5] -> 200 HIT, Age 0, index 32, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 622.978 c1 health/service/w3?cached [max-age=5, stale-if-error=20] -> 200 HIT, Age 0, index 34, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 622.978 c1 health/service/w4?cached [stale-if-error=20] -> 200 HIT, Age 0, index 36, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 622.978 c1 health/service/w5?cached [max-age=0, stale-if-error=20] -> 200 HIT, Age 0, index 38, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 622.978 c1 health/service/w6?cached [must-revalidate] -> 200 HIT, Age 0, index 40, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 622.978 c1 health/service/w7?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 42, leader false, contact 0, streaming, leader; 0.01 s; port 80
+ 622.978 c1 health/service/w8?cached [max-age=0, stale-if-error=0] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 622.978 c1 query/q0/execute?cached [None] -> 200 HIT, Age 611, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+ 622.978 c1 query/q1/execute?cached [max-age=0] -> 200 MISS, index 1, leader false, contact 610069, blocking-query, leader; 0.01 s; port 80
+ 622.978 c1 query/q2/execute?cached [max-age=5] -> 200 MISS, index 1, leader false, contact 610069, blocking-query, leader; 0.01 s; port 80
+ 622.978 c1 query/q3/execute?cached [max-age=5, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 610070, blocking-query, leader; 0.01 s; port 80
+ 622.978 c1 query/q4/execute?cached [stale-if-error=20] -> 200 HIT, Age 611, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+ 622.978 c1 query/q5/execute?cached [max-age=0, stale-if-error=20] -> 200 MISS, index 1, leader false, contact 610083, blocking-query, leader; 0.02 s; port 80
+ 622.978 c1 query/q6/execute?cached [must-revalidate] -> 200 MISS, index 1, leader false, contact 610079, blocking-query, leader; 0.01 s; port 80
+ 622.978 c1 query/q7/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader false, contact 610084, blocking-query, leader; 0.01 s; port 80
+ 622.978 c1 query/q8/execute?cached [max-age=0, stale-if-error=0] -> 200 MISS, index 1, leader false, contact 610083, blocking-query, leader; 0.00 s; port 80
+ 622.978 c1 catalog/services?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"w0":[],"w1":[],"w2":[],"w3":[],"w4":[],"w5":[],"w6":[],"'
+ 622.978 c1 catalog/datacenters?cached [None] -> 200 HIT, Age 611; 0.01 s; '["dc1"]'
+ 622.978 c1 agent/connect/ca/roots [None] -> 200 HIT, Age 601, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"b2:9b:9d:dc:96:e7:53:00:be:a6:b9:01:6b:f4:98:03:f4:a2'
+ 622.978 c1 catalog/service/w0 [None] -> 500 index 1, leader false, contact 0, blocking-query; 7.16 s; rpc error making call: No cluster leader
+ 622.978 c1 catalog/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'
+ 622.978 c1 health/service/new?cached [None] -> 200 HIT, Age 0, index 44, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+ 622.981    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w1?cached from=10.92.173.1:55882 latency="322.428µs"
+ 622.981    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w1
+ 622.981    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w1
+ 622.981    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:55868 latency="302.476µs"
+ 622.981    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+ 622.981    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+ 622.982    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w2?cached from=10.92.173.1:55894 latency="303.801µs"
+ 622.982    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w2
+ 622.982    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w2
+ 622.983    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w3?cached from=10.92.173.1:55884 latency="413.511µs"
+ 622.983    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w3
+ 622.983    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w3
+ 622.986    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:55910 latency="452.825µs"
+ 622.986    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+ 622.986    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+ 622.989    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w7?cached from=10.92.173.1:55934 latency="145.964µs"
+ 622.989    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w7
+ 622.989    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w7
+ 622.990    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w6?cached from=10.92.173.1:55928 latency="401.256µs"
+ 622.990    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w6
+ 622.990    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w6
+ 622.994    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w5?cached from=10.92.173.1:55926 latency="236.065µs"
+ 622.994    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w5
+ 622.994    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w5
+ 622.994    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:55944 latency="162.666µs"
+ 622.997    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w8?cached from=10.92.173.1:55960 latency="286.817µs"
+ 622.997    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w8
+ 622.997    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w8
+ 623.000    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w1?cached from=10.92.173.1:55962 latency="228.549µs"
+ 623.002    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w3?cached from=10.92.173.1:55968 latency="293.314µs"
+ 623.002    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:55986 latency="172.083µs"
+ 623.003    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w2?cached from=10.92.173.1:55976 latency="194.758µs"
+ 623.006    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w5?cached from=10.92.173.1:55992 latency="187.989µs"
+ 623.008    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w6?cached from=10.92.173.1:55998 latency="163.204µs"
+ 623.009    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w7?cached from=10.92.173.1:56014 latency="228.174µs"
+ 623.012    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w8?cached from=10.92.173.1:56022 latency="276.705µs"
+ 623.014    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q0/execute?cached from=10.92.173.1:56036 latency="420.139µs"
+ 623.020    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q2/execute?cached from=10.92.173.1:56050 latency=1.505933ms
+ 623.020    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q1/execute?cached from=10.92.173.1:56048 latency=2.73352ms
+ 623.021    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q3/execute?cached from=10.92.173.1:56052 latency=1.002327ms
+ 623.025    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q4/execute?cached from=10.92.173.1:56068 latency="209.435µs"
+ 623.030    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q6/execute?cached from=10.92.173.1:56092 latency=1.449071ms
+ 623.034    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q5/execute?cached from=10.92.173.1:56084 latency="774.501µs"
+ 623.034    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q8/execute?cached from=10.92.173.1:56112 latency=1.269293ms
+ 623.035    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/query/q7/execute?cached from=10.92.173.1:56104 latency=1.360089ms
+ 623.036    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services?cached from=10.92.173.1:56128 latency="113.14µs"
+ 623.036    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/services
+ 623.036    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/services
+ 623.038    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/datacenters?cached from=10.92.173.1:56144 latency="54.532µs"
+ 623.038    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/datacenters
+ 623.038    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/datacenters
+ 623.043    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/new?cached from=10.92.173.1:56166 latency="152.224µs"
+ 623.043    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/new
+ 623.043    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/new
+ 623.045    c1 -> s2 Catalog.ServiceNodes w0 index 0: after 7.15 s No cluster leader
+ 623.045    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/new?cached from=10.92.173.1:56176 latency="104.67µs"
+ 630.196    log c1 [ERROR] agent.client: RPC failed to server: method=Catalog.ServiceNodes server=10.92.173.12:8300 error="rpc error making call: No cluster leader"
+ 630.196    log c1 [ERROR] agent.http: Request error: method=GET url=/v1/catalog/service/w0 from=10.92.173.1:56172 error="rpc error making call: No cluster leader"
+ 630.196    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+ 630.196    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+ 630.199 === s3 starts
+ 630.475 === s1 starts
+ 631.162 load 9.72, a sleep of 100 ms late by up to 0 ms
+ 642.293    a leader again
+ 642.476    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w0?cached from=10.92.173.1:44514 latency="303.259µs"
+ 642.476    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w0
+ 642.476    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w0
+ 642.479    catalog/service/w0?cached has port 81 0.0 s after the change: 200 HIT, Age 0, index 54, leader true, contact 7, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 642.480    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/service/w4?cached from=10.92.173.1:44522 latency="248.536µs"
+ 642.480    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/catalog/service/w4
+ 642.480    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/catalog/service/w4
+ 642.483    catalog/service/w4?cached has port 81 0.0 s after the change: 200 HIT, Age 0, index 58, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"dc1","TaggedA'
+ 642.484    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w0?cached from=10.92.173.1:44532 latency="202.472µs"
+ 642.486    health/service/w0?cached has port 81 0.0 s after the change: 200 HIT, Age 0, index 54, leader false, contact 0, streaming, leader; 0.00 s; port 81
+ 642.487    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/health/service/w4?cached from=10.92.173.1:44548 latency="411.813µs"
+ 642.490    health/service/w4?cached has port 81 0.0 s after the change: 200 HIT, Age 0, index 58, leader false, contact 0, streaming, leader; 0.00 s; port 81
