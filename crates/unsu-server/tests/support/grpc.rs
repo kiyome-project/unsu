@@ -3,7 +3,7 @@
 
 #![allow(dead_code)] // each test crate uses a different part
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use h2::client::SendRequest;
 use http::{HeaderMap, Request, StatusCode};
 use tokio::io::AsyncWriteExt as _;
@@ -129,7 +129,7 @@ pub fn framed(payload: &[u8]) -> Vec<u8> {
 pub struct Stream {
     body: h2::RecvStream,
     /// What came of the next message.
-    read: Vec<u8>,
+    read: BytesMut,
     /// Whether what is read is given back to the window.
     pub reads: bool,
     /// What was not.
@@ -162,7 +162,7 @@ impl Stream {
         } else {
             Ok(Self {
                 body,
-                read: Vec::new(),
+                read: BytesMut::new(),
                 reads: true,
                 kept: 0,
                 send,
@@ -177,8 +177,7 @@ impl Stream {
                 let end = 5 + u32::from_be_bytes(len.try_into()?) as usize;
                 if self.read.len() >= end {
                     assert_eq!(self.read[0], 0);
-                    let rest = self.read.split_off(end);
-                    let message = std::mem::replace(&mut self.read, rest);
+                    let message = self.read.split_to(end);
                     return Ok(Ok(Event::decode(&message[5..])?));
                 }
             }

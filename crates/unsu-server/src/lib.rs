@@ -122,13 +122,14 @@
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
 //!   share.
-//! - **`Subscribe` not served** (ruling M4c-Q138; `rpc.md` §9.18). `0x08` serves only
-//!   `TransferLeader` and answers `Subscribe` with status 12. A Go 2.1.1 client agent then
-//!   answers its streaming health reads (`/v1/health/service/:name` with `?index=` or
-//!   `?cached`) with HTTP 500, and from about 65 s on with HTTP 200 `[]` after the full wait:
-//!   a wrong "no instances". It never falls back to `Health.ServiceNodes`. Go client agents
-//!   beside unsu servers need `use_streaming_backend = false` (`rpc.md` §9.21) until Phase 2
-//!   serves `Subscribe`.
+//! - **Streams of `Subscribe`** (rulings M10-Q2 to Q22). Every server answers them from its own
+//!   state, through one view for each service that somebody subscribed to. A quiet stream takes some
+//!   7 KiB, and HTTP/2 at most 1 MiB for a connection whose client does not read. One address may
+//!   have 8192 streams and all together 32,768; all views hold 192 MiB, and what only slow streams
+//!   still need 64 MiB. Whoever has no place gets status 14, with which an agent goes to another
+//!   server; so do the streams that are furthest behind when the 64 MiB are full. A client that
+//!   takes nothing for 60 s gets status 10, a restore of the state ends every stream with it, and a
+//!   change of the leader ends none. Before a server has caught up it serves none.
 //! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
 //!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
 //!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it,
