@@ -2,6 +2,9 @@
 //! them, and each reader takes his tags and his filter from the same rows. Where a stream does not come,
 //! blocking calls feed them (ruling M12-Q14).
 
+use std::collections::HashMap;
+use std::hash::BuildHasher as _;
+
 use kiyome_core::Env;
 use tokio::sync::Semaphore;
 use unsu_rpc::subscribe::{Named, SubscribeRequest};
@@ -10,9 +13,9 @@ use unsu_structs::{CheckServiceNode, IndexedCheckServiceNodes, ServiceSpecificRe
 
 use super::{
     Account, Arc, Ask, BYTES, Cache, Content, Duration, Entries, Entry, FOLLOWING, Failed, Held,
-    Hit, Inner, Instant, Key, OVERHEAD, Places, RawReply, Request, SocketAddr, State, Streams,
-    Told, Weak, after_error, decode_request, ever_longer, fresh, key, lock, name, random, sleep,
-    sleep_until, wait_time, waiting, watch,
+    Hit, Inner, Instant, Key, Mutex, OVERHEAD, Places, RawReply, Request, SocketAddr, State,
+    Streams, Told, Weak, after_error, decode_request, ever_longer, fresh, key, lock, name, random,
+    sleep, sleep_until, wait_time, waiting, watch,
 };
 use crate::rows::{Rows, Staged, Took};
 use crate::stream::{Lost, Reading};
@@ -47,6 +50,9 @@ const LIVED: Duration = Duration::from_secs(60);
 const FAILURES: u32 = 3;
 const STREAM_AGAIN: Duration = Duration::from_secs(120);
 
+/// Of so many services it is known that they had no room (unsu value).
+const TOO_LARGE: usize = 1024;
+
 /// The most messages that are taken before readers see them (unsu value).
 const TOGETHER: usize = 1000;
 
@@ -64,6 +70,9 @@ pub(super) struct Views {
     snapshots: Arc<Semaphore>,
     /// Those that blocking calls feed.
     pub(super) by_calls: Account,
+    /// The hashes of the keys that had no room, and until when they get no view: each read would fetch the
+    /// service for that, and once more for its answer (ruling M12-Q22).
+    too_large: Mutex<HashMap<u64, Instant>>,
 }
 
 impl Views {
@@ -72,6 +81,7 @@ impl Views {
             streams,
             snapshots: Arc::new(Semaphore::new(SNAPSHOTS)),
             by_calls: Account::default(),
+            too_large: Mutex::default(),
         }
     }
 }
@@ -147,6 +157,7 @@ impl Content for Viewed {
         let rows = permit.run(|| Rows::of(found.nodes.unwrap_or_default(), found.index, bytes));
         let (known_leader, contact) = (found.known_leader, found.last_contact);
         if rows.size > VIEW || !entry.has_room(cache, rows.size) {
+            cache.has_no_room(&entry.key);
             // unsu text
             return Err("the cache has no room for the service".to_owned().into());
         }
@@ -357,9 +368,11 @@ impl Entry<Viewed> {
     }
 
     fn too_large(&self) {
-        if let Some(cache) = self.cache.upgrade()
-            && let Some(left_out) = cache.full.due()
-        {
+        let Some(cache) = self.cache.upgrade() else {
+            return;
+        };
+        cache.has_no_room(&self.key);
+        if let Some(left_out) = cache.full.due() {
             // unsu text
             tracing::warn!(
                 answer = name(&self.key),
@@ -412,7 +425,7 @@ impl Entry<Viewed> {
                 }
             };
             // All that is there, so that a change in several messages is one.
-            for _ in 0..TOGETHER {
+            for taken in 1.. {
                 match next.map(|event| staged.take(event)) {
                     Ok(Took::Whole) => is_new = true,
                     Ok(Took::More) => {}
@@ -427,7 +440,8 @@ impl Entry<Viewed> {
                     return Why::NoRoom;
                 }
                 drop(cache);
-                if why.is_some() {
+                // Before the next one is read, which would be lost (ruling M12-Q22).
+                if why.is_some() || taken == TOGETHER {
                     break;
                 }
                 next = tokio::select! {
@@ -484,6 +498,30 @@ impl Inner {
     /// As [`Self::make_room`], for who has no lock.
     fn grow(&self, mut takes: impl FnMut() -> bool) -> bool {
         takes() || Self::make_room(&mut self.lock(), takes)
+    }
+
+    /// `key` gets no view for two to three minutes.
+    fn has_no_room(&self, key: &Key) {
+        let now = Instant::now();
+        let until = now + STREAM_AGAIN + random(&self.env, STREAM_AGAIN / 2);
+        let mut all = lock(&self.views.too_large);
+        all.retain(|_, until| *until > now);
+        if all.len() >= TOO_LARGE
+            && let Some(first) = all.iter().min_by_key(|(_, until)| **until)
+        {
+            let first = *first.0;
+            all.remove(&first);
+        }
+        all.insert(self.hasher.hash_one(key), until);
+    }
+
+    fn is_too_large(&self, key: &Key) -> bool {
+        let all = lock(&self.views.too_large);
+        // Most agents have none.
+        !all.is_empty()
+            && all
+                .get(&self.hasher.hash_one(key))
+                .is_some_and(|until| *until > Instant::now())
     }
 
     /// A place for a view among the blocking calls.
@@ -578,6 +616,7 @@ impl Cache {
     pub fn watch(&self, request: &ServiceSpecificRequest) {
         if self.0.agent.server().is_none()
             && let Some(key) = view_key(request, &self.0.config.datacenter)
+            && !self.0.is_too_large(&key)
         {
             drop(self.0.enter::<Viewed>(&Arc::new(key), true));
         }
@@ -599,6 +638,9 @@ impl Inner {
     /// server is to be asked.
     async fn view(self: &Arc<Self>, key: &Arc<Key>, ask: Ask, aged: bool, ends: Instant) -> Found {
         let none = Found::Ask { old: None };
+        if self.is_too_large(key) {
+            return none;
+        }
         let Some((reader, _)) = self.enter::<Viewed>(key, true) else {
             return none;
         };
@@ -675,8 +717,7 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
-    use std::sync::Mutex;
+    use std::collections::HashSet;
 
     use bytes::Bytes;
     use h2::server::SendResponse;
@@ -1147,6 +1188,132 @@ mod tests {
         assert_eq!(hit, NOW);
     }
 
+    // req: CACHE-002 (ruling M12-Q22)
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_loses_nothing() {
+        let burst = Arc::new(Notify::new());
+        let begins = Arc::clone(&burst);
+        let mut servers = Servers::new(move |name, respond| {
+            let begins = Arc::clone(&begins);
+            let mut body = answer(respond);
+            tokio::spawn(async move {
+                put(&mut body, whole(9, &name, 80)).await;
+                begins.notified().await;
+                let mut all = Vec::new();
+                if name == "anew" {
+                    all.extend(framed(&Event {
+                        index: 10,
+                        payload: Some(Payload::StartAnew(true)),
+                    }));
+                }
+                for i in 0..TOGETHER + 500 {
+                    let mut of = instance(&name, 81);
+                    let own = of.service.as_mut().unwrap();
+                    own.id = format!("i{i}");
+                    let health = ServiceHealth::present(of.node.as_ref().unwrap(), own, []);
+                    all.extend(framed(&Event {
+                        index: 10,
+                        payload: Some(Payload::Health(health.into())),
+                    }));
+                }
+                if name == "anew" {
+                    all.extend(framed(&end(10)));
+                }
+                put(&mut body, all.into()).await;
+                hold(body);
+            });
+        });
+        servers.pipe = 4 << 20;
+        let cache = cache_of(servers.client(&["a"]), "");
+        for (name, old) in [("web", 1), ("anew", 0)] {
+            get(&cache, of(name), Ask::default(), true).await.unwrap();
+            burst.notify_one();
+            sleep(S).await;
+            let now = get(&cache, of(name), Ask::default(), true).await;
+            let (from, index, ports, hit) = now.unwrap();
+            assert_eq!((from, index, hit), (From::Stream, 10, NOW), "{name}");
+            assert_eq!(ports.len(), TOGETHER + 500 + old, "{name}");
+        }
+        assert_eq!(subscribed(&servers), 2);
+    }
+
+    // req: CACHE-002, ARC-6 (ruling M12-Q22)
+    #[tokio::test(start_paused = true)]
+    async fn a_service_too_large_is_not_fetched_for_each_read() {
+        for by_calls in [false, true] {
+            let servers = Servers::new(|name, respond| {
+                let mut body = answer(respond);
+                tokio::spawn(async move {
+                    for i in 0..5 {
+                        // Each message is below the bound, and all together are not.
+                        let mut of = instance(&name, 80);
+                        let own = of.service.as_mut().unwrap();
+                        own.id = format!("i{i}");
+                        own.tags = Some(vec!["x".repeat(7 << 20)]);
+                        let health = ServiceHealth::present(of.node.as_ref().unwrap(), own, []);
+                        let event = framed(&Event {
+                            index: 9,
+                            payload: Some(Payload::Health(health.into())),
+                        });
+                        for part in event.chunks(100_000) {
+                            if !put(&mut body, Bytes::copy_from_slice(part)).await {
+                                return;
+                            }
+                        }
+                    }
+                    hold(body);
+                });
+            });
+            tell(&servers, "web", 9, 80);
+            if by_calls {
+                let text = "x".repeat(VIEW);
+                servers.with(|w| {
+                    let nodes = w.health.get_mut("web").unwrap().nodes.as_mut().unwrap();
+                    nodes[0].service.as_mut().unwrap().tags = Some(vec![text]);
+                });
+            }
+            let hcl = if by_calls {
+                "use_streaming_backend = false"
+            } else {
+                ""
+            };
+            let cache = cache_of(servers.client(&["a"]), hcl);
+            let reads = async || {
+                for _ in 0..10 {
+                    let now = get(&cache, of("web"), Ask::default(), true).await;
+                    assert_eq!(now, Ok((From::Server, 9, vec![80], Hit::Miss)));
+                    cache.watch(&of("WEB"));
+                    sleep(S).await;
+                }
+                (subscribed(&servers), servers.with(|w| w.asked.len()))
+            };
+            // Once for the view, and once for each read.
+            let first = if by_calls { (0, 11) } else { (1, 10) };
+            assert_eq!(reads().await, first);
+            // Later it is tried again.
+            sleep(S * 180).await;
+            let second = if by_calls { (0, 22) } else { (2, 20) };
+            assert_eq!(reads().await, second);
+        }
+    }
+
+    // req: ARC-6 (ruling M12-Q22)
+    #[tokio::test(start_paused = true)]
+    async fn the_memory_of_large_services_has_a_bound() {
+        let servers = Servers::new(|_, respond| refuse(respond, "12"));
+        let cache = cache_of(servers.client(&["a"]), "");
+        for i in 0..3 * TOO_LARGE {
+            let key = view_key(&of(&format!("s{i}")), "dc1").unwrap();
+            cache.0.has_no_room(&key);
+            assert!(cache.0.is_too_large(&key));
+        }
+        assert_eq!(lock(&cache.0.views.too_large).len(), TOO_LARGE);
+        sleep(S * 181).await;
+        let key = view_key(&of("s"), "dc1").unwrap();
+        cache.0.has_no_room(&key);
+        assert_eq!(lock(&cache.0.views.too_large).len(), 1);
+    }
+
     // req: CACHE-002, ARC-6 (rulings M12-Q11, Q21)
     #[tokio::test(start_paused = true)]
     async fn a_view_too_large_ends() {
@@ -1271,6 +1438,87 @@ mod tests {
         let tries = subscribed(&servers);
         assert!((5..=8).contains(&tries), "{tries}");
         assert_eq!(cache.figures().fed_by_calls, 1);
+    }
+
+    // req: CACHE-002, ARC-6 (ruling M12-Q21)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_has_at_most_four_connections_of_an_agent() {
+        // Calls and streams at one server, streams at another one than calls, and calls that move.
+        for (refuses, moves) in [(false, false), (true, false), (false, true), (true, true)] {
+            let is_full = Arc::new(Mutex::new(refuses));
+            let full = Arc::clone(&is_full);
+            let servers = Servers::new(move |name, respond| {
+                // The first one is full, and what comes later goes to another server.
+                if std::mem::take(&mut *full.lock().unwrap()) {
+                    refuse(respond, "14");
+                } else {
+                    say(respond, whole(9, &name, 80));
+                }
+            });
+            for name in ["web", "db"] {
+                tell(&servers, name, 9, 80);
+            }
+            let client = servers.client(&["a", "b", "c"]);
+            let cache = cache_of(client.clone(), "");
+            let redraw = async {
+                if moves {
+                    client.redraw_often(&cache.0.env).await;
+                }
+                std::future::pending::<()>().await;
+            };
+            let plain = async || {
+                loop {
+                    let request = Request::HealthServiceNodes(Box::new(of("db")));
+                    cache.past(request, ME).await.unwrap();
+                    sleep(S * 7).await;
+                }
+            };
+            // Of programs, with the default of their wait, one after the other.
+            let blocks = async |from: Duration| {
+                sleep(from).await;
+                loop {
+                    let request = Request::HealthServiceNodes(Box::new(of("db")));
+                    cache.past(waiting(request, 9, 0), ME).await.unwrap();
+                }
+            };
+            let views = async || {
+                let near = ServiceSpecificRequest {
+                    source: unsu_structs::QuerySource {
+                        node: "n1".into(),
+                        ..Default::default()
+                    },
+                    ..of("db")
+                };
+                loop {
+                    get(&cache, of("web"), Ask::default(), true).await.unwrap();
+                    get(&cache, near.clone(), Ask::default(), true)
+                        .await
+                        .unwrap();
+                    let counts = servers.with(|w| w.open.clone());
+                    let most = counts.values().map(|(now, _)| *now).max();
+                    assert!(most <= Some(4), "{refuses} {moves}: {counts:?}");
+                    sleep(S).await;
+                }
+            };
+            let all = async {
+                tokio::join!(
+                    redraw,
+                    plain(),
+                    blocks(S),
+                    blocks(S * 100),
+                    blocks(S * 200),
+                    views()
+                )
+            };
+            let hours = if moves { 6 } else { 1 };
+            assert!(
+                tokio::time::timeout(S * 3600 * hours, Box::pin(all))
+                    .await
+                    .is_err()
+            );
+            let counts = servers.with(|w| w.open.clone());
+            assert!(counts.values().all(|(_, most)| *most <= 4), "{counts:?}");
+        }
     }
 
     // req: CACHE-002, ARC-6 (rulings M12-Q11, Q14)

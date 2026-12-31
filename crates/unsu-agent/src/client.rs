@@ -1,10 +1,10 @@
 //! The requests of a client agent to its servers (rulings M9-Q4, Q5).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_rpc::{BoxIo, CallError, HeldReply, Net, ReadError};
@@ -56,10 +56,27 @@ pub struct Client(Arc<Inner>);
 struct Inner {
     cfg: Arc<Config>,
     servers: Arc<Servers>,
-    forward: Arc<dyn Forward>,
-    /// For the blocking calls of [`Client::call_once`].
-    follow: Arc<dyn Forward>,
+    sessions: Mutex<Sessions>,
+    /// For a server without sessions.
+    connect: Box<dyn Fn() -> AtServer + Send + Sync>,
     snapshots: Snapshots,
+}
+
+/// The sessions to one server.
+pub(crate) struct AtServer {
+    /// For calls: a connection for plain ones and one for blocking ones, or more of these.
+    forward: Box<dyn Forward>,
+    /// For the blocking calls of [`Client::call_once`].
+    follow: Box<dyn Forward>,
+}
+
+/// Those to every server that has some. Calls that wait stay at a server when the agent asks another one,
+/// and are still there when it comes back: it then has no second set of connections (ruling M12-Q21).
+#[derive(Default)]
+struct Sessions {
+    /// To the server that calls go to.
+    now: Option<Arc<AtServer>>,
+    all: HashMap<String, Weak<AtServer>>,
 }
 
 /// A plain request to the server `addr` since an instant, until its end is known. If the caller
@@ -169,6 +186,30 @@ impl From<String> for Failed {
     }
 }
 
+impl Inner {
+    fn sessions(&self) -> MutexGuard<'_, Sessions> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn at(&self, sessions: &mut Sessions, addr: &str) -> Arc<AtServer> {
+        if let Some(at) = sessions.all.get(addr).and_then(Weak::upgrade) {
+            return at;
+        }
+        sessions.all.retain(|_, at| at.strong_count() > 0);
+        let at = Arc::new((self.connect)());
+        sessions.all.insert(addr.to_owned(), Arc::downgrade(&at));
+        at
+    }
+
+    /// Calls go to `addr` from now on. The sessions to the server before end with their last call.
+    fn go_to(&self, addr: &str) -> Arc<AtServer> {
+        let mut sessions = self.sessions();
+        let at = self.at(&mut sessions, addr);
+        sessions.now = Some(Arc::clone(&at));
+        at
+    }
+}
+
 impl Client {
     pub(crate) fn new<N: Net>(
         net: N,
@@ -179,22 +220,29 @@ impl Client {
         // Below the bound of the pools, so that an error is always the dialler's.
         let within = cfg.limits.rpc_handshake_timeout.mul_f64(0.9);
         let dialler = Dialler::new(net, tls, within);
-        // The dialler does the TLS.
-        let forwarder = |budget| {
-            let replies = Arc::new(Semaphore::new(budget));
-            Arc::new(forwarder(dialler.clone(), &cfg, None, replies))
+        let budgets = [BLOCKING_REPLY_BUDGET, FOLLOWED_REPLY_BUDGET];
+        let [calls, followed] = budgets.map(|bytes| Arc::new(Semaphore::new(bytes)));
+        let of = Arc::clone(&cfg);
+        let connect = move || {
+            // The dialler does the TLS.
+            let sessions = |budget| Box::new(forwarder(dialler.clone(), &of, None, budget));
+            AtServer {
+                forward: sessions(Arc::clone(&calls)),
+                follow: sessions(Arc::clone(&followed)),
+            }
         };
-        let (forward, follow) = (
-            forwarder(BLOCKING_REPLY_BUDGET),
-            forwarder(FOLLOWED_REPLY_BUDGET),
-        );
         Self(Arc::new(Inner {
             cfg,
             servers,
-            forward,
-            follow,
+            sessions: Mutex::default(),
+            connect: Box::new(connect),
             snapshots: Snapshots::default(),
         }))
+    }
+
+    /// The sessions to the server `addr`, for as long as somebody has them.
+    pub(crate) fn at(&self, addr: &str) -> Arc<AtServer> {
+        self.0.at(&mut self.0.sessions(), addr)
     }
 
     /// Test hook: a client of the servers at `addrs`, in this order, without a pool.
@@ -228,28 +276,21 @@ impl Client {
 
     /// A new connection of the type `byte` to the server `addr`.
     pub(crate) async fn dial_to(&self, addr: &str, byte: u8) -> io::Result<BoxIo> {
-        self.0.forward.dial(addr, byte).await
+        self.at(addr).forward.dial(addr, byte).await
     }
 
-    /// Whether the server `addr` says within that time that it knows a leader. The one that calls go to
-    /// is asked on the session for these, so that it has no connection more (ruling M12-Q21).
+    /// Whether the server `addr` says within that time that it knows a leader, on the session for calls.
     pub(crate) async fn has_leader(&self, addr: &str, within: Duration) -> bool {
-        // rpc.md §9.3: a text, empty without one.
-        let says = |body: &[u8]| {
-            let leader = kiyome_codec::from_slice::<String>(body);
-            leader.is_ok_and(|leader| !leader.is_empty())
+        let sent = AtomicBool::new(false);
+        let at = self.at(addr);
+        let asked = at
+            .forward
+            .call(addr, "Status.Leader", NO_FIELDS, false, &sent);
+        let Ok(Ok(body)) = timeout(within, asked).await else {
+            return false;
         };
-        let (forward, method) = (&self.0.forward, "Status.Leader");
-        if self.0.servers.current().is_some_and(|now| now == addr) {
-            let sent = AtomicBool::new(false);
-            let asked = forward.call(addr, method, NO_FIELDS, false, &sent);
-            timeout(within, asked)
-                .await
-                .is_ok_and(|answer| answer.is_ok_and(|reply| says(&reply)))
-        } else {
-            let asked = forward.call_to(addr, method, NO_FIELDS, within);
-            asked.await.is_ok_and(|body| says(&body))
-        }
+        // rpc.md §9.3: a text, empty without one.
+        kiyome_codec::from_slice::<String>(&body).is_ok_and(|leader| !leader.is_empty())
     }
 
     /// Only `servers` are there from now on.
@@ -260,10 +301,22 @@ impl Client {
         self.0.servers.set(servers, None, &rng);
     }
 
+    /// Draws the server to ask anew, as an agent does.
+    #[cfg(test)]
+    pub(crate) async fn redraw_often(&self, env: &kiyome_core::Env) {
+        self.0.servers.redraw_often(env).await;
+    }
+
     /// Closes the connections to `addr`.
     fn forget(&self, addr: &str) {
-        self.0.forward.forget(addr);
-        self.0.follow.forget(addr);
+        let mut sessions = self.0.sessions();
+        let Some(at) = sessions.all.remove(addr).and_then(|at| at.upgrade()) else {
+            return;
+        };
+        sessions.now.take_if(|now| Arc::ptr_eq(now, &at));
+        drop(sessions);
+        at.forward.forget(addr);
+        at.follow.forget(addr);
     }
 
     fn hold(&self) -> Duration {
@@ -338,11 +391,8 @@ impl Client {
             let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
             let until = Instant::now() + self.hold() * 2 + wait;
             let follows = once && blocking.is_some();
-            let forward = if follows {
-                &self.0.follow
-            } else {
-                &self.0.forward
-            };
+            let at = self.0.go_to(&addr);
+            let forward = if follows { &at.follow } else { &at.forward };
             let name = method.name();
             let sent = AtomicBool::new(false);
             let call = forward.call(&addr, name, &body, blocking.is_some(), &sent);
@@ -408,7 +458,7 @@ impl Client {
     async fn dial(&self, search: &mut Search<'_>, byte: u8) -> Result<(BoxIo, String), String> {
         loop {
             let (addr, _) = search.next().await?;
-            match self.0.forward.dial(&addr, byte).await {
+            match self.dial_to(&addr, byte).await {
                 Ok(io) => return Ok((io, addr)),
                 Err(e) => search.lost(&addr, Lost::Unsent(e.to_string()), false)?,
             }

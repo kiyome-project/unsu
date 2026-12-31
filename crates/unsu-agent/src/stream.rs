@@ -354,8 +354,11 @@ impl Inner {
         let (mut good, mut without) = (Instant::now(), 0);
         let mut other = server.to_owned();
         let mut at = Instant::now();
+        // Kept from one look to the next, so that `Status.Leader` does not dial each time.
+        let mut _sessions = None;
         loop {
             sleep_until(at).await;
+            _sessions = Some(self.client.at(server));
             let answer = async {
                 let mut answer = std::pin::pin!(ping.ping(Ping::opaque()));
                 let sent = Instant::now();
@@ -506,7 +509,8 @@ impl Reading {
             // Its room goes with the message.
             self.read = BytesMut::new();
         }
-        // Less than before, so before the message counts among the rows.
+        // Before the message counts among the rows. It can be more than before if the next one has begun:
+        // by one frame, and the next look holds it against the bound.
         self.held.resize(2 * self.read.len(), usize::MAX);
         let event = permit.run(|| Event::read(message));
         event.map_or_else(|e| again(&e), |event| Ok(Some(event)))
@@ -580,6 +584,8 @@ pub(crate) mod tests {
         pub(crate) opened: Vec<String>,
         pub(crate) closed: Vec<String>,
         dials: usize,
+        /// The open connections of any type by their server, and the most there were at a time.
+        pub(crate) open: HashMap<String, (usize, usize)>,
         /// The head and the body of each call.
         pub(crate) calls: Vec<(http::request::Parts, Bytes)>,
         /// What `Health.ServiceNodes` answers for a service; without it nobody has one, at index 1.
@@ -596,6 +602,8 @@ pub(crate) mod tests {
         world: Arc<Mutex<World>>,
         changed: Arc<watch::Sender<()>>,
         play: Play,
+        /// What a connection holds that nobody has read yet.
+        pub(crate) pipe: usize,
     }
 
     #[derive(Clone)]
@@ -613,6 +621,7 @@ pub(crate) mod tests {
                 })),
                 changed: Arc::default(),
                 play: Arc::new(play),
+                pipe: 64 << 10,
             }
         }
 
@@ -706,6 +715,14 @@ pub(crate) mod tests {
         }
     }
 
+    struct Open(Servers, String);
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            self.0.with(|w| w.open.get_mut(&self.1).unwrap().0 -= 1);
+        }
+    }
+
     struct Waits(Servers);
 
     impl Drop for Waits {
@@ -745,9 +762,16 @@ pub(crate) mod tests {
             if is_down {
                 return Err(io::ErrorKind::ConnectionRefused.into());
             }
-            let (near, mut far) = duplex(64 << 10);
+            let (near, mut far) = duplex(self.pipe);
             let (servers, addr) = (self.clone(), addr.to_owned());
+            servers.with(|w| {
+                let (now, most) = w.open.entry(addr.clone()).or_default();
+                *now += 1;
+                *most = (*most).max(*now);
+            });
+            let open = Open(self.clone(), addr.clone());
             tokio::spawn(async move {
+                let _open = open;
                 match far.read_u8().await {
                     Ok(RPC_GRPC) => {
                         servers.with(|w| w.opened.push(addr.clone()));
