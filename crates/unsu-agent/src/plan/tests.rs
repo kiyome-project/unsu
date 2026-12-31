@@ -414,6 +414,27 @@ fn tags_of_the_catalog_are_taken_over() {
     assert_eq!(ops, [put_op(Some("over"), &[]), put_op(Some("web"), &[])]);
 }
 
+// req: AE-001
+#[test]
+fn what_is_removed_is_named_as_the_catalog_has_it() {
+    let mut r = nothing();
+    for id in ["a", "b"] {
+        r.services.push(NodeService {
+            id: id.into(),
+            service: format!("service-{id}"),
+            ..NodeService::default()
+        });
+        r.checks.push(HealthCheck {
+            check_id: id.into(),
+            name: format!("check-{id}"),
+            ..HealthCheck::default()
+        });
+    }
+    assert_eq!(r.name_of(&Op::DropService("b".into())), "service-b");
+    assert_eq!(r.name_of(&Op::DropCheck("b".into())), "check-b");
+    assert_eq!(r.name_of(&Op::DropCheck("c".into())), "");
+}
+
 // req: AE-001, AE-002
 #[test]
 fn tags_that_find_no_room_are_not_taken_over() {
