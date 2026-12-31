@@ -38,7 +38,7 @@ The routes: `fixtures/server/m13/` has one script for each case, on `server/m9/l
 | `monitor` | SIGINT, SIGTERM: 0. The agent ends: an empty line and `Remote side ended the monitor! ...`, both on stdout, 1 |
 | `debug` | section 6 |
 | `event` | prints `Event ID: ...`; the filters are regular expressions, checked by the agent |
-| `watch` | without a child prints the JSON once and ends; with a child it stays; a child that ends with 3: `Error executing handler: exit status 3` and 1. **A wrong `-filter` is not refused: it asks again for ever**, first after 5 s, then after longer waits, and ends with 0 at SIGINT |
+| `watch` | without a child prints the JSON once and ends; with a child it stays; a child that ends with 3: `Error executing handler: exit status 3` and 1. **A wrong `-filter` is not refused: it asks again for ever**, after 5, 20, 45, 80 s (`events.md` 3.4), and ends with 0 at SIGINT |
 | `exec` | the agents have `disable_remote_exec = true` by default: `0 / 0 node(s) completed / acknowledged` and **0**. A command that fails on a node: 2 |
 | `operator usage instances` | `-datacenter=nope` is ignored; `Services` counts `consul` too |
 | `operator feature get` | flags after the name are refused, `set NAME enabled -cas=1` takes them there; `get -format=json` prints a list; gates of 2.1.1: `api-gateway-upstream-routing`, `localized-dns` |
@@ -58,7 +58,7 @@ The routes: `fixtures/server/m13/` has one script for each case, on `server/m9/l
 | `/v1/agent/maintenance` | PUT | `?enable=`, `?reason=` |
 | `/v1/agent/monitor`, `/v1/agent/metrics`, `/v1/agent/metrics/stream` | GET | sections 4, 5 |
 | `/v1/event/fire/:name` | PUT | `?node`, `?service`, `?tag`, `?dc`; the body is the payload |
-| `/v1/event/list` | GET | `?name`, `?node`, `?service`, `?tag` |
+| `/v1/event/list` | GET | `?name`; others have no effect (`events.md` 2.2) |
 | `/v1/operator/usage`, `/v1/operator/features` | GET | |
 | `/v1/operator/feature/:name` | GET, PUT | `?cas=` |
 | `/v1/operator/utilization` | GET | 404 `operator utilization requires Consul Enterprise`; other methods 405 |
@@ -72,8 +72,8 @@ Another method: 405 with `Allow`. An action that worked: 200 with an empty body 
 - **`?wan=0` means yes**: any text does. A bare `?wan` means no for `join` (LAN). On a client: 500 `Must be a server to join WAN cluster`, `Must be a server to force-leave a node from the WAN cluster`.
 - `force-leave` of a living member: `leaving` for a moment, then `alive` again. An unknown name with `?wan=1` gives the error with the name `''`.
 - `maintenance`: `Missing value for enable`; `Invalid value for enable: "maybe"`; `1`, `t`, `0`, `f` are good.
-- **event/fire**: a bad filter 500 (`Invalid node filter: ...`, `Cannot provide tag filter without service filter`); `?dc=nope` 500 `No path to datacenter`; a slash in the name is part of it. More than 300 bytes of payload: 413 `Event payload too large, received 340 bytes, max size: 300 bytes...`. The answer has `LTime` 0.
-- **event/list**: `[]` with `X-Consul-Index: 1`, later a huge number that depends on `name`.
+- **event/fire**: a bad filter 500 (`Invalid node filter: ...`, `Cannot provide tag filter without service filter`); `?dc=nope` 500 `No path to datacenter`; a slash in the name is part of it. More than 300 bytes of payload: 413 `Event payload too large, received 340 bytes, max size: 300 bytes...`. A long name or filter leaves less room, then 500 (`events.md` 2.4). The answer has `LTime` 0.
+- **event/list**: `[]` with `X-Consul-Index: 1`, later a huge number, made of the ID of the last event shown (`events.md` 2.3).
 - `usage`: `?dc=nope`, `?global` and `?stale` change nothing in the body; `features?dc=nope`: 500 `No path to datacenter`.
 - **feature** PUT: body `{"Enabled": bool}`, other fields are refused, `{}` is `false`; the answer is `{"Applied": ..., "Feature": {...}}`; a stale `cas` 200 with `Applied: false`; the same value again leaves `PolicyIndex`. No name 400 `feature gate name is required`, unknown 404 `unknown feature gate "nope"`.
 
