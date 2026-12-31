@@ -220,4 +220,4 @@ What Consul does here is hardly wanted. The plan has to say for each whether uns
 - Metrics sinks (statsd and others); all metric names (Phase 5).
 - More than two datacenters; the query timeouts in pools of other sizes.
 - `debug -since`; `operator utilization -y`, which would send data out.
-- Filters of events at the receiving node, handlers of watches, `_rexec` in KV: F1, for M14.
+- Filters of events at the receiving node, handlers of watches, `_rexec` in KV: now in `events.md`.
