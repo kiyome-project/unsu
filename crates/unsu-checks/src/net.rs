@@ -12,8 +12,11 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use tokio::time::{Instant, timeout_at};
 
+use crate::Tls;
 use crate::out::system;
+use crate::tls::Connector;
 
 /// The most names that are looked up at once: the system's call cannot be ended, and takes a thread until
 /// it returns (ruling M11-Q13).
@@ -175,6 +178,61 @@ impl Net for System {
             Ok((socket, peer))
         })
     }
+}
+
+/// What of [`open`] did not go.
+pub(crate) enum Step {
+    Dial,
+    Tls,
+}
+
+/// Why [`open`] has no connection.
+pub(crate) struct NotOpen {
+    pub(crate) step: Step,
+    pub(crate) why: String,
+    pub(crate) is_late: bool,
+}
+
+/// Connects to `addr` until `deadline`, with TLS if there is a `how`.
+pub(crate) async fn open(
+    net: &dyn Net,
+    tls: &Connector,
+    addr: &str,
+    how: Option<&Tls>,
+    alpn: Option<&[u8]>,
+    deadline: Instant,
+) -> Result<Opened, NotOpen> {
+    let not = |step, is_late| move |why| NotOpen { step, why, is_late };
+    let tcp = timeout_at(deadline, dial(net, addr)).await;
+    let late = |_| not(Step::Dial, true)(format!("dial tcp {addr}: i/o timeout"));
+    let tcp = tcp.map_err(late)?.map_err(not(Step::Dial, false))?;
+    let peer = tcp.peer;
+    let Some(how) = how else {
+        return Ok(Opened {
+            stream: tcp.stream,
+            peer,
+            alpn: None,
+        });
+    };
+    // `dial` has taken it apart too.
+    let host = split(addr).map_or(addr, |(host, _)| host);
+    let stream = timeout_at(deadline, tls.connect(how, host, alpn, tcp)).await;
+    let late = |_| not(Step::Tls, true)("context deadline exceeded".to_owned());
+    let stream = stream.map_err(late)?.map_err(not(Step::Tls, false))?;
+    let alpn = stream.get_ref().1.alpn_protocol().map(<[u8]>::to_vec);
+    Ok(Opened {
+        stream: Box::new(stream),
+        peer,
+        alpn,
+    })
+}
+
+/// A connection of [`open`].
+pub(crate) struct Opened {
+    pub(crate) stream: Box<dyn Stream>,
+    pub(crate) peer: SocketAddr,
+    /// The protocol that the server chose.
+    pub(crate) alpn: Option<Vec<u8>>,
 }
 
 /// The host and the port of `addr`; the errors are those of `checks.md` §5.1, behind `dial tcp: `.

@@ -8,7 +8,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 use crate::tls::Connector;
-use crate::{Net, Plan, Probe, State, Status, TlsFiles, http};
+use crate::{Net, Plan, Probe, State, Status, TlsFiles, grpc, h2ping, http, tcp, udp};
 
 /// The most programs and Docker runs at once (ruling M11-Q13).
 const PROGRAMS: usize = 64;
@@ -49,7 +49,17 @@ impl Runs for Runner {
         let tls = &self.tls;
         match &plan.probe {
             Probe::Http { .. } => Box::pin(http::run(net, tls, plan, deadline)),
-            _ => Box::pin(async {
+            Probe::Tcp { addr, tls: how } => {
+                Box::pin(tcp::run(net, tls, addr, how.as_ref(), deadline))
+            }
+            Probe::Udp { addr } => Box::pin(udp::run(net, addr, deadline)),
+            Probe::Grpc { addr, tls: how } => {
+                Box::pin(grpc::run(net, tls, addr, how.as_ref(), deadline))
+            }
+            Probe::H2Ping { addr, tls: how } => {
+                Box::pin(h2ping::run(net, tls, addr, how.as_ref(), deadline))
+            }
+            Probe::Script { .. } | Probe::Docker { .. } => Box::pin(async {
                 State {
                     status: Status::Critical,
                     output: "unsu does not run this check yet".to_owned(),

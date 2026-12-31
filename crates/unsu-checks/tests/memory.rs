@@ -7,10 +7,11 @@ mod common;
 use std::io::Write as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use common::{Fake, S, Step, plan, run, runner, send};
+use common::{Fake, Port, S, Step, frame, plan, run, runner, send};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::json;
+use tokio::io::AsyncWriteExt as _;
 use unsu_checks::{Plan, Status};
 
 #[global_allocator]
@@ -131,5 +132,73 @@ async fn no_target_holds_a_run() {
         let plan = plan(&json!({"HTTP": "http://h/", "Interval": "5s", "Timeout": "1s"}));
         let (status, output) = bounded(name, &net, &plan).await;
         assert_eq!(status, want, "{name}: {output}");
+    }
+}
+
+/// A server of HTTP/2 that sends its SETTINGS, and when the client's request is there `first` and `more` without
+/// end. It takes all that comes.
+fn floods(first: Vec<u8>, more: Vec<u8>) -> Arc<Fake> {
+    let serve = Port::Served(Arc::new(move |stream, _| {
+        let (first, more) = (first.clone(), more.clone());
+        Box::pin(async move {
+            let (mut from, mut to) = tokio::io::split(stream);
+            let flood = async {
+                to.write_all(&frame(4, 0, 0, &[])).await.unwrap();
+                tokio::time::sleep(S / 20).await;
+                let mut sent = to.write_all(&first).await;
+                while sent.is_ok() {
+                    sent = to.write_all(&more).await;
+                }
+            };
+            let mut sink = tokio::io::sink();
+            tokio::join!(flood, tokio::io::copy(&mut from, &mut sink))
+                .1
+                .ok();
+        })
+    }));
+    Fake::new(move |_| (serve.clone(), None), |_, _| Vec::new())
+}
+
+// req: CHK-001 (ruling M11-Q13)
+#[tokio::test]
+#[allow(clippy::await_holding_lock)] // one runtime for each test
+async fn a_server_that_floods_is_cut() {
+    let _one = alone();
+    // A setting that nobody knows (RFC 9113 §6.5.2)
+    let settings = frame(4, 0, 0, &[0xff, 0xff, 0, 0, 0, 1]);
+    // `:status: 200` (RFC 7541, appendix A), on the first stream of a client
+    let head = |flags| frame(1, flags, 1, &[0x88]);
+    // A header without an index: `x` with 100 bytes
+    let header = [&[0, 1, b'x', 100][..], &[b'y'; 100]].concat();
+    for (name, first, more) in [
+        ("SETTINGS", Vec::new(), settings),
+        ("PING", Vec::new(), frame(6, 0, 0, &[7; 8])),
+        ("answers to no PING", Vec::new(), frame(6, 1, 0, &[7; 8])),
+        ("WINDOW_UPDATE", Vec::new(), frame(8, 0, 0, &[0, 0, 0, 0])),
+        (
+            "frames that nobody knows",
+            Vec::new(),
+            frame(0x77, 0, 0, &[0; 16 << 10]),
+        ),
+        // END_HEADERS is 4: it never comes.
+        ("a header without an end", head(0), frame(9, 0, 1, &header)),
+        (
+            "interim answers",
+            Vec::new(),
+            frame(1, 4, 1, &[8, 3, b'1', b'0', b'3']),
+        ),
+        ("DATA", head(4), frame(0, 0, 1, &[0; 16 << 10])),
+        ("small DATA", head(4), frame(0, 0, 1, &[0])),
+        ("empty DATA", head(4), frame(0, 0, 1, &[])),
+        ("a frame too long", Vec::new(), vec![0xff; 16 << 10]),
+    ] {
+        for kind in ["GRPC", "H2PING"] {
+            let net = floods(first.clone(), more.clone());
+            let plan = plan(
+                &json!({kind: "h:1", "H2PingUseTLS": false, "Interval": "5s", "Timeout": "1s"}),
+            );
+            let (status, _) = bounded(&format!("{kind}: {name}"), &net, &plan).await;
+            assert_eq!(status, Status::Critical);
+        }
     }
 }

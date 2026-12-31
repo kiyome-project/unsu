@@ -15,6 +15,8 @@ test = ["dep:kiyome-core"]
 [dependencies]
 bytes.workspace = true
 flate2.workspace = true
+h2.workspace = true
+http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }
 hyper-util.workspace = true

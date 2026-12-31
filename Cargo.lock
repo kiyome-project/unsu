@@ -3286,6 +3286,8 @@ dependencies = [
  "bytes",
  "dhat",
  "flate2",
+ "h2",
+ "http",
  "http-body-util",
  "hyper",
  "hyper-util",
