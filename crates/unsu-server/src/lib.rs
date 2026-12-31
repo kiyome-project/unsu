@@ -842,13 +842,16 @@ fn may_have_been_done(text: &str) -> bool {
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES, request_body};
 pub use conns::{Conn, Conns, Full};
 pub use coordinates::send_own;
-pub use endpoints::{autopilot_defaults, check_service, fill_service, least_wait, longest_wait};
+pub use endpoints::{
+    NAME_MAX, TEXT_MAX, autopilot_defaults, check_service, fill_service, least_wait, longest_wait,
+    short,
+};
 pub use forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
     SERVER_ROLE, UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
-pub use gossip_view::{Gossip, Own, agent_member};
+pub use gossip_view::{Gossip, Own, agent_member, filtered};
 pub use grpc_conn::{RPC_GRPC, transfer_over};
 pub use node::{
     GossipSockets, NodeOptions, SHUTDOWN_GRACE, ServerNode, check_retry_join, report,

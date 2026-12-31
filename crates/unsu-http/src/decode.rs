@@ -51,6 +51,9 @@ use unsu_structs::{ServicePort, base64};
 
 use crate::conventions::text;
 
+const SERVICE_ID: &str = "ServiceID";
+const SERVICE_ID_SNAKE: &str = "service_id";
+
 /// The deepest nesting of a body that becomes a struct. unsu's codec reads 256 levels, and an
 /// answer has some more around an object than its request had.
 const MAX_DEPTH: usize = 200;
@@ -80,6 +83,8 @@ pub(crate) struct Shape {
     pub is_lenient: bool,
     /// Whether the text for an unknown `Namespace` says more (§9.14, §9.20).
     pub explains_namespace: bool,
+    /// Keys that go before those of the struct of the root, and the fields they mean, if any.
+    pub beside: &'static [(&'static str, Option<&'static str>)],
     /// Keys that the route takes and drops: the struct and the key (§9.21).
     pub ignored: &'static [(&'static str, &'static str)],
 }
@@ -93,6 +98,7 @@ impl Shape {
             is_alias: false,
             is_lenient: false,
             explains_namespace: false,
+            beside: &[],
             ignored: &[],
         }
     }
@@ -142,6 +148,23 @@ pub(crate) fn from_node<T: DeserializeOwned>(node: Node, shape: &Shape) -> Resul
     };
     let node = Some(node);
     T::deserialize(De { node, at }).map_err(|Error(problem)| shape.refuse(&problem))
+}
+
+/// The service of an [`OWN_CHECK`], which its struct does not have: of its two spellings the first
+/// that is not empty (§9.20). [`from_node`] checks its type.
+pub(crate) fn service_id(check: &Node) -> String {
+    let Node::Object(members) = check else {
+        return String::new();
+    };
+    let last = |spelling| {
+        let of = |(key, value): &(String, Node)| match value {
+            Node::String(id) if same(key, spelling) => Some(id.clone()),
+            _ => None,
+        };
+        members.iter().rev().find_map(of)
+    };
+    let mut found = [SERVICE_ID, SERVICE_ID_SNAKE].into_iter().filter_map(last);
+    found.find(|id| !id.is_empty()).unwrap_or_default()
 }
 
 /// [`node`] and [`from_node`].
@@ -201,8 +224,8 @@ const SPELLINGS: &[(&str, &str, &str)] = &[
     ("CheckType", "grpc_use_tls", "GRPCUseTLS"),
     ("CheckType", "h2ping_use_tls", "H2PingUseTLS"),
     // No field of the struct: read and dropped.
-    ("CheckType", "ServiceID", "ServiceID"),
-    ("CheckType", "service_id", "ServiceID"),
+    ("CheckType", SERVICE_ID, SERVICE_ID),
+    ("CheckType", SERVICE_ID_SNAKE, SERVICE_ID),
     ("DeregisterRequest", "Address", "Address"),
 ];
 /// Whose keys may have any `_`. ruling: M5-Q56
@@ -239,11 +262,12 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("HealthCheck", "Definition", "struct { Interval interface {}; Timeout interface {}; DeregisterCriticalServiceAfter interface {}; TTL interface {}; *structs.Alias }"),
     (DEFINITION, "OutputMaxSize", "uint"),
     ("CheckType", "CheckID", "types.CheckID"),
-    ("CheckType", "ServiceID", "string"),
+    ("CheckType", SERVICE_ID, "string"),
+    ("CheckType", "Token", "string"),
     ("NodeService", "Kind", "structs.ServiceKind"),
     ("NodeService", "Ports", PORTS),
     ("NodeService", "AI", AI),
-    ("ServiceConnect", "SidecarService", r#"struct { EnableTagOverrideSnake bool "json:\"enable_tag_override\""; TaggedAddressesSnake map[string]structs.ServiceAddress "json:\"tagged_addresses\""; *structs.Alias }"#),
+    ("ServiceConnect", "SidecarService", SERVICE),
     ("ServiceDefinition", "Kind", "structs.ServiceKind"),
     ("ServiceDefinition", "Checks", "structs.CheckTypes"),
     ("ServiceDefinition", "Ports", PORTS),
@@ -265,6 +289,22 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("TxnCheckOp", "Verb", "api.CheckOp"),
     ("AutopilotConfiguration", "MinQuorum", "uint"),
 ];
+/// A service, also as a sidecar (§9.19, §9.20).
+pub(crate) const SERVICE: &str = r#"struct { EnableTagOverrideSnake bool "json:\"enable_tag_override\""; TaggedAddressesSnake map[string]structs.ServiceAddress "json:\"tagged_addresses\""; *structs.Alias }"#;
+/// The body of `/v1/agent/check/register` (agent.md §4.1, §4.2; `fixtures/server/m9/logs/a3-1.txt`,
+/// which cuts the end).
+pub(crate) const OWN_CHECK: Shape = Shape {
+    is_alias: true,
+    beside: &[
+        ("ID", Some("CheckID")),
+        ("CheckID", None),
+        (SERVICE_ID, Some(SERVICE_ID)),
+        ("Token", Some("Token")),
+    ],
+    ..Shape::new(
+        r#"struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; ServiceIDSnake string "json:\"service_id\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; *structs.Alias }"#,
+    )
+};
 /// A `CheckType`, also as an item of `Checks` (§9.19).
 const CHECK_TYPE: &str = r#"struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; ServiceID string "json:\"ServiceID\""; ServiceIDSnake string "json:\"service_id\""; *structs.Alias }"#;
 /// The `Proxy` and the `Connect` of a service or a sidecar (§9.19, §9.20).
@@ -363,6 +403,13 @@ impl Shape {
         fields: &'static [&'static str],
         key: &str,
     ) -> Option<Spelling> {
+        if let Some((word, field)) = self.beside.iter().find(|(word, _)| same(key, word)) {
+            return field.map(|field| Spelling {
+                field,
+                word,
+                rank: 0,
+            });
+        }
         let find = |key: &str| fields.iter().copied().find(|field| same(key, field));
         let mut rows = SPELLINGS.iter().zip(1..);
         let known = if let Some(field) = find(key) {
@@ -1185,10 +1232,11 @@ impl<'de, I: Iterator<Item = (String, Option<Node>)>> MapAccess<'de> for Pairs<'
 #[cfg(any(fuzzing, test))]
 pub mod fuzzing {
     use unsu_structs::{
-        CoordinateUpdateRequest, DeregisterRequest, PreparedQuery, RegisterRequest, Session,
+        CheckType, CoordinateUpdateRequest, DeregisterRequest, PreparedQuery, RegisterRequest,
+        ServiceDefinition, Session,
     };
 
-    use super::{Package, Shape, decode};
+    use super::{OWN_CHECK, Package, SERVICE, Shape, decode};
 
     /// Reads `data` without its first byte as the struct which that byte picks.
     pub fn body(data: &[u8]) {
@@ -1205,8 +1253,12 @@ pub mod fuzzing {
             is_lenient: true,
             ..Shape::new("struct { *structs.Alias }")
         };
+        let service = Shape {
+            is_alias: true,
+            ..Shape::new(SERVICE)
+        };
         // The seeds begin with a digit.
-        match which.wrapping_sub(b'0') % 8 {
+        match which.wrapping_sub(b'0') % 10 {
             0 => drop(decode::<RegisterRequest>(body, &strict)),
             1 => drop(decode::<Vec<RegisterRequest>>(body, &api)),
             2 => drop(decode::<DeregisterRequest>(body, &alias)),
@@ -1214,7 +1266,9 @@ pub mod fuzzing {
             4 => drop(decode::<PreparedQuery>(body, &strict)),
             5 => drop(decode::<CoordinateUpdateRequest>(body, &strict)),
             6 => crate::routes::txn::fuzz(body),
-            _ => crate::routes::operator::fuzz(body),
+            7 => crate::routes::operator::fuzz(body),
+            8 => drop(decode::<ServiceDefinition>(body, &service)),
+            _ => drop(decode::<CheckType>(body, &OWN_CHECK)),
         }
     }
 }
@@ -1871,7 +1925,11 @@ mod tests {
             }
         }
         // Read and dropped.
-        let dropped = [("CheckType", "ServiceID"), ("DeregisterRequest", "Address")];
+        let dropped = [
+            ("CheckType", "ServiceID"),
+            ("CheckType", "Token"),
+            ("DeregisterRequest", "Address"),
+        ];
         rows.extend(dropped);
         // Package `api` has its own types for these.
         rows.extend(["KVTxnOp", "TxnNodeOp", "TxnServiceOp", "TxnCheckOp"].map(|op| (op, "Verb")));

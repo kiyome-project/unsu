@@ -81,10 +81,10 @@ fn compat(args: &Args, out: &mut dyn Write) -> Result<bool> {
         all || args.names.iter().any(|name| name == scenario)
     };
     let mut ok = check_list(&list, &found, ran, out)?;
-    // ruling: M5-Q28, at least 16 of the 20
-    if all && whole * 5 < total * 4 {
+    // ruling: M5-Q28; at least 17 of the 20 since the agent has its services
+    if all && whole * 20 < total * 17 {
         ok = false;
-        writeln!(out, "fewer than 80 % of the scenarios pass")?;
+        writeln!(out, "fewer than 85 % of the scenarios pass")?;
     }
     writeln!(out, "{whole} of {} scenarios pass", args.names.len())?;
     Ok(ok)
@@ -331,20 +331,20 @@ mod tests {
 
     // req: API-001
     #[test]
-    fn a_whole_run_needs_four_fifths_of_the_scenarios() {
+    fn a_whole_run_needs_seventeen_of_twenty_scenarios() {
         let names: Vec<String> = (0..20).map(|n| format!("s{n}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let case = Case::new(&names);
         let mut known = Vec::new();
-        for (n, name) in names.iter().enumerate().take(5) {
+        for (n, name) in names.iter().enumerate().take(4) {
             case.write("actual", name, &[200, 404]);
             known.push(format!("{name}/b # not served yet\n"));
             let (code, out) = case.run(&known.concat(), &names);
-            assert_eq!(code, u8::from(n == 4), "{out}");
+            assert_eq!(code, u8::from(n == 3), "{out}");
             assert!(out.ends_with(&format!("{} of 20 scenarios pass\n", 19 - n)));
         }
         // A part of them has no such bar.
-        assert_eq!(case.run(&known.concat(), &names[..5]).0, 0);
+        assert_eq!(case.run(&known.concat(), &names[..4]).0, 0);
     }
 
     // req: API-001

@@ -117,8 +117,8 @@ Nothing is stored on a refusal. The order for a service: JSON, name, address, we
 |---|---|
 | no name | 400 `Missing service name` |
 | `Address` `0.0.0.0` or `[::]` | 400 `Invalid service address` |
-| `Weights` `{}` or `Passing` 0 | 400 `Invalid Weights: Passing must be greater than 0`; the catalog's route takes it |
-| a weight below 0 or above 65535 | 400 `Invalid Weights: DNS Weight must be between 0 and 65535` |
+| `Weights` `{}` or `Passing` below 1 | 400 `Invalid Weights: Passing must be greater than 0`; the catalog's route takes it |
+| a weight above 65535; so unsu also for a `Warning` below 0, which was not tried | 400 `Invalid Weights: DNS Weight must be between 0 and 65535` |
 | bad `Meta` | 400 `Invalid Service Meta: ...` |
 | a proxy without what it needs | 400 `Validation failed: ...` |
 | `Status` of a check | 400 `Status for checks must 'passing', 'warning', 'critical'` |

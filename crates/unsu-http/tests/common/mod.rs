@@ -11,18 +11,22 @@
 use std::convert::Infallible;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
 use http_body_util::{BodyExt as _, Full};
+use kiyome_core::Env;
+use kiyome_testkit::{SeededRng, SeqIdGen};
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::Value;
 use tokio::task::JoinHandle;
 use tower::ServiceExt as _;
+use unsu_agent::{Agent, Own, RedbStore};
 use unsu_http::{Api, ConnInfo, router};
 use unsu_server::Server;
 use unsu_structs::go::Bytes as GoBytes;
@@ -97,6 +101,43 @@ pub fn on_host<T: Future<Output = ()> + 'static>(
         c.started().await?;
         c.wait_leader(&[1]).await?;
         test(Host::new(&c, 1, &hcl)).await;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The services and checks of host `i` of `c`, a server which runs with `hcl`.
+pub async fn own(c: &support::Cluster, i: usize, hcl: &str) -> Agent {
+    let dir = c.dir(i);
+    let cfg = support::config(&dir, "", hcl);
+    let own = Own::new(&cfg, support::node_uuid(i).as_u128());
+    let env = Env::new(
+        Arc::new(support::SimClock::new(0)),
+        Arc::new(SeededRng::new(9)),
+        Arc::new(SeqIdGen::default()),
+    );
+    let gossip = c.node(i).map(|node| node.gossip()).unwrap_or_default();
+    let store = Arc::new(RedbStore::open(&dir).unwrap());
+    let server = c.server(i).unwrap().into();
+    let started = Agent::start(server, store, Vec::new(), (cfg, own), gossip, env);
+    started.await.unwrap()
+}
+
+/// Runs `test` with the router of the server `server-1` that leads and has services and checks of
+/// its own, and with these.
+pub fn on_agent<T: Future<Output = ()> + 'static>(
+    hcl: &str,
+    test: impl FnOnce(Router, Agent) -> T + 'static,
+) {
+    let hcl = format!("datacenter = \"unsu-ref\"\nnode_name = \"server-1\"\n{hcl}");
+    let mut sim = support::sim(60);
+    let c = cluster(&mut sim, 1, &hcl);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let agent = own(&c, 1, &hcl).await;
+        let api = Host::new(&c, 1, &hcl).api.with_own(agent.clone());
+        test(router(api), agent).await;
         Ok(())
     });
     sim.run().unwrap();
@@ -351,6 +392,8 @@ fn fits(want: &str, got: &str) -> bool {
         (r"<index:\d+>", r"[1-9]\d*"),
         (r"<uuid:\d+>", "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"),
         ("<volatile>|<addr>", ".*"),
+        // `ContentHash`: another hash of the same form. ruling: M9-Q10
+        ("^[0-9a-f]{16}$", "[0-9a-f]{16}"),
     ] {
         re = Regex::new(mask).unwrap().replace_all(&re, any).into_owned();
     }

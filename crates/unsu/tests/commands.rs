@@ -345,13 +345,14 @@ fn operator_and_services() {
         );
     }
 
-    // ruling: M7-Q19
-    let (code, out, err) = run("services register -name=web");
-    assert_eq!((code, &*out), (Some(1), ""));
-    assert!(
-        err.contains("unsu servers do not take services of an agent yet"),
-        "{err}"
-    );
+    // cli.md §6.3
+    let line = "services register -name=web";
+    assert_eq!(ok(line), "Registered service: web\n");
+    let line = "services deregister -id=web";
+    assert_eq!(ok(line), "Deregistered service: web\n");
+    let (code, _, err) = run(line);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("Unknown service ID \"web\""), "{err}");
 }
 
 /// `sh -c SCRIPT`, in which `$0` is `unsu` and `$1` is `file`.

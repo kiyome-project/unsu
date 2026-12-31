@@ -235,15 +235,18 @@ fn refusal(text: &str) -> Served {
 /// them, in its keys as well, so a short request with many checks would take a server's memory. DNS
 /// carries names of up to 253 bytes.
 // ruling: M5-Q67
-const NAME_MAX: usize = 512;
+pub const NAME_MAX: usize = 512;
 
 /// The most bytes of the ID and the name of a check, and of the texts of a node that its checks do
 /// not repeat in memory.
 // ruling: M5-Q67, M5-Q72
-const TEXT_MAX: usize = 4096;
+pub const TEXT_MAX: usize = 4096;
 
 /// Refuses the text `text`, which is the `what`, with more than `most` bytes.
-fn short(what: &str, text: &str, most: usize) -> Result<(), String> {
+///
+/// # Errors
+/// The text of the refusal.
+pub fn short(what: &str, text: &str, most: usize) -> Result<(), String> {
     if text.len() <= most {
         return Ok(());
     }

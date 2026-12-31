@@ -495,7 +495,10 @@ impl Agent {
             let waiting: BTreeSet<_> = state.outputs.keys().cloned().collect();
             let ops = plan(&state.local, &remote, own, &waiting);
             let still: BTreeSet<_> = ops.iter().map(refusal).collect();
-            state.refused.retain(|op, _| still.contains(op));
+            // One that is no difference for a moment, as of a check that flaps, waits all the same.
+            let now = self.now().monotonic;
+            let waits = |op: &Op, due: &mut Duration| *due > now || still.contains(op);
+            state.refused.retain(waits);
             ops
         };
         for op in ops {
@@ -519,7 +522,7 @@ impl Agent {
                     match written {
                         Ok(sent) => {
                             if drops && sent {
-                                let (entry, name) = (named(&op), cut(remote.name_of(&op)));
+                                let (entry, name) = (cut(&named(&op)), cut(remote.name_of(&op)));
                                 // unsu text
                                 let text =
                                     "removed from the catalog, as this agent does not have it";
@@ -531,7 +534,7 @@ impl Agent {
                         // Every other one would wait as long and fail alike.
                         Err(e) if e == NO_SERVERS || e.ends_with(NO_LEADER) => return Err(e),
                         Err(e) => {
-                            let what = named(&op);
+                            let what = cut(&named(&op));
                             let error = cut(&e);
                             // unsu text
                             let text = "refused by the catalog, and tried again";

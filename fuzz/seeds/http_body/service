@@ -1,0 +1,1 @@
+8{"Name":"web","ID":"web1","Tags":["a"],"Port":8080,"tagged_addresses":{"lan":{"address":"192.0.2.9","port":1}},"Meta":{"v":"1"},"Weights":{"Passing":1,"Warning":1},"Check":{"CheckID":"c","TTL":"30s"},"Checks":[{"HTTP":"http://192.0.2.9","Interval":"10s","Header":{"a":["b"]}}],"Connect":{"SidecarService":{"Port":1}},"Token":"t"}

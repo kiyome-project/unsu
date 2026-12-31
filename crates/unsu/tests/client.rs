@@ -220,6 +220,45 @@ fn a_client_agent_answers_from_its_server() {
     });
 }
 
+// req: AE-001, AE-002, API-001 (ruling M9-Q18)
+#[test]
+fn a_service_of_a_client_agent_is_in_the_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(&dir);
+    let c = client_of(&s, &[], dir.path());
+    let change = |path: &str, body: &Value| {
+        let answer = send(&c, "PUT", path, body.to_string().as_bytes());
+        assert_eq!((answer.status, answer.text()), (200, ""), "{path}");
+    };
+    let web = json!({"Name": "web", "Port": 80, "Check": {"TTL": "1h"}});
+    change("/v1/agent/service/register", &web);
+    let status = |want: &str| {
+        let found = get(&s, "/v1/health/service/web");
+        let checks = found[0]["Checks"].as_array().cloned().unwrap_or_default();
+        let mut checks = checks.iter();
+        let check = checks.find(|c| c["CheckID"] == "service:web");
+        check.is_some_and(|c| c["Status"] == want && c["Node"] == "c1")
+    };
+    wait_until("the service in the catalog", BOUND, || status("critical"));
+    change("/v1/agent/check/pass/service:web", &json!(null));
+    wait_until("the beat in the catalog", BOUND, || status("passing"));
+    assert_eq!(get(&c, "/v1/agent/services")["web"]["Port"], 80);
+    assert_eq!(get(&s, "/v1/agent/services"), json!({}));
+    let health = send(&c, "GET", "/v1/agent/health/service/name/web", b"");
+    assert_eq!(
+        (health.status, &health.json()[0]["AggregatedStatus"]),
+        (200, &json!("passing"))
+    );
+    // The store in the data directory of the client.
+    assert!(dir.path().join("c1/agent/state.redb").exists());
+    change("/v1/agent/service/deregister/web", &json!(null));
+    wait_until("the catalog without it", BOUND, || {
+        get(&s, "/v1/health/service/web") == json!([])
+    });
+    let left = get(&s, "/v1/health/node/c1");
+    assert_eq!(left.as_array().unwrap().len(), 1, "{left}");
+}
+
 // req: DNS-001, AGT-004
 #[test]
 fn a_client_agent_answers_dns() {
