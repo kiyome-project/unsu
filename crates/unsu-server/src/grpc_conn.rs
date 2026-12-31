@@ -96,15 +96,25 @@ fn grpc_head() -> HeaderMap {
 /// percent sign (gRPC over HTTP/2, `Status-Message`).
 const STATUS_MESSAGE: &AsciiSet = &CONTROLS.add(b'%');
 
-/// The most characters of a `grpc-message` (unsu value): some hold what the client sent, and the
+/// The most bytes of a `grpc-message`, encoded (unsu value): some hold what the client sent, and the
 /// server keeps them until it reads.
-// ruling: M10-Q23
+// ruling: M10-Q25
 const TEXT: usize = 1 << 10;
 
 /// `grpc-status` and `grpc-message` (`rpc.md` §5.1), any text percent-encoded.
-fn grpc_status(code: u8, message: &str) -> HeaderMap {
-    let message: String = message.chars().take(TEXT).collect();
-    let message = utf8_percent_encode(&message, STATUS_MESSAGE).to_string();
+fn grpc_status(code: u8, text: &str) -> HeaderMap {
+    let mut message = String::new();
+    for c in text.chars() {
+        let length = message.len();
+        message.extend(utf8_percent_encode(
+            c.encode_utf8(&mut [0; 4]),
+            STATUS_MESSAGE,
+        ));
+        if message.len() > TEXT {
+            message.truncate(length);
+            break;
+        }
+    }
     let message = HeaderValue::from_str(&message).unwrap_or(HeaderValue::from_static(""));
     HeaderMap::from_iter([
         (
@@ -171,6 +181,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
         // unsu text
         Err(_) => return tracing::debug!("gRPC connection from {peer}: no preface in time"),
     };
+    unread.limit(true);
     tokio::select! {
         // unsu text
         () = gone(h2.ping_pong()) => tracing::debug!("gRPC connection from {peer}: no PONG in time"),
@@ -192,8 +203,16 @@ async fn serve(
     let (room, others) = (subscribe::room(), Arc::new(Semaphore::new(MAX_CALLS)));
     let mut draining = false;
     loop {
+        let accept = poll_fn(|cx| {
+            loop {
+                let next = h2.poll_accept(cx);
+                if next.is_ready() || !unread.go_on() {
+                    return next;
+                }
+            }
+        });
         let next = tokio::select! {
-            next = timeout(idle, h2.accept()) => next,
+            next = timeout(idle, accept) => next,
             // Its memory goes only then.
             Some(_) = calls.join_next() => continue,
             () = stops.cancelled(), if !draining => {
@@ -248,6 +267,7 @@ async fn serve(
             Err(_) => return tracing::debug!("gRPC connection from {peer}: idle"),
         }
     }
+    unread.limit(false);
     if let Err(e) = poll_fn(|cx| h2.poll_closed(cx)).await {
         tracing::debug!("gRPC connection from {peer}: {e}");
     }
@@ -264,10 +284,19 @@ fn note_authority(server: &Server, uri: &Uri) {
     seen.push(authority);
 }
 
-/// Answers a call that is refused at once. There can be one for each stream, so its task is small.
-async fn refuse(unread: Arc<Unread>, mut respond: SendResponse<Bytes>, (code, text): Status) {
-    if let Err(e) = send(&unread, &mut respond, refused(code, &text)).await {
-        tracing::debug!("gRPC reply: {e}");
+/// Counts the refusal of a call, before more is read, and gives what sends it. There can be one for
+/// each stream, so that is small: it does not keep the text, which can have the path of the client.
+fn refuse(
+    unread: Arc<Unread>,
+    mut respond: SendResponse<Bytes>,
+    (code, text): Status,
+) -> impl Future<Output = ()> + Send {
+    drop(unread.add(respond.stream_id().as_u32()));
+    let answer = refused(code, &text);
+    async move {
+        if let Err(e) = send(&unread, &mut respond, answer).await {
+            tracing::debug!("gRPC reply: {e}");
+        }
     }
 }
 
@@ -290,7 +319,8 @@ async fn call(
     }
 }
 
-/// Serves one `Subscribe` until it ends, the client resets it or the listener stops.
+/// Serves one `Subscribe` until it ends, the client resets it or the listener stops. One that is
+/// refused keeps its place until the client has taken that: as long it has its memory too.
 async fn subscribe(
     server: Server,
     _place: Place,
@@ -562,12 +592,15 @@ async fn relay(
 mod tests {
     use std::io;
     use std::pin::Pin;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::task::{Context, Poll};
+    use std::task::{Context, Poll, Waker};
 
     use h2::Reason;
     use serde_json::json;
-    use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, DuplexStream, ReadBuf};
+    use tokio::io::{
+        AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, ReadBuf,
+    };
     use tokio::sync::oneshot;
     use unsu_rpc::subscribe::{Message as _, Named, SubscribeRequest};
     use unsu_structs::RegisterRequest;
@@ -575,10 +608,17 @@ mod tests {
     use super::*;
     use crate::support::{self, Cluster, Opts, addr, enc, rpc, within};
 
-    /// A socket that nobody reads any more once `deaf` is set.
+    /// Whether a client reads nothing, and what wakes it when it does again.
+    #[derive(Default)]
+    struct Ears {
+        deaf: AtomicBool,
+        waker: Mutex<Option<Waker>>,
+    }
+
+    /// A socket that nobody reads while its client is deaf.
     struct Deaf {
         io: DuplexStream,
-        deaf: Arc<AtomicBool>,
+        ears: Arc<Ears>,
     }
 
     impl AsyncRead for Deaf {
@@ -587,7 +627,8 @@ mod tests {
             cx: &mut Context<'_>,
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
-            if self.deaf.load(Ordering::Relaxed) {
+            if self.ears.deaf.load(Ordering::Relaxed) {
+                *self.ears.waker.lock().unwrap() = Some(cx.waker().clone());
                 return Poll::Pending;
             }
             Pin::new(&mut self.io).poll_read(cx, buf)
@@ -615,7 +656,7 @@ mod tests {
     /// A connection through a pipe of 1 KiB, whose client can stop to read it.
     struct Client {
         send: h2::client::SendRequest<Bytes>,
-        deaf: Arc<AtomicBool>,
+        ears: Arc<Ears>,
         /// Gives all streams a window of 1 MiB.
         open: Option<oneshot::Sender<()>>,
         serving: tokio::task::JoinHandle<()>,
@@ -625,7 +666,32 @@ mod tests {
 
     impl Client {
         async fn connect(server: &Server, window: u32) -> support::Result<Self> {
-            let (io, client) = tokio::io::duplex(1 << 10);
+            Self::through(tokio::io::duplex(1 << 10), server, window).await
+        }
+
+        /// Through a line that takes 64 KiB each 10 ms on the way to the client.
+        async fn on_a_line(server: &Server, window: u32) -> support::Result<Self> {
+            let (io, near) = tokio::io::duplex(64 << 10);
+            let (far, client) = tokio::io::duplex(64 << 10);
+            let (mut near_read, mut near_write) = tokio::io::split(near);
+            let (mut far_read, mut far_write) = tokio::io::split(far);
+            tokio::spawn(async move { tokio::io::copy(&mut far_read, &mut near_write).await });
+            tokio::spawn(async move {
+                let mut some = vec![0; 64 << 10];
+                while let Ok(n @ 1..) = near_read.read(&mut some).await {
+                    far_write.write_all(&some[..n]).await?;
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                io::Result::Ok(())
+            });
+            Self::through((io, client), server, window).await
+        }
+
+        async fn through(
+            (io, client): (DuplexStream, DuplexStream),
+            server: &Server,
+            window: u32,
+        ) -> support::Result<Self> {
             let conn = Conn {
                 route: Route::Grpc,
                 io: Box::new(io),
@@ -634,10 +700,10 @@ mod tests {
                 draining: CancellationToken::new(),
             };
             let serving = tokio::spawn(serve_grpc(server.clone(), conn));
-            let deaf = Arc::new(AtomicBool::new(false));
+            let ears = Arc::<Ears>::default();
             let io = Deaf {
                 io: client,
-                deaf: Arc::clone(&deaf),
+                ears: Arc::clone(&ears),
             };
             let mut builder = h2::client::Builder::new();
             builder
@@ -655,7 +721,7 @@ mod tests {
             });
             Ok(Self {
                 send,
-                deaf,
+                ears,
                 open: Some(open),
                 serving,
             })
@@ -677,8 +743,21 @@ mod tests {
             Ok((answer.await?, stream))
         }
 
+        /// Calls a method that there is not.
+        fn call(&mut self, path: &str) -> h2::client::ResponseFuture {
+            let request = Request::post(format!("http://s/{path}")).body(()).unwrap();
+            self.send.send_request(request, true).unwrap().0
+        }
+
         fn stop_reading(&self) {
-            self.deaf.store(true, Ordering::Relaxed);
+            self.ears.deaf.store(true, Ordering::Relaxed);
+        }
+
+        fn read_again(&self) {
+            self.ears.deaf.store(false, Ordering::Relaxed);
+            if let Some(waker) = self.ears.waker.lock().unwrap().take() {
+                waker.wake();
+            }
         }
     }
 
@@ -741,10 +820,11 @@ mod tests {
         });
     }
 
-    /// Sends 4096 calls on a connection of its own, without `h2`, and reads nothing: the
+    /// Sends `calls` on a connection of its own, without `h2`, and reads nothing: the
     /// client's end, and what serves the other.
     async fn refused_unread(
         server: &Server,
+        calls: &[u8],
     ) -> support::Result<(DuplexStream, tokio::task::JoinHandle<()>)> {
         let (io, mut client) = tokio::io::duplex(1 << 10);
         let conn = Conn {
@@ -755,25 +835,36 @@ mod tests {
             draining: CancellationToken::new(),
         };
         let serving = tokio::spawn(serve_grpc(server.clone(), conn));
-        // It fails when the server ends the connection.
-        drop(timeout(Duration::from_secs(5), client.write_all(&support::calls())).await);
+        // The server does not take all of it.
+        drop(timeout(Duration::from_secs(1), client.write_all(calls)).await);
         Ok((client, serving))
     }
 
     // req: WIRE-007, ARC-6
     #[test]
-    fn who_reads_no_refusal_is_cut_off() {
-        // ruling: M10-Q23
+    fn who_reads_no_refusal_costs_little() {
+        // ruling: M10-Q25. Paths of 15,500 bytes, once of 4 bytes for each character.
+        let paths = [
+            (4096, "/x".to_owned()),
+            (250, "x".repeat(15_500)),
+            (250, "\u{1f980}".repeat(3875)),
+        ];
         at_a_server(async |server| {
-            let before = memory();
-            let mut all = Vec::new();
-            for _ in 0..10 {
-                all.push(refused_unread(&server).await?);
+            for (n, path) in paths {
+                let calls = support::calls(n, format!("/{path}").as_bytes());
+                let before = memory();
+                let mut all = Vec::new();
+                for _ in 0..10 {
+                    all.push(refused_unread(&server, &calls).await?);
+                }
+                let more = memory().saturating_sub(before);
+                assert!(more < 16 << 20, "{n}: {more}");
+                // The PING ends them.
+                within(2 * PING, "the end of the connections", || {
+                    all.iter().all(|(_, serving)| serving.is_finished())
+                })
+                .await?;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            let more = memory().saturating_sub(before);
-            assert!(more < 12 << 20, "{more}");
-            assert!(all.iter().all(|(_, serving)| serving.is_finished()));
             Ok(())
         });
     }
@@ -781,34 +872,85 @@ mod tests {
     // req: WIRE-007, WIRE-001
     #[test]
     fn who_reads_its_refusals_keeps_its_connection() {
-        // rulings: M10-Q9, Q23
+        // rulings: M10-Q9, Q25
         at_a_server(async |server| {
             let mut client = Client::connect(&server, 1 << 20).await?;
-            let mut call = |path: &str| {
-                let request = Request::post(format!("http://s/{path}")).body(()).unwrap();
-                client.send.send_request(request, true).unwrap().0
+            let refused = async |answer: h2::client::ResponseFuture| -> support::Result {
+                let answer = timeout(Duration::from_secs(5), answer).await??;
+                assert_eq!(answer.headers()[GRPC_STATUS], "12");
+                Ok(())
             };
             // Those that the client resets before they are on their way do not count any more. With
             // these texts, each another one, only some 20 are.
-            client.deaf.store(true, Ordering::Relaxed);
+            client.stop_reading();
             for i in 0..40 {
                 let path = format!("{i:0>TEXT$}");
                 let calls: Vec<_> = (0..MAX_CALLS)
-                    .map(|j| call(&format!("{j}{path}")))
+                    .map(|j| client.call(&format!("{j}{path}")))
                     .collect();
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 drop(calls);
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            client.deaf.store(false, Ordering::Relaxed);
+            client.read_again();
             for _ in 0..5 {
-                let calls: Vec<_> = (0..200).map(|_| call("x")).collect();
+                let calls: Vec<_> = (0..200).map(|_| client.call("x")).collect();
                 for answer in calls {
-                    assert_eq!(answer.await?.headers()[GRPC_STATUS], "12");
+                    refused(answer).await?;
                 }
             }
+            // All at once, and then one more: reading goes on after a pause.
+            client.stop_reading();
+            let calls: Vec<_> = (0..3000).map(|_| client.call("x")).collect();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            client.read_again();
+            for answer in calls {
+                refused(answer).await?;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            refused(client.call("x")).await?;
             client.subscribe("web").await?;
             assert!(!client.serving.is_finished());
+            Ok(())
+        });
+    }
+
+    // req: WIRE-007, WIRE-001, STS-5
+    #[test]
+    fn refusals_end_no_connection_whose_line_is_busy() {
+        // ruling: M10-Q25
+        at_a_server(async |server| {
+            const SIZE: usize = 2 << 20;
+            for id in ["a", "b", "c", "d"] {
+                register("web", id, 1, SIZE).await?;
+            }
+            for n in [257, 300, 1000] {
+                let mut client = Client::on_a_line(&server, 1 << 20).await?;
+                let mut snapshots = JoinSet::new();
+                for _ in 0..21 {
+                    let (mut web, _send) = client.subscribe("web").await?;
+                    snapshots.spawn(async move {
+                        let mut got = 0;
+                        while got < 4 * SIZE {
+                            let chunk = web.body_mut().data().await.unwrap().unwrap();
+                            let window = web.body_mut().flow_control();
+                            window.release_capacity(chunk.len()).unwrap();
+                            got += chunk.len();
+                        }
+                    });
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let calls: Vec<_> = (0..n).map(|_| client.call("x")).collect();
+                for answer in calls {
+                    let answer = timeout(Duration::from_secs(5), answer).await??;
+                    assert_eq!(answer.headers()[GRPC_STATUS], "12");
+                }
+                assert_eq!(snapshots.len(), 21);
+                while let Some(whole) = snapshots.join_next().await {
+                    whole?;
+                }
+                assert!(!client.serving.is_finished());
+            }
             Ok(())
         });
     }
@@ -1001,8 +1143,14 @@ mod tests {
         let h = grpc_status(UNKNOWN, "id \u{e9}\n");
         assert_eq!(h["grpc-status"], "2");
         assert_eq!(h["grpc-message"], "id %C3%A9%0A");
-        // ruling: M10-Q23
-        let h = grpc_status(UNKNOWN, &"x".repeat(9000));
-        assert_eq!(h["grpc-message"].len(), TEXT);
+        // ruling: M10-Q25: the length is that of what is sent, and no character is cut.
+        for (text, length) in [
+            ("x", TEXT),
+            ("\u{1f980}", TEXT / 12 * 12),
+            ("%", TEXT / 3 * 3),
+        ] {
+            let h = grpc_status(UNKNOWN, &text.repeat(9000));
+            assert_eq!(h["grpc-message"].len(), length);
+        }
     }
 }

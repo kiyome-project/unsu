@@ -122,16 +122,15 @@
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
 //!   share.
-//! - **Streams of `Subscribe`** (rulings M10-Q2 to Q23). Every server answers them from its own
+//! - **Streams of `Subscribe`** (rulings M10-Q2 to Q25). Every server answers them from its own
 //!   state, through one view for each service that somebody subscribed to. A quiet stream takes some
-//!   7 KiB, and HTTP/2 at most 256 KiB for a connection whose client does not read; one that does
-//!   not take 256 refusals either is cut off. 4096 calls at once cost some 6 MiB until they are
-//!   answered, on each connection. One address may have 8192 streams and all together 32,768; all
-//!   views hold 192 MiB, and what only slow streams still need 64 MiB. Whoever has no place gets
-//!   status 14, with which an agent goes to another server; so do the streams that are furthest
-//!   behind when the 64 MiB are full. A client that takes nothing for 60 s gets status 10, a restore
-//!   of the state ends every stream with it, and a change of the leader ends none. Before a server
-//!   has caught up it serves none.
+//!   7 KiB, and HTTP/2 at most 256 KiB for a connection whose client does not read. While more than
+//!   64 refusals wait for one, nothing more is read from it, so they cost as much again. One address
+//!   may have 8192 streams and all together 32,768; all views hold 192 MiB, and what only slow
+//!   streams still need 64 MiB. Whoever has no place gets status 14, with which an agent goes to
+//!   another server; so do the streams that are furthest behind when the 64 MiB are full. A client
+//!   that takes nothing for 60 s gets status 10, a restore of the state ends every stream with it,
+//!   and a change of the leader ends none. Before a server has caught up it serves none.
 //! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
 //!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
 //!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it,

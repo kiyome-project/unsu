@@ -170,6 +170,14 @@ fn follower_relays_transfer_leader_over_tls() {
         let io = kiyome_rpc::dial(&TurmoilNet, &addr(f), &preamble, HANDSHAKE).await?;
         let (mut send, conn) = h2::client::handshake(io).await?;
         tokio::spawn(conn);
+        // ruling: M10-Q25: refusals are counted in what TLS takes.
+        let mut refused = Vec::new();
+        for _ in 0..1000 {
+            refused.push(send_call(&mut send, "s", "/x/y", Vec::new()).await?.0);
+        }
+        for response in refused {
+            answer(response).await?.refused("12", "unknown method /x/y");
+        }
         let (response, _stream) =
             send_call(&mut send, &host(f), TRANSFER_LEADER, message(None)).await?;
         answer(response).await?.succeeded();

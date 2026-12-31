@@ -208,13 +208,29 @@ async fn connect(i: usize, window: Option<u32>) -> SendRequest<Bytes> {
     io.write_all(&[0x08]).await.unwrap();
     let mut builder = h2::client::Builder::new();
     // This library ends a connection when many small frames wait for their readers.
-    builder.data_frame_budget(usize::MAX);
+    builder
+        .data_frame_budget(usize::MAX)
+        .initial_max_send_streams(4096);
     if let Some(window) = window {
         builder.initial_window_size(window);
     }
     let (send, conn) = builder.handshake(io).await.unwrap();
     tokio::spawn(conn);
     send
+}
+
+/// Makes 4096 calls at once at server `i` that are refused, and reads the answers.
+async fn refusals(i: usize) {
+    let mut send = connect(i, None).await;
+    let answers: Vec<_> = (0..4096)
+        .map(|_| {
+            let request = http::Request::post("http://s/x").body(()).unwrap();
+            send.send_request(request, true).unwrap().0
+        })
+        .collect();
+    for answer in answers {
+        assert_eq!(answer.await.unwrap().headers()["grpc-status"], "12");
+    }
 }
 
 /// A client with large windows, which reads nothing from its socket once `deaf` is set.
@@ -362,6 +378,29 @@ async fn bounds() {
         }
         sleep(Duration::from_millis(100)).await;
     };
+    // As many refusals at once as there can be, for clients that read. First, as the processes keep
+    // the memory.
+    for _ in 0..6 {
+        let (before, start) = (servers.memory(), Instant::now());
+        let mut calls = JoinSet::new();
+        for i in 0..99 {
+            calls.spawn(refusals(i % SERVERS + 1));
+        }
+        let mut most = before;
+        while !calls.is_empty() {
+            most = most.max(servers.memory());
+            let _ = timeout(Duration::from_millis(10), async {
+                calls.join_next().await.unwrap().unwrap();
+            })
+            .await;
+        }
+        println!(
+            "99 connections with 4096 refusals at once: {before} MiB before, at most {most} MiB, {:?}",
+            start.elapsed()
+        );
+        assert!(most <= 80, "{most} MiB");
+    }
+
     let names: Vec<_> = (0..SERVICES).map(|i| format!("web-{i}")).collect();
     let all = names
         .iter()
@@ -553,32 +592,6 @@ async fn bounds() {
     );
     assert!(most <= 2048, "{most} KiB");
     drop(kept);
-
-    // As many refusals at once as there can be.
-    sleep(Duration::from_secs(5)).await;
-    let before = servers.memory();
-    let mut sockets = Vec::new();
-    for i in 0..99 {
-        let socket = TcpSocket::new_v4().unwrap();
-        socket.set_recv_buffer_size(4 << 10).unwrap();
-        let mut io = socket
-            .connect(addr(i % SERVERS + 1).parse().unwrap())
-            .await
-            .unwrap();
-        io.write_all(&[0x08]).await.unwrap();
-        // It fails when the server ends the connection first.
-        let _ = io.write_all(&support::calls()).await;
-        sockets.push(io);
-    }
-    let mut most = 0;
-    for _ in 0..10 {
-        most = most.max(servers.memory());
-        sleep(Duration::from_millis(500)).await;
-    }
-    let most = of_one(most, before);
-    println!("99 connections with 4096 refusals at once: {most} KiB each");
-    assert!(most <= 16 << 10, "{most} KiB");
-    drop(sockets);
 
     // 500 streams that read nothing, of a service that changes as a whole each second.
     let of_one_node = |i: usize| {
