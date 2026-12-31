@@ -238,7 +238,7 @@ struct CheckDef {
     /// Nanoseconds, if it has one.
     ttl: Option<u64>,
     /// What it does, as it was registered, but for the texts above. None for a maintenance mode, and for
-    /// a TTL check that M9 stored.
+    /// a check with nothing but its TTL, as M9 stored all.
     #[serde(default)]
     check: Option<CheckType>,
 }
@@ -399,11 +399,7 @@ impl RedbStore {
         let Some(def) = row.def else {
             return Some((last, None));
         };
-        let of_ttl = |ttl| CheckType {
-            ttl: i64::try_from(ttl).unwrap_or(i64::MAX),
-            ..CheckType::default()
-        };
-        let check = def.check.or_else(|| def.ttl.map(of_ttl));
+        let check = def.check.or_else(|| def.ttl.map(only_ttl));
         let kind = match &check {
             Some(check) => Kind::after_restart(check, last.clone(), now).ok()?,
             None => Kind::Maintenance,
@@ -437,6 +433,10 @@ impl RedbStore {
     /// The row of `c`: of one of a file only its state, as the file has the rest.
     fn check_row(c: &Check) -> Result<Vec<u8>, kiyome_codec::Error> {
         let of_file = c.source == Source::File;
+        let ttl = c.ttl();
+        let ttl = ttl.map(|t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX));
+        let has_more =
+            !matches!(c.kind, Kind::Maintenance) && ttl.map(only_ttl).as_ref() != Some(&*c.def);
         let row = CheckRow {
             status: c.status().as_str().to_owned(),
             output: c.output().to_owned(),
@@ -449,10 +449,8 @@ impl RedbStore {
                 service: c.service.clone(),
                 token: c.token.expose().to_owned(),
                 alone: c.alone,
-                ttl: c
-                    .ttl()
-                    .map(|t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX)),
-                check: (!matches!(c.kind, Kind::Maintenance)).then(|| CheckType::clone(&c.def)),
+                ttl,
+                check: has_more.then(|| CheckType::clone(&c.def)),
             }),
         };
         kiyome_codec::to_vec(&row)
@@ -470,6 +468,14 @@ impl RedbStore {
             };
         }
         Ok(tx.commit()?)
+    }
+}
+
+/// The definition of a check with this TTL and nothing else.
+fn only_ttl(ttl: u64) -> CheckType {
+    CheckType {
+        ttl: i64::try_from(ttl).unwrap_or(i64::MAX),
+        ..CheckType::default()
     }
 }
 
