@@ -316,6 +316,8 @@ pub struct Cluster {
     starts: Arc<Mutex<BTreeMap<usize, u64>>>,
     /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
+    /// How long each node host has slept when it wakes.
+    wakes: Arc<Mutex<BTreeMap<usize, tokio::sync::mpsc::UnboundedSender<Duration>>>>,
     /// The node ID of each host [`Cluster::replace_node`] replaced, and whether it bootstraps.
     replaced: Arc<Mutex<BTreeMap<usize, (uuid::Uuid, bool)>>>,
     /// Whose server runs on each host that [`Cluster::move_node`] touched: its first host.
@@ -348,6 +350,7 @@ impl Cluster {
             nodes: Arc::default(),
             starts: Arc::default(),
             stops: Arc::default(),
+            wakes: Arc::default(),
             replaced: Arc::default(),
             moved: Arc::default(),
             requests: Arc::default(),
@@ -484,15 +487,14 @@ impl Cluster {
     pub fn leader(&self, among: &[usize]) -> Option<usize> {
         let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
         for i in among {
-            // Not `leader_addr`: a host that was restarted has another clock than the test, so the
+            // Not `leader_addr` for the leader itself: a host that was restarted has another clock than the test, so the
             // age of its quorum's last answer is wrong from here.
             let seen = self.server(*i).and_then(|s| {
+                let known = s.leader_addr().is_some();
                 let m = s.metrics();
                 let m = m.borrow();
-                let node = m
-                    .membership_config
-                    .membership()
-                    .get_node(&m.current_leader?)?;
+                let leader = m.current_leader.filter(|l| *l == m.id || known)?;
+                let node = m.membership_config.membership().get_node(&leader)?;
                 Some(node.addr.clone())
             });
             let named = |a: &str, j: usize| a == addr(j) || a == ip_addr(j);
@@ -702,6 +704,7 @@ impl Cluster {
             nodes: Arc::default(),
             starts: Arc::default(),
             stops: Arc::default(),
+            wakes: Arc::default(),
             replaced: Arc::default(),
             moved: Arc::default(),
             requests: Arc::default(),
@@ -742,6 +745,8 @@ impl Cluster {
                 assert!(!named || tags.contains_key(unsu_server::GROUP_TAG));
                 let (tx, mut stops) = tokio::sync::mpsc::unbounded_channel();
                 c.stops.lock().unwrap().insert(i, tx);
+                let (tx, mut wakes) = tokio::sync::mpsc::unbounded_channel();
+                c.wakes.lock().unwrap().insert(i, tx);
                 c.servers.lock().unwrap().insert(i, node.server().clone());
                 c.nodes.lock().unwrap().insert(i, node.clone());
                 *c.starts.lock().unwrap().entry(i).or_default() += 1;
@@ -757,12 +762,16 @@ impl Cluster {
                     }
                 }
                 drop(node);
-                while let Some((node, leave, done)) = stops.recv().await {
-                    Node::shutdown(node, leave).await;
-                    let _ = tokio::sync::oneshot::Sender::send(done, ());
+                loop {
+                    tokio::select! {
+                        Some((node, leave, done)) = stops.recv() => {
+                            Node::shutdown(node, leave).await;
+                            let _ = tokio::sync::oneshot::Sender::send(done, ());
+                        }
+                        Some(slept) = wakes.recv() => pass_time(slept),
+                        else => std::future::pending::<()>().await,
+                    }
                 }
-                std::future::pending::<()>().await;
-                Ok(())
             }
         });
     }
@@ -875,6 +884,11 @@ impl Cluster {
     /// A handle on host `i`'s `ServerNode`.
     pub fn node(&self, i: usize) -> Option<Node> {
         self.nodes.lock().unwrap().get(&i).cloned()
+    }
+
+    /// Host `i` wakes from a freeze: for it `slept` has passed at once, without a message.
+    pub fn wake_after(&self, i: usize, slept: Duration) {
+        self.wakes.lock().unwrap()[&i].send(slept).unwrap();
     }
 
     /// Removes host `i`'s `ServerNode` from the cluster and shuts it down on its own host,

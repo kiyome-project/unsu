@@ -17,7 +17,6 @@ use std::time::Duration;
 use bytes::Bytes;
 use h2::client::SendRequest;
 use http::{HeaderMap, Request, StatusCode};
-use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{ClientTls, EMPTY_MAP, Preamble, TurmoilNet};
 use support::{
     Cluster, ELECTION_MAX, NodeOpts, Opts, Result, TICK, addr, enc, host, node_id, rpc, wait_until,
@@ -378,14 +377,11 @@ fn transfer_leader_restores_heartbeats_on_every_path() {
         // http-api.md §7.3; ruling: M8-Q20
         a.refused("2", TIMEOUT);
         assert!(start.elapsed() >= Duration::from_secs(5));
-        let s = c.server(leader).unwrap();
-        assert!(!s.transferring());
-        assert_eq!(s.metrics().borrow().state, ServerState::Leader);
+        assert!(!c.server(leader).unwrap().transferring());
         c.restart(f);
-        wait_until("the follower to follow the old leader", || {
-            c.server(f).and_then(|s| s.leader_addr()) == Some(addr(leader))
-        })
-        .await?;
+        // The old one, unless it has stepped down meanwhile (ruling M8-Q27).
+        let leader = c.wait_leader(&c.all()).await?;
+        assert_eq!(paused(&c), [false; 2]);
         // A pool of its own: `rpc`'s outlives the first simulation.
         let named: String = support::call(&addr(f), "Status.Leader").await;
         assert_eq!(named, addr(leader));

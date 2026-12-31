@@ -366,7 +366,7 @@ impl Server {
         let leads = m.state == ServerState::Leader;
         View {
             me: m.id,
-            leader: m.current_leader,
+            leader: self.known_leader(&m),
             nodes: membership
                 .nodes()
                 .map(|(id, n)| Node {
@@ -510,18 +510,21 @@ async fn tick(
 
 /// Logs once that the leader has lost its majority, with the voters that did not answer the polls of
 /// this tick, and once that it is back (ruling M8-Q29). `unled` counts the ticks without one: at the
-/// first of them a new leader may only not have heard the others yet. After another server's
-/// election the line of the new leader says enough.
+/// first of them a new leader may only not have heard the others yet. It counts on when the leader has
+/// stepped down (ruling M8-Q27). After another server's election the line of the new leader says
+/// enough.
 fn log_majority(server: &Server, servers: &[ServerHealth], unled: &mut u32) {
-    let (leader, leads) = {
+    let (leader, leads, follows) = {
         let m = server.0.raft.metrics();
         let m = m.borrow();
         // Not `has_quorum`: during a transfer the leader is silent on purpose.
-        (m.state == ServerState::Leader, server.leads(&m))
+        let known = server.known_leader(&m);
+        let leader = m.state == ServerState::Leader;
+        (leader, server.leads(&m), known.is_some_and(|l| l != m.id))
     };
-    if !leader || leads {
+    if leads || follows || (!leader && *unled == 0) {
         // unsu text
-        if leader && *unled > 1 {
+        if leads && *unled > 1 {
             info!("a majority of the voters answers again: this server leads");
         }
         *unled = 0;

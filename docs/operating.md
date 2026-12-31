@@ -76,7 +76,7 @@ Three routes tell about the server itself, to everybody who can connect and with
 
 Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
 
-Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term. For a leader that has lost its majority, `Stats.raft.state` says `Follower`, while `Leader` in `/v1/operator/raft/configuration` still marks it.
+Two Raft figures of `/v1/agent/self` are not what their names say: `commit_index` is the applied index, so it never shows a state that lags behind, and `last_log_term` is the current term. For a leader that has lost its majority, `Stats.raft.state` says `Follower`, and `/v1/operator/raft/configuration` marks no server as `Leader`.
 
 Do not use these routes as a health check. `self` and `members` wait their turn behind large lists that other clients ask for, which can take 10 to 15 seconds on a healthy server. `/v1/status/leader` does not wait for them.
 
@@ -590,17 +590,18 @@ The job `compat-snapshot` tests this for every change of unsu, with one server o
 
 A leader that has not heard from a majority of the servers for a while (10 s at the default `raft_multiplier`) no longer answers as a leader. Ordinary reads and `?consistent` then fail with `No cluster leader`, as on every server without one. `?stale` still answers, with `X-Consul-Knownleader: false`. Bring the majority back, and the leader or a new one answers again.
 
-This holds for blocking queries too. A read with `?index=` that waits on such a leader ends with the same error, up to 7 seconds after its wait, and not with old data. Clients of Consul ask again after an error. If the leadership only moves to another server, as when you stop the leader with a leave, waiting reads go on at the new leader and end when they would have ended anyway.
+After 30 s (at that same default) such a leader steps down, so that the other servers can elect one, for example when it still reaches one of them and that one would refuse its vote to every other. If the majority is back only after that, the servers elect a leader first, which takes some 10 to 20 s. While a server installs a snapshot from it, it does not step down, but one that answers nothing for ten minutes counts no longer. **When a server does not reach the leader but does reach the other servers, it has no leader until that connection works again:** they still hear the leader, so they elect no other. If no server leads although a majority runs, look for `a voter did not say whether it would vote for it` in the logs: that line names the server that did not answer, and why.
 
-`?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it. It takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
+This holds for blocking queries too. A read with `?index=` that waits on such a leader ends with the same error, up to 7 seconds after its wait, or up to 14 if it came through another server and that one loses the leader meanwhile, and not with old data. Clients of Consul ask again after an error. If the leadership only moves to another server, as when you stop the leader with a leave, waiting reads go on at the new leader and end when they would have ended anyway.
+
+`?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it, until that one steps down after 30 s. For so long it takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
 
 ### When the leader fails
 
 - **For some 15 to 20 s no server leads** at the default `raft_multiplier` of 5 (Consul: 10 to 15 s in the same trial). Reads without `?stale` and writes wait up to 7 s for a new leader and then fail with `No cluster leader`, also those that still tried to reach the old one. A write that had gone out to it fails at once or after up to 14 s, and can have been done. Let programs try again for 30 s, but see "Writes that fail": a second try can write twice.
 - `the leader is heard from, but refuses the connections of this server` in the log of another server: it can hear the leader and not reach it, so what clients ask there waits 7 s and fails with `No cluster leader`. Look for a firewall on port 8300 of the leader. At most one line a minute.
 - **Before a planned stop move the leadership**, which takes a moment: `unsu operator raft transfer-leader`.
-- `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` ends it.
-- **What differs from Consul:** a server that was frozen or cut off for longer than some seconds can cost the leader its place when it comes back. Nothing is lost, but there are no writes for 6 to 17 s until the next leader is there.
+- `no majority of the voters answers: this server no longer leads` in the log names the voters that are missing; `a majority of the voters answers again` or `new Raft leader` ends it.
 
 ### Most servers are lost for good
 
@@ -615,6 +616,7 @@ About 10 to 20 s after a server failed, the leader takes it out of the voters, a
 - **How to see it:** the leader logs `the voters left stand no further loss` when it takes the server out. `GET /v1/operator/autopilot/health` shows `"FailureTolerance": 0`, also while all three run again, until the third is a voter.
 - **This outage does not end by itself.** It ends some seconds after the voter that stopped last is back with its data directory. The server that is no voter yet cannot help.
 - **Before you stop a server** of three or more, also for an update of one after the other, wait for a `FailureTolerance` of 1 or more. With one or two servers it is always 0.
+- **Update from a build of unsu from before pull request #55:** stop all servers and start them together with the new build, not one after the other. A server of the old build cannot answer whether it would vote, which counts as no, so a mixed cluster can stay without a leader.
 - **With three servers, set `min_quorum = 3`:** `autopilot { min_quorum = 3 }` in the config of all servers before their first start, or `unsu operator autopilot set-config -min-quorum=3` on a running cluster, where the config file no longer counts. A failed server then stays a voter and counts again as soon as it is back. The cluster loses nothing by it: two of three are needed instead of two of two.
 - **With five servers, set 3 as well, not 5.** Failed servers are then taken out until three voters are left, and of those three two are enough. With 5 none is ever taken out: two may fail, but the third ends the cluster, however long ago the first two failed. Without `min_quorum` the leader also goes from three voters to two.
 

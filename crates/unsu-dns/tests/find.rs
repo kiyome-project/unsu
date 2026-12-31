@@ -382,8 +382,7 @@ fn answers_without_a_leader() {
 }
 
 async fn no_leader(t: &Three) {
-    let metrics = t.follower.metrics();
-    let none = || metrics.borrow().current_leader.is_none();
+    let none = || t.follower.leader_addr().is_none();
     wait_until("no leader", none).await.unwrap();
 }
 
@@ -673,9 +672,8 @@ fn without_a_quorum_after_a_start() {
         sleep(Duration::from_secs(1)).await;
         assert_denied(&dns).await;
         // ruling: M6-Q9: for good, also without a leader.
-        let metrics = server.metrics();
         t.cut_off();
-        wait_until("no leader", || metrics.borrow().current_leader.is_none())
+        wait_until("no leader", || server.leader_addr().is_none())
             .await
             .unwrap();
         assert_found(&dns).await;

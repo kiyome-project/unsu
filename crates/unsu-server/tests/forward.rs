@@ -175,10 +175,6 @@ fn but(c: &Cluster, i: usize) -> Vec<usize> {
     c.all().into_iter().filter(|j| *j != i).collect()
 }
 
-fn current_leader(c: &Cluster, i: usize) -> Option<u128> {
-    c.server(i).unwrap().metrics().borrow().current_leader
-}
-
 // req: WIRE-004, ARC-7
 #[test]
 fn follower_forwards_a_write_to_the_leader() {
@@ -409,7 +405,7 @@ async fn survivor(c: &Cluster) -> Result<(usize, usize)> {
         .find(|i| ![leader, f].contains(i))
         .unwrap();
     wait_until("the survivor to know no leader", || {
-        c.server(s).is_some_and(|_| current_leader(c, s).is_none())
+        c.server(s).is_some_and(|s| s.leader_addr().is_none())
     })
     .await?;
     Ok((s, f))
@@ -510,7 +506,7 @@ fn a_call_that_the_dead_leader_refuses_waits_for_the_next_one() {
         // Its host stays up and refuses, as that of a process that ended.
         c.server(leader).unwrap().shutdown().await;
         // Its followers still take it for the leader, and nothing listens there.
-        assert!(current_leader(&c, f).is_some());
+        assert!(c.server(f).unwrap().leader_addr().is_some());
         let (set, one) = (kvs("set", "r", ""), get("a", |_| {}));
         let wait = blocked(&c, f, Duration::from_secs(1));
         let write = async |after| {
@@ -584,8 +580,6 @@ fn consistent_read_on_an_isolated_leader_is_not_answered_from_its_state() {
             "{reply:?}"
         );
         at(took, HOLD, Duration::ZERO);
-        let state = c.server(leader).unwrap().metrics().borrow().state;
-        assert_eq!(state, ServerState::Leader);
         Ok(())
     });
     sim.run().unwrap();
@@ -1102,9 +1096,11 @@ fn a_leader_without_its_quorum_answers_no_default_read() {
 
         // Past the lease of 2 s.
         tokio::time::sleep(3 * SEEN).await;
+        let role = || c.server(leader).unwrap().metrics().borrow().state;
+        assert_eq!(role(), ServerState::Leader);
         assert_no_leader(leader).await?;
-        let m = c.server(leader).unwrap().metrics().borrow().clone();
-        assert_eq!(m.state, ServerState::Leader);
+        // It has stepped down meanwhile (ruling M8-Q27), and says the same.
+        assert_eq!(role(), ServerState::Follower);
         let first = stale_get(leader).await?;
         assert_eq!(first.entries.unwrap()[0].key, "a");
         assert!(!first.known_leader);
@@ -1141,14 +1137,19 @@ fn a_leader_without_its_quorum_answers_no_default_read() {
 fn a_leader_without_its_quorum_refuses_a_forwarded_read_and_a_save() {
     // ruling: M5-Q38.
     let mut sim = sim(120);
-    let c = Cluster::start(&mut sim, 5, &Opts::default());
+    // The leader steps down after 30 s (ruling M8-Q27), long after the hold.
+    let opts = Opts {
+        host_performance: vec!["raft_multiplier = 5".into(); 5],
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 5, &opts);
     sim.client("test", async move {
         let (leader, f) = up(&c).await?;
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
         let rest: Vec<_> = but(&c, leader).into_iter().filter(|i| *i != f).collect();
         isolate(leader, &rest);
         isolate(f, &rest);
-        tokio::time::sleep(ELECTION_MAX + SEEN).await;
+        tokio::time::sleep(5 * (ELECTION_MAX + SEEN)).await;
         // The follower still follows it.
         assert_eq!(c.server(f).unwrap().leader_addr(), Some(addr(leader)));
         let (reply, took) = timed(f, "KVS.Get", &get("a", |_| {})).await;
@@ -1202,17 +1203,19 @@ fn a_blocked_read_on_a_leader_that_lost_its_quorum_is_refused() {
         let (reply, took) = stale.await?;
         assert!(!de::<IndexedDirEntries>(&reply?).known_leader);
         at(took, wait, wait / 16);
-        for (read, text) in [
-            (here, NO_LEADER.to_owned()),
-            (through, format!("{PREFIX}{NO_LEADER}")),
-        ] {
-            let (reply, took) = read.await?;
-            assert!(
-                matches!(&reply, Err(CallError::Remote(e)) if *e == text),
-                "{reply:?}"
-            );
-            at(took, wait + HOLD, wait / 16);
-        }
+        let no_leader = |r: &_| matches!(r, Err(CallError::Remote(e)) if e == NO_LEADER);
+        let (reply, took) = here.await?;
+        assert!(no_leader(&reply), "{reply:?}");
+        at(took, wait + HOLD, wait / 16);
+        // The leader steps down during that hold (ruling M8-Q27). The follower finds none, as after
+        // any loss of the leader, and holds the read anew (ruling M4c-Q82).
+        let (reply, took) = through.await?;
+        assert!(no_leader(&reply), "{reply:?}");
+        let lost = took.checked_sub(HOLD).unwrap();
+        assert!(
+            lost > 3 * ELECTION_MAX && lost < 6 * ELECTION_MAX,
+            "{lost:?}"
+        );
         Ok(())
     });
     sim.run().unwrap();
@@ -1945,8 +1948,8 @@ fn follower_forwards_over_tls() {
     sim.run().unwrap();
 }
 
-/// Starts the cluster and cuts the leader off from its followers: it keeps leading (ruling
-/// M4c-Q30), so a write served on it waits for a commit until its hold ends.
+/// Starts the cluster and cuts the leader off from its followers: it leads on for a
+/// while (ruling M8-Q27), so a write served on it waits for a commit until its hold ends.
 async fn cut_off(c: &Cluster) -> Result<usize> {
     let (leader, _) = up(c).await?;
     isolate(leader, &but(c, leader));

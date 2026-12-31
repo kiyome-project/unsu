@@ -282,7 +282,7 @@ impl Server {
 }
 
 /// `work`, or [`ProposeError::Timeout`] after `timeout` from the call.
-// ruling: M4c-Q30: openraft 0.9 has no check-quorum step-down.
+// ruling: M4c-Q30: a leader without a quorum leads on for a while.
 async fn deadline<T>(
     timeout: Duration,
     work: impl Future<Output = Result<T, ProposeError>>,

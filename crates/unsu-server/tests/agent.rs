@@ -321,7 +321,14 @@ fn shutdown_leaves_the_pool() -> Result {
 #[test]
 fn a_leave_whose_removal_cannot_commit_warns() -> Result {
     let mut sim = sim(120);
-    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            // The leader steps down 6 s after the cut (ruling M8-Q27): it is heard until then.
+            performance: "  leave_drain_time = \"2s\"".into(),
+            ..nodes(3)
+        },
+    );
     let logs = support::capture::Logs::default();
     sim.client("test", async move {
         let (l, followers) = up(&c).await?;

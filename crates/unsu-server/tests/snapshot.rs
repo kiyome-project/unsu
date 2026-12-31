@@ -1012,15 +1012,11 @@ fn relayed_restore_carries_the_leaders_refusal() {
     // Host 1 leads (its followers' raft_multiplier 5, config.md §9.7) and has the smaller
     // restore bound.
     let opts = Opts {
-        host_performance: vec![
-            String::new(),
-            "raft_multiplier = 5".into(),
-            "raft_multiplier = 5".into(),
-        ],
+        host_performance: [vec![String::new()], vec!["raft_multiplier = 5".into(); 4]].concat(),
         host_hcl: vec!["limits {\n  restore_max_bytes = 1048576\n}".into()],
         ..Opts::default()
     };
-    let c = Cluster::start(&mut sim, 3, &opts);
+    let c = Cluster::start(&mut sim, 5, &opts);
     let cc = c.clone();
     sim.client("test", async move {
         let c = cc;
@@ -1048,21 +1044,15 @@ fn relayed_restore_carries_the_leaders_refusal() {
             &reply,
             "snapshot archive is larger than the limit of 4194304 bytes (limits.restore_max_bytes)",
         );
-        // The leader without a leader, while the follower still names it: host 3 is cut off
-        // from host 1, and cannot reach host 2, and falls behind; its higher term then deposes
-        // host 1, which refuses it its vote, and host 2 hears from neither for its election
-        // timeout of 5 s or more.
-        let (f2, term) = (3, |i| c.server(i).unwrap().metrics().borrow().current_term);
-        turmoil::partition(support::host(l), support::host(f2));
-        turmoil::partition_oneway(support::host(f2), support::host(f));
-        c.propose(&[l, f], kv_set("behind", b"v".to_vec())).await?;
-        support::wait_until("host 3 to campaign", || term(f2) > term(l)).await?;
-        turmoil::repair(support::host(l), support::host(f2));
-        support::wait_until("host 1 to lose its leadership", || {
+        // The leader without its quorum knows no leader, while the follower still names it.
+        for i in [l, f] {
+            support::isolate(i, &[3, 4, 5]);
+        }
+        support::wait_until("host 1 to lose its quorum", || {
             c.server(l).unwrap().leader_addr().is_none()
-                && c.server(f).unwrap().leader_addr() == Some(addr(l))
         })
         .await?;
+        assert_eq!(c.server(f).unwrap().leader_addr(), Some(addr(l)));
         let (reply, ..) = snapshot_raw(&addr(f), &header, Some(&archive), true).await?;
         refused(&reply, "No cluster leader");
         Ok(())
