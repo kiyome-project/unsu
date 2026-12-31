@@ -810,6 +810,7 @@ impl Agent {
             tls: tls.clone(),
         });
         let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
+        let api = api.with_own(own.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
         let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?;
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);

@@ -766,6 +766,19 @@ impl Local {
         self.checks.iter().map(|(key, c)| (key, &**c))
     }
 
+    /// About the bytes of all of them in the catalog, at most [`SIZE_MAX`] or a bit more.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The service `id` with its [`fold`]ed ID.
+    #[must_use]
+    pub fn entry(&self, id: &str) -> Option<(&String, &Service)> {
+        let found = self.services.get_key_value(&fold(id));
+        found.map(|(key, s)| (key, &**s))
+    }
+
     /// The service `id`.
     #[must_use]
     pub fn service(&self, id: &str) -> Option<&Service> {

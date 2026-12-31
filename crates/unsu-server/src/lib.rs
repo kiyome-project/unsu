@@ -848,7 +848,7 @@ pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
     SERVER_ROLE, UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
-pub use gossip_view::{Gossip, Own, agent_member};
+pub use gossip_view::{Gossip, Own, agent_member, filtered};
 pub use grpc_conn::{RPC_GRPC, transfer_over};
 pub use node::{
     GossipSockets, NodeOptions, SHUTDOWN_GRACE, ServerNode, check_retry_join, report,

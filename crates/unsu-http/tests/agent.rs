@@ -93,7 +93,8 @@ fn assert_names(want: &Value, got: &Value, at: &str, more: &mut Vec<String>) {
 #[test]
 fn self_has_the_keys_of_a_server() {
     on_nodes(async |c, leader| {
-        let app = host(&c, leader).app;
+        let own = common::own(&c, leader, HCL).await;
+        let app = router(host(&c, leader).api.with_own(own));
         let got = body(&app, SELF).await;
         let mut want = recorded("agent-self", "self").body_of_answer();
         // ruling: M5-Q82: there is no xDS.
@@ -533,7 +534,7 @@ fn only_get() {
             }
         }
         // ruling: M5-Q4
-        for path in ["/v1/agent/services", "/v1/agent/metrics", "/v1/agent/self/"] {
+        for path in ["/v1/agent/metrics", "/v1/agent/self/"] {
             assert_eq!(get(&host.app, path).await.status, 404, "{path}");
         }
     });

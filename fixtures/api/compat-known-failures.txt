@@ -1,51 +1,10 @@
 # Steps in which unsu may differ from the recordings of Consul (ruling M5-Q89), read by
 # `cargo xtask fixtures compat`: `scenario/step # reason`. A difference that is not here fails the
-# job, and so does a line that nothing differs for. At least 16 of the 20 scenarios have none.
+# job, and so does a line that nothing differs for. At least 17 of the 20 scenarios have none.
 #
 # A line covers its step however that differs: a 500 where the reason tells of a 404 is not seen.
 # So read the output when a listed step is touched. An answer that is missing is always a failure,
 # listed or not: the server or the recorder gave up there.
-
-agent/services-empty # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/checks-empty # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/register # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/register-second # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/services # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/services-filter # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/service-one # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/checks-critical # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-pass # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-warn # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-update # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-passing # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-fail # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-by-id # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-by-name # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-by-name-text # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-unknown-id # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-unknown-name # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-pass-again # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/service-maintenance-on # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/health-in-maintenance # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-register # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/checks # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/node-maintenance-on # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/checks-in-maintenance # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/node-maintenance-off # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/service-maintenance-off # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/service-maintenance-no-enable # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/service-maintenance-unknown # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-deregister # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-deregister-unknown # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/check-pass-unknown # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/deregister-web # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/deregister-db # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/deregister-unknown # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/service-unknown # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/register-malformed # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/register-no-name # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/register-get # the agent's own services and checks come in Phase 2 (M5-Q4)
-agent/services-after # the agent's own services and checks come in Phase 2 (M5-Q4)
 
 agent-self/self # unsu's own version, revision and build date, no xDS, no Go runtime (M5-Q82); its Raft store (RFT-006); no WAN pool until Phase 4
 agent-node/self # unsu's own version, revision and build date, no xDS, no Go runtime (M5-Q82)
@@ -54,5 +13,4 @@ agent-node/members-wan # three servers there, one here until the WAN pools are j
 
 conventions/cached-hit # `X-Cache: HIT` needs the agent cache of Phase 2 (M5-Q8)
 conventions/cached-max-age # `X-Cache: HIT` needs the agent cache of Phase 2 (M5-Q8)
-conventions/filter-selector-invalid # it asks /v1/agent/services, which comes in Phase 2 (M5-Q4)
-conventions/filter-syntax-invalid # it asks /v1/agent/services, which comes in Phase 2 (M5-Q4)
+conventions/filter-syntax-invalid # what follows the prefix is the text of unsu's own parser (M4c-Q126)

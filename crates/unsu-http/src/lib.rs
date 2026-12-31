@@ -42,6 +42,7 @@ use crate::budget::Charge;
 #[derive(Clone)]
 pub struct Api {
     agent: Upstream,
+    own: Option<unsu_agent::Agent>,
     config: Arc<Config>,
     gossip: Gossip,
     stopping: CancellationToken,
@@ -53,9 +54,19 @@ impl Api {
     pub fn new(agent: impl Into<Upstream>, config: Arc<Config>, gossip: Gossip) -> Self {
         Self {
             agent: agent.into(),
+            own: None,
             config,
             gossip,
             stopping: CancellationToken::new(),
+        }
+    }
+
+    /// With the services and checks of the agent itself; without them their routes are a 500.
+    #[must_use]
+    pub fn with_own(self, own: unsu_agent::Agent) -> Self {
+        Self {
+            own: Some(own),
+            ..self
         }
     }
 

@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server, or as a client agent of servers: see "A client agent".
 
-Below `/v1/agent` the HTTP API has only `/v1/agent/self`, `/v1/agent/members` and `/v1/agent/host` yet, and nothing below `/v1/event`, among others: the rest answers 404. `/v1/agent/service/register` is missing too, which most programs register with. Use `/v1/catalog/register` until it comes.
+The HTTP API does not have all of Consul's routes yet: `/v1/agent/reload`, `/v1/agent/join`, `/v1/agent/leave` and all below `/v1/event`, among others, answer 404. The services and checks of an agent are there, see "The services and checks of an agent".
 
 ## A first cluster of three
 
@@ -743,7 +743,7 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
 - **It leaves the cluster on SIGTERM and SIGINT** and ends with exit code 0: its node goes from the catalog with all that was registered on it. A server stays by default. Set `leave_on_terminate = false` and `skip_leave_on_interrupt = true` if the node should turn critical instead.
 - **A second agent with its name** ends with an error, once the pool has settled which of the two stays.
 
-Not there yet: the routes for services and checks of the agent itself (`/v1/agent/service/register` and the others below `/v1/agent`), the cache (`?cached` asks a server), `reload`, and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
+Not there yet: the cache (`?cached` asks a server), `reload`, and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
 
 ## The services and checks of an agent
 
@@ -760,6 +760,7 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 - **Nothing is removed on a guess.** If the catalog cannot be read whole, as without a leader, the agent changes nothing and tries again after 15 to 30 s, or as soon as a server is there. A node name that the catalog has under another node ID belongs to another agent: its entries stay, and the log has the refusal with both IDs, `refused by the catalog, and tried again`.
 - **Each removal is a line in the log**, `removed from the catalog, as this agent does not have it`, with the ID and the name, also if you deregistered the entry yourself.
 - **One gap is left.** Before a removal the agent looks at the node at the leader once more. If another agent takes the node name over between that look and the removal, one of its services can go; it registers it again with its next sync.
+- **Tags that somebody sets in the catalog at the wrong moment can be lost**, with `EnableTagOverride`: if they change between the agent's look at the leader and its write, or during a long sync, the agent writes the ones it saw. Look at the tags after you set them, and set them again if they are not there.
 - **A refused entry does not hold up the others.** It is tried again every 15 to 30 s, and logged once. A new definition or another token is tried at once, a new status of its check is not.
 - **`EnableTagOverride` leaves the tags of a service to the catalog**: the agent takes over what somebody set there. That also counts for the registration that turns it on: if it brings new tags too, those of the catalog win. Register the tags first, then turn it on.
 - **When a server is found again** a client agent syncs after 1 to 4 s, in a large cluster up to some seconds later, so that not all come at once.
@@ -770,6 +771,10 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 - **An agent whose file is damaged does not start**, since it would remove its services from the catalog. Bring the file back from a backup of the stopped agent, or move it away and register the services again. A file that a later version wrote is refused too.
 - **A TTL check goes on over a restart**: it keeps its status until its TTL has run out since the last beat, however long the agent was away. After a kill up to a quarter of the TTL can be missing, so a check with a beat just in time can turn critical early, until the next one.
 - `DeregisterCriticalServiceAfter` of a check is not built yet: the agent warns, and the service stays.
+- **Only TTL checks run yet.** A check with `HTTP`, `TCP` or another type is refused with a 400, also in the definition of a service, which is then not registered.
+- **Everybody who may send a `PUT` to the HTTP port can register and deregister**, and replace a service of the same ID. `allow_write_http_from` limits who that is.
+- **`ContentHash` of `/v1/agent/service/<id>` is unsu's own**, so it differs from that of a Consul agent for the same service. `?hash=` does not wait yet: the answer comes at once, so a program that polls with it asks without a pause.
+- `/v1/agent/health/service/name/<name>` shows all checks of the node with each instance. An answer above about 64 MB is refused with a 500; ask by the ID, or with `?format=text`.
 
 ## Consul client agents beside unsu servers
 

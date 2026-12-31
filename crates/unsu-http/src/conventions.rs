@@ -417,11 +417,11 @@ fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
 }
 
 /// `ns` and `partition` may be empty only, but the status routes, a transaction, a snapshot, the
-/// routes of queries, of the operator and of the agent ignore them, but for `partition` on two
-/// (http-api.md §3.3, §9.10, §9.18, §9.26; rulings M5-Q52, Q81; `fixtures/api/server-agent/logs/w20-1.txt`).
+/// routes of queries and of the operator, and three of the agent ignore them, but for `partition` on
+/// two (agent.md §4.5; http-api.md §3.3, §9.10, §9.18, §9.26; rulings M5-Q52, Q81;
+/// `fixtures/api/server-agent/logs/w20-1.txt`).
 fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
-    const IGNORED_BELOW: [&str; 5] = [
-        "/v1/agent/",
+    const IGNORED_BELOW: [&str; 4] = [
         "/v1/status/",
         "/v1/query/",
         "/v1/operator/raft/",
@@ -429,7 +429,8 @@ fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), R
     ];
     let ignored = match path {
         "/v1/txn" => method != Method::GET,
-        "/v1/query" | "/v1/snapshot" => true,
+        "/v1/query" | "/v1/snapshot" | "/v1/agent/self" | "/v1/agent/members"
+        | "/v1/agent/host" => true,
         _ => IGNORED_BELOW.iter().any(|below| path.starts_with(below)),
     };
     let reads_partition = matches!(

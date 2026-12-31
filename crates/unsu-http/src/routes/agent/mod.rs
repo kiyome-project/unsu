@@ -1,5 +1,10 @@
-//! `/v1/agent/self`, `members` and `host` (http-api.md §7.6, §9.13, §9.26). Of the parameters of a
-//! read these take only what is named here (ruling M5-Q81).
+//! `/v1/agent/*`. In this file `self`, `members` and `host` (http-api.md §7.6, §9.13, §9.26). Of the
+//! parameters of a read these take only what is named here (ruling M5-Q81).
+
+mod check;
+mod health;
+mod maintenance;
+mod service;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -9,16 +14,20 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::timeout;
-use unsu_server::{BUILD_VERSION, LARGE, Permit};
+use unsu_agent::{Agent, ChangeError, Refusal};
+use unsu_server::{BUILD_VERSION, LARGE, Permit, filtered};
 
-use super::{Args, GET};
+use super::{Args, GET, PUT, WriteArgs};
 use crate::Api;
 use crate::budget::Charge;
-use crate::conventions::{json, route, text};
+use crate::conventions::{json, no_content, route, text};
 use crate::debug_config::debug_config;
+use crate::params::Query;
 
 /// About what a CPU takes in an answer, to tell a large one (unsu value).
 const CPU: usize = 2_048;
@@ -35,6 +44,49 @@ pub(super) fn router() -> Router<Api> {
         .merge(route("/v1/agent/self", GET, get(own)))
         .merge(route("/v1/agent/members", GET, get(members)))
         .merge(route("/v1/agent/host", GET, get(host)))
+        .merge(service::router())
+        .merge(check::router())
+        .merge(health::router())
+        .merge(maintenance::router())
+}
+
+/// The services and checks of this agent.
+fn services(api: &Api) -> Result<&Agent, Response> {
+    // unsu text
+    let none = || failed("unsu: this API has no agent of its own".to_owned());
+    api.own.as_ref().ok_or_else(none)
+}
+
+/// The answer to a change of them (agent.md §4).
+fn changed(done: Result<(), ChangeError>) -> Result<Response, Response> {
+    done.map(|()| no_content()).map_err(|e| {
+        let status = match &e {
+            ChangeError::Refused(Refusal::Unknown(_)) => StatusCode::NOT_FOUND,
+            ChangeError::Refused(Refusal::Invalid(_)) => StatusCode::BAD_REQUEST,
+            ChangeError::Refused(Refusal::Failed(_)) | ChangeError::Store(_) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        text(status, e.to_string())
+    })
+}
+
+/// 200 with those of `all` that pass `?filter=`, by ID. `size` is about what all of them take.
+async fn by_id<T: DeserializeOwned + Serialize, I: Iterator<Item = T>>(
+    query: &Query,
+    size: usize,
+    id: fn(&T) -> &str,
+    all: impl FnOnce() -> I,
+) -> Result<Response, Response> {
+    let mut charge = Charge::new(size)?;
+    let filter = query.get("filter").unwrap_or_default();
+    let (kept, permit) = filtered(filter, size > LARGE, || Some(all()))
+        .await
+        .map_err(failed)?;
+    charge.permit = permit;
+    let kept = kept.into_iter().flatten();
+    let kept: BTreeMap<String, T> = kept.map(|item| (id(&item).to_owned(), item)).collect();
+    Ok(json(kept, charge))
 }
 
 fn failed(problem: String) -> Response {
@@ -55,7 +107,6 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
     let mut debug = debug_config(config);
     debug.insert("NodeID".to_owned(), json!(id));
 
-    let zero = |names: [&'static str; 4]| BTreeMap::from(names.map(|n| (n, "0".to_owned())));
     let cpus = std::thread::available_parallelism().map_or(0, usize::from);
     let arch = match std::env::consts::ARCH {
         // Go's names.
@@ -67,8 +118,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
     stats.extend([
         (
             "agent",
-            // Services and checks of the agent itself come with Phase 2 (ruling M5-Q4).
-            zero(["check_monitors", "check_ttls", "checks", "services"]),
+            api.own.as_ref().map(Agent::counts).unwrap_or_default(),
         ),
         (
             "build",

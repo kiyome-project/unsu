@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use kiyome_gossip::{Coordinate, MemberStatus, Pool, SerfMember, Transport, Vsn};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use unsu_structs::AgentMember;
 
 use crate::endpoints::{compile, evaluation_ends, keep};
@@ -89,29 +91,11 @@ impl Gossip {
         wan: bool,
         filter: &str,
     ) -> Result<(Option<Vec<AgentMember>>, Permit), String> {
-        let filter = compile::<AgentMember>(filter).await.map_err(|e| e.text)?;
-        let kind = if filter.is_some() {
-            Kind::Filter
-        } else {
-            Kind::Long
-        };
-        let (kept, permit) = offload_on(kind, || {
-            let Some(members) = self.pool(wan).map(|pool| pool.members()) else {
-                return Ok(None);
-            };
-            let until = evaluation_ends();
-            let mut kept = Vec::new();
-            for member in members {
-                let member = agent_member(member);
-                if keep(filter.as_ref(), until, &member)? {
-                    kept.push(member);
-                }
-            }
-            Ok(Some(kept))
+        filtered(filter, true, || {
+            let members = self.pool(wan)?.members();
+            Some(members.into_iter().map(agent_member))
         })
-        .await;
-        let kept = kept.map_err(|e: kiyome_rpc::ErrorReply| e.text)?;
-        Ok((kept, permit))
+        .await
     }
 
     /// How many members of the LAN pool are alive.
@@ -135,6 +119,41 @@ impl Gossip {
         })
         .await
     }
+}
+
+/// What of `all` passes `filter`, for the answers that an agent makes itself, or `None` for none.
+/// Without a filter it is `long` work or not. `all` runs under the permit, which goes on with the
+/// result.
+///
+/// # Errors
+/// The refusal of `filter` (http-api.md §3.7, §7.6).
+pub async fn filtered<T: DeserializeOwned + Serialize, I: IntoIterator<Item = T>>(
+    filter: &str,
+    long: bool,
+    all: impl FnOnce() -> Option<I>,
+) -> Result<(Option<Vec<T>>, Permit), String> {
+    let filter = compile::<T>(filter).await.map_err(|e| e.text)?;
+    let kind = if filter.is_some() {
+        Kind::Filter
+    } else {
+        long.into()
+    };
+    let (kept, permit) = offload_on(kind, || {
+        let Some(all) = all() else {
+            return Ok(None);
+        };
+        let until = evaluation_ends();
+        let mut kept = Vec::new();
+        for item in all {
+            if keep(filter.as_ref(), until, &item)? {
+                kept.push(item);
+            }
+        }
+        Ok(Some(kept))
+    })
+    .await;
+    let kept = kept.map_err(|e: kiyome_rpc::ErrorReply| e.text)?;
+    Ok((kept, permit))
 }
 
 fn stats(pool: &dyn View) -> Stats {
