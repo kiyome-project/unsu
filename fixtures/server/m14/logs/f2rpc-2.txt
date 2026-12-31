@@ -1,0 +1,138 @@
+  15.349    leader 10.92.166.12:8300
+  15.349 === all filters and a payload
+  15.350 c1: PUT /v1/event/fire/all?node=c&service=web&tag=v1 "pay" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; '{"ID":"fbdfb9db-13fe-bcf4-b750-e05c58fac98e","Name":"all","Payload":"cGF5","NodeFilter":"c","ServiceFilter":"web","TagFilter":"v1","Version":1,"LTime":0}'
+  15.353    its Payload: {"ID": "fbdfb9db-13fe-bcf4-b750-e05c58fac98e", "n": "all", "nf": "c", "p": "pay", "sf": "web", "tf": "v1", "v": 1}, bytes 87a24944d92466626466623964622d313366652d626366342d623735302d653035633538666163393865a16ea3616c6ca26e66a163a170c403706179a27366a3776562a27466a27631a17601
+  15.353    RPC call c1 -> s1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "all", "Payload": "<76 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  15.354    RPC reply c1 -> s1 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 65927864, "NotModified": false, "ResultsFilteredByACLs": false}
+  16.398    listed by ['c1', 'c2']
+  17.289 === nothing but a name of one byte
+  17.291 c1: PUT /v1/event/fire/x -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; '{"ID":"4fd1ce00-f90c-74bd-769a-fd0af04bba98","Name":"x","Payload":null,"NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  17.294    its Payload: {"ID": "4fd1ce00-f90c-74bd-769a-fd0af04bba98", "n": "x", "v": 1}, bytes 83a24944d92434666431636530302d663930632d373462642d373639612d666430616630346262613938a16ea178a17601
+  17.294    RPC call c1 -> s1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "x", "Payload": "<49 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  17.295    RPC reply c1 -> s1 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 31904898, "NotModified": false, "ResultsFilteredByACLs": false}
+  18.353    listed by ['s1', 's2', 's3', 'c1', 'c2']
+  19.138 === ?dc of the other
+  19.138 c1: PUT /v1/event/fire/other?dc=dc2 "pay" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; '{"ID":"8d5642b1-7bc7-d774-b06c-87946538c947","Name":"other","Payload":"cGF5","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  19.142    its Payload: {"ID": "8d5642b1-7bc7-d774-b06c-87946538c947", "n": "other", "p": "pay", "v": 1}, bytes 84a24944d92438643536343262312d376263372d643737342d623036632d383739343635333863393437a16ea56f74686572a170c403706179a17601
+  19.142    RPC call c1 -> s1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc2", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "other", "Payload": "<60 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  19.147    its Payload: {"ID": "8d5642b1-7bc7-d774-b06c-87946538c947", "n": "other", "p": "pay", "v": 1}, bytes 84a24944d92438643536343262312d376263372d643737342d623036632d383739343635333863393437a16ea56f74686572a170c403706179a17601
+  19.147    RPC call s1 -> t1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc2", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "other", "Payload": "<60 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  19.149    RPC reply s1 -> t1 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  19.149    RPC reply c1 -> s1 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  20.166    listed by ['t1']
+  20.661 === ?dc unknown
+  20.662 c1: PUT /v1/event/fire/nodc?dc=nope "pay" -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.00 s; 'rpc error making call: No path to datacenter'
+  20.663    its Payload: {"ID": "89408693-5adf-bd95-e471-76ed220f3245", "n": "nodc", "p": "pay", "v": 1}, bytes 84a24944d92438393430383639332d356164662d626439352d653437312d373665643232306633323435a16ea46e6f6463a170c403706179a17601
+  20.663    RPC call c1 -> s1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "nope", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "nodc", "Payload": "<59 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  20.664    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/nodc?dc=nope from=10.92.166.1:60418 error="rpc error making call: No path to datacenter"
+  20.664    RPC reply c1 -> s1 Internal.EventFire {} ERROR 'No path to datacenter'
+  21.706    listed by []
+  22.335 === a payload that is no text
+  22.335 c1: PUT /v1/event/fire/bin "b'\\x00\\xff\\x80'" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '{"ID":"8c128f45-5ac3-d225-5705-a116e8525303","Name":"bin","Payload":"AP+A","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  22.337    its Payload: {"ID": "8c128f45-5ac3-d225-5705-a116e8525303", "n": "bin", "p": "\u0000\ufffd\ufffd", "v": 1}, bytes 84a24944d92438633132386634352d356163332d643232352d353730352d613131366538353235333033a16ea362696ea170c40300ff80a17601
+  22.337    RPC call c1 -> s2 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "bin", "Payload": "<58 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  22.338    RPC reply c1 -> s2 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  23.376    listed by ['s1', 's2', 's3', 'c1', 'c2']
+  23.904 === a wrong filter
+  23.906 c1: PUT /v1/event/fire/wrong?node=%5B -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.00 s; 'Invalid node filter: error parsing regexp: missing closing ]: `[`'
+  23.908    log c1 [ERROR] agent.http: Request error: method=PUT url="/v1/event/fire/wrong?node=%5B" from=10.92.166.1:60458 error="Invalid node filter: error parsing regexp: missing closing ]: `[`"
+  24.911    no RPC
+  24.949    listed by []
+  25.637 === a tag without a service
+  25.640 c1: PUT /v1/event/fire/tagonly?tag=x -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.00 s; 'Cannot provide tag filter without service filter'
+  25.641    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/tagonly?tag=x from=10.92.166.1:60474 error="Cannot provide tag filter without service filter"
+  26.643    no RPC
+  26.677    listed by []
+  27.322 === a payload of 301 bytes
+  27.326 c1: PUT /v1/event/fire/long "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" -> 413 {"Content-Type": "text/plain; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; 'Event payload too large, received 301 bytes, max size: 300 bytes. User events should be kept small for efficient gossip propagation.'
+  27.331    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/long from=10.92.166.1:60498 error="Event payload too large, received 301 bytes, max size: 300 bytes. User events should be kept small for efficient gossip propagation."
+  28.333    no RPC
+  28.369    listed by []
+  29.067 === a name of 200 bytes, a payload of 100
+  29.070 c1: PUT /v1/event/fire/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.01 s; 'rpc error making call: error broadcasting event: user event exceeds configured limit of 512 bytes before encoding'
+  29.073    its Payload: {"ID": "fb1231b8-091c-7656-5a61-a11625fcdbfa", "n": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "p": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy", "v": 1}
+  29.073    RPC call c1 -> s2 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "Payload": "<353 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  29.073    log c1 [ERROR] agent.client: RPC failed to server: method=Internal.EventFire server=10.92.166.12:8300 error="rpc error making call: error broadcasting event: user event exceeds configured limit of 512 bytes before encoding"
+  29.074    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn from=10.92.166.1:60516 error="rpc error making call: error broadcasting event: user event exceeds configured limit of 512 bytes before
+  29.074    RPC reply c1 -> s2 Internal.EventFire {} ERROR 'error broadcasting event: user event exceeds configured limit of 512 bytes before encoding'
+  30.106    listed by []
+  30.376 load 23.57, a sleep of 100 ms late by up to 47 ms
+  31.514 === a filter of 480 bytes
+  31.514 c1: PUT /v1/event/fire/filter?node=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.00 s; 'rpc error making call: error broadcasting event: user event exceeds configured limit of 512 bytes before encoding'
+  31.516    its Payload: {"ID": "7aa182c2-8c43-0c73-1419-26389e3b4e86", "n": "filter", "nf": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "v": 1}
+  31.516    RPC call c1 -> s3 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "filter", "Payload": "<540 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  31.517    RPC reply c1 -> s3 Internal.EventFire {} ERROR 'error broadcasting event: user event exceeds configured limit of 512 bytes before encoding'
+  31.517    log c1 [ERROR] agent.client: RPC failed to server: method=Internal.EventFire server=10.92.166.13:8300 error="rpc error making call: error broadcasting event: user event exceeds configured limit of 512 bytes before encoding"
+  31.517    log c1 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/filter?node=ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  32.557    listed by []
+  33.398 === ?token, ?stale and ?consistent
+  33.398 c1: PUT /v1/event/fire/opts?token=unsu-test-key-token&stale&consistent -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; '{"ID":"4c6bac7c-27d9-be77-616e-f608c704adf6","Name":"opts","Payload":null,"NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  33.399    log c1 [WARN]  agent.http: This request used the token query parameter which is deprecated and will be removed in a future Consul version: logUrl="/v1/event/fire/opts?token=<hidden>&stale&consistent"
+  33.401    its Payload: {"ID": "4c6bac7c-27d9-be77-616e-f608c704adf6", "n": "opts", "v": 1}, bytes 83a24944d92434633662616337632d323764392d626537372d363136652d663630386337303461646636a16ea46f707473a17601
+  33.401    RPC call c1 -> s1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "opts", "Payload": "<52 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "unsu-test-key-token", "UseCache": false}
+  33.402    RPC reply c1 -> s1 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 46473596, "NotModified": false, "ResultsFilteredByACLs": false}
+  34.447    listed by ['s1', 's2', 's3', 'c1', 'c2']
+  35.082 === of a server that is not the leader, s1
+  35.085 s1: PUT /v1/event/fire/server "pay" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '{"ID":"1cb7d2b4-5127-60a4-7507-564872b5fe5c","Name":"server","Payload":"cGF5","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  36.089    no RPC
+  36.117    listed by ['s1', 's2', 's3', 'c1', 'c2']
+  36.684 === of a server, a filter of 480 bytes
+  36.686 s1: PUT /v1/event/fire/filter2?node=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.00 s; 'error broadcasting event: user event exceeds configured limit of 512 bytes before encoding'
+  36.687    log s1 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/filter2?node=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  37.690    no RPC
+  37.730    listed by []
+  38.451 === of a server, with ?dc
+  38.453 s1: PUT /v1/event/fire/server2?dc=dc2 "pay" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '{"ID":"f2e00db0-5021-b4ff-d77c-fec6e4df749d","Name":"server2","Payload":"cGF5","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  38.456    its Payload: {"ID": "f2e00db0-5021-b4ff-d77c-fec6e4df749d", "n": "server2", "p": "pay", "v": 1}, bytes 84a24944d92466326530306462302d353032312d623466662d643737632d666563366534646637343964a16ea773657276657232a170c403706179a17601
+  38.456    RPC call s1 -> t1 Internal.EventFire {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc2", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "server2", "Payload": "<62 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  38.456    RPC reply s1 -> t1 Internal.EventFire {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  39.505    listed by ['t1']
+  40.131 === raw calls to s1
+  40.132    as c1 sends it: Internal.EventFire {"Datacenter": "dc1", "Name": "raw1", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca4raw1\udca1p\udca1p\udca1v\u0001"}: 0.003 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  41.337    c1 lists [('server', b'pay', 1, '5c'), ('raw1', b'p', 1, 'ff')]
+  41.727    no datacenter: Internal.EventFire {"Datacenter": "", "Name": "raw2", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca4raw2\udca1p\udca1p\udca1v\u0001"}: 0.004 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  43.095    c1 lists [('raw1', b'p', 1, 'ff'), ('raw2', b'p', 1, 'ff')]
+  43.411    no name: Internal.EventFire {"Datacenter": "dc1", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca4raw3\udca1p\udca1p\udca1v\u0001"}: 0.004 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  44.776    c1 lists [('raw2', b'p', 1, 'ff'), ('raw3', b'p', 1, 'ff')]
+  45.029    two names: Internal.EventFire {"Datacenter": "dc1", "Name": "raw4", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udcaaraw4inside\udca1p\udca1p\udca1v\u0001"}: 0.008 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  46.198    c1 lists [('raw3', b'p', 1, 'ff'), ('raw4inside', b'p', 1, 'ff')]
+  46.453    a Payload that is no message: Internal.EventFire {"Datacenter": "dc1", "Name": "raw5", "Payload": "p"}: 0.008 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  46.861    log s1 [ERROR] agent: Failed to decode event: error="codec.decoder: Only encoded map or array can be decoded into a struct. (valueType: 2)"
+  46.863    log c1 [ERROR] agent: Failed to decode event: error="codec.decoder: Only encoded map or array can be decoded into a struct. (valueType: 2)"
+  47.766    c1 lists [('raw3', b'p', 1, 'ff'), ('raw4inside', b'p', 1, 'ff')]
+  47.990    no Payload: Internal.EventFire {"Datacenter": "dc1", "Name": "raw6"}: 0.006 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  48.261    log s1 [ERROR] agent: Failed to decode event: error=EOF
+  48.261    log c1 [ERROR] agent: Failed to decode event: error=EOF
+  49.164    c1 lists [('raw3', b'p', 1, 'ff'), ('raw4inside', b'p', 1, 'ff')]
+  49.453    301 bytes for the event: Internal.EventFire {"Datacenter": "dc1", "Name": "raw7", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca4raw7\udca1p\udcda\u0001-yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\udca1v\u0001"}: 0.003 s; head
+  50.758    c1 lists [('raw4inside', b'p', 1, 'ff'), ('raw7', b'yyyyyyyyy', 1, 'ff')]
+  51.006    600 bytes for the event: Internal.EventFire {"Datacenter": "dc1", "Name": "raw8", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca4raw8\udca1p\udcda\u0002Xyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+  52.282    c1 lists [('raw4inside', b'p', 1, 'ff'), ('raw7', b'yyyyyyyyy', 1, 'ff')]
+  52.565    the prefix of the wire in the name: Internal.EventFire {"Datacenter": "dc1", "Name": "consul:event:raw9", "Payload": "\udc84\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca4raw9\udca1p\udca1p\udca1v\u0001"}: 0.002 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  53.855    c1 lists [('raw7', b'yyyyyyyyy', 1, 'ff'), ('raw9', b'p', 1, 'ff')]
+  54.199    an unknown version and key: Internal.EventFire {"Datacenter": "dc1", "Name": "raw10", "Payload": "\udc85\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca5raw10\udca1p\udca1p\udca1v\u0007\udca1x\u0001"}: 0.003 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  54.460    log s1 [WARN]  agent: Event version may have unsupported features: version=7 event=raw10
+  54.470    log c1 [WARN]  agent: Event version may have unsupported features: version=7 event=raw10
+  55.404    c1 lists [('raw9', b'p', 1, 'ff'), ('raw10', b'p', 7, 'ff')]
+  55.708    a filter that is wrong: Internal.EventFire {"Datacenter": "dc1", "Name": "raw11", "Payload": "\udc85\udca2ID\udcda\u0000$00000000-0000-4000-8000-0000000000ff\udca1n\udca5raw11\udca2nf\udca1[\udca1p\udca1p\udca1v\u0001"}: 0.004 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Internal.EventFire"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+  56.061    log c1 [ERROR] agent: Failed to parse node filter for event: filter=[ event=raw11 error="error parsing regexp: missing closing ]: `[`"
+  56.062    log s1 [ERROR] agent: Failed to parse node filter for event: filter=[ event=raw11 error="error parsing regexp: missing closing ]: `[`"
+  56.916    c1 lists [('raw9', b'p', 1, 'ff'), ('raw10', b'p', 7, 'ff')]
+  57.181 === c2 is at servers that do not know the method
+  57.181 === KILL to c2
+  58.184    c2 has ended, exit code 137
+  58.184 === c2 starts
+  58.981 === fire
+  58.982 c2: PUT /v1/event/fire/lost "pay" -> 500 {"X-Consul-Default-Acl-Policy": "allow", "Content-Type": "text/plain; charset=utf-8", "Connection": "close"}; 0.09 s; "rpc error making call: rpc: can't find method Internal.EventFirX"
+  59.027    its Payload: {"ID": "22336dc4-6607-1fe6-2c57-22eb40381391", "n": "lost", "p": "pay", "v": 1}, bytes 84a24944d92432323333366463342d363630372d316665362d326335372d323265623430333831333931a16ea46c6f7374a170c403706179a17601
+  59.027    RPC call c2 -> s3 Internal.EventFirX {"AllowNotModifiedResponse": false, "AllowStale": true, "Datacenter": "dc1", "Filter": "", "MaxAge": 0, "MaxQueryTime": 0, "MaxStaleDuration": 0, "MinQueryIndex": 0, "MustRevalidate": false, "Name": "lost", "Payload": "<59 bytes>", "RequireConsistent": false, "StaleIfError": 0, "Token": "", "UseCache": false}
+  59.027    RPC reply c2 -> s3 Internal.EventFirX {} ERROR "rpc: can't find method Internal.EventFirX"
+  59.072    log c2 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/lost from=10.92.166.1:60750 error="rpc error making call: rpc: can't find method Internal.EventFirX"
+  59.072    log c2 [ERROR] agent.client: RPC failed to server: method=Internal.EventFire server=10.92.166.13:8300 error="rpc error making call: rpc: can't find method Internal.EventFirX"
+  59.072    log c2 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/lost from=10.92.166.1:60750 error="rpc error making call: rpc: can't find method Internal.EventFirX"
+  60.118    listed by []
+  60.439 load 24.62, a sleep of 100 ms late by up to 13 ms
+  60.793 c2$ consul event -name=lost pay => 1, 0.51 s
+           e| Error firing event: Unexpected response code: 500 (rpc error making call: rpc: can't find method Internal.EventFirX)
+  61.193    log c2 [ERROR] agent.client: RPC failed to server: method=Internal.EventFire server=10.92.166.11:8300 error="rpc error making call: rpc: can't find method Internal.EventFirX"
+  61.193    log c2 [ERROR] agent.http: Request error: method=PUT url=/v1/event/fire/lost from=[::1]:52920 error="rpc error making call: rpc: can't find method Internal.EventFirX"

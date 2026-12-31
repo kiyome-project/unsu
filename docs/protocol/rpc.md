@@ -231,6 +231,7 @@ Observed on 2.1.1 (section 9.11): a restore with `AllowStale` is refused (`stale
 - Negative integers and floats in Consul 2.1.1 (`time.Time` is settled: `snapshot.md` section 6).
 - The unsigned-forms difference to ronin: cause (codec fork or handle).
 - `Operator.FeatureGateGet`: struct names, and schemas beyond the fields of a fresh server's reply (section 9.13); the reply after a gate is changed: `agent-operations.md` 11.2, with `Operator.FeatureGateSet` and `Operator.Usage`.
+- `Internal.EventFire`, `?dc=` of it and a server that does not know it: `events.md` 2.5.
 - Per-method schemas beyond those listed: see `schema/` (`schema/README.md`).
 
 ## 8. The server RPC port (M6)

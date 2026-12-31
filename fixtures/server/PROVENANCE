@@ -87,6 +87,9 @@ initial one is unsu-test-key-root, the others are 00000000-0000-4000-8000-000000
 - While the scripts were written up to 10 agents ran at once; the runs that are kept had 9 at most. The load is in the logs.
 - f1events: in one earlier run, which is not kept, c2 never listed two of the events with filters that it had in all others (`node=.*`, `service=e`).
 - f1exec: keys are asked for every 20 ms, so the order of keys that came between two looks is not shown.
+- f2 (n = 156 f2rpc, 157 f2pattern, 158 f2job, and 10 more for run 2): the server that does not know the method is a real one behind m13/unknown.py.
+  f2pattern: each event was fired once more if it did not come, as one can be lost. Nodes that had just joined listed new events only some seconds later, after the thousands
+  before; the script waits 20 s. Two earlier runs that did not wait found too little and are not kept.
 
 M15 (m15/, 2026-12-31): same image, one container for each run, --network none: no request can leave it. The names of the clouds stand in its /etc/hosts as
 127.0.0.1; the metadata addresses 169.254.169.254 and 169.254.170.2 are on its own lo. No cloud account and no cloud answer was used: clouds.py answers in the

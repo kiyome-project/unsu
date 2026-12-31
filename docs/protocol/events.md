@@ -1,6 +1,6 @@
 # Events, watches and `exec`
 
-Status: M14r, 2026-12-31: recording F1 of Consul 2.1.1, two runs each.
+Status: M14r, 2026-12-31: recordings F1 and F2 of Consul 2.1.1, two runs each.
 
 What is known from before is not repeated: events on the wire (`gossip.md` 5, 13.4), the routes with their methods and errors (`agent-operations.md` 3), the output of the commands (`agent-operations.md` 2, `fixtures/cli/agent/`).
 
@@ -16,6 +16,9 @@ Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.ya
 | `f1watch.py` watches of an agent, handlers, definitions | 3 |
 | `f1exec.py` | 4 |
 | `f1acl.py` tokens | 5 |
+| `f2rpc.py` an event between client and server | 2.5 |
+| `f2pattern.py` regular expressions | 2.6 |
+| `f2job.py` jobs, events and answers of `exec` by hand | 4.5, 4.6 |
 
 ## 2. Events
 
@@ -65,6 +68,86 @@ Every agent gets every event; each decides for itself whether to keep it. An eve
 | 200 | | 12 |
 | 1 | 100 | 300 |
 | 1 | 200 | 208 |
+
+### 2.5 Between client and server (F2)
+
+**A client does not send an event to the pool itself: it asks one server, `Internal.EventFire`.** A server's own agent sends it at once, without an RPC; with `?dc=` it asks a server there.
+
+| | |
+|---|---|
+| Request | the query options, flat, with `Datacenter`, `Name` and **`Payload`: the whole event in msgpack, as it goes to the gossip pool** |
+| Event | map: `ID`, `n` name, `p` payload (bytes), `nf`, `sf`, `tf` the filters for node, service and tag, `v` 1. What is empty is left out |
+| Reply | the query meta, flat, nothing else. `Index` 1 |
+
+```
+84 a24944 d924 <36 bytes of the UUID> a16e a56f74686572 a170 c403 706179 a176 01       ID, n "other", p "pay", v
+```
+
+- `AllowStale` is true from every client, also with `?consistent` and without anything. Any server answers; a follower does not ask the leader.
+- **The client makes the ID.** The answer over HTTP is its own, `LTime` always 0.
+- `?dc=`: the server that is asked passes it on as it is, and the event is one of that pool alone. Unknown: `No path to datacenter`, 500 `rpc error making call: No path to datacenter`.
+
+**Who refuses what:**
+
+| | The client, no RPC | The server |
+|---|---|---|
+| wrong regular expression | 500 `Invalid node filter: error parsing regexp: ...` | **not checked** |
+| `tag` without `service` | 500 `Cannot provide tag filter without service filter` | not tried |
+| payload above 300 bytes | 413 | **not checked** (301 went through) |
+| above 512 bytes in all | not checked, name and filter are of any length | `error broadcasting event: user event exceeds configured limit of 512 bytes before encoding` |
+
+**The server looks into nothing.** Raw calls that it took and sent on to everybody:
+
+| `Payload` | What each agent does with it |
+|---|---|
+| another name in `n` than in `Name`, or no `Name` | the event has the name of `n`. `Name` is only the one on the wire of Serf |
+| `v` 7, an unknown key | listed, with `Version` 7; `[WARN] agent: Event version may have unsupported features: version=7 event=..` |
+| a wrong pattern in `nf` | not listed; `[ERROR] agent: Failed to parse node filter for event: ...` |
+| no msgpack map, or empty | not listed; `[ERROR] agent: Failed to decode event: ...` |
+| the ID of an earlier event | listed again |
+
+No `Datacenter` counts as the server's own. `Payload` was taken as text (`raw`) too.
+
+A server that does not know the method: `rpc: can't find method ...`, over HTTP 500 `rpc error making call: rpc: can't find method ...`, the command `Error firing event: Unexpected response code: 500 (...)`, 1. The client logs it and goes on; it does not try another server for it.
+
+### 2.6 The regular expressions (F2)
+
+Some 200 patterns against 27 texts, as tags of services; the whole list is in `logs/f2pattern-*.txt`. Service IDs and node names are matched the same way. What another engine is likely to do differently:
+
+**Only ASCII:**
+
+| | |
+|---|---|
+| `\d`, `\w`, `\s`, `\b`, `[[:alpha:]]` and the like | ASCII, always. `\w` does not find `é`, nor `\d` the Arabic `٥`; `\D`, `\W`, `\S` find them. **There is no `\b` beside an `é`** |
+| `\pL`, `\p{L}`, `\p{Letter}`, `\p{Lu}`, `\pN`, `\p{Nd}`, `\p{Greek}`, `\p{greek}`, `\p{Any}`, `\p{ASCII}`, `\PL`, `\p{^L}` | Unicode |
+| `(?i)` | simple folding of single characters, Unicode: `k` finds `K` and U+212A, `s` finds U+017F, `ß` finds `ẞ`, `σ` finds `ς` and `Σ`; `i` finds neither `ı` nor `İ` |
+
+**The same text, another meaning elsewhere:**
+
+| | |
+|---|---|
+| `[k&&b]`, `[k~~b]`, `[[k]` | no operations on sets and no sets in sets: `&`, `~`, `[` are characters. `[[k]]` is the set `[k` and then a `]`. `[k--k]` is refused as a range |
+| `[]k]`, `[^]k]`, `[-k]`, `[\d-a]` | `]` right at the beginning and `-` at an end or behind a class are characters |
+| `x{`, `x{,2}`, `k{b`, `{`, `}` | characters |
+| `\<`, `\b{start}` | the character `<`; `\b` and the characters `{start}`. No boundaries of words |
+| `^`, `$`, `.` | whole text and not a line, `$` not before a last line feed; `.` not a line feed. `(?m)`, `(?s)`, `(?U)` change it |
+| empty, `()`, <code>k&#124;&#124;b</code>, `x*` | find everything |
+| `(?P<n>k)`, `(?<n>k)`, `(?P<1>k)`, the same name twice | fine |
+| `\Q..\E`, `\A`, `\z`, `\0`, `\07`, `\x4b`, `\x{212A}`, a backslash before ASCII punctuation or a blank | fine |
+
+**Refused** (`error parsing regexp: ...`):
+
+| Text | |
+|---|---|
+| ``invalid escape sequence: `\Z` `` | `\Z \G \C \K \R \X \N \h \H \e \E` (alone) `\cK \u \U \k \1 \8 \é \x{} \x{110000}`; in a set also `\b` and `a-\d` |
+| ``invalid or unsupported Perl syntax: `(?x` `` | `(?x) (?u) (?-u) (?R)`, look-ahead, `(?>`, `(?#` |
+| `invalid named capture` | `(?P<é>..)`; look-behind `(?<=k)b` |
+| `invalid character class range` | `[b-a]`, `[[:Alpha:]]`, `\pX`, `\p{Script=Greek}`, `\p{sc=Greek}`, `\p{Alphabetic}`, `\p{Emoji}` |
+| `invalid repeat count` | above 1000, also multiplied: `(x{100}){10}` is taken, `(x{100}){11}` is not; `x{2,1}` |
+| `invalid nested repetition operator` | `x**`, `x*+`, `x++`, `x{2}{3}` |
+| `missing argument to repetition operator`, `missing closing )`, `missing closing ]`, `unexpected )`, `trailing backslash at end of expression` | `*`, `+k`, `(k`, `[k`, `k)`, `k\` |
+
+A node called `né`, `n k`, `n_k` or `n.k` starts and is found by its name, with the warning that it is `not discoverable via DNS`. One with a line feed in it ends at the start.
 
 ## 3. Watches
 
@@ -156,7 +239,7 @@ With a program it does the same as an agent: `CONSUL_INDEX`, stdin, one run at a
 | 5 | agent | writes `<node>/ack`, empty |
 | 6 | agent | runs it, writes `<node>/out/00000`, `00001`, ... and at the end `<node>/exit`, the code as text |
 | 7 | CLI | `GET /v1/kv/_rexec/<session>/?keys&wait=2000ms&index=`, and each new key once |
-| 8 | CLI | nothing new for `-wait`: destroys the session, `DELETE ...?recurse`, destroys the session once more |
+| 8 | CLI | nothing new for `-wait` (4.6): destroys the session, `DELETE ...?recurse`, destroys the session once more |
 
 All keys are written with `acquire` of that session, so they go with it. The CLI renews the session every 5 s; the TTL cleans up behind one that was killed.
 
@@ -176,7 +259,7 @@ All keys are written with `acquire` of that session, so they go with it. The CLI
 
 - It knows of no node before its `ack`, so nothing says that one is missing. **`0 / 0 node(s) completed / acknowledged` ends with 0**, with no `ack` as with a filter that finds nobody.
 - 2 if a code was not 0, or if an `ack` came without an end (the agent was killed: `0 / 1 node(s)`).
-- It always waits `-wait` (2 s) after the last news, so every call takes at least that.
+- It always waits `-wait` (2 s) after the last news, twice that while a node has not ended (4.6), so every call takes at least that.
 - **Limit**: the job with its base64 must fit into one KV value of 512 KiB: a script of 370 000 bytes runs, one of 400 000 gives `Failed to create job file: Unexpected response code: 413 (...)`.
 - `-datacenter=other`: the session is made there, bound to one of its servers, with the name `Remote Exec via s1@dc1` and without `NodeChecks` (`Remote exec in foreign datacenter, using Session TTL`, `Binding session to remote node t1@dc2`), and all other requests get `?dc=`. Asked of a server's agent this works. **From a client agent it fails**: `Failed to create session: Unexpected response code: 500 (cross datacenter lock must be created at server agent)`.
 
@@ -184,6 +267,50 @@ All keys are written with `acquire` of that session, so they go with it. The CLI
 
 `PUT /v1/event/fire/_rexec` is taken like any other. A payload that is not JSON is an error in the log of the agent. **Who may write below `_rexec/` and fire that event runs programs on every agent that has it on.**
 
+### 4.5 The job by hand (F2)
+
+What an agent makes of a job that the CLI does not write:
+
+| | |
+|---|---|
+| no lock on `job`, or another session's | **runs all the same** |
+| the same event twice | **runs twice**, over the same keys |
+| a `Session` that there is not (or `a/b`), with a job at its place | not run: the `ack` fails, `failed to ack remote exec job: ... invalid session "..."` |
+| another `Prefix`, also `other/place` | runs, and writes there. So `key:write` on `_rexec/` is not what holds a user back; the rights of the agent's token are |
+| no `Prefix`, an empty one, no `Session`, `null` | `remote exec aborted, job spec missing`: nothing is put in its place |
+| an empty payload, no JSON | `failed to decode remote exec event: error="unexpected end of JSON input"` |
+
+**`Wait`** is a whole number of nanoseconds; a text and a fraction are errors (`failed to decode remote exec spec: ...`), and nothing is written. **With 0, a negative one or none the agent writes an empty piece without a pause**: 84 to 153 keys in 2 s, each a Raft entry, until the command ends. Nothing in the agent is a lower limit.
+
+| `job` | |
+|---|---|
+| empty, no JSON, `[]`, a wrong type, `Script` that is no base64 | `failed to decode remote exec spec: ...`, **no `ack`**: the CLI does not learn of it |
+| `{}`, `null`, `Args: []` | the empty command: `ack`, `exit` 0 |
+| unknown key; keys in small letters | taken |
+| `Command` and `Args` | `Args` runs, the log names `Command` |
+| `Command` and `Script` | `Script` runs |
+| `Args` and `Script` | `Args` runs, the log names the file of the script |
+
+### 4.6 What the CLI makes of the answers (F2)
+
+It reads keys by their names and trusts them.
+
+| | |
+|---|---|
+| a piece after `exit` | **printed like any other**, and it counts as news: the CLI waits `-wait` anew |
+| a piece before `ack` | printed at once |
+| pieces out of order | printed as they come; the number is not looked at. `out/zz` and `out/00001/deep` are pieces too |
+| a key that is written again | **seen once**: a changed piece is not printed, a second `exit` with another code does not count |
+| `exit` without `ack` | counted: `1 / 0 node(s) completed / acknowledged`, 0. One such `exit` makes up for a node that never ends: `1 / 1`, 0 |
+| `exit` that is no number | `Failed to parse exit code 'abc': strconv.ParseInt: ...`, the node counts as not ended: 2 |
+| `exit` -1, 300 | taken as they are; 2 |
+| any other key | `Unknown key 'f/bogus', ignoring.` |
+| bytes that are no text, escapes of a terminal | **printed as they are**: a node can write into the terminal of whoever runs `exec` |
+
+Each piece is printed line by line with `    f: ` in front, and an empty `    f:` after a line feed at its end.
+The name of the node is everything before `/ack`, `/out/` and `/exit`: `a/b` and `x y` are names.
+
+**The wait**: `-wait` after the last news if as many nodes have ended as have acknowledged, **else twice as long**: with `-wait=1s` 2.0 s, with 3 s 6.0 s, also after an empty piece. So `Wait` in the job is half of what the CLI allows.
 ## 5. ACLs
 
 | | Needs |
@@ -206,10 +333,14 @@ What Consul does here is hardly wanted. The plan has to say for each whether uns
 6. A watch without a loopback port: unsu can ask itself without HTTP, and then needs no port.
 7. A command that goes on after the CLI has gone (4.2), and no limit for its output in KV. The same is safest for scripts; a limit would be a new key.
 8. `exec` that ends with 0 when nobody took part (4.3): the same, as scripts see the code.
+9. Patterns (2.6). A pattern decides on **each agent** of a mixed cluster, so what it means must be the same on all. An engine in which `\w`, `\d`, `\s` and `\b` are Unicode, or which knows `&&` in sets, finds other nodes without an error. Either the pattern is translated, with everything refused that 2.6 refuses, or the difference is named in `operating.md`. For `exec` that is the question on which machines a command runs.
+10. `exec` by hand (4.5, 4.6): a lower limit for `Wait`, so that a job without one does not fill the Raft log; whether an agent runs an event only once; whether the CLI hides the escapes of a terminal.
+11. Whether a server of unsu looks into `Payload` (2.5). Consul does not; to refuse what no agent can read would be safe, to refuse 301 bytes would not be the same.
 
 ## 7. Not tried
 
-- Event filters that a member of another kind sends and that are no regular expression.
+- `Internal.EventFire` with ACLs and between servers with TLS; its reply when the server has just lost the leader.
+- Whether the engine of unsu does what 2.6 says: nothing of unsu was built or asked here.
 - `connect_roots`, `connect_leaf` and `agent_service` with `consul watch`; `tls_skip_verify` with a CA of the system.
 - Watches over an HTTPS port alone, over a unix socket.
 - `exec` with thousands of nodes; an output above 100 KB.
