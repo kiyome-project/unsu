@@ -1072,6 +1072,26 @@ pub fn alive(c: &Cluster, i: usize) -> usize {
     })
 }
 
+/// HTTP/2 as a client sends it that makes 4096 calls of `/x` in one go.
+pub fn calls() -> Vec<u8> {
+    let frame = |kind: u8, flags: u8, stream: u32, payload: &[u8]| {
+        let length = u32::try_from(payload.len()).unwrap().to_be_bytes();
+        [&length[1..], &[kind, flags], &stream.to_be_bytes(), payload].concat()
+    };
+    // RFC 7541 §6.1, §6.2.2: POST, http, then `:path` with its length.
+    let request = [0x83, 0x86, 0x04, 2, b'/', b'x'];
+    let mut calls = [
+        &b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"[..],
+        &frame(4, 0, 0, &[]),
+    ]
+    .concat();
+    for i in 0..4096 {
+        // END_STREAM and END_HEADERS.
+        calls.extend(frame(1, 5, 2 * i + 1, &request));
+    }
+    calls
+}
+
 pub fn enc<T: Serialize>(v: &T) -> Vec<u8> {
     kiyome_codec::to_vec_with(v, Options::consul()).unwrap()
 }

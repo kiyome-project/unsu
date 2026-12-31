@@ -527,6 +527,59 @@ async fn bounds() {
     assert!(of_one(most) <= 32, "{}", of_one(most));
     drop(kept);
 
+    // The same with as many streams as the connection has room for, and more.
+    sleep(Duration::from_secs(5)).await;
+    let before = servers.memory();
+    let (deaf, told) = watch::channel(false);
+    let mut kept = Vec::new();
+    for i in 0..99 {
+        let mut send = connect_deaf(i % SERVERS + 1, told.clone()).await;
+        for _ in 0..64 {
+            let stream = Stream::open(&mut send, &service("huge")).await;
+            kept.push(stream.unwrap().unwrap());
+        }
+    }
+    let open = servers.memory();
+    deaf.send_replace(true);
+    let mut most = 0;
+    for _ in 0..20 {
+        sleep(Duration::from_secs(1)).await;
+        most = most.max(servers.memory());
+    }
+    let of_one = |mib: usize, before: usize| mib.saturating_sub(before) * 1024 / (99 / SERVERS);
+    let (open, most) = (of_one(open, before), of_one(most, before));
+    println!(
+        "99 connections with 64 such streams: {open} KiB each before the windows, {most} KiB after"
+    );
+    assert!(most <= 2048, "{most} KiB");
+    drop(kept);
+
+    // As many refusals at once as there can be.
+    sleep(Duration::from_secs(5)).await;
+    let before = servers.memory();
+    let mut sockets = Vec::new();
+    for i in 0..99 {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(4 << 10).unwrap();
+        let mut io = socket
+            .connect(addr(i % SERVERS + 1).parse().unwrap())
+            .await
+            .unwrap();
+        io.write_all(&[0x08]).await.unwrap();
+        // It fails when the server ends the connection first.
+        let _ = io.write_all(&support::calls()).await;
+        sockets.push(io);
+    }
+    let mut most = 0;
+    for _ in 0..10 {
+        most = most.max(servers.memory());
+        sleep(Duration::from_millis(500)).await;
+    }
+    let most = of_one(most, before);
+    println!("99 connections with 4096 refusals at once: {most} KiB each");
+    assert!(most <= 16 << 10, "{most} KiB");
+    drop(sockets);
+
     // 500 streams that read nothing, of a service that changes as a whole each second.
     let of_one_node = |i: usize| {
         let mut request = instance("slow", "slow", 0);

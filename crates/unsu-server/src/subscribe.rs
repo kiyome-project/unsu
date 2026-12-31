@@ -40,7 +40,8 @@ pub(crate) const PART: usize = 16 << 10;
 const FRAME: usize = 512;
 
 /// The most that all streams of a connection have in HTTP/2.
-const ROOM: usize = 1 << 20;
+// ruling: M10-Q23
+const ROOM: usize = 256 << 10;
 
 // The codes of agent.md §11.1, §11.3, §11.5.
 const INVALID_ARGUMENT: u8 = 3;
@@ -310,8 +311,8 @@ impl Stream {
 }
 
 /// Sends `messages`, until the versions that they need are `too_old` (ruling M10-Q20) or the view
-/// has ended: at once then, also in the middle of a message. The client cannot read the status that
-/// follows half of one, and asks again as after any other end (`agent.md` §11.4).
+/// has ended: at once then, also in the middle of a message. Assumed, not recorded: an agent that gets
+/// a status after half of one asks again, as after any other end (`agent.md` §11.4).
 async fn send_of(
     subscription: &Subscription,
     mut messages: impl Iterator<Item = Latest<Message>>,

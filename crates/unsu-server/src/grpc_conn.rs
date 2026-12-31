@@ -25,6 +25,7 @@ use unsu_rpc::{FORWARDED, NO_LEADER, Route};
 use crate::Server;
 use crate::forward::Leader;
 use crate::subscribe::{self, Out, PART, Place, Status};
+use crate::unread::{Unread, Watched};
 
 /// `rpc.md` §5.1, §9.14.
 pub(crate) const TRANSFER_LEADER: &str =
@@ -95,9 +96,15 @@ fn grpc_head() -> HeaderMap {
 /// percent sign (gRPC over HTTP/2, `Status-Message`).
 const STATUS_MESSAGE: &AsciiSet = &CONTROLS.add(b'%');
 
+/// The most characters of a `grpc-message` (unsu value): some hold what the client sent, and the
+/// server keeps them until it reads.
+// ruling: M10-Q23
+const TEXT: usize = 1 << 10;
+
 /// `grpc-status` and `grpc-message` (`rpc.md` §5.1), any text percent-encoded.
 fn grpc_status(code: u8, message: &str) -> HeaderMap {
-    let message = utf8_percent_encode(message, STATUS_MESSAGE).to_string();
+    let message: String = message.chars().take(TEXT).collect();
+    let message = utf8_percent_encode(&message, STATUS_MESSAGE).to_string();
     let message = HeaderValue::from_str(&message).unwrap_or(HeaderValue::from_static(""));
     HeaderMap::from_iter([
         (
@@ -156,7 +163,9 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
         .max_concurrent_streams(MAX_STREAMS)
         .max_send_buffer_size(PART)
         .max_header_list_size(MAX_HEADER_LIST);
-    let mut h2 = match timeout(handshake, builder.handshake::<_, Bytes>(conn.io)).await {
+    let unread = Arc::new(Unread::default());
+    let io = Watched::new(conn.io, Arc::clone(&unread));
+    let mut h2 = match timeout(handshake, builder.handshake::<_, Bytes>(io)).await {
         Ok(Ok(h2)) => h2,
         Ok(Err(e)) => return tracing::debug!("gRPC connection from {peer}: {e}"),
         // unsu text
@@ -165,7 +174,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     tokio::select! {
         // unsu text
         () = gone(h2.ping_pong()) => tracing::debug!("gRPC connection from {peer}: no PONG in time"),
-        () = serve(&server, peer, &conn.draining, h2) => {}
+        () = serve(&server, peer, &conn.draining, &unread, h2) => {}
     }
 }
 
@@ -174,7 +183,8 @@ async fn serve(
     server: &Server,
     peer: SocketAddr,
     stops: &CancellationToken,
-    mut h2: Connection<BoxIo, Bytes>,
+    unread: &Arc<Unread>,
+    mut h2: Connection<Watched, Bytes>,
 ) {
     let idle = server.0.config.limits.rpc_client_timeout;
     // Dropped with the connection, so no call outlives it.
@@ -184,6 +194,8 @@ async fn serve(
     loop {
         let next = tokio::select! {
             next = timeout(idle, h2.accept()) => next,
+            // Its memory goes only then.
+            Some(_) = calls.join_next() => continue,
             () = stops.cancelled(), if !draining => {
                 h2.graceful_shutdown();
                 draining = true;
@@ -194,22 +206,36 @@ async fn serve(
             Ok(Some(Ok((request, respond)))) => {
                 let (head, body) = request.into_parts();
                 note_authority(server, &head.uri);
-                if head.uri.path() == SUBSCRIBE {
-                    let place = server.0.subscribers.place(peer.ip());
-                    let stops = stops.clone();
-                    calls.spawn(subscribe(
-                        server.clone(),
-                        place,
-                        Arc::clone(&room),
-                        stops,
-                        body,
-                        respond,
-                    ));
-                } else {
-                    let place = Arc::clone(&others).try_acquire_owned().ok();
-                    let path = head.uri.path().to_owned();
-                    calls.spawn(call(server.clone(), place, path, body, respond));
-                }
+                let unread = Arc::clone(unread);
+                match head.uri.path() {
+                    SUBSCRIBE => match server.0.subscribers.place(peer.ip()) {
+                        Ok(place) => calls.spawn(subscribe(
+                            server.clone(),
+                            place,
+                            Arc::clone(&room),
+                            stops.clone(),
+                            unread,
+                            body,
+                            respond,
+                        )),
+                        Err(status) => calls.spawn(refuse(unread, respond, status)),
+                    },
+                    TRANSFER_LEADER => {
+                        if let Ok(place) = Arc::clone(&others).try_acquire_owned() {
+                            calls.spawn(call(server.clone(), place, unread, body, respond))
+                        } else {
+                            // unsu text
+                            let text =
+                                format!("more than {MAX_CALLS} calls at once on this connection");
+                            calls.spawn(refuse(unread, respond, (RESOURCE_EXHAUSTED, text)))
+                        }
+                    }
+                    path => {
+                        // unsu text
+                        let text = format!("unknown method {path}");
+                        calls.spawn(refuse(unread, respond, (UNIMPLEMENTED, text)))
+                    }
+                };
             }
             Ok(Some(Err(e))) => {
                 tracing::debug!("gRPC connection from {peer}: {e}");
@@ -221,7 +247,6 @@ async fn serve(
             // unsu text
             Err(_) => return tracing::debug!("gRPC connection from {peer}: idle"),
         }
-        while calls.try_join_next().is_some() {}
     }
     if let Err(e) = poll_fn(|cx| h2.poll_closed(cx)).await {
         tracing::debug!("gRPC connection from {peer}: {e}");
@@ -239,25 +264,28 @@ fn note_authority(server: &Server, uri: &Uri) {
     seen.push(authority);
 }
 
-/// Answers one call that has a `place` among [`MAX_CALLS`], and refuses it without; a client that
-/// resets the stream drops it, and with it any heartbeat pause (ruling M4c-Q139).
+/// Answers a call that is refused at once. There can be one for each stream, so its task is small.
+async fn refuse(unread: Arc<Unread>, mut respond: SendResponse<Bytes>, (code, text): Status) {
+    if let Err(e) = send(&unread, &mut respond, refused(code, &text)).await {
+        tracing::debug!("gRPC reply: {e}");
+    }
+}
+
+/// Answers one `TransferLeader`, which has a `place` among [`MAX_CALLS`]; a client that resets the
+/// stream drops it, and with it any heartbeat pause (ruling M4c-Q139).
 async fn call(
     server: Server,
-    place: Option<OwnedSemaphorePermit>,
-    path: String,
+    place: OwnedSemaphorePermit,
+    unread: Arc<Unread>,
     body: RecvStream,
     mut respond: SendResponse<Bytes>,
 ) {
     let answer = tokio::select! {
-        answer = answer(&server, &path, body), if place.is_some() => answer,
-        _ = poll_fn(|cx| respond.poll_reset(cx)), if place.is_some() => return,
-        else => {
-            // unsu text
-            let text = format!("more than {MAX_CALLS} calls at once on this connection");
-            refused(RESOURCE_EXHAUSTED, &text)
-        }
+        answer = answer(&server, body) => answer,
+        _ = poll_fn(|cx| respond.poll_reset(cx)) => return,
     };
-    if let Err(e) = send(&mut respond, answer) {
+    drop(place);
+    if let Err(e) = send(&unread, &mut respond, answer).await {
         tracing::debug!("gRPC reply: {e}");
     }
 }
@@ -265,20 +293,20 @@ async fn call(
 /// Serves one `Subscribe` until it ends, the client resets it or the listener stops.
 async fn subscribe(
     server: Server,
-    place: Result<Place, Status>,
+    _place: Place,
     room: Arc<Semaphore>,
     draining: CancellationToken,
+    unread: Arc<Unread>,
     body: RecvStream,
     mut respond: SendResponse<Bytes>,
 ) {
     let begun = async {
-        let place = place?;
         let idle = server.0.config.limits.rpc_client_timeout;
         let message = timeout(idle, read_message(body)).await;
         // ruling: M4c-Q146: status 2, unsu text.
         let message = message.unwrap_or_else(|_| Err((UNKNOWN, NO_REQUEST.to_owned())))?;
         let stream = subscribe::begin(&server, payload(&message)).await?;
-        Ok((stream, place))
+        Ok(stream)
     };
     let begun = tokio::select! {
         begun = begun => begun,
@@ -286,8 +314,8 @@ async fn subscribe(
         _ = poll_fn(|cx| respond.poll_reset(cx)) => return,
     };
     let ended = match begun {
-        Err((code, text)) => send(&mut respond, refused(code, &text)),
-        Ok((stream, _place)) => {
+        Err((code, text)) => send(&unread, &mut respond, refused(code, &text)).await,
+        Ok(stream) => {
             let mut response = Response::new(());
             *response.headers_mut() = grpc_head();
             async {
@@ -313,26 +341,37 @@ async fn subscribe(
     }
 }
 
-fn send(respond: &mut SendResponse<Bytes>, a: Answer) -> Result<(), h2::Error> {
+/// Sends the answer `a`. A refusal is done when the client has taken it from its socket, or has reset
+/// the stream.
+async fn send(
+    unread: &Unread,
+    respond: &mut SendResponse<Bytes>,
+    a: Answer,
+) -> Result<(), h2::Error> {
     let mut response = Response::new(());
     *response.status_mut() = a.status;
     *response.headers_mut() = a.headers;
-    let only = a.body.is_empty() && a.trailers.is_none();
-    let mut stream = respond.send_response(response, only)?;
-    if !a.body.is_empty() {
-        stream.send_data(a.body, a.trailers.is_none())?;
-    }
-    if let Some(trailers) = a.trailers {
-        stream.send_trailers(trailers)?;
-    }
-    Ok(())
+    let Some(trailers) = a.trailers else {
+        let id = respond.stream_id().as_u32();
+        let taken = unread.add(id);
+        let sent = async {
+            let mut stream = respond.send_response(response, true)?;
+            tokio::select! {
+                _ = taken => {}
+                _ = poll_fn(|cx| stream.poll_reset(cx)) => {}
+            }
+            Ok(())
+        }
+        .await;
+        unread.remove(id);
+        return sent;
+    };
+    let mut stream = respond.send_response(response, false)?;
+    stream.send_data(a.body, false)?;
+    stream.send_trailers(trailers)
 }
 
-async fn answer(server: &Server, path: &str, body: RecvStream) -> Answer {
-    if path != TRANSFER_LEADER {
-        // unsu text
-        return refused(UNIMPLEMENTED, &format!("unknown method {path}"));
-    }
+async fn answer(server: &Server, body: RecvStream) -> Answer {
     let idle = server.0.config.limits.rpc_client_timeout;
     let message = match timeout(idle, read_message(body)).await {
         Ok(Ok(message)) => message,
@@ -528,7 +567,7 @@ mod tests {
 
     use h2::Reason;
     use serde_json::json;
-    use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
+    use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, DuplexStream, ReadBuf};
     use tokio::sync::oneshot;
     use unsu_rpc::subscribe::{Message as _, Named, SubscribeRequest};
     use unsu_structs::RegisterRequest;
@@ -695,9 +734,81 @@ mod tests {
             client.stop_reading();
             client.open.take().unwrap().send(()).unwrap();
             tokio::time::sleep(Duration::from_secs(25)).await;
-            // 1 MiB that waits, and what HTTP/2 has for itself.
+            // 256 KiB that wait, and what HTTP/2 has for itself.
             let more = memory().saturating_sub(before);
             assert!(more < 8 << 20, "{more}");
+            Ok(())
+        });
+    }
+
+    /// Sends 4096 calls on a connection of its own, without `h2`, and reads nothing: the
+    /// client's end, and what serves the other.
+    async fn refused_unread(
+        server: &Server,
+    ) -> support::Result<(DuplexStream, tokio::task::JoinHandle<()>)> {
+        let (io, mut client) = tokio::io::duplex(1 << 10);
+        let conn = Conn {
+            route: Route::Grpc,
+            io: Box::new(io),
+            peer: "192.0.2.7:1".parse()?,
+            tls: None,
+            draining: CancellationToken::new(),
+        };
+        let serving = tokio::spawn(serve_grpc(server.clone(), conn));
+        // It fails when the server ends the connection.
+        drop(timeout(Duration::from_secs(5), client.write_all(&support::calls())).await);
+        Ok((client, serving))
+    }
+
+    // req: WIRE-007, ARC-6
+    #[test]
+    fn who_reads_no_refusal_is_cut_off() {
+        // ruling: M10-Q23
+        at_a_server(async |server| {
+            let before = memory();
+            let mut all = Vec::new();
+            for _ in 0..10 {
+                all.push(refused_unread(&server).await?);
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let more = memory().saturating_sub(before);
+            assert!(more < 12 << 20, "{more}");
+            assert!(all.iter().all(|(_, serving)| serving.is_finished()));
+            Ok(())
+        });
+    }
+
+    // req: WIRE-007, WIRE-001
+    #[test]
+    fn who_reads_its_refusals_keeps_its_connection() {
+        // rulings: M10-Q9, Q23
+        at_a_server(async |server| {
+            let mut client = Client::connect(&server, 1 << 20).await?;
+            let mut call = |path: &str| {
+                let request = Request::post(format!("http://s/{path}")).body(()).unwrap();
+                client.send.send_request(request, true).unwrap().0
+            };
+            // Those that the client resets before they are on their way do not count any more. With
+            // these texts, each another one, only some 20 are.
+            client.deaf.store(true, Ordering::Relaxed);
+            for i in 0..40 {
+                let path = format!("{i:0>TEXT$}");
+                let calls: Vec<_> = (0..MAX_CALLS)
+                    .map(|j| call(&format!("{j}{path}")))
+                    .collect();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                drop(calls);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            client.deaf.store(false, Ordering::Relaxed);
+            for _ in 0..5 {
+                let calls: Vec<_> = (0..200).map(|_| call("x")).collect();
+                for answer in calls {
+                    assert_eq!(answer.await?.headers()[GRPC_STATUS], "12");
+                }
+            }
+            client.subscribe("web").await?;
+            assert!(!client.serving.is_finished());
             Ok(())
         });
     }
@@ -890,5 +1001,8 @@ mod tests {
         let h = grpc_status(UNKNOWN, "id \u{e9}\n");
         assert_eq!(h["grpc-status"], "2");
         assert_eq!(h["grpc-message"], "id %C3%A9%0A");
+        // ruling: M10-Q23
+        let h = grpc_status(UNKNOWN, &"x".repeat(9000));
+        assert_eq!(h["grpc-message"].len(), TEXT);
     }
 }
