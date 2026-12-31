@@ -8,6 +8,11 @@ mod files;
 mod local;
 mod node;
 mod plan;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the views of M12 Task 6 use it")
+)]
+mod rows;
 mod servers;
 mod store;
 mod sync;

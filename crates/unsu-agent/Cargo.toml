@@ -53,6 +53,7 @@ tokio = { workspace = true, features = ["net", "test-util"] }
 tracing-subscriber.workspace = true
 turmoil.workspace = true
 unsu-fsm.workspace = true
+unsu-testkit.workspace = true
 yamux.workspace = true
 
 [lints]

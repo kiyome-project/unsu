@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use kiyome_rpc::Reply;
+use kiyome_rpc::{ErrorReply, Reply};
 use kiyome_state::WatchSet;
 use unsu_rpc::Method;
 use unsu_state::{Data, Snapshot, Table, TableIndexFor as _, fold};
@@ -15,14 +15,17 @@ use unsu_structs::{
     IndexedHealthChecks, Node, NodeService, NodeSpecificRequest, QueryMeta, ServiceSpecificRequest,
 };
 
-use super::catalog::{instances, listed, node_meta_matches, watch_service};
-use super::filter::compile;
+use super::catalog::{
+    instances, listed, meta_matches, node_meta_matches, passes, tags_match, wanted_tags,
+    watch_service,
+};
+use super::filter::{compile, evaluation_ends};
 use super::{
-    Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_of_node, encode_rows,
-    many, whole,
+    Asked, Room, WAY_OUT, WithMeta as _, are_large, copied, encode_instances, encode_of_node,
+    encode_rows, many, too_large, whole, within_limit,
 };
 use crate::Server;
-use crate::offload::{Kind, LARGE, needs_place};
+use crate::offload::{Kind, LARGE, Permit, needs_place, offload, offload_on};
 
 /// Whether an instance with `check` passes `HealthFilterType`, for all that this check says (ruling
 /// M4c-Q127): 1 drops one with a critical check, 2 keeps one whose checks all pass, any other value
@@ -151,6 +154,60 @@ pub(super) fn check_service_node(instance: &Instance) -> CheckServiceNode {
         // rulings: M4c-Q129, Q136: an empty list is nil.
         checks: (!checks.is_empty()).then(|| checks.into_iter().map(copied).collect()),
     }
+}
+
+/// What `Health.ServiceNodes` answers to `request` when the service of its name has `rows`, by node then
+/// ID: with its tags, its filter and its bounds, but without `Source`, and the permit for work with
+/// the answer. For an agent that has the rows itself.
+///
+/// # Errors
+/// The text of the endpoint: for a bad filter, or an answer that is too large.
+pub async fn chosen(
+    request: &ServiceSpecificRequest,
+    rows: impl Iterator<Item = Arc<CheckServiceNode>> + Send,
+) -> Result<(Vec<CheckServiceNode>, Permit), String> {
+    let r = request;
+    let filter = compile::<CheckServiceNode>(&r.filter).await;
+    let filter = filter.map_err(|e| e.text)?;
+    // ruling: M4c-Q127, as `instances` has it.
+    if r.connect || r.ingress || !r.peer_name.is_empty() {
+        return Ok(<_>::default());
+    }
+    let rows: Vec<_> = rows.collect();
+    let kind = if filter.is_some() {
+        Kind::Filter
+    } else {
+        Kind::from(many(&rows) || (needs_place() && rows.len() >= MANY_FOR_DNS))
+    };
+    let kept = offload(kind, || {
+        let wanted = wanted_tags(r);
+        let until = evaluation_ends();
+        let mut kept = Vec::new();
+        for row in rows {
+            let (Some(node), Some(service)) = (&row.node, &row.service) else {
+                continue;
+            };
+            let mut checks = row.checks.iter().flatten();
+            if meta_matches(node, r.node_meta_filters.as_ref())
+                && tags_match(wanted.as_ref(), service)
+                && checks.all(|c| health_kept(r.health_filter_type, c))
+                && passes(filter.as_ref(), until, &row, whole, copied)?
+            {
+                kept.push(row);
+            }
+        }
+        Ok(kept)
+    });
+    let kept = kept.await.map_err(|e: ErrorReply| e.text)?;
+    let (nodes, permit) = offload_on(are_large(Some(&kept)), || {
+        if within_limit(|mut room| room.takes_all(Some(&kept), whole)) {
+            Ok(kept.iter().map(copied).collect())
+        } else {
+            Err(too_large(Some(&kept), whole, WAY_OUT).text)
+        }
+    })
+    .await;
+    Ok((nodes?, permit))
 }
 
 impl Server {

@@ -45,6 +45,7 @@ use crate::{ProposeError, Server};
 pub use catalog::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use filter::{compile, evaluation_ends, keep};
+pub use health::chosen;
 pub(crate) use health::{Instance, many_checked, with_checks};
 pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
@@ -960,6 +961,9 @@ fn encode_rows<R, T, U: Serialize>(
     encode_reply(method, &reply(rows.map(|r| r.iter().map(item).collect())))
 }
 
+/// What helps, beside a filter, with an answer of too many instances (unsu text).
+const WAY_OUT: &str = ", and so does the limit of a prepared query";
+
 /// [`encode_rows`] of the instances of a service, refused above [`INSTANCES_MAX`]. Their `parts` are
 /// counted one by one before the list is made, without a copy of them (rulings M5-Q73, M8-Q21).
 fn encode_instances<R, T, U: Serialize>(
@@ -969,13 +973,11 @@ fn encode_instances<R, T, U: Serialize>(
     item: impl Fn(&R) -> T,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    // unsu text
-    let way_out = ", and so does the limit of a prepared query";
     let fits = |mut room: Room| room.takes_all(rows.as_deref(), &parts);
     if !within_limit(fits) {
-        return Err(too_large(rows.as_deref(), parts, way_out));
+        return Err(too_large(rows.as_deref(), parts, WAY_OUT));
     }
-    limited(encode_rows(method, rows, item, reply)?, way_out)
+    limited(encode_rows(method, rows, item, reply)?, WAY_OUT)
 }
 
 /// [`encode_rows`] of the services or checks of one `node`, refused above [`INSTANCES_MAX`] as
