@@ -805,7 +805,7 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 - `DeregisterCriticalServiceAfter` of a check is not built yet: the agent warns, and the service stays.
 - **Only TTL checks run yet.** A check with `HTTP`, `TCP` or another type is refused with a 400, also in the definition of a service, which is then not registered. In a config file it stops the start.
 - **Everybody who may send a `PUT` to the HTTP port can register and deregister**, and replace a service of the same ID. `allow_write_http_from` limits who that is.
-- **`ContentHash` of `/v1/agent/service/<id>` is unsu's own**, so it differs from that of a Consul agent for the same service. `?hash=` does not wait yet: the answer comes at once, so a program that polls with it asks without a pause.
+- **`ContentHash` of `/v1/agent/service/<id>` is unsu's own**, so it differs from that of a Consul agent for the same service. What of a service changes it is as in Consul, but a change that is taken back at once can go unnoticed by a program that waits with `?hash=`, and a negative `wait` is 5 minutes, not for ever. After an update from a version of unsu where `?hash=` did not wait yet, the hash is another one once.
 - `/v1/agent/health/service/name/<name>` shows all checks of the node with each instance. An answer above about 64 MB is refused with a 500; ask by the ID, or with `?format=text`.
 
 ## Consul client agents beside unsu servers

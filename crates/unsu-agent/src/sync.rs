@@ -13,11 +13,12 @@ use std::time::Duration;
 use kiyome_core::{Env, Supervisor, rng::below};
 use serde::de::DeserializeOwned;
 use tokio::sync::{Mutex, Notify, watch};
+use tokio::time::timeout;
 use tracing::{debug, error, info, warn};
 use unsu_checks::Status;
 use unsu_config::Config;
 use unsu_rpc::{NO_LEADER, NO_SERVERS, Request};
-use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES};
+use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES, wait_time};
 use unsu_state::fold;
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
 
@@ -242,6 +243,20 @@ impl Agent {
     #[must_use]
     pub fn local(&self) -> Local {
         self.0.seen.borrow().clone()
+    }
+
+    /// Waits until the service `id` has not the [`Local::content_hash`] `hash` any more, for `wait`
+    /// nanoseconds as in a blocking read. A change and a change back at once can go unseen: who waits has
+    /// what is true.
+    // ruling: M12-Q7
+    pub async fn changes_from(&self, id: &str, hash: u64, wait: i64) {
+        let mut seen = self.0.seen.subscribe();
+        let changed = async {
+            let other = seen.wait_for(|local| local.content_hash(id) != Some(hash));
+            drop(other.await);
+        };
+        // The time is over.
+        drop(timeout(wait_time(wait, &**self.0.env.rng()), changed).await);
     }
 
     /// The group `agent` of `Stats` in `/v1/agent/self` (`http-api.md` §7.6).

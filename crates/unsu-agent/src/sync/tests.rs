@@ -14,7 +14,8 @@ use unsu_structs::{
 use super::*;
 use crate::Saved;
 use crate::client::Client;
-use crate::local::tests::{check, service};
+use crate::local::Scripts;
+use crate::local::tests::{HASHES, check, service};
 use crate::servers::Servers;
 
 const S: Duration = Duration::from_secs(1);
@@ -993,4 +994,45 @@ async fn an_unknown_entry_is_refused() {
         .unwrap();
     sleep(S).await;
     assert_eq!(set.stub.writes(), [r#"put - ["_node_maintenance"]"#]);
+}
+
+// req: BQ-3 (ruling: M12-Q7)
+#[tokio::test(start_paused = true)]
+async fn a_beat_costs_a_waiter_nothing() {
+    let set = agent("").await;
+    let mut web = service("web", "web", &["c1"]);
+    web.tags = Some((0..5000).map(|i| format!("{i:0100}")).collect());
+    let before = HASHES.get();
+    set.put(web.clone()).await;
+    assert_eq!(HASHES.get() - before, 1);
+    let hash = set.agent.local().content_hash("Web").unwrap();
+    let mut waiters = tokio::task::JoinSet::new();
+    for _ in 0..1000 {
+        let agent = set.agent.clone();
+        waiters.spawn(async move {
+            agent.changes_from("Web", hash, 0).await;
+            Instant::now()
+        });
+    }
+    for i in 0..1000 {
+        set.beat("c1", Status::Passing, &i.to_string()).await;
+        tokio::task::yield_now().await;
+    }
+    // It goes and comes back between two looks.
+    let back = Definition::from(web);
+    let change = set.agent.change(move |local, now| {
+        let mut change = local.deregister("web")?;
+        let scripts = Scripts::default();
+        change.merge(local.register(back, true, Source::Api, scripts, now)?);
+        Ok(change)
+    });
+    change.await.unwrap();
+    sleep(S).await;
+    assert!(waiters.try_join_next().is_none());
+    assert_eq!(HASHES.get() - before, 2);
+    let start = Instant::now();
+    set.agent.deregister("web").await.unwrap();
+    let woken = waiters.join_all().await;
+    assert_eq!(woken.len(), 1000);
+    assert!(woken.iter().all(|at| *at == start));
 }

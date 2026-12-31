@@ -135,16 +135,7 @@ impl ReadParams {
         let own = |key: &str| q.get(key).unwrap_or_default().to_owned();
         let control =
             control(headers).ok_or_else(|| bad_request("Invalid Cache-Control header."))?;
-        let index = match q.get("index") {
-            None | Some("") => 0,
-            // `u64::from_str` alone takes a plus.
-            Some(v) if v.starts_with('+') => return Err(bad_request("Invalid index")),
-            Some(v) => v.parse().map_err(|_| bad_request("Invalid index"))?,
-        };
-        let wait = match q.get("wait") {
-            None | Some("") => 0,
-            Some(v) => parse_go_signed(v).map_err(|_| bad_request("Invalid wait time"))?,
-        };
+        let (index, wait) = index_and_wait(q)?;
         let max_stale = match q.get("max_stale") {
             None | Some("") => None,
             Some(v) => {
@@ -198,6 +189,24 @@ impl ReadParams {
             control: self.control,
         })
     }
+}
+
+/// `?index=`, and `?wait=` in nanoseconds.
+///
+/// # Errors
+/// The 400 for one that cannot be read.
+pub(crate) fn index_and_wait(q: &Query) -> Result<(u64, i64), Response> {
+    let index = match q.get("index") {
+        None | Some("") => 0,
+        // `u64::from_str` alone takes a plus.
+        Some(v) if v.starts_with('+') => return Err(bad_request("Invalid index")),
+        Some(v) => v.parse().map_err(|_| bad_request("Invalid index"))?,
+    };
+    let wait = match q.get("wait") {
+        None | Some("") => 0,
+        Some(v) => parse_go_signed(v).map_err(|_| bad_request("Invalid wait time"))?,
+    };
+    Ok((index, wait))
 }
 
 /// `?dc=`; empty for the server's own.
