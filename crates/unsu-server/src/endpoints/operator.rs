@@ -702,7 +702,6 @@ impl Server {
             ))
             .into());
         };
-        // ruling: M4d-Q61: refused, not queued, while another change holds the lock.
         match self.remove_server_now(id).await {
             Ok(()) => Ok(EMPTY_MAP.to_vec()),
             Err(MembershipError::Refused(text)) => Err(ErrorReply::from(text).into()),

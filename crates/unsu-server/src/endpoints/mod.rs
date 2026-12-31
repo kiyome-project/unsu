@@ -389,6 +389,9 @@ impl Server {
     /// lives until the write ends. It ends with the hold, and at shutdown as
     /// [`Refusal::Changed`]. Gives the write's answer, which holds the client slot until written
     /// (rulings M4d-Q7, Q40), and `body` back. The server permit goes once the write is served.
+    ///
+    /// A removal from the Raft configuration has no task here: its wait ends with the call (ruling
+    /// M4d-Q61, amended), and its change is in a task of its own.
     async fn detached_write(
         &self,
         request: &Arc<Request>,
@@ -417,9 +420,12 @@ impl Server {
         if self.defers(true) {
             return (Err(Refusal::NotLeader), body);
         }
+        let removes = matches!(
+            **request,
+            Request::OperatorRaftRemovePeerById(_) | Request::OperatorRaftRemovePeerByAddress(_)
+        );
         let (this, request) = (self.clone(), Arc::clone(request));
-        // ruling: M4c-Q109: not dropped with the call, so the lane stays in order.
-        let write = tokio::spawn(async move {
+        let write = async move {
             // ruling: M4d-Q40 (a): the server-wide permit bounds running writes only.
             let _permit = permit;
             let serve = this.serve_write(&request, deadline);
@@ -431,10 +437,14 @@ impl Server {
                 served.map(|reply| holding(Body::new(reply), Some(slot))),
                 body,
             )
-        });
+        };
+        if removes {
+            return write.await;
+        }
         // The task does not panic; a cancelled one (the runtime stopped) may have proposed, so
         // it is not routed again; its body is gone with it.
-        write
+        // ruling: M4c-Q109: not dropped with the call, so the lane stays in order.
+        tokio::spawn(write)
             .await
             .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
     }
