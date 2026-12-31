@@ -811,7 +811,7 @@ pub(crate) struct Inner {
     pub(crate) wan_coordinates: OnceLock<WanCoordinates>,
     /// Held around the check and the change of every membership change unsu makes on its own
     /// (ruling M4d-Q61).
-    membership_lock: tokio::sync::Mutex<()>,
+    membership_lock: Arc<tokio::sync::Mutex<()>>,
     /// Asks the `autopilot` subsystem to prune the dead learners at once, no voter; coalescing
     /// (rulings M4d-Q57, Q72 (b)).
     pub(crate) autopilot_kick: Notify,
@@ -947,7 +947,7 @@ impl Server {
             session_expiries: AtomicU64::new(0),
             coordinates: Arc::default(),
             wan_coordinates: OnceLock::new(),
-            membership_lock: tokio::sync::Mutex::new(()),
+            membership_lock: Arc::default(),
             autopilot_kick: Notify::new(),
             reconcile_kick: Notify::new(),
             caught_up: Arc::default(),
@@ -1621,15 +1621,53 @@ impl Server {
     }
 
     /// [`Server::remove_server`] for `Operator.RaftRemovePeer*`: refused with the in-progress
-    /// text, not queued, while another membership change holds the lock (ruling M4d-Q61).
-    pub(crate) async fn remove_server_now(&self, id: u128) -> Result<(), MembershipError> {
-        let Ok(_held) = self.0.membership_lock.try_lock() else {
-            return Err(MembershipError::Refused(IN_PROGRESS));
-        };
-        let deadline = tokio::time::Instant::now() + self.0.propose_timeout;
-        match self.removal(id) {
-            Some(change) => self.run_change(change, deadline).await,
-            None => Ok(()),
+    /// text once another membership change has been under way for [`OTHER_CHANGE`], and as by a
+    /// follower if this server leads no more after the wait. Dropped, it ends the wait, but not a
+    /// change that has begun. `find` is how the caller found `id`. After the wait it may find
+    /// another server, or `id` be somewhere else: neither is removed, and the text is the same.
+    // ruling: M4d-Q61 (amended)
+    pub(crate) async fn remove_server_now(
+        &self,
+        id: u128,
+        find: impl Fn(&RaftMetrics<u128, BasicNode>) -> Option<u128>,
+    ) -> Result<(), MembershipError> {
+        // Of a shorter hold the same part: the call ends with it.
+        let call = self.0.config.performance.rpc_hold_timeout;
+        let until = tokio::time::Instant::now() + OTHER_CHANGE.min(call * 5 / 7);
+        loop {
+            let lock = Arc::clone(&self.0.membership_lock).lock_owned();
+            let Ok(held) = tokio::time::timeout_at(until, lock).await else {
+                return Err(MembershipError::Refused(IN_PROGRESS));
+            };
+            let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
+            if !leads || self.defers(true) {
+                return Err(ProposeError::NotLeader { leader: None }.into());
+            }
+            let found = find(&self.0.raft.metrics().borrow());
+            let change = match self.removal(id) {
+                // Another removal was faster.
+                None if found.is_none() => return Ok(()),
+                Some(change) if found == Some(id) => change,
+                _ => return Err(MembershipError::Refused(IN_PROGRESS)),
+            };
+            let (this, deadline) = (
+                self.clone(),
+                tokio::time::Instant::now() + self.0.propose_timeout,
+            );
+            let task = tokio::spawn(async move {
+                let _held = held;
+                this.run_change(change, deadline).await
+            });
+            // It does not panic; the runtime stops.
+            let lost = |_| Err(ProposeError::LeaderChanged { leader: None }.into());
+            let done = task.await.unwrap_or_else(lost);
+            // openraft can have one under way without the lock: of the leader before, or of a caller
+            // that went away.
+            let again = tokio::time::Instant::now() + Duration::from_millis(100);
+            if done != Err(MembershipError::Refused(IN_PROGRESS)) || again > until {
+                return done;
+            }
+            tokio::time::sleep_until(again).await;
         }
     }
 
@@ -1939,6 +1977,9 @@ type ChangeResult = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>;
 
 /// Why a member is not added or moved (rulings M4d-Q44, Q124). unsu text
 pub(crate) const ADDRESS_TAKEN: &str = "another Raft member has its address";
+/// How long an operator's removal waits for another change (unsu value).
+// ruling: M4d-Q61 (amended)
+const OTHER_CHANGE: Duration = Duration::from_secs(5);
 /// unsu text: a change is in progress, in openraft or under the membership lock.
 pub(crate) const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
 /// openraft's answer to a membership change.
@@ -1996,8 +2037,8 @@ mod tests {
     use super::*;
     use crate::raft::{LogEntry, set_install_delay, set_restore_delay, set_sync_dir_fails};
     use crate::support::{
-        Cluster, Opts, PORT, addr, config, env, heal, install, isolate, kv_set, read_all, sim,
-        wait_until,
+        Cluster, Opts, PORT, addr, config, env, heal, host, install, isolate, kv_set, node_id,
+        read_all, sim, wait_until,
     };
 
     fn mode(path: &Path) -> u32 {
@@ -2583,6 +2624,66 @@ mod tests {
                 Err(MembershipError::Refused("a voter's address is not changed"))
             );
             assert_eq!(s.membership_of(id), (true, true));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn an_operators_removal_waits_for_a_change_without_the_lock() {
+        // ruling: M4d-Q61 (amended): one whose caller went away, or of the leader before.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let id = node_id(others[0], 3);
+            for i in &others {
+                turmoil::hold(host(l), host(*i));
+            }
+            let add = s.add_nonvoter(7, "192.0.2.7:8300".into());
+            let cut = tokio::time::timeout(Duration::from_millis(100), add).await;
+            assert!(cut.is_err() && s.membership_lock().try_lock().is_ok());
+            let removed = s.remove_server_now(id, |_| Some(id));
+            let (removed, ()) = tokio::join!(removed, async {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                for i in &others {
+                    turmoil::release(host(l), host(*i));
+                }
+            });
+            assert_eq!(removed, Ok(()));
+            assert_eq!(s.membership_of(id), (false, false));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_server_that_has_moved_in_the_wait_is_not_removed() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let (old, new) = ("192.0.2.7:8300", "192.0.2.9:8300");
+            s.add_nonvoter(7, old.into()).await?;
+            // The lock is served in order.
+            let (moved, removed) = tokio::join!(
+                s.readdress(7, new.into()),
+                s.remove_server_now(7, |m| {
+                    let mut nodes = m.membership_config.membership().nodes();
+                    nodes.find(|(_, n)| n.addr == old).map(|(id, _)| *id)
+                })
+            );
+            moved?;
+            assert_eq!(removed, Err(MembershipError::Refused(IN_PROGRESS)));
+            assert_eq!(s.membership_of(7), (true, false));
             Ok(())
         });
         sim.run().unwrap();

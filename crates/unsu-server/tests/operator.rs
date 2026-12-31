@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, Result, TICK, addr, enc, node_id, raw, rpc, sim, wait_until};
+use support::{
+    Cluster, Opts, Raw, Result, TICK, addr, enc, host, node_id, raw, rpc, sim, wait_until,
+};
 use tokio::time::Instant;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, DCSpecificRequest, FeatureGate,
@@ -375,7 +377,7 @@ fn remove_last_voter_is_refused() {
 
 // req: WIRE-004
 #[test]
-fn concurrent_removal_is_refused_while_one_is_in_progress() {
+fn concurrent_removals_run_one_after_the_other() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &named());
     sim.client("test", async move {
@@ -387,15 +389,129 @@ fn concurrent_removal_is_refused_while_one_is_in_progress() {
             })
         };
         let (a, b) = (call(followers[0]), call(followers[1]));
-        let mut answers = [a.await?, b.await?];
-        answers.sort_by_key(std::result::Result::is_err);
-        // unsu text: openraft refuses a second change before the first commits.
-        assert_eq!(answers[0].as_deref().unwrap(), EMPTY_MAP);
-        match &answers[1] {
-            Err(CallError::Remote(e)) => {
-                assert_eq!(e, "a Raft configuration change is in progress; try again");
-            }
-            other => panic!("{other:?}"),
+        assert_eq!((a.await??, b.await??), (EMPTY_MAP.into(), EMPTY_MAP.into()));
+        assert_eq!(peers(leader).await, [addr(leader)]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005
+#[test]
+fn operator_removal_waits_for_the_change_that_holds_the_lock() {
+    // ruling: M4d-Q61 (amended)
+    const WAIT: Duration = Duration::from_secs(5);
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let s = c.server(leader).unwrap();
+        let held = s.membership_lock().lock().await;
+        for i in [leader, followers[1]] {
+            let start = Instant::now();
+            let body = remove(&id(followers[0]), "");
+            let e = refused(i, "Operator.RaftRemovePeerByID", &body).await;
+            let e = e.strip_prefix(PREFIX).unwrap_or(&e);
+            assert_eq!(e, "a Raft configuration change is in progress; try again");
+            let took = start.elapsed();
+            assert!(took >= WAIT && took <= WAIT + AT_ONCE, "{took:?}");
+        }
+        // One that is not in the configuration waits for nothing.
+        let start = Instant::now();
+        let body = remove("nope", "");
+        refused(leader, "Operator.RaftRemovePeerByID", &body).await;
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+
+        let start = Instant::now();
+        let waits = tokio::spawn(async move {
+            let body = remove(&id(followers[0]), "");
+            rpc(&addr(followers[1]), "Operator.RaftRemovePeerByID", &body).await
+        });
+        tokio::time::sleep(WAIT * 4 / 5).await;
+        assert!(!waits.is_finished());
+        drop(held);
+        assert_eq!(waits.await??, EMPTY_MAP);
+        assert!(start.elapsed() < WAIT, "{:?}", start.elapsed());
+        assert_eq!(peers(leader).await.len(), 2);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005
+#[test]
+fn a_removal_looks_again_after_its_wait() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let (first, second) = (followers[0], followers[1]);
+        let s = c.server(leader).unwrap();
+        let ask = |i: usize, method: &'static str| {
+            let body = remove(&id(i), &addr(i));
+            tokio::spawn(async move { rpc(&addr(leader), method, &body).await })
+        };
+        let by = ["Operator.RaftRemovePeerByID", "Operator.RaftRemovePeerByAddress"];
+        let held = s.membership_lock().lock().await;
+        // Another removal was faster.
+        let all = by.map(|method| ask(first, method));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        drop(held);
+        for answer in all {
+            assert_eq!(answer.await??, EMPTY_MAP);
+        }
+        assert_eq!(peers(leader).await.len(), 2);
+
+        // The address belongs to another server by then, which nobody asked to remove. The lock is
+        // served in order.
+        let held = s.membership_lock().lock().await;
+        let gone = tokio::spawn({
+            let s = s.clone();
+            async move { s.remove_server(node_id(second, 3)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let added = tokio::spawn({
+            let s = s.clone();
+            async move { s.add_nonvoter(7, addr(second)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let asked = ask(second, by[1]);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(held);
+        let answer = asked.await?;
+        gone.await??;
+        added.await??;
+        assert!(
+            matches!(&answer, Err(CallError::Remote(e)) if e == "a Raft configuration change is in progress; try again"),
+            "{answer:?}"
+        );
+        let m = s.metrics().borrow().clone();
+        assert!(m.membership_config.membership().get_node(&7).is_some());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005
+#[test]
+fn a_removal_whose_caller_goes_away_ends_its_wait() {
+    // ruling: M4d-Q61 (amended)
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let s = c.server(leader).unwrap();
+        for i in [leader, followers[1]] {
+            let held = s.membership_lock().lock().await;
+            let mut raw = Raw::open(&addr(i)).await?;
+            let body = remove(&id(followers[0]), "");
+            raw.send("Operator.RaftRemovePeerByID", &body).await?;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            raw.reset();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            drop(held);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(peers(leader).await.len(), 3, "asked at s{i}");
         }
         Ok(())
     });
@@ -404,26 +520,31 @@ fn concurrent_removal_is_refused_while_one_is_in_progress() {
 
 // req: RFT-005
 #[test]
-fn operator_removal_is_refused_while_the_lock_is_held() {
+fn a_removal_whose_leader_is_deposed_in_its_wait_goes_to_the_next_one() {
+    // ruling: M4d-Q61 (amended)
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &named());
     sim.client("test", async move {
-        let (leader, followers) = up(&c).await?;
-        let s = c.server(leader).unwrap();
+        let (old, followers) = up(&c).await?;
+        let s = c.server(old).unwrap();
         let held = s.membership_lock().lock().await;
-        let start = Instant::now();
-        let body = remove(&id(followers[0]), "");
-        let refused = rpc(&addr(leader), "Operator.RaftRemovePeerByID", &body).await;
-        // ruling M4d-Q61: refused at once, not queued behind the change that holds the lock.
-        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
-        match refused {
-            Err(CallError::Remote(e)) => {
-                assert_eq!(e, "a Raft configuration change is in progress; try again");
-            }
-            other => panic!("{other:?}"),
+        let waits = tokio::spawn(async move {
+            let body = remove(&id(old), "");
+            rpc(&addr(old), "Operator.RaftRemovePeerByID", &body).await
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        for f in &followers {
+            turmoil::partition(host(old), host(*f));
         }
+        let new = c.wait_leader(&followers).await?;
+        for f in &followers {
+            turmoil::repair(host(old), host(*f));
+        }
+        wait_until("the next leader", || s.leader_addr() == Some(addr(new))).await?;
+        assert!(!waits.is_finished());
         drop(held);
-        rpc(&addr(leader), "Operator.RaftRemovePeerByID", &body).await?;
+        assert_eq!(waits.await??, EMPTY_MAP);
+        assert_eq!(peers(new).await.len(), 2);
         Ok(())
     });
     sim.run().unwrap();

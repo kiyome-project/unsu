@@ -676,8 +676,8 @@
 //!   and the Connect CA private key. Without `encrypt`, any host that reaches port 8301 can make
 //!   that claim.
 //!   Learners are not capped, and a member that leaves and joins again costs two membership
-//!   changes each time, during which an operator's `RaftRemovePeer` may answer that a change is
-//!   in progress. The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets
+//!   changes each time, for which an operator's `RaftRemovePeer` waits up to 5 s; then it answers
+//!   that a change is in progress. The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets
 //!   as it likes. A Raft removal on leave is bound to the live member that holds the node ID at
 //!   the entry's address (M4d-Q43). Gossip moves only a learner, in place, and only for the
 //!   member this leader added it for or first saw at its address this term (M4d-Q44); it never

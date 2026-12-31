@@ -756,7 +756,8 @@ fn in_flight_calls_end_when_the_leader_changes() {
             matches!(&write, Err(CallError::Remote(e)) if *e == format!("{PREFIX}the leader changed during the call")),
             "{write:?}"
         );
-        assert!(write_took < 2 * ELECTION_MAX + 10 * TICK, "{write_took:?}");
+        // As soon as the next one leads, and not at the end of the hold (config.md §5.7: 7 s).
+        assert!(write_took < Duration::from_secs(6), "{write_took:?}");
         // The read is routed again and blocks for the rest of its wait at the new leader (ruling
         // M5-Q41).
         let read: IndexedDirEntries = de(&read?);
