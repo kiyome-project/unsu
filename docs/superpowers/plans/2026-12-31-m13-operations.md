@@ -31,7 +31,7 @@
 | 3 | yes | `unsu-agent/src/local.rs`: a few lines in `maintenance` (Q12); M11 Tasks 5 to 7 work in that file |
 | 4 | yes | none (`fixtures/`, `docs/protocol/`) |
 | 5 | yes | `unsu/src/agent.rs` (`run_until`), `unsu-http/src/lib.rs` (M12 Task 2 adds the cache to `Api`) |
-| 6 | yes | `unsu-agent/src/client.rs` (one counter; M12 Task 5 works there) |
+| 6 | yes | `unsu-agent/src/client.rs` (one counter; M12 Task 5 works there); `unsu/src/agent.rs`, `unsu-config/src/{keys,config}.rs` (two `telemetry` keys) |
 | 7 | yes | none beyond `unsu-http/src/lib.rs` |
 | 8 | yes | `unsu-server/src/lib.rs` (M12 Task 4) |
 | 9 | yes | none |
@@ -92,7 +92,7 @@ Until Phase 3 every caller who reaches the HTTP port is anonymous. What that mea
 
 **W** = the fences of a write that exist today: `client_addr` is 127.0.0.1 by default; `allow_write_http_from` (empty: everybody, as recorded); `block_endpoints`; `guard.rs` against web pages, which counts all methods but GET, HEAD and OPTIONS as writes. `enable_debug` opens nothing at unsu.
 
-So with a default config all of this is for the machine itself. Who sets `client_addr` to `0.0.0.0` opens all rows with W to the network, **as at Consul**, where the same caller can already deregister every service and empty the KV store. The new routes add `leave` to that, which no restart of a client repairs by itself. `docs/operating.md` gets this table (Task 13).
+So with a default config all of this is for the machine itself. Who sets `client_addr` to `0.0.0.0` opens all rows with W to the network, **as at Consul**, where the same caller can already deregister every service and empty the KV store. The new routes add `leave` to that, which no restart of a client repairs by itself. **Decided by the owner (2026-12-31): `leave`, `join` and `feature set` stay as in Consul**, open to whoever reaches the port; only the keyring is closed by default (Q5). `docs/operating.md` gets this table (Task 13).
 
 ## What a small input can cost
 
