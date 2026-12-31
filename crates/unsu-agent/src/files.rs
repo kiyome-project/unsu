@@ -8,14 +8,14 @@ use unsu_config::{Definition, InFile};
 use unsu_state::fold;
 
 use crate::local::{NEVER_DROPPED, never_dropped};
-use crate::{Change, Local, Now, Refusal, Source};
+use crate::{Change, Local, Now, Refusal, Scripts, Source};
 
-/// Checks `defs` as the start of an agent does, and gives its warnings. A check may be for a service that
+/// Checks `defs` as the start of an agent with these `scripts` does, and gives its warnings. A check may be for a service that
 /// only a running agent knows, which is a warning here.
 ///
 /// # Errors
 /// An agent would not start with them.
-pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
+pub fn check_files(defs: Vec<InFile>, scripts: Scripts) -> Result<Vec<String>, Refusal> {
     let now = Now {
         monotonic: Duration::ZERO,
         wall: 0,
@@ -27,7 +27,7 @@ pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
     // It logs the same.
     let quiet = tracing::subscriber::NoSubscriber::default();
     let done = tracing::subscriber::with_default(quiet, || {
-        register(&mut Local::default(), defs, now, false)
+        register(&mut Local::default(), defs, scripts, now, false)
     });
     let (_, mut warnings) = done?;
     warnings.extend(without);
@@ -39,6 +39,7 @@ pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
 pub(crate) fn register(
     local: &mut Local,
     defs: Vec<InFile>,
+    scripts: Scripts,
     now: Now,
     stored: bool,
 ) -> Result<(Change, Vec<String>), Refusal> {
@@ -65,7 +66,7 @@ pub(crate) fn register(
     last.sort_by(|a, _, b, _| a.0.cmp(&b.0));
     for ((_, key), new) in last {
         let (name, before) = (new.to_string(), local.clone());
-        let more = match local.register(new.def, false, Source::File, now) {
+        let more = match local.register(new.def, false, Source::File, scripts, now) {
             Ok(more) => more,
             // unsu text
             Err(Refusal::Unknown(why)) if !stored => {

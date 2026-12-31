@@ -1,9 +1,8 @@
 use serde_json::{Value, json};
+use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{ServiceConnect, Weights};
 
 use super::*;
-
-const TTL: Duration = Duration::from_secs(30);
 
 thread_local! {
     /// How often the tags of a service were counted, which is long work with many of them.
@@ -55,9 +54,76 @@ pub(crate) fn check(id: &str, service: &str) -> Definition {
     }))
 }
 
+/// A check by its JSON, as `CheckType` has it, but durations are texts too.
+pub(crate) fn def_of(mut json: Value) -> CheckType {
+    for value in json.as_object_mut().unwrap().values_mut() {
+        if let Some(Ok(nanos)) = value.as_str().map(parse_go_signed) {
+            *value = nanos.into();
+        }
+    }
+    serde_json::from_value(json).unwrap()
+}
+
+/// A check of its own that is called `id`.
+pub(crate) fn own(id: &str, service: &str, json: Value) -> Definition {
+    let mut def = check(id, service);
+    if let Definition::Check(def) = &mut def {
+        let check = def_of(json);
+        def.check = CheckType {
+            check_id: id.to_owned(),
+            name: id.to_owned(),
+            ..check
+        };
+    }
+    def
+}
+
+/// One of each type that is no TTL check, as it is called.
+pub(crate) fn types() -> [(&'static str, Value); 8] {
+    let args = json!(["a", ""]);
+    [
+        (
+            "http",
+            json!({"HTTP": "http://h", "Interval": "5s", "Header": {"X": ["a", "b"]}}),
+        ),
+        (
+            "tcp",
+            json!({"TCP": "h:1", "Interval": "5s", "TCPUseTLS": true}),
+        ),
+        ("udp", json!({"UDP": "h:1", "Interval": "5s"})),
+        (
+            "grpc",
+            json!({"GRPC": "h:1", "Interval": "5s", "TLSServerName": "n"}),
+        ),
+        (
+            "h2ping",
+            json!({"H2PING": "h:1", "Interval": "5s", "H2PingUseTLS": true}),
+        ),
+        ("script", json!({"ScriptArgs": args, "Interval": "5s"})),
+        (
+            "docker",
+            json!({"DockerContainerID": "c", "ScriptArgs": args, "Interval": "5s"}),
+        ),
+        ("alias", json!({"AliasService": "s"})),
+    ]
+}
+
+/// Every key for scripts.
+pub(crate) const ALL: Scripts = Scripts {
+    remote: true,
+    local: true,
+};
+
+fn run<'a>(l: &'a Local, check: &str) -> &'a Run {
+    match &l.check(check).unwrap().kind {
+        Kind::Run(run) => run,
+        _ => panic!("nothing runs {check}"),
+    }
+}
+
 /// Registers over the API.
 pub(crate) fn put(l: &mut Local, def: impl Into<Definition>) -> Result<Change, Refusal> {
-    l.register(def.into(), false, Source::Api, at(0))
+    l.register(def.into(), false, Source::Api, Scripts::default(), at(0))
 }
 
 /// The text of a refusal with 400.
@@ -362,7 +428,7 @@ fn what_is_refused_changes_nothing() {
             ..web()
         };
         let mut l = Local::default();
-        let done = l.register(def.into(), false, Source::File, at(0));
+        let done = l.register(def.into(), false, Source::File, Scripts::default(), at(0));
         assert_eq!(done.is_ok(), taken);
     }
     let mut def = check("d", "");
@@ -373,7 +439,13 @@ fn what_is_refused_changes_nothing() {
     for id in ["_Node_maintenance", "_service_Maintenance:web"] {
         assert!(refused(&mut l, check(id, "")).contains("maintenance"));
         assert!(refused(&mut l, service("", "web", &[id])).contains("maintenance"));
-        let file = l.register(check(id, ""), false, Source::File, at(0));
+        let file = l.register(
+            check(id, ""),
+            false,
+            Source::File,
+            Scripts::default(),
+            at(0),
+        );
         assert!(matches!(file, Err(Refusal::Invalid(_))));
     }
     assert_eq!(
@@ -387,49 +459,605 @@ fn what_is_refused_changes_nothing() {
 
 // req: CHK-001
 #[test]
-fn a_check_of_another_type_or_status_is_refused() {
-    type Set = fn(&mut CheckType);
-    let set: [(&str, Set); 13] = [
-        ("Docker", |c| {
-            c.docker_container_id = "x".into();
-            c.script_args = Some(vec!["a".into()]);
-        }),
-        ("script", |c| c.script_args = Some(vec!["a".into()])),
-        ("HTTP", |c| c.http = "x".into()),
-        ("H2PING", |c| c.h2_ping = "x".into()),
-        ("TCP", |c| c.tcp = "x".into()),
-        ("UDP", |c| c.udp = "x".into()),
-        ("gRPC", |c| c.grpc = "x".into()),
-        ("OSService", |c| c.os_service = "x".into()),
-        ("alias", |c| c.alias_node = "x".into()),
-        ("alias", |c| c.alias_service = "x".into()),
-        // agent.md §4.2
-        (
-            "Status for checks must 'passing', 'warning', 'critical'",
-            |c| c.status = "well".into(),
-        ),
-        ("Invalid check: Interval and TTL cannot both be", |c| {
-            c.interval = 1;
-        }),
-        ("Invalid check: MaxOutputMaxSize must be positive", |c| {
-            c.output_max_size = -1;
-        }),
-    ];
+fn refusals_of_checks_in_their_order() {
+    let interval = "Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or \
+                    OSService checks";
+    let both = "Invalid check: Interval and TTL cannot both be specified";
+    let no_ttl = "Invalid check: TTL must be > 0 for TTL checks";
+    let alias = "Invalid check: TTL must be not be set for Alias checks";
+    let counts = "Invalid check: FailuresBeforeWarning can't be higher than \
+                  FailuresBeforeCritical";
+    let most = "Invalid check: MaxOutputMaxSize must be positive";
+    let status = "Bad check status";
     let mut l = Local::default();
-    for (text, set) in set {
-        let mut def = service("", "web", &[]);
-        def.check = ttl("c");
-        set(&mut def.check);
-        let refusal = refused(&mut l, def);
-        assert!(refusal.contains(text), "{refusal}");
+    for (def, text) in [
+        // agent.md §4.2
+        (json!({"TTL": 0}), no_ttl),
+        (json!({"TTL": -1}), no_ttl),
+        (json!({"TTL": "5s", "Interval": "1s"}), both),
+        (json!({"HTTP": "x"}), interval),
+        (json!({"HTTP": "x", "TTL": "5s"}), interval),
+        (json!({"HTTP": "x", "Interval": "-1s"}), interval),
+        (json!({"OSService": "x"}), interval),
+        (json!({"HTTP": "x", "TTL": "5s", "Interval": "1s"}), both),
+        (json!({"TTL": "5s", "Status": "good"}), status),
+        (
+            json!({"HTTP": "x", "Interval": "1s", "Status": "good"}),
+            status,
+        ),
+        (json!({"HTTP": "x", "OutputMaxSize": -1}), most),
+        (json!({"TTL": "5s", "OutputMaxSize": -1}), most),
+        // checks.md §7, §8, §9
+        (json!({"DockerContainerID": "x", "Interval": "1s"}), no_ttl),
+        (json!({"ScriptArgs": [], "Interval": "1s"}), no_ttl),
+        (json!({"AliasService": "x", "TTL": "5s"}), alias),
+        (json!({"AliasNode": "x", "TTL": "5s"}), alias),
+        (
+            json!({"TCP": "x", "Interval": "1s", "FailuresBeforeWarning": 1}),
+            counts,
+        ),
+        (
+            json!({"TCP": "x", "Interval": "1s", "FailuresBeforeWarning": 3, "FailuresBeforeCritical": 2}),
+            counts,
+        ),
+        (
+            json!({"TCP": "x", "Interval": "1s", "FailuresBeforeCritical": -1}),
+            counts,
+        ),
+    ] {
+        // Before the unknown service, and before the scripts that are not allowed.
+        for (service, args) in [("", false), ("nope", false), ("nope", true)] {
+            let mut def = def.clone();
+            if args && def.get("HTTP").is_some() {
+                def["ScriptArgs"] = json!(["x"]);
+                def.as_object_mut().unwrap().remove("HTTP");
+            }
+            assert_eq!(refused(&mut l, own("c", service, def)), text);
+        }
     }
-    for no_ttl in [0, -1] {
-        let mut def = service("", "web", &["good", "bad"]);
-        def.checks.as_mut().unwrap()[1].ttl = no_ttl;
-        let text = "Invalid check: TTL must be > 0 for TTL checks";
-        assert_eq!(refused(&mut l, def), text);
+    // checks.md §7
+    let os = own("c", "", json!({"OSService": "x", "Interval": "1s"}));
+    for source in [Source::Api, Source::File] {
+        let done = l.register(os.clone(), false, source, ALL, at(0));
+        assert_eq!(done.err(), Some(Refusal::Failed("not implemented".into())));
     }
+    // One in a service has another text.
+    let mut def = service("", "web", &["good", "bad"]);
+    def.checks.as_mut().unwrap()[1].status = "well".into();
+    let text = "Status for checks must 'passing', 'warning', 'critical'";
+    assert_eq!(refused(&mut l, def), text);
     assert!(l.services().next().is_none() && l.checks().next().is_none());
+
+    // What is taken: thresholds that hold, and any of a TTL check.
+    for def in [
+        json!({"TCP": "x", "Interval": "1s", "FailuresBeforeWarning": 2, "FailuresBeforeCritical": 2}),
+        json!({"TCP": "x", "Interval": "1s", "FailuresBeforeWarning": -3, "SuccessBeforePassing": -1}),
+        json!({"TTL": "5s", "FailuresBeforeWarning": 1}),
+        json!({"AliasService": "x", "Interval": "1s"}),
+    ] {
+        put(&mut l, own("c", "", def)).unwrap();
+    }
+}
+
+/// The definition that `body` registers, by the words that the logs have.
+fn of_body(body: &str) -> Definition {
+    let check = |v: &Value| {
+        let mut v = v.clone();
+        let map = v.as_object_mut().unwrap();
+        for (from, to) in [("Args", "ScriptArgs"), ("ID", "CheckID")] {
+            if let Some(value) = map.remove(from) {
+                map.insert(to.to_owned(), value);
+            }
+        }
+        map.remove("ServiceID");
+        def_of(v)
+    };
+    let body: Value = serde_json::from_str(body).unwrap();
+    let name = body["Name"].as_str().unwrap();
+    if body.get("Check").is_none() && body.get("Checks").is_none() {
+        let service = body["ServiceID"].as_str().unwrap_or_default();
+        return Definition::Check(Box::new(CheckDefinition {
+            service_id: service.to_owned(),
+            token: String::new(),
+            check: check(&body),
+        }));
+    }
+    let one = body.get("Check").into_iter();
+    let all = one.chain(body["Checks"].as_array().into_iter().flatten());
+    let mut def = service("", name, &[]);
+    def.checks = Some(all.map(check).collect());
+    def.into()
+}
+
+// req: CHK-001, SEC-005 (ruling M11-Q10)
+#[test]
+fn no_way_to_a_script_without_its_key() {
+    let log = include_str!("../../../../fixtures/server/m11/logs/c2off-1.txt");
+    let in_file = "Scripts are disabled on this agent; to enable, configure \
+                   'enable_script_checks' or 'enable_local_script_checks' to true";
+    // checks.md §6.4: the last ones of the log.
+    assert!(log.contains(in_file));
+    let (mut scripts, mut settings, mut rows) = (Scripts::default(), BTreeSet::new(), 0);
+    for line in log.lines() {
+        if let Some((_, head)) = line.split_once(" ## ") {
+            scripts = Scripts {
+                remote: head.contains(r#""enable_script_checks": true"#)
+                    || head.contains("-enable-script-checks")
+                        && !head.contains("-enable-script-checks=false"),
+                local: head.contains(r#""enable_local_script_checks": true"#)
+                    || head.contains("-enable-local-script-checks"),
+            };
+        }
+        let Some((left, answer)) = line.split_once(" -> ") else {
+            continue;
+        };
+        let Some(at_body) = left.find('{') else {
+            continue;
+        };
+        rows += 1;
+        settings.insert((scripts.remote, scripts.local));
+        let def = || of_body(&left[at_body..]);
+        let mut l = Local::default();
+        let done = l.register(def(), false, Source::Api, scripts, at(0));
+        let got = match &done {
+            Ok(_) => "200".to_owned(),
+            Err(Refusal::Invalid(why)) => format!("400 {why}"),
+            Err(Refusal::Unknown(why)) => format!("404 {why}"),
+            Err(Refusal::Failed(why)) => format!("500 {why}"),
+        };
+        assert_eq!(got, answer.trim(), "{line}");
+        if done.is_err() {
+            assert!(l.services().next().is_none() && l.checks().next().is_none());
+        }
+        // The same in a file.
+        let mut l = Local::default();
+        let done = l.register(def(), false, Source::File, scripts, at(0));
+        let is_script = answer.contains("Scripts are disabled")
+            || answer.starts_with("200") && left.to_lowercase().contains("args");
+        if is_script && !scripts.remote && !scripts.local {
+            assert_eq!(done.err(), Some(Refusal::Failed(in_file.into())), "{line}");
+        } else {
+            assert_eq!(
+                done.is_ok(),
+                is_script || answer.starts_with("200"),
+                "{line}"
+            );
+        }
+    }
+    assert_eq!((settings.len(), rows > 60), (4, true), "{rows}");
+
+    // In the place of a check that is there.
+    let script = || own("c", "", json!({"ScriptArgs": ["true"], "Interval": "1s"}));
+    for (scripts, api, file) in [
+        (Scripts::default(), false, false),
+        (
+            Scripts {
+                local: true,
+                ..Scripts::default()
+            },
+            false,
+            true,
+        ),
+        (
+            Scripts {
+                remote: true,
+                ..Scripts::default()
+            },
+            true,
+            true,
+        ),
+        (ALL, true, true),
+    ] {
+        for (source, allowed) in [(Source::Api, api), (Source::File, file)] {
+            assert_eq!(scripts.allows(source), allowed);
+            let mut l = Local::default();
+            put(&mut l, check("c", "")).unwrap();
+            let done = l.register(script(), false, source, scripts, at(0));
+            assert_eq!(done.is_ok(), allowed);
+            assert_eq!(l.check("c").unwrap().ttl().is_none(), allowed);
+        }
+    }
+}
+
+// req: CHK-001 (rulings M11-Q2 and M11-Q9)
+#[test]
+fn a_check_keeps_its_state_when_it_changes() {
+    let http = || json!({"HTTP": "http://h", "Interval": "5s", "Status": "passing"});
+    let mut l = Local::default();
+    put(&mut l, check("c", "")).unwrap();
+    l.set_status("c", Status::Warning, "slow", at(0)).unwrap();
+    let change = put(&mut l, own("c", "", http())).unwrap();
+    assert!(change.urgent);
+    let kept = (Status::Warning, "slow");
+    assert_eq!(state(&l, "c"), kept);
+    assert_eq!(
+        (l.next_expiry(), l.check("c").unwrap().expires),
+        (None, NEVER)
+    );
+    let first = run(&l, "c").generation;
+
+    // The definition again, with other thresholds: the same runner, and they begin anew.
+    let failed = |l: &mut Local| {
+        let mut c = Check::clone(&l.checks["c"]);
+        c.critical = Critical::default().step(Status::Critical, at(0).monotonic);
+        let Kind::Run(run) = &mut c.kind else {
+            panic!();
+        };
+        let result = State {
+            status: Status::Critical,
+            output: String::new(),
+        };
+        (run.counter, _) = run.counter.step(result);
+        l.checks.insert("c".to_owned(), Arc::new(c));
+    };
+    // Whether a first failure counts at once.
+    let is_new = |l: &Local| {
+        let result = State {
+            status: Status::Passing,
+            output: String::new(),
+        };
+        let since = l.check("c").unwrap().critical;
+        run(l, "c").counter.step(result).1.is_some()
+            && !since.is_over(Duration::ZERO, at(9).monotonic)
+    };
+    let mut strict = http();
+    strict["SuccessBeforePassing"] = json!(3);
+    put(&mut l, own("c", "", strict.clone())).unwrap();
+    assert_eq!(run(&l, "c").generation, first);
+    failed(&mut l);
+    assert!(!is_new(&l));
+    let change = put(&mut l, own("c", "", strict)).unwrap();
+    assert!(is_new(&l) && !change.urgent);
+    assert_eq!((run(&l, "c").generation, state(&l, "c")), (first, kept));
+
+    // Each change of what it does is another runner.
+    let mut before = first;
+    for (key, value) in [
+        ("HTTP", json!("http://h/2")),
+        ("Interval", json!("6s")),
+        ("Timeout", json!("1s")),
+        ("OutputMaxSize", json!(10)),
+        ("TLSSkipVerify", json!(true)),
+        ("DisableRedirects", json!(true)),
+    ] {
+        let mut def = http();
+        def[key] = value;
+        put(&mut l, own("c", "", def)).unwrap();
+        assert!(run(&l, "c").generation > before, "{key}");
+        before = run(&l, "c").generation;
+        assert_eq!(state(&l, "c"), kept);
+    }
+    let tcp = json!({"TCP": "h:1", "Interval": "5s"});
+    put(&mut l, own("c", "", tcp.clone())).unwrap();
+    assert!(run(&l, "c").generation > before);
+    assert_eq!((state(&l, "c"), is_new(&l)), (kept, true));
+    // Taken away and registered again it is another check.
+    before = run(&l, "c").generation;
+    l.deregister_check("c").unwrap();
+    put(&mut l, own("c", "", tcp)).unwrap();
+    assert!(run(&l, "c").generation > before);
+    assert_eq!(state(&l, "c"), (Status::Critical, ""));
+    // To an alias and back to a TTL, which has its full time.
+    put(
+        &mut l,
+        own("c", "", json!({"AliasService": "s", "Status": "passing"})),
+    )
+    .unwrap();
+    assert_eq!(state(&l, "c"), (Status::Critical, ""));
+    put(&mut l, check("c", "")).unwrap();
+    assert_eq!(l.next_expiry(), Some(at(30).monotonic));
+    assert_eq!(l.check("c").unwrap().expires, at(30).wall);
+}
+
+// req: CHK-001 (checks.md §2 and §9)
+#[test]
+fn a_plan_is_what_the_definition_says() {
+    let plan = |json: Value| {
+        let Ok(Asked::Run(plan, _)) = kind_of(&def_of(json)) else {
+            panic!("no plan");
+        };
+        plan
+    };
+    let p = plan(json!({
+        "HTTP": "u", "TCP": "x", "Method": "PUT", "Body": "b", "Header": {"H": ["1", "2"]},
+        "DisableRedirects": true, "TLSServerName": "n", "TLSSkipVerify": true, "Interval": "2s",
+        "Timeout": "3s", "OutputMaxSize": 7
+    }));
+    let Probe::Http {
+        url,
+        method,
+        header,
+        body,
+        redirects,
+        tls,
+    } = p.probe
+    else {
+        panic!();
+    };
+    assert_eq!(
+        (&*url, &*method, &*body, redirects),
+        ("u", "PUT", "b", false)
+    );
+    assert_eq!(
+        header,
+        [("H".to_owned(), vec!["1".to_owned(), "2".to_owned()])]
+    );
+    assert_eq!((&*tls.name, tls.skip_verify), ("n", true));
+    assert_eq!(
+        (p.interval.as_secs(), p.timeout.as_secs(), p.output_max),
+        (2, 3, 7)
+    );
+    // A negative timeout is none.
+    let p = plan(json!({"ScriptArgs": ["a"], "Interval": "1ns", "Timeout": "-1s"}));
+    assert_eq!((p.interval.as_secs(), p.timeout.as_secs()), (1, 30));
+    // Of two kinds the first counts; and TLS as it is asked for.
+    for (json, want) in [
+        (
+            json!({"TCP": "t", "GRPC": "g", "UDP": "u"}),
+            Probe::Tcp {
+                addr: "t".into(),
+                tls: None,
+            },
+        ),
+        (
+            json!({"UDP": "u", "GRPC": "g"}),
+            Probe::Udp { addr: "u".into() },
+        ),
+        (
+            json!({"GRPC": "g", "H2PING": "h"}),
+            Probe::Grpc {
+                addr: "g".into(),
+                tls: None,
+            },
+        ),
+        (
+            json!({"H2PING": "h", "ScriptArgs": ["a"]}),
+            Probe::H2Ping {
+                addr: "h".into(),
+                tls: None,
+            },
+        ),
+        (
+            json!({"ScriptArgs": ["a"], "AliasService": "s"}),
+            Probe::Script {
+                args: vec!["a".into()],
+            },
+        ),
+        (
+            json!({"ScriptArgs": ["a"], "DockerContainerID": "c"}),
+            Probe::Docker {
+                container: "c".into(),
+                args: vec!["a".into()],
+            },
+        ),
+    ] {
+        let mut json = json;
+        json["Interval"] = json!("1s");
+        assert!(plan(json.clone()).probe == want, "{json}");
+    }
+    for (json, key) in [
+        (json!({"TCP": "a"}), "TCPUseTLS"),
+        (json!({"GRPC": "a"}), "GRPCUseTLS"),
+        (json!({"H2PING": "a"}), "H2PingUseTLS"),
+    ] {
+        let mut json = json;
+        json["Interval"] = json!("1s");
+        json[key] = json!(true);
+        let tls = match plan(json).probe {
+            Probe::Tcp { tls, .. } | Probe::Grpc { tls, .. } | Probe::H2Ping { tls, .. } => tls,
+            _ => None,
+        };
+        assert!(tls.is_some(), "{key}");
+    }
+}
+
+// req: CHK-001 (checks.md §9)
+#[test]
+fn thresholds_reach_their_places() {
+    use Status::{Critical as C, Passing as P, Warning as W};
+    let steps = |json: Value, results: &[Status]| {
+        let mut json = json;
+        json["TCP"] = json!("t");
+        json["Interval"] = json!("1s");
+        let Ok(Asked::Run(_, mut counter)) = kind_of(&def_of(json)) else {
+            panic!();
+        };
+        let step = |status: &Status| {
+            let (next, said) = counter.step(State {
+                status: *status,
+                output: String::new(),
+            });
+            counter = next;
+            said.map(|s| s.status)
+        };
+        results.iter().map(step).collect::<Vec<_>>()
+    };
+    let def =
+        json!({"SuccessBeforePassing": 2, "FailuresBeforeWarning": 2, "FailuresBeforeCritical": 3});
+    let want = [Some(P), None, Some(W), Some(C), None, Some(P)];
+    assert_eq!(steps(def, &[P, C, C, C, P, P]), want);
+    // Below 0, as recorded.
+    let def = json!({"FailuresBeforeWarning": -5, "FailuresBeforeCritical": 3, "SuccessBeforePassing": -2});
+    assert_eq!(
+        steps(def, &[P, C, C, C]),
+        [Some(P), Some(W), Some(W), Some(C)]
+    );
+}
+
+// req: AE-002, CHK-001 (ruling M11-Q13)
+#[test]
+fn definitions_count_in_the_size() {
+    let size = |json: Value| {
+        let mut l = Local::default();
+        l.register(own("c", "", json), false, Source::Api, ALL, at(0))
+            .unwrap();
+        l.size
+    };
+    let long = || "x".repeat(1_000);
+    // Twice, as the plan has a copy.
+    for (key, plain) in [
+        ("HTTP", json!({"HTTP": "h"})),
+        ("Body", json!({"HTTP": "h", "Body": "h"})),
+        ("Method", json!({"HTTP": "h", "Method": "h"})),
+        ("TCP", json!({"TCP": "h"})),
+        (
+            "DockerContainerID",
+            json!({"ScriptArgs": ["a"], "DockerContainerID": "h"}),
+        ),
+    ] {
+        let mut plain = plain;
+        plain["Interval"] = json!("1s");
+        let mut def = plain.clone();
+        def[key] = json!(long());
+        assert_eq!(size(def) - size(plain), 2 * 999, "{key}");
+    }
+    let args = |n: usize| size(json!({"ScriptArgs": vec!["a"; n], "Interval": "1s"}));
+    assert_eq!(args(1_001) - args(1), 2 * 1_000 * 49);
+    let header = |json: Value| size(json!({"HTTP": "h", "Header": json, "Interval": "1s"}));
+    let one = json!({"ab": ["c", "d"]});
+    assert_eq!(header(one) - header(json!({})), 2 * (96 + 2 + 2 * 49));
+    // Every text, whatever the type makes of it: it is in memory and in the store.
+    let all = serde_json::to_value(CheckType::default()).unwrap();
+    let ttl = size(json!({"TTL": "5s"}));
+    let texts = all
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, v)| v.is_string());
+    let mut seen = 0;
+    for (key, _) in texts.filter(|(key, _)| !["CheckID", "Name", "Status"].contains(&&***key)) {
+        let mut def = json!({"TTL": "5s"});
+        if ["HTTP", "TCP", "UDP", "GRPC", "H2PING", "OSService"].contains(&&**key) {
+            continue;
+        }
+        if key.starts_with("Alias") {
+            def = json!({});
+        }
+        def[key] = json!(long());
+        assert_eq!(size(def), ttl + 1_000, "{key}");
+        seen += 1;
+    }
+    assert_eq!(seen, 10);
+
+    // One body: 1600 checks of 20 KB each stop at the first that is too much.
+    let mut def = service("", "web", &[]);
+    let one = def_of(json!({"HTTP": "h", "Body": "b".repeat(20_000), "Interval": "1s"}));
+    def.checks = Some(vec![one; 1_600]);
+    let built = built(&Local::default(), def, false);
+    assert!((750..850).contains(&built), "{built}");
+}
+
+// req: CHK-001 (ruling M11-Q13)
+#[test]
+fn an_agent_runs_only_so_many_checks() {
+    let udp = |i: usize| CheckType {
+        check_id: format!("c{i}"),
+        ..def_of(json!({"UDP": "h:1", "Interval": "1s"}))
+    };
+    let mut def = service("", "web", &[]);
+    def.checks = Some((0..RUNS_MAX).map(udp).collect());
+    let mut l = Local::default();
+    put(&mut l, def.clone()).unwrap();
+    // All of them again.
+    put(&mut l, def.clone()).unwrap();
+    assert_eq!((l.runs, l.checks.len()), (RUNS_MAX, RUNS_MAX));
+    for more in [
+        json!({"UDP": "h:1", "Interval": "1s"}),
+        json!({"AliasService": "web"}),
+    ] {
+        let refusal = refused(&mut l, own("more", "", more));
+        assert!(
+            refusal.contains("more than 8192 checks to run"),
+            "{refusal}"
+        );
+    }
+    let file = own("more", "", json!({"TCP": "h:1", "Interval": "1s"}));
+    let file = l.register(file, false, Source::File, ALL, at(0));
+    assert!(matches!(file, Err(Refusal::Invalid(_))));
+    // One of a TTL has room, and one that takes the place of another, and one after another went.
+    put(&mut l, check("ttl", "")).unwrap();
+    l.maintenance(Target::Node, None, true).unwrap();
+    put(
+        &mut l,
+        own("c7", "web", json!({"TCP": "h:1", "Interval": "1s"})),
+    )
+    .unwrap();
+    put(&mut l, own("c8", "web", json!({"TTL": "5s"}))).unwrap();
+    put(&mut l, own("more", "", json!({"AliasService": "web"}))).unwrap();
+    assert_eq!(l.runs, RUNS_MAX);
+    // One in and one out, in this order.
+    let checks = def.checks.as_mut().unwrap();
+    checks[0] = udp(9_999);
+    checks.truncate(1);
+    checks.push(CheckType {
+        check_id: "c0".into(),
+        ..def_of(json!({"TTL": "5s"}))
+    });
+    put(&mut l, def).unwrap();
+    assert_eq!(l.runs, RUNS_MAX);
+    l.deregister("web").unwrap();
+    assert_eq!(l.runs, 1);
+}
+
+// req: CHK-001, API-001 (checks.md §2)
+#[test]
+fn shown_as_recorded() {
+    let mut l = Local::default();
+    put(&mut l, service("", "web", &[])).unwrap();
+    let mut shown = |json: &Value, service: &str, source| {
+        l.register(own("c", service, json.clone()), false, source, ALL, at(0))
+            .unwrap();
+        let c = l.shown_check("c", "n").unwrap();
+        assert_eq!(
+            l.sent_check("c", "n").unwrap().definition,
+            HealthCheck::default().definition
+        );
+        l.deregister_check("c").unwrap();
+        (c.r#type, c.interval, c.timeout)
+    };
+    let is = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
+    for (name, json) in types() {
+        let interval = if name == "alias" { "0s" } else { "5s" };
+        for service in ["", "web"] {
+            assert_eq!(shown(&json, service, Source::Api), is(name, interval, "0s"));
+        }
+        // Of the node, from a file.
+        assert_eq!(shown(&json, "", Source::File), is("", interval, "0s"));
+        assert_eq!(shown(&json, "web", Source::File).0, name);
+    }
+    // logs c1-1.txt and c1time-1.txt
+    let two = json!({"TCP": "h:1", "GRPC": "h:2", "Interval": "100ms", "Timeout": "30s"});
+    assert_eq!(shown(&two, "", Source::Api), is("grpc", "100ms", "30s"));
+    let two = json!({"HTTP": "h", "ScriptArgs": ["a"], "Interval": "1001ms", "Timeout": "1ns"});
+    assert_eq!(shown(&two, "", Source::Api), is("http", "1.001s", "1ns"));
+    let ttl = json!({"TTL": "5s"});
+    assert_eq!(shown(&ttl, "", Source::Api), is("ttl", "0s", "0s"));
+
+    // One that came with its service (c1alias-1.txt, `al-interval`; c1time-1.txt, `svc-first`).
+    for (json, want) in [
+        (json!({"AliasService": "s"}), is("alias", "", "")),
+        (
+            json!({"AliasService": "s", "Interval": "5s", "Timeout": "2s"}),
+            is("alias", "5s", "2s"),
+        ),
+        (
+            json!({"HTTP": "h", "Interval": "10s"}),
+            is("http", "10s", ""),
+        ),
+    ] {
+        let mut def = service("", "web", &[]);
+        def.check = def_of(json);
+        let mut l = Local::default();
+        put(&mut l, def).unwrap();
+        let c = l.shown_check("service:web", "n").unwrap();
+        assert_eq!((c.r#type, c.interval, c.timeout), want);
+    }
+    // A new interval alone goes to the catalog.
+    let mut l = Local::default();
+    for (interval, urgent) in [("5s", true), ("5s", false), ("6s", true)] {
+        let def = own("c", "", json!({"UDP": "h:1", "Interval": interval}));
+        assert_eq!(put(&mut l, def).unwrap().urgent, urgent);
+    }
 }
 
 // req: AE-002, AGT-003
@@ -447,7 +1075,8 @@ fn sent_again_a_check_that_stays_keeps_its_status() {
     def.checks.as_mut().unwrap()[0].status = "critical".into();
     def.checks.as_mut().unwrap()[1].status = "warning".into();
     let again = || Definition::from(def.clone());
-    l.register(again(), false, Source::Api, at(20)).unwrap();
+    l.register(again(), false, Source::Api, Scripts::default(), at(20))
+        .unwrap();
     assert_eq!(state(&l, "stays"), (Status::Passing, "fine"));
     assert_eq!(state(&l, "new"), (Status::Warning, ""));
     assert!(l.check("goes").is_some());
@@ -456,7 +1085,9 @@ fn sent_again_a_check_that_stays_keeps_its_status() {
     assert_eq!(state(&l, "stays").0, Status::Passing);
     assert_eq!(l.next_expiry(), Some(at(50).monotonic));
 
-    let change = l.register(again(), true, Source::Api, at(20)).unwrap();
+    let change = l
+        .register(again(), true, Source::Api, Scripts::default(), at(20))
+        .unwrap();
     assert!(change.checks["goes"].is_none() && change.urgent);
     let left = ["_service_maintenance:web", "new", "other", "Stays"];
     assert_eq!(ids(&l).1, left);
@@ -673,11 +1304,11 @@ fn a_registration_stops_at_the_limit_not_behind_it() {
         check.notes = "n".repeat(300);
     }
     let mut done = l.clone();
-    done.register(other.into(), true, Source::Api, at(0))
+    done.register(other.into(), true, Source::Api, Scripts::default(), at(0))
         .unwrap();
     assert_eq!(done.checks.len(), 20_000);
     assert!(done.check("other-7").is_some());
-    done.register(more.into(), true, Source::Api, at(0))
+    done.register(more.into(), true, Source::Api, Scripts::default(), at(0))
         .unwrap();
     assert_eq!(done.checks.len(), 0);
     // And all of them once more, with their states.
@@ -743,7 +1374,8 @@ fn the_tags_are_not_counted_for_each_check() {
         for replace in [false, true] {
             let def = def.clone();
             let work = copies(|| {
-                l.register(def.into(), replace, Source::Api, at(0)).unwrap();
+                l.register(def.into(), replace, Source::Api, Scripts::default(), at(0))
+                    .unwrap();
             });
             assert!(work < 10, "{work}");
             // http-api.md §4.2: the last one counts.
@@ -774,7 +1406,8 @@ fn the_tags_are_not_counted_for_each_check() {
     web.checks = None;
     let mut next = l.clone();
     let work = copies(|| {
-        next.register(web.into(), true, Source::Api, at(0)).unwrap();
+        next.register(web.into(), true, Source::Api, Scripts::default(), at(0))
+            .unwrap();
     });
     assert!(work < 10 && next.checks.is_empty(), "{work}");
     for id in 1..=MANY {
@@ -892,7 +1525,13 @@ fn a_service_with_more_values_than_a_write_takes_is_refused() {
     let mut alone = web(most + 1);
     alone.checks = None;
     for source in [Source::Api, Source::File] {
-        let refused = l.register(alone.clone().into(), false, source, at(0));
+        let refused = l.register(
+            alone.clone().into(),
+            false,
+            source,
+            Scripts::default(),
+            at(0),
+        );
         assert!(matches!(refused, Err(Refusal::Invalid(_))));
     }
     // One in the store is left out, as it would be tried for ever.
@@ -949,7 +1588,9 @@ fn names_have_the_limits_of_the_catalog() {
             ),
             (check(&name(4_097), ""), "ID of the check", 4_096),
         ] {
-            let refused = l.register(def, false, source, at(0)).err();
+            let refused = l
+                .register(def, false, source, Scripts::default(), at(0))
+                .err();
             let why = format!(
                 "the {what} has {} bytes, at most {most} are allowed",
                 most + 1
@@ -960,7 +1601,10 @@ fn names_have_the_limits_of_the_catalog() {
         if let Definition::Check(def) = &mut def {
             def.check.name = name(4_097);
         }
-        let refused = l.register(def, false, source, at(0)).err().unwrap();
+        let refused = l
+            .register(def, false, source, Scripts::default(), at(0))
+            .err()
+            .unwrap();
         assert!(
             refused
                 .to_string()
@@ -1044,6 +1688,7 @@ fn a_restart_judges_a_check_by_the_time_it_ran_out() {
         let last = Last {
             state,
             expires: at(30).wall,
+            service: None,
         };
         // The monotonic clock begins anew.
         let now = Now {
@@ -1059,7 +1704,9 @@ fn a_restart_judges_a_check_by_the_time_it_ran_out() {
             source: Source::Api,
             expires: last.expires,
             alone: true,
-            kind: Kind::after_restart(Some(TTL), last, now),
+            kind: Kind::after_restart(&ttl("c"), last, now).unwrap(),
+            def: Arc::new(ttl("c")),
+            critical: Critical::default(),
         };
         Local::restore(Saved {
             checks: vec![c],
@@ -1083,50 +1730,86 @@ fn a_restart_judges_a_check_by_the_time_it_ran_out() {
     assert_eq!(state(&l, "c"), (Status::Critical, "TTL expired"));
 }
 
-// req: AGT-003, AE-002
+// req: AGT-003, AE-002 (ruling M11-Q6)
 #[test]
 fn checks_of_files_take_their_last_state_and_the_rest_is_dropped() {
-    let last = |expires| Last {
+    let last = |expires, service: &str| Last {
         state: State {
             status: Status::Warning,
             output: "w".into(),
         },
         expires,
+        service: (!service.is_empty()).then(|| service.to_owned()),
     };
     let mut old = Local::default();
     put(&mut old, service("gone", "gone", &["orphan"])).unwrap();
     let orphan = old.check("orphan").unwrap().clone();
     let last = [
-        ("runs".to_owned(), last(at(30).wall)),
-        ("ran-out".to_owned(), last(at(4).wall)),
-        ("no-more".to_owned(), last(at(30).wall)),
-        ("of-web".to_owned(), last(at(30).wall)),
+        ("runs", last(at(30).wall, "")),
+        ("ran-out", last(at(4).wall, "")),
+        ("no-more", last(at(30).wall, "")),
+        ("of-web", last(at(20).wall, "web")),
+        ("of-web-out", last(at(4).wall, "web")),
+        // Another service, or none, or another type since.
+        ("moved", last(at(30).wall, "db")),
+        ("was-of-node", last(at(30).wall, "")),
+        ("now-http", last(at(30).wall, "web")),
+        ("now-ttl", last(NEVER, "web")),
     ];
+    let last = last.map(|(id, last)| (id.to_owned(), last));
     let mut l = Local::restore(Saved {
         checks: vec![orphan],
         last: last.into(),
         ..Saved::default()
     });
+    let mut file = |def: Definition| {
+        l.register(def, false, Source::File, Scripts::default(), at(5))
+            .unwrap();
+    };
     for id in ["Runs", "ran-out", "new"] {
-        let mut def = check(id, "");
-        if let Definition::Check(def) = &mut def {
-            def.check.status = "passing".into();
-        }
-        l.register(def, false, Source::File, at(5)).unwrap();
+        file(own(id, "", json!({"TTL": "30s", "Status": "passing"})));
     }
-    // agent.md §6: one of a service is as its definition has it.
-    let mut def = service("", "web", &["of-web"]);
-    def.checks.as_mut().unwrap()[0].status = "passing".into();
-    l.register(def.into(), false, Source::File, at(5)).unwrap();
-    assert_eq!(state(&l, "of-web"), (Status::Passing, ""));
-    assert_eq!(state(&l, "runs"), (Status::Warning, "w"));
-    assert_eq!(state(&l, "ran-out"), (Status::Critical, ""));
-    assert_eq!(state(&l, "new"), (Status::Passing, ""));
+    let of_web = [
+        "Of-web",
+        "of-web-out",
+        "moved",
+        "was-of-node",
+        "now-http",
+        "now-ttl",
+    ];
+    let mut def = service("", "web", &of_web);
+    for check in def.checks.as_mut().unwrap() {
+        check.status = "passing".into();
+        if check.check_id == "now-http" {
+            (check.ttl, check.interval, check.http) = (0, 1, "h".into());
+        }
+    }
+    file(def.into());
+    let kept = (Status::Warning, "w");
+    let new = (Status::Passing, "");
+    let over = (Status::Critical, "");
+    for (id, want) in [
+        ("runs", kept),
+        ("ran-out", over),
+        ("new", new),
+        ("of-web", kept),
+        ("of-web-out", over),
+        ("moved", new),
+        ("was-of-node", new),
+        ("now-http", kept),
+        ("now-ttl", kept),
+    ] {
+        assert_eq!(state(&l, id), want, "{id}");
+    }
+    // Until its time is over by the last beat; one that had no time has it from now on.
+    let expires = |id: &str| l.check(id).unwrap().expires;
+    let got = ["of-web", "now-ttl", "now-http", "moved"].map(expires);
+    assert_eq!(got, [at(20).wall, at(35).wall, NEVER, at(35).wall]);
     let change = l.settle();
     let gone: Vec<_> = change.checks.keys().map(String::as_str).collect();
     assert_eq!(gone, ["no-more", "orphan"]);
     assert!(change.checks.values().all(Option::is_none));
-    assert_eq!(ids(&l).1, ["new", "of-web", "ran-out", "Runs"]);
+    assert_eq!(l.checks.len(), 9);
     assert!(l.settle().is_empty());
 }
 

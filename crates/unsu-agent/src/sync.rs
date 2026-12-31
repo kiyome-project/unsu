@@ -112,7 +112,8 @@ impl Agent {
         let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
         let mut unstored = Unstored::default();
-        let (change, warnings) = files::register(&mut local, definitions, now, true)?;
+        let (change, warnings) =
+            files::register(&mut local, definitions, (&*cfg).into(), now, true)?;
         unstored.add(&change, true);
         for warning in warnings {
             warn!("{warning}");
@@ -158,8 +159,11 @@ impl Agent {
     /// # Errors
     /// It is refused or cannot be stored, and nothing changed.
     pub async fn register(&self, def: Definition, replace_checks: bool) -> Result<(), ChangeError> {
-        self.change(move |local, now| local.register(def, replace_checks, Source::Api, now))
-            .await
+        let scripts = (&*self.0.cfg).into();
+        self.change(move |local, now| {
+            local.register(def, replace_checks, Source::Api, scripts, now)
+        })
+        .await
     }
 
     /// Removes the service `id` with its checks.

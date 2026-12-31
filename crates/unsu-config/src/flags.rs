@@ -18,6 +18,10 @@ pub struct Flags {
     pub bootstrap_expect: Option<i64>,
     /// `-allow-write-http-from`, repeatable.
     pub allow_write_http_from: Vec<String>,
+    /// `-enable-script-checks`.
+    pub enable_script_checks: Option<bool>,
+    /// `-enable-local-script-checks`.
+    pub enable_local_script_checks: Option<bool>,
     /// `-retry-join`, repeatable.
     pub retry_join: Vec<String>,
     /// `-retry-interval`, a Go duration.
@@ -90,6 +94,14 @@ impl Flags {
         let text = |v: &Option<String>| v.as_ref().map(|s| Node::str(s.as_str()));
         put("server", self.server.map(Node::Bool));
         put("bootstrap", self.bootstrap.map(Node::Bool));
+        put(
+            "enable_script_checks",
+            self.enable_script_checks.map(Node::Bool),
+        );
+        put(
+            "enable_local_script_checks",
+            self.enable_local_script_checks.map(Node::Bool),
+        );
         put("bootstrap_expect", self.bootstrap_expect.map(Node::Int));
         put("retry_interval", text(&self.retry_interval));
         put("retry_max", self.retry_max.map(Node::Int));

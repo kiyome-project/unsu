@@ -63,7 +63,7 @@ impl Run for Validate {
         });
         let loaded =
             loaded.map_err(|e| Stop::Failed(format!("Config validation failed: {}", why(&e))))?;
-        let warnings = unsu_agent::check_files(loaded.definitions)
+        let warnings = unsu_agent::check_files(loaded.definitions, (&loaded.config).into())
             .map_err(|e| Stop::Failed(format!("Config validation failed: {e}")))?;
         if self.quiet {
             return Ok(Exit::Ok);
@@ -390,12 +390,22 @@ mod tests {
         let (exit, _, err) = validate("check { name = \"k\", service_id = \"a\", ttl = \"1m\" }");
         assert_eq!(exit, Exit::Ok);
         assert!(err.contains("ServiceID \"a\" does not exist"), "{err}");
-        let (exit, out, err) = validate("service { name = \"a\", check { http = \"http://x\" } }");
-        assert_eq!((exit, &*out), (Exit::Error, ""));
-        assert!(err.starts_with("Config validation failed: "), "{err}");
-        assert!(
-            err.contains("a.hcl: service \"a\": a check of the type HTTP "),
-            "{err}"
-        );
+        for (check, why) in [
+            (
+                "http = \"http://x\"",
+                "Invalid check: Interval must be > 0 for ",
+            ),
+            (
+                "args = [\"x\"], interval = \"1s\"",
+                "Scripts are disabled on this agent; ",
+            ),
+        ] {
+            let service = format!("service {{ name = \"a\", check {{ {check} }} }}");
+            let (exit, out, err) = validate(&service);
+            assert_eq!((exit, &*out), (Exit::Error, ""));
+            assert!(err.starts_with("Config validation failed: "), "{err}");
+            let why = format!("a.hcl: service \"a\": {why}");
+            assert!(err.contains(&why), "{err}");
+        }
     }
 }

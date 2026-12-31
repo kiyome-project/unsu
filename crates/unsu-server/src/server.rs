@@ -438,6 +438,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
             ips.join(", ")
         ));
     }
+    all.extend(script_warning(cfg));
     all.extend(dns_warning(cfg));
     let odd = |e: &&String| !e.is_empty() && (!e.starts_with('/') || e.contains('%'));
     for entry in cfg.http_config.block_endpoints.iter().filter(odd) {
@@ -465,6 +466,19 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
 /// Whether others than this host reach `ip`.
 fn is_open(ip: IpAddr) -> bool {
     !ip.to_canonical().is_loopback()
+}
+
+/// That others can run programs on this host (ruling M11-Q10).
+fn script_warning(cfg: &Config) -> Option<String> {
+    let open = cfg.ports.http > 0 || cfg.ports.https > 0;
+    let all = cfg.http_config.allow_write_http_from.is_empty();
+    // unsu text
+    (open && all && cfg.enable_script_checks).then(|| {
+        "enable_script_checks is on, http_config.allow_write_http_from is empty, and unsu has no ACLs \
+         yet: whoever reaches the HTTP API can run any program as the user of this agent. \
+         enable_local_script_checks runs only those in the config files"
+            .to_owned()
+    })
 }
 
 /// ruling: M6-Q22

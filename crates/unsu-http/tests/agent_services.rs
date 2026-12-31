@@ -124,8 +124,9 @@ fn other(call: &Call) -> Option<(u16, &'static str)> {
         Some((400, "Request decode failed: "))
     } else if has("\"consul\"") {
         Some((400, "the service ID \"consul\" is that of the servers"))
-    } else if has("\"HTTP\": ") || has("\"TCP\": ") || has("\"Args\": ") {
-        Some((400, "a check of the type "))
+    } else if call.status == 200 && (has("\"HTTP\": ") || has("\"TCP\": ")) {
+        // Until the scheduler is there (M11, Task 6).
+        Some((400, "check \""))
     } else if ["/v1/agent/check/pass/t", "/v1/agent/check/update/t"].contains(&&*call.path) {
         // This check was one of them.
         Some((404, "Unknown check ID \"t\""))
@@ -529,6 +530,44 @@ fn an_answer_with_the_checks_of_the_node_for_each_instance_has_a_bound() {
         assert_eq!(one.status, 503);
         assert_eq!(one.json()["Checks"].as_array().unwrap().len(), 8);
     });
+}
+
+// req: CHK-001, SEC-005 (ruling M11-Q10)
+#[test]
+fn scripts_over_http_are_answered_as_recorded() {
+    let text = std::fs::read_to_string(file("fixtures/server/m11/logs/c2off-1.txt")).unwrap();
+    for (section, hcl) in [
+        ("none", ""),
+        ("local", "enable_local_script_checks = true"),
+        ("all", "enable_script_checks = true"),
+    ] {
+        let rows = text.split(" ## ").find(|s| s.starts_with(section)).unwrap();
+        let rows: Vec<_> = rows.lines().map(str::to_owned).collect();
+        on_agent(hcl, async move |app, _| {
+            let mut seen = 0;
+            for row in rows {
+                let Some((call, answer)) = row.split_once(" -> ") else {
+                    continue;
+                };
+                let body = &call[call.find('{').unwrap()..];
+                let of_service = body.contains("\"Check\"") || body.contains("\"Checks\"");
+                let path = if of_service { SERVICE } else { CHECK };
+                let (code, text) = put(&app, path, body).await;
+                let got = format!("{code} {text}");
+                if answer.starts_with("200") {
+                    // Until the scheduler is there (M11, Task 6).
+                    assert!(
+                        got.contains("comes with a later version of unsu"),
+                        "{row}: {got}"
+                    );
+                } else {
+                    assert_eq!(got.trim_end(), answer.trim_end(), "{row}");
+                }
+                seen += 1;
+            }
+            assert_eq!(seen, 12);
+        });
+    }
 }
 
 // req: API-001

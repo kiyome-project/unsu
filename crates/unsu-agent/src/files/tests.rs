@@ -1,8 +1,9 @@
+use serde_json::json;
 use unsu_checks::Status;
 
 use super::*;
 use crate::Target;
-use crate::local::tests::{at, check, put, service, ttl};
+use crate::local::tests::{at, check, def_of, own, put, service};
 use crate::{Saved, Service};
 
 fn file(name: &str, def: impl Into<Definition>) -> InFile {
@@ -44,7 +45,7 @@ fn of_two_with_the_same_id_the_last_counts() {
         file("b", second),
         file("b", check("K", "")),
     ];
-    let (change, warnings) = register(&mut local, defs, at(0), true).unwrap();
+    let (change, warnings) = register(&mut local, defs, Scripts::default(), at(0), true).unwrap();
     assert_eq!(
         warnings,
         [
@@ -79,7 +80,7 @@ fn a_file_counts_before_what_the_api_registered() {
         file("a", service("web", "filed", &["c"])),
         file("a", check("node", "")),
     ];
-    let (change, warnings) = register(&mut local, defs, at(5), true).unwrap();
+    let (change, warnings) = register(&mut local, defs, Scripts::default(), at(5), true).unwrap();
     assert_eq!(
         warnings,
         [
@@ -95,11 +96,11 @@ fn a_file_counts_before_what_the_api_registered() {
     );
     let web = local.service("web").unwrap();
     assert_eq!((&*web.service.service, web.source), ("filed", Source::File));
-    // One of a service starts as its file has it, one of the node goes on.
+    // Both go on (ruling M11-Q6).
     let status = |id: &str| local.check(id).unwrap().status();
     assert_eq!(
         (status("c"), status("node")),
-        (Status::Critical, Status::Passing)
+        (Status::Passing, Status::Passing)
     );
     assert!(change.checks["gone"].is_none());
 }
@@ -112,14 +113,15 @@ fn a_check_id_of_two_services_is_said() {
         file("b", service("", "b", &["X", "", "", "z", "Z"])),
     ];
     let mut local = Local::default();
-    let (_, warnings) = register(&mut local, defs.clone(), at(0), true).unwrap();
+    let (_, warnings) =
+        register(&mut local, defs.clone(), Scripts::default(), at(0), true).unwrap();
     let texts = [
         "b: service \"b\" has two checks with the ID \"Z\", of which the last one counts",
         "b: service \"b\" counts, and the check \"x\" of the service \"a\" does not",
     ];
     assert_eq!(warnings, texts);
     assert_eq!(ids(&local), "a b service:b:2 service:b:3 X y Z");
-    assert_eq!(check_files(defs).unwrap(), texts);
+    assert_eq!(check_files(defs, Scripts::default()).unwrap(), texts);
 }
 
 // req: AE-002, CHK-001 (ruling M9-Q21)
@@ -127,15 +129,14 @@ fn a_check_id_of_two_services_is_said() {
 fn what_has_no_effect_is_said_without_an_agent() {
     let mut web = service("", "web", &["a", "b"]);
     web.checks.as_mut().unwrap()[1].deregister_critical_service_after = 1;
-    let mut own = check("c", "");
-    if let Definition::Check(own) = &mut own {
+    let mut alone = check("c", "");
+    if let Definition::Check(own) = &mut alone {
         own.check.deregister_critical_service_after = 1;
     }
-    let warnings = check_files(vec![
-        file("a", web),
-        file("b", own),
-        file("b", check("d", "")),
-    ]);
+    let warnings = check_files(
+        vec![file("a", web), file("b", alone), file("b", check("d", ""))],
+        Scripts::default(),
+    );
     let text = "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays";
     let of = |what: &str| format!("{what}: {text}");
     assert_eq!(
@@ -147,17 +148,27 @@ fn what_has_no_effect_is_said_without_an_agent() {
 // req: AE-002, CHK-001
 #[test]
 fn a_definition_that_is_refused_names_its_file() {
-    let mut script = check("k", "");
-    if let Definition::Check(def) = &mut script {
-        def.check.script_args = Some(vec!["a".to_owned()]);
-    }
-    let refused = |def| check_files(vec![file("a", def)]).unwrap_err().to_string();
-    let why = "a check of the type script comes with a later version of unsu";
-    assert_eq!(refused(script), format!("a: check \"k\": {why}"));
-    let mut own = service("", "web", &[]);
-    own.check = ttl("");
-    own.check.http = "http://x".to_owned();
-    assert!(refused(own.into()).starts_with("a: service \"web\": a check of the type HTTP "));
+    let script = || own("k", "", json!({"ScriptArgs": ["a"], "Interval": "1s"}));
+    let refused = |def| {
+        check_files(vec![file("a", def)], Scripts::default())
+            .unwrap_err()
+            .to_string()
+    };
+    // checks.md §6.4, §7
+    let why = "Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or \
+               'enable_local_script_checks' to true";
+    assert_eq!(refused(script()), format!("a: check \"k\": {why}"));
+    let scripts = Scripts {
+        local: true,
+        ..Scripts::default()
+    };
+    assert!(check_files(vec![file("a", script())], scripts).is_ok());
+    let os = own("o", "", json!({"OSService": "x", "Interval": "1s"}));
+    assert_eq!(refused(os), "a: check \"o\": not implemented");
+    let mut web = service("", "web", &[]);
+    web.check = def_of(json!({"HTTP": "http://x"}));
+    let text = "a: service \"web\": Invalid check: Interval must be > 0";
+    assert!(refused(web.into()).starts_with(text));
     assert_eq!(
         refused(service("", "", &[]).into()),
         "a: service \"\": Missing service name"
@@ -169,14 +180,21 @@ fn a_definition_that_is_refused_names_its_file() {
 fn a_check_for_a_service_that_is_not_in_the_files() {
     let defs = || vec![file("a", check("k", "web")), file("a", check("l", ""))];
     let why = "a: check \"k\": ServiceID \"web\" does not exist";
-    let refused = register(&mut Local::default(), defs(), at(0), true).err();
+    let refused = register(
+        &mut Local::default(),
+        defs(),
+        Scripts::default(),
+        at(0),
+        true,
+    )
+    .err();
     assert_eq!(refused, Some(Refusal::Invalid(why.to_owned())));
-    let warnings = check_files(defs()).unwrap();
+    let warnings = check_files(defs(), Scripts::default()).unwrap();
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].starts_with(why), "{warnings:?}");
     let mut local = Local::default();
     put(&mut local, service("", "web", &[])).unwrap();
     let mut local = restarted(&local);
-    let done = register(&mut local, defs(), at(0), true).unwrap();
+    let done = register(&mut local, defs(), Scripts::default(), at(0), true).unwrap();
     assert_eq!((done.1.len(), &*ids(&local)), (0, "web k l"));
 }

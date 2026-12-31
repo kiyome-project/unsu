@@ -262,7 +262,7 @@ pub(crate) fn take(map: &mut Map) -> Result<Vec<Definition>, ConfigError> {
         body.as_object_mut().map(|body| body.remove("Check"));
         let checks = body.get_mut("Checks").and_then(Value::as_array_mut);
         for check in checks.into_iter().flatten() {
-            durations(&path, check)?;
+            as_typed(&path, check)?;
         }
         let service: ServiceDefinition = typed(&path, body)?;
         all.push(ServiceDefinition { token, ..service }.into());
@@ -275,7 +275,7 @@ pub(crate) fn take(map: &mut Map) -> Result<Vec<Definition>, ConfigError> {
             _ => String::new(),
         };
         let mut check = Value::Object(check);
-        durations(&path, &mut check)?;
+        as_typed(&path, &mut check)?;
         all.push(Definition::Check(Box::new(CheckDefinition {
             service_id,
             token,
@@ -318,8 +318,9 @@ fn token(path: &str, node: &mut Node) -> Result<String, ConfigError> {
     })
 }
 
-/// Turns the durations of `check` into nanoseconds, as its type has them.
-fn durations(path: &str, check: &mut Value) -> Result<(), ConfigError> {
+/// Turns the durations of `check` into nanoseconds, as its type has them, and gives H2PING its TLS,
+/// unless the file turns it off (checks.md §5.4).
+fn as_typed(path: &str, check: &mut Value) -> Result<(), ConfigError> {
     let durations = CHECK.iter().filter(|f| matches!(f.1, Of(Dur)));
     for Field(name, _) in durations {
         if let Some(value) = check.get_mut(*name) {
@@ -327,6 +328,11 @@ fn durations(path: &str, check: &mut Value) -> Result<(), ConfigError> {
             let time = parse_duration(&format!("{path}.{name}"), text)?;
             *value = i64::try_from(time.as_nanos()).unwrap_or(i64::MAX).into();
         }
+    }
+    if let Value::Object(check) = check
+        && check.get("H2PING").is_some_and(|ping| ping != "")
+    {
+        check.entry("H2PingUseTLS").or_insert(Value::Bool(true));
     }
     Ok(())
 }
