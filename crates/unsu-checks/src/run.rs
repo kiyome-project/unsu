@@ -83,7 +83,8 @@ pub struct Place {
 }
 
 impl Places {
-    /// `network` places for probes of the network, and 64 for programs.
+    /// `network` places for probes of the network, and 64 for programs. A run of a probe can have
+    /// [`SOCKETS`](crate::SOCKETS) open, so a quarter of the open files is `files / 4 / SOCKETS` places.
     #[must_use]
     pub fn new(network: usize) -> Self {
         Self {

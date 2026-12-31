@@ -1,5 +1,6 @@
 //! The network, behind a trait (CHK-002).
 
+use std::collections::VecDeque;
 use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -11,8 +12,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::Tls;
 use crate::out::system;
@@ -24,6 +24,10 @@ const LOOKUPS: usize = 64;
 
 /// The most addresses of a name that are tried.
 const ADDRESSES: usize = 8;
+
+/// The most sockets that one run has open at a time: that many addresses of a name are tried beside each other.
+/// Who bounds the runs by the number of open files ([`Places::new`](crate::Places::new)) counts with it.
+pub const SOCKETS: usize = 2;
 
 /// How long an address may take until the next one is tried beside it (RFC 8305 §5).
 const NEXT_ADDRESS: Duration = Duration::from_millis(250);
@@ -64,7 +68,8 @@ pub trait Net: Send + Sync {
     fn udp<'a>(&'a self, host: &'a str, port: u16) -> Dialed<'a, (UdpSocket, SocketAddr)>;
 }
 
-type Resolve = dyn Fn(&str) -> io::Result<Vec<IpAddr>> + Send + Sync;
+/// The addresses of a name; their ports do not count.
+type Resolve = dyn Fn(&str) -> io::Result<Vec<SocketAddr>> + Send + Sync;
 
 /// The network of the system.
 pub struct System {
@@ -75,8 +80,7 @@ pub struct System {
 impl Default for System {
     fn default() -> Self {
         Self::with_resolver(|host| {
-            let all = std::net::ToSocketAddrs::to_socket_addrs(&(host, 0))?;
-            Ok(all.map(|a| a.ip()).collect())
+            Ok(std::net::ToSocketAddrs::to_socket_addrs(&(host, 0))?.collect())
         })
     }
 }
@@ -84,7 +88,7 @@ impl Default for System {
 impl System {
     /// `resolve` may block.
     fn with_resolver(
-        resolve: impl Fn(&str) -> io::Result<Vec<IpAddr>> + Send + Sync + 'static,
+        resolve: impl Fn(&str) -> io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
     ) -> Self {
         Self {
             lookups: Arc::new(Semaphore::new(LOOKUPS)),
@@ -94,7 +98,7 @@ impl System {
 
     async fn addresses(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, DialError> {
         let error = |why: &str| DialError::Lookup(format!("lookup {host}: {why}"));
-        if let Ok(ip) = host.parse() {
+        if let Ok(ip) = host.parse::<IpAddr>() {
             return Ok(vec![SocketAddr::new(ip, port)]);
         }
         let place = Arc::clone(&self.lookups).acquire_owned().await;
@@ -121,38 +125,52 @@ impl System {
         if found.is_empty() {
             return Err(error("no such host"));
         }
-        Ok(found
-            .into_iter()
-            .map(|ip| SocketAddr::new(ip, port))
-            .collect())
+        // With the zone that an address of IPv6 can have.
+        for peer in &mut found {
+            peer.set_port(port);
+        }
+        Ok(found)
     }
 
     async fn connect(&self, host: &str, port: u16) -> Result<Tcp, DialError> {
         let mut rest = self.addresses(host, port).await?.into_iter();
-        // Ends all when it is dropped.
-        let mut dials = JoinSet::new();
+        let mut dials = VecDeque::new();
         let mut first = None;
         loop {
             if let Some(peer) = rest.next() {
-                dials.spawn(async move { (peer, TcpStream::connect(peer).await) });
-            }
-            let next = tokio::time::sleep(NEXT_ADDRESS);
-            tokio::select! {
-                Some(done) = dials.join_next() => match done {
-                    Ok((peer, Ok(stream))) => {
-                        return Ok(Tcp { stream: Box::new(stream), peer });
-                    }
-                    Ok((peer, Err(e))) => {
-                        let first = &mut first;
-                        first.get_or_insert(DialError::Connect(peer, e));
-                    }
-                    Err(_) => {}
-                },
-                () = next, if rest.len() > 0 => {}
-                else => {
-                    let none = || DialError::Lookup(format!("lookup {host}: no such host"));
-                    return Err(first.unwrap_or_else(none));
+                if dials.len() == SOCKETS {
+                    // It had its time, and is closed now.
+                    dials.pop_front();
                 }
+                dials.push_back((peer, Box::pin(TcpStream::connect(peer))));
+            }
+            if dials.is_empty() {
+                let none = || DialError::Lookup(format!("lookup {host}: no such host"));
+                return Err(first.unwrap_or_else(none));
+            }
+            let one = poll_fn(|cx| {
+                for (i, (peer, dial)) in dials.iter_mut().enumerate() {
+                    if let Poll::Ready(done) = dial.as_mut().poll(cx) {
+                        return Poll::Ready((i, *peer, done));
+                    }
+                }
+                Poll::Pending
+            });
+            let one = if rest.len() > 0 {
+                timeout(NEXT_ADDRESS, one).await.ok()
+            } else {
+                Some(one.await)
+            };
+            match one {
+                Some((_, peer, Ok(stream))) => {
+                    let stream = Box::new(stream);
+                    return Ok(Tcp { stream, peer });
+                }
+                Some((i, peer, Err(e))) => {
+                    dials.remove(i);
+                    first.get_or_insert(DialError::Connect(peer, e));
+                }
+                None => {}
             }
         }
     }
@@ -385,9 +403,14 @@ impl AsyncWrite for Seen {
 
 #[cfg(test)]
 mod tests {
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpSocket};
+    use tokio::task::JoinSet;
 
     use super::*;
+
+    fn at(ip: [u8; 4]) -> SocketAddr {
+        (ip, 0).into()
+    }
 
     fn text(e: &DialError) -> String {
         said("tcp", e)
@@ -422,7 +445,7 @@ mod tests {
             if host == "dead" {
                 gate();
             }
-            Ok(vec![[127, 0, 0, 1].into()])
+            Ok(vec![at([127, 0, 0, 1])])
         }));
         let mut runs = JoinSet::new();
         for _ in 0..1000 {
@@ -459,7 +482,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let found = |ips: &'static [[u8; 4]]| {
-            System::with_resolver(move |_| Ok(ips.iter().map(|ip| (*ip).into()).collect()))
+            System::with_resolver(move |_| Ok(ips.iter().map(|ip| at(*ip)).collect()))
         };
         // Only the last one listens.
         let net = found(&[[127, 0, 0, 3], [127, 0, 0, 2], [127, 0, 0, 1]]);
@@ -475,8 +498,8 @@ mod tests {
         // Not more than eight.
         let many = |n| {
             System::with_resolver(move |_| {
-                let mut ips = vec![[127, 0, 0, 2].into(); n];
-                ips.push([127, 0, 0, 1].into());
+                let mut ips = vec![at([127, 0, 0, 2]); n];
+                ips.push(at([127, 0, 0, 1]));
                 Ok(ips)
             })
         };
@@ -508,5 +531,59 @@ mod tests {
         let net = System::with_resolver(|_| Err(io::Error::other("Try again")));
         let e = net.udp("h", 1).await.err().unwrap();
         assert_eq!(said("udp", &e), "dial udp: lookup h: try again");
+    }
+
+    /// How many dials of this machine to `port` hang (`proc_net_tcp(5)`: they are in state 2).
+    fn dials(port: u16) -> usize {
+        let all = std::fs::read_to_string("/proc/net/tcp").unwrap();
+        let end = format!(":{port:04X} 02 ");
+        all.lines().filter(|l| l.contains(&end)).count()
+    }
+
+    // req: CHK-002 (ruling M11-Q13)
+    #[tokio::test]
+    async fn a_run_has_two_sockets_at_most() {
+        // A dial to a queue that is full hangs.
+        let listener = TcpSocket::new_v4().unwrap();
+        listener.bind(at([127, 0, 0, 1])).unwrap();
+        let listener = listener.listen(0).unwrap();
+        let peer = listener.local_addr().unwrap();
+        let mut fill = Vec::new();
+        while let Ok(stream) = timeout(NEXT_ADDRESS, TcpStream::connect(peer)).await {
+            fill.push(stream.unwrap());
+        }
+        let started = Instant::now();
+        let net = System::with_resolver(|_| Ok(vec![at([127, 0, 0, 1]); 8]));
+        let mut run = net.tcp("h", peer.port());
+        let mut most = 0;
+        while started.elapsed() < 9 * NEXT_ADDRESS {
+            let tick = timeout(Duration::from_millis(20), &mut run).await;
+            assert!(tick.is_err());
+            most = most.max(dials(peer.port()));
+        }
+        assert_eq!(most, SOCKETS);
+        // An address that listens is reached behind some that hang.
+        let good = TcpListener::bind(("127.0.0.2", peer.port())).await.unwrap();
+        let net = System::with_resolver(|_| {
+            let mut all = vec![at([127, 0, 0, 1]); 4];
+            all.push(at([127, 0, 0, 2]));
+            Ok(all)
+        });
+        let tcp = net.tcp("h", peer.port()).await.unwrap();
+        assert_eq!(tcp.peer, good.local_addr().unwrap());
+        drop(run);
+        assert_eq!(dials(peer.port()), 0);
+    }
+
+    // req: CHK-002
+    #[tokio::test]
+    async fn the_zone_of_an_address_stays() {
+        let with_zone = std::net::SocketAddrV6::new([0xfe80, 0, 0, 0, 0, 0, 0, 1].into(), 0, 0, 1);
+        let net = System::with_resolver(move |host| {
+            assert_eq!(host, "fe80::1%lo");
+            Ok(vec![with_zone.into()])
+        });
+        let found = net.addresses("fe80::1%lo", 9).await.unwrap();
+        assert_eq!(found[0].to_string(), "[fe80::1%1]:9");
     }
 }

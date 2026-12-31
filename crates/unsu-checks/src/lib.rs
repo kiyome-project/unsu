@@ -17,7 +17,7 @@ mod ttl;
 mod udp;
 
 pub use count::{Counter, Critical};
-pub use net::{DialError, Dialed, Net, Stream, System, Tcp};
+pub use net::{DialError, Dialed, Net, SOCKETS, Stream, System, Tcp};
 pub use plan::{OUTPUT_MAX, Plan, Probe, Tls};
 #[cfg(any(test, feature = "test"))]
 pub use run::{Answer, End, Fixed, Ran};
