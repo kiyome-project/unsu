@@ -124,7 +124,7 @@ pub(crate) fn timed_out(timeout: Duration, tail: Tail) -> String {
 }
 
 /// `1m30s`, `2s`, `500ms`: the times of the API.
-fn time(time: Duration) -> String {
+pub(crate) fn time(time: Duration) -> String {
     if time < Duration::from_secs(1) {
         return format!("{}ms", time.as_secs_f64() * 1000.0);
     }
