@@ -10,7 +10,7 @@ Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.ya
 
 `fixtures/server/m11/` has one script for each case on top of `server/m9/lab.py`; what a run saw is in `logs/CASE-RUN.txt`. Every run has an `--internal` podman network of its own, 10.92.131.0/24 and up, with static addresses. `target.py` is what the checks are pointed at: HTTP, HTTPS, gRPC, HTTP/2 and UDP with an answer by plan, and ports that hang, close, reset or talk rubbish. `fakedocker.py` answers the routes of Docker's public API. `bench.py` starts the target, and reads `/v1/agent/checks` 10 to 30 times a second: times of the agent's side are good to 0.1 s, times of a request to some milliseconds.
 
-**The machine was busy.** Each log has a line every 10 s with the load (10 to 17 over all runs, on 14 cores) and by how much a sleep of 100 ms was late (40 ms at worst). Every time below was the same in both runs within what it is rounded to.
+**The machine was busy.** Each log has a line every 10 s with the load (9 to 17 over all runs, on 14 cores) and by how much a sleep of 100 ms was late (40 ms at worst). Every time below was the same in both runs within what it is rounded to.
 
 | Script | Section |
 |---|---|
