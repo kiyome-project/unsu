@@ -73,7 +73,8 @@ pub async fn send_call(
         .body(())?;
     let mut ready = send.clone().ready().await?;
     let (response, mut stream) = ready.send_request(request, false)?;
-    stream.send_data(Bytes::from(body), true)?;
+    // One that is refused before the message is out takes it no more, but has its answer.
+    drop(stream.send_data(Bytes::from(body), true));
     Ok((response, stream))
 }
 

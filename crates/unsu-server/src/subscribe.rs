@@ -75,7 +75,7 @@ impl Default for StreamLimits {
 
 /// The subscriptions of all clients.
 pub(crate) struct Subscribers {
-    limits: StreamLimits,
+    pub(crate) limits: StreamLimits,
     ips: IpSlots,
     free: Arc<Semaphore>,
     /// The lines for one that asks too much, for all that do, and for this server being late.

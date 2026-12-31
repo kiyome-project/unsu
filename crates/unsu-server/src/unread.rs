@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 
 /// How many refusals may wait before nothing more is read (unsu value).
 // ruling: M10-Q25
-const MOST: usize = 64;
+pub(crate) const MOST: usize = 64;
 
 /// The most bytes that are read before the calls in them are looked at (unsu value): some 100 calls.
 // ruling: M10-Q25
