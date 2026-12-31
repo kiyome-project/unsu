@@ -151,6 +151,20 @@ fn a_wrong_definition_is_refused_with_its_place() {
             "service { token = \"s3cret\", Token = \"s3cret\" }",
             "is there twice",
         ),
+        (
+            "service { name = \"a\", proxy { config = \"s3cret\" } }",
+            "'service.proxy.config' expected a map or struct, got \"string\"",
+        ),
+        (
+            "service { name = \"a\", proxy { upstreams = [{ config = \"s3cret\" }] } }",
+            "'service.proxy.upstreams[0].config' expected a map or struct, got \"string\"",
+        ),
+        (
+            "service { name = \"a\", proxy { envoy_extensions = [{ arguments = \"s3cret\" }] } }",
+            "'service.proxy.envoy_extensions[0].arguments' expected a map or struct",
+        ),
+        // Too large for its field, of which the parser quotes the value.
+        ("service { name = \"a\", port = 1e30 }", "service.port"),
         // The recorded texts of `unsu services`, for which it is the same code.
         (
             "service { name = \"a\", kind = \"connect-proxy\" }",

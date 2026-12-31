@@ -170,13 +170,14 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     } else {
         Map::new()
     };
-    // Whether the source sets the gossip key.
+    // Whether the source sets the gossip key, and the token of a definition.
     let mut add = |mut later: Map, name: &str, lists: Lists, report: &mut Report| {
         let found = keys::check(&mut later, "", report).and_then(|()| services::take(&mut later));
         let found = found.map_err(|e| ConfigError::Key {
             source_name: name.to_owned(),
             error: Box::new(e),
         })?;
+        let token = found.iter().any(Definition::has_token);
         report
             .definitions
             .extend(found.into_iter().map(|def| InFile {
@@ -185,13 +186,18 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             }));
         let key = later.contains_key("encrypt");
         merge(&mut tree, later, lists);
-        Ok::<_, ConfigError>(key)
+        Ok::<_, ConfigError>((key, token))
     };
     let mut file = |path: &Path, format: Format, report: &mut Report| {
         let name = path.display().to_string();
-        if add(read(path, &name, format)?, &name, Lists::Append, report)? {
-            expose(path, "the gossip key (encrypt)", report);
-        }
+        let (key, token) = add(read(path, &name, format)?, &name, Lists::Append, report)?;
+        let secrets = match (key, token) {
+            (true, true) => "the gossip key (encrypt) and the token of a service or check",
+            (true, false) => "the gossip key (encrypt)",
+            (false, true) => "the token of a service or check",
+            (false, false) => return Ok(()),
+        };
+        expose(path, secrets, report);
         Ok::<_, ConfigError>(())
     };
     for source in &s.sources {
@@ -217,22 +223,28 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             Source::Hcl(_) => {}
         }
     }
-    let mut typed = add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
+    let (mut key, mut token) = add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
     for source in &s.sources {
         if let Source::Hcl(text) = source {
-            typed |= add(
-                tree::parse_hcl(text, "-hcl")?,
-                "-hcl",
-                Lists::Append,
-                &mut report,
-            )?;
+            let tree = tree::parse_hcl(text, "-hcl")?;
+            let found = add(tree, "-hcl", Lists::Append, &mut report)?;
+            key |= found.0;
+            token |= found.1;
         }
     }
-    if typed {
+    if key {
         // unsu text
         report.exposed.push(
             "every user of this host can read the command line, which holds the gossip key \
              (-encrypt or -hcl): set encrypt in a file with mode 0600"
+                .to_owned(),
+        );
+    }
+    if token {
+        // unsu text
+        report.exposed.push(
+            "every user of this host can read the command line, which holds the token of a service \
+             or check (-hcl): define it in a file with mode 0600"
                 .to_owned(),
         );
     }

@@ -6,6 +6,7 @@ use indexmap::IndexMap;
 use unsu_config::{Definition, InFile};
 use unsu_state::fold;
 
+use crate::local::{NEVER_DROPPED, never_dropped};
 use crate::{Change, Local, Now, Refusal, Source};
 
 /// Checks `defs` as the start of an agent does, and gives its warnings. A check may be for a service that
@@ -18,12 +19,18 @@ pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
         monotonic: Duration::ZERO,
         wall: 0,
     };
-    // What `register` logs, the start says.
+    let without = defs.iter().filter(|new| never_dropped(&new.def) > 0);
+    let without: Vec<_> = without
+        .map(|new| format!("{new}: {NEVER_DROPPED}"))
+        .collect();
+    // It logs the same.
     let quiet = tracing::subscriber::NoSubscriber::default();
     let done = tracing::subscriber::with_default(quiet, || {
         register(&mut Local::default(), defs, now, false)
     });
-    Ok(done?.1)
+    let (_, mut warnings) = done?;
+    warnings.extend(without);
+    Ok(warnings)
 }
 
 /// Registers `defs` in `local`, which has what was stored, and gives the warnings. Of two with the same
@@ -67,13 +74,18 @@ pub(crate) fn register(
             ));
         } else {
             for (id, _) in more.checks.iter().filter(|(_, new)| new.is_some()) {
-                if let Some(old) = before.check(id).filter(|c| api(c.source)) {
-                    // unsu text
-                    warnings.push(format!(
-                        "{name} counts, and the check {:?} that was registered over the API is dropped",
-                        old.id
-                    ));
-                }
+                let Some(old) = before.check(id) else {
+                    continue;
+                };
+                let of = old.service.as_ref().and_then(|id| before.service(id));
+                let of = of.map_or("", |s| &s.service.id);
+                // unsu texts
+                let why = if api(old.source) {
+                    "that was registered over the API is dropped".to_owned()
+                } else {
+                    format!("of the service {of:?} does not")
+                };
+                warnings.push(format!("{name} counts, and the check {:?} {why}", old.id));
             }
         }
         change.merge(more);

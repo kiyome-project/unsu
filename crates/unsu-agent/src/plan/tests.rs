@@ -433,6 +433,9 @@ fn tags_that_find_no_room_are_not_taken_over() {
         let s = r.services.iter_mut().find(|s| s.id == id).unwrap();
         s.tags = tag(len);
     }
+    // With only one subscriber, `tracing` asks the thread that logs first, which can be that of
+    // another test, whether anybody wants the line, and keeps the answer.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let file = tempfile::NamedTempFile::new().unwrap();
     let log = tracing_subscriber::fmt()
         .with_writer(file.reopen().unwrap())

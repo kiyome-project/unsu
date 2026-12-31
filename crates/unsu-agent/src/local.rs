@@ -366,11 +366,9 @@ impl Local {
         let mut next = self.clone();
         // Maintenance can bring it above: what makes it smaller is taken all the same.
         let most = SIZE_MAX.max(self.size);
-        let after = |c: &CheckType| usize::from(c.deregister_critical_service_after != 0);
-        let (id, checks, change) = match def {
+        let checks = never_dropped(&def);
+        let (id, change) = match def {
             Definition::Service(def) => {
-                let checks = def.checks.iter().flatten().chain([&def.check]);
-                let checks = checks.map(after).sum::<usize>();
                 let id = if def.id.is_empty() {
                     &def.name
                 } else {
@@ -378,7 +376,7 @@ impl Local {
                 };
                 let id = id.clone();
                 let change = next.add_service(*def, replace_checks, source, now, most)?;
-                (id, checks, change)
+                (id, change)
             }
             Definition::Check(def) => {
                 let c = &def.check;
@@ -387,18 +385,12 @@ impl Local {
                 } else {
                     &c.check_id
                 };
-                let (id, checks) = (id.clone(), after(c));
-                (id, checks, next.add_own_check(*def, source, now)?)
+                (id.clone(), next.add_own_check(*def, source, now)?)
             }
         };
         fits(next.size, most)?;
         if checks > 0 {
-            // unsu text
-            tracing::warn!(
-                of = ?format!("{id:.512}"),
-                checks,
-                "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays"
-            );
+            tracing::warn!(of = ?format!("{id:.512}"), checks, "{NEVER_DROPPED}");
         }
         *self = next;
         Ok(change)
@@ -1123,6 +1115,22 @@ impl Local {
     }
 }
 
+/// unsu text
+pub(crate) const NEVER_DROPPED: &str =
+    "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays";
+
+/// How many checks of `def` have a `DeregisterCriticalServiceAfter`.
+pub(crate) fn never_dropped(def: &Definition) -> usize {
+    let has = |c: &&CheckType| c.deregister_critical_service_after != 0;
+    match def {
+        Definition::Service(s) => {
+            let checks = s.checks.iter().flatten().chain([&s.check]);
+            checks.filter(has).count()
+        }
+        Definition::Check(c) => usize::from(has(&&c.check)),
+    }
+}
+
 /// Refuses a registration that brings the size to `size` when `most` is allowed.
 fn fits(size: usize, most: usize) -> Result<(), Refusal> {
     if size <= most {
@@ -1192,11 +1200,22 @@ fn unknown(what: &str, id: &str) -> Refusal {
 }
 
 /// The larger of its two forms: unsu's servers bound an answer by the size of its JSON (ruling
-/// M8-Q10). And its token, as for a check.
+/// M8-Q10). And what its elements take in memory (ruling M9-Q21), and its token, as for a check.
 fn service_size(s: &Service) -> usize {
     let json = serde_json::to_vec(&s.service).map_or(0, |b| b.len());
     let sent = kiyome_codec::to_vec(&s.service).map_or(0, |b| b.len().max(json));
-    sent + s.token.expose().len()
+    let elements = serde_json::to_value(&s.service).map_or(0, |v| elements(&v));
+    sent + elements.saturating_mul(COPY) + s.token.expose().len()
+}
+
+/// How many elements `value` has in its lists and maps. An entry of a map counts three times: its key,
+/// its value, and its place, for which a map keeps room ahead.
+fn elements(value: &serde_json::Value) -> usize {
+    match value {
+        serde_json::Value::Array(all) => all.iter().map(|v| 1 + elements(v)).sum(),
+        serde_json::Value::Object(all) => all.values().map(|v| 3 + elements(v)).sum(),
+        _ => 0,
+    }
 }
 
 /// The bytes of `text` in JSON, without its quotes; never less than it has itself.

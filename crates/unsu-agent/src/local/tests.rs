@@ -580,15 +580,15 @@ fn all_of_it_has_a_limit() {
     assert!(text.contains(&SIZE_MAX.to_string()), "{text}");
     // One byte below the limit, exactly at it, and one more.
     let mut exact = service("", "exact", &[]);
-    exact.tags = tag(SIZE_MAX - 1000);
+    exact.tags = tag(SIZE_MAX - 4_000);
     put(&mut l, exact.clone()).unwrap();
-    exact.tags = tag(SIZE_MAX - 1000 + SIZE_MAX - l.size);
+    exact.tags = tag(SIZE_MAX - 4_000 + SIZE_MAX - l.size);
     put(&mut l, exact.clone()).unwrap();
     assert_eq!(l.size, SIZE_MAX);
     exact.tags.as_mut().unwrap()[0].push('t');
     refused(&mut l, exact);
     l.deregister("exact").unwrap();
-    big.tags = tag(SIZE_MAX / 2 - 1_500);
+    big.tags = tag(SIZE_MAX / 2 - 3_500);
     put(&mut l, big.clone()).unwrap();
     // Once more takes no more room.
     put(&mut l, big).unwrap();
@@ -597,13 +597,13 @@ fn all_of_it_has_a_limit() {
         let check = kiyome_codec::to_vec(&l.sent_check("c", "n").unwrap()).unwrap();
         service.len() + check.len()
     };
-    assert!(l.size.abs_diff(real) < 1000, "{} {real}", l.size);
+    assert!(l.size.abs_diff(real) < 4_000, "{} {real}", l.size);
     // By hand: 700 for the keys, the ID and name of the check, those of the service, its tags.
     let mut c = Check::clone(l.check("c").unwrap());
     "note".clone_into(&mut c.notes);
     let own = "c".len() + c.name.len() + "note".len();
     // Each of the three texts of the service is one more in memory (ruling M9-Q20).
-    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 1_500) + 3 * 48;
+    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 3_500) + 3 * 48;
     assert_eq!(l.check_size(&c), 700 + own + copies);
     // A beat counts all the same.
     let output = "o".repeat(4_000);
@@ -805,7 +805,50 @@ fn a_short_body_does_not_take_hundreds_of_megabytes() {
         def.checks = Some(many(2));
         put(&mut l, def).unwrap();
     }
-    assert!(l.size < SIZE_MAX / 5, "{}", l.size);
+    assert!(l.size < SIZE_MAX / 4, "{}", l.size);
+}
+
+// req: AE-001, AE-002 (ruling M9-Q21)
+#[test]
+fn many_short_elements_count_as_they_are_in_memory() {
+    let proxy = |text: String| {
+        let proxy = format!(r#"{{"DestinationServiceName": "x", {text}}}"#);
+        (r#""Kind": "connect-proxy", "Port": 1, "Proxy""#, proxy)
+    };
+    let many = |count: usize, one: &str| vec![one; count].join(",");
+    let ports = (1..=3_000).map(|i| format!(r#"{{"DestinationName": "d", "LocalBindPort": {i}}}"#));
+    let ports: Vec<_> = ports.collect();
+    let keys: Vec<_> = (0..30_000).map(|i| format!(r#""{i:x}": 1"#)).collect();
+    for (key, value) in [
+        (r#""Tags""#, format!("[{}]", many(32_000, r#""a""#))),
+        proxy(format!(r#""Config": {{{}}}"#, keys.join(","))),
+        proxy(format!(r#""Config": {{"a": [{}]}}"#, many(60_000, "1"))),
+        proxy(format!(r#""Config": {{"a": [{}]}}"#, many(20_000, "{}"))),
+        proxy(format!(r#""Upstreams": [{}]"#, ports.join(","))),
+    ] {
+        let mut l = Local::default();
+        // When only their bytes counted, 261 of the first fitted and took 460 MB.
+        let taken = (0..100).take_while(|i| {
+            let body = format!(r#"{{"Name": "s{i}", {key}: {value}}}"#);
+            let def: ServiceDefinition = serde_json::from_str(&body).unwrap();
+            put(&mut l, def).is_ok()
+        });
+        let taken = taken.count();
+        assert!((5..40).contains(&taken), "{taken} of {key} {value:.60}");
+    }
+    // By hand: two texts in a list, and a map with one entry.
+    let mut web = service("", "web", &[]);
+    let before = l_of(&web).size;
+    web.tags = Some(vec!["a".to_owned(), "b".to_owned()]);
+    web.meta = Some([("k".to_owned(), "v".to_owned())].into_iter().collect());
+    let bytes = r#"["a","b"]"#.len() + r#"{"k":"v"}"#.len() - 2 * "null".len();
+    assert!((l_of(&web).size - before).abs_diff(bytes + 5 * 48) < 5);
+}
+
+fn l_of(def: &ServiceDefinition) -> Local {
+    let mut l = Local::default();
+    put(&mut l, def.clone()).unwrap();
+    l
 }
 
 // req: AE-002 (ruling M9-Q20)
@@ -868,7 +911,7 @@ fn what_leaves_makes_room_for_what_comes() {
     let mut l = Local::default();
     let mut def = service("", "web", &["a", "b"]);
     for check in def.checks.as_mut().unwrap() {
-        check.notes = "n".repeat(SIZE_MAX / 2 - 2_000);
+        check.notes = "n".repeat(SIZE_MAX / 2 - 3_500);
     }
     put(&mut l, def.clone()).unwrap();
     // Neither the new tags nor the new check fit beside the old notes.

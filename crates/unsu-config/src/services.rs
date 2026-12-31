@@ -36,7 +36,7 @@ enum Shape {
 struct Field(&'static str, Shape);
 
 use Shape::{Enterprise, Lists, Many, Named, Of, One, Token};
-use Ty::{Any, Bool, Dur, Int, List, Str, StrMap};
+use Ty::{Bool, Dur, Int, List, Obj, Str, StrMap};
 
 // config.md §6; the names of the JSON: http-api.md §9.20
 static SERVICE: [Field; 21] = [
@@ -122,7 +122,7 @@ static PROXY: [Field; 15] = [
     Field("LocalServiceSocketPath", Of(Str)),
     Field("Mode", Of(Str)),
     Field("MutualTLSMode", Of(Str)),
-    Field("Config", Of(Any)),
+    Field("Config", Of(Obj)),
     Field("Upstreams", Many(&UPSTREAM)),
     Field("MeshGateway", One(&MESH_GATEWAY)),
     Field("Expose", One(&EXPOSE)),
@@ -142,7 +142,7 @@ static UPSTREAM: [Field; 13] = [
     Field("LocalBindPort", Of(Int)),
     Field("LocalBindSocketPath", Of(Str)),
     Field("LocalBindSocketMode", Of(Str)),
-    Field("Config", Of(Any)),
+    Field("Config", Of(Obj)),
     Field("MeshGateway", One(&MESH_GATEWAY)),
 ];
 static EXPOSE: [Field; 2] = [Field("Checks", Of(Bool)), Field("Paths", Many(&PATH))];
@@ -167,7 +167,7 @@ static ACCESS_LOGS: [Field; 6] = [
 static EXTENSION: [Field; 5] = [
     Field("Name", Of(Str)),
     Field("Required", Of(Bool)),
-    Field("Arguments", Of(Any)),
+    Field("Arguments", Of(Obj)),
     Field("ConsulVersion", Of(Str)),
     Field("EnvoyVersion", Of(Str)),
 ];
@@ -201,6 +201,14 @@ impl Definition {
             Self::Check(c) => (&c.check.check_id, &c.check.name),
         };
         if id.is_empty() { name } else { id }
+    }
+
+    pub(crate) fn has_token(&self) -> bool {
+        let token = match self {
+            Self::Service(s) => &s.token,
+            Self::Check(c) => &c.token,
+        };
+        !token.is_empty()
     }
 }
 
@@ -324,7 +332,9 @@ fn durations(path: &str, check: &mut Value) -> Result<(), ConfigError> {
 }
 
 fn typed<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, ConfigError> {
-    serde_json::from_value(body).map_err(|e| ConfigError::Invalid(format!("{path}: {e}")))
+    // Without the text of the parser, which can quote a secret.
+    let wrong = |_| ConfigError::Invalid(format!("{path}: a value has the wrong type"));
+    serde_json::from_value(body).map_err(wrong)
 }
 
 /// `id` and `ID`: which one counts is not to be seen. unsu text
@@ -501,7 +511,7 @@ fn object(
 fn value(path: &str, mut node: Node, shape: &'static Shape) -> Result<Option<Value>, ConfigError> {
     let value = match shape {
         // Free in form: a `null` is sent as it stands.
-        Of(ty @ (Any | StrMap)) => {
+        Of(ty @ (Obj | StrMap)) => {
             check_type(path, *ty, &mut node)?;
             plain(node)
         }

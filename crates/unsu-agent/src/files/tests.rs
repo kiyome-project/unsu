@@ -50,6 +50,7 @@ fn of_two_with_the_same_id_the_last_counts() {
         [
             "a: service \"web\" does not count: b: service \"WEB\" has the same ID",
             "a: check \"k\" does not count: b: check \"K\" has the same ID",
+            "b: check \"K\" counts, and the check \"k\" of the service \"WEB\" does not",
         ]
     );
     assert_eq!(ids(&local), "WEB b-c K own");
@@ -101,6 +102,43 @@ fn a_file_counts_before_what_the_api_registered() {
         (Status::Critical, Status::Passing)
     );
     assert!(change.checks["gone"].is_none());
+}
+
+// req: AE-002 (ruling M9-Q21)
+#[test]
+fn a_check_id_of_two_services_is_said() {
+    let defs = vec![
+        file("a", service("", "a", &["x", "y"])),
+        file("b", service("", "b", &["X"])),
+    ];
+    let mut local = Local::default();
+    let (_, warnings) = register(&mut local, defs.clone(), at(0), true).unwrap();
+    let text = "b: service \"b\" counts, and the check \"x\" of the service \"a\" does not";
+    assert_eq!(warnings, [text]);
+    assert_eq!(ids(&local), "a b X y");
+    assert_eq!(check_files(defs).unwrap(), [text]);
+}
+
+// req: AE-002, CHK-001 (ruling M9-Q21)
+#[test]
+fn what_has_no_effect_is_said_without_an_agent() {
+    let mut web = service("", "web", &["a", "b"]);
+    web.checks.as_mut().unwrap()[1].deregister_critical_service_after = 1;
+    let mut own = check("c", "");
+    if let Definition::Check(own) = &mut own {
+        own.check.deregister_critical_service_after = 1;
+    }
+    let warnings = check_files(vec![
+        file("a", web),
+        file("b", own),
+        file("b", check("d", "")),
+    ]);
+    let text = "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays";
+    let of = |what: &str| format!("{what}: {text}");
+    assert_eq!(
+        warnings.unwrap(),
+        [of("a: service \"web\""), of("b: check \"c\"")]
+    );
 }
 
 // req: AE-002, CHK-001
