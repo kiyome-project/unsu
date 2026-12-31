@@ -63,6 +63,10 @@ pub struct Config {
     pub dns: Dns,
     /// `http_config`.
     pub http_config: HttpConfig,
+    /// `enable_script_checks` (§4), false: checks that run programs come over the API and in files.
+    pub enable_script_checks: bool,
+    /// `enable_local_script_checks` (§4), false: such checks come in files.
+    pub enable_local_script_checks: bool,
     /// `disable_http_unprintable_char_filter` (http-api.md §9.3), false.
     pub disable_http_unprintable_char_filter: bool,
     /// `discovery_max_stale` (http-api.md §9.10); unset, 0 and below are zero, which is off.
@@ -1279,6 +1283,8 @@ pub(crate) fn build(
             block_endpoints: t.strings("http_config.block_endpoints"),
             use_cache: t.bool("http_config.use_cache").unwrap_or(true),
         },
+        enable_script_checks: t.bool("enable_script_checks").unwrap_or(false),
+        enable_local_script_checks: t.bool("enable_local_script_checks").unwrap_or(false),
         disable_http_unprintable_char_filter: t
             .bool("disable_http_unprintable_char_filter")
             .unwrap_or(false),

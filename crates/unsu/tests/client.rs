@@ -331,7 +331,8 @@ fn the_services_of_the_files_are_in_the_catalog() {
     let mut c = Agent::spawn(agent::ports(), &[&data_arg, &arg], dir.path());
     let (code, log) = c.ended();
     assert_eq!(code, Some(1), "{log}");
-    let why = "a.hcl: check \"k\": a check of the type script comes with a later version of unsu";
+    let why = "a.hcl: check \"k\": Scripts are disabled on this agent; to enable, configure \
+               'enable_script_checks' or 'enable_local_script_checks' to true";
     assert!(log.contains(why), "{log}");
     assert!(!data.join("agent").exists());
 }

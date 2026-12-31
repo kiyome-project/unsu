@@ -16,7 +16,9 @@ mod upstream;
 pub use cache::{Ask, Cache, Control, Figures, Hit};
 pub use client::{Client, Failed, NO_ADDRESSES};
 pub use files::check_files;
-pub use local::{Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Service, Source, Target};
+pub use local::{
+    Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Scripts, Service, Source, Target,
+};
 pub use node::{ClientNode, ClientOptions};
 pub use plan::{Op, Own, Remote, Unread, plan};
 pub use servers::{Choice, Group, choose};

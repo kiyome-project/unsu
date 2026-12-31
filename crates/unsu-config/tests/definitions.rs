@@ -129,6 +129,22 @@ check {
     );
 }
 
+// req: CHK-001 (checks.md §5.4)
+#[test]
+fn h2ping_has_tls_unless_it_is_turned_off() {
+    let hcl = "service { name = \"a\", checks = [{ h2ping = \"h:1\" }, { http = \"h\" }] }\n\
+               checks = [{ name = \"b\", h2ping = \"h:1\", h2ping_use_tls = false }, \
+               { name = \"c\", h2ping = \"h:1\", h2ping_use_tls = true }, { name = \"d\", h2ping = \"\" }]";
+    let all = defined(&[], hcl).unwrap();
+    let mut tls: Vec<_> = service(&all[0]).checks.iter().flatten().collect();
+    tls.extend(all[1..].iter().map(|def| match &def.def {
+        Definition::Check(def) => &def.check,
+        Definition::Service(_) => panic!("{def}"),
+    }));
+    let tls: Vec<_> = tls.iter().map(|c| c.h2_ping_use_tls).collect();
+    assert_eq!(tls, [true, false, false, true, false]);
+}
+
 // req: AE-002
 #[test]
 fn a_wrong_definition_is_refused_with_its_place() {

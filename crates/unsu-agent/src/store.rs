@@ -7,7 +7,6 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use redb::backends::FileBackend;
 use redb::{
@@ -15,10 +14,10 @@ use redb::{
     TableDefinition,
 };
 use serde::{Deserialize, Serialize};
-use unsu_checks::{State, Status};
+use unsu_checks::{Critical, State, Status};
 use unsu_config::Secret;
 use unsu_state::fold;
-use unsu_structs::NodeService;
+use unsu_structs::{CheckType, NodeService};
 
 use crate::local::{Kind, Last};
 use crate::{Change, Check, Local, Now, Refusal, Saved, Service, Source};
@@ -223,6 +222,9 @@ struct CheckRow {
     expires: i64,
     /// Absent for a check of a file.
     def: Option<CheckDef>,
+    /// Of a check of a file, whose service it is for; M9 stored only those of the node.
+    #[serde(default)]
+    service: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -233,8 +235,12 @@ struct CheckDef {
     service: Option<String>,
     token: String,
     alone: bool,
-    /// Nanoseconds; none for a maintenance mode.
+    /// Nanoseconds, if it has one.
     ttl: Option<u64>,
+    /// What it does, as it was registered, but for the texts above. None for a maintenance mode, and for
+    /// a check with nothing but its TTL, as M9 stored all.
+    #[serde(default)]
+    check: Option<CheckType>,
 }
 
 impl RedbStore {
@@ -388,8 +394,17 @@ impl RedbStore {
                 output: row.output,
             },
             expires: row.expires,
+            service: row.service,
         };
-        let check = row.def.map(|def| Check {
+        let Some(def) = row.def else {
+            return Some((last, None));
+        };
+        let check = def.check.or_else(|| def.ttl.map(only_ttl));
+        let kind = match &check {
+            Some(check) => Kind::after_restart(check, last.clone(), now).ok()?,
+            None => Kind::Maintenance,
+        };
+        let check = Check {
             id: def.id,
             name: def.name,
             notes: def.notes,
@@ -398,9 +413,11 @@ impl RedbStore {
             source: Source::Api,
             expires: last.expires,
             alone: def.alone,
-            kind: Kind::after_restart(def.ttl.map(Duration::from_nanos), last.clone(), now),
-        });
-        Some((last, check))
+            kind,
+            def: Arc::new(check.unwrap_or_default()),
+            critical: Critical::default(),
+        };
+        Some((last, Some(check)))
     }
 
     /// The row of `s`; none if a file has it.
@@ -413,29 +430,30 @@ impl RedbStore {
         own.then(|| kiyome_codec::to_vec(&row)).transpose()
     }
 
-    /// The row of `c`; none if it belongs to a service of a file, as it starts anew each time
-    /// (`agent.md` §6).
-    fn check_row(c: &Check) -> Result<Option<Vec<u8>>, kiyome_codec::Error> {
-        if c.source == Source::File && c.service.is_some() {
-            return Ok(None);
-        }
+    /// The row of `c`: of one of a file only its state, as the file has the rest.
+    fn check_row(c: &Check) -> Result<Vec<u8>, kiyome_codec::Error> {
+        let of_file = c.source == Source::File;
+        let ttl = c.ttl();
+        let ttl = ttl.map(|t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX));
+        let has_more =
+            !matches!(c.kind, Kind::Maintenance) && ttl.map(only_ttl).as_ref() != Some(&*c.def);
         let row = CheckRow {
             status: c.status().as_str().to_owned(),
             output: c.output().to_owned(),
             expires: c.expires,
-            def: (c.source == Source::Api).then(|| CheckDef {
+            service: c.service.clone().filter(|_| of_file),
+            def: (!of_file).then(|| CheckDef {
                 id: c.id.clone(),
                 name: c.name.clone(),
                 notes: c.notes.clone(),
                 service: c.service.clone(),
                 token: c.token.expose().to_owned(),
                 alone: c.alone,
-                ttl: c
-                    .ttl()
-                    .map(|t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX)),
+                ttl,
+                check: has_more.then(|| CheckType::clone(&c.def)),
             }),
         };
-        kiyome_codec::to_vec(&row).map(Some)
+        kiyome_codec::to_vec(&row)
     }
 
     fn write(db: &Database, rows: &[(Rows, &str, Option<Vec<u8>>)], synced: bool) -> Written {
@@ -450,6 +468,14 @@ impl RedbStore {
             };
         }
         Ok(tx.commit()?)
+    }
+}
+
+/// The definition of a check with this TTL and nothing else.
+fn only_ttl(ttl: u64) -> CheckType {
+    CheckType {
+        ttl: i64::try_from(ttl).unwrap_or(i64::MAX),
+        ..CheckType::default()
     }
 }
 
@@ -510,7 +536,7 @@ impl Store for RedbStore {
         }
         for (key, c) in &change.checks {
             let row = c.as_ref().map(|c| Self::check_row(c)).transpose();
-            rows.push((CHECKS, &**key, row.map_err(codec)?.flatten()));
+            rows.push((CHECKS, &**key, row.map_err(codec)?));
         }
         let mut slot = self.db.lock().unwrap_or_else(PoisonError::into_inner);
         let db = match slot.take() {

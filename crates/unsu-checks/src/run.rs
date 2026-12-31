@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, timeout};
 use tokio_util::task::AbortOnDropHandle;
-use tracing::warn;
+use tracing::{error, warn};
 
 use crate::docker::Docker;
 use crate::script::Scripts;
@@ -73,7 +73,12 @@ impl Runner {
     /// is forgotten.
     pub async fn stop(&self) {
         self.stops.send_replace(true);
-        let ended = timeout(Duration::from_secs(1), self.stops.closed()).await;
+        let ended = async {
+            self.stops.closed().await;
+            // A program that hangs is there longer than its run.
+            self.scripts.ended().await;
+        };
+        let ended = timeout(Duration::from_secs(1), ended).await;
         if ended.is_err() {
             // unsu text
             warn!("not all programs of checks have ended");
@@ -104,10 +109,13 @@ impl Runs for Runner {
                 // A task of its own: it holds the program to its timeout, and hears that the agent stops, also
                 // if nobody polls this.
                 let ended = AbortOnDropHandle::new(tokio::spawn(run)).await;
-                ended.unwrap_or_else(|e| State {
-                    status: Status::Critical,
-                    // unsu text
-                    output: format!("the run is lost: {e}"),
+                ended.unwrap_or_else(|e| {
+                    // unsu texts
+                    error!("the run of a script was lost: {e}");
+                    State {
+                        status: Status::Critical,
+                        output: "the run is lost".to_owned(),
+                    }
                 })
             }),
             Probe::Docker { container, args } => {
@@ -303,7 +311,7 @@ mod tests {
     use kiyome_core::Env;
 
     use super::*;
-    use crate::{Probe, Status};
+    use crate::{Probe, Status, System};
 
     const S: Duration = Duration::from_secs(1);
 
@@ -354,6 +362,30 @@ mod tests {
         );
         assert_eq!(began.elapsed(), 3 * S);
         assert!(fixed.runs()[2].plan == plan("late"));
+    }
+
+    // req: CHK-001 (ruling M11-Q11)
+    #[tokio::test]
+    async fn stop_waits_for_a_program_that_hangs() {
+        let mut runner = Runner::new(Arc::new(System::default()), TlsFiles::default()).unwrap();
+        let (end, gate) = std::sync::mpsc::channel::<()>();
+        let gate = std::sync::Mutex::new(gate);
+        runner.scripts = Scripts::with_spawn(move |_, _| {
+            let _ = gate.lock().unwrap().recv();
+            Err(io::ErrorKind::NotFound.into())
+        });
+        let hangs = Plan::new(plan("x").probe, S, S / 100, 0);
+        runner.run(&hangs).await;
+        // The run is over, and nobody else would tell of the program.
+        let began = Instant::now();
+        runner.stop().await;
+        assert!(began.elapsed() >= S);
+        drop(end);
+        let ended = timeout(10 * S, runner.scripts.ended()).await;
+        ended.expect("it is still there");
+        let began = Instant::now();
+        runner.stop().await;
+        assert!(began.elapsed() < S);
     }
 
     // req: CHK-001 (ruling M11-Q13)

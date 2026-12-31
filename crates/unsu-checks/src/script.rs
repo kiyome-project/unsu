@@ -3,7 +3,7 @@
 use std::io;
 use std::os::fd::OwnedFd;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
@@ -14,8 +14,9 @@ use tokio::process::{Child, Command};
 use tokio::runtime::Handle;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, timeout, timeout_at};
+use tracing::error;
 
-use crate::out::{Tail, captured, short, system, timed_out};
+use crate::out::{Tail, captured, short, system, time, timed_out};
 use crate::{Plan, State, Status};
 
 /// How long a killed process may take to end: one that waits for a disk does not hear a signal.
@@ -27,10 +28,22 @@ const PROGRAMS: usize = 64;
 /// How a program is started, with this for its output. It may block.
 type Spawn = dyn Fn(&[String], io::PipeWriter) -> io::Result<Child> + Send + Sync;
 
+/// The place of a program, free once its start has failed or it is reaped.
+type Place = Arc<OwnedSemaphorePermit>;
+
+/// Which check a program is of: its arguments and its timeout, as for Docker.
+type Key = (Vec<String>, Duration);
+
+/// A program that its run left behind; its place is there as long as it is.
+type Left = (Key, Weak<OwnedSemaphorePermit>);
+
 /// Starts programs, but not more than there are places. Clones share them.
 #[derive(Clone)]
 pub(crate) struct Scripts {
     places: Arc<Semaphore>,
+    /// The programs that are still there though their runs are over: while there is one, a check has no
+    /// other, so that one that hangs does not take the places of all.
+    left: Arc<Mutex<Vec<Left>>>,
     spawn: Arc<Spawn>,
 }
 
@@ -58,7 +71,7 @@ fn spawn(args: &[String], output: io::PipeWriter) -> io::Result<Child> {
 /// [`Group::end`] or after the drop, by tokio, which then has no `id` any more.
 struct Group {
     /// There until the drop, with its place.
-    child: Option<(Child, OwnedSemaphorePermit)>,
+    child: Option<(Child, Place)>,
 }
 
 impl Group {
@@ -97,6 +110,23 @@ impl Drop for Group {
     }
 }
 
+/// A run and its program: if that is there after the run, it is noted.
+struct Watched {
+    scripts: Scripts,
+    key: Key,
+    place: Weak<OwnedSemaphorePermit>,
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        let mut left = (self.scripts.left.lock()).unwrap_or_else(PoisonError::into_inner);
+        left.retain(|(_, place)| place.strong_count() > 0);
+        if self.place.strong_count() > 0 {
+            left.push((std::mem::take(&mut self.key), Weak::clone(&self.place)));
+        }
+    }
+}
+
 /// Runs the program of `args` until it has ended and nobody holds its output, or kills its group at `deadline`,
 /// or when `stops` is true.
 pub(crate) async fn run(
@@ -114,8 +144,40 @@ pub(crate) async fn run(
         return critical("exec: no command".to_owned());
     }
     let mut tail = Tail::new(plan.output_max);
+    let key = (args, plan.timeout);
+    if scripts.has_left(&key) {
+        let late = timed_out(plan.timeout, tail);
+        // unsu text, as for Docker
+        return critical(format!(
+            "{late} (the program of an earlier run has not ended)"
+        ));
+    }
+    let place = tokio::select! {
+        biased;
+        _ = stops.wait_for(|stops| *stops) => return critical(STOPS.to_owned()),
+        place = timeout_at(deadline, Arc::clone(&scripts.places).acquire_owned()) => place,
+    };
+    // It is never closed.
+    let Ok(Ok(place)) = place else {
+        let time = time(plan.timeout);
+        // unsu text
+        let why = format!(
+            "Timed out ({time}) waiting to start: {PROGRAMS} programs of checks run or hang"
+        );
+        return critical(why);
+    };
+    let place = Arc::new(place);
+    // Dropped after the group.
+    let watched = Watched {
+        scripts,
+        key,
+        place: Arc::downgrade(&place),
+    };
+    let start = watched
+        .scripts
+        .start(&watched.key.0, place, deadline, stops.clone());
     // `stop` waits for one that is being started too: it is killed below.
-    let started = timeout_at(deadline, scripts.start(args, deadline, stops.clone())).await;
+    let started = timeout_at(deadline, start).await;
     let (mut group, mut output) = match started {
         Ok(Ok(Some(started))) => started,
         Ok(Err(why)) => return critical(why),
@@ -157,34 +219,40 @@ pub(crate) async fn run(
 pub(crate) const STOPS: &str = "the agent stops";
 
 impl Scripts {
-    fn with_spawn(
+    pub(crate) fn with_spawn(
         spawn: impl Fn(&[String], io::PipeWriter) -> io::Result<Child> + Send + Sync + 'static,
     ) -> Self {
         Self {
             places: Arc::new(Semaphore::new(PROGRAMS)),
+            left: Arc::default(),
             spawn: Arc::new(spawn),
         }
     }
 
-    /// The program of `args`, and the reading end of its output, or what a check says of it (`checks.md` §6.2).
-    /// `None` if it is too late to start it.
+    /// Whether a program of `key` is there though its run is over.
+    fn has_left(&self, key: &Key) -> bool {
+        let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut left = left.iter();
+        left.any(|(of, place)| of == key && place.strong_count() > 0)
+    }
+
+    /// Waits until no program is there any more, not even one that hangs.
+    pub(crate) async fn ended(&self) {
+        let all = u32::try_from(PROGRAMS).unwrap_or(u32::MAX);
+        let _ = self.places.acquire_many(all).await;
+    }
+
+    /// The program of `args`, which has `place`, and the reading end of its output, or what a check says of it
+    /// (`checks.md` §6.2). `None` if it is too late to start it.
     async fn start(
-        self,
-        args: Vec<String>,
+        &self,
+        args: &[String],
+        place: Place,
         deadline: Instant,
-        mut stops: watch::Receiver<bool>,
+        stops: watch::Receiver<bool>,
     ) -> Result<Option<(Group, Receiver)>, String> {
-        let program = args.first().map(|p| short(p).to_owned());
-        let program = program.unwrap_or_default();
-        let place = tokio::select! {
-            biased;
-            _ = stops.wait_for(|stops| *stops) => return Ok(None),
-            place = self.places.acquire_owned() => place,
-        };
-        // It is never closed.
-        let Ok(place) = place else {
-            return Ok(None);
-        };
+        let program = short(args.first().map_or("", String::as_str)).to_owned();
+        let (args, spawn) = (args.to_vec(), Arc::clone(&self.spawn));
         // The start of a program waits for the disk that it is on, for ever if that is a dead one: the thread is
         // taken until then, and so is the place. If nobody waits for this any more, the group is dropped as
         // soon as it is there.
@@ -194,13 +262,19 @@ impl Scripts {
                 return Ok(None);
             }
             let (reader, writer) = io::pipe()?;
-            let child = Some(((self.spawn)(&args, writer)?, place));
+            let child = Some((spawn(&args, writer)?, place));
             let group = Group { child };
             let reader = Receiver::from_owned_fd(OwnedFd::from(reader))?;
             Ok(Some((group, reader)))
         });
-        let started = started.await.map_err(io::Error::other);
-        started.flatten().map_err(|e| failed(&program, &e))
+        match started.await {
+            Ok(started) => started.map_err(|e| failed(&program, &e)),
+            Err(e) => {
+                // unsu texts. What a panic says is for the log, not for the catalog.
+                error!("the start of a program of a check was lost: {e}");
+                Err(format!("fork/exec {program}: the start was lost"))
+            }
+        }
     }
 }
 
@@ -219,7 +293,6 @@ fn failed(program: &str, e: &io::Error) -> String {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
-    use std::sync::{Mutex, PoisonError};
 
     use tokio::task::JoinSet;
 
@@ -248,7 +321,17 @@ mod tests {
         timeout: Duration,
         stops: &watch::Sender<bool>,
     ) -> impl Future<Output = State> + Send + 'static {
-        let args = vec!["true".to_owned()];
+        of(scripts, "", timeout, stops)
+    }
+
+    /// A run of `true`, of a check that `name` tells from others.
+    fn of(
+        scripts: &Scripts,
+        name: &str,
+        timeout: Duration,
+        stops: &watch::Sender<bool>,
+    ) -> impl Future<Output = State> + Send + 'static {
+        let args = vec!["true".to_owned(), name.to_owned()];
         let probe = Probe::Script { args: args.clone() };
         let plan = Plan::new(probe, S, timeout, 0);
         let deadline = Instant::now() + timeout;
@@ -270,15 +353,25 @@ mod tests {
         let (scripts, end, asked) = hangs();
         let stops = watch::Sender::new(false);
         // More than once on a busy host: a thread that begins after the timeout starts nothing.
+        let mut names = 0..;
         while asked.load(Ordering::SeqCst) < PROGRAMS {
             let mut runs = JoinSet::new();
-            for _ in 0..1000 {
-                runs.spawn(one(&scripts, S / 10, &stops));
+            for name in names.by_ref().take(1000) {
+                runs.spawn(of(&scripts, &name.to_string(), S / 10, &stops));
             }
             while let Some(run) = runs.join_next().await {
-                assert_eq!(run.unwrap().output, "Timed out (100ms) running check");
+                let output = run.unwrap().output;
+                assert!(output.starts_with("Timed out (100ms) "), "{output}");
             }
         }
+        // Why, if it was never started.
+        let state = one(&scripts, S / 10, &stops).await;
+        let why = "Timed out (100ms) waiting to start: 64 programs of checks run or hang";
+        assert!(
+            state.status == Status::Critical && state.output == why,
+            "{}",
+            state.output
+        );
         // The runs are over, their threads are not.
         let other = tokio::task::spawn_blocking(|| 7);
         assert_eq!(timeout(S, other).await.unwrap().unwrap(), 7);
@@ -294,6 +387,62 @@ mod tests {
         stops.send_replace(false);
         let state = one(&scripts, 10 * S, &stops).await;
         assert!(state.status == Status::Passing, "{}", state.output);
+        all_are_free(&scripts).await;
+    }
+
+    // req: CHK-001 (ruling M11-Q13)
+    #[tokio::test]
+    async fn a_check_that_hangs_takes_one_place() {
+        let (end, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let scripts = Scripts::with_spawn(move |args, output| {
+            if args.get(1).is_some_and(|name| name == "hangs") {
+                let gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
+                let _ = gate.recv();
+            }
+            spawn(args, output)
+        });
+        let stops = watch::Sender::new(false);
+        // Two at once are two programs, also of the same check.
+        let runs = [(); 2].map(|()| tokio::spawn(of(&scripts, "hangs", S, &stops)));
+        for run in runs {
+            assert_eq!(run.await.unwrap().output, "Timed out (1s) running check");
+        }
+        let taken = || PROGRAMS - scripts.places.available_permits();
+        assert_eq!(taken(), 2);
+        for _ in 0..100 {
+            let state = of(&scripts, "hangs", S, &stops).await;
+            let why = "Timed out (1s) running check (the program of an earlier run has not ended)";
+            assert!(
+                state.status == Status::Critical && state.output == why,
+                "{}",
+                state.output
+            );
+            // Another check, and another timeout, is not held up.
+            let state = one(&scripts, 60 * S, &stops).await;
+            assert!(state.status == Status::Passing, "{}", state.output);
+        }
+        assert_eq!(taken(), 2);
+        assert!(timeout(S / 10, scripts.ended()).await.is_err());
+        drop(end);
+        timeout(10 * S, scripts.ended())
+            .await
+            .expect("one is there");
+        // It runs again, though still noted, and then nothing of it is kept.
+        let noted = scripts.left.lock().unwrap()[0].0.clone();
+        assert!(!scripts.has_left(&noted));
+        let state = of(&scripts, "hangs", 10 * S, &stops).await;
+        assert!(state.status == Status::Passing, "{}", state.output);
+        assert!(scripts.left.lock().unwrap().is_empty());
+    }
+
+    // req: CHK-001
+    #[tokio::test]
+    async fn a_panic_is_not_for_the_catalog() {
+        let scripts = Scripts::with_spawn(|_, _| panic!("s3cret"));
+        let stops = watch::Sender::new(false);
+        let state = one(&scripts, 60 * S, &stops).await;
+        assert_eq!(state.output, "fork/exec true: the start was lost");
         all_are_free(&scripts).await;
     }
 

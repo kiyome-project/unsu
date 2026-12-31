@@ -78,6 +78,8 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
                 block_endpoints,
                 use_cache,
             },
+        enable_script_checks,
+        enable_local_script_checks,
         disable_http_unprintable_char_filter,
         discovery_max_stale,
         // unsu's own.
@@ -237,6 +239,8 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ),
         ("DisableKeyringFile", json!(disable_keyring_file)),
         ("DiscoveryMaxStale", duration(*discovery_max_stale)),
+        ("EnableLocalScriptChecks", json!(enable_local_script_checks)),
+        ("EnableRemoteScriptChecks", json!(enable_script_checks)),
         ("EncryptKey", json!(HIDDEN)),
         ("GRPCPort", json!(grpc)),
         ("GRPCTLSPort", json!(grpc_tls)),

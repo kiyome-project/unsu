@@ -1525,6 +1525,32 @@ fn rpc_open_to_others_warns_on_a_public_bind() {
     }
 }
 
+// req: SEC-005 (ruling M11-Q10)
+#[test]
+fn scripts_of_everybody_warn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let on = "enable_script_checks = true";
+    for (hcl, warns) in [
+        ("", false),
+        (on, true),
+        ("enable_local_script_checks = true", false),
+        (
+            "enable_script_checks = true\nhttp_config { allow_write_http_from = [\"127.0.0.0/8\"] }",
+            false,
+        ),
+        ("enable_script_checks = true\nports { http = -1 }", false),
+        (
+            "enable_script_checks = true\ncert_file = \"/c\"\nkey_file = \"/k\"\n\
+             ports { http = -1, https = 8501 }",
+            true,
+        ),
+    ] {
+        let mut got = start_warnings(&config(tmp.path(), "", hcl));
+        got.retain(|w| w.contains("enable_script_checks is on"));
+        assert_eq!(got.len(), usize::from(warns), "{hcl}: {got:?}");
+    }
+}
+
 // req: AGT-001, SEC-010
 #[test]
 fn public_client_addr_warns() {

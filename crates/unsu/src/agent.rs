@@ -51,8 +51,6 @@ const UNSUPPORTED: &[&str] = &[
     "check_output_max_size",
     "default-query-time",
     "disable-host-node-id",
-    "enable-local-script-checks",
-    "enable-script-checks",
     "grpc-port",
     "grpc-tls-port",
     "join",
@@ -163,6 +161,13 @@ pub(crate) struct Args {
     /// repeatable
     #[arg(long, value_name = "CIDR")]
     allow_write_http_from: Vec<String>,
+    /// Run the programs of script and Docker checks, whoever registers them over the API. Prefer
+    /// -enable-local-script-checks: with this one everybody who may write runs programs on this host
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    enable_script_checks: Option<bool>,
+    /// Run the programs of script and Docker checks that are in the config files
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    enable_local_script_checks: Option<bool>,
     /// The port of the HTTP API; -1 turns it off
     #[arg(long, value_name = "PORT")]
     http_port: Option<i64>,
@@ -235,6 +240,8 @@ impl Args {
                 bootstrap: self.bootstrap,
                 bootstrap_expect: self.bootstrap_expect,
                 allow_write_http_from: self.allow_write_http_from,
+                enable_script_checks: self.enable_script_checks,
+                enable_local_script_checks: self.enable_local_script_checks,
                 retry_join: self.retry_join,
                 recursors: self.recursor,
                 retry_interval: self.retry_interval,
@@ -736,7 +743,7 @@ impl Agent {
         let tls = unsu_config::https_tls(&config)?;
         Dns::check(&config)?;
         // The start of the services says the warnings.
-        unsu_agent::check_files(definitions.clone())?;
+        unsu_agent::check_files(definitions.clone(), (&*config).into())?;
         // Before the node ID is there, which tells the store that the agent has run before.
         let of = dir.ok_or(StartError::NoDataDir)?;
         let store =
@@ -1091,6 +1098,20 @@ mod tests {
                     same.to_string()
                 },
                 "true",
+            ),
+            (
+                "enable-script-checks",
+                on,
+                &[],
+                |c| c.enable_script_checks.to_string(),
+                on,
+            ),
+            (
+                "enable-local-script-checks",
+                on,
+                &[],
+                |c| c.enable_local_script_checks.to_string(),
+                on,
             ),
             (
                 "server-port",

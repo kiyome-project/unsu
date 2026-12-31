@@ -6,7 +6,7 @@ use unsu_structs::{NodeServiceList, ServiceAddress, ServiceDefinition, ServicePo
 
 use super::*;
 use crate::local::tests::{SCANS, at, check, copies, put, service, ttl};
-use crate::{Source, Target};
+use crate::{Scripts, Source, Target};
 
 const ID: &str = "00000000-0000-4000-8000-0000000000aa";
 
@@ -742,7 +742,7 @@ fn agent(entries: &[Entry]) -> Local {
                     enable_tag_override: *over,
                     ..service(SERVICES[*id], "name", &[])
                 };
-                let _ = l.register(def.into(), false, Source::Api, at(0));
+                let _ = l.register(def.into(), false, Source::Api, Scripts::default(), at(0));
             }
             Entry::Check {
                 id,

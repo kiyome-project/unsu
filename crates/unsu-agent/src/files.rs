@@ -8,14 +8,14 @@ use unsu_config::{Definition, InFile};
 use unsu_state::fold;
 
 use crate::local::{NEVER_DROPPED, never_dropped};
-use crate::{Change, Local, Now, Refusal, Source};
+use crate::{Change, Local, Now, Refusal, Scripts, Source};
 
-/// Checks `defs` as the start of an agent does, and gives its warnings. A check may be for a service that
-/// only a running agent knows, which is a warning here.
+/// Checks `defs` as the start of an agent with these `scripts` does, and gives its warnings. A check may
+/// be for a service that only a running agent knows, which is a warning here.
 ///
 /// # Errors
 /// An agent would not start with them.
-pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
+pub fn check_files(defs: Vec<InFile>, scripts: Scripts) -> Result<Vec<String>, Refusal> {
     let now = Now {
         monotonic: Duration::ZERO,
         wall: 0,
@@ -27,7 +27,7 @@ pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
     // It logs the same.
     let quiet = tracing::subscriber::NoSubscriber::default();
     let done = tracing::subscriber::with_default(quiet, || {
-        register(&mut Local::default(), defs, now, false)
+        register(&mut Local::default(), defs, scripts, now, false)
     });
     let (_, mut warnings) = done?;
     warnings.extend(without);
@@ -39,6 +39,7 @@ pub fn check_files(defs: Vec<InFile>) -> Result<Vec<String>, Refusal> {
 pub(crate) fn register(
     local: &mut Local,
     defs: Vec<InFile>,
+    scripts: Scripts,
     now: Now,
     stored: bool,
 ) -> Result<(Change, Vec<String>), Refusal> {
@@ -65,17 +66,20 @@ pub(crate) fn register(
     last.sort_by(|a, _, b, _| a.0.cmp(&b.0));
     for ((_, key), new) in last {
         let (name, before) = (new.to_string(), local.clone());
-        let more = match local.register(new.def, false, Source::File, now) {
-            Ok(more) => more,
+        let mut def = new.def;
+        let mut more = local.register(def.clone(), false, Source::File, scripts, now);
+        if let (false, Err(Refusal::Unknown(why)), Definition::Check(check)) =
+            (stored, &more, &mut def)
+        {
             // unsu text
-            Err(Refusal::Unknown(why)) if !stored => {
-                warnings.push(format!(
-                    "{name}: {why} in these files: the agent only starts if it was registered over its API"
-                ));
-                continue;
-            }
-            Err(why) => return Err(Refusal::Invalid(format!("{name}: {why}"))),
-        };
+            warnings.push(format!(
+                "{name}: {why} in these files: the agent only starts if it was registered over its API"
+            ));
+            // An unknown service hides what is refused after it, which stops the start all the same.
+            check.service_id.clear();
+            more = local.register(def, false, Source::File, scripts, now);
+        }
+        let more = more.map_err(|why| Refusal::Invalid(format!("{name}: {why}")))?;
         let api = |source| source == Source::Api;
         if more.services.contains_key(&key) && before.service(&key).is_some_and(|s| api(s.source)) {
             // unsu text

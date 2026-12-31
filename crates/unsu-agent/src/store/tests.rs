@@ -1,15 +1,17 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use proptest::prelude::*;
 use redb::StorageBackend;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use unsu_structs::go::Opaque;
 use unsu_structs::{CheckType, ServiceDefinition, ServicePort};
 
 use super::*;
-use crate::local::tests::{at, check, put, service, ttl};
-use crate::{CheckDefinition, Definition, Target};
+use crate::local::tests::{ALL, at, check, own, put, service, ttl, types};
+use crate::{CheckDefinition, Definition, Scripts, Target};
 
 /// A disk that can be full.
 #[derive(Debug)]
@@ -73,7 +75,7 @@ fn all(l: &Local) -> BTreeMap<String, String> {
     });
     let checks = l.checks().map(|(key, c)| {
         let check = l.sent_check(key, "n");
-        let rest = (c.token.expose(), c.source, c.expires, c.ttl());
+        let rest = (c.token.expose(), c.source, c.expires, c.ttl(), &c.def);
         (format!("c {key}"), format!("{check:?} {rest:?}"))
     });
     services.chain(checks).collect()
@@ -153,41 +155,173 @@ fn what_went_in_comes_out() {
     assert_eq!(mode(&path(&dir)), 0o600);
 }
 
-// req: AGT-003
+// req: AGT-003 (ruling M11-Q6)
 #[test]
-fn of_a_file_only_the_states_of_checks_of_the_node_are_stored() {
+fn the_checks_of_files_have_their_last_state() {
     let dir = TempDir::new().unwrap();
     let store = RedbStore::open(dir.path()).unwrap();
     let mut l = Local::default();
     // First over the API, then in a file.
     let change = put(&mut l, service("", "web", &["c"])).unwrap();
     store.commit(&change, true).unwrap();
-    let def = || Definition::from(service("", "web", &["c"]));
-    let file = |l: &mut Local, now| l.register(def(), true, Source::File, now);
-    store.commit(&file(&mut l, at(0)).unwrap(), true).unwrap();
-    let of_node = |l: &mut Local, now| l.register(check("n", ""), true, Source::File, now);
+    let web = || Definition::from(service("", "web", &["c"]));
+    let file = |l: &mut Local, def, now| {
+        l.register(def, true, Source::File, Scripts::default(), now)
+            .unwrap()
+    };
+    store.commit(&file(&mut l, web(), at(0)), true).unwrap();
     store
-        .commit(&of_node(&mut l, at(0)).unwrap(), true)
+        .commit(&file(&mut l, check("n", ""), at(0)), true)
         .unwrap();
     for id in ["C", "N"] {
         let beat = l.set_status(id, Status::Warning, "w", at(9)).unwrap();
         store.commit(&beat, false).unwrap();
     }
     let saved = store.load(at(9)).unwrap();
-    assert_eq!(saved.last.keys().collect::<Vec<_>>(), ["n"]);
+    assert!(saved.checks.is_empty() && saved.services.is_empty());
+    assert_eq!(saved.last.keys().collect::<Vec<_>>(), ["c", "n"]);
     drop(store);
 
     // Its TTL began at 9 s.
     for (now, state) in [(38, (Status::Warning, "w")), (39, (Status::Critical, ""))] {
         let mut l = load(&dir, at(now)).unwrap();
         assert!(all(&l).is_empty());
-        file(&mut l, at(now)).unwrap();
-        of_node(&mut l, at(now)).unwrap();
-        let c = l.check("n").unwrap();
-        assert_eq!((c.status(), c.output()), state);
-        // agent.md §6
-        assert_eq!(l.check("c").unwrap().status(), Status::Critical);
+        file(&mut l, web(), at(now));
+        file(&mut l, check("n", ""), at(now));
+        for id in ["c", "n"] {
+            let c = l.check(id).unwrap();
+            assert_eq!((c.status(), c.output()), state);
+        }
     }
+    // For another service now, it is another check.
+    let mut l = load(&dir, at(9)).unwrap();
+    file(&mut l, service("", "db", &["c"]).into(), at(9));
+    assert_eq!(l.check("c").unwrap().status(), Status::Critical);
+}
+
+// req: AGT-003, CHK-001 (ruling M11-Q6)
+#[test]
+fn every_type_comes_back() {
+    let dir = TempDir::new().unwrap();
+    let store = RedbStore::open(dir.path()).unwrap();
+    let mut l = Local::default();
+    for (name, json) in types() {
+        let ways = [(Source::Api, "api"), (Source::File, "file")];
+        for (source, way) in ways {
+            let mut json = json.clone();
+            json["Status"] = "warning".into();
+            let def = own(&format!("{name}-{way}"), "", json);
+            let change = l.register(def, false, source, ALL, at(0)).unwrap();
+            store.commit(&change, true).unwrap();
+        }
+    }
+    drop(store);
+    // However long the agent was away.
+    let restored = load(&dir, at(1_000_000)).unwrap();
+    let mut want = all(&l);
+    want.retain(|key, _| key.ends_with("-api"));
+    assert_eq!((want.len(), all(&restored)), (8, want));
+    // Each has a runner of its own.
+    let number = |c: &Check| match &c.kind {
+        Kind::Run(run) => run.generation,
+        _ => 0,
+    };
+    let numbers: BTreeSet<_> = restored.checks().map(|(_, c)| number(c)).collect();
+    assert_eq!(numbers.len(), 8);
+    assert_eq!(l.size() - restored.size(), {
+        let of_files = l.checks().filter(|(key, _)| key.ends_with("-file"));
+        of_files.map(|(_, c)| l.check_size(c)).sum::<usize>()
+    });
+    let mut l = restored;
+    for (name, json) in types() {
+        let id = format!("{name}-file");
+        l.register(own(&id, "", json), false, Source::File, ALL, at(1_000_000))
+            .unwrap();
+        assert_eq!(l.check(&id).unwrap().status(), Status::Warning, "{id}");
+    }
+}
+
+/// A definition with something in each field.
+fn any_check() -> impl Strategy<Value = CheckType> {
+    let empty = serde_json::to_value(CheckType::default()).unwrap();
+    let fields: Vec<_> = empty.as_object().unwrap().clone().into_iter().collect();
+    let count = fields.len();
+    let words = proptest::collection::vec("[a-zé\n]{0,3}", count);
+    (words, proptest::collection::vec(any::<i64>(), count)).prop_map(move |(words, numbers)| {
+        let of = |(i, (key, empty)): (usize, &(String, Value))| {
+            let (word, number) = (&words[i], numbers[i]);
+            let value = match (&**key, empty) {
+                ("Header", _) => json!({ "h": [word], "i": [] }),
+                ("ScriptArgs", _) => json!([word, ""]),
+                (_, Value::String(_)) => json!(word),
+                (_, Value::Bool(_)) => json!(number % 2 == 0),
+                (_, Value::Number(_)) => json!(number),
+                (key, _) => panic!("{key} is new"),
+            };
+            (key.clone(), value)
+        };
+        let all = fields.iter().enumerate().map(of).collect();
+        serde_json::from_value(Value::Object(all)).unwrap()
+    })
+}
+
+proptest! {
+    // req: AGT-003
+    #[test]
+    fn a_definition_is_stored_whole(check in any_check()) {
+        // One that is taken, whatever else it has.
+        let check = CheckType {
+            tcp: "h:1".into(),
+            interval: 1,
+            ttl: 0,
+            failures_before_warning: 0,
+            failures_before_critical: 0,
+            output_max_size: check.output_max_size.saturating_abs(),
+            status: "passing".into(),
+            name: "n".into(),
+            ..check
+        };
+        let mut l = Local::default();
+        let def = Definition::Check(Box::new(CheckDefinition {
+            service_id: String::new(),
+            token: "t".into(),
+            check: check.clone(),
+        }));
+        l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+        let c = l.checks().next().unwrap().1;
+        let row = RedbStore::check_row(c).unwrap();
+        let back = RedbStore::check(&row, at(0)).unwrap().1.unwrap();
+        let whole = CheckType {
+            check_id: back.id,
+            name: back.name,
+            notes: back.notes,
+            ..CheckType::clone(&back.def)
+        };
+        prop_assert_eq!(whole.check_id.is_empty(), false);
+        prop_assert_eq!(CheckType { check_id: check.check_id.clone(), ..whole }, check);
+    }
+}
+
+// req: AGT-003
+#[test]
+fn a_store_of_m9_is_read() {
+    // Written by b7531c32: `filled`, then a check `of-file` with a beat at 4 s.
+    let mut old = Vec::new();
+    let file = &include_bytes!("m9.redb.gz")[..];
+    let mut file = flate2::read::GzDecoder::new(file);
+    std::io::Read::read_to_end(&mut file, &mut old).unwrap();
+    let dir = TempDir::new().unwrap();
+    drop(RedbStore::open(dir.path()).unwrap());
+    fs::write(path(&dir), old).unwrap();
+    let mut l = load(&dir, at(5)).unwrap();
+
+    let dir = TempDir::new().unwrap();
+    let new = filled(&RedbStore::open(dir.path()).unwrap());
+    assert_eq!(all(&l), all(&new));
+    let def = own("of-file", "", json!({"HTTP": "h", "Interval": "1s"}));
+    l.register(def, false, Source::File, ALL, at(5)).unwrap();
+    let c = l.check("of-file").unwrap();
+    assert_eq!((c.status(), c.output()), (Status::Warning, "w"));
 }
 
 /// The text of the error of a start on `dir`.

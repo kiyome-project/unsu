@@ -654,7 +654,7 @@ fn every_known_agent_flag_is_taken_or_refused_by_name() {
             assert_eq!(first, "flag provided but not defined: -bogus", "-{flag}");
         }
     }
-    assert_eq!(refusals, 31);
+    assert_eq!(refusals, 29);
 }
 
 // req: AGT-001

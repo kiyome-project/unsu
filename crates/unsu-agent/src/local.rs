@@ -8,11 +8,12 @@ use std::time::Duration;
 use imbl::OrdMap;
 use indexmap::IndexMap;
 use kiyome_core::Clock;
-use unsu_checks::{Event, State, Status, Ttl, Update};
-use unsu_config::{CheckDefinition, Definition, Secret};
+use unsu_checks::{Counter, Critical, Event, Plan, Probe, State, Status, Tls, Ttl, Update};
+use unsu_config::{CheckDefinition, Config, Definition, Secret};
 use unsu_rpc::BODY_MAX_ELEMENTS;
 use unsu_server::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
 use unsu_state::fold;
+use unsu_structs::go::duration::format_go_signed;
 use unsu_structs::go::{GoZero, Opaque, quote};
 use unsu_structs::{
     AgentService, AgentServiceConnect, AgentWeights, CheckType, HealthCheck, NodeService,
@@ -33,6 +34,12 @@ const CHECK_KEYS: usize = 700;
 
 /// What a copy of a text takes in memory besides its bytes (ruling M9-Q20).
 const COPY: usize = 48;
+
+/// The most checks other than TTL ones, which something has to run (ruling M11-Q13).
+const RUNS_MAX: usize = 8192;
+
+/// [`Check::expires`] of a check without a TTL.
+const NEVER: i64 = i64::MAX;
 
 /// The most values of a service with one check: what one body may have, without those of the node (at
 /// most 64 pairs of meta), which a write sends along (ruling M9-Q20).
@@ -77,6 +84,32 @@ pub enum Source {
     Api,
     /// The configuration.
     File,
+}
+
+/// Whose scripts this agent runs, Docker checks among them (ruling M11-Q10).
+#[derive(Clone, Copy, Default)]
+pub struct Scripts {
+    /// Those that come over the API, and those of files.
+    pub remote: bool,
+    /// Those of files.
+    pub local: bool,
+}
+
+impl From<&Config> for Scripts {
+    fn from(cfg: &Config) -> Self {
+        Self {
+            remote: cfg.enable_script_checks,
+            local: cfg.enable_local_script_checks,
+        }
+    }
+}
+
+impl Scripts {
+    /// Whether a script of `source` may run.
+    #[must_use]
+    pub fn allows(self, source: Source) -> bool {
+        self.remote || self.local && source == Source::File
+    }
 }
 
 /// What a maintenance mode is for.
@@ -130,14 +163,57 @@ pub struct Service {
 pub(crate) enum Kind {
     Ttl(Ttl),
     Maintenance,
+    Run(Run),
+    Alias(State),
+}
+
+/// A check that asks something now and then.
+#[derive(Clone)]
+pub(crate) struct Run {
+    pub(crate) plan: Arc<Plan>,
+    #[allow(dead_code, reason = "the scheduler reads it, which comes next")]
+    pub(crate) counter: Counter,
+    pub(crate) state: State,
+    /// The number of the runner: a result with another one counts for nobody (ruling M11-Q5).
+    pub(crate) generation: u64,
+}
+
+/// What a definition asks for.
+enum Asked {
+    Ttl(Duration),
+    Run(Plan, Counter),
+    Alias,
+}
+
+impl Asked {
+    /// The kind of a new check with `state`.
+    fn with(self, state: State, generation: u64, now: Now) -> Kind {
+        match self {
+            Self::Ttl(ttl) => Kind::Ttl(Ttl::new(ttl, state, now.monotonic)),
+            Self::Run(plan, counter) => Kind::Run(Run {
+                plan: Arc::new(plan),
+                counter,
+                state,
+                generation,
+            }),
+            Self::Alias => Kind::Alias(state),
+        }
+    }
 }
 
 impl Kind {
-    /// That of a check with `ttl`, which had `last` before a restart.
-    pub(crate) fn after_restart(ttl: Option<Duration>, last: Last, now: Now) -> Self {
-        ttl.map_or(Self::Maintenance, |ttl| {
-            Self::Ttl(Ttl::new(ttl, last.after_restart(now), now.monotonic))
-        })
+    /// That of a check with `def`, which had `last` before a restart; the runners are numbered by
+    /// [`Local::restore`].
+    ///
+    /// # Errors
+    /// The definition is refused.
+    pub(crate) fn after_restart(def: &CheckType, last: Last, now: Now) -> Result<Self, Refusal> {
+        Ok(kind_of(def)?.with(last.after_restart(now), 0, now))
+    }
+
+    /// Whether something has to run it, so that it counts for [`RUNS_MAX`].
+    fn runs(&self) -> bool {
+        matches!(self, Self::Run(_) | Self::Alias(_))
     }
 }
 
@@ -156,39 +232,76 @@ pub struct Check {
     pub token: Secret,
     /// Who defined it.
     pub source: Source,
-    /// When it runs out, in milliseconds since 1970, by its last beat or registration.
+    /// When its TTL runs out, in milliseconds since 1970, by its last beat or registration; without
+    /// one it is never over.
     pub expires: i64,
-    /// `Interval` and `Timeout` are `0s` for one that was registered by itself (`agent.md` §5.1).
+    /// `Interval` and `Timeout` are `0s` for one that was registered by itself and has none
+    /// (`agent.md` §5.1).
     pub(crate) alone: bool,
     pub(crate) kind: Kind,
+    /// The definition as it came, but for what is above: ID, name and notes.
+    pub(crate) def: Arc<CheckType>,
+    /// Since when a result has it critical; anew with each registration (ruling M11-Q9).
+    #[allow(dead_code, reason = "the scheduler sets it, which comes next")]
+    pub(crate) critical: Critical,
 }
 
 impl Check {
     /// Its status.
     #[must_use]
     pub fn status(&self) -> Status {
-        match &self.kind {
-            Kind::Ttl(ttl) => ttl.state().status,
-            Kind::Maintenance => Status::Critical,
-        }
+        self.state().map_or(Status::Critical, |s| s.status)
     }
 
     /// Its last output.
     #[must_use]
     pub fn output(&self) -> &str {
+        self.state().map_or("", |s| &s.output)
+    }
+
+    /// Its state; none for a maintenance mode, which is critical.
+    fn state(&self) -> Option<&State> {
         match &self.kind {
-            Kind::Ttl(ttl) => &ttl.state().output,
-            Kind::Maintenance => "",
+            Kind::Ttl(ttl) => Some(ttl.state()),
+            Kind::Run(run) => Some(&run.state),
+            Kind::Alias(state) => Some(state),
+            Kind::Maintenance => None,
         }
     }
 
-    /// Its TTL; none for a maintenance mode.
+    /// Its TTL, if it is a TTL check.
     #[must_use]
     pub fn ttl(&self) -> Option<Duration> {
         match &self.kind {
             Kind::Ttl(ttl) => Some(ttl.ttl()),
-            Kind::Maintenance => None,
+            _ => None,
         }
+    }
+
+    /// `Type`, `Interval` and `Timeout` as they are shown (`checks.md` §2).
+    fn shown(&self) -> (&'static str, String, String) {
+        let kind = match &self.kind {
+            Kind::Maintenance => "maintenance",
+            // Of the node, from a file.
+            _ if self.source == Source::File && self.service.is_none() => "",
+            Kind::Ttl(_) => "ttl",
+            Kind::Alias(_) => "alias",
+            Kind::Run(run) => match run.plan.probe {
+                Probe::Http { .. } => "http",
+                Probe::Tcp { .. } if !self.def.grpc.is_empty() => "grpc",
+                Probe::Tcp { .. } => "tcp",
+                Probe::Udp { .. } => "udp",
+                Probe::Grpc { .. } => "grpc",
+                Probe::H2Ping { .. } => "h2ping",
+                Probe::Script { .. } => "script",
+                Probe::Docker { .. } => "docker",
+            },
+        };
+        let time = |nanos| match nanos {
+            0 if !self.alone => String::new(),
+            nanos => format_go_signed(nanos),
+        };
+        (kind, time(self.def.interval), time(self.def.timeout))
     }
 }
 
@@ -199,6 +312,8 @@ pub struct Last {
     pub state: State,
     /// [`Check::expires`].
     pub expires: i64,
+    /// [`Check::service`].
+    pub service: Option<String>,
 }
 
 impl Last {
@@ -266,6 +381,10 @@ pub struct Local {
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
     pub(crate) size: usize,
+    /// How many checks something has to run (ruling M11-Q13).
+    runs: usize,
+    /// The number of the last runner (ruling M11-Q5).
+    generation: u64,
     /// The hash of the tags of the catalog that found no room, by service; until something changes
     /// (ruling M9-Q20).
     no_room: OrdMap<String, u64>,
@@ -311,10 +430,14 @@ impl Local {
             local.put_service(&mut change, fold(&s.service.id), Some(s));
         }
         let mut copies = Copies::default();
-        for c in saved.checks {
+        for mut c in saved.checks {
             if check_names(&c.id, &c.name).is_err() {
                 skipped += 1;
                 continue;
+            }
+            if let Kind::Run(run) = &mut c.kind {
+                local.generation += 1;
+                run.generation = local.generation;
             }
             local.put_check(&mut change, &mut copies, fold(&c.id), Some(c));
         }
@@ -361,6 +484,7 @@ impl Local {
         def: Definition,
         replace_checks: bool,
         source: Source,
+        scripts: Scripts,
         now: Now,
     ) -> Result<Change, Refusal> {
         let mut next = self.clone();
@@ -389,6 +513,34 @@ impl Local {
             }
         };
         fits(next.size, most)?;
+        if next.runs > RUNS_MAX.max(self.runs) {
+            // unsu text
+            return Err(Refusal::Invalid(format!(
+                "this agent would have more than {RUNS_MAX} checks to run, which is the most; TTL \
+                 checks do not count"
+            )));
+        }
+        let new = change.checks.values().flatten();
+        let runs = |c: &&Arc<Check>| matches!(&c.kind, Kind::Run(run) if run.plan.is_script());
+        if !scripts.allows(source) && new.clone().any(|c| runs(&c)) {
+            // checks.md §6.4: after all other refusals.
+            let text = match source {
+                Source::Api => {
+                    "Scripts are disabled on this agent from remote calls; to enable, configure \
+                     'enable_script_checks' to true"
+                }
+                Source::File => {
+                    "Scripts are disabled on this agent; to enable, configure \
+                     'enable_script_checks' or 'enable_local_script_checks' to true"
+                }
+            };
+            return Err(Refusal::Failed(text.to_owned()));
+        }
+        // shortcut: nothing runs these checks yet; to be taken out with the scheduler (M11, Task 6).
+        if let Some(c) = new.clone().find(|c| !cfg!(test) && c.kind.runs()) {
+            let text = "a check that is no TTL check comes with a later version of unsu";
+            return Err(Refusal::Invalid(format!("check {}: {text}", quote(&c.id))));
+        }
         if checks > 0 {
             tracing::warn!(of = ?format!("{id:.512}"), checks, "{NEVER_DROPPED}");
         }
@@ -474,13 +626,10 @@ impl Local {
                 let check = self.checks.get(&gone);
                 let goes = check.is_some_and(|c| {
                     // ruling: M9-Q12, of a stored service that a file has too the checks of its
-                    // definition are dropped: those of the file start as it has them (agent.md §6).
-                    let of_old = if api {
-                        !old.contains_key(&gone)
-                    } else {
-                        !c.alone
-                    };
-                    of_old && matches!(c.kind, Kind::Ttl(_))
+                    // definition are dropped, and those that the file has too keep their state
+                    // (ruling M11-Q6).
+                    let of_old = !old.contains_key(&gone) && (api || !c.alone);
+                    of_old && !matches!(c.kind, Kind::Maintenance)
                 });
                 if goes {
                     self.put_check(&mut change, &mut copies, gone, None);
@@ -532,7 +681,10 @@ impl Local {
             check.check_id.clone_from(&check.name);
         }
         let service = (!def.service_id.is_empty()).then(|| fold(&def.service_id));
-        if service
+        let token = Secret::new(def.token);
+        // Its own errors come before that of the service (checks.md §6.4).
+        let check = self.new_check(check, service, token, source, true, now)?;
+        if (check.service)
             .as_ref()
             .is_some_and(|s| !self.services.contains_key(s))
         {
@@ -540,8 +692,6 @@ impl Local {
             let id = quote(&def.service_id);
             return Err(Refusal::Unknown(format!("ServiceID {id} does not exist")));
         }
-        let token = Secret::new(def.token);
-        let check = self.new_check(check, service, token, source, true, now)?;
         let mut change = Change::default();
         let key = fold(&check.id);
         self.put_check(&mut change, &mut Copies::default(), key, Some(check));
@@ -550,15 +700,15 @@ impl Local {
 
     /// The check of `def`, with the state of one that has its ID and its service.
     fn new_check(
-        &self,
-        def: CheckType,
+        &mut self,
+        mut def: CheckType,
         service: Option<String>,
         token: Secret,
         source: Source,
         alone: bool,
         now: Now,
     ) -> Result<Check, Refusal> {
-        let ttl = ttl_of(&def)?;
+        let asked = kind_of(&def)?;
         check_names(&def.check_id, &def.name)?;
         let key = fold(&def.check_id);
         if key == fold(SERF_HEALTH) {
@@ -586,34 +736,50 @@ impl Local {
             })?,
         };
         let old = self.checks.get(&key).filter(|c| c.service == service);
-        // agent.md §6: a check of a service of a file starts as its definition has it.
-        let last = self.last.get(&key).filter(|_| service.is_none());
-        let mut expires = now.after(ttl);
-        let kind = match (old.map(|c| &c.kind), last) {
-            (Some(Kind::Ttl(old)), _) => Kind::Ttl(old.clone().again(ttl, now.monotonic)),
-            (_, Some(last)) => {
-                expires = last.expires;
-                Kind::after_restart(Some(ttl), last.clone(), now)
+        let old = old.map(|c| (c.state().cloned(), c.kind.clone()));
+        // Whatever its type was (rulings M11-Q2 and M11-Q6).
+        let last = self.last.get(&key).filter(|l| l.service == service);
+        let expires = match &asked {
+            Asked::Ttl(ttl) => {
+                let full = now.after(*ttl);
+                let last = last.filter(|_| old.is_none());
+                last.map_or(full, |last| last.expires.min(full))
             }
-            _ => {
-                let output = String::new();
-                let state = State {
-                    status: first,
-                    output,
-                };
-                Kind::Ttl(Ttl::new(ttl, state, now.monotonic))
+            _ => NEVER,
+        };
+        let (state, old) = old.unzip();
+        let state = state
+            .flatten()
+            .or_else(|| Some(last?.clone().after_restart(now)));
+        let state = state.unwrap_or(State {
+            status: first,
+            output: String::new(),
+        });
+        let kind = match (asked, old) {
+            (Asked::Ttl(ttl), Some(Kind::Ttl(old))) => Kind::Ttl(old.again(ttl, now.monotonic)),
+            // The same runner (ruling M11-Q9).
+            (Asked::Run(plan, counter), Some(Kind::Run(old))) if *old.plan == plan => {
+                Kind::Run(Run { counter, ..old })
+            }
+            (asked, _) => {
+                self.generation += 1;
+                asked.with(state, self.generation, now)
             }
         };
+        let [id, name, notes] =
+            [&mut def.check_id, &mut def.name, &mut def.notes].map(std::mem::take);
         Ok(Check {
-            id: def.check_id,
-            name: def.name,
-            notes: def.notes,
+            id,
+            name,
+            notes,
             service,
             token,
             source,
             expires,
             alone,
             kind,
+            def: Arc::new(def),
+            critical: Critical::default(),
         })
     }
 
@@ -723,7 +889,7 @@ impl Local {
     pub fn next_expiry(&self) -> Option<Duration> {
         let ends = |c: &Arc<Check>| match &c.kind {
             Kind::Ttl(ttl) => ttl.ends(),
-            Kind::Maintenance => None,
+            _ => None,
         };
         self.checks.values().filter_map(ends).min()
     }
@@ -781,6 +947,8 @@ impl Local {
             expires: 0,
             alone: false,
             kind: Kind::Maintenance,
+            def: Arc::default(),
+            critical: Critical::default(),
         };
         let room = SIZE_MAX.saturating_sub(self.size + self.check_size(&check));
         let mut left = room;
@@ -978,6 +1146,8 @@ impl Local {
     ) {
         let new = new.map(Arc::new);
         let old = self.checks.get(&key);
+        let runs = |c: Option<&Arc<Check>>| usize::from(c.is_some_and(|c| c.kind.runs()));
+        self.runs = self.runs + runs(new.as_ref()) - runs(old);
         change.urgent |= old.map(|c| c.token.expose()) != new.as_ref().map(|c| c.token.expose());
         let before = old.map_or(0, |c| copies.check_size(self, c));
         // Its service is the same before and after.
@@ -999,9 +1169,8 @@ impl Local {
         let c = check?;
         let service = c.service.as_ref();
         let sent = service.is_none_or(|key| self.services.contains_key(key));
-        let maintenance = matches!(c.kind, Kind::Maintenance);
         let texts = [&*c.id, &c.name, &c.notes, c.output()];
-        sent.then_some((texts, c.status(), c.alone, maintenance, service))
+        sent.then(|| (texts, c.status(), c.shown(), service))
     }
 
     /// About the bytes of `c`, most of them in the catalog.
@@ -1092,10 +1261,10 @@ impl Local {
             Some(key) => Some(&self.services.get(key)?.service),
             None => None,
         };
-        let time = if c.alone { "0s" } else { "" };
+        let (kind, interval, timeout) = c.shown();
         Some(HealthCheck {
             check_id: c.id.clone(),
-            interval: time.to_owned(),
+            interval,
             name: c.name.clone(),
             node: node.to_owned(),
             notes: c.notes.clone(),
@@ -1104,12 +1273,9 @@ impl Local {
             service_name: service.map_or_else(String::new, |s| s.service.clone()),
             service_tags: service.and_then(|s| s.tags.clone()),
             status: c.status().as_str().to_owned(),
-            timeout: time.to_owned(),
-            r#type: match c.kind {
-                Kind::Ttl(_) => "ttl",
-                Kind::Maintenance => "maintenance",
-            }
-            .to_owned(),
+            timeout,
+            r#type: kind.to_owned(),
+            // `Definition` stays empty (agent.md §11.1): what is in one can be a secret.
             ..HealthCheck::default()
         })
     }
@@ -1187,7 +1353,41 @@ fn values(service: &NodeService) -> Result<(), Refusal> {
 /// in memory and in the store, once for each check of a registration.
 fn own_size(c: &Check) -> usize {
     let own = [&*c.id, &c.name, &c.notes, c.output()].map(text_size);
-    CHECK_KEYS + own.iter().sum::<usize>() + c.token.expose().len()
+    // The plan has a copy of its own.
+    let plan = match &c.kind {
+        Kind::Run(run) => run.plan.size(),
+        _ => 0,
+    };
+    let def = def_size(&c.def) + plan;
+    CHECK_KEYS + own.iter().sum::<usize>() + c.token.expose().len() + def
+}
+
+/// What the texts of `c` take in memory, whatever its type makes of them (ruling M11-Q13).
+fn def_size(c: &CheckType) -> usize {
+    let texts = [
+        &c.alias_node,
+        &c.alias_service,
+        &c.body,
+        &c.docker_container_id,
+        &c.grpc,
+        &c.h2_ping,
+        &c.http,
+        &c.method,
+        &c.os_service,
+        &c.proxy_grpc,
+        &c.proxy_http,
+        &c.shell,
+        &c.status,
+        &c.tcp,
+        &c.tls_server_name,
+        &c.udp,
+    ];
+    let list = |all: &[String]| all.iter().map(|t| COPY + t.len()).sum::<usize>();
+    let header = c.header.iter().flatten();
+    let header = header.map(|(name, values)| 2 * COPY + name.len() + list(values));
+    texts.iter().map(|t| t.len()).sum::<usize>()
+        + header.sum::<usize>()
+        + list(c.script_args.as_deref().unwrap_or_default())
 }
 
 /// The recorded text for an ID that is not there.
@@ -1292,35 +1492,55 @@ fn node_service(def: ServiceDefinition) -> Result<NodeService, Refusal> {
     Ok(service)
 }
 
-/// The TTL of `c`; every other type is refused by its name (ruling M9-Q11).
-fn ttl_of(c: &CheckType) -> Result<Duration, Refusal> {
-    let types = [
-        ("Docker", !c.docker_container_id.is_empty()),
-        (
-            "script",
-            c.script_args.as_ref().is_some_and(|a| !a.is_empty()),
-        ),
-        ("HTTP", !c.http.is_empty()),
-        ("H2PING", !c.h2_ping.is_empty()),
-        ("TCP", !c.tcp.is_empty()),
-        ("UDP", !c.udp.is_empty()),
-        ("gRPC", !c.grpc.is_empty()),
-        ("OSService", !c.os_service.is_empty()),
-        (
-            "alias",
-            !c.alias_node.is_empty() || !c.alias_service.is_empty(),
-        ),
-    ];
-    // unsu text
-    if let Some((name, _)) = types.iter().find(|(_, set)| *set) {
-        let text = format!("a check of the type {name} comes with a later version of unsu");
-        return Err(Refusal::Invalid(text));
-    }
+/// What `c` asks for. Of two kinds the first of `checks.md` §2 counts.
+fn kind_of(c: &CheckType) -> Result<Asked, Refusal> {
+    let invalid = |why: &str| Err(Refusal::Invalid(format!("Invalid check: {why}")));
     // agent.md §4.2
-    let invalid = |why| Err(Refusal::Invalid(format!("Invalid check: {why}")));
     if c.output_max_size < 0 {
         return invalid("MaxOutputMaxSize must be positive");
     }
+    let probe = probe_of(c);
+    if probe.is_some() || !c.os_service.is_empty() {
+        if c.interval <= 0 {
+            let types = "Script, HTTP, H2PING, TCP, UDP or OSService";
+            return invalid(&format!("Interval must be > 0 for {types} checks"));
+        }
+        if c.ttl > 0 {
+            return invalid("Interval and TTL cannot both be specified");
+        }
+        // checks.md §9
+        if c.failures_before_critical < 0 || c.failures_before_warning > c.failures_before_critical
+        {
+            let text = "FailuresBeforeWarning can't be higher than FailuresBeforeCritical";
+            return invalid(text);
+        }
+        let Some(probe) = probe else {
+            // checks.md §7; ruling: M11-Q8
+            return Err(Refusal::Failed("not implemented".to_owned()));
+        };
+        let time = |nanos| Duration::from_nanos(u64::try_from(nanos).unwrap_or_default());
+        let most = usize::try_from(c.output_max_size).unwrap_or_default();
+        let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+        let counter = Counter::new(
+            count(c.success_before_passing.max(0)),
+            // checks.md §9: one below 0 is 1.
+            count(match c.failures_before_warning {
+                n if n < 0 => 1,
+                n => n,
+            }),
+            count(c.failures_before_critical),
+        );
+        let plan = Plan::new(probe, time(c.interval), time(c.timeout), most);
+        return Ok(Asked::Run(plan, counter));
+    }
+    if !c.alias_node.is_empty() || !c.alias_service.is_empty() {
+        if c.ttl > 0 {
+            // checks.md §8
+            return invalid("TTL must be not be set for Alias checks");
+        }
+        return Ok(Asked::Alias);
+    }
+    // agent.md §4.2
     let ttl = u64::try_from(c.ttl).unwrap_or_default();
     if ttl == 0 {
         return invalid("TTL must be > 0 for TTL checks");
@@ -1328,7 +1548,56 @@ fn ttl_of(c: &CheckType) -> Result<Duration, Refusal> {
     if c.interval != 0 {
         return invalid("Interval and TTL cannot both be specified");
     }
-    Ok(Duration::from_nanos(ttl))
+    Ok(Asked::Ttl(Duration::from_nanos(ttl)))
+}
+
+/// What `c` asks when it runs; none for a TTL check, an alias and an OS service. That HTTP is before TCP
+/// and before a script, and TCP before gRPC, is recorded; the other places are not (`checks.md` §2).
+fn probe_of(c: &CheckType) -> Option<Probe> {
+    let tls = || Tls {
+        name: c.tls_server_name.clone(),
+        skip_verify: c.tls_skip_verify,
+    };
+    let args = c.script_args.clone().unwrap_or_default();
+    Some(if !c.http.is_empty() {
+        let header = c.header.clone().unwrap_or_default();
+        Probe::Http {
+            url: c.http.clone(),
+            method: c.method.clone(),
+            header: header.into_iter().collect(),
+            body: c.body.clone(),
+            redirects: !c.disable_redirects,
+            tls: tls(),
+        }
+    } else if !c.tcp.is_empty() {
+        Probe::Tcp {
+            addr: c.tcp.clone(),
+            tls: c.tcp_use_tls.then(tls),
+        }
+    } else if !c.udp.is_empty() {
+        Probe::Udp {
+            addr: c.udp.clone(),
+        }
+    } else if !c.grpc.is_empty() {
+        Probe::Grpc {
+            addr: c.grpc.clone(),
+            tls: c.grpc_use_tls.then(tls),
+        }
+    } else if !c.h2_ping.is_empty() {
+        Probe::H2Ping {
+            addr: c.h2_ping.clone(),
+            tls: c.h2_ping_use_tls.then(tls),
+        }
+    } else if args.is_empty() {
+        return None;
+    } else if c.docker_container_id.is_empty() {
+        Probe::Script { args }
+    } else {
+        Probe::Docker {
+            container: c.docker_container_id.clone(),
+            args,
+        }
+    })
 }
 
 #[cfg(test)]
