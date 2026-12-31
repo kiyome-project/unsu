@@ -1,9 +1,10 @@
 //! One read of the server, with its headers: blocking, stale and consistent reads (http-api.md
 //! §3.2, §3.4, §9.5, §9.6, §9.10; rulings M5-Q8, Q9, Q15, Q17, Q30).
 
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde::de::DeserializeOwned;
+use unsu_agent::Hit;
 use unsu_rpc::{FORWARDED, Request};
 use unsu_structs::{
     IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
@@ -114,6 +115,8 @@ pub(crate) async fn read<T: Indexed>(
     build: impl Fn(&ReadParams) -> Request,
 ) -> Result<(HeaderMap, T, Charge), Response> {
     let mut p = p.clone();
+    // http-api.md §9.12
+    p.cached &= api.config.http_config.use_cache;
     let is_discovery = matches!(kind, Kind::Catalog | Kind::Service);
     let discovery = api.config.discovery_max_stale;
     if is_discovery && !discovery.is_zero() && !(p.stale || p.consistent || p.cached) {
@@ -128,7 +131,7 @@ pub(crate) async fn read<T: Indexed>(
         (false, false) => "leader",
     };
 
-    let call = |p: &ReadParams| api.ask::<T>(build(p), conn, |e| failed(kind, e));
+    let call = |p: &ReadParams| api.read::<T>(build(p), p.cached(), conn, |e| failed(kind, e));
     let first = call(&p);
     let first = if p.index > 0 {
         tokio::select! {
@@ -143,7 +146,7 @@ pub(crate) async fn read<T: Indexed>(
     } else {
         first.await
     };
-    let (mut reply, mut charge) = first?;
+    let (mut reply, mut charge, mut hit) = first?;
     let age = reply.meta();
     // ruling: M5-Q9: without a leader since its start, a server does not know the age.
     let unknown = age.last_contact == 0 && !age.known_leader;
@@ -154,7 +157,7 @@ pub(crate) async fn read<T: Indexed>(
         p.index = 0;
         p.stale = false;
         p.max_stale = None;
-        (reply, charge) = call(&p).await?;
+        (reply, charge, hit) = call(&p).await?;
         // http-api.md §9.10: `health/service` still says `stale`.
         if kind != Kind::Service {
             consistency = "leader";
@@ -174,7 +177,22 @@ pub(crate) async fn read<T: Indexed>(
     if is_discovery || kind == Kind::Query {
         headers.insert(EFFECTIVE_CONSISTENCY, HeaderValue::from_static(consistency));
     }
+    add_cache_headers(&mut headers, hit);
     Ok((headers, reply, charge))
+}
+
+/// `X-Cache`, and `Age` in whole seconds for what was there; an error has neither (http-api.md §9.5).
+pub(crate) fn add_cache_headers(headers: &mut HeaderMap, hit: Option<Hit>) {
+    let (said, age) = match hit {
+        None => return,
+        Some(Hit::Miss) => ("MISS", None),
+        Some(Hit::Hit { age }) => ("HIT", Some(age)),
+    };
+    let name = HeaderName::from_static("x-cache");
+    headers.insert(name, HeaderValue::from_static(said));
+    if let Some(age) = age {
+        headers.insert(header::AGE, age.as_secs().into());
+    }
 }
 
 /// The contact age, in nanoseconds, above which an answer is read again from the leader

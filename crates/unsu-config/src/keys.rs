@@ -264,7 +264,7 @@ const KEYS: &[Key] = &[
     Key("http_config.allow_write_http_from", Ty::List, U),
     Key("http_config.block_endpoints", Ty::List, U),
     Key("http_config.response_headers", Ty::StrMap, U),
-    Key("http_config.use_cache", Ty::Bool, I),
+    Key("http_config.use_cache", Ty::Bool, U),
     Key("http_config.max_header_bytes", Ty::Int, I),
     Key("http_config.read_timeout", Ty::Dur, I),
     Key("http_config.write_timeout", Ty::Dur, I),

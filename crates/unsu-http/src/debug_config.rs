@@ -74,6 +74,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
                 response_headers,
                 allow_write_http_from,
                 block_endpoints,
+                use_cache,
             },
         disable_http_unprintable_char_filter,
         discovery_max_stale,
@@ -241,6 +242,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("HTTPMaxRequestBodySize", json!(http_max_request_body_size)),
         ("HTTPPort", json!(http_port)),
         ("HTTPResponseHeaders", json!(response_headers)),
+        ("HTTPUseCache", json!(use_cache)),
         ("HTTPSAddrs", json!(urls("tcp", https, https_port))),
         ("HTTPSHandshakeTimeout", duration(*https_handshake_timeout)),
         ("HTTPSPort", json!(https_port)),
@@ -436,6 +438,7 @@ mod tests {
             http_config {
                 allow_write_http_from = ["10.1.2.3/8"]
                 block_endpoints = ["/v1/txn"]
+                use_cache = false
                 response_headers { "X-Own" = "1" }
             }
             dns_config {
@@ -499,6 +502,7 @@ mod tests {
             // `fixtures/api/server-agent/logs/w21-2.txt`
             ("/AllowWriteHTTPFrom", json!(["10.0.0.0/8"])),
             ("/HTTPBlockEndpoints", json!(["/v1/txn"])),
+            ("/HTTPUseCache", json!(false)),
             ("/HTTPResponseHeaders/X-Own", json!("1")),
             ("/TLS/InternalRPC/CAFile", json!("/ca.pem")),
             ("/TLS/InternalRPC/VerifyIncoming", json!(true)),

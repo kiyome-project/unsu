@@ -24,7 +24,7 @@ use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{error, info, warn};
-use unsu_agent::{ClientNode, ClientOptions, Own, RedbStore, Upstream};
+use unsu_agent::{Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
 use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
@@ -714,6 +714,7 @@ pub(crate) struct Agent {
     node: Node,
     /// Its services and checks.
     own: unsu_agent::Agent,
+    cache: Cache,
     http: HttpServer,
     dns: DnsServer,
     /// Logs the line of the start.
@@ -810,7 +811,8 @@ impl Agent {
             tls: tls.clone(),
         });
         let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
-        let api = api.with_own(own.clone());
+        let cache = Cache::new(node.upstream(), Arc::clone(&config), env.clone());
+        let api = api.with_own(own.clone()).with_cache(cache.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
         let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?;
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);
@@ -818,6 +820,7 @@ impl Agent {
             config,
             node,
             own,
+            cache,
             http,
             dns,
             started,
@@ -845,6 +848,7 @@ impl Agent {
         // The node ends no blocked read. The services before the node, which removes them if it leaves.
         let stop = async {
             tokio::join!(self.http.shutdown(), self.dns.shutdown());
+            self.cache.stop();
             self.own.shutdown().await;
             self.node.shutdown(leave).await;
         };

@@ -221,10 +221,11 @@ fn http_config_takes_the_keys_of_consul() {
             "http_config.max_header_bytes",
             "http_config.read_header_timeout",
             "http_config.read_timeout",
-            "http_config.use_cache",
             "http_config.write_timeout"
         ]
     );
+    assert!(!loaded.config.http_config.use_cache);
+    assert!(load(&block("")).unwrap().config.http_config.use_cache);
     // Both close the API to someone, so neither is accepted without an effect.
     for (key, entry) in [
         ("allow_write_http_from", "127.0.0.0/8"),

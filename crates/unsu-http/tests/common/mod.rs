@@ -19,6 +19,7 @@ use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
 use http_body_util::{BodyExt as _, Full};
 use kiyome_core::Env;
+use kiyome_rpc::TurmoilNet;
 use kiyome_testkit::{SeededRng, SeqIdGen};
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
@@ -26,9 +27,9 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::Value;
 use tokio::task::JoinHandle;
 use tower::ServiceExt as _;
-use unsu_agent::{Agent, Own, RedbStore};
+use unsu_agent::{Agent, Cache, Client, Own, RedbStore, Upstream};
 use unsu_http::{Api, ConnInfo, router};
-use unsu_server::Server;
+use unsu_server::{Gossip, Server};
 use unsu_structs::go::Bytes as GoBytes;
 use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
@@ -51,6 +52,29 @@ impl Host {
         let server = c.server(i).unwrap();
         let gossip = c.node(i).map(|node| node.gossip()).unwrap_or_default();
         let api = Api::new(server.clone(), support::config(&c.dir(i), "", hcl), gossip);
+        let app = router(api.clone());
+        Self { server, api, app }
+    }
+
+    /// As [`Host::new`], with a cache.
+    pub fn with_cache(c: &support::Cluster, i: usize, hcl: &str) -> Self {
+        let host = Self::new(c, i, hcl);
+        let agent = host.server.clone().into();
+        Self::over(c, i, hcl, host.server, agent)
+    }
+
+    /// A client agent of `servers` with a cache, on the host of the test; its `server` is host `i`.
+    pub fn client(c: &support::Cluster, i: usize, servers: &[usize], hcl: &str) -> Self {
+        let addrs = servers.iter().map(|i| support::addr(*i)).collect();
+        let cfg = support::config(&c.dir(i), "", hcl);
+        let agent = Client::of(TurmoilNet, cfg, addrs).into();
+        Self::over(c, i, hcl, c.server(i).unwrap(), agent)
+    }
+
+    fn over(c: &support::Cluster, i: usize, hcl: &str, server: Server, agent: Upstream) -> Self {
+        let cfg = support::config(&c.dir(i), "", hcl);
+        let cache = Cache::new(agent.clone(), Arc::clone(&cfg), env());
+        let api = Api::new(agent, cfg, Gossip::default()).with_cache(cache);
         let app = router(api.clone());
         Self { server, api, app }
     }
@@ -106,16 +130,20 @@ pub fn on_host<T: Future<Output = ()> + 'static>(
     sim.run().unwrap();
 }
 
+fn env() -> Env {
+    Env::new(
+        Arc::new(support::SimClock::new(0)),
+        Arc::new(SeededRng::new(9)),
+        Arc::new(SeqIdGen::default()),
+    )
+}
+
 /// The services and checks of host `i` of `c`, a server which runs with `hcl`.
 pub async fn own(c: &support::Cluster, i: usize, hcl: &str) -> Agent {
     let dir = c.dir(i);
     let cfg = support::config(&dir, "", hcl);
     let own = Own::new(&cfg, support::node_uuid(i).as_u128());
-    let env = Env::new(
-        Arc::new(support::SimClock::new(0)),
-        Arc::new(SeededRng::new(9)),
-        Arc::new(SeqIdGen::default()),
-    );
+    let env = env();
     let gossip = c.node(i).map(|node| node.gossip()).unwrap_or_default();
     let store = Arc::new(RedbStore::open(&dir).unwrap());
     let server = c.server(i).unwrap().into();
