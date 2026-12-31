@@ -647,7 +647,7 @@ fn a_registration_stops_at_the_limit_not_behind_it() {
     let work = copies(|| assert!((1..100).contains(&built(&empty, def, false))));
     assert!(work < 500, "{work}");
     // One of 129 KB, whose checks would take their IDs and names from it: 2.5 GB.
-    let long = service("", &"n".repeat(64_000), &[""; 5_000]);
+    let long = service("", &"n".repeat(64_000), &vec![""; 5_000]);
     assert_eq!(built(&empty, long, false), 0);
     // The token goes to each check too.
     let mut token = service("", "web", &[]);
@@ -725,6 +725,69 @@ fn what_is_not_built_yet_is_one_line_for_a_registration() {
     assert_eq!(lines.len(), 2, "{log}");
     assert!(lines[0].ends_with("of=\"web\" checks=3"), "{log}");
     assert!(lines[1].len() < 800, "{log}");
+}
+
+// req: AE-001, AE-002 (ruling M9-Q18)
+#[test]
+fn the_tags_are_not_counted_for_each_check() {
+    const MANY: usize = 5_000;
+    let mut web = service("", "web", &[]);
+    web.tags = Some(vec!["a".to_owned(); 64_000]);
+    // Each takes the place of the one before, so nothing grows: one ID, and two that are one.
+    for ids in [["k", "k"], ["k", "K"]] {
+        let mut def = web.clone();
+        let mut checks = many(MANY);
+        for (i, check) in checks.iter_mut().enumerate() {
+            check.check_id = ids[i % 2].to_owned();
+            check.notes = i.to_string();
+        }
+        def.checks = Some(checks);
+        let mut l = Local::default();
+        for replace in [false, true] {
+            let def = def.clone();
+            let work = copies(|| {
+                l.register(def.into(), replace, Source::Api, at(0)).unwrap();
+            });
+            assert!(work < 10, "{work}");
+            // http-api.md §4.2: the last one counts.
+            assert_eq!(l.checks.len(), 1);
+            assert_eq!(l.check("k").unwrap().notes, (MANY - 1).to_string());
+        }
+    }
+
+    // All else that goes through the checks of a service.
+    web.tags = Some(vec!["a".to_owned(); 100]);
+    web.checks = Some(many(MANY));
+    let mut l = Local::default();
+    put(&mut l, web.clone()).unwrap();
+    let saved = |with: bool| Saved {
+        services: l
+            .services()
+            .filter(|_| with)
+            .map(|(_, s)| s.clone())
+            .collect(),
+        checks: l.checks().map(|(_, c)| c.clone()).collect(),
+        ..Saved::default()
+    };
+    let work = copies(|| assert_eq!(Local::restore(saved(true)).size, l.size));
+    assert!(work < 10, "{work}");
+    let mut orphans = Local::restore(saved(false));
+    let work = copies(|| assert_eq!(orphans.settle().checks.len(), MANY));
+    assert!(work < 10, "{work}");
+    web.checks = None;
+    let mut next = l.clone();
+    let work = copies(|| {
+        next.register(web.into(), true, Source::Api, at(0)).unwrap();
+    });
+    assert!(work < 10 && next.checks.is_empty(), "{work}");
+    for id in 1..=MANY {
+        l.set_status(&format!("service:web:{id}"), Status::Passing, "", at(0))
+            .unwrap();
+    }
+    let work = copies(|| assert_eq!(l.expire(at(60)).checks.len(), MANY));
+    assert!(work < 10, "{work}");
+    let work = copies(|| assert_eq!(l.deregister("web").unwrap().checks.len(), MANY));
+    assert!(work < 10 && l.size == 0, "{work}");
 }
 
 // req: AE-002 (ruling M9-Q18)
