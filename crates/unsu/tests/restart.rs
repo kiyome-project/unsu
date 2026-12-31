@@ -13,7 +13,7 @@
 mod agent;
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,6 +26,20 @@ use serde_json::{Value, json};
 
 /// How long the agent collects the states of checks (ruling M9-Q7).
 const COLLECTED: Duration = Duration::from_secs(1);
+
+/// A round with a slower request says nothing about the states of checks: their commit can have waited
+/// as long.
+const SLOW: Duration = Duration::from_secs(1);
+
+/// How long a check keeps its status at least, so that most are on the disk before the next.
+const KEPT: Duration = Duration::from_millis(1_500);
+
+/// The beats of a TTL check, and the status that each makes.
+const BEATS: [(&str, &str); 3] = [
+    ("pass", "passing"),
+    ("warn", "warning"),
+    ("fail", "critical"),
+];
 
 const WRITERS: u64 = 4;
 /// The services of each.
@@ -43,11 +57,21 @@ impl Random {
     }
 }
 
-/// A service as its writer knows it: its port, and since when its check passes.
+/// A service as its writer knows it.
 #[derive(Clone, Debug)]
 struct Noted {
     port: u64,
-    passing: Option<Instant>,
+    /// The status of its check that is on the disk for certain, then each later one and its time.
+    first: String,
+    later: Vec<(&'static str, Instant)>,
+}
+
+impl Noted {
+    fn new(port: u64, status: &str) -> Self {
+        let first = status.to_owned();
+        let later = Vec::new();
+        Self { port, first, later }
+    }
 }
 
 /// By ID; none for one that was deregistered.
@@ -84,23 +108,29 @@ fn writer(
         let n = random.below(IDS);
         let id = format!("w{of}-{n}");
         let old = notes.get(&id).cloned().flatten();
-        let register =
-            |port| json!({"Name": id, "Port": port, "Check": {"TTL": "10h"}}).to_string();
         // One is left alone but for its beats: a registration would store the state of its check too.
         let what = random.below(if n == 0 { 512 } else { 8 });
         let (path, body, new) = match (old, what) {
             (Some(_), 0) => (format!("service/deregister/{id}"), String::new(), None),
-            (Some(old), 1..=5 | 8..) => {
-                let passing = Some(old.passing.unwrap_or_else(Instant::now));
-                let new = Noted { passing, ..old };
-                let path = format!("check/pass/service:{id}");
+            (Some(mut new), 1..=5 | 8..) => {
+                let of = |status: &str| BEATS.iter().position(|(_, s)| *s == status).unwrap();
+                let mut beat = of(new.later.last().map_or(&*new.first, |(status, _)| status));
+                let is_new = |(_, since): &(_, Instant)| since.elapsed() < KEPT;
+                if !new.later.last().is_some_and(is_new) {
+                    beat = (beat + 1 + usize::from(random.below(2) == 0)) % BEATS.len();
+                    new.later.push((BEATS[beat].1, Instant::now()));
+                }
+                let path = format!("check/{}/service:{id}", BEATS[beat].0);
                 (path, String::new(), Some(new))
             }
             (old, _) => {
                 let port = 1 + random.below(60_000);
-                let passing = old.and_then(|o| o.passing);
-                let new = Noted { port, passing };
-                ("service/register".to_owned(), register(port), Some(new))
+                let new = match old {
+                    Some(old) => Noted { port, ..old },
+                    None => Noted::new(port, "critical"),
+                };
+                let body = json!({"Name": id, "Port": port, "Check": {"TTL": "10h"}});
+                ("service/register".to_owned(), body.to_string(), Some(new))
             }
         };
         let start = Instant::now();
@@ -158,14 +188,18 @@ fn catalog(server: &Agent, node: &str) -> Shown {
     all
 }
 
-/// Whether `seen` is what was `noted`, when states of checks from before `stored` are on the disk.
-fn holds(noted: Option<&Noted>, seen: Option<&(u64, String)>, stored: Instant) -> bool {
+/// Whether `seen` is what was `noted`, when states of checks from before `stored` are on the disk, or
+/// only the first without it.
+fn holds(noted: Option<&Noted>, seen: Option<&(u64, String)>, stored: Option<Instant>) -> bool {
     match (noted, seen) {
         (None, None) => true,
         (Some(noted), Some((port, status))) => {
-            let same = match noted.passing {
-                None => status == "critical",
-                Some(since) => status == "passing" || since > stored && status == "critical",
+            let is_stored = |(_, at): &(_, Instant)| stored.is_some_and(|stored| *at <= stored);
+            let is_seen = |(later, _): &(&str, _)| later == status;
+            // The last one that is stored, or one after it.
+            let same = match noted.later.iter().rposition(is_stored) {
+                Some(last) => noted.later[last..].iter().any(is_seen),
+                None => noted.first == *status || noted.later.iter().any(is_seen),
             };
             *port == noted.port && same
         }
@@ -173,10 +207,21 @@ fn holds(noted: Option<&Noted>, seen: Option<&(u64, String)>, stored: Instant) -
     }
 }
 
+/// What the catalog has and what the agent has, where they differ.
+fn differences(catalog: &Shown, agent: &Shown) -> Vec<String> {
+    let ids: BTreeSet<_> = catalog.keys().chain(agent.keys()).collect();
+    ids.into_iter()
+        .map(|id| (id, catalog.get(id), agent.get(id)))
+        .filter(|(_, catalog, agent)| catalog != agent)
+        .map(|(id, catalog, agent)| format!("{id}: catalog {catalog:?}, agent {agent:?}"))
+        .collect()
+}
+
 /// Kills the agent of `node` with `args` `rounds` times and starts it again; `server` has its catalog if
-/// it is a client.
+/// it is a client. `UNSU_SEED` gives the seed of a round that failed; the times on the machine differ.
 fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &Path) {
-    let seed = RandomState::new().hash_one(0);
+    let seed = std::env::var("UNSU_SEED").map(|s| s.parse().unwrap());
+    let seed = seed.unwrap_or_else(|_| RandomState::new().hash_one(0));
     let mut random = Random(seed);
     let mut notes: Vec<Notes> = (0..WRITERS).map(|_| Notes::new()).collect();
     let mut agent = Agent::start(args, tmp);
@@ -217,7 +262,11 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
         // The commit of the states waits as long as a request does for those before it, and then for the
         // disk. So the bound follows the machine.
         let slowest = Duration::from_millis(slowest.into_inner());
-        let stored = killed.checked_sub(COLLECTED + 2 * slowest).unwrap();
+        let stored =
+            (slowest <= SLOW).then(|| killed.checked_sub(COLLECTED + 2 * slowest).unwrap());
+        if stored.is_none() {
+            println!("{what}: slowest request {slowest:?}, so no check of the last states");
+        }
         // On the same ports: with another address it would be a second agent of this name for as long
         // as the others take the first for alive, and give up.
         agent = Agent::spawn(agent.ports, args, tmp);
@@ -235,12 +284,13 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
                     || last
                         .get(&id)
                         .is_some_and(|n| holds(n.as_ref(), found, stored));
-                let age = known.and_then(|n| n.passing);
-                let age = age.map(|since| killed.saturating_duration_since(since));
+                let ages = known.into_iter().flat_map(|n| &n.later);
+                let ages = ages.map(|(status, at)| (status, killed.saturating_duration_since(*at)));
+                let ages: Vec<_> = ages.collect();
                 let what = format!("{what}, slowest request {slowest:?}");
                 assert!(
                     ok,
-                    "{what}: {id} is {found:?}, not {known:?} ({age:?}) or {last:?}"
+                    "{what}: {id} is {found:?}, not {known:?} ({ages:?} before) or {last:?}"
                 );
             }
         }
@@ -250,20 +300,26 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
                 let own = found
                     .iter()
                     .filter(|(id, _)| id.starts_with(&format!("w{of}-")));
-                own.map(|(id, (port, status))| {
-                    let passing = (status == "passing").then_some(stored);
-                    let port = *port;
-                    (id.clone(), Some(Noted { port, passing }))
-                })
-                .collect()
+                own.map(|(id, (port, status))| (id.clone(), Some(Noted::new(*port, status))))
+                    .collect()
             })
             .collect();
-        wait_until(&format!("{what}: the catalog"), BOUND, || {
-            let of = server.unwrap_or(&agent);
+        let of = server.unwrap_or(&agent);
+        let start = Instant::now();
+        loop {
             // Without a leader yet it has no answer.
             let leader = send(&of.http_addr(), "GET", "/v1/status/leader", "");
-            leader.is_some_and(|(_, l)| l.len() > 2) && catalog(of, node) == found
-        });
+            let differ = if leader.is_some_and(|(_, l)| l.len() > 2) {
+                differences(&catalog(of, node), &found)
+            } else {
+                vec!["no leader".to_owned()]
+            };
+            if differ.is_empty() {
+                break;
+            }
+            assert!(start.elapsed() < BOUND, "{what}: {differ:#?}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
