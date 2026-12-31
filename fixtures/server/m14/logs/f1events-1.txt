@@ -1,0 +1,132 @@
+  17.711 === the filters: which of s1 (no service but consul), c1 (web v1,blue; db-7 = db master; x1 = api), c2 (webshop v2, critical) list the event
+  17.746    log c1 [DEBUG] agent.client: user event: name=f0
+  17.746    log c1 [DEBUG] agent.client: user event: name=f2
+  17.746    log c1 [DEBUG] agent.client: user event: name=f1
+  17.746    log c1 [DEBUG] agent: new event: event_name=f0 event_id=3108d040-866a-f414-4875-cc7d7e807597
+  17.746    log c1 [DEBUG] agent: new event: event_name=f2 event_id=aa0d7b23-42df-e918-4ff7-2f8b91d69fb5
+  17.746    log c1 [DEBUG] agent: new event: event_name=f1 event_id=ecceaf4c-e902-1a82-5964-f6ec58d3d009
+  17.746    log c2 [DEBUG] agent.client: user event: name=f0
+  17.746    log c2 [DEBUG] agent.client: user event: name=f2
+  17.746    log c2 [DEBUG] agent.client: user event: name=f1
+  17.746    log c2 [DEBUG] agent: new event: event_name=f0 event_id=3108d040-866a-f414-4875-cc7d7e807597
+  17.746    log c2 [DEBUG] agent: new event: event_name=f2 event_id=aa0d7b23-42df-e918-4ff7-2f8b91d69fb5
+  17.836    'tag=v1': 500 Cannot provide tag filter without service filter
+  17.838    'node=c1&tag=v1': 500 Cannot provide tag filter without service filter
+  17.842    'service=[': 500 Invalid service filter: error parsing regexp: missing closing ]: `[`
+  17.844    'service=web&tag=[': 500 Invalid tag filter: error parsing regexp: missing closing ]: `[`
+  21.852    ''                                            s1 c1 c2   NodeFilter '', ServiceFilter '', TagFilter ''
+  21.852    'node=c1'                                     -- c1 --   NodeFilter 'c1', ServiceFilter '', TagFilter ''
+  21.852    'node=c'                                      -- c1 c2   NodeFilter 'c', ServiceFilter '', TagFilter ''
+  21.852    'node=1'                                      s1 c1 --   NodeFilter '1', ServiceFilter '', TagFilter ''
+  21.852    'node=^c1$'                                   -- c1 --   NodeFilter '^c1$', ServiceFilter '', TagFilter ''
+  21.852    'node=C1'                                     -- -- --   NodeFilter 'C1', ServiceFilter '', TagFilter ''
+  21.852    'node=(?i)C1'                                 -- c1 --   NodeFilter '(?i)C1', ServiceFilter '', TagFilter ''
+  21.852    'node=c1|s1'                                  s1 c1 --   NodeFilter 'c1|s1', ServiceFilter '', TagFilter ''
+  21.852    'node=.*'                                     s1 c1 c2   NodeFilter '.*', ServiceFilter '', TagFilter ''
+  21.852    'node='                                       s1 c1 c2   NodeFilter '', ServiceFilter '', TagFilter ''
+  21.852    'node=zz'                                     -- -- --   NodeFilter 'zz', ServiceFilter '', TagFilter ''
+  21.852    'node=00000000-0000'                          -- -- --   NodeFilter '00000000-0000', ServiceFilter '', TagFilter ''
+  21.852    'service=web'                                 -- c1 c2   NodeFilter '', ServiceFilter 'web', TagFilter ''
+  21.852    'service=^web$'                               -- c1 --   NodeFilter '', ServiceFilter '^web$', TagFilter ''
+  21.852    'service=WEB'                                 -- -- --   NodeFilter '', ServiceFilter 'WEB', TagFilter ''
+  21.852    'service=e'                                   -- -- c2   NodeFilter '', ServiceFilter 'e', TagFilter ''
+  21.852    'service=db-7'                                -- c1 --   NodeFilter '', ServiceFilter 'db-7', TagFilter ''
+  21.852    'service=^db$'                                -- -- --   NodeFilter '', ServiceFilter '^db$', TagFilter ''
+  21.852    'service=api'                                 -- -- --   NodeFilter '', ServiceFilter 'api', TagFilter ''
+  21.852    'service=x1'                                  -- c1 --   NodeFilter '', ServiceFilter 'x1', TagFilter ''
+  21.852    'service=consul'                              -- -- --   NodeFilter '', ServiceFilter 'consul', TagFilter ''
+  21.852    'service=.*'                                  -- c1 c2   NodeFilter '', ServiceFilter '.*', TagFilter ''
+  21.852    'service=web&tag=v1'                          -- c1 --   NodeFilter '', ServiceFilter 'web', TagFilter 'v1'
+  21.852    'service=web&tag=v'                           -- c1 c2   NodeFilter '', ServiceFilter 'web', TagFilter 'v'
+  21.852    'service=web&tag=^v2$'                        -- -- c2   NodeFilter '', ServiceFilter 'web', TagFilter '^v2$'
+  21.852    'service=web&tag=master'                      -- -- --   NodeFilter '', ServiceFilter 'web', TagFilter 'master'
+  21.852    'service=web&tag=blue'                        -- c1 --   NodeFilter '', ServiceFilter 'web', TagFilter 'blue'
+  21.852    'service=web&tag='                            -- c1 c2   NodeFilter '', ServiceFilter 'web', TagFilter ''
+  21.852    'service=db&tag=v1'                           -- -- --   NodeFilter '', ServiceFilter 'db', TagFilter 'v1'
+  21.852    'service=.*&tag=.*'                           -- c1 c2   NodeFilter '', ServiceFilter '.*', TagFilter '.*'
+  21.852    'service=consul&tag=.*'                       -- -- --   NodeFilter '', ServiceFilter 'consul', TagFilter '.*'
+  21.852    'node=c1&service=webshop'                     -- -- --   NodeFilter 'c1', ServiceFilter 'webshop', TagFilter ''
+  21.852    'node=c2&service=webshop'                     -- -- c2   NodeFilter 'c2', ServiceFilter 'webshop', TagFilter ''
+  21.852    'node=c2&service=webshop&tag=V2'              -- -- --   NodeFilter 'c2', ServiceFilter 'webshop', TagFilter 'V2'
+  21.852 === a service that comes later, a node in maintenance
+  21.852 c2: PUT /v1/agent/service/register {"Name": "late", "Tags": ["x"]} -> 200
+  21.869 c2: PUT /v1/agent/maintenance?enable=true  -> 200
+  21.882 s1: PUT /v1/event/fire/latest?service=late&tag=x  -> 200 {"ID":"6f8721d8-ea12-c59d-c7fd-559fbe0a5bfb","Name":"latest","Payload":null,"NodeFilter":"","ServiceFilter":"late","TagFilter":"x","Version":1,"LTime":0}
+  23.887    c2 has it: True; the first events of `late` are not added
+  23.887 === the list's own parameters on c1: ?name is exact or not, others
+  23.887    ?name=f0: 200, index 8754184303172813187, ['f0']
+  23.890    ?name=f: 200, index 1, []
+  23.892    ?name=F0: 200, index 1, []
+  23.893    ?name=: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.895    ?node=c1: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.898    ?service=web: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.900    ?tag=v1: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.902    ?filter=Name==f0: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.906    ?filter=Name=="f0": 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.908    ?filter=x: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.909    ?dc=dc2: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.911    ?dc=nope: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.914    ?stale: 200, index 15846537387669782436, ['f0', 'f2', 'f3', 'f1', 'f8', 'f4', 'f7', 'f6', 'f23', 'f29', 'f22', 'f26', 'f9', 'f19', 'f21', 'f12', 'f27', 'f16', 'f13']
+  23.918    ?index=x: 400, index None, 'Invalid index'
+  23.920    ?wait=x: 400, index None, 'Invalid wait time'
+  23.922 === the list of another datacenter; an event to it
+  23.922 s1: PUT /v1/event/fire/other?dc=dc2 "x" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '{"ID":"6a2e87e6-f3fe-09b4-ac99-e6d76767e901","Name":"other","Payload":"eA==","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+  25.929    s1: ['f7', 'f8', 'f9']
+  25.935    t1: ['other']
+  25.935 === the index and the ID of the last event
+  26.949    c1: last ix0 d821355e-7d29-b3e4-00bf-a31f01c9c14f, X-Consul-Index 15609078566524842667, first half ^ second half of the ID: 15609078566524842667; headers ['Connection', 'Content-Type', 'Date', 'Transfer-Encoding', 'Vary', 'X-Consul-Default-Acl-Policy', 'X-Consul-Index']
+  26.951    s1: last ix0 d821355e-7d29-b3e4-00bf-a31f01c9c14f, X-Consul-Index 15609078566524842667, first half ^ second half of the ID: 15609078566524842667; headers ['Connection', 'Content-Length', 'Content-Type', 'Date', 'Vary', 'X-Consul-Default-Acl-Policy', 'X-Consul-Index']
+  27.957    c1: last ix1 eb3e30fc-5f6b-0e23-08d8-69558fb2f4eb, X-Consul-Index 16421911677141383880, first half ^ second half of the ID: 16421911677141383880; headers ['Connection', 'Content-Type', 'Date', 'Transfer-Encoding', 'Vary', 'X-Consul-Default-Acl-Policy', 'X-Consul-Index']
+  27.959    s1: last ix1 eb3e30fc-5f6b-0e23-08d8-69558fb2f4eb, X-Consul-Index 16421911677141383880, first half ^ second half of the ID: 16421911677141383880; headers ['Connection', 'Content-Length', 'Content-Type', 'Date', 'Vary', 'X-Consul-Default-Acl-Policy', 'X-Consul-Index']
+  28.972    c1: last ix2 644fdd0e-0eb1-cb37-a4af-6cd0832c4821, X-Consul-Index 13898304019482116886, first half ^ second half of the ID: 13898304019482116886; headers ['Connection', 'Content-Type', 'Date', 'Transfer-Encoding', 'Vary', 'X-Consul-Default-Acl-Policy', 'X-Consul-Index']
+  28.973    s1: last ix2 644fdd0e-0eb1-cb37-a4af-6cd0832c4821, X-Consul-Index 13898304019482116886, first half ^ second half of the ID: 13898304019482116886; headers ['Connection', 'Content-Length', 'Content-Type', 'Date', 'Vary', 'X-Consul-Default-Acl-Policy', 'X-Consul-Index']
+  28.974    ?name=ix1: X-Consul-Index 16421911677141383880, of that event's ID: 16421911677141383880
+  28.974 === waiting
+  28.976    list?index=13898304019482116886, /v1/event/fire/w1 after 1 s: 200 after 1.17 s, ['ix1', 'ix2', 'w1'], index 15110643628646860940
+  30.295 load 13.49, a sleep of 100 ms late by up to 5 ms
+  31.151    list?index=15110643628646860940, nothing after 1 s: 200 after 0.00 s, ['ix2', 'w1', 'w2'], index 1163676602790761688
+  32.151    list?index=5, nothing after 1 s: 200 after 0.00 s, ['ix2', 'w1', 'w2'], index 1163676602790761688
+  33.151    list?index=1, nothing after 1 s: 200 after 0.00 s, ['ix2', 'w1', 'w2'], index 1163676602790761688
+  34.152    list?index=0, nothing after 1 s: 200 after 0.00 s, ['ix2', 'w1', 'w2'], index 1163676602790761688
+  35.155    list?index=1163676602790761688&wait=3s, nothing after 1 s: 200 after 3.00 s, ['ix2', 'w1', 'w2'], index 1163676602790761688
+  38.166    list?index=1163676602790761688&wait=100ms, nothing after 1 s: 200 after 0.10 s, ['ix2', 'w1', 'w2'], index 1163676602790761688
+  39.168    list?name=w1&index=15110643628646860940&wait=5s, /v1/event/fire/other after 1 s: 200 after 5.00 s, ['w1'], index 15110643628646860940
+  44.173    list?name=w1&index=15110643628646860940&wait=8s, /v1/event/fire/w1 after 1 s: 200 after 1.17 s, ['w1', 'w1'], index 10706190936314215219
+  45.347    list?name=never&index=1&wait=4s, /v1/event/fire/other after 1 s: 200 after 4.00 s, [], index 1
+  49.350    list?name=never2&index=1&wait=8s, /v1/event/fire/never2 after 1 s: 200 after 1.01 s, ['never2'], index 16900766075483130275
+  50.364    list?index=16900766075483130275&wait=8s, /v1/event/fire/notme?node=zz after 1 s: 200 after 8.00 s, ['w1', 'other', 'never2'], index 16900766075483130275
+  58.368 === the same name and payload again
+  59.395    3 IDs, ['same', 'same', 'same']
+  59.395 === 300 events: how many are kept, in which order
+  60.358 load 12.51, a sleep of 100 ms late by up to 4 ms
+  60.750    fired one after another in 1.4 s
+  68.764    s1: 256 events, first n44, last n299, in order: True, LTime rises: True, missing after the first [] (0)
+  68.769    c1: 256 events, first n57, last n141, in order: False, LTime rises: False, missing after the first [4, 5, 6, 7, 21, 22, 23, 24, 25, 26] (44)
+  68.775    c2: 256 events, first n67, last n50, in order: False, LTime rises: False, missing after the first [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] (40)
+  68.775 === 40 events at once from three agents
+  74.894    s1: 40 of 40; same order as s1: True; by LTime: True; an LTime more than once: 1
+  74.897    c1: 40 of 40; same order as s1: False; by LTime: False; an LTime more than once: 1
+  74.899    c2: 40 of 40; same order as s1: False; by LTime: False; an LTime more than once: 1
+  74.900 === a restart of c1; an agent that joins later
+  74.900 === TERM to c1
+  79.181    c1 has ended, exit code 0
+  79.181 === c1 starts
+  81.881    c1: 0 events []
+  81.884    c3: 0 events []
+  81.884 s1: PUT /v1/event/fire/after "x" -> 200 {"ID":"492330eb-897d-ecc6-2c2f-64f8e7309aba","Name":"after","Payload":"eA==","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}
+  82.905    c1: [('after', 390)]
+  82.910    c3: [('after', 390)]
+  82.919    s1: [('m38', 389), ('after', 390)]
+  82.919 === the size: name, payload, filters
+  82.925    name of 1, payload of 300: 200
+  82.929    name of 1, payload of 301: 413 Event payload too large, received 301 bytes, max size: 300 bytes. User events should be kept small for efficient gossip propagation.
+  82.932    name of 100, payload of 300: 500 rpc error making call: error broadcasting event: user event exceeds configured limit of 512 bytes before encoding
+  82.981    name of 50: the longest payload taken is 300; one more: s, max size: 300 bytes. User events should be kept small for efficient gossip propagation.
+  83.046    name of 51: the longest payload taken is 300; one more: s, max size: 300 bytes. User events should be kept small for efficient gossip propagation.
+  83.113    name of 100: the longest payload taken is 212; one more: roadcasting event: encoded user event exceeds configured limit of 512 bytes after encoding
+  83.166    name of 150: the longest payload taken is 112; one more: roadcasting event: encoded user event exceeds configured limit of 512 bytes after encoding
+  83.217    name of 200: the longest payload taken is 12; one more: roadcasting event: encoded user event exceeds configured limit of 512 bytes after encoding
+  83.316    name of 1, filter of 100: the longest payload taken is 300; one more: s, max size: 300 bytes. User events should be kept small for efficient gossip propagation.
+  83.370    name of 1, filter of 200: the longest payload taken is 208; one more: roadcasting event: encoded user event exceeds configured limit of 512 bytes after encoding
+  83.444    name of 1, filter of 200: the longest payload taken is 208; one more: roadcasting event: encoded user event exceeds configured limit of 512 bytes after encoding
+  83.444 === what c1 and c2 log of the first three events

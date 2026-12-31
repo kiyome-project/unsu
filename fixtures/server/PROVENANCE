@@ -76,3 +76,10 @@ each run and thrown away. Known limits of the runs:
 - e2debug: the values of host.json and agent.json are those of the machine and are not kept, only their keys and types.
 - e2monitor: in run 1 one stream (?logjson) began too late for the lines of its step; run 2 and the other JSON steps have them.
 - e3: in run 1 the killed server stayed outside both pools, in run 2 it came back in the WAN pool.
+
+M14 (m14/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 241 (f1events), 242 (f1watch), 243 (f1exec),
+244 (f1acl), and 10 more for run 2. Each script removes what it made, with its volumes. Needs `hpack` from PyPI for the target of f1watch. Tokens: the
+initial one is unsu-test-key-root, the others are 00000000-0000-4000-8000-0000000014NN and are written by name. Known limits of the runs:
+- While the scripts were written up to 10 agents ran at once; the runs that are kept had 9 at most. The load is in the logs.
+- f1events: in one earlier run, which is not kept, c2 never listed two of the events with filters that it had in all others (`node=.*`, `service=e`).
+- f1exec: keys are asked for every 20 ms, so the order of keys that came between two looks is not shown.
