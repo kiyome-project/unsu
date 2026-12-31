@@ -10,7 +10,7 @@
 
 **Requirements:** CLI-001 to CLI-004, API-007, API-009 (route and form), SEC-001 (certificates by reload), SEC-002, SEC-004, ARC-6, spec 03 (reload), spec 10 (log keys).
 
-**Sources:** `docs/protocol/agent-operations.md` (E1 to E3), `fixtures/cli/agent/`, `fixtures/server/m13/`, `config.md` §3, §9.8 and the row of the log keys, `gossip.md` §8.5, §12, §13.5, `rpc.md` §9.2, §9.13, `snapshot.md` §5, `2026-12-30-phase-2.md` (row M13, carries, exit criteria), the phase's `rulings.md` (M9-Q3, Q13, Q18 to Q21), M11-Q10, M12-Q16.
+**Sources:** `docs/protocol/agent-operations.md` (E1 to E4), `fixtures/cli/agent/`, `fixtures/server/m13/`, `config.md` §3, §9.8 and the row of the log keys, `gossip.md` §8.5, §12, §13.5, `rpc.md` §9.2, §9.13, `snapshot.md` §5, `2026-12-30-phase-2.md` (row M13, carries, exit criteria), the phase's `rulings.md` (M9-Q3, Q13, Q18 to Q21), M11-Q10, M12-Q16.
 
 ---
 
@@ -18,8 +18,8 @@
 
 | Part | Delivers | Depends on |
 |---|---|---|
-| **M13a** (Tasks 1 to 6) | keyring queries, log, the commands that need no new route, recording E4, `join`/`leave`/`force-leave`/`monitor`, metrics | `main` with #62 and #63 |
-| **M13b** (Tasks 7 to 9) | keyring over HTTP and RPC, usage and feature, `debug` | 7: tag of Task 1; 8: Task 4; 9: Tasks 5 and 6 |
+| **M13a** (Tasks 1 to 6) | keyring queries, log, the commands that need no new route, recording E4 (done), `join`/`leave`/`force-leave`/`monitor`, metrics | `main` with #62 and #63 |
+| **M13b** (Tasks 7 to 9) | keyring over HTTP and RPC, usage and feature, `debug` | 7: tag of Task 1; 9: Tasks 5 and 6 |
 | **M13c** (Tasks 10 to 13) | reload, the recorded cases, mixed clusters, documents | 10, 11: **M11 Task 6 and M12 Task 3 merged**, Task 2; 12, 13: all |
 
 **What can run beside M11 and M12, and what is shared**
@@ -29,23 +29,26 @@
 | 1 | yes, other repository | none |
 | 2 | yes | `unsu/src/agent.rs` (flags), `unsu-config/src/{keys,config,flags}.rs`: lines are added, whoever merges second takes both |
 | 3 | yes | `unsu-agent/src/local.rs`: a few lines in `maintenance` (Q12); M11 Tasks 5 to 7 work in that file |
-| 4 | yes | none (`fixtures/`, `docs/protocol/`) |
+| 4 | done | |
 | 5 | yes | `unsu/src/agent.rs` (`run_until`), `unsu-http/src/lib.rs` (M12 Task 2 adds the cache to `Api`) |
 | 6 | yes | `unsu-agent/src/client.rs` (one counter; M12 Task 5 works there); `unsu/src/agent.rs`, `unsu-config/src/{keys,config}.rs` (two `telemetry` keys) |
-| 7 | yes | none beyond `unsu-http/src/lib.rs` |
-| 8 | yes | `unsu-server/src/lib.rs` (M12 Task 4) |
+| 7 | yes | `unsu-http/src/lib.rs`; `docs/protocol/schema/` and the generated structs (M14 Task 2) |
+| 8 | yes | `unsu-server/src/lib.rs` (M12 Task 4); `docs/protocol/schema/` and the generated structs |
 | 9 | yes | none |
 | 10 | **no** | `unsu-dns`, `unsu-config`, `unsu/src/agent.rs` |
-| 11 | **no** | `unsu-agent/src/{files,sync,local}.rs`, which M11 Tasks 5 to 7 rebuild; the runners of `sched.rs` must exist |
+| 11 | **no** | `unsu-checks/src/{plan,out}.rs`, `unsu-agent/src/{files,sync,local}.rs`, which M11 Tasks 5 to 7 rebuild; the runners of `sched.rs` must exist |
+| 12 | after 11 | `.github/workflows/nightly.yml`, the job `compat-mixed` |
 
-One implementer: 2, 1, 3, 5, 6, 7, 9, with 4 and 8 wherever the recorder is free; then 10, 11. With two: one takes 1, 7, 3, 9, the other 2, 5, 6, 8. Each task merges alone.
+**One worker at a time has a shared file.** `.github/workflows/nightly.yml` and the job `compat-mixed` are changed by M11 (Tasks 8, 9), M12 (9), M13 (12), M14 (9) and M15 (8); `docs/protocol/schema/` with `cargo xtask structs-gen` by M13 (7, 8) and M14 (2). Who needs one of them asks the controller, merges, and gives it back.
+
+One implementer: 2, 1, 3, 5, 6, 7, 8, 9; then 10, 11. With two: one takes 1, 7, 3, 9, the other 2, 5, 6, 8. Each task merges alone.
 
 Not here: `event`, `watch`, `watches`, `exec` (M14); `retry_join` with cloud providers (M15); syslog, systemd checks, pid file (Phase 5); metric names and sinks (Phase 5); `auto_reload_config` (not recorded; stays refused as a flag); ACL rights of these routes (Phase 3); other datacenters in `keyring` (with WAN federation, Task 7 says so in its answer); `debug -since`; `operator utilization` beyond its Enterprise text.
 
 ## Global Constraints
 
 - **Repositories.** unsu, branches `m13a` to `m13c` from `origin/main`, pull requests only. Task 1 in kiyome-crates by its rules (tag, no product name). ronin is never pushed; its session is told that a tag comes, as ronin uses the same crate.
-- **Clean room (spec 02).** Read only unsu `docs/` and `fixtures/`, kiyome-crates, ronin, the sources of Rust crates and public RFCs. Never Consul or HashiCorp source, release notes or changelogs, never github.com/hashicorp. A recorded value cites its section; what none holds carries `// ruling: M13-Qn`, a text of unsu's own `// unsu text`. What is missing is recorded (Task 4), never remembered.
+- **Clean room (spec 02).** Read only unsu `docs/` and `fixtures/`, kiyome-crates, ronin, the sources of Rust crates and public RFCs. Never Consul or HashiCorp source, release notes or changelogs, never github.com/hashicorp. A recorded value cites its section; what none holds carries `// ruling: M13-Qn`, a text of unsu's own `// unsu text`. What is missing is recorded, never remembered.
 - **Similarity (CR-4).** No run of 30 or more tokens shared with Consul's tree.
 - **Test-cluster isolation.** Agents run only on podman `--internal` networks with static IPs and join by IP. No agent publishes a port. Teardown removes only what the run created; processes are stopped by PID.
 - **Errors.** `unwrap_used`, `expect_used`, `panic`, `indexing_slicing` stay denied outside tests; no `unsafe`.
@@ -64,6 +67,9 @@ Not here: `event`, `watch`, `watches`, `exec` (M14); `retry_join` with cloud pro
 | A registration over HTTP while a reload is checked | It is there afterwards | Q2 | `a_registration_beside_a_reload_stays` (11) |
 | `kill -9` at any step of a reload | The next start has the old or the new set, never none | Q2 | `kill_in_a_reload` (12) |
 | A reload of an unchanged file | No status, output, timer or index moves; the catalog gets nothing | Q2 | `the_same_file_touches_nothing` (11) |
+| Reloads more often than a TTL, its service dead | `critical` when the time since the last beat is over | §13, Q2 | `a_reload_is_no_beat` (11) |
+| A gate set while an older server is in the cluster | Refused; no two servers have another state | §11.3, Q16 | `a_gate_is_not_set_beside_an_older_server` (8) |
+| A rotation in a directory with files of others, or one that is gone | Theirs stay; no later line is lost | §12, Q15 | `files_of_others_stay`, `a_failed_rotation_loses_no_line` (2) |
 | Every route, RPC and DNS name asked with a marked token, key and private key, at `trace` | The mark is in no log line, monitor line, archive, `agent/self`, error text | §6, Q4 | `no_secret_leaves` (2, 5, 9, 12) |
 | `GET /v1/operator/keyring` from another machine, no ACLs | 403, unless `allow_write_http_from` names it | Q5 | `the_keys_are_not_for_everyone` (7) |
 | One node stopped, `keyring -list` | The keys of the others are shown, the silent node is named, exit 1 | §8.3, Q6 | `a_silent_node_hides_nothing` (1, 7) |
@@ -104,7 +110,8 @@ The rule of M9-Q18 holds: **stop while building, not after**.
 | 1 | key queries from a peer × writes of the keyring file | a query that changes nothing writes nothing; the writes run one after another off the gossip task |
 | 2 | log lines × targets (stderr, file, monitors) | one formatted text for each form, shared; a queue of 4096 lines and 4 MiB for each target, then lines are lost and counted |
 | 2 | a line of 1 MiB from a name of a peer | cut to 64 KiB before it is escaped |
-| 2 | `log_rotate_bytes = 1` × lines | at least 64 KiB for a file; `log_rotate_max_files` as recorded (Task 4) |
+| 2 | `log_rotate_bytes = 1` × lines: a file for each | at least 64 KiB for a file |
+| 2 | a rotation reads the names of the whole directory | once for each turn, at most once a second |
 | 3 | `snapshot decode`: archive of 1 KiB × what it unpacks to | reads record by record with the limits of `snapshot inspect`; nothing is collected |
 | 5 | monitors × lines at `trace` × 24 h | 16 monitors; the agent goes back to its own level when the last ends |
 | 5 | `join` with a list, or a name with 1000 addresses | the comma list is one wrong name, as recorded; the bound of `Pool::join`; 4 joins at once |
@@ -112,6 +119,8 @@ The rule of M9-Q18 holds: **stop while building, not after**.
 | 6 | a stream's object × readers | formatted once for each interval |
 | 7 | requests × 11.2 s of waiting | one keyring operation at a time in an agent, 8 wait, then 429; from 10 nodes on the wait of a pool doubles |
 | 8 | `usage`: a small GET × all services | counts are kept by the state, or the read goes through the permits of `offload` |
+| 8 | two `set` a second for ever: each writes the state of all gates | two gates, some 700 bytes; the same value again writes nothing |
+| 11 | `check_output_max_size` × 8192 checks | 1 MiB for one, 32 MiB for the agent (Q18) |
 | 9 | 5 min at `trace` in the memory of the command | streamed to files; free space ends it with what is there |
 | 11 | `PUT reload` of 40 bytes × 32 MiB of files | one runs, all that came before it began share the next one (Q3) |
 
@@ -122,7 +131,7 @@ Each one is flagged for the review of this plan. *If wrong:* says what it costs 
 **The eight of `agent-operations.md` §9**
 
 - **M13-Q1 (§9 point 1: a reload is all or nothing):** Load, then check everything that a start checks: files, limits, key pairs and CAs (`rpc_tls`, `https_tls`), DNS, log level, every service and check against the services there are. Only then change. Bad `log_level`, an empty `data_dir` and two definitions with one ID are 500 too, though Consul says 200: they would refuse the next start (M9-Q19: `validate` refuses the same). The recorded texts stay where there are some. Watches come to the same place in M14. *If wrong:* one check is taken out.
-- **M13-Q2 (how it is committed):** The new `Local` is built in the closure of `Agent::change`, from the entries of that moment, so nothing registered meanwhile is lost; an error in it leaves disk and memory. An entry whose definition is equal keeps status, output, timer and runner; a changed check starts anew. What comes after the commit (certificates, log level, DNS, limits) was built before it and cannot fail. *If wrong:* the function that compares.
+- **M13-Q2 (how it is committed):** The new `Local` is built in the closure of `Agent::change`, from the entries of that moment, so nothing registered meanwhile is lost; an error in it leaves disk and memory. An entry whose definition is equal keeps status, output, timer and runner, **and a TTL check the time that is left of it**. Consul gives every TTL its full time again at each reload (§13), so that whoever reloads often keeps a dead service passing; here a reload is no beat. A TTL that is changed counts from the last beat. A check that is changed keeps status and output, also with another type or service, and its next run comes after a random part of its interval (§13). **The agent's own API never shows an empty or half set** in between, as Consul's does. A file wins over what came over HTTP under the same ID, which is then no longer stored; what comes over HTTP afterwards holds until the next reload (§13.1). A check that was away for one reload comes back as a new one: `critical` or the `status` of its definition; Consul finds the old status of a node's check in its files. What comes after the commit (certificates, log level, DNS, limits) was built before it and cannot fail. *If wrong:* the function that compares.
 - **M13-Q3 (many at once):** One reload runs. Whoever asks meanwhile waits for one further run and gets its result: files changed during the first are read. SIGHUP, route and command are the same, with the same text in the log. While the agent leaves: 500. *If wrong:* a mutex.
 - **M13-Q4 (§9 points 2 and 4: warnings, secrets):** *Keys:* one WARN names all keys that differ and need a restart (`these settings need a restart: ports.http, node_name`), by name, never by value. The answer stays 200 and empty. `agent/self` shows **what is in effect**, not the file: a deliberate difference, as the shown value of Consul proves nothing. *Secrets:* no log line of any level holds one. Three means: `Secret` has no `Debug` and no `Display`; log lines of other crates are taken from a list of targets that Task 2 reads through, and all others end at `warn`; the test with the marked values. *If wrong:* the list of targets.
 - **M13-Q5 (keyring is a write):** All methods of `/v1/operator/keyring` count as writes for `allow_write_http_from` and `guard.rs`. And: a caller from another machine (his address is neither loopback nor the one he connected to) is refused (403, naming the setting) **unless `allow_write_http_from` names him or `compat_mode` is on**. Consul gives the keys to every caller. This is the one route where reading harms for good. *If wrong:* the one condition goes, the first sentence stays. Phase 3 replaces it by `keyring:read`.
@@ -136,10 +145,20 @@ Each one is flagged for the review of this plan. *If wrong:* says what it costs 
 
 **The rest**
 
-- **M13-Q13 (what a reload changes):** services, checks, `log_level`, `dns_config.*` and `recursors`, `node_meta`, `limits.http_max_conns_per_client`, `discard_check_output`, certificates, keys and CAs in `tls`, `verify_incoming`. Differences: `node_meta` reaches the catalog at once, not with the next full sync; all of `dns_config`, not only the two recorded keys. Without effect, though Consul has one: `raft_snapshot_*` (openraft fixes them at the start); keys that unsu does not use yet. TLS cannot be turned on or off, only changed. **Connections that exist keep their certificate and their rights**; the guide says so.
+- **M13-Q13 (what a reload changes):** services, checks (Q2), `log_level`, `dns_config.*` and `recursors`, `node_meta`, `limits.http_max_conns_per_client`, `discard_check_output`, certificates, keys and CAs in `tls`, `verify_incoming`. Differences: `node_meta` reaches the catalog at once, not with the next full sync; all of `dns_config`, not only the two recorded keys. Without effect, though Consul has one: `raft_snapshot_*` (openraft fixes them at the start); keys that unsu does not use yet. TLS cannot be turned on or off, only changed. **Connections that exist keep their certificate and their rights**; the guide says so.
 - **M13-Q14 (metrics):** The route has its recorded form, filled with three recorded names, one of each kind: `memberlist.node.instances`, `client.rpc`, `api.http`. `telemetry.prometheus_retention_time` and `disable_hostname` come into use, the other `telemetry` keys stay named as unused. Everything else about names is Phase 5; a dashboard that needs them does not work before.
-- **M13-Q15 (log keys):** `log_json`, `log_file`, `log_rotate_*` in config and flags, by Task 4's recording. A log file is made with 0600. If it cannot be opened at the start, the start is refused; if a write fails later, stderr says so once and goes on. A reload changes only `log_level`.
-- **M13-Q16 (features):** unsu keeps and shows a gate as set, over the recorded route. Neither gate does anything before Phase 4, and `Effective` is reported as Consul reports it, since an agent of Consul in the cluster acts on it. *If wrong:* `set` is refused with a text.
+- **M13-Q15 (log keys):** `log_json`, `log_file`, `log_rotate_*` in config and flags as in §12: names (`consul.log` in a directory, `a-<nanoseconds>.log` for a full file), appending, mode 0640 (a log shipper reads it through its group, and no secret is in it), the refusals at the start. Where unsu differs, as Consul loses or deletes something there:
+  - **`log_rotate_max_files` counts and deletes only what unsu's own rotation names**: `a-` and then nothing but digits before the ending. `a-b.log` is somebody else's.
+  - **A rotation that fails stops nothing**: the lines go on into the file that is open; without one (its directory is gone) stderr says it once, and once a minute it is tried again. After a full disk the first line says how many are missing, and it begins at the start of a line.
+  - What was in the file before the start counts for `log_rotate_bytes`. Below 64 KiB counts as 64 KiB, a negative `log_rotate_duration` as 24 h; both are a WARN.
+  - A reload changes only `log_level`; the file is not opened again (`logrotate` needs `copytruncate`, so it is written with `O_APPEND`).
+  *If wrong:* one condition each. Who counts on foreign files being deleted finds them there.
+- **M13-Q16 (features):** unsu keeps and shows a gate as set (§11.2): effective at once, `source` and `reason` as recorded, one `PolicyIndex` for all gates, `cas=0` like none. Neither gate does anything before Phase 4; an agent of Consul in the cluster acts on them. In Raft it is the recorded entry, type 45 with the bit "may be skipped", in a snapshot the recorded `feature-gates-state` of type 31, so that a snapshot goes both ways. Two things are unsu's own:
+  - **unsu writes an entry only when a gate is set**, none with the defaults at the first election (M4c-Q40 stays: the defaults are computed).
+  - **The bit makes an older server skip the entry without a word, and then its state is another one for good.** So the leader sets a gate only if all servers of the Raft configuration have its own version (`build` in their tags), else 503 with an unsu text. The guide: first update all servers.
+  `RegistryDigest` is written as recorded; what it is made of is not known, and unsu does not compare it. *If wrong:* `set` is refused with a text.
+- **M13-Q17 (usage):** As §11.1: whoever is asked answers from its own state. But **with `?consistent` a follower asks its leader**, as for all other reads, where Consul gives 500 by the luck of which server the agent has. `Global` counts one datacenter until WAN. *If wrong:* one condition.
+- **M13-Q18 (`check_output_max_size`):** Comes into use (Task 11), as in §14: agent and check, the smaller of the two, 4096 for a check from a file that names none, TTL checks keep the beginning and others the end; 0 and negative do not start; a reload does not change it (it is named in the warning). **The most is 1 MiB**; more counts as that, with a WARN: every output goes into the catalog of all servers. Memory is taken as the output comes, and the outputs count in the agent's 32 MiB. *If wrong:* a constant.
 
 ## Accepted risks
 
@@ -213,7 +232,7 @@ pub(crate) enum Form { Text, Json }
 - [ ] **Step 2: failing tests:** `a_monitor_sees_more_than_the_log` (agent at `warn`, monitor at `trace`; stderr stays quiet), `the_level_goes_back_when_the_last_monitor_ends`, `a_lost_line_is_counted_in_its_place`, `nobody_waits_for_a_reader`, `json_lines_are_json` (control characters, quotes, a name in broken UTF-8; the keys as recorded in `e2monitor-*.txt`), `a_long_line_is_cut`, `a_level_changes_while_running`, `foreign_crates_end_at_warn`.
 - [ ] **Step 3: `no_secret_leaves`,** the first form of it: a subscriber at `trace` around an agent with marked `encrypt`, tokens in header, query and body, and marked KV values; every line is searched for the mark, its base64 and its hex. It stays as a helper for Tasks 5, 7, 9 and 12.
 - [ ] **Step 4: implement** level, targets, JSON, monitors.
-- [ ] **Step 5 (after Task 4's part on log files):** `log_file` and rotation, with `a_file_turns_over_by_size`, `by_time`, `the_oldest_goes`, `a_full_disk_does_not_stop_the_agent`, `the_file_is_0600`. The flags leave the list of unsupported ones.
+- [ ] **Step 5:** `log_file` and rotation (§12), with `the_recorded_names` (each row of the first table), `a_file_turns_over_by_size`, `by_time`, `only_when_a_line_comes`, `the_oldest_goes`, **`files_of_others_stay`** (`a-b.log`, `a2.log`, `a-12x.log`, a directory `a-1.log`; two agents with `a.log` and `a-1.log`), **`a_failed_rotation_loses_no_line`** (directory gone and back; no right to rename), `a_full_disk_does_not_stop_the_agent` (and what the first line afterwards says), `copytruncate_works`, `the_file_is_0640`. The flags leave the list of unsupported ones.
 - [ ] Commit: `feat(agent): log levels at run time, JSON, files, taps`
 
 ### Task 3 (repository: unsu): commands that need no new route
@@ -227,17 +246,9 @@ pub(crate) enum Form { Text, Json }
 - [ ] **Step 3: implement.** `decode` goes record by record over the reader of `inspect`.
 - [ ] Commit: `feat(cli): keygen, maint, rtt, snapshot decode`
 
-### Task 4 (repository: unsu; a recorder, beside all others): recording E4
+### Task 4: recording E4
 
-**Files:** Create: `fixtures/server/m13/e4.py`, logs. Modify: `docs/protocol/agent-operations.md`, `rpc.md`, `config.md`.
-
-What this plan needs and nobody has recorded:
-
-- [ ] **a. RPC of `operator/usage` and of the feature setter**, from a client agent to a server: names, bodies, answers, with a stale `cas` and an unknown name; what a client does when the server does not know them. The Raft entry of a set gate (type and keys), read from a snapshot and the log, and `Value` of `feature-gates-state` before and after. The effective value after 5 s on servers and clients.
-- [ ] **b. The log keys:** name of the first file and of the rotated ones, a directory instead of a file, a file that is there, `log_rotate_bytes` and `_duration` with small values, `log_rotate_max_files` 0, 2 and -1, mode, whether stderr goes on, whether the start line is in it, `log_json`.
-- [ ] **c. Reload and checks:** a TTL check and an HTTP check that are `passing`, then a reload with the same definition, with another `notes`, with another `interval`: status, output, index in the catalog. A service from HTTP with the ID of one that a file now brings, and the reverse.
-- [ ] **d. `check_output_max_size`:** agent-wide and in the check, with a check from a file; its minimum and maximum. It is a carry of M11; the key comes into use in Task 11 if it is no more than a number, else it goes to Phase 5.
-- [ ] Each with two runs, as before. Commit: `docs(protocol): usage and feature on the wire, log files, checks across a reload (E4)`
+Done: `agent-operations.md` §11 (usage and gates between agents, in Raft and in a snapshot), §12 (log files), §13 (checks across a reload), §14 (`check_output_max_size`); `fixtures/server/m13/logs/e4*.txt`.
 
 ### Task 5 (repository: unsu; after 2): join, leave, force-leave, monitor
 
@@ -284,21 +295,24 @@ pub trait Operate: Send + Sync {
 
 **Requirements:** SEC-002, CLI-001. **Rulings:** Q5, Q6, Q10.
 
-**Files:** Create: `crates/unsu-server/src/{keyring,endpoints/internal}.rs`, `crates/unsu-http/src/routes/operator/keyring.rs`, `crates/unsu-cli/src/keyring.rs`. Modify: `crates/unsu-server/src/{gossip,node,endpoints/mod}.rs`, `crates/unsu-http/src/guard.rs`, `crates/unsu-structs` (generated from the schema: `Internal.KeyringOperation`), `Cargo.toml` (tag).
+**Files:** Create: `crates/unsu-server/src/{keyring,endpoints/internal}.rs` (M14 Task 2 needs the same file: whoever is first makes it), `crates/unsu-http/src/routes/operator/keyring.rs`, `crates/unsu-cli/src/keyring.rs`. Modify: `crates/unsu-server/src/{gossip,node,endpoints/mod}.rs`, `crates/unsu-http/src/guard.rs`, `docs/protocol/schema/{consul-2.1.1,samples}.toml` with `Internal.KeyringOperation` (§8.2) and the structs that `structs-gen` makes of it, `Cargo.toml` (tag).
 
 - [ ] **Step 1: failing tests:** `Internal.KeyringOperation` with the recorded bodies; the texts of `e3-*.txt` and of `keyring-*` with their lines sorted; `the_wan_pool_comes_first`; `a_client_asks_one_server`; `forwarded_asks_no_further`.
 - [ ] **Step 2: failing tests:** `the_keys_are_not_for_everyone` (loopback yes; the machine's own address yes; another address 403; named in `allow_write_http_from` yes; `compat_mode` yes; an IPv4 address in IPv6 form as the address), `a_web_page_gets_no_keys` (GET with `Origin`, `Sec-Fetch-Site`, a foreign `Host`), `a_silent_node_hides_nothing` with and without `?partial`, `no_key_in_an_error_text`, `no_secret_leaves` over all four operations, `a_bad_key_asks_nobody`, `the_ninth_that_waits_gets_429`.
 - [ ] **Step 3: implement.** A caller that goes away does not stop an operation that has begun: a key must not be half installed for that reason. Other datacenters: with none in the WAN pool nothing is missing; with one, its row says in `Error` that unsu does not ask it yet.
 - [ ] Commits: `feat(server): keyring over gossip and RPC`, `feat(cli): keyring`
 
-### Task 8 (repository: unsu; after 4a): usage and feature
+### Task 8 (repository: unsu): usage and feature
 
-**Requirements:** CLI-001, WIRE-001. **Rulings:** Q16.
+**Requirements:** CLI-001, WIRE-001, FSM-1. **Rulings:** Q16, Q17.
 
-**Files:** Create: `crates/unsu-http/src/routes/operator/{usage,feature}.rs`, `crates/unsu-cli/src/{usage,feature}.rs`. Modify: `crates/unsu-server/src/endpoints/operator.rs`, `crates/unsu-fsm` (the recorded entry of a gate), `docs/protocol/schema/`.
+**Files:** Create: `crates/unsu-http/src/routes/operator/{usage,feature}.rs`, `crates/unsu-cli/src/{usage,feature}.rs`. Modify: `docs/protocol/schema/{consul-2.1.1,samples}.toml` (`Operator.Usage`, `Operator.FeatureGateSet`, the entry of §11.3; so far they are tables in the document only) with the generated structs, `crates/unsu-rpc` (two methods), `crates/unsu-server/src/endpoints/operator.rs`, `crates/unsu-fsm/src/{apply,snapshot}.rs` (type 45), `crates/unsu-state`.
 
-- [ ] **Step 1: failing tests:** the requests of `e2routes-*.txt` to `usage`, `features`, `feature/:name`, `utilization`; goldens `usage-*`, `feature-*`, `utilization*`, `help-operator-*`; `a_gate_survives_snapshot_and_restart`, `a_snapshot_of_consul_with_a_set_gate_is_read`, `two_sets_with_one_cas`, `a_blocking_gate_read_wakes` (Consul agents wait on it, `rpc.md` §9.13), `usage_counts_after_any_run_of_changes` (proptest against a plain count).
-- [ ] **Step 2: implement.**
+- [ ] **Step 1: schema first:** the bytes of `e4wire-*.txt` are samples of `schema-check`; they decode and encode to the same.
+- [ ] **Step 2: failing tests** of the state: `the_recorded_entries_give_the_recorded_answers` (the three entries of §11.3; the indexes come from the entry that is applied, not from what it holds), `the_snapshot_has_type_31_only`, `a_late_entry_changes_nothing` (its expected indexes are old), `a_gate_is_not_set_beside_an_older_server`, `defaults_write_nothing`, `any_entry_is_no_panic` (gates that nobody knows stay in the state).
+- [ ] **Step 3: failing tests** of the methods: `cas_0_always_sets`, `the_same_value_writes_nothing`, `an_unknown_gate_is_404_over_two_hops`, `a_follower_answers_usage_itself`, `consistent_usage_at_a_follower`, `a_consul_agent_waits_and_wakes`.
+- [ ] **Step 4: failing tests** of routes and commands: the requests of `e2routes-*.txt` to `usage`, `features`, `feature/:name`, `utilization`; goldens `usage-*`, `feature-*`, `utilization*`, `help-operator-*`; `a_gate_survives_snapshot_and_restart`, `a_snapshot_of_consul_with_a_set_gate_is_read`, `two_sets_with_one_cas`, `a_blocking_gate_read_wakes` (Consul agents wait on it, `rpc.md` §9.13), `usage_counts_after_any_run_of_changes` (proptest against a plain count).
+- [ ] **Step 5: implement.**
 - [ ] Commit: `feat(operator): usage and feature gates`
 
 ### Task 9 (repository: unsu; after 5 and 6): debug
@@ -340,16 +354,17 @@ impl Config {
 
 ### Task 11 (repository: unsu; after 10): reload
 
-**Requirements:** spec 03, ARC-6, SEC-001. **Rulings:** Q1 to Q4, Q13.
+**Requirements:** spec 03, ARC-6, SEC-001, CHK-001. **Rulings:** Q1 to Q4, Q13, Q18.
 
-**Files:** Modify: `crates/unsu-agent/src/{files,sync,local}.rs`, `crates/unsu/src/{operate,agent}.rs`, `crates/unsu-config/src/lib.rs` (`Sources` is kept), `crates/unsu-cli/src/agent_ops.rs`. Create: `crates/unsu/tests/reload.rs`.
+**Files:** Modify: `crates/unsu-agent/src/{files,sync,local}.rs`, `crates/unsu-checks/src/{plan,out}.rs` and `crates/unsu-config/src/{keys,config}.rs` (Q18), `crates/unsu/src/{operate,agent}.rs`, `crates/unsu-config/src/lib.rs` (`Sources` is kept), `crates/unsu-cli/src/agent_ops.rs`. Create: `crates/unsu/tests/reload.rs`.
 
 **Interfaces:** `Agent::replace_files(&self, definitions: Vec<Definition>, own: Own) -> Result<Changed, ChangeError>`, one `change` as `files::register` and `settle` do it at the start: one function for both.
 
-- [ ] **Step 1: failing tests:** `a_faulty_reload_changes_nothing`, table-driven over all rows of §7.2 and Q1, comparing the whole state before and after; `the_same_file_touches_nothing` (no write to disk, no sync, timers go on); `a_registration_beside_a_reload_stays`; `reload_is_start` (proptest: any old set, entries from HTTP, new files: after a reload the set is that of an agent which was stopped and started with the new files, statuses of equal checks apart).
+- [ ] **Step 1: failing tests:** `a_faulty_reload_changes_nothing`, table-driven over all rows of §7.2 and Q1, comparing the whole state before and after; `the_same_file_touches_nothing` (no write to disk, no sync, timers go on); `a_registration_beside_a_reload_stays`; `reload_is_start` (proptest: any old set, entries from HTTP, new files: after a reload the set is that of an agent which was stopped and started with the new files, statuses of checks apart); **`a_reload_is_no_beat`** (a TTL of 15 s, a reload every 3 s: `critical` 15 s after the last beat; also with other `notes`, and with a longer TTL); `the_recorded_reloads` (each row of both tables of §13, with Q2's differences named); `the_api_never_shows_less` (asked without a pause during 100 reloads).
 - [ ] **Step 2: failing tests:** `a_flag_still_wins`, `a_deleted_file_takes_its_services`, `a_changed_check_runs_anew_and_its_old_runner_ends`, `a_reload_opens_no_scripts` (and a definition with a script is refused by the permission in effect), `twenty_at_once_run_twice`, `the_last_file_counts` (written while a reload runs), `sighup_route_and_command_are_one`, `sighup_during_the_start_is_kept`, `a_reload_in_a_leave_is_500`, `a_file_that_does_not_answer` (a FIFO in the config directory: that one reload fails in its time, the agent lives), `no_secret_leaves` with a bad `encrypt` and a bad token line in the file: the text of the 500 goes to whoever asked.
 - [ ] **Step 3: implement:** read off the runtime (`spawn_blocking`) → check → build → `replace_files` → `Live` → log level → warnings. Delete the line "unsu cannot reload its config yet".
-- [ ] **Step 4:** goldens `reload*`, `gone-reload`; the rows of `e2order-*.txt` with unsu's own results beside them.
+- [ ] **Step 4: `check_output_max_size`** (Q18): `the_table_of_outputs` (§14, both tables), `a_large_limit_takes_no_memory` (1 MiB for 8192 checks that say nothing); `OUTPUT_MAX` of `unsu-checks` becomes a value of the plan. The key leaves the list of ignored ones.
+- [ ] **Step 5:** goldens `reload*`, `gone-reload`; the rows of `e2order-*.txt` with unsu's own results beside them.
 - [ ] Commit: `feat(agent): reload, all or nothing`
 
 ### Task 12 (repository: unsu): the recorded cases, mixed clusters, kill -9
@@ -385,6 +400,6 @@ impl Config {
 
 - **`agent-operations.md` §9:** 1 is Q1 to Q3; 2 and 4 are Q4 (4 also Q8); 3 is Q7; 5 is Q6; 6 is Q10; 7 is Q11; 8 is Q12. **Row M13 of the phase:** every command has a task (3, 5, 7, 8, 9, 11); log flags (2); metrics (6); encryption and keyring in `compat-mixed` (12).
 - **Asked of this plan:** the eight rulings; files shared with M11 and M12 (scope check); the anonymous reader (table, Q5); bounds and products (table).
-- **Not recorded:** the RPCs of usage and of the feature setter, log files, checks across a reload, `check_output_max_size`: Task 4. Task 8 and Step 5 of Task 2 do not begin before it; `Agent::replace_files` begins with Q2 and takes 4c into its rulings if it differs.
+- **E4 is in:** §11 is Q16 and Q17 (Task 8), §12 is Q15 (2), §13 is Q2 (11), §14 is Q18 (11). No task waits for a recording any more.
 - **Input classes without a test:** two datacenters; a pool above 5 nodes in a rotation; a log file on a network drive that hangs (its own thread, so only lines are lost); clients of others that parse the 500 of `keyring` beyond its first lines.
 - **Names across tasks:** `Log`, `Form`, `Lines` (2) in 5; `Operate` (5) in 11; `KeyOp`, `KeyReport` (1) in 7; `Live`, `Effective`, `Config::reloaded` (10) in 11; `no_secret_leaves` (2) in 5, 7, 9, 11, 12.
