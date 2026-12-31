@@ -448,6 +448,38 @@ async fn a_skipped_version_costs_nothing_but_the_way() {
 
 // req: STS-5, ARC-6
 #[tokio::test(start_paused = true)]
+async fn an_old_row_belongs_to_the_newest_version_that_is_left() {
+    // ruling: M10-Q20
+    let mut store = Store::new();
+    for i in 0..4 {
+        register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
+    }
+    let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
+    let mut web = views.subscribe(&reader, "web").await.unwrap();
+    let mut seen = Vec::new();
+    for i in 0..3 {
+        seen.push(version(&mut web));
+        let mut request = instance(&format!("n{i}"), "a", "web");
+        request["Service"]["Port"] = 80.into();
+        register(&mut store, 10 + i, &request);
+        web.changed().await;
+    }
+    // Only the oldest is left, and nobody has the version that is replaced now.
+    seen.truncate(1);
+    version(&mut web);
+    let before = seen[0].keeps.lock().0;
+    let row = seen[0].rows[3].held.bytes();
+    let mut request = instance("n3", "a", "web");
+    request["Service"]["Port"] = 80.into();
+    register(&mut store, 20, &request);
+    web.changed().await;
+    settled().await;
+    let after = seen[0].keeps.lock().0;
+    assert!(after >= before + row, "{before} {row} {after}");
+}
+
+// req: STS-5, ARC-6
+#[tokio::test(start_paused = true)]
 async fn who_is_slow_pays_and_nobody_else() {
     // ruling: M10-Q20
     let run = async |old_max: usize| {
