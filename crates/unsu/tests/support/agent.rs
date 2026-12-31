@@ -54,7 +54,12 @@ pub fn ports() -> [u16; 5] {
 
 /// `unsu agent` with `args`, in which `HTTP_PORT` is that of the HTTP API, on loopback `ports`.
 pub fn command(ports: [u16; 5], args: &[&str], tmp: &Path) -> Command {
-    let (mut cmd, http) = (unsu(), ports[3].to_string());
+    with_flags(unsu(), ports, args, tmp)
+}
+
+/// `cmd`, an `agent` command, as [`command`].
+pub fn with_flags(mut cmd: Command, ports: [u16; 5], args: &[&str], tmp: &Path) -> Command {
+    let http = ports[3].to_string();
     cmd.args(["-bind=127.0.0.1", "-advertise=127.0.0.1", "-node=n1"])
         .arg(format!("-server-port={}", ports[0]))
         .arg(format!("-serf-lan-port={}", ports[1]))
@@ -100,7 +105,12 @@ pub fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
 impl Agent {
     /// `unsu agent` with `args` on loopback `ports`.
     pub fn spawn(ports: [u16; 5], args: &[&str], tmp: &Path) -> Self {
-        let mut child = command(ports, args, tmp)
+        Self::run(command(ports, args, tmp), ports)
+    }
+
+    /// `cmd`, which has `ports`.
+    pub fn run(mut cmd: Command, ports: [u16; 5]) -> Self {
+        let mut child = cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

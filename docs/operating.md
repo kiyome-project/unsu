@@ -765,6 +765,7 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
   - After a restore of a snapshot the old state is seen for up to 5 seconds as a rule. In a rare case, when an agent has only one such list and the restore comes between two of its requests, it can take 5 minutes.
 - **It leaves the cluster on SIGTERM and SIGINT** and ends with exit code 0: its node goes from the catalog with all that was registered on it. A server stays by default. Set `leave_on_terminate = false` and `skip_leave_on_interrupt = true` if the node should turn critical instead.
 - **A second agent with its name** ends with an error, once the pool has settled which of the two stays.
+- **After a crash, an agent that comes back with another address is such a second agent**, as when a container gets a new IP. It ends with exit code 1 some 3 s after its start, for as long as the others hold on to the old address: some 35 to 60 s after the crash, at servers of unsu as at those of Consul. So let the supervisor start it again (`Restart=always`, or the restart policy of the container); its services and checks are kept in `data_dir`. After an ordinary stop it left, and any address is right. A Consul agent does not end in this case but stays out of the cluster until somebody restarts it.
 
 Not there yet: `reload` and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
 
@@ -813,6 +814,10 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 Set `use_streaming_backend = false` on every Consul (Go) client agent, until this has been tested with such agents. Without it, blocking and cached reads of `/v1/health/service/<name>` through them come from subscriptions, which unsu servers answer, but only single cases have been tried with Consul's agents so far.
 
 What differs from Consul: a subscription sends a service without the `Connect.SidecarService` of its registration. That happens only to one that was registered in the catalog with it: an agent registers a sidecar as a service of its own, which is sent whole.
+
+### Which mix is tested
+
+Each night the recorded API requests, DNS queries and commands are asked of a client agent in three clusters: an unsu agent at unsu servers, an unsu agent at Consul 2.1.1 servers, and a Consul 2.1.1 agent at unsu servers. Further tests, for both programs at the other's servers: the leader stops, the agent is killed, comes back and leaves, with a service, a TTL check and a session. **Not tested:** Consul servers with ACLs, where an unsu agent cannot work yet, and other versions of Consul. Servers of both kinds in one cluster are not possible.
 
 ### When the node of an agent is removed
 

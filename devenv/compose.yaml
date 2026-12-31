@@ -37,15 +37,17 @@
 #   compat      `compat-api` (fixtures/api/compat.sh), `compat-dns` (fixtures/dns/compat.sh) and `compat-cli`
 #               (fixtures/cli/compat.sh): three `unsu agent -server` as server-1 to server-3 with the
 #               addresses, node IDs and server.hcl of `reference`, and a Consul 2.1.1 client agent as
-#               client-1, a member that only `compat-cli` asks. The
+#               client-1, which `compat-cli` asks, and the others with `CLIENT=go`. The
 #               binary is mounted from target/compat/bin, and the files in target/compat/conf add to
 #               server.hcl; each server keeps its data and its log in target/compat/server-N/.
 #               Isolation: as `reference`, on an internal network of the same addresses, and no port is
 #               published. Each compat.sh gives it a compose project of its own, `unsu-compat`,
 #               `unsu-compat-dns` or `unsu-compat-cli`, so that its `down -v` leaves the volumes and networks of the other
 #               profiles alone. Never up twice, nor beside `reference`: the addresses are the same.
+#   compat-go-servers  Three Consul 2.1.1 servers as server-1 to server-3, and `unsu agent` as client-1: what
+#               `SERVERS=go CLIENT=unsu` of the three scripts asks (fixtures/api/compat-cluster.sh).
 #   compat-client  The same three servers, and `unsu agent` as client-1 with the client.hcl of `reference`: what
-#               `CLIENT=unsu` of the first two scripts asks.
+#               `CLIENT=unsu` of the three scripts asks.
 #   snapshot    `compat-snapshot` (fixtures/snapshot/compat.sh): one `unsu agent -server` and one Consul 2.1.1
 #               server, each a cluster of its own that joins nobody. The binary is mounted from
 #               target/snapshot/bin; unsu keeps its data and its log in target/snapshot/snap-unsu/. The files in
@@ -296,14 +298,54 @@ services:
       ref:
         ipv4_address: 10.89.240.13
 
+  compat-go-server-1:
+    profiles: ["compat-go-servers"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: server-1
+    command: ["agent", "-node=server-1", "-node-id=00000000-0000-4000-8000-000000000001", "-config-file=/consul/config/server.hcl"]
+    dns_search: ["."]
+    volumes:
+      - ./reference/server.hcl:/consul/config/server.hcl:ro,z
+      - compat-go-server-1-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.11
+
+  compat-go-server-2:
+    profiles: ["compat-go-servers"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: server-2
+    command: ["agent", "-node=server-2", "-node-id=00000000-0000-4000-8000-000000000002", "-config-file=/consul/config/server.hcl"]
+    dns_search: ["."]
+    volumes:
+      - ./reference/server.hcl:/consul/config/server.hcl:ro,z
+      - compat-go-server-2-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.12
+
+  compat-go-server-3:
+    profiles: ["compat-go-servers"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: server-3
+    command: ["agent", "-node=server-3", "-node-id=00000000-0000-4000-8000-000000000003", "-config-file=/consul/config/server.hcl"]
+    dns_search: ["."]
+    volumes:
+      - ./reference/server.hcl:/consul/config/server.hcl:ro,z
+      - compat-go-server-3-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.13
+
   compat-client:
     profiles: ["compat"]
     image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
     hostname: client-1
-    command: ["agent", "-node=client-1", "-node-id=00000000-0000-4000-8000-000000000004", "-config-file=/consul/config/client.hcl"]
+    command: ["agent", "-node=client-1", "-node-id=00000000-0000-4000-8000-000000000004", "-config-file=/consul/config/client.hcl", "-config-dir=/consul/extra"]
     dns_search: ["."]
     volumes:
       - ./reference/client.hcl:/consul/config/client.hcl:ro,z
+      - ../target/compat/conf:/consul/extra:ro,z
       - compat-client-data:/consul/data
     networks:
       ref:
@@ -311,7 +353,7 @@ services:
 
   compat-client-unsu:
     <<: *compat-server
-    profiles: ["compat-client"]
+    profiles: ["compat-client", "compat-go-servers"]
     hostname: client-1
     command: ["sh", "-c", "rm -rf /consul/* && exec /opt/unsu/unsu agent -node=client-1 -node-id=00000000-0000-4000-8000-000000000004 -config-file=/etc/unsu.hcl -config-dir=/etc/unsu.d 2>/consul/log"]
     volumes:
@@ -385,5 +427,8 @@ volumes:
   mixed-go-1-data:
   mixed-go-2-data:
   mixed-go-3-data:
+  compat-go-server-1-data:
+  compat-go-server-2-data:
+  compat-go-server-3-data:
   compat-client-data:
   snap-consul-data:
