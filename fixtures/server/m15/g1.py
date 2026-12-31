@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as d:
                 say("    /v1/agent/self:", said.stdout.strip() or said.stderr[-300:])
             for l in p.stdout:
                 l = re.sub(r"^\d{4}-\S+Z?\s+|^\d{4}/\S+ \S+ ", "", l.rstrip())
-                if re.search(r"[Dd]iscover|join|Join|[Pp]rovider|panic|(?:^|\W)Error|retry", l) and not re.search(r"messageJoinType|EventMemberJoin|failed to join|serverless|Retry join is supp", l):
+                if re.search(r"[Dd]iscover|join|Join|provider|Provider|panic|(?:^|\W)Error|retry", l) and not re.search(r"messageJoinType|EventMemberJoin|failed to join|serverless|Retry join is supp", l):
                     lines.append((time.time() - t0, l))
             code = p.wait()
             for t, l in sorted(lines + [(s["at"] - t0, f'{"https" if s["tls"] else "http"} {s["method"]} {s["host"]}{s["path"]} {json.dumps(s["head"])} {s["body"]}') for s in seen]):
