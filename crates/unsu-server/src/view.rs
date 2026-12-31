@@ -18,12 +18,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_rpc::subscribe::{Payload, ServiceHealth, batch};
-use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _, fold, node_key};
+use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _, WatchKey, fold, node_key};
 use unsu_structs::HealthCheck;
 
-use crate::endpoints::{
-    INSTANCES_MAX, Instance, LONG_RUN, many, many_checked, pause, watch_service, with_checks,
-};
+use crate::endpoints::{INSTANCES_MAX, Instance, LONG_RUN, many, many_checked, pause, with_checks};
 use crate::offload::offload;
 use crate::raft::logged;
 use crate::rare::Rare;
@@ -702,7 +700,10 @@ async fn run(
         let (found, at) = offload(long, || {
             let start = Instant::now();
             let s = reader.snapshot();
-            let index = watch_service(&s, &name, &mut set);
+            // Without an instance not the tables, as a read does for its index: each write to the
+            // catalog would wake the view for nothing.
+            set.key(&WatchKey::service_name(&name));
+            let index = s.service_index(&name);
             let found = if last.number > 0 && s.restored_at() != last.restored_at {
                 Err(End::Restored)
             } else {

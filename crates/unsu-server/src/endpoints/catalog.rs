@@ -134,7 +134,7 @@ fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
 
 /// Watches the service `name`, and tables `Nodes` and `Services` when it has no instance
 /// (`watch.rs`, ruling M4c-Q129), and gives its index.
-pub(crate) fn watch_service(s: &Snapshot, name: &str, set: &mut WatchSet<Table>) -> u64 {
+pub(super) fn watch_service(s: &Snapshot, name: &str, set: &mut WatchSet<Table>) -> u64 {
     set.key(&WatchKey::service_name(name));
     if s.service_nodes(name).next().is_none() {
         set.table(Table::Nodes).table(Table::Services);
