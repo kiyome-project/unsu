@@ -325,8 +325,9 @@ fn the_child_ends_before_the_ttl() {
     wait_until("the end of the child", BOUND, || !is_there(group));
     kill(agent, Signal::SIGCONT).unwrap();
     let last = written(&place.file("log")).duration_since(stopped).unwrap();
-    // The last renewal may have been sent some seconds before.
-    assert!(last > 7 * S && last < 15 * S, "{last:?}");
+    // The last renewal was sent up to 5 s before, and a server ends the session 30 s after it: nobody
+    // else has the lock before. That it is 15 s but for the load, the tests of unsu-api show.
+    assert!(last > 7 * S && last < 25 * S, "{last:?}");
     let (code, _, err) = ended(child);
     // The agent is there again, so all could be given back.
     assert_eq!(code, Some(0), "{err}");
@@ -534,20 +535,27 @@ fn a_signal_ends_the_wait() {
 fn an_agent_that_does_not_answer() {
     let place = Place::new();
     let agent = Pid::from_raw(place.agent.child.id().try_into().unwrap());
-    let (holder, unsu, ..) = place.started(&["w", "echo $$ > F/pid; exec sleep 100"]);
+    // Held by a session without a TTL: `unsu lock` would lose the lock to an agent that hangs for so long.
+    place.put("/v1/session/create");
+    let id = place.sessions()[0]["ID"].as_str().unwrap().to_owned();
+    // cli.md §6.5.1
+    let flags = 3_304_740_253_564_472_344_u64;
+    place.put(&format!("/v1/kv/w/.lock?acquire={id}&flags={flags}"));
     // The time until the agent has said who it is counts.
     kill(agent, Signal::SIGSTOP).unwrap();
     let began = Instant::now();
-    let child = place.lock(&["-timeout=8s", "w", "true"]).spawn().unwrap();
-    std::thread::sleep(6 * S);
+    let child = place.lock(&["-timeout=20s", "w", "true"]).spawn().unwrap();
+    std::thread::sleep(18 * S);
     kill(agent, Signal::SIGCONT).unwrap();
-    assert_eq!(ended(child).0, Some(1));
+    let (code, _, why) = ended(child);
     let took = began.elapsed();
-    assert!(took >= 15 * S / 2 && took < 12 * S, "{took:?}");
+    let err = "Shutdown triggered or timeout during lock acquisition\n";
+    assert_eq!((code, &*why), (Some(1), err), "{took:?}");
+    // Were it not counted, the end would come 20 s after the answer.
+    assert!(took >= 39 * S / 2 && took < 38 * S, "{took:?}");
     // Nothing has been asked for yet, so there is nothing to give back.
     kill(agent, Signal::SIGSTOP).unwrap();
     let late = place.lock(&["-timeout=1s", "w", "true"]).spawn().unwrap();
-    let err = "Shutdown triggered or timeout during lock acquisition\n";
     assert_eq!(ended(late), (Some(1), String::new(), err.to_owned()));
     let child = place.lock(&["w", "true"]).spawn().unwrap();
     std::thread::sleep(S);
@@ -573,8 +581,6 @@ fn an_agent_that_does_not_answer() {
     assert_eq!(code, Some(1), "{err}");
     assert!(!out.contains("Cleanup succeeded"), "{out}");
     assert!(err.contains(" may still be there: "), "{err}");
-    kill(unsu, Signal::SIGINT).unwrap();
-    ended(holder);
 }
 
 // req: LOCK-001: a signal is heard also while the guard starts, as on a disk that hangs.

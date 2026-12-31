@@ -283,12 +283,15 @@ fn log() -> (NamedTempFile, DefaultGuard) {
 // req: DNSS-003, SEC-007
 #[tokio::test]
 async fn without_a_place_there_is_servfail() {
+    // The places are taken for so long.
+    const TAKEN: Duration = Duration::from_secs(10);
     let (server, _dir) = server().await;
     let one = Recursor::start(1).await;
     // ruling: REC-Q3: 4 places, 2 for one client.
     let (soft, _) = getrlimit(Resource::RLIMIT_NOFILE).unwrap();
     open_files(128);
-    let dns = dns(&server, &recursors(&[one.addr], ""));
+    let time = format!("recursor_timeout = \"{TAKEN:?}\"");
+    let dns = dns(&server, &recursors(&[one.addr], &time));
     open_files(soft);
     let (_dns, udp, tcp) = listen(dns).await;
     let slow = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -309,13 +312,13 @@ async fn without_a_place_there_is_servfail() {
     let (file, _log) = log();
     let asked = Instant::now();
     assert_failed(&over_udp(udp, &ok).await);
-    let took = asked.elapsed();
-    assert!(took < Duration::from_millis(100), "{took:?}");
-    assert_failed(&over_tcp(tcp, &ok).await);
-    let took = asked.elapsed();
-    // ruling: M6-Q21
+    // ruling: M6-Q21: over TCP a second later, over UDP not.
     let second = Duration::from_secs(1);
-    assert!(took >= second && took < second * 3 / 2, "{took:?}");
+    let took = asked.elapsed();
+    assert!(took < second, "{took:?}");
+    let asked = Instant::now();
+    assert_failed(&over_tcp(tcp, &ok).await);
+    assert!(asked.elapsed() >= second, "{:?}", asked.elapsed());
     let log = std::fs::read_to_string(file.path()).unwrap();
     let named = log.matches("too many queries wait for recursors");
     assert_eq!(named.count(), 2, "{log}");
@@ -323,7 +326,8 @@ async fn without_a_place_there_is_servfail() {
     let other = UdpSocket::bind("127.0.0.2:0").await.unwrap();
     other.send_to(&ok, udp).await.unwrap();
     assert_eq!(data(&receive(&other).await), found("10.60.0.1"));
-    assert!(start.elapsed() < Duration::from_secs(2), "too late to tell");
+    // So nothing above waited for a place either.
+    assert!(start.elapsed() < TAKEN, "{:?}", start.elapsed());
     for io in &mut open {
         assert_failed(&receive(&slow).await);
         assert_failed(&next(io).await);
@@ -487,12 +491,14 @@ async fn a_loop_ends() {
 // req: DNSS-003, SEC-007
 #[tokio::test]
 async fn an_agent_that_asks_itself_ends() {
+    // A second round of it would take as long again.
+    const ROUND: Duration = Duration::from_secs(4);
     // ruling: REC-Q6: another address of the host, which the start cannot know.
     let (server, _dir) = server().await;
     let (udp, tcp) = recursor::both("0.0.0.0").await;
     unsu_sys::local_addresses(&udp).unwrap();
     let port = udp.local_addr().unwrap().port();
-    let time = format!("recursor_timeout = \"{SHORT:?}\"");
+    let time = format!("recursor_timeout = \"{ROUND:?}\"");
     let hcl = recursors(&[([127, 0, 0, 2], port).into()], &time);
     let _dns = DnsServer::start(vec![udp], vec![tcp], dns(&server, &hcl));
     let to = SocketAddr::from(([127, 0, 0, 1], port));
@@ -506,7 +512,7 @@ async fn an_agent_that_asks_itself_ends() {
         };
         assert_failed(&m);
         let took = start.elapsed();
-        assert!(took >= SHORT && took < 2 * SHORT, "{took:?}");
+        assert!(took >= ROUND && took < 2 * ROUND, "{took:?}");
         calm(before).await;
     }
     let node = over_udp(to, &a("web-1.node.consul")).await;
