@@ -1,0 +1,231 @@
+  10.801    log a1 [WARN]  agent: check has deregister interval below minimum: check=after-1s minimum_interval=1m0s
+  20.638 load 13.17, a sleep of 100 ms late by up to 0 ms
+  30.653 load 12.91, a sleep of 100 ms late by up to 1 ms
+  40.668 load 12.84, a sleep of 100 ms late by up to 1 ms
+  50.686 load 13.35, a sleep of 100 ms late by up to 2 ms
+  51.397 === 40.1 s: the definition of `again` is sent again
+  56.421 === KILL to a2: 45.1 s after the registration
+  56.963    a2 has ended, exit code 137
+  56.963 === a2 starts
+  60.702 load 13.76, a sleep of 100 ms late by up to 2 ms
+  70.717 load 14.25, a sleep of 100 ms late by up to 1 ms
+  80.738 load 14.21, a sleep of 100 ms late by up to 3 ms
+  90.754 load 14.66, a sleep of 100 ms late by up to 1 ms
+  91.437    log a1 [INFO]  agent: Deregistered service: service=after-1s
+  91.439    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=after-1s check=after-1s timeout=1m0s
+  91.450    log a1 [INFO]  agent: Deregistered service: service=other-output
+  91.452    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=other-output check=other-output timeout=1m0s
+  91.463    log a1 [INFO]  agent: Deregistered service: service=step-1
+  91.463    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-1 check=step-1 timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=two-one-ok check=two-bad timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=ttl-expires check=ttl-expires timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=ttl-fail check=ttl-fail timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-0 check=step-0 timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=held check=held timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=alias check=alias timeout=1m0s
+  91.464    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=ttl-fails-again check=ttl-fails-again timeout=1m0s
+  91.465    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=always check=always timeout=1m0s
+  91.465    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=tcp check=tcp timeout=1m0s
+  91.465    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-2 check=step-2 timeout=1m0s
+  91.478    log a1 [INFO]  agent: Deregistered service: service=step-0
+  91.489    log a1 [INFO]  agent: Deregistered service: service=ttl-fails-again
+  91.498    log a1 [INFO]  agent: Deregistered service: service=held
+  91.511    log a1 [INFO]  agent: Deregistered service: service=ttl-expires
+  91.524    log a1 [INFO]  agent: Deregistered service: service=step-2
+  91.536    log a1 [INFO]  agent: Deregistered service: service=tcp
+  91.547    log a1 [INFO]  agent: Deregistered service: service=ttl-fail
+  91.558    log a1 [INFO]  agent: Deregistered service: service=alias
+  91.571    log a1 [INFO]  agent: Deregistered service: service=two-one-ok
+  91.582    log a1 [INFO]  agent: Deregistered service: service=always
+ 100.772 load 14.25, a sleep of 100 ms late by up to 3 ms
+ 110.786 load 13.91, a sleep of 100 ms late by up to 0 ms
+ 120.816 load 13.83, a sleep of 100 ms late by up to 7 ms
+ 121.473    log a1 [INFO]  agent: Deregistered service: service=again
+ 121.476    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=again check=again timeout=1m0s
+ 121.483    log a1 [INFO]  agent: Deregistered service: service=step-5
+ 121.484    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-5 check=step-5 timeout=1m0s
+ 121.491    log a1 [INFO]  agent: Deregistered service: service=flap-pass
+ 121.491    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=flap-pass check=flap-pass timeout=1m0s
+ 121.492    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-4 check=step-4 timeout=1m0s
+ 121.492    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-6 check=step-6 timeout=1m0s
+ 121.492    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=after-90s check=after-90s timeout=1m30s
+ 121.492    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-7 check=step-7 timeout=1m0s
+ 121.492    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-8 check=step-8 timeout=1m0s
+ 121.492    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=fails-later check=fails-later timeout=1m0s
+ 121.501    log a1 [INFO]  agent: Deregistered service: service=step-3
+ 121.510    log a1 [INFO]  agent: Deregistered service: service=fails-later
+ 121.519    log a1 [INFO]  agent: Deregistered service: service=after-90s
+ 121.526    log a1 [INFO]  agent: Deregistered service: service=step-7
+ 121.536    log a1 [INFO]  agent: Deregistered service: service=step-4
+ 121.541    log a1 [INFO]  agent: Deregistered service: service=step-6
+ 121.549    log a1 [INFO]  agent: Deregistered service: service=step-8
+ 121.549    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-3 check=step-3 timeout=1m0s
+ 121.550    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=flap-warn check=flap-warn timeout=1m0s
+ 121.554    log a1 [INFO]  agent: Deregistered service: service=flap-warn
+ 130.836 load 14.57, a sleep of 100 ms late by up to 4 ms
+ 140.850 load 14.02, a sleep of 100 ms late by up to 1 ms
+ 147.496    log a2 [INFO]  agent: Deregistered service: service=restart
+ 147.496    log a2 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=restart check=restart timeout=1m0s
+ 150.868 load 13.55, a sleep of 100 ms late by up to 2 ms
+ 151.558    log a1 [INFO]  agent: Deregistered service: service=step-9
+ 151.558    log a1 [INFO]  agent: deregistered service with critical health due to exceeding health check's 'deregister_critical_service_after' timeout: service=step-9 check=step-9 timeout=1m0s
+ 160.889 load 14.28, a sleep of 100 ms late by up to 7 ms
+ 170.918 load 13.85, a sleep of 100 ms late by up to 4 ms
+ 180.932 load 13.41, a sleep of 100 ms late by up to 1 ms
+ 190.949 load 14.22, a sleep of 100 ms late by up to 2 ms
+ 200.963 load 13.96, a sleep of 100 ms late by up to 2 ms
+ 210.978 load 13.66, a sleep of 100 ms late by up to 1 ms
+ 221.001 load 13.77, a sleep of 100 ms late by up to 2 ms
+ 231.025 load 13.42, a sleep of 100 ms late by up to 3 ms
+ 241.051 load 13.29, a sleep of 100 ms late by up to 7 ms
+ 241.439 ## always {'HTTP': 'http://10.92.137.1:8001/always', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       -0.02 (at 10.64) critical, ''
+ 241.439       +2.86 (at 13.52) critical, 'HTTP GET http://10.92.137.1:8001/always: 500 Internal Server Error Output: bad'
+ 241.439      +80.92 (at 91.58) gone, '': 78.1 s after the last change, 80.9 s after it became critical
+ 241.439 ## other-output {'HTTP': 'http://10.92.137.1:8001/other-output', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.07 (at 10.75) critical, ''
+ 241.439       +3.26 (at 13.94) critical, 'HTTP GET http://10.92.137.1:8001/other-output: 500 Internal Server Error Output: bad 0'
+ 241.439       +8.32 (at 19.00) critical, 'HTTP GET http://10.92.137.1:8001/other-output: 500 Internal Server Error Output: bad 1'
+ 241.439      +80.91 (at 91.58) gone, '': 2.5 s after the last change, 80.8 s after it became critical
+ 241.439 ## flap-warn {'HTTP': 'http://10.92.137.1:8001/flap-warn', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.05 (at 10.75) critical, ''
+ 241.439       +0.71 (at 11.40) critical, 'HTTP GET http://10.92.137.1:8001/flap-warn: 500 Internal Server Error Output: bad'
+ 241.439      +40.76 (at 51.46) warning, 'HTTP GET http://10.92.137.1:8001/flap-warn: 429 Too Many Requests Output: warn'
+ 241.439      +45.71 (at 56.40) critical, 'HTTP GET http://10.92.137.1:8001/flap-warn: 500 Internal Server Error Output: bad'
+ 241.439     +110.90 (at 121.59) gone, '': 65.2 s after the last change, 65.2 s after it became critical
+ 241.439 ## flap-pass {'HTTP': 'http://10.92.137.1:8001/flap-pass', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.04 (at 10.75) critical, ''
+ 241.439       +1.11 (at 11.82) critical, 'HTTP GET http://10.92.137.1:8001/flap-pass: 500 Internal Server Error Output: bad'
+ 241.439      +41.17 (at 51.88) passing, 'HTTP GET http://10.92.137.1:8001/flap-pass: 200 OK Output: ok'
+ 241.439      +46.12 (at 56.83) critical, 'HTTP GET http://10.92.137.1:8001/flap-pass: 500 Internal Server Error Output: bad'
+ 241.439     +110.88 (at 121.59) gone, '': 64.8 s after the last change, 64.8 s after it became critical
+ 241.439 ## fails-later {'HTTP': 'http://10.92.137.1:8001/fails-later', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.02 (at 10.75) critical, ''
+ 241.439       +1.93 (at 12.66) passing, 'HTTP GET http://10.92.137.1:8001/fails-later: 200 OK Output: ok'
+ 241.439      +32.00 (at 42.72) critical, 'HTTP GET http://10.92.137.1:8001/fails-later: 500 Internal Server Error Output: bad'
+ 241.439     +110.86 (at 121.59) gone, '': 78.9 s after the last change, 78.9 s after it became critical
+ 241.439 ## warning {'HTTP': 'http://10.92.137.1:8001/warning', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.00 (at 10.75) critical, ''
+ 241.439       +4.98 (at 15.72) warning, 'HTTP GET http://10.92.137.1:8001/warning: 429 Too Many Requests Output: warn'
+ 241.439 ## again {'HTTP': 'http://10.92.137.1:8001/again', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.10 (at 10.86) critical, ''
+ 241.439       +1.69 (at 12.45) critical, 'HTTP GET http://10.92.137.1:8001/again: 500 Internal Server Error Output: bad'
+ 241.439     +110.72 (at 121.49) gone, '': 109.0 s after the last change, 110.6 s after it became critical
+ 241.439 ## never-ran {'HTTP': 'http://10.92.137.1:8001/x', 'Interval': '1h', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.08 (at 10.86) critical, ''
+ 241.439 ## never-ran-status {'HTTP': 'http://10.92.137.1:8001/x', 'Interval': '1h', 'Status': 'critical', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.439       +0.06 (at 10.86) critical, ''
+ 241.439 ## after-1s {'HTTP': 'http://10.92.137.1:8001/always', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1s'} -> 200
+ 241.439       +0.04 (at 10.86) critical, ''
+ 241.439       +1.01 (at 11.82) critical, 'HTTP GET http://10.92.137.1:8001/always: 500 Internal Server Error Output: bad'
+ 241.439      +80.77 (at 91.58) gone, '': 79.8 s after the last change, 80.7 s after it became critical
+ 241.439 ## after-90s {'HTTP': 'http://10.92.137.1:8001/always', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '90s'} -> 200
+ 241.440       +0.03 (at 10.86) critical, ''
+ 241.440       +0.36 (at 11.19) critical, 'HTTP GET http://10.92.137.1:8001/always: 500 Internal Server Error Output: bad'
+ 241.440     +110.76 (at 121.59) gone, '': 110.4 s after the last change, 110.7 s after it became critical
+ 241.440 ## after-0 {'HTTP': 'http://10.92.137.1:8001/always', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '0s'} -> 200
+ 241.440       +0.00 (at 10.86) critical, ''
+ 241.440       +3.39 (at 14.25) critical, 'HTTP GET http://10.92.137.1:8001/always: 500 Internal Server Error Output: bad'
+ 241.440 ## after-minus {'HTTP': 'http://10.92.137.1:8001/always', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '-1m'} -> 200
+ 241.440       +0.09 (at 10.97) critical, ''
+ 241.440       +4.74 (at 15.62) critical, 'HTTP GET http://10.92.137.1:8001/always: 500 Internal Server Error Output: bad'
+ 241.440 ## node {'HTTP': 'http://10.92.137.1:8001/node', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.08 (at 10.97) critical, ''
+ 241.440       +0.72 (at 11.61) critical, 'HTTP GET http://10.92.137.1:8001/node: 500 Internal Server Error Output: bad'
+ 241.440 ## held {'HTTP': 'http://10.92.137.1:8001/held', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m', 'FailuresBeforeCritical': 8, 'Status': 'passing'} -> 200
+ 241.440       +0.06 (at 10.97) passing, ''
+ 241.440       +2.27 (at 13.18) critical, 'HTTP GET http://10.92.137.1:8001/held: 500 Internal Server Error Output: bad'
+ 241.440      +80.67 (at 91.58) gone, '': 78.4 s after the last change, 78.4 s after it became critical
+ 241.440 ## tcp {'TCP': '10.92.137.1:8009', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.04 (at 10.97) critical, ''
+ 241.440       +2.70 (at 13.63) critical, 'dial tcp 10.92.137.1:8009: connect: connection refused'
+ 241.440      +80.65 (at 91.58) gone, '': 78.0 s after the last change, 80.6 s after it became critical
+ 241.440 ## alias {'AliasService': 'always', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.02 (at 10.97) critical, 'Aliased check "node" failing: '
+ 241.440      +60.05 (at 70.99) critical, 'Aliased check "node" failing: HTTP GET http://10.92.137.1:8001/node: 500 Internal Server E'
+ 241.440      +80.63 (at 91.58) gone, '': 20.6 s after the last change, 80.6 s after it became critical
+ 241.440 ## udp-silent {'UDP': '10.92.137.1:8021', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.00 (at 10.97) critical, ''
+ 241.440 ## two-one-ok {'HTTP': 'http://10.92.137.1:8001/two-one-ok', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.09 (at 11.08) critical, ''
+ 241.440       +4.63 (at 15.62) passing, 'HTTP GET http://10.92.137.1:8001/two-one-ok: 200 OK Output: ok'
+ 241.440      +80.60 (at 91.58) gone, '': 76.0 s after the last change, 80.5 s after it became critical
+ 241.440 ## ttl-fail {'TTL': '300s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.08 (at 11.08) critical, ''
+ 241.440      +80.58 (at 91.58) gone, '': 80.5 s after the last change, 80.5 s after it became critical
+ 241.440 ## ttl-never {'TTL': '300s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.06 (at 11.08) critical, ''
+ 241.440 ## ttl-fails-again {'TTL': '300s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.04 (at 11.08) critical, ''
+ 241.440      +10.37 (at 21.41) critical, '1'
+ 241.440      +20.37 (at 31.41) critical, '2'
+ 241.440      +80.54 (at 91.58) gone, '': 0.2 s after the last change, 80.5 s after it became critical
+ 241.440 ## ttl-status {'TTL': '300s', 'DeregisterCriticalServiceAfter': '1m', 'Status': 'critical'} -> 200
+ 241.440       +0.02 (at 11.08) critical, ''
+ 241.440 ## ttl-expires {'TTL': '10s', 'Status': 'passing', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.00 (at 11.08) passing, ''
+ 241.440      +10.02 (at 21.09) critical, 'TTL expired'
+ 241.440      +80.51 (at 91.58) gone, '': 70.5 s after the last change, 70.5 s after it became critical
+ 241.440 ## step-0 {'HTTP': 'http://10.92.137.1:8001/step-0', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.10 (at 11.19) critical, ''
+ 241.440       +3.57 (at 14.67) passing, 'HTTP GET http://10.92.137.1:8001/step-0: 200 OK Output: ok'
+ 241.440       +8.53 (at 19.63) critical, 'HTTP GET http://10.92.137.1:8001/step-0: 500 Internal Server Error Output: bad'
+ 241.440      +80.49 (at 91.58) gone, '': 72.0 s after the last change, 72.0 s after it became critical
+ 241.440 ## step-1 {'HTTP': 'http://10.92.137.1:8001/step-1', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.08 (at 11.19) critical, ''
+ 241.440       +3.14 (at 14.25) passing, 'HTTP GET http://10.92.137.1:8001/step-1: 200 OK Output: ok'
+ 241.440      +13.12 (at 24.24) critical, 'HTTP GET http://10.92.137.1:8001/step-1: 500 Internal Server Error Output: bad'
+ 241.440      +80.47 (at 91.58) gone, '': 67.3 s after the last change, 67.3 s after it became critical
+ 241.440 ## step-2 {'HTTP': 'http://10.92.137.1:8001/step-2', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.06 (at 11.19) critical, ''
+ 241.440       +0.37 (at 11.51) passing, 'HTTP GET http://10.92.137.1:8001/step-2: 200 OK Output: ok'
+ 241.440      +15.44 (at 26.57) critical, 'HTTP GET http://10.92.137.1:8001/step-2: 500 Internal Server Error Output: bad'
+ 241.440      +80.45 (at 91.58) gone, '': 65.0 s after the last change, 65.0 s after it became critical
+ 241.440 ## step-3 {'HTTP': 'http://10.92.137.1:8001/step-3', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.04 (at 11.19) critical, ''
+ 241.440       +3.20 (at 14.35) passing, 'HTTP GET http://10.92.137.1:8001/step-3: 200 OK Output: ok'
+ 241.440      +23.19 (at 34.34) critical, 'HTTP GET http://10.92.137.1:8001/step-3: 500 Internal Server Error Output: bad'
+ 241.440     +110.44 (at 121.59) gone, '': 87.3 s after the last change, 87.3 s after it became critical
+ 241.440 ## step-4 {'HTTP': 'http://10.92.137.1:8001/step-4', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.02 (at 11.19) critical, ''
+ 241.440       +4.76 (at 15.93) passing, 'HTTP GET http://10.92.137.1:8001/step-4: 200 OK Output: ok'
+ 241.440      +29.75 (at 40.92) critical, 'HTTP GET http://10.92.137.1:8001/step-4: 500 Internal Server Error Output: bad'
+ 241.440     +110.42 (at 121.59) gone, '': 80.7 s after the last change, 80.7 s after it became critical
+ 241.440 ## step-5 {'HTTP': 'http://10.92.137.1:8001/step-5', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.00 (at 11.19) critical, ''
+ 241.440       +3.89 (at 15.08) passing, 'HTTP GET http://10.92.137.1:8001/step-5: 200 OK Output: ok'
+ 241.440      +33.93 (at 45.13) critical, 'HTTP GET http://10.92.137.1:8001/step-5: 500 Internal Server Error Output: bad'
+ 241.440     +110.29 (at 121.49) gone, '': 76.4 s after the last change, 76.4 s after it became critical
+ 241.440 ## step-6 {'HTTP': 'http://10.92.137.1:8001/step-6', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.08 (at 11.30) critical, ''
+ 241.440       +0.92 (at 12.14) passing, 'HTTP GET http://10.92.137.1:8001/step-6: 200 OK Output: ok'
+ 241.440      +35.90 (at 47.12) critical, 'HTTP GET http://10.92.137.1:8001/step-6: 500 Internal Server Error Output: bad'
+ 241.440     +110.37 (at 121.59) gone, '': 74.5 s after the last change, 74.5 s after it became critical
+ 241.440 ## step-7 {'HTTP': 'http://10.92.137.1:8001/step-7', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.05 (at 11.30) critical, ''
+ 241.440       +4.48 (at 15.72) passing, 'HTTP GET http://10.92.137.1:8001/step-7: 200 OK Output: ok'
+ 241.440      +44.51 (at 55.75) critical, 'HTTP GET http://10.92.137.1:8001/step-7: 500 Internal Server Error Output: bad'
+ 241.440     +110.35 (at 121.59) gone, '': 65.8 s after the last change, 65.8 s after it became critical
+ 241.440 ## step-8 {'HTTP': 'http://10.92.137.1:8001/step-8', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.03 (at 11.30) critical, ''
+ 241.440       +1.60 (at 12.87) passing, 'HTTP GET http://10.92.137.1:8001/step-8: 200 OK Output: ok'
+ 241.440      +46.66 (at 57.93) critical, 'HTTP GET http://10.92.137.1:8001/step-8: 500 Internal Server Error Output: bad'
+ 241.440     +110.32 (at 121.59) gone, '': 63.7 s after the last change, 63.7 s after it became critical
+ 241.440 ## step-9 {'HTTP': 'http://10.92.137.1:8001/step-9', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.440       +0.00 (at 11.30) critical, ''
+ 241.440       +0.32 (at 11.61) passing, 'HTTP GET http://10.92.137.1:8001/step-9: 200 OK Output: ok'
+ 241.440      +50.32 (at 61.62) critical, 'HTTP GET http://10.92.137.1:8001/step-9: 500 Internal Server Error Output: bad'
+ 241.440     +140.34 (at 151.63) gone, '': 90.0 s after the last change, 90.0 s after it became critical
+ 241.440 ## two-bad  ->
+ 241.440       +0.09 (at 11.08) critical, ''
+ 241.440       +2.95 (at 13.94) critical, 'HTTP GET http://10.92.137.1:8001/always: 500 Internal Server Error Output: bad'
+ 241.440      +80.60 (at 91.58) gone, '': 77.6 s after the last change, 80.5 s after it became critical
+ 241.441 ## restart {'HTTP': 'http://10.92.137.1:8001/restart', 'Interval': '5s', 'Timeout': '2s', 'DeregisterCriticalServiceAfter': '1m'} -> 200
+ 241.441       +0.06 (at 11.38) critical, ''
+ 241.441       +2.98 (at 14.30) critical, 'HTTP GET http://10.92.137.1:8001/restart: 500 Internal Server Error Output: bad'
+ 241.441      +45.26 (at 56.59) no answer, ''
+ 241.441      +46.38 (at 57.70) critical, ''
+ 241.441     +136.22 (at 147.54) gone, '': 89.2 s after the last change, 89.8 s after it became critical
+ 241.443    requests of udp-silent: 4.23
+ 241.451    services left on a1: after-0 after-minus never-ran never-ran-status ttl-never ttl-status udp-silent warning
+ 241.459    services left on a2:

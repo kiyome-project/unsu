@@ -1,0 +1,1181 @@
+  11.982    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  11.983    log a1 [WARN]  agent: Check is now critical: check=counter-pass
+  12.776    log a1 [WARN]  agent: Check is now critical: check=url
+  13.894    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  14.427    log a1 [WARN]  agent: Check TCP connection failed: check=leftover error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  14.427    log a1 [WARN]  agent: Check is now critical: check=leftover
+  14.578    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  14.578    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  14.632    log a1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=counter-new status=critical failure_count=1 warning_threshold=4 failure_threshold=4
+  14.996    log a1 [WARN]  agent: Check passed but has not reached success threshold: check=counter-pass status=passing success_count=1 success_threshold=4
+  15.342    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  15.342    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  15.462    log a1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=counter status=critical failure_count=1 warning_threshold=4 failure_threshold=4
+  15.468    log a1 [WARN]  agent: Check missed TTL, is now critical: check=to-ttl
+  15.779    log a1 [WARN]  agent: Check is now critical: check=url
+  15.983    log a1 [WARN]  agent: Check missed TTL, is now critical: check=leftover-ttl
+  16.896    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  17.558    log a1 [WARN]  agent: Check TCP connection failed: check=leftover error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  17.558    log a1 [WARN]  agent: Check is now critical: check=leftover
+  17.636    log a1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=counter-new status=critical failure_count=2 warning_threshold=4 failure_threshold=4
+  17.784    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  17.784    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  17.999    log a1 [WARN]  agent: Check passed but has not reached success threshold: check=counter-pass status=passing success_count=2 success_threshold=4
+  18.464    log a1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=counter status=critical failure_count=2 warning_threshold=4 failure_threshold=4
+  18.888    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  18.888    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  18.890    log a1 [WARN]  agent: Check is now critical: check=url
+  19.899    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  19.952    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  20.227 load 12.26, a sleep of 100 ms late by up to 2 ms
+  20.559    log a1 [WARN]  agent: Check TCP connection failed: check=leftover error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  20.559    log a1 [WARN]  agent: Check is now critical: check=leftover
+  20.785    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  20.785    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  21.230    log a1 [WARN]  agent: Check is now critical: check=counter
+  21.895    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  21.895    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  21.904    log a1 [WARN]  agent: Check is now critical: check=url
+  22.970    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  22.970    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  23.786    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  23.786    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  24.233    log a1 [WARN]  agent: Check is now critical: check=counter
+  24.896    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  24.896    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  24.959    log a1 [WARN]  agent: Check is now critical: check=url
+  25.977    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  25.977    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  26.787    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  26.788    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  27.236    log a1 [WARN]  agent: Check is now critical: check=counter
+  27.899    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  27.899    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  28.009    log a1 [WARN]  agent: Check is now critical: check=url
+  28.981    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  28.981    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  29.790    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  29.790    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  30.240    log a1 [WARN]  agent: Check is now critical: check=counter
+  30.247 load 12.30, a sleep of 100 ms late by up to 2 ms
+  30.510    log a1 [WARN]  agent: Check missed TTL, is now critical: check=from-ttl
+  30.900    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  30.900    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  31.014    log a1 [WARN]  agent: Check is now critical: check=url
+  31.984    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  31.985    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  32.791    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  32.791    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  33.244    log a1 [WARN]  agent: Check is now critical: check=counter
+  33.902    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  33.902    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  34.020    log a1 [WARN]  agent: Check is now critical: check=url
+  34.988    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  34.988    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  35.792    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  35.792    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  36.247    log a1 [WARN]  agent: Check is now critical: check=counter
+  36.903    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  36.903    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  37.022    log a1 [WARN]  agent: Check is now critical: check=url
+  37.990    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  37.991    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  38.793    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  38.793    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  39.250    log a1 [WARN]  agent: Check is now critical: check=counter
+  39.904    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  39.904    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  40.028    log a1 [WARN]  agent: Check is now critical: check=url
+  40.276 load 13.25, a sleep of 100 ms late by up to 3 ms
+  40.994    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  40.994    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  41.795    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  41.795    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  42.262    log a1 [WARN]  agent: Check is now critical: check=counter
+  42.905    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  42.905    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  43.030    log a1 [WARN]  agent: Check is now critical: check=url
+  43.997    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  43.997    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  44.796    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  44.796    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  45.265    log a1 [WARN]  agent: Check is now critical: check=counter
+  45.906    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  45.907    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  46.032    log a1 [WARN]  agent: Check is now critical: check=url
+  46.999    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  47.000    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  47.797    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  47.798    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  48.267    log a1 [WARN]  agent: Check is now critical: check=counter
+  48.907    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  48.907    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  49.035    log a1 [WARN]  agent: Check is now critical: check=url
+  50.002    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  50.004    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  50.302 load 13.27, a sleep of 100 ms late by up to 3 ms
+  50.799    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  50.799    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  51.273    log a1 [WARN]  agent: Check is now critical: check=counter
+  51.908    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  51.908    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  52.039    log a1 [WARN]  agent: Check is now critical: check=url
+  53.010    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  53.011    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  53.800    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  53.800    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  54.276    log a1 [WARN]  agent: Check is now critical: check=counter
+  54.909    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  54.909    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  55.045    log a1 [WARN]  agent: Check is now critical: check=url
+  56.013    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  56.014    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  56.802    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  56.802    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  57.280    log a1 [WARN]  agent: Check is now critical: check=counter
+  57.910    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  57.910    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  58.051    log a1 [WARN]  agent: Check is now critical: check=url
+  59.016    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  59.016    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  59.803    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  59.803    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  60.293    log a1 [WARN]  agent: Check is now critical: check=counter
+  60.328 load 13.21, a sleep of 100 ms late by up to 2 ms
+  60.911    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  60.911    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  61.055    log a1 [WARN]  agent: Check is now critical: check=url
+  62.020    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  62.021    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  62.805    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  62.805    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  63.299    log a1 [WARN]  agent: Check is now critical: check=counter
+  63.912    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  63.913    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  64.058    log a1 [WARN]  agent: Check is now critical: check=url
+  65.025    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  65.025    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  65.807    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  65.807    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  66.301    log a1 [WARN]  agent: Check is now critical: check=counter
+  66.914    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  66.914    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  67.060    log a1 [WARN]  agent: Check is now critical: check=url
+  68.028    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  68.028    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  68.809    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  68.809    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  69.304    log a1 [WARN]  agent: Check is now critical: check=counter
+  69.916    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  69.916    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  70.063    log a1 [WARN]  agent: Check is now critical: check=url
+  70.357 load 12.79, a sleep of 100 ms late by up to 2 ms
+  71.032    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  71.032    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  71.810    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  71.810    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  72.574    log a1 [WARN]  agent: Check is now critical: check=counter
+  72.917    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  72.918    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  73.066    log a1 [WARN]  agent: Check is now critical: check=url
+  74.036    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  74.039    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  74.811    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  74.811    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  75.576    log a1 [WARN]  agent: Check is now critical: check=counter
+  75.919    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  75.919    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  76.069    log a1 [WARN]  agent: Check is now critical: check=url
+  77.038    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  77.040    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  77.812    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  77.812    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  78.578    log a1 [WARN]  agent: Check is now critical: check=counter
+  78.921    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  78.921    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  79.070    log a1 [WARN]  agent: Check is now critical: check=url
+  80.041    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  80.042    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  80.386 load 12.04, a sleep of 100 ms late by up to 3 ms
+  80.813    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  80.813    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  81.582    log a1 [WARN]  agent: Check is now critical: check=counter
+  81.922    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  81.922    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  82.073    log a1 [WARN]  agent: Check is now critical: check=url
+  83.043    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  83.043    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  83.814    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  83.814    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  84.586    log a1 [WARN]  agent: Check is now critical: check=counter
+  84.923    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  84.923    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  85.076    log a1 [WARN]  agent: Check is now critical: check=url
+  86.054    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  86.058    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  86.816    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  86.816    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  87.589    log a1 [WARN]  agent: Check is now critical: check=counter
+  87.924    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  87.924    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  88.079    log a1 [WARN]  agent: Check is now critical: check=url
+  89.058    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  89.061    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  89.817    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  89.817    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  90.417 load 11.81, a sleep of 100 ms late by up to 9 ms
+  90.594    log a1 [WARN]  agent: Check is now critical: check=counter
+  90.924    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  90.924    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  91.083    log a1 [WARN]  agent: Check is now critical: check=url
+  92.061    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  92.063    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  92.819    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  92.819    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  93.597    log a1 [WARN]  agent: Check is now critical: check=counter
+  93.926    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  93.926    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  94.086    log a1 [WARN]  agent: Check is now critical: check=url
+  95.064    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  95.066    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  95.820    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  95.820    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  96.602    log a1 [WARN]  agent: Check is now critical: check=counter
+  96.928    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  96.928    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+  97.092    log a1 [WARN]  agent: Check is now critical: check=url
+  98.066    log a1 [WARN]  agent: Check is now critical: check=counter-new
+  98.067    log a1 [WARN]  agent: Check is now critical: check=status-passing
+  98.826    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  98.826    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+  99.612    log a1 [WARN]  agent: Check is now critical: check=counter
+  99.930    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+  99.930    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+ 100.095    log a1 [WARN]  agent: Check is now critical: check=url
+ 100.435 load 11.70, a sleep of 100 ms late by up to 3 ms
+ 101.069    log a1 [WARN]  agent: Check is now critical: check=counter-new
+ 101.069    log a1 [WARN]  agent: Check is now critical: check=status-passing
+ 101.827    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+ 101.827    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+ 102.615    log a1 [WARN]  agent: Check is now critical: check=counter
+ 102.931    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+ 102.931    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+ 103.097    log a1 [WARN]  agent: Check is now critical: check=url
+ 104.072    log a1 [WARN]  agent: Check is now critical: check=counter-new
+ 104.072    log a1 [WARN]  agent: Check is now critical: check=status-passing
+ 104.828    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+ 104.828    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+ 105.618    log a1 [WARN]  agent: Check is now critical: check=counter
+ 105.937    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+ 105.937    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+ 106.099    log a1 [WARN]  agent: Check is now critical: check=url
+ 107.075    log a1 [WARN]  agent: Check is now critical: check=counter-new
+ 107.076    log a1 [WARN]  agent: Check is now critical: check=status-passing
+ 107.830    log a1 [WARN]  agent: Check TCP connection failed: check=there-and-back error="dial tcp 10.92.150.1:8009: connect: connection refused"
+ 107.830    log a1 [WARN]  agent: Check is now critical: check=there-and-back
+ 108.622    log a1 [WARN]  agent: Check is now critical: check=counter
+ 108.937    log a1 [WARN]  agent: Check TCP connection failed: check=to-tcp error="dial tcp 10.92.150.1:8009: connect: connection refused"
+ 108.938    log a1 [WARN]  agent: Check is now critical: check=to-tcp
+ 109.102    log a1 [WARN]  agent: Check is now critical: check=url
+ 109.303    in a2: cat /tmp/s
+           | start 31 674129.88
+           | new 36 674130.93
+           | new 38 674131.93
+           | new 40 674132.94
+           | end 31 674133.88
+           | new 43 674133.94
+           | new 45 674134.95
+           | new 47 674135.95
+           | new 49 674136.96
+           | new 51 674137.96
+           | new 53 674138.97
+ 109.305 ## same
+ 109.305      +0.000 === first: {'HTTP': 'http://{T}:8001/same', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.016 s
+ 109.305      +0.155 critical, ''
+ 109.305      +1.303       target: GET /same HTTP/1.1
+ 109.305      +1.326 passing, 'HTTP GET http://10.92.150.1:8001/same: 200 OK Output: ok'
+ 109.305      +2.312 === the same: {'HTTP': 'http://{T}:8001/same', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.040 s
+ 109.305      +2.339 critical, ''
+ 109.305      +2.375 passing, 'HTTP GET http://10.92.150.1:8001/same: 200 OK Output: ok'
+ 109.305      +4.077       target: GET /same HTTP/1.1
+ 109.305      +7.127       target: GET /same HTTP/1.1
+ 109.305     +10.129       target: GET /same HTTP/1.1
+ 109.305     +13.132       target: GET /same HTTP/1.1
+ 109.305     +16.163       target: GET /same HTTP/1.1
+ 109.305     +19.168       target: GET /same HTTP/1.1
+ 109.305     +22.171       target: GET /same HTTP/1.1
+ 109.305     +25.178       target: GET /same HTTP/1.1
+ 109.305     +28.189       target: GET /same HTTP/1.1
+ 109.305     +31.197       target: GET /same HTTP/1.1
+ 109.305     +34.200       target: GET /same HTTP/1.1
+ 109.305     +37.204       target: GET /same HTTP/1.1
+ 109.305     +40.209       target: GET /same HTTP/1.1
+ 109.305     +43.212       target: GET /same HTTP/1.1
+ 109.305     +46.216       target: GET /same HTTP/1.1
+ 109.305     +49.218       target: GET /same HTTP/1.1
+ 109.305     +52.220       target: GET /same HTTP/1.1
+ 109.305     +55.225       target: GET /same HTTP/1.1
+ 109.305     +58.228       target: GET /same HTTP/1.1
+ 109.305     +61.230       target: GET /same HTTP/1.1
+ 109.305     +64.233       target: GET /same HTTP/1.1
+ 109.305     +67.235       target: GET /same HTTP/1.1
+ 109.305     +70.237       target: GET /same HTTP/1.1
+ 109.305     +73.240       target: GET /same HTTP/1.1
+ 109.305     +76.241       target: GET /same HTTP/1.1
+ 109.305     +79.243       target: GET /same HTTP/1.1
+ 109.305     +82.247       target: GET /same HTTP/1.1
+ 109.305     +85.250       target: GET /same HTTP/1.1
+ 109.305     +88.253       target: GET /same HTTP/1.1
+ 109.306 ## url
+ 109.306      +0.000 === first: {'HTTP': 'http://{T}:8001/url', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.037 s
+ 109.306      +0.152 critical, ''
+ 109.306      +1.422       target: GET /url HTTP/1.1
+ 109.306      +1.437 passing, 'HTTP GET http://10.92.150.1:8001/url: 200 OK Output: ok'
+ 109.306      +2.424 === another URL: {'HTTP': 'http://{T}:8001/url-new', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.017 s
+ 109.306      +2.564       target: GET /url-new HTTP/1.1
+ 109.306      +2.595 critical, 'HTTP GET http://10.92.150.1:8001/url-new: 500 Internal Server Error Output: bad'
+ 109.306      +5.567       target: GET /url-new HTTP/1.1
+ 109.306      +8.678       target: GET /url-new HTTP/1.1
+ 109.306     +11.689       target: GET /url-new HTTP/1.1
+ 109.306     +14.747       target: GET /url-new HTTP/1.1
+ 109.306     +17.797       target: GET /url-new HTTP/1.1
+ 109.306     +20.802       target: GET /url-new HTTP/1.1
+ 109.306     +23.807       target: GET /url-new HTTP/1.1
+ 109.306     +26.811       target: GET /url-new HTTP/1.1
+ 109.306     +29.815       target: GET /url-new HTTP/1.1
+ 109.306     +32.818       target: GET /url-new HTTP/1.1
+ 109.306     +35.820       target: GET /url-new HTTP/1.1
+ 109.306     +38.823       target: GET /url-new HTTP/1.1
+ 109.306     +41.826       target: GET /url-new HTTP/1.1
+ 109.306     +44.833       target: GET /url-new HTTP/1.1
+ 109.306     +47.837       target: GET /url-new HTTP/1.1
+ 109.306     +50.842       target: GET /url-new HTTP/1.1
+ 109.306     +53.845       target: GET /url-new HTTP/1.1
+ 109.306     +56.848       target: GET /url-new HTTP/1.1
+ 109.306     +59.851       target: GET /url-new HTTP/1.1
+ 109.306     +62.854       target: GET /url-new HTTP/1.1
+ 109.306     +65.857       target: GET /url-new HTTP/1.1
+ 109.306     +68.858       target: GET /url-new HTTP/1.1
+ 109.306     +71.861       target: GET /url-new HTTP/1.1
+ 109.306     +74.864       target: GET /url-new HTTP/1.1
+ 109.306     +77.867       target: GET /url-new HTTP/1.1
+ 109.306     +80.870       target: GET /url-new HTTP/1.1
+ 109.306     +83.873       target: GET /url-new HTTP/1.1
+ 109.306     +86.880       target: GET /url-new HTTP/1.1
+ 109.306     +89.883       target: GET /url-new HTTP/1.1
+ 109.307 ## same-svc
+ 109.307      +0.000 === first: {'HTTP': 'http://{T}:8001/same-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.044 s
+ 109.307      +0.154 critical, ''
+ 109.307      +1.117       target: GET /same-svc HTTP/1.1
+ 109.307      +1.137 passing, 'HTTP GET http://10.92.150.1:8001/same-svc: 200 OK Output: ok'
+ 109.307      +2.121 === the same: {'HTTP': 'http://{T}:8001/same-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.021 s
+ 109.307      +3.387       target: GET /same-svc HTTP/1.1
+ 109.307      +6.389       target: GET /same-svc HTTP/1.1
+ 109.307      +9.458       target: GET /same-svc HTTP/1.1
+ 109.307     +12.617       target: GET /same-svc HTTP/1.1
+ 109.307     +15.652       target: GET /same-svc HTTP/1.1
+ 109.307     +18.655       target: GET /same-svc HTTP/1.1
+ 109.307     +21.658       target: GET /same-svc HTTP/1.1
+ 109.307     +24.661       target: GET /same-svc HTTP/1.1
+ 109.307     +27.665       target: GET /same-svc HTTP/1.1
+ 109.307     +30.670       target: GET /same-svc HTTP/1.1
+ 109.307     +33.673       target: GET /same-svc HTTP/1.1
+ 109.307     +36.676       target: GET /same-svc HTTP/1.1
+ 109.307     +39.680       target: GET /same-svc HTTP/1.1
+ 109.307     +42.683       target: GET /same-svc HTTP/1.1
+ 109.307     +45.686       target: GET /same-svc HTTP/1.1
+ 109.307     +48.689       target: GET /same-svc HTTP/1.1
+ 109.307     +51.692       target: GET /same-svc HTTP/1.1
+ 109.307     +54.695       target: GET /same-svc HTTP/1.1
+ 109.307     +57.698       target: GET /same-svc HTTP/1.1
+ 109.307     +60.701       target: GET /same-svc HTTP/1.1
+ 109.307     +63.703       target: GET /same-svc HTTP/1.1
+ 109.307     +66.705       target: GET /same-svc HTTP/1.1
+ 109.307     +69.706       target: GET /same-svc HTTP/1.1
+ 109.307     +72.708       target: GET /same-svc HTTP/1.1
+ 109.307     +75.711       target: GET /same-svc HTTP/1.1
+ 109.307     +78.717       target: GET /same-svc HTTP/1.1
+ 109.307     +81.720       target: GET /same-svc HTTP/1.1
+ 109.307     +84.723       target: GET /same-svc HTTP/1.1
+ 109.307     +87.726       target: GET /same-svc HTTP/1.1
+ 109.307     +90.728       target: GET /same-svc HTTP/1.1
+ 109.307     +93.731       target: GET /same-svc HTTP/1.1
+ 109.308 ## interval
+ 109.308      +0.000 === first: {'HTTP': 'http://{T}:8001/interval', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.046 s
+ 109.308      +0.151 critical, ''
+ 109.308      +1.605       target: GET /interval HTTP/1.1
+ 109.308      +1.634 passing, 'HTTP GET http://10.92.150.1:8001/interval: 200 OK Output: ok'
+ 109.308      +2.605 === a longer interval: {'HTTP': 'http://{T}:8001/interval', 'Interval': '12s', 'Timeout': '10s'} -> 200  after 0.022 s
+ 109.308     +14.502       target: GET /interval HTTP/1.1
+ 109.308     +26.505       target: GET /interval HTTP/1.1
+ 109.308     +38.508       target: GET /interval HTTP/1.1
+ 109.308     +50.510       target: GET /interval HTTP/1.1
+ 109.308     +62.514       target: GET /interval HTTP/1.1
+ 109.308     +74.516       target: GET /interval HTTP/1.1
+ 109.308     +86.519       target: GET /interval HTTP/1.1
+ 109.308     +98.521       target: GET /interval HTTP/1.1
+ 109.308 ## shorter
+ 109.308      +0.000 === first: {'HTTP': 'http://{T}:8001/shorter', 'Interval': '12s', 'Timeout': '10s'} -> 200  after 0.045 s
+ 109.308      +0.150 critical, ''
+ 109.308      +8.230       target: GET /shorter HTTP/1.1
+ 109.308      +8.263 passing, 'HTTP GET http://10.92.150.1:8001/shorter: 200 OK Output: ok'
+ 109.308      +9.233 === a shorter interval: {'HTTP': 'http://{T}:8001/shorter', 'Interval': '1s', 'Timeout': '10s'} -> 200  after 0.157 s
+ 109.308      +9.276 critical, ''
+ 109.308      +9.390 passing, 'HTTP GET http://10.92.150.1:8001/shorter: 200 OK Output: ok'
+ 109.308      +9.755       target: GET /shorter HTTP/1.1
+ 109.308     +10.760       target: GET /shorter HTTP/1.1
+ 109.308     +11.764       target: GET /shorter HTTP/1.1
+ 109.308     +12.767       target: GET /shorter HTTP/1.1
+ 109.308     +13.772       target: GET /shorter HTTP/1.1
+ 109.308     +14.775       target: GET /shorter HTTP/1.1
+ 109.308     +15.795       target: GET /shorter HTTP/1.1
+ 109.308     +16.797       target: GET /shorter HTTP/1.1
+ 109.308     +17.801       target: GET /shorter HTTP/1.1
+ 109.308     +18.803       target: GET /shorter HTTP/1.1
+ 109.308     +19.815       target: GET /shorter HTTP/1.1
+ 109.308     +20.817       target: GET /shorter HTTP/1.1
+ 109.308     +21.820       target: GET /shorter HTTP/1.1
+ 109.308     +22.824       target: GET /shorter HTTP/1.1
+ 109.308     +23.828       target: GET /shorter HTTP/1.1
+ 109.308     +24.836       target: GET /shorter HTTP/1.1
+ 109.308     +25.848       target: GET /shorter HTTP/1.1
+ 109.308     +26.851       target: GET /shorter HTTP/1.1
+ 109.308     +27.854       target: GET /shorter HTTP/1.1
+ 109.308     +28.858       target: GET /shorter HTTP/1.1
+ 109.308     +29.865       target: GET /shorter HTTP/1.1
+ 109.308     +30.870       target: GET /shorter HTTP/1.1
+ 109.308     +31.873       target: GET /shorter HTTP/1.1
+ 109.308     +32.876       target: GET /shorter HTTP/1.1
+ 109.308     +33.880       target: GET /shorter HTTP/1.1
+ 109.308     +34.884       target: GET /shorter HTTP/1.1
+ 109.308     +35.889       target: GET /shorter HTTP/1.1
+ 109.308     +36.893       target: GET /shorter HTTP/1.1
+ 109.308     +37.896       target: GET /shorter HTTP/1.1
+ 109.309 ## to-ttl
+ 109.309      +0.000 === first: {'HTTP': 'http://{T}:8001/to-ttl', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.056 s
+ 109.309      +0.148 critical, ''
+ 109.309      +0.244       target: GET /to-ttl HTTP/1.1
+ 109.309      +0.272 passing, 'HTTP GET http://10.92.150.1:8001/to-ttl: 200 OK Output: ok'
+ 109.309      +1.245 === TTL in the place of HTTP: {'TTL': '4s'} -> 200  after 0.024 s
+ 109.309      +3.249       target: GET /to-ttl HTTP/1.1
+ 109.309      +6.097 critical, 'TTL expired'
+ 109.309      +6.253       target: GET /to-ttl HTTP/1.1
+ 109.309      +6.271 passing, 'HTTP GET http://10.92.150.1:8001/to-ttl: 200 OK Output: ok'
+ 109.309      +9.256       target: GET /to-ttl HTTP/1.1
+ 109.309     +12.273       target: GET /to-ttl HTTP/1.1
+ 109.309     +15.276       target: GET /to-ttl HTTP/1.1
+ 109.309     +18.282       target: GET /to-ttl HTTP/1.1
+ 109.309     +21.288       target: GET /to-ttl HTTP/1.1
+ 109.309     +24.293       target: GET /to-ttl HTTP/1.1
+ 109.309     +27.296       target: GET /to-ttl HTTP/1.1
+ 109.309     +30.299       target: GET /to-ttl HTTP/1.1
+ 109.309     +33.302       target: GET /to-ttl HTTP/1.1
+ 109.309     +36.307       target: GET /to-ttl HTTP/1.1
+ 109.309     +39.310       target: GET /to-ttl HTTP/1.1
+ 109.309     +42.313       target: GET /to-ttl HTTP/1.1
+ 109.309     +45.318       target: GET /to-ttl HTTP/1.1
+ 109.309     +48.323       target: GET /to-ttl HTTP/1.1
+ 109.309     +51.326       target: GET /to-ttl HTTP/1.1
+ 109.309     +54.331       target: GET /to-ttl HTTP/1.1
+ 109.309     +57.333       target: GET /to-ttl HTTP/1.1
+ 109.309     +60.337       target: GET /to-ttl HTTP/1.1
+ 109.309     +63.340       target: GET /to-ttl HTTP/1.1
+ 109.309     +66.342       target: GET /to-ttl HTTP/1.1
+ 109.309     +69.344       target: GET /to-ttl HTTP/1.1
+ 109.309     +72.346       target: GET /to-ttl HTTP/1.1
+ 109.309     +75.349       target: GET /to-ttl HTTP/1.1
+ 109.309     +78.353       target: GET /to-ttl HTTP/1.1
+ 109.309     +81.355       target: GET /to-ttl HTTP/1.1
+ 109.309     +84.358       target: GET /to-ttl HTTP/1.1
+ 109.309     +87.363       target: GET /to-ttl HTTP/1.1
+ 109.311 ## status
+ 109.311      +0.000 === first: {'HTTP': 'http://{T}:8001/status', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.052 s
+ 109.311      +0.147 critical, ''
+ 109.311      +2.818       target: GET /status HTTP/1.1
+ 109.311      +2.853 passing, 'HTTP GET http://10.92.150.1:8001/status: 200 OK Output: ok'
+ 109.311      +3.822 === Status critical: {'HTTP': 'http://{T}:8001/status', 'Interval': '3s', 'Timeout': '10s', 'Status': 'critical'} -> 200  after 0.295 s
+ 109.311      +3.895 critical, ''
+ 109.311      +4.119 passing, 'HTTP GET http://10.92.150.1:8001/status: 200 OK Output: ok'
+ 109.311      +6.673       target: GET /status HTTP/1.1
+ 109.311      +9.675       target: GET /status HTTP/1.1
+ 109.311     +12.677       target: GET /status HTTP/1.1
+ 109.311     +15.681       target: GET /status HTTP/1.1
+ 109.311     +18.685       target: GET /status HTTP/1.1
+ 109.311     +21.688       target: GET /status HTTP/1.1
+ 109.311     +24.690       target: GET /status HTTP/1.1
+ 109.311     +27.694       target: GET /status HTTP/1.1
+ 109.311     +30.697       target: GET /status HTTP/1.1
+ 109.311     +33.701       target: GET /status HTTP/1.1
+ 109.311     +36.704       target: GET /status HTTP/1.1
+ 109.311     +39.707       target: GET /status HTTP/1.1
+ 109.311     +42.710       target: GET /status HTTP/1.1
+ 109.311     +45.713       target: GET /status HTTP/1.1
+ 109.311     +48.716       target: GET /status HTTP/1.1
+ 109.311     +51.718       target: GET /status HTTP/1.1
+ 109.311     +54.722       target: GET /status HTTP/1.1
+ 109.311     +57.726       target: GET /status HTTP/1.1
+ 109.311     +60.729       target: GET /status HTTP/1.1
+ 109.311     +63.732       target: GET /status HTTP/1.1
+ 109.311     +66.733       target: GET /status HTTP/1.1
+ 109.311     +69.735       target: GET /status HTTP/1.1
+ 109.311     +72.737       target: GET /status HTTP/1.1
+ 109.311     +75.741       target: GET /status HTTP/1.1
+ 109.311     +78.744       target: GET /status HTTP/1.1
+ 109.311     +81.747       target: GET /status HTTP/1.1
+ 109.311     +84.752       target: GET /status HTTP/1.1
+ 109.311     +87.754       target: GET /status HTTP/1.1
+ 109.311     +90.756       target: GET /status HTTP/1.1
+ 109.312 ## to-tcp
+ 109.312      +0.000 === first: {'HTTP': 'http://{T}:8001/to-tcp', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.070 s
+ 109.312      +0.150 critical, ''
+ 109.312      +1.884       target: GET /to-tcp HTTP/1.1
+ 109.312      +1.897 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312      +2.893 === TCP in the place of HTTP: {'TCP': '{T}:8009', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.045 s
+ 109.312      +4.887       target: GET /to-tcp HTTP/1.1
+ 109.312      +6.099 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312      +7.889       target: GET /to-tcp HTTP/1.1
+ 109.312      +7.912 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312      +8.755 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +10.890       target: GET /to-tcp HTTP/1.1
+ 109.312     +10.967 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +11.744 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +13.892       target: GET /to-tcp HTTP/1.1
+ 109.312     +14.018 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +14.710 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +16.943       target: GET /to-tcp HTTP/1.1
+ 109.312     +16.964 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +17.702 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +19.948       target: GET /to-tcp HTTP/1.1
+ 109.312     +19.968 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +20.718 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +22.951       target: GET /to-tcp HTTP/1.1
+ 109.312     +22.963 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +23.699 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +25.956       target: GET /to-tcp HTTP/1.1
+ 109.312     +25.995 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +26.700 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +28.959       target: GET /to-tcp HTTP/1.1
+ 109.312     +28.975 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +29.703 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +31.962       target: GET /to-tcp HTTP/1.1
+ 109.312     +31.974 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312     +32.716 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.312     +34.964       target: GET /to-tcp HTTP/1.1
+ 109.312     +35.000 passing, 'HTTP GET http://10.92.150.1:8001/to-tcp: 200 OK Output: ok'
+ 109.312 ## counter
+ 109.313      +0.000 === first: {'HTTP': 'http://{T}:8001/counter', 'Interval': '3s', 'Timeout': '10s', 'FailuresBeforeCritical': 4} -> 200  after 0.058 s
+ 109.313      +0.144 critical, ''
+ 109.313      +1.409       target: GET /counter-new HTTP/1.1
+ 109.313      +2.238       target: GET /counter HTTP/1.1
+ 109.313      +2.248 passing, 'HTTP GET http://10.92.150.1:8001/counter: 200 OK Output: ok'
+ 109.313      +4.412       target: GET /counter-new HTTP/1.1
+ 109.313      +5.241       target: GET /counter HTTP/1.1
+ 109.313      +7.415       target: GET /counter-new HTTP/1.1
+ 109.313      +8.244       target: GET /counter HTTP/1.1
+ 109.313      +9.250 === the same after two failures of four: {'HTTP': 'http://{T}:8001/counter', 'Interval': '3s', 'Timeout': '10s', 'FailuresBeforeCritical': 4} -> 200  after 0.284 s
+ 109.313      +9.461 critical, ''
+ 109.313      +9.534 passing, 'HTTP GET http://10.92.150.1:8001/counter: 200 OK Output: ok'
+ 109.313      +9.731       target: GET /counter-new HTTP/1.1
+ 109.313     +11.009       target: GET /counter HTTP/1.1
+ 109.313     +11.069 critical, 'HTTP GET http://10.92.150.1:8001/counter: 500 Internal Server Error Output: bad'
+ 109.313     +12.749       target: GET /counter-new HTTP/1.1
+ 109.313     +14.011       target: GET /counter HTTP/1.1
+ 109.313     +15.753       target: GET /counter-new HTTP/1.1
+ 109.313     +17.015       target: GET /counter HTTP/1.1
+ 109.313     +18.760       target: GET /counter-new HTTP/1.1
+ 109.313     +20.018       target: GET /counter HTTP/1.1
+ 109.313     +21.763       target: GET /counter-new HTTP/1.1
+ 109.313     +23.023       target: GET /counter HTTP/1.1
+ 109.313     +24.767       target: GET /counter-new HTTP/1.1
+ 109.313     +26.026       target: GET /counter HTTP/1.1
+ 109.313     +27.769       target: GET /counter-new HTTP/1.1
+ 109.313     +29.029       target: GET /counter HTTP/1.1
+ 109.313     +30.773       target: GET /counter-new HTTP/1.1
+ 109.313     +32.041       target: GET /counter HTTP/1.1
+ 109.313     +33.776       target: GET /counter-new HTTP/1.1
+ 109.313     +35.044       target: GET /counter HTTP/1.1
+ 109.313     +36.778       target: GET /counter-new HTTP/1.1
+ 109.313     +38.047       target: GET /counter HTTP/1.1
+ 109.313     +39.780       target: GET /counter-new HTTP/1.1
+ 109.313     +41.051       target: GET /counter HTTP/1.1
+ 109.313     +42.787       target: GET /counter-new HTTP/1.1
+ 109.313 ## counter-pass
+ 109.313      +0.000 === first: {'HTTP': 'http://{T}:8001/counter-pass', 'Interval': '3s', 'Timeout': '10s', 'SuccessBeforePassing': 4} -> 200  after 0.074 s
+ 109.313      +0.138 critical, ''
+ 109.313      +1.757       target: GET /counter-pass HTTP/1.1
+ 109.313      +1.776 critical, 'HTTP GET http://10.92.150.1:8001/counter-pass: 500 Internal Server Error Output: bad'
+ 109.313      +4.770       target: GET /counter-pass HTTP/1.1
+ 109.313      +7.772       target: GET /counter-pass HTTP/1.1
+ 109.313      +8.776 === the same after two successes of four: {'HTTP': 'http://{T}:8001/counter-pass', 'Interval': '3s', 'Timeout': '10s', 'SuccessBeforePassing': 4} -> 200  after 0.156 s
+ 109.313      +8.939 critical, ''
+ 109.313      +8.975 critical, 'HTTP GET http://10.92.150.1:8001/counter-pass: 500 Internal Server Error Output: bad'
+ 109.313     +10.056       target: GET /counter-pass HTTP/1.1
+ 109.313     +10.108 passing, 'HTTP GET http://10.92.150.1:8001/counter-pass: 200 OK Output: ok'
+ 109.313     +13.061       target: GET /counter-pass HTTP/1.1
+ 109.313     +16.140       target: GET /counter-pass HTTP/1.1
+ 109.313     +19.142       target: GET /counter-pass HTTP/1.1
+ 109.313     +22.145       target: GET /counter-pass HTTP/1.1
+ 109.313     +25.148       target: GET /counter-pass HTTP/1.1
+ 109.313     +28.152       target: GET /counter-pass HTTP/1.1
+ 109.313     +31.157       target: GET /counter-pass HTTP/1.1
+ 109.313     +34.160       target: GET /counter-pass HTTP/1.1
+ 109.313     +37.163       target: GET /counter-pass HTTP/1.1
+ 109.313     +40.168       target: GET /counter-pass HTTP/1.1
+ 109.313     +43.172       target: GET /counter-pass HTTP/1.1
+ 109.313     +46.174       target: GET /counter-pass HTTP/1.1
+ 109.313     +49.179       target: GET /counter-pass HTTP/1.1
+ 109.313     +52.181       target: GET /counter-pass HTTP/1.1
+ 109.313     +55.185       target: GET /counter-pass HTTP/1.1
+ 109.313     +58.187       target: GET /counter-pass HTTP/1.1
+ 109.313     +61.190       target: GET /counter-pass HTTP/1.1
+ 109.313     +64.192       target: GET /counter-pass HTTP/1.1
+ 109.313     +67.194       target: GET /counter-pass HTTP/1.1
+ 109.313     +70.195       target: GET /counter-pass HTTP/1.1
+ 109.313     +73.200       target: GET /counter-pass HTTP/1.1
+ 109.313     +76.203       target: GET /counter-pass HTTP/1.1
+ 109.313     +79.205       target: GET /counter-pass HTTP/1.1
+ 109.313     +82.209       target: GET /counter-pass HTTP/1.1
+ 109.313     +85.212       target: GET /counter-pass HTTP/1.1
+ 109.314 ## status-passing
+ 109.314      +0.000 === first: {'HTTP': 'http://{T}:8001/status-passing', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.087 s
+ 109.314      +0.145 critical, ''
+ 109.314      +1.762       target: GET /status-passing HTTP/1.1
+ 109.314      +1.783 critical, 'HTTP GET http://10.92.150.1:8001/status-passing: 500 Internal Server Error Output: bad'
+ 109.314      +2.763 === Status passing: {'HTTP': 'http://{T}:8001/status-passing', 'Interval': '3s', 'Timeout': '10s', 'Status': 'passing'} -> 200  after 0.017 s
+ 109.314      +2.776 passing, ''
+ 109.314      +2.815 critical, 'HTTP GET http://10.92.150.1:8001/status-passing: 500 Internal Server Error Output: bad'
+ 109.314      +3.674       target: GET /status-passing HTTP/1.1
+ 109.314      +6.676       target: GET /status-passing HTTP/1.1
+ 109.314      +9.679       target: GET /status-passing HTTP/1.1
+ 109.314     +12.750       target: GET /status-passing HTTP/1.1
+ 109.314     +15.754       target: GET /status-passing HTTP/1.1
+ 109.314     +18.761       target: GET /status-passing HTTP/1.1
+ 109.314     +21.765       target: GET /status-passing HTTP/1.1
+ 109.314     +24.768       target: GET /status-passing HTTP/1.1
+ 109.314     +27.771       target: GET /status-passing HTTP/1.1
+ 109.314     +30.775       target: GET /status-passing HTTP/1.1
+ 109.314     +33.777       target: GET /status-passing HTTP/1.1
+ 109.314     +36.780       target: GET /status-passing HTTP/1.1
+ 109.314     +39.784       target: GET /status-passing HTTP/1.1
+ 109.314     +42.790       target: GET /status-passing HTTP/1.1
+ 109.314     +45.793       target: GET /status-passing HTTP/1.1
+ 109.314     +48.796       target: GET /status-passing HTTP/1.1
+ 109.314     +51.800       target: GET /status-passing HTTP/1.1
+ 109.314     +54.804       target: GET /status-passing HTTP/1.1
+ 109.314     +57.808       target: GET /status-passing HTTP/1.1
+ 109.314     +60.813       target: GET /status-passing HTTP/1.1
+ 109.314     +63.818       target: GET /status-passing HTTP/1.1
+ 109.314     +66.821       target: GET /status-passing HTTP/1.1
+ 109.314     +69.822       target: GET /status-passing HTTP/1.1
+ 109.314     +72.823       target: GET /status-passing HTTP/1.1
+ 109.314     +75.838       target: GET /status-passing HTTP/1.1
+ 109.314     +78.841       target: GET /status-passing HTTP/1.1
+ 109.314     +81.843       target: GET /status-passing HTTP/1.1
+ 109.314     +84.846       target: GET /status-passing HTTP/1.1
+ 109.314     +87.848       target: GET /status-passing HTTP/1.1
+ 109.314 ## notes
+ 109.314      +0.000 === first: {'HTTP': 'http://{T}:8001/notes', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.072 s
+ 109.314      +0.133 critical, ''
+ 109.314      +2.531       target: GET /notes HTTP/1.1
+ 109.314      +2.540 passing, 'HTTP GET http://10.92.150.1:8001/notes: 200 OK Output: ok'
+ 109.314      +3.536 === other notes and name: {'HTTP': 'http://{T}:8001/notes', 'Interval': '3s', 'Timeout': '10s', 'Notes': 'new', 'Name': 'new name'} -> 200  after 0.017 s
+ 109.314      +5.807       target: GET /notes HTTP/1.1
+ 109.314      +9.081       target: GET /notes HTTP/1.1
+ 109.314     +12.084       target: GET /notes HTTP/1.1
+ 109.314     +15.086       target: GET /notes HTTP/1.1
+ 109.314     +18.090       target: GET /notes HTTP/1.1
+ 109.314     +21.095       target: GET /notes HTTP/1.1
+ 109.314     +24.100       target: GET /notes HTTP/1.1
+ 109.314     +27.105       target: GET /notes HTTP/1.1
+ 109.314     +30.111       target: GET /notes HTTP/1.1
+ 109.314     +33.116       target: GET /notes HTTP/1.1
+ 109.314     +36.119       target: GET /notes HTTP/1.1
+ 109.315     +39.123       target: GET /notes HTTP/1.1
+ 109.315     +42.127       target: GET /notes HTTP/1.1
+ 109.315     +45.129       target: GET /notes HTTP/1.1
+ 109.315     +48.135       target: GET /notes HTTP/1.1
+ 109.315     +51.140       target: GET /notes HTTP/1.1
+ 109.315     +54.143       target: GET /notes HTTP/1.1
+ 109.315     +57.147       target: GET /notes HTTP/1.1
+ 109.315     +60.149       target: GET /notes HTTP/1.1
+ 109.315     +63.152       target: GET /notes HTTP/1.1
+ 109.315     +66.157       target: GET /notes HTTP/1.1
+ 109.315     +69.160       target: GET /notes HTTP/1.1
+ 109.315     +72.163       target: GET /notes HTTP/1.1
+ 109.315     +75.166       target: GET /notes HTTP/1.1
+ 109.315     +78.169       target: GET /notes HTTP/1.1
+ 109.315     +81.172       target: GET /notes HTTP/1.1
+ 109.315     +84.177       target: GET /notes HTTP/1.1
+ 109.315     +87.183       target: GET /notes HTTP/1.1
+ 109.315     +90.186       target: GET /notes HTTP/1.1
+ 109.315     +93.190       target: GET /notes HTTP/1.1
+ 109.315     +96.193       target: GET /notes HTTP/1.1
+ 109.315 ## slow
+ 109.315      +0.000 === first: {'HTTP': 'http://{T}:8001/slow', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.026 s
+ 109.315      +0.106 critical, ''
+ 109.315      +1.010       target: GET /slow HTTP/1.1
+ 109.315      +1.514 === another URL while a request is out: {'HTTP': 'http://{T}:8001/slow-new', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 3.910 s
+ 109.315      +1.814     other requests meanwhile: /v1/agent/self 0.007 s, /v1/agent/checks 0.004 s, /v1/agent/services 0.007 s, /v1/agent/check/register 4.147 s
+ 109.315      +7.057       target: GET /slow-new HTTP/1.1
+ 109.315      +7.131 passing, 'HTTP GET http://10.92.150.1:8001/slow-new: 200 OK Output: ok'
+ 109.315     +10.059       target: GET /slow-new HTTP/1.1
+ 109.315     +13.062       target: GET /slow-new HTTP/1.1
+ 109.315     +15.066 gone, ''
+ 109.316 ## counter-new
+ 109.316      +0.000 === first: {'HTTP': 'http://{T}:8001/counter-new', 'Interval': '3s', 'Timeout': '10s', 'FailuresBeforeCritical': 4} -> 200  after 0.093 s
+ 109.316      +0.135 critical, ''
+ 109.316      +1.400       target: GET /counter-new HTTP/1.1
+ 109.316      +1.420 passing, 'HTTP GET http://10.92.150.1:8001/counter-new: 200 OK Output: ok'
+ 109.316      +4.403       target: GET /counter-new HTTP/1.1
+ 109.316      +7.406       target: GET /counter-new HTTP/1.1
+ 109.316      +8.413 === FailuresBeforeCritical 0 after two failures of four: {'HTTP': 'http://{T}:8001/counter-new', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.080 s
+ 109.316      +9.723       target: GET /counter-new HTTP/1.1
+ 109.316      +9.777 critical, 'HTTP GET http://10.92.150.1:8001/counter-new: 500 Internal Server Error Output: bad'
+ 109.316     +12.740       target: GET /counter-new HTTP/1.1
+ 109.316     +15.744       target: GET /counter-new HTTP/1.1
+ 109.316     +18.751       target: GET /counter-new HTTP/1.1
+ 109.316     +21.755       target: GET /counter-new HTTP/1.1
+ 109.316     +24.758       target: GET /counter-new HTTP/1.1
+ 109.316     +27.760       target: GET /counter-new HTTP/1.1
+ 109.316     +30.764       target: GET /counter-new HTTP/1.1
+ 109.316     +33.767       target: GET /counter-new HTTP/1.1
+ 109.316     +36.769       target: GET /counter-new HTTP/1.1
+ 109.316     +39.771       target: GET /counter-new HTTP/1.1
+ 109.316     +42.779       target: GET /counter-new HTTP/1.1
+ 109.316     +45.784       target: GET /counter-new HTTP/1.1
+ 109.316     +48.787       target: GET /counter-new HTTP/1.1
+ 109.316     +51.791       target: GET /counter-new HTTP/1.1
+ 109.316     +54.796       target: GET /counter-new HTTP/1.1
+ 109.316     +57.799       target: GET /counter-new HTTP/1.1
+ 109.316     +60.803       target: GET /counter-new HTTP/1.1
+ 109.316     +63.806       target: GET /counter-new HTTP/1.1
+ 109.316     +66.809       target: GET /counter-new HTTP/1.1
+ 109.316     +69.811       target: GET /counter-new HTTP/1.1
+ 109.316     +72.813       target: GET /counter-new HTTP/1.1
+ 109.316     +75.825       target: GET /counter-new HTTP/1.1
+ 109.316     +78.828       target: GET /counter-new HTTP/1.1
+ 109.316     +81.831       target: GET /counter-new HTTP/1.1
+ 109.316     +84.834       target: GET /counter-new HTTP/1.1
+ 109.316     +87.837       target: GET /counter-new HTTP/1.1
+ 109.316     +90.840       target: GET /counter-new HTTP/1.1
+ 109.316 ## replace
+ 109.317      +0.000 === first: {'HTTP': 'http://{T}:8001/replace', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.086 s
+ 109.317      +0.172 critical, ''
+ 109.317      +2.677       target: GET /replace HTTP/1.1
+ 109.317      +2.688 passing, 'HTTP GET http://10.92.150.1:8001/replace: 200 OK Output: ok'
+ 109.317      +3.684 === a service with ?replace-existing-checks: {'HTTP': 'http://{T}:8001/replace', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.018 s
+ 109.317      +4.173       target: GET /replace HTTP/1.1
+ 109.317      +7.326       target: GET /replace HTTP/1.1
+ 109.317     +10.380       target: GET /replace HTTP/1.1
+ 109.317     +13.382       target: GET /replace HTTP/1.1
+ 109.317     +16.384       target: GET /replace HTTP/1.1
+ 109.317     +19.389       target: GET /replace HTTP/1.1
+ 109.317     +22.393       target: GET /replace HTTP/1.1
+ 109.317     +25.396       target: GET /replace HTTP/1.1
+ 109.317     +28.399       target: GET /replace HTTP/1.1
+ 109.317     +31.403       target: GET /replace HTTP/1.1
+ 109.317     +34.406       target: GET /replace HTTP/1.1
+ 109.317     +37.409       target: GET /replace HTTP/1.1
+ 109.317     +40.413       target: GET /replace HTTP/1.1
+ 109.317     +43.416       target: GET /replace HTTP/1.1
+ 109.317     +46.420       target: GET /replace HTTP/1.1
+ 109.317     +49.423       target: GET /replace HTTP/1.1
+ 109.317     +52.427       target: GET /replace HTTP/1.1
+ 109.317     +55.431       target: GET /replace HTTP/1.1
+ 109.317     +58.433       target: GET /replace HTTP/1.1
+ 109.317     +61.437       target: GET /replace HTTP/1.1
+ 109.317     +64.440       target: GET /replace HTTP/1.1
+ 109.317     +67.442       target: GET /replace HTTP/1.1
+ 109.317     +70.445       target: GET /replace HTTP/1.1
+ 109.317     +73.448       target: GET /replace HTTP/1.1
+ 109.317     +76.451       target: GET /replace HTTP/1.1
+ 109.317     +79.454       target: GET /replace HTTP/1.1
+ 109.317     +82.457       target: GET /replace HTTP/1.1
+ 109.317     +85.460       target: GET /replace HTTP/1.1
+ 109.317     +88.463       target: GET /replace HTTP/1.1
+ 109.317     +91.465       target: GET /replace HTTP/1.1
+ 109.317     +94.468       target: GET /replace HTTP/1.1
+ 109.317 ## to-alias
+ 109.317      +0.000 === first: {'HTTP': 'http://{T}:8001/to-alias', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.114 s
+ 109.317      +0.173 critical, ''
+ 109.317      +0.253       target: GET /to-alias HTTP/1.1
+ 109.317      +0.294 passing, 'HTTP GET http://10.92.150.1:8001/to-alias: 200 OK Output: ok'
+ 109.317      +1.260 === an alias in its place: {'AliasService': 'same-svc'} -> 200  after 0.026 s
+ 109.317      +2.123 critical, 'Aliased check "leftover" failing: '
+ 109.317      +3.266       target: GET /to-alias HTTP/1.1
+ 109.317      +3.299 passing, 'HTTP GET http://10.92.150.1:8001/to-alias: 200 OK Output: ok'
+ 109.317      +6.269       target: GET /to-alias HTTP/1.1
+ 109.317      +9.271       target: GET /to-alias HTTP/1.1
+ 109.317     +12.370       target: GET /to-alias HTTP/1.1
+ 109.317     +15.374       target: GET /to-alias HTTP/1.1
+ 109.317     +18.422       target: GET /to-alias HTTP/1.1
+ 109.317     +21.425       target: GET /to-alias HTTP/1.1
+ 109.317     +24.428       target: GET /to-alias HTTP/1.1
+ 109.317     +27.432       target: GET /to-alias HTTP/1.1
+ 109.317     +30.437       target: GET /to-alias HTTP/1.1
+ 109.317     +33.442       target: GET /to-alias HTTP/1.1
+ 109.317     +36.445       target: GET /to-alias HTTP/1.1
+ 109.317     +39.447       target: GET /to-alias HTTP/1.1
+ 109.317     +42.450       target: GET /to-alias HTTP/1.1
+ 109.317     +45.454       target: GET /to-alias HTTP/1.1
+ 109.317     +48.457       target: GET /to-alias HTTP/1.1
+ 109.317     +51.459       target: GET /to-alias HTTP/1.1
+ 109.317     +54.463       target: GET /to-alias HTTP/1.1
+ 109.317     +57.465       target: GET /to-alias HTTP/1.1
+ 109.317     +60.468       target: GET /to-alias HTTP/1.1
+ 109.317     +62.141 critical, 'Aliased check "there-and-back" failing: dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.317     +63.472       target: GET /to-alias HTTP/1.1
+ 109.317     +63.484 passing, 'HTTP GET http://10.92.150.1:8001/to-alias: 200 OK Output: ok'
+ 109.317     +66.476       target: GET /to-alias HTTP/1.1
+ 109.317     +69.479       target: GET /to-alias HTTP/1.1
+ 109.317     +72.481       target: GET /to-alias HTTP/1.1
+ 109.317     +75.484       target: GET /to-alias HTTP/1.1
+ 109.317     +78.487       target: GET /to-alias HTTP/1.1
+ 109.317     +81.489       target: GET /to-alias HTTP/1.1
+ 109.317 ## other-service
+ 109.318      +0.000 === first: {'HTTP': 'http://{T}:8001/other-service', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.113 s
+ 109.318      +0.170 critical, ''
+ 109.318      +2.800       target: GET /other-service HTTP/1.1
+ 109.318      +2.836 passing, 'HTTP GET http://10.92.150.1:8001/other-service: 200 OK Output: ok'
+ 109.318      +3.802 === the check of a service again, for another service: {'HTTP': 'http://{T}:8001/other-service', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.025 s
+ 109.318      +4.972       target: GET /other-service HTTP/1.1
+ 109.318      +7.974       target: GET /other-service HTTP/1.1
+ 109.318     +10.977       target: GET /other-service HTTP/1.1
+ 109.318     +13.980       target: GET /other-service HTTP/1.1
+ 109.318     +17.000       target: GET /other-service HTTP/1.1
+ 109.318     +20.002       target: GET /other-service HTTP/1.1
+ 109.318     +23.007       target: GET /other-service HTTP/1.1
+ 109.318     +26.011       target: GET /other-service HTTP/1.1
+ 109.318     +29.015       target: GET /other-service HTTP/1.1
+ 109.318     +32.021       target: GET /other-service HTTP/1.1
+ 109.318     +35.025       target: GET /other-service HTTP/1.1
+ 109.318     +38.026       target: GET /other-service HTTP/1.1
+ 109.318     +41.031       target: GET /other-service HTTP/1.1
+ 109.318     +44.034       target: GET /other-service HTTP/1.1
+ 109.318     +47.037       target: GET /other-service HTTP/1.1
+ 109.318     +50.057       target: GET /other-service HTTP/1.1
+ 109.318     +53.060       target: GET /other-service HTTP/1.1
+ 109.318     +56.062       target: GET /other-service HTTP/1.1
+ 109.318     +59.065       target: GET /other-service HTTP/1.1
+ 109.318     +62.339       target: GET /other-service HTTP/1.1
+ 109.318     +65.342       target: GET /other-service HTTP/1.1
+ 109.318     +68.344       target: GET /other-service HTTP/1.1
+ 109.318     +71.347       target: GET /other-service HTTP/1.1
+ 109.318     +74.351       target: GET /other-service HTTP/1.1
+ 109.318     +77.355       target: GET /other-service HTTP/1.1
+ 109.318     +80.358       target: GET /other-service HTTP/1.1
+ 109.318     +83.362       target: GET /other-service HTTP/1.1
+ 109.318     +86.367       target: GET /other-service HTTP/1.1
+ 109.318     +89.377       target: GET /other-service HTTP/1.1
+ 109.318     +92.380       target: GET /other-service HTTP/1.1
+ 109.318     +95.383       target: GET /other-service HTTP/1.1
+ 109.318 ## leftover
+ 109.318      +0.000 === first: {'HTTP': 'http://{T}:8001/leftover', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.118 s
+ 109.318      +0.208 critical, ''
+ 109.318      +3.100       target: GET /leftover HTTP/1.1
+ 109.318      +3.139 passing, 'HTTP GET http://10.92.150.1:8001/leftover: 200 OK Output: ok'
+ 109.318      +4.109 === TCP in the place of HTTP: {'TCP': '{T}:8009', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.435 s
+ 109.318      +4.324 critical, ''
+ 109.318      +4.551 passing, 'HTTP GET http://10.92.150.1:8001/leftover: 200 OK Output: ok'
+ 109.318      +6.108       target: GET /leftover HTTP/1.1
+ 109.318      +7.375 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.318      +9.217       target: GET /leftover HTTP/1.1
+ 109.318      +9.367 passing, 'HTTP GET http://10.92.150.1:8001/leftover: 200 OK Output: ok'
+ 109.318     +10.343 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.318     +12.254       target: GET /leftover HTTP/1.1
+ 109.318     +12.343 passing, 'HTTP GET http://10.92.150.1:8001/leftover: 200 OK Output: ok'
+ 109.318     +12.548 === taken away: /v1/agent/check/deregister/leftover -> 200  after 0.077 s
+ 109.318     +12.626 gone, ''
+ 109.318 ## there-and-back
+ 109.319      +0.000 === first: {'HTTP': 'http://{T}:8001/there-and-back', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.131 s
+ 109.319      +0.203 critical, ''
+ 109.319      +1.373       target: GET /there-and-back HTTP/1.1
+ 109.319      +1.408 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319      +2.375 === TCP in the place of HTTP: {'TCP': '{T}:8009', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.017 s
+ 109.319      +2.388 critical, ''
+ 109.319      +2.422 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319      +4.377       target: GET /there-and-back HTTP/1.1
+ 109.319      +7.545       target: GET /there-and-back HTTP/1.1
+ 109.319      +7.556 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319      +7.626 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +10.393 === HTTP again: {'HTTP': 'http://{T}:8001/there-and-back', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.095 s
+ 109.319     +10.411 critical, ''
+ 109.319     +10.485 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +10.562 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +12.297       target: GET /there-and-back HTTP/1.1
+ 109.319     +12.373 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +13.622 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +15.340       target: GET /there-and-back HTTP/1.1
+ 109.319     +15.413 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +16.567 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +18.343       target: GET /there-and-back HTTP/1.1
+ 109.319     +18.357 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +19.569 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +21.346       target: GET /there-and-back HTTP/1.1
+ 109.319     +21.367 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +22.580 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +24.348       target: GET /there-and-back HTTP/1.1
+ 109.319     +24.368 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +25.562 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +27.353       target: GET /there-and-back HTTP/1.1
+ 109.319     +27.375 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +28.585 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319     +30.356       target: GET /there-and-back HTTP/1.1
+ 109.319     +30.383 passing, 'HTTP GET http://10.92.150.1:8001/there-and-back: 200 OK Output: ok'
+ 109.319     +31.584 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.319 ## output
+ 109.319      +0.000 === first: {'HTTP': 'http://{T}:8001/output', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.137 s
+ 109.319      +0.203 critical, ''
+ 109.319      +0.460       target: GET /output HTTP/1.1
+ 109.319      +0.499 passing, 'HTTP GET http://10.92.150.1:8001/output: 200 OK Output: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+ 109.319      +1.472 === OutputMaxSize 10: {'HTTP': 'http://{T}:8001/output', 'Interval': '3s', 'Timeout': '10s', 'OutputMaxSize': 10} -> 200  after 0.049 s
+ 109.319      +1.498 critical, ''
+ 109.319      +1.533 passing, 'HTTP GET http://10.92.150.1:8001/output: 200 OK Output: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+ 109.319      +2.319       target: GET /output HTTP/1.1
+ 109.319      +2.342 passing, 'HTTP GET http://10.92.150.1:8001/output: 200 OK Output: xxxxxxxxxx'
+ 109.319      +5.325       target: GET /output HTTP/1.1
+ 109.319      +8.646       target: GET /output HTTP/1.1
+ 109.319     +11.658       target: GET /output HTTP/1.1
+ 109.319     +14.716       target: GET /output HTTP/1.1
+ 109.319     +17.769       target: GET /output HTTP/1.1
+ 109.319     +20.771       target: GET /output HTTP/1.1
+ 109.319     +23.776       target: GET /output HTTP/1.1
+ 109.319     +26.778       target: GET /output HTTP/1.1
+ 109.319     +29.785       target: GET /output HTTP/1.1
+ 109.319     +32.788       target: GET /output HTTP/1.1
+ 109.319     +35.790       target: GET /output HTTP/1.1
+ 109.319     +38.794       target: GET /output HTTP/1.1
+ 109.319     +41.796       target: GET /output HTTP/1.1
+ 109.319     +44.803       target: GET /output HTTP/1.1
+ 109.319     +47.811       target: GET /output HTTP/1.1
+ 109.319     +50.817       target: GET /output HTTP/1.1
+ 109.319     +53.820       target: GET /output HTTP/1.1
+ 109.319     +56.823       target: GET /output HTTP/1.1
+ 109.319     +59.826       target: GET /output HTTP/1.1
+ 109.319     +62.830       target: GET /output HTTP/1.1
+ 109.319     +65.833       target: GET /output HTTP/1.1
+ 109.319     +68.835       target: GET /output HTTP/1.1
+ 109.319     +71.837       target: GET /output HTTP/1.1
+ 109.319     +74.839       target: GET /output HTTP/1.1
+ 109.319     +77.843       target: GET /output HTTP/1.1
+ 109.319     +80.847       target: GET /output HTTP/1.1
+ 109.319     +83.850       target: GET /output HTTP/1.1
+ 109.320 ## leftover-ttl
+ 109.320      +0.000 === first: {'HTTP': 'http://{T}:8001/leftover-ttl', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.152 s
+ 109.320      +0.251 critical, ''
+ 109.320      +0.737       target: GET /leftover-ttl HTTP/1.1
+ 109.320      +0.751 passing, 'HTTP GET http://10.92.150.1:8001/leftover-ttl: 200 OK Output: ok'
+ 109.320      +1.738 === TTL in the place of HTTP: {'TTL': '4s'} -> 200  after 0.021 s
+ 109.320      +3.740       target: GET /leftover-ttl HTTP/1.1
+ 109.320      +6.214 critical, 'TTL expired'
+ 109.320      +6.743       target: GET /leftover-ttl HTTP/1.1
+ 109.320      +6.816 passing, 'HTTP GET http://10.92.150.1:8001/leftover-ttl: 200 OK Output: ok'
+ 109.320      +9.747       target: GET /leftover-ttl HTTP/1.1
+ 109.320      +9.764 === taken away: /v1/agent/check/deregister/leftover-ttl -> 200  after 0.252 s
+ 109.320     +10.015 gone, ''
+ 109.320 ## often
+ 109.320      +0.000 === first: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.149 s
+ 109.320      +1.430       target: GET /often HTTP/1.1
+ 109.320      +2.141 === the same, every 0.7 s: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.019 s
+ 109.320      +2.861 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.023 s
+ 109.320      +3.587 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.019 s
+ 109.320      +4.308 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 1.900 s
+ 109.320      +4.702       target: GET /often HTTP/1.1
+ 109.320      +6.225       target: GET /often HTTP/1.1
+ 109.320      +6.910 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.084 s
+ 109.320      +7.695 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.149 s
+ 109.320      +8.546 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.104 s
+ 109.320      +9.352 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.375 s
+ 109.320     +10.431 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.204 s
+ 109.320     +11.336 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.109 s
+ 109.320     +12.149 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.189 s
+ 109.320     +13.039 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.090 s
+ 109.320     +13.171       target: GET /often HTTP/1.1
+ 109.320     +13.833 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.155 s
+ 109.320     +14.691 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.081 s
+ 109.320     +15.473 === the same: {'HTTP': 'http://{T}:8001/often', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.095 s
+ 109.320     +18.208       target: GET /often HTTP/1.1
+ 109.321     +21.211       target: GET /often HTTP/1.1
+ 109.321     +24.212       target: GET /often HTTP/1.1
+ 109.321     +27.216       target: GET /often HTTP/1.1
+ 109.321     +30.221       target: GET /often HTTP/1.1
+ 109.321     +33.224       target: GET /often HTTP/1.1
+ 109.321     +36.226       target: GET /often HTTP/1.1
+ 109.321     +39.230       target: GET /often HTTP/1.1
+ 109.321     +42.237       target: GET /often HTTP/1.1
+ 109.321     +45.241       target: GET /often HTTP/1.1
+ 109.321     +48.245       target: GET /often HTTP/1.1
+ 109.321     +51.247       target: GET /often HTTP/1.1
+ 109.321     +54.250       target: GET /often HTTP/1.1
+ 109.321     +57.253       target: GET /often HTTP/1.1
+ 109.321     +60.255       target: GET /often HTTP/1.1
+ 109.321     +63.259       target: GET /often HTTP/1.1
+ 109.321 ## often-svc
+ 109.321      +0.000 === first: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.169 s
+ 109.321      +2.122       target: GET /often-svc HTTP/1.1
+ 109.321      +2.829 === the same, every 0.7 s: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.012 s
+ 109.321      +3.541 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.021 s
+ 109.321      +4.265 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 1.159 s
+ 109.321      +6.126 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.297 s
+ 109.321      +7.125 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.088 s
+ 109.321      +7.775       target: GET /often-svc HTTP/1.1
+ 109.321      +7.914 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.145 s
+ 109.321      +8.761 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.084 s
+ 109.321      +9.550 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.385 s
+ 109.321     +10.638 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.131 s
+ 109.321     +11.464       target: GET /often-svc HTTP/1.1
+ 109.321     +11.470 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.089 s
+ 109.321     +11.793       target: GET /often-svc HTTP/1.1
+ 109.321     +12.262 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.223 s
+ 109.321     +13.188 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.144 s
+ 109.321     +13.434       target: GET /often-svc HTTP/1.1
+ 109.321     +14.033 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.134 s
+ 109.321     +14.346       target: GET /often-svc HTTP/1.1
+ 109.321     +14.869 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.078 s
+ 109.321     +15.648 === the same: {'HTTP': 'http://{T}:8001/often-svc', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.021 s
+ 109.321     +17.925       target: GET /often-svc HTTP/1.1
+ 109.321     +20.928       target: GET /often-svc HTTP/1.1
+ 109.321     +23.931       target: GET /often-svc HTTP/1.1
+ 109.321     +26.934       target: GET /often-svc HTTP/1.1
+ 109.321     +29.936       target: GET /often-svc HTTP/1.1
+ 109.321     +32.940       target: GET /often-svc HTTP/1.1
+ 109.321     +35.944       target: GET /often-svc HTTP/1.1
+ 109.321     +38.947       target: GET /often-svc HTTP/1.1
+ 109.321     +41.949       target: GET /often-svc HTTP/1.1
+ 109.321     +44.954       target: GET /often-svc HTTP/1.1
+ 109.321     +47.958       target: GET /often-svc HTTP/1.1
+ 109.321     +50.964       target: GET /often-svc HTTP/1.1
+ 109.321     +53.968       target: GET /often-svc HTTP/1.1
+ 109.321     +56.971       target: GET /often-svc HTTP/1.1
+ 109.322 ## from-ttl
+ 109.322      +0.000 === first: {'TTL': '20s'} -> 200  after 0.183 s
+ 109.322      +0.280 passing, 'beat'
+ 109.322      +2.270 === HTTP in the place of TTL: {'HTTP': 'http://{T}:8001/from-ttl', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.020 s
+ 109.322      +2.503       target: GET /from-ttl HTTP/1.1
+ 109.322      +2.525 passing, 'HTTP GET http://10.92.150.1:8001/from-ttl: 200 OK Output: ok'
+ 109.322      +5.508       target: GET /from-ttl HTTP/1.1
+ 109.322      +8.645       target: GET /from-ttl HTTP/1.1
+ 109.322     +11.724       target: GET /from-ttl HTTP/1.1
+ 109.322     +14.726       target: GET /from-ttl HTTP/1.1
+ 109.322     +17.765       target: GET /from-ttl HTTP/1.1
+ 109.322     +20.298 critical, 'TTL expired (last output before timeout follows): beat'
+ 109.322     +20.768       target: GET /from-ttl HTTP/1.1
+ 109.322     +20.791 passing, 'HTTP GET http://10.92.150.1:8001/from-ttl: 200 OK Output: ok'
+ 109.322     +23.774       target: GET /from-ttl HTTP/1.1
+ 109.322     +26.777       target: GET /from-ttl HTTP/1.1
+ 109.322     +29.781       target: GET /from-ttl HTTP/1.1
+ 109.322     +32.786       target: GET /from-ttl HTTP/1.1
+ 109.322     +35.791       target: GET /from-ttl HTTP/1.1
+ 109.322     +38.793       target: GET /from-ttl HTTP/1.1
+ 109.322     +41.795       target: GET /from-ttl HTTP/1.1
+ 109.322     +44.797       target: GET /from-ttl HTTP/1.1
+ 109.322     +47.811       target: GET /from-ttl HTTP/1.1
+ 109.322     +50.821       target: GET /from-ttl HTTP/1.1
+ 109.322     +53.824       target: GET /from-ttl HTTP/1.1
+ 109.322     +56.828       target: GET /from-ttl HTTP/1.1
+ 109.322     +59.833       target: GET /from-ttl HTTP/1.1
+ 109.322     +62.835       target: GET /from-ttl HTTP/1.1
+ 109.322     +65.837       target: GET /from-ttl HTTP/1.1
+ 109.322     +68.845       target: GET /from-ttl HTTP/1.1
+ 109.322     +71.847       target: GET /from-ttl HTTP/1.1
+ 109.322     +74.853       target: GET /from-ttl HTTP/1.1
+ 109.322     +77.859       target: GET /from-ttl HTTP/1.1
+ 109.322     +80.867       target: GET /from-ttl HTTP/1.1
+ 109.322     +83.870       target: GET /from-ttl HTTP/1.1
+ 109.322     +86.873       target: GET /from-ttl HTTP/1.1
+ 109.322     +89.876       target: GET /from-ttl HTTP/1.1
+ 109.322 ## back
+ 109.322      +0.000 === first: {'HTTP': 'http://{T}:8001/back', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.186 s
+ 109.322      +0.278 critical, ''
+ 109.322      +0.662       target: GET /back HTTP/1.1
+ 109.322      +0.672 passing, 'HTTP GET http://10.92.150.1:8001/back: 200 OK Output: ok'
+ 109.322      +1.667 === taken away: /v1/agent/check/deregister/back -> 200  after 0.010 s
+ 109.322      +1.684 gone, ''
+ 109.322      +1.685 === and registered again: {'HTTP': 'http://{T}:8001/back', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.011 s
+ 109.322      +1.718 critical, ''
+ 109.322      +3.086       target: GET /back HTTP/1.1
+ 109.322      +3.128 passing, 'HTTP GET http://10.92.150.1:8001/back: 200 OK Output: ok'
+ 109.322      +6.091       target: GET /back HTTP/1.1
+ 109.322      +9.205       target: GET /back HTTP/1.1
+ 109.322     +12.241       target: GET /back HTTP/1.1
+ 109.322     +15.243       target: GET /back HTTP/1.1
+ 109.322     +18.246       target: GET /back HTTP/1.1
+ 109.322     +21.248       target: GET /back HTTP/1.1
+ 109.322     +24.251       target: GET /back HTTP/1.1
+ 109.322     +27.262       target: GET /back HTTP/1.1
+ 109.322     +30.266       target: GET /back HTTP/1.1
+ 109.322     +33.271       target: GET /back HTTP/1.1
+ 109.322     +36.275       target: GET /back HTTP/1.1
+ 109.322     +39.278       target: GET /back HTTP/1.1
+ 109.322     +42.283       target: GET /back HTTP/1.1
+ 109.322     +45.289       target: GET /back HTTP/1.1
+ 109.322     +48.293       target: GET /back HTTP/1.1
+ 109.322     +51.295       target: GET /back HTTP/1.1
+ 109.322     +54.301       target: GET /back HTTP/1.1
+ 109.322     +57.304       target: GET /back HTTP/1.1
+ 109.322     +60.307       target: GET /back HTTP/1.1
+ 109.322     +63.311       target: GET /back HTTP/1.1
+ 109.322     +66.316       target: GET /back HTTP/1.1
+ 109.322     +69.318       target: GET /back HTTP/1.1
+ 109.322     +72.320       target: GET /back HTTP/1.1
+ 109.322     +75.322       target: GET /back HTTP/1.1
+ 109.322     +78.327       target: GET /back HTTP/1.1
+ 109.322     +81.329       target: GET /back HTTP/1.1
+ 109.323 ## slow-same
+ 109.323      +0.000 === first: {'HTTP': 'http://{T}:8001/slow-same', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.076 s
+ 109.323      +0.078 critical, ''
+ 109.323      +0.669       target: GET /slow-same HTTP/1.1
+ 109.323      +1.172 === the same while a request is out: {'HTTP': 'http://{T}:8001/slow-same', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 3.515 s
+ 109.323      +1.472     other requests meanwhile: /v1/agent/self 0.007 s, /v1/agent/checks 0.003 s, /v1/agent/services 0.006 s, /v1/agent/check/register 3.201 s
+ 109.323      +6.075       target: GET /slow-same HTTP/1.1
+ 109.323     +10.104 passing, 'HTTP GET http://10.92.150.1:8001/slow-same: 200 OK Output: slow old'
+ 109.323     +13.078       target: GET /slow-same HTTP/1.1
+ 109.323     +17.091 gone, ''
+ 109.323 ## sent-while
+ 109.323      +0.000 === first: {'HTTP': 'http://{T}:8001/sent-while', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.020 s
+ 109.323      +0.036 critical, ''
+ 109.323      +2.182       target: GET /sent-while HTTP/1.1
+ 109.323      +2.702 === an answer at once while a request is out: {'HTTP': 'http://{T}:8001/sent-while', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 3.498 s
+ 109.323      +3.002     other requests meanwhile: /v1/agent/self 0.004 s, /v1/agent/checks 0.002 s, /v1/agent/services 0.002 s, /v1/agent/check/register 3.199 s
+ 109.323      +6.386       target: GET /sent-while HTTP/1.1
+ 109.323      +6.425 passing, 'HTTP GET http://10.92.150.1:8001/sent-while: 200 OK Output: second'
+ 109.323      +9.389       target: GET /sent-while HTTP/1.1
+ 109.323     +12.392       target: GET /sent-while HTTP/1.1
+ 109.323     +15.232 gone, ''
+ 109.324 ## slow-type
+ 109.324      +0.000 === first: {'HTTP': 'http://{T}:8001/slow-type', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.013 s
+ 109.324      +0.031 critical, ''
+ 109.324      +0.752       target: GET /slow-type HTTP/1.1
+ 109.324      +1.260 === TCP while a request is out: {'TCP': '{T}:8009', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.014 s
+ 109.324      +1.560     other requests meanwhile: /v1/agent/self 0.006 s, /v1/agent/checks 0.004 s, /v1/agent/services 0.003 s, /v1/agent/check/register 0.017 s
+ 109.324      +3.518 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.324      +4.788 passing, 'HTTP GET http://10.92.150.1:8001/slow-type: 200 OK Output: slow old'
+ 109.324      +6.515 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.324      +7.757       target: GET /slow-type HTTP/1.1
+ 109.324     +11.930 gone, ''
+ 109.324 ## gone
+ 109.324      +0.000 === first: {'HTTP': 'http://{T}:8001/gone', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.015 s
+ 109.324      +0.038 critical, ''
+ 109.324      +2.764       target: GET /gone HTTP/1.1
+ 109.324      +3.277 === taken away while a request is out: /v1/agent/check/deregister/gone -> 200  after 3.498 s
+ 109.324      +3.577     other requests meanwhile: /v1/agent/self 0.004 s, /v1/agent/checks 0.002 s, /v1/agent/services 0.001 s, /v1/agent/check/register 3.189 s
+ 109.324      +6.806 gone, ''
+ 109.325 ## tls
+ 109.325      +0.000 === first: {'TCP': '{T}:8003', 'TCPUseTLS': True, 'Interval': '3s', 'Timeout': '5s'} -> 200  after 0.015 s
+ 109.325      +0.013 critical, ''
+ 109.325      +3.265 === another address while a TCP check waits for TLS: {'TCP': '{T}:8009', 'Interval': '3s', 'Timeout': '10s'} -> 200  after 0.009 s
+ 109.325      +3.565     other requests meanwhile: /v1/agent/self 0.007 s, /v1/agent/checks 0.004 s, /v1/agent/services 0.003 s, /v1/agent/check/register 0.012 s
+ 109.325      +3.892 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.325      +7.775 critical, 'context deadline exceeded'
+ 109.325      +9.875 critical, 'dial tcp 10.92.150.1:8009: connect: connection refused'
+ 109.325     +12.605 gone, ''
+ 109.326 ## script
+ 109.326      +0.000 === first: {'ScriptArgs': ['sh', '-c', "echo start $$ $(cut -d' ' -f1 /proc/uptime) >>/tmp/s; sleep 4; echo end $$ $(cut -d' ' -f1 /proc/uptime) >>/tmp/s; echo old"], 'Interval': '1s', 'Timeout': '20s'} -> 200  after 0.015 s
+ 109.326      +0.033 critical, ''
+ 109.326      +1.746 === another script while the first runs: {'ScriptArgs': ['sh', '-c', "echo new $$ $(cut -d' ' -f1 /proc/uptime) >>/tmp/s; echo new"], 'Interval': '1s', 'Timeout': '20s'} -> 200  after 0.008 s
+ 109.326      +2.046     other requests meanwhile: /v1/agent/self 0.006 s, /v1/agent/checks 0.003 s, /v1/agent/services 0.003 s, /v1/agent/check/register 0.013 s
+ 109.326      +2.052 passing, 'new\n'
+ 109.326      +5.004 passing, 'old\n'
+ 109.326      +5.072 passing, 'new\n'
+ 109.326     +11.092 gone, ''
+ 110.454 load 11.43, a sleep of 100 ms late by up to 3 ms

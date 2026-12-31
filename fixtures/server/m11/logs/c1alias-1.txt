@@ -1,0 +1,242 @@
+  12.766 a1: PUT /v1/agent/service/register {"Name": "bare"} -> 200
+  12.773 a1: PUT /v1/agent/service/register {"ID": "web1", "Name": "web", "Checks": [{"CheckID": "w1", "Name": "first", "Notes": "n", "TTL": "300s", "Status": "passing"}, {"CheckID": "w2", "Name": "second", "TTL": "300s", "Status": "passing"}]} -> 200
+  12.782 a2: PUT /v1/agent/service/register {"Name": "far", "Check": {"CheckID": "f1", "Name": "far check", "TTL": "300s", "Status": "passing"}} -> 200
+  13.790    a1 itself answers: 2 services, checks: w1 passing ''; w2 passing ''
+  14.789 === al-bare {'AliasService': 'bare'}
+  14.789 a1: PUT /v1/agent/service/register {"Name": "h-al-bare", "Check": {"CheckID": "al-bare", "Name": "al-bare", "AliasService": "bare"}} -> 200
+  14.813    a1 itself: +check.al-bare; +service.h-al-bare
+  15.997 === al-web {'AliasService': 'web1'}
+  15.998 a1: PUT /v1/agent/service/register {"Name": "h-al-web", "Check": {"CheckID": "al-web", "Name": "al-web", "AliasService": "web1"}} -> 200
+  16.004    a1 itself: +check.al-web; +service.h-al-web
+  17.204 === al-by-name {'AliasService': 'web'}
+  17.205 a1: PUT /v1/agent/service/register {"Name": "h-al-by-name", "Check": {"CheckID": "al-by-name", "Name": "al-by-name", "AliasService": "web"}} -> 200
+  17.248    a1 itself: +check.al-by-name; +service.h-al-by-name
+  18.413 === al-none {'AliasService': 'nope'}
+  18.413 a1: PUT /v1/agent/service/register {"Name": "h-al-none", "Check": {"CheckID": "al-none", "Name": "al-none", "AliasService": "nope"}} -> 200
+  18.440    a1 itself: +check.al-none; +service.h-al-none
+  19.620 === al-self {'AliasNode': 'a1'}
+  19.621 a1: PUT /v1/agent/service/register {"Name": "h-al-self", "Check": {"CheckID": "al-self", "Name": "al-self", "AliasNode": "a1"}} -> 200
+  19.622    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "a1"}
+  19.623    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "MinQueryIndex": 31, "Node": "a1"}
+  19.640    a1 itself: +check.al-self; +service.h-al-self
+  20.830 === al-self-web {'AliasNode': 'a1', 'AliasService': 'web1'}
+  20.830 a1: PUT /v1/agent/service/register {"Name": "h-al-self-web", "Check": {"CheckID": "al-self-web", "Name": "al-self-web", "AliasNode": "a1", "AliasService": "web1"}} -> 200
+  20.832    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "a1"}
+  20.835    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "MinQueryIndex": 32, "Node": "a1"}
+  20.864    a1 itself: +check.al-self-web; +service.h-al-self-web
+  22.044 === al-node {'AliasNode': 'a2'}
+  22.044 a1: PUT /v1/agent/service/register {"Name": "h-al-node", "Check": {"CheckID": "al-node", "Name": "al-node", "AliasNode": "a2"}} -> 200
+  22.046    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "a2"}
+  22.087    a1 itself: +check.al-node; +service.h-al-node
+  22.776 load 11.44, a sleep of 100 ms late by up to 0 ms
+  23.254 === al-far {'AliasNode': 'a2', 'AliasService': 'far'}
+  23.255 a1: PUT /v1/agent/service/register {"Name": "h-al-far", "Check": {"CheckID": "al-far", "Name": "al-far", "AliasNode": "a2", "AliasService": "far"}} -> 200
+  23.257    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "a2"}
+  23.263    a1 itself: +check.al-far; +service.h-al-far
+  24.472 === al-far-none {'AliasNode': 'a2', 'AliasService': 'nope'}
+  24.472 a1: PUT /v1/agent/service/register {"Name": "h-al-far-none", "Check": {"CheckID": "al-far-none", "Name": "al-far-none", "AliasNode": "a2", "AliasService": "nope"}} -> 200
+  24.474    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "a2"}
+  24.475    RPC a1 -> s1 Catalog.NodeServices {"AllowStale": true, "MaxStaleDuration": 15000000000, "Node": "a2"}
+  24.497    a1 itself: +check.al-far-none; +service.h-al-far-none
+  25.681 === al-no-node {'AliasNode': 'nope'}
+  25.681 a1: PUT /v1/agent/service/register {"Name": "h-al-no-node", "Check": {"CheckID": "al-no-node", "Name": "al-no-node", "AliasNode": "nope"}} -> 200
+  25.683    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  25.684    RPC a1 -> s1 Catalog.NodeServices {"AllowStale": true, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  25.684    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "MinQueryIndex": 38, "Node": "nope"}
+  25.693    RPC a1 -> s1 Catalog.NodeServices {"AllowStale": true, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  25.721    a1 itself: +check.al-no-node; +service.h-al-no-node
+  26.891 === al-no-node-svc {'AliasNode': 'nope', 'AliasService': 'far'}
+  26.891 a1: PUT /v1/agent/service/register {"Name": "h-al-no-node-svc", "Check": {"CheckID": "al-no-node-svc", "Name": "al-no-node-svc", "AliasNode": "nope", "AliasService": "far"}} -> 200
+  26.893    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  26.894    RPC a1 -> s1 Catalog.NodeServices {"AllowStale": true, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  26.896    RPC a1 -> s1 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 60000000000, "MaxStaleDuration": 15000000000, "MinQueryIndex": 40, "Node": "nope"}
+  26.908    RPC a1 -> s1 Catalog.NodeServices {"AllowStale": true, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  26.908    RPC a1 -> s1 Catalog.NodeServices {"AllowStale": true, "MaxStaleDuration": 15000000000, "Node": "nope"}
+  26.937    a1 itself: +check.al-no-node-svc; +service.h-al-no-node-svc
+  28.105 === al-status {'AliasService': 'web1', 'Status': 'critical'}
+  28.105 a1: PUT /v1/agent/service/register {"Name": "h-al-status", "Check": {"CheckID": "al-status", "Name": "al-status", "AliasService": "web1", "Status": "critical"}} -> 200
+  28.142    a1 itself: +check.al-status; +service.h-al-status
+  29.313 === al-interval {'AliasService': 'web1', 'Interval': '5s', 'Timeout': '2s'}
+  29.314 a1: PUT /v1/agent/service/register {"Name": "h-al-interval", "Check": {"CheckID": "al-interval", "Name": "al-interval", "AliasService": "web1", "Interval": "5s", "Timeout": "2s"}} -> 200
+  29.339    a1 itself: +check.al-interval; +service.h-al-interval
+  30.530 === al-ttl {'AliasService': 'web1', 'TTL': '5s'}
+  30.531 a1: PUT /v1/agent/service/register {"Name": "h-al-ttl", "Check": {"CheckID": "al-ttl", "Name": "al-ttl", "AliasService": "web1", "TTL": "5s"}} -> 400 Invalid check: TTL must be not be set for Alias checks
+  30.531    log a1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/service/register from=10.92.133.1:59380 error="Invalid check: TTL must be not be set for Alias checks"
+  31.733 === al-own {'AliasService': 'h-al-own'}
+  31.734 a1: PUT /v1/agent/service/register {"Name": "h-al-own", "Check": {"CheckID": "al-own", "Name": "al-own", "AliasService": "h-al-own"}} -> 200
+  31.779    a1 itself: +check.al-own; +service.h-al-own
+  32.790 load 10.99, a sleep of 100 ms late by up to 1 ms
+  32.953 === al-of-alias {'AliasService': 'h-al-web'}
+  32.954 a1: PUT /v1/agent/service/register {"Name": "h-al-of-alias", "Check": {"CheckID": "al-of-alias", "Name": "al-of-alias", "AliasService": "h-al-web"}} -> 200
+  32.990    a1 itself: +check.al-of-alias; +service.h-al-of-alias
+  34.164    a1, check al-bare: passing 'No checks found.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-by-name: critical 'Service web could not be found on node ' type 'alias' interval '' timeout ''
+  34.164    a1, check al-far: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-far-none: critical 'Service nope could not be found on node a2' type 'alias' interval '' timeout ''
+  34.164    a1, check al-interval: passing 'All checks passing.' type 'alias' interval '5s' timeout '2s'
+  34.164    a1, check al-no-node: passing 'No checks found.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-no-node-svc: passing 'No checks found.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-node: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-none: critical 'Service nope could not be found on node ' type 'alias' interval '' timeout ''
+  34.164    a1, check al-of-alias: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-own: critical 'Aliased check "al-own" failing: ' type 'alias' interval '' timeout ''
+  34.164    a1, check al-self: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-self-web: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-status: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check al-web: passing 'All checks passing.' type 'alias' interval '' timeout ''
+  34.164    a1, check w1: passing '' type 'ttl' interval '' timeout ''
+  34.164    a1, check w2: passing '' type 'ttl' interval '' timeout ''
+  34.164 === w1 warning
+  34.165 a1: PUT /v1/agent/check/warn/w1  -> 200
+  34.197    a1 itself: check.al-interval.Output: "All checks passing." -> "Aliased check \"first\" failing: "; check.al-interval.Status: "passing" -> "warning"; check.al-of-alias.Output: "All checks passing." -> "Aliased check \"al-web\" failing: Aliased check \"first\" failing: "; check.al-of-alias.Status: "passing" -> "warning"; check.al-self-web.Output: "All checks passing." -> "Aliased check \"first\" failing: "; check.al-self-web.Status: "passing" -> "warning"; check.al-status.Output: "All checks passing." -> "Aliased check \"first\" failing: "; check.al-status.Status: "passing" -> "warning"; check.al-web.Output: "All checks passing." -> "Aliased check \"first\" failing: "; check.al-web.Status: "passing" -> "warning"; check.w1.Status: "passing" -> "warning"
+  35.678 === w2 critical
+  35.678 a1: PUT /v1/agent/check/fail/w2?note=bad  -> 200
+  35.695    a1 itself: check.al-interval.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.al-interval.Status: "warning" -> "critical"; check.al-of-alias.Output: "Aliased check \"al-web\" failing: Aliased check \"first\" failing: " -> "Aliased check \"al-web\" failing: Aliased check \"second\" failing: bad"; check.al-of-alias.Status: "warning" -> "critical"; check.al-self-web.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.al-self-web.Status: "warning" -> "critical"; check.al-status.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.al-status.Status: "warning" -> "critical"; check.al-web.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.al-web.Status: "warning" -> "critical"; check.w2.Output: null -> "bad"; check.w2.Status: "passing" -> "critical"
+  37.197 === w1 critical too
+  37.198 a1: PUT /v1/agent/check/fail/w1  -> 200
+  37.250    a1 itself: check.al-self-web.Output: "Aliased check \"second\" failing: bad" -> "Aliased check \"first\" failing: "; check.al-status.Output: "Aliased check \"second\" failing: bad" -> "Aliased check \"first\" failing: "; check.al-web.Output: "Aliased check \"second\" failing: bad" -> "Aliased check \"first\" failing: "; check.w1.Status: "warning" -> "critical"
+  38.705 === w1 passing
+  38.706 a1: PUT /v1/agent/check/pass/w1  -> 200
+  38.739    a1 itself: check.al-self-web.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.al-status.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.al-web.Output: "Aliased check \"first\" failing: " -> "Aliased check \"second\" failing: bad"; check.w1.Status: "critical" -> "passing"
+  40.214 === w2 passing
+  40.214 a1: PUT /v1/agent/check/pass/w2  -> 200
+  40.231    a1 itself: check.al-interval.Output: "Aliased check \"second\" failing: bad" -> "All checks passing."; check.al-interval.Status: "critical" -> "passing"; check.al-of-alias.Output: "Aliased check \"al-web\" failing: Aliased check \"second\" failing: bad" -> "All checks passing."; check.al-of-alias.Status: "critical" -> "passing"; check.al-self-web.Output: "Aliased check \"second\" failing: bad" -> "All checks passing."; check.al-self-web.Status: "critical" -> "passing"; check.al-status.Output: "Aliased check \"second\" failing: bad" -> "All checks passing."; check.al-status.Status: "critical" -> "passing"; check.al-web.Output: "Aliased check \"second\" failing: bad" -> "All checks passing."; check.al-web.Status: "critical" -> "passing"; check.w2.Output: "bad" -> null; check.w2.Status: "critical" -> "passing"
+  41.730 === f1 warning on a2
+  41.730 a2: PUT /v1/agent/check/warn/f1  -> 200
+  41.768    a1 itself: check.al-far.Output: "All checks passing." -> "Aliased check \"far check\" failing: "; check.al-far.Status: "passing" -> "warning"
+  42.804 load 10.30, a sleep of 100 ms late by up to 0 ms
+  43.237 === f1 critical on a2
+  43.238 a2: PUT /v1/agent/check/fail/f1?note=down  -> 200
+  43.272    a1 itself: check.al-far.Output: "Aliased check \"far check\" failing: " -> "Aliased check \"far check\" failing: down"; check.al-far.Status: "warning" -> "critical"
+  44.746 === f1 passing on a2
+  44.746 a2: PUT /v1/agent/check/pass/f1  -> 200
+  44.766    a1 itself: check.al-far.Output: "Aliased check \"far check\" failing: down" -> "All checks passing."; check.al-far.Status: "critical" -> "passing"
+  46.252 === a check of the node a1, critical
+  46.252 a1: PUT /v1/agent/check/register {"ID": "n1", "Name": "of the node", "TTL": "300s", "Status": "critical"} -> 200
+  46.255    a1 itself: +check.n1
+  46.318    a1 itself: check.al-self.Output: "All checks passing." -> "Aliased check \"of the node\" failing: "; check.al-self.Status: "passing" -> "critical"; check.al-self-web.Output: "All checks passing." -> "Aliased check \"of the node\" failing: "; check.al-self-web.Status: "passing" -> "critical"
+  47.759 === it goes
+  47.760 a1: PUT /v1/agent/check/deregister/n1  -> 200
+  47.794    a1 itself: check.al-self.Output: "Aliased check \"of the node\" failing: " -> "All checks passing."; check.al-self.Status: "critical" -> "passing"; check.al-self-web.Output: "Aliased check \"of the node\" failing: " -> "All checks passing."; check.al-self-web.Status: "critical" -> "passing"; -check.n1
+  49.268 === a check of the node a2, critical
+  49.269 a2: PUT /v1/agent/check/register {"ID": "n2", "Name": "of the node", "TTL": "300s", "Status": "critical"} -> 200
+  49.289    a1 itself: check.al-far.Output: "All checks passing." -> "Aliased check \"of the node\" failing: "; check.al-far.Status: "passing" -> "critical"; check.al-node.Output: "All checks passing." -> "Aliased check \"of the node\" failing: "; check.al-node.Status: "passing" -> "critical"
+  50.778 === it goes
+  50.778 a2: PUT /v1/agent/check/deregister/n2  -> 200
+  50.835    a1 itself: check.al-far.Output: "Aliased check \"of the node\" failing: " -> "All checks passing."; check.al-far.Status: "critical" -> "passing"; check.al-node.Output: "Aliased check \"of the node\" failing: " -> "All checks passing."; check.al-node.Status: "critical" -> "passing"
+  52.288 === maintenance of web1
+  52.288 a1: PUT /v1/agent/service/maintenance/web1?enable=true&reason=work  -> 200
+  52.338    a1 itself: +check._service_maintenance:web1; check.al-interval.Output: "All checks passing." -> "Aliased check \"Service Maintenance Mode\" failing: "; check.al-interval.Status: "passing" -> "critical"; check.al-of-alias.Output: "All checks passing." -> "Aliased check \"al-web\" failing: Aliased check \"Service Maintenance Mode\" failing: "; check.al-of-alias.Status: "passing" -> "critical"; check.al-self-web.Output: "All checks passing." -> "Aliased check \"Service Maintenance Mode\" failing: "; check.al-self-web.Status: "passing" -> "critical"; check.al-status.Output: "All checks passing." -> "Aliased check \"Service Maintenance Mode\" failing: "; check.al-status.Status: "passing" -> "critical"; check.al-web.Output: "All checks passing." -> "Aliased check \"Service Maintenance Mode\" failing: "; check.al-web.Status: "passing" -> "critical"
+  52.816 load 9.87, a sleep of 100 ms late by up to 1 ms
+  53.811 === and off
+  53.811 a1: PUT /v1/agent/service/maintenance/web1?enable=false  -> 200
+  53.853    a1 itself: -check._service_maintenance:web1; check.al-interval.Output: "Aliased check \"Service Maintenance Mode\" failing: " -> "All checks passing."; check.al-interval.Status: "critical" -> "passing"; check.al-of-alias.Output: "Aliased check \"al-web\" failing: Aliased check \"Service Maintenance Mode\" failing: " -> "All checks passing."; check.al-of-alias.Status: "critical" -> "passing"; check.al-self-web.Output: "Aliased check \"Service Maintenance Mode\" failing: " -> "All checks passing."; check.al-self-web.Status: "critical" -> "passing"; check.al-status.Output: "Aliased check \"Service Maintenance Mode\" failing: " -> "All checks passing."; check.al-status.Status: "critical" -> "passing"; check.al-web.Output: "Aliased check \"Service Maintenance Mode\" failing: " -> "All checks passing."; check.al-web.Status: "critical" -> "passing"
+  55.329 === web1 goes
+  55.330 a1: PUT /v1/agent/service/deregister/web1  -> 200
+  55.354    a1 itself: check.al-interval.Output: "All checks passing." -> "No checks found."; check.al-self-web.Output: "All checks passing." -> "Service web1 could not be found on node a1"; check.al-self-web.Status: "passing" -> "critical"; check.al-status.Output: "All checks passing." -> "Service web1 could not be found on node "; check.al-status.Status: "passing" -> "critical"; check.al-web.Output: "All checks passing." -> "No checks found."; -check.w1; -check.w2; -service.web1
+  56.847 === web1 comes back, warning
+  56.848 a1: PUT /v1/agent/service/register {"ID": "web1", "Name": "web", "Check": {"CheckID": "w1", "TTL": "300s", "Status": "warning"}} -> 200
+  56.870    a1 itself: check.al-interval.Output: "No checks found." -> "Aliased check \"Service 'web' check\" failing: "; check.al-interval.Status: "passing" -> "warning"; check.al-of-alias.Output: "All checks passing." -> "Aliased check \"al-web\" failing: Aliased check \"Service 'web' check\" failing: "; check.al-of-alias.Status: "passing" -> "warning"; check.al-self-web.Output: "Service web1 could not be found on node a1" -> "Aliased check \"Service 'web' check\" failing: "; check.al-self-web.Status: "critical" -> "warning"; check.al-status.Output: "Service web1 could not be found on node " -> "Aliased check \"Service 'web' check\" failing: "; check.al-status.Status: "critical" -> "warning"; check.al-web.Output: "No checks found." -> "Aliased check \"Service 'web' check\" failing: "; check.al-web.Status: "passing" -> "warning"; +check.w1; +service.web1
+  58.374 === far goes
+  58.375 a2: PUT /v1/agent/service/deregister/far  -> 200
+  58.437    a1 itself: check.al-far.Output: "All checks passing." -> "Service far could not be found on node a2"; check.al-far.Status: "passing" -> "critical"
+  59.885 === nope comes on a1
+  59.885 a1: PUT /v1/agent/service/register {"Name": "nope"} -> 200
+  59.888    a1 itself: check.al-none.Output: "Service nope could not be found on node " -> "No checks found."; check.al-none.Status: "critical" -> "passing"; +service.nope
+  61.400 === a beat on an alias
+  61.401 a1: PUT /v1/agent/check/pass/al-web  -> 500 CheckID "al-web" does not have associated TTL
+  62.830 load 9.58, a sleep of 100 ms late by up to 1 ms
+  62.904 === a3: web1 with two checks
+  62.905 a3: PUT /v1/agent/service/register {"ID": "web1", "Name": "web", "Checks": [{"CheckID": "w1", "Name": "first", "Notes": "n", "TTL": "300s", "Status": "passing"}, {"CheckID": "w2", "Name": "second", "TTL": "300s", "Status": "passing"}]} -> 200
+  62.906    a3 itself answers: 0 services, checks: w1 passing ''; w2 passing ''
+  62.961    a3 itself: +service.web1
+  64.418 === a3: an alias of the node, no status
+  64.418 a3: PUT /v1/agent/check/register {"ID": "n-al", "Name": "n-al", "AliasService": "web1"} -> 200
+  64.449    a3 itself: +check.n-al
+  66.432    a3, check n-al: critical 'Aliased check "n-al" failing: ' type 'alias' interval '0s' timeout '0s'
+  66.432    a3, check w1: passing '' type 'ttl' interval '' timeout ''
+  66.432    a3, check w2: passing '' type 'ttl' interval '' timeout ''
+  66.432 === a3: w1 critical
+  66.433 a3: PUT /v1/agent/check/fail/w1  -> 200
+  66.470    a3 itself: check.n-al.Output: "Aliased check \"n-al\" failing: " -> "Aliased check \"first\" failing: "; check.w1.Status: "passing" -> "critical"
+  67.939 === a3: w1 passing
+  67.940 a3: PUT /v1/agent/check/pass/w1  -> 200
+  67.951    a3 itself: check.n-al.Output: "Aliased check \"first\" failing: " -> "Aliased check \"n-al\" failing: Aliased check \"first\" failing: "; check.w1.Status: "critical" -> "passing"
+  69.446 === a3: w2 warning
+  69.446 a3: PUT /v1/agent/check/warn/w2  -> 200
+  69.485    a3 itself: check.n-al.Output: "Aliased check \"n-al\" failing: Aliased check \"first\" failing: " -> "Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"first\" failing: "; check.w2.Status: "passing" -> "warning"
+  70.955 === a3: w2 passing
+  70.956 a3: PUT /v1/agent/check/pass/w2  -> 200
+  70.964    a3 itself: check.n-al.Output: "Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"first\" failing: " -> "Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"first\" failing: "; check.w2.Status: "warning" -> "passing"
+  72.843 load 9.41, a sleep of 100 ms late by up to 2 ms
+  74.967    a3, check n-al: critical 'Aliased check "n-al" failing: Aliased check "n-al" failing: Aliased check "n-al" failing: Aliased check "first" failing: ' type 'alias' interval '0s' timeout '0s'
+  74.967    a3, check w1: passing '' type 'ttl' interval '' timeout ''
+  74.967    a3, check w2: passing '' type 'ttl' interval '' timeout ''
+  74.967 === a3: the alias goes
+  74.967 a3: PUT /v1/agent/check/deregister/n-al  -> 200
+  74.976    a3 itself: -check.n-al
+  76.480 === a3: the same with Status passing
+  76.481 a3: PUT /v1/agent/check/register {"ID": "n-al", "Name": "n-al", "AliasService": "web1", "Status": "passing"} -> 200
+  76.528    a3 itself: +check.n-al
+  78.498    a3, check n-al: passing 'All checks passing.' type 'alias' interval '0s' timeout '0s'
+  78.498    a3, check w1: passing '' type 'ttl' interval '' timeout ''
+  78.498    a3, check w2: passing '' type 'ttl' interval '' timeout ''
+  78.499 === a3: w1 critical
+  78.500 a3: PUT /v1/agent/check/fail/w1  -> 200
+  78.520    a3 itself: check.n-al.Output: "All checks passing." -> "Aliased check \"first\" failing: "; check.n-al.Status: "passing" -> "critical"; check.w1.Status: "passing" -> "critical"
+  80.012 === a3: w1 passing
+  80.012 a3: PUT /v1/agent/check/pass/w1  -> 200
+  80.023    a3 itself: check.n-al.Output: "Aliased check \"first\" failing: " -> "Aliased check \"n-al\" failing: Aliased check \"first\" failing: "; check.w1.Status: "critical" -> "passing"
+  81.523 === a3: w2 warning
+  81.524 a3: PUT /v1/agent/check/warn/w2  -> 200
+  81.561    a3 itself: check.n-al.Output: "Aliased check \"n-al\" failing: Aliased check \"first\" failing: " -> "Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"first\" failing: "; check.w2.Status: "passing" -> "warning"
+  82.859 load 10.30, a sleep of 100 ms late by up to 1 ms
+  83.031 === a3: w2 passing
+  83.032 a3: PUT /v1/agent/check/pass/w2  -> 200
+  83.080    a3 itself: check.n-al.Output: "Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"first\" failing: " -> "Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"n-al\" failing: Aliased check \"first\" failing: "; check.w2.Status: "warning" -> "passing"
+  87.044    a3, check n-al: critical 'Aliased check "n-al" failing: Aliased check "n-al" failing: Aliased check "n-al" failing: Aliased check "first" failing: ' type 'alias' interval '0s' timeout '0s'
+  87.044    a3, check w1: passing '' type 'ttl' interval '' timeout ''
+  87.044    a3, check w2: passing '' type 'ttl' interval '' timeout ''
+  87.044 === a3: the alias goes
+  87.047 a3: PUT /v1/agent/check/deregister/n-al  -> 200
+  87.071    a3 itself: -check.n-al
+  88.560 === a3: an alias in a service
+  88.563 a3: PUT /v1/agent/service/register {"Name": "h", "Check": {"CheckID": "al", "Name": "al", "AliasService": "web1"}} -> 200
+  88.568    a3 itself: +check.al
+  88.630    a3 itself: +service.h
+  90.096 === a3: a check of the node, critical
+  90.098 a3: PUT /v1/agent/check/register {"ID": "n3", "Name": "of the node", "TTL": "300s", "Status": "critical"} -> 200
+  90.152    a3 itself: +check.n3
+  91.771    a1 itself: check.al-own.Output: "Aliased check \"al-own\" failing: " -> "Aliased check \"al-own\" failing: Aliased check \"al-own\" failing: "
+  92.877 load 11.85, a sleep of 100 ms late by up to 2 ms
+ 102.891 load 11.41, a sleep of 100 ms late by up to 1 ms
+ 112.902 load 10.89, a sleep of 100 ms late by up to 1 ms
+ 122.912 load 10.61, a sleep of 100 ms late by up to 0 ms
+ 132.923 load 10.13, a sleep of 100 ms late by up to 0 ms
+ 142.934 load 10.11, a sleep of 100 ms late by up to 0 ms
+ 148.611    a3 itself: check.al.Output: "All checks passing." -> "Aliased check \"of the node\" failing: "; check.al.Status: "passing" -> "critical"
+ 151.741    a1 itself: check.al-own.Output: "Aliased check \"al-own\" failing: Aliased check \"al-own\" failing: " -> "Aliased check \"al-own\" failing: Aliased check \"al-own\" failing: Aliased check \"al-own\" failing: "
+ 152.949 load 10.11, a sleep of 100 ms late by up to 3 ms
+ 155.109 === a3: the check of the node goes
+ 155.109 a3: PUT /v1/agent/check/deregister/n3  -> 200
+ 155.125    a3 itself: -check.n3
+ 158.118 === a3: a beat of w1 with another note
+ 158.118 a3: PUT /v1/agent/check/pass/w1?note=again  -> 200
+ 158.129    a3 itself: check.w1.Output: null -> "again"
+ 161.121 === a3: w1 warning
+ 161.121 a3: PUT /v1/agent/check/warn/w1  -> 200
+ 161.146    a3 itself: check.al.Output: "Aliased check \"of the node\" failing: " -> "Aliased check \"first\" failing: "; check.al.Status: "critical" -> "warning"; check.w1.Output: "again" -> null; check.w1.Status: "passing" -> "warning"
+ 162.970 load 10.09, a sleep of 100 ms late by up to 3 ms
+ 164.128 === a3: w1 passing
+ 164.129 a3: PUT /v1/agent/check/pass/w1  -> 200
+ 164.181    a3 itself: check.al.Output: "Aliased check \"first\" failing: " -> "All checks passing."; check.al.Status: "warning" -> "passing"; check.w1.Status: "warning" -> "passing"
+ 167.144 === KILL to a2: a2 dies
+ 167.504    a2 has ended, exit code 137
+ 172.563    a1 itself: check.al-node.Output: "All checks passing." -> "Aliased check \"Serf Health Status\" failing: Agent not live or unreachable"; check.al-node.Status: "passing" -> "critical"
+ 172.990 load 10.45, a sleep of 100 ms late by up to 5 ms
+ 179.504 === KILL to s1: no server any more
+ 179.688    a1 itself: check.al-far.Output: "Service far could not be found on node a2" -> "Failure checking aliased node or service: rpc error getting client: failed to get conn: dial tcp 10.92.133.21:0->10.92.133.11:8300: connect: connection refused"; check.al-self.Output: "All checks passing." -> "Failure checking aliased node or service: rpc error getting client: failed to get conn: dial tcp 10.92.133.21:0->10.92.133.11:8300: connect: connection refused"; check.al-self.Status: "passing" -> "critical"
+ 179.885    s1 has ended, exit code 137
+ 183.048 load 10.70, a sleep of 100 ms late by up to 20 ms
+ 189.777    a1 itself: check.al-far.Output: "Failure checking aliased node or service: rpc error getting client: failed to get conn: dial tcp 10.92.133.21:0->10.92.133.11:8300: connect: connection refused" -> "Failure checking aliased node or service: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"; check.al-self.Output: "Failure checking aliased node or service: rpc error getting client: failed to get conn: dial tcp 10.92.133.21:0->10.92.133.11:8300: connect: connection refused" -> "Failure checking aliased node or service: rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+ 193.092 load 12.93, a sleep of 100 ms late by up to 10 ms
