@@ -118,7 +118,8 @@ async fn past_the_agent(client: &Client, name: &str, id: &str) -> Result {
 // req: AE-001, AE-003, AGT-004
 #[test]
 fn servers_and_clients_keep_their_own_and_what_the_leader_wrote() {
-    let hcl = "node_meta { rack = \"r1\" }\nadvertise_addr_wan = \"198.51.100.7\"";
+    let hcl = "node_meta { rack = \"r1\" }\nadvertise_addr_wan = \"198.51.100.7\"\n\
+               tagged_addresses { x = \"not an address\" lan = \"nope\" }";
     with_servers(600, 3, hcl, move |c, a| async move {
         let dir = tempfile::tempdir()?;
         let mut agents = vec![(C1.to_owned(), of_client(&a, &c, dir.path(), hcl).await?)];
@@ -156,6 +157,8 @@ fn servers_and_clients_keep_their_own_and_what_the_leader_wrote() {
                             // config.md §9.4
                             && tagged.get("lan") == Some(&n.address)
                             && tagged.get("wan").is_some_and(|w| w == "198.51.100.7")
+                            // config.md §5.1
+                            && tagged.get("x").is_some_and(|x| x == "not an address")
                     });
                     own && has(&c, name, "consul") == of_server
                         && check_status(&c, name, "serfHealth").as_deref() == Some("passing")

@@ -36,6 +36,8 @@ pub struct Config {
     pub node_id: Option<String>,
     /// `node_meta` (§5.1).
     pub node_meta: BTreeMap<String, String>,
+    /// `tagged_addresses` (§5.1), without the four that the agent writes itself.
+    pub tagged_addresses: BTreeMap<String, String>,
     /// `bind_addr` (§4).
     pub bind_addr: IpAddr,
     /// `advertise_addr` (§5.1); unset follows the bind address.
@@ -839,21 +841,25 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
     })
 }
 
-/// Refuses `tagged_addresses` that a server would refuse in the agent's registration, which has
-/// these and the four of the agent itself (config.md §5.1).
+/// The `tagged_addresses` without the four of the agent itself, which have no effect (config.md §5.1).
+/// Refuses what a server would refuse in the agent's registration, which has these and the four.
 // ruling: M5-Q72
-fn check_tagged_addresses(addresses: &BTreeMap<String, String>) -> Result<(), ConfigError> {
-    let own = |name: &str| matches!(name, "lan" | "wan" | "lan_ipv4" | "wan_ipv4");
-    let used = || addresses.iter().filter(|(name, _)| !own(name));
+fn tagged_addresses(
+    mut used: BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, ConfigError> {
+    used.retain(|name, _| !matches!(&**name, "lan" | "wan" | "lan_ipv4" | "wan_ipv4"));
     // unsu text
     let refused = |text| Err(ConfigError::Invalid(format!("tagged_addresses: {text}")));
-    if used().count() > 60 {
+    if used.len() > 60 {
         return refused("at most 60 are allowed besides lan, wan, lan_ipv4 and wan_ipv4");
     }
-    if used().any(|(name, value)| name.len() > 128 || value.len() > 512) {
+    if used
+        .iter()
+        .any(|(name, value)| name.len() > 128 || value.len() > 512)
+    {
         return refused("a name has at most 128 bytes and a value at most 512");
     }
-    Ok(())
+    Ok(used)
 }
 
 /// The hostname, the default `node_name` (config.md §5.1).
@@ -1209,7 +1215,7 @@ pub(crate) fn build(
         // config.md §5.1
         return Err(ConfigError::Invalid(format!("node_meta invalid: {why}")));
     }
-    check_tagged_addresses(&t.str_map("tagged_addresses"))?;
+    let tagged_addresses = tagged_addresses(t.str_map("tagged_addresses"))?;
 
     // Warnings, as `consul validate` prints them (config.md §2, §9.2, §9.8).
     if !node_name
@@ -1243,6 +1249,7 @@ pub(crate) fn build(
         node_name,
         node_id: t.str("node_id").map(str::to_owned),
         node_meta,
+        tagged_addresses,
         bind_addr,
         advertise_addr,
         advertise_addr_wan,

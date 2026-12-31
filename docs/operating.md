@@ -72,7 +72,7 @@ Three routes tell about the server itself, to everybody who can connect and with
 | `/v1/agent/members` | name, address, port, tags and state of every gossip member | |
 | `/v1/agent/host` | host name, Linux distribution, kernel, processor with its flags, memory, uptime, and the size and use of the file system of the data directory | `hostId` is always empty, since the `machine-id` is confidential |
 
-**`node_meta` is in the catalog too**, of a server as of a client agent, so `/v1/catalog/nodes`, `?node-meta=` and DNS know it. Each agent writes its own, with `consul-version` and `consul-network-segment`, and takes away what others wrote there. An agent with a pair that is not allowed does not start. `tagged_addresses` of the config has no effect yet.
+**`node_meta` is in the catalog too**, of a server as of a client agent, so `/v1/catalog/nodes`, `?node-meta=` and DNS know it. Each agent writes its own, with `consul-version` and `consul-network-segment`, and takes away what others wrote there. An agent with a pair that is not allowed does not start. The names in `tagged_addresses` are in the catalog as you write them, besides the four of the agent itself (`lan`, `wan`, `lan_ipv4`, `wan_ipv4`), which cannot be changed there: at most 60, a name of at most 128 bytes and a value of at most 512.
 
 Do not put a secret in `node_meta`, `response_headers` or `retry_join`. `block_endpoints = ["/v1/agent/self", "/v1/agent/host"]` closes two of the routes. `consul members` and tools that find the servers need the third; some clients ask `/v1/agent/self` for the node name or the datacenter.
 

@@ -29,6 +29,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         // The route adds the one in use.
         node_id: _,
         node_meta,
+        tagged_addresses: _,
         check_update_interval,
         bind_addr,
         advertise_addr,

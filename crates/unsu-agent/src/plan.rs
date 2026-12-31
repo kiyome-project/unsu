@@ -38,12 +38,14 @@ impl Own {
         let meta = meta.map(|(k, v)| (k.to_owned(), v.to_owned()));
         let ip = cfg.advertise_addr.unwrap_or(cfg.bind_addr).to_canonical();
         let wan = cfg.advertise_addr_wan.map_or(ip, |ip| ip.to_canonical());
+        let mut tagged = tagged_addresses(ip, wan);
+        tagged.extend(cfg.tagged_addresses.clone());
         Self {
             name: cfg.node_name.clone(),
             id: uuid::Uuid::from_u128(node_id).to_string(),
             address: ip.to_string(),
             meta: cfg.node_meta.clone().into_iter().chain(meta).collect(),
-            tagged_addresses: tagged_addresses(ip, wan),
+            tagged_addresses: tagged,
         }
     }
 }
