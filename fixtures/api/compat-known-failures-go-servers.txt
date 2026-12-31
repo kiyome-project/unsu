@@ -7,6 +7,4 @@ agent-node/self # unsu's own version, revision and build date, no xDS, no Go run
 agent-self/members-client # the build tag names no Consul revision, and unsu's own tag (M4d-Q11)
 agent-self/members-segment-all # the build tag names no Consul revision, and unsu's own tag (M4d-Q11)
 
-conventions/cached-hit # `X-Cache: HIT` needs the agent cache of Phase 2 (M5-Q8)
-conventions/cached-max-age # `X-Cache: HIT` needs the agent cache of Phase 2 (M5-Q8)
 conventions/filter-syntax-invalid # what follows the prefix is the text of unsu's own parser (M4c-Q126)
