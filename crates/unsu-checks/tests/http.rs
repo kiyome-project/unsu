@@ -806,3 +806,62 @@ fn recorded_tls(agent: &str) -> Vec<(String, Option<String>)> {
     }
     seen
 }
+
+// req: CHK-001 (checks.md §4)
+#[tokio::test(start_paused = true)]
+async fn names_of_certificates_and_tls_that_is_none() {
+    let failed = "tls: failed to verify certificate: x509: certificate is";
+    for (second, url, name, want) in [
+        // An address looks for addresses, and a name for names.
+        (
+            "10.0.0.9",
+            T,
+            "",
+            format!("{failed} valid for 10.0.0.9, not {T}"),
+        ),
+        ("other.test", T, "", format!("{failed} not valid for {T}")),
+        (
+            "other.test",
+            "h",
+            "",
+            format!("{failed} valid for target.test, other.test, not h"),
+        ),
+        (
+            T,
+            T,
+            "a b",
+            "tls: \"a b\" is no name of a server".to_owned(),
+        ),
+    ] {
+        let pki = Pki::new(second);
+        let server = pki.server(&[]);
+        let net = Fake::new(
+            move |_| (Port::Http, Some(Arc::clone(&server))),
+            |_, _| vec![answer("200 OK", "x", "")],
+        );
+        let plan = definition(&format!("https://{url}/"), &json!({"TLSServerName": name}));
+        let (_, output) = run(&runner_with(&net, pki.files(false)), &plan).await;
+        assert_eq!(output, format!("Get \"https://{url}/\": {want}"));
+    }
+    let bad = TlsFiles {
+        ca: vec![vec![0].into()],
+        own: None,
+    };
+    let net: Arc<dyn unsu_checks::Net> = Arc::new(unsu_checks::System::default());
+    assert!(unsu_checks::Runner::new(net, bad).is_err());
+    // A line of three words that is no answer, and one that ends in the header
+    for (steps, want) in [
+        (
+            vec![send("220 smtp ready\r\n\r\n")],
+            "net/http: HTTP/1.x transport connection broken: malformed HTTP response \"220 smtp ready\"",
+        ),
+        (
+            vec![send("HTTP/1.1 200 OK\r\nX:"), Step::Close],
+            "unexpected EOF",
+        ),
+    ] {
+        let net = Fake::always(steps);
+        let (_, output) = run(&runner(&net), &definition("http://h/", &json!({}))).await;
+        assert_eq!(output, format!("Get \"http://h/\": {want}"));
+    }
+}
