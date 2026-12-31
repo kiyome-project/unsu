@@ -9,9 +9,10 @@ extend-exclude = ["devenv/image.lock", "*.lock", "fixtures/snapshot/consul-2.1.1
 # Content hashes, 15 or 16 hex digits: fixtures/server/m12/logs/d2-{1,2}.txt. Answers cut at 70 bytes, inside
 # "Address" and "default": d1stall and d1idle beside them.
 # A script in base64, the job of `consul exec`: fixtures/server/m14/logs/f1exec-{1,2}.txt.
+# Two of Consul's own words in its log: fixtures/server/m15/logs/g1-{1,2}.txt.
 # Fingerprints of certificates and a key cut inside "Batch": fixtures/server/m13/logs/e2order-{1,2}.txt, e2debug-{1,2}.txt.
 [default]
-extend-ignore-re = ["(?:leader|read)Checksum=[0-9a-f]+", "\\b[0-9a-f]{15,16}\\b", "\"(?:Addres,|defaul')", "(?m)with nam$", "certificate [0-9a-f]{8}\\b", "(?m)UpdateBa$", "\"Script\":\"[A-Za-z0-9+/=]+"]
+extend-ignore-re = ["(?:leader|read)Checksum=[0-9a-f]+", "\\b[0-9a-f]{15,16}\\b", "\"(?:Addres,|defaul')", "(?m)with nam$", "certificate [0-9a-f]{8}\\b", "(?m)UpdateBa$", "\"Script\":\"[A-Za-z0-9+/=]+", "NetworInterfaceId", "resouce_group"]
 
 [default.extend-words]
 transfering = "transfering"

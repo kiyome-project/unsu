@@ -1,0 +1,302 @@
+
+=== aws-all   load 8
+    -retry-join=provider=aws region=eu-west-1 tag_key=role tag_value=server access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret
+    AWS_ACCESS_KEY_ID=unsu-test-key-env-id
+    AWS_SECRET_ACCESS_KEY=unsu-test-key-env
+    AWS_SHARED_CREDENTIALS_FILE=/t/aws
+    AWS_ROLE_ARN=arn:aws:iam::000000000000:role/r
+    AWS_WEB_IDENTITY_TOKEN_FILE=/t/sa/token
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/creds
+    0.1 Joining cluster...
+    0.1 discover: Using provider "aws"
+    0.1 discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2'
+    0.1 discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4'
+    0.1 discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4
+    0.1 discover-aws: Static credentials provided
+    0.1 discover-aws: Region is eu-west-1
+    0.1 discover-aws: Creating session...
+    0.1 discover-aws: Using static credentials provider
+    0.1 discover-aws: Filter instances with role=server
+    0.1 https POST ec2.eu-west-1.amazonaws.com/ {"content-type": "application/x-www-form-urlencoded", "user-agent": "aws-sdk-go-v2/1.43.0", "authorization": "AWS4-HMAC-SHA256 Credential=unsu-test-key-id/<date>/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=<64 hex>"} Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15
+    0.2 discover-aws: Found 4 reservations
+    0.2 discover-aws: Reservation r-1 has 1 instances
+    0.2 discover-aws: Found instance i-1
+    0.2 discover-aws: Instance i-1 has private ip 10.1.1.1
+    0.2 discover-aws: Reservation r-2 has 1 instances
+    0.2 discover-aws: Found instance i-2
+    0.2 discover-aws: Instance i-2 has private ip 10.1.2.1
+    0.2 discover-aws: Reservation r-3 has 1 instances
+    0.2 discover-aws: Found instance i-3
+    0.2 discover-aws: Instance i-3 has no private ip
+    0.2 discover-aws: Reservation r-4 has 1 instances
+    0.2 discover-aws: Found instance i-4
+    0.2 discover-aws: Instance i-4 has no private ip
+    0.2 discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]
+    0.2 Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+    0.2 (LAN) joining: lan_addresses=["10.1.1.1", "10.1.2.1"]
+    0.2 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== aws-env-file-web-task   load 8
+    -retry-join=provider=aws region=eu-west-1 tag_key=role tag_value=server
+    AWS_ACCESS_KEY_ID=unsu-test-key-env-id
+    AWS_SECRET_ACCESS_KEY=unsu-test-key-env
+    AWS_SHARED_CREDENTIALS_FILE=/t/aws
+    AWS_ROLE_ARN=arn:aws:iam::000000000000:role/r
+    AWS_WEB_IDENTITY_TOKEN_FILE=/t/sa/token
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/creds
+    0.1 Joining cluster...
+    0.1 discover: Using provider "aws"
+    0.1 discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2'
+    0.1 discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4'
+    0.1 discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4
+    0.1 discover-aws: No static credentials
+    0.1 discover-aws: Using environment variables, shared credentials or instance role
+    0.1 discover-aws: Region is eu-west-1
+    0.1 discover-aws: Creating session...
+    0.1 discover-aws: Using default credential chain
+    0.1 discover-aws: Filter instances with role=server
+    0.1 https POST ec2.eu-west-1.amazonaws.com/ {"content-type": "application/x-www-form-urlencoded", "user-agent": "aws-sdk-go-v2/1.43.0", "authorization": "AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/<date>/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=<64 hex>"} Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15
+    0.2 discover-aws: Found 4 reservations
+    0.2 discover-aws: Reservation r-1 has 1 instances
+    0.2 discover-aws: Found instance i-1
+    0.2 discover-aws: Instance i-1 has private ip 10.1.1.1
+    0.2 discover-aws: Reservation r-2 has 1 instances
+    0.2 discover-aws: Found instance i-2
+    0.2 discover-aws: Instance i-2 has private ip 10.1.2.1
+    0.2 discover-aws: Reservation r-3 has 1 instances
+    0.2 discover-aws: Found instance i-3
+    0.2 discover-aws: Instance i-3 has no private ip
+    0.2 discover-aws: Reservation r-4 has 1 instances
+    0.2 discover-aws: Found instance i-4
+    0.2 discover-aws: Instance i-4 has no private ip
+    0.2 discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]
+    0.2 Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+    0.2 (LAN) joining: lan_addresses=["10.1.1.1", "10.1.2.1"]
+    0.2 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== aws-file-web-task   load 8
+    -retry-join=provider=aws region=eu-west-1 tag_key=role tag_value=server
+    AWS_SHARED_CREDENTIALS_FILE=/t/aws
+    AWS_ROLE_ARN=arn:aws:iam::000000000000:role/r
+    AWS_WEB_IDENTITY_TOKEN_FILE=/t/sa/token
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/creds
+    0.2 Joining cluster...
+    0.2 discover: Using provider "aws"
+    0.2 discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2'
+    0.2 discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4'
+    0.2 discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4
+    0.2 discover-aws: No static credentials
+    0.2 discover-aws: Using environment variables, shared credentials or instance role
+    0.2 discover-aws: Region is eu-west-1
+    0.2 discover-aws: Creating session...
+    0.2 discover-aws: Using default credential chain
+    0.2 discover-aws: Filter instances with role=server
+    0.2 https POST sts.eu-west-1.amazonaws.com/ {"content-type": "application/x-www-form-urlencoded", "user-agent": "aws-sdk-go-v2/1.43.0"} Action=AssumeRoleWithWebIdentity&RoleArn=arn%3Aaws%3Aiam%3A%3A000000000000%3Arole%2Fr&RoleSessionName=1798717587227429992&Version=2011-06-15&WebIdentityToken=unsu-test-key-sa
+    0.2 [ERROR] agent: Cannot discover address: cluster=LAN address="provider=aws region=eu-west-1 tag_key=role tag_value=server" error="discover-aws: DescribeInstancesInput failed: operation error EC2: DescribeInstances, get identity: get credentials: failed to refresh cached credentials, failed to retrieve credentials, operation error STS: AssumeRoleWithWebIdentity, https response error StatusCode: 200, RequestID: , deserialization failed, failed to decode response body, AssumeRoleWithWebIdentityResult node not found"
+    0.2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s error="No servers to join"
+
+=== aws-web-task   load 8
+    -retry-join=provider=aws region=eu-west-1 tag_key=role tag_value=server
+    AWS_ROLE_ARN=arn:aws:iam::000000000000:role/r
+    AWS_WEB_IDENTITY_TOKEN_FILE=/t/sa/token
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/creds
+    0.2 Joining cluster...
+    0.2 discover: Using provider "aws"
+    0.2 discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2'
+    0.2 discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4'
+    0.2 discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4
+    0.2 discover-aws: No static credentials
+    0.2 discover-aws: Using environment variables, shared credentials or instance role
+    0.2 discover-aws: Region is eu-west-1
+    0.2 discover-aws: Creating session...
+    0.2 discover-aws: Using default credential chain
+    0.2 discover-aws: Filter instances with role=server
+    0.2 https POST sts.eu-west-1.amazonaws.com/ {"content-type": "application/x-www-form-urlencoded", "user-agent": "aws-sdk-go-v2/1.43.0"} Action=AssumeRoleWithWebIdentity&RoleArn=arn%3Aaws%3Aiam%3A%3A000000000000%3Arole%2Fr&RoleSessionName=1798717591447906184&Version=2011-06-15&WebIdentityToken=unsu-test-key-sa
+    0.2 [ERROR] agent: Cannot discover address: cluster=LAN address="provider=aws region=eu-west-1 tag_key=role tag_value=server" error="discover-aws: DescribeInstancesInput failed: operation error EC2: DescribeInstances, get identity: get credentials: failed to refresh cached credentials, failed to retrieve credentials, operation error STS: AssumeRoleWithWebIdentity, https response error StatusCode: 200, RequestID: , deserialization failed, failed to decode response body, AssumeRoleWithWebIdentityResult node not found"
+    0.2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s error="No servers to join"
+
+=== aws-file-task   load 8
+    -retry-join=provider=aws region=eu-west-1 tag_key=role tag_value=server
+    AWS_SHARED_CREDENTIALS_FILE=/t/aws
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI=/creds
+    0.2 Joining cluster...
+    0.2 discover: Using provider "aws"
+    0.2 discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2'
+    0.2 discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4'
+    0.2 discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4
+    0.2 discover-aws: No static credentials
+    0.2 discover-aws: Using environment variables, shared credentials or instance role
+    0.2 discover-aws: Region is eu-west-1
+    0.2 discover-aws: Creating session...
+    0.2 discover-aws: Using default credential chain
+    0.2 discover-aws: Filter instances with role=server
+    0.2 https POST ec2.eu-west-1.amazonaws.com/ {"content-type": "application/x-www-form-urlencoded", "user-agent": "aws-sdk-go-v2/1.43.0", "authorization": "AWS4-HMAC-SHA256 Credential=unsu-test-key-file-id/<date>/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=<64 hex>"} Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15
+    0.3 discover-aws: Found 4 reservations
+    0.3 discover-aws: Reservation r-1 has 1 instances
+    0.3 discover-aws: Found instance i-1
+    0.3 discover-aws: Instance i-1 has private ip 10.1.1.1
+    0.3 discover-aws: Reservation r-2 has 1 instances
+    0.3 discover-aws: Found instance i-2
+    0.3 discover-aws: Instance i-2 has private ip 10.1.2.1
+    0.3 discover-aws: Reservation r-3 has 1 instances
+    0.3 discover-aws: Found instance i-3
+    0.3 discover-aws: Instance i-3 has no private ip
+    0.3 discover-aws: Reservation r-4 has 1 instances
+    0.3 discover-aws: Found instance i-4
+    0.3 discover-aws: Instance i-4 has no private ip
+    0.3 discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]
+    0.3 Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+    0.3 (LAN) joining: lan_addresses=["10.1.1.1", "10.1.2.1"]
+    0.3 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.3 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== aws-half   load 8
+    -retry-join=provider=aws region=eu-west-1 tag_key=role tag_value=server access_key_id=unsu-test-key-id
+    AWS_ACCESS_KEY_ID=unsu-test-key-env-id
+    AWS_SECRET_ACCESS_KEY=unsu-test-key-env
+    0.3 Joining cluster...
+    0.3 discover: Using provider "aws"
+    0.3 discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2'
+    0.3 discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4'
+    0.3 discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4
+    0.3 discover-aws: Static credentials provided
+    0.3 discover-aws: Region is eu-west-1
+    0.3 discover-aws: Creating session...
+    0.3 discover-aws: Using default credential chain
+    0.3 discover-aws: Filter instances with role=server
+    0.4 https POST ec2.eu-west-1.amazonaws.com/ {"content-type": "application/x-www-form-urlencoded", "user-agent": "aws-sdk-go-v2/1.43.0", "authorization": "AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/<date>/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=<64 hex>"} Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15
+    0.4 discover-aws: Found 4 reservations
+    0.4 discover-aws: Reservation r-1 has 1 instances
+    0.4 discover-aws: Found instance i-1
+    0.4 discover-aws: Instance i-1 has private ip 10.1.1.1
+    0.4 discover-aws: Reservation r-2 has 1 instances
+    0.4 discover-aws: Found instance i-2
+    0.4 discover-aws: Instance i-2 has private ip 10.1.2.1
+    0.4 discover-aws: Reservation r-3 has 1 instances
+    0.4 discover-aws: Found instance i-3
+    0.4 discover-aws: Instance i-3 has no private ip
+    0.4 discover-aws: Reservation r-4 has 1 instances
+    0.4 discover-aws: Found instance i-4
+    0.4 discover-aws: Instance i-4 has no private ip
+    0.4 discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]
+    0.4 Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+    0.4 (LAN) joining: lan_addresses=["10.1.1.1", "10.1.2.1"]
+    0.4 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.4 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== gce-all   load 8
+    -retry-join=provider=gce project_name=p1 tag_value=consul credentials_file=/t/gce.json
+    GOOGLE_APPLICATION_CREDENTIALS=/t/home/.config/gcloud/application_default_credentials.json
+    HOME=/t/home
+    0.2 Joining cluster...
+    0.2 discover: Using provider "gce"
+    0.2 discover-gce: Project name is "p1"
+    0.2 discover-gce: Loading credentials from /t/gce.json
+    0.2 discover-gce: Looking up all zones
+    0.2 https POST oauth2.googleapis.com/token {"content-type": "application/x-www-form-urlencoded", "user-agent": "Go-http-client/1.1"} assertion=<jwt>&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+    0.2 https GET compute.googleapis.com/compute/v1/projects/p1/zones?alt=json&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.3 discover-gce: Found zones [europe-west1-b europe-west1-c us-east1-b]
+    0.3 https GET compute.googleapis.com/compute/v1/projects/p1/zones/europe-west1-b/instances?alt=json&filter=tags.items%3A%22consul%22&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.3 https GET compute.googleapis.com/compute/v1/projects/p1/zones/europe-west1-b/instances?alt=json&filter=tags.items%3A%22consul%22&pageToken=page2&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-gce: Zone "europe-west1-b" has matches: [10.7.1.1 10.7.2.1 10.7.3.1 10.7.5.1]
+    0.4 https GET compute.googleapis.com/compute/v1/projects/p1/zones/europe-west1-c/instances?alt=json&filter=tags.items%3A%22consul%22&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-gce: Zone "europe-west1-c" has matches: []
+    0.4 https GET compute.googleapis.com/compute/v1/projects/p1/zones/us-east1-b/instances?alt=json&filter=tags.items%3A%22consul%22&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-gce: Zone "us-east1-b" has matches: [10.7.9.1]
+    0.4 Discovered servers: cluster=LAN cluster=LAN servers="10.7.1.1 10.7.2.1 10.7.3.1 10.7.5.1 10.7.9.1"
+    0.4 (LAN) joining: lan_addresses=["10.7.1.1", "10.7.2.1", "10.7.3.1", "10.7.5.1", "10.7.9.1"]
+    0.4 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.4 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== gce-env-home   load 8
+    -retry-join=provider=gce project_name=p1 tag_value=consul
+    GOOGLE_APPLICATION_CREDENTIALS=/t/gce.json
+    HOME=/t/home
+    0.2 Joining cluster...
+    0.2 discover: Using provider "gce"
+    0.2 discover-gce: Project name is "p1"
+    0.2 discover-gce: Looking up all zones
+    0.2 https POST oauth2.googleapis.com/token {"content-type": "application/x-www-form-urlencoded", "user-agent": "Go-http-client/1.1"} assertion=<jwt>&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+    0.2 https GET compute.googleapis.com/compute/v1/projects/p1/zones?alt=json&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.3 discover-gce: Found zones [europe-west1-b europe-west1-c us-east1-b]
+    0.3 https GET compute.googleapis.com/compute/v1/projects/p1/zones/europe-west1-b/instances?alt=json&filter=tags.items%3A%22consul%22&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.3 https GET compute.googleapis.com/compute/v1/projects/p1/zones/europe-west1-b/instances?alt=json&filter=tags.items%3A%22consul%22&pageToken=page2&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-gce: Zone "europe-west1-b" has matches: [10.7.1.1 10.7.2.1 10.7.3.1 10.7.5.1]
+    0.4 https GET compute.googleapis.com/compute/v1/projects/p1/zones/europe-west1-c/instances?alt=json&filter=tags.items%3A%22consul%22&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-gce: Zone "europe-west1-c" has matches: []
+    0.4 https GET compute.googleapis.com/compute/v1/projects/p1/zones/us-east1-b/instances?alt=json&filter=tags.items%3A%22consul%22&prettyPrint=false {"user-agent": "google-api-go-client/0.5", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-gce: Zone "us-east1-b" has matches: [10.7.9.1]
+    0.4 Discovered servers: cluster=LAN cluster=LAN servers="10.7.1.1 10.7.2.1 10.7.3.1 10.7.5.1 10.7.9.1"
+    0.4 (LAN) joining: lan_addresses=["10.7.1.1", "10.7.2.1", "10.7.3.1", "10.7.5.1", "10.7.9.1"]
+    0.4 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.4 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== azure-arg-env   load 8
+    -retry-join=provider=azure subscription_id=sub1 tenant_id=ten1 client_id=cli1 secret_access_key="unsu-test-key=az=" tag_name=role tag_value=server
+    ARM_SUBSCRIPTION_ID=subenv
+    ARM_TENANT_ID=tenenv
+    ARM_CLIENT_ID=clienv
+    ARM_CLIENT_SECRET=unsu-test-key-azenv
+    0.2 Joining cluster...
+    0.2 discover: Using provider "azure"
+    0.2 discover-azure: using tag method. tag_name: role, tag_value: server
+    0.2 https GET login.microsoftonline.com/common/discovery/instance?api-version=1.1&authorization_endpoint=https%3A%2F%2Flogin.microsoftonline.com%2Ften1%2Foauth2%2Fv2.0%2Fauthorize {"user-agent": "Consul/2.1.1"} 
+    0.2 https GET login.microsoftonline.com/ten1/v2.0/.well-known/openid-configuration? {"user-agent": "Consul/2.1.1"} 
+    0.3 https POST login.microsoftonline.com/ten1/oauth2/v2.0/token {"content-type": "application/x-www-form-urlencoded; charset=utf-8", "user-agent": "Consul/2.1.1"} claims=%7B%22access_token%22%3A%7B%22xms_cc%22%3A%7B%22values%22%3A%5B%22CP1%22%5D%7D%7D%7D&client_id=cli1&client_secret=unsu-test-key%3Daz%3D&grant_type=client_credentials&scope=https%3A%2F%2Fmanagement.core.windows.net%2F%2F.default+openid+offline_access+profile
+    0.3 https GET management.azure.com/subscriptions/sub1/providers/Microsoft.Network/networkInterfaces?api-version=2022-01-01 {"user-agent": "azsdk-go-armnetwork/v1.1.0", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 10.3.1.2
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 10.3.1.1
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 10.3.1.3
+    0.4 discover-azure: Interface unknown_interface_id tag value was: other which did not match: server
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 10.3.3.1
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 2001:db8:34::1
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 10.3.4.1
+    0.4 discover-azure: Interface unknown_interface_id did not have tag: role
+    0.4 discover-azure: Interface unknown_interface_id tag value was: Server which did not match: server
+    0.4 discover-azure: Found ip addresses: [10.3.1.2 10.3.1.1 10.3.1.3 10.3.3.1 2001:db8:34::1 10.3.4.1]
+    0.4 https GET management.azure.com/subscriptions/sub1/providers/Microsoft.Network/networkInterfaces?page2=1&api-version=2022-01-01 {"user-agent": "azsdk-go-armnetwork/v1.1.0", "authorization": "Bearer unsu-test-key-token"} 
+    0.4 discover-azure: Interface unknown_interface_id has private ip: 10.3.5.1
+    0.4 discover-azure: Found ip addresses: [10.3.1.2 10.3.1.1 10.3.1.3 10.3.3.1 2001:db8:34::1 10.3.4.1 10.3.5.1]
+    0.4 Discovered servers: cluster=LAN cluster=LAN servers="10.3.1.2 10.3.1.1 10.3.1.3 10.3.3.1 2001:db8:34::1 10.3.4.1 10.3.5.1"
+    0.4 (LAN) joining: lan_addresses=["10.3.1.2", "10.3.1.1", "10.3.1.3", "10.3.3.1", "2001:db8:34::1", "10.3.4.1", "10.3.5.1"]
+    0.4 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.4 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== k8s-home-pod   load 9
+    -retry-join=provider=k8s
+    KUBERNETES_SERVICE_HOST=k8s.test
+    KUBERNETES_SERVICE_PORT=443
+    HOME=/t/home
+    0.2 Joining cluster...
+    0.2 discover: Using provider "k8s"
+    0.2 https GET k8s.test/api/v1/namespaces/default/pods {"user-agent": "consul/v0.0.0", "authorization": "Bearer unsu-test-key-kube"} 
+    0.2 discover-k8s: ignoring pod "p2", not running: "Pending"
+    0.2 discover-k8s: ignoring pod "p3", requested IP is empty
+    0.2 discover-k8s: ignoring pod "p6", error retrieving port: strconv.ParseInt: parsing "nosuch": invalid syntax
+    0.2 discover-k8s: ignoring pod "p7", not ready state
+    0.2 discover-k8s: ignoring pod "p8", not running: "Succeeded"
+    0.2 discover-k8s: ignoring pod "p9", not running: "Failed"
+    0.2 Discovered servers: cluster=LAN cluster=LAN servers="10.5.1.1 10.5.4.1:9301 10.5.5.1:8311 10.5.10.1 2001:db8:5::b"
+    0.2 (LAN) joining: lan_addresses=["10.5.1.1", "10.5.4.1:9301", "10.5.5.1:8311", "10.5.10.1", "2001:db8:5::b"]
+    0.2 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s
+
+=== k8s-named-missing-pod   load 9
+    -retry-join=provider=k8s kubeconfig=/t/nosuch
+    KUBERNETES_SERVICE_HOST=k8s.test
+    KUBERNETES_SERVICE_PORT=443
+    0.2 Joining cluster...
+    0.2 discover: Using provider "k8s"
+    0.2 https GET k8s.test:443/api/v1/namespaces/default/pods {"user-agent": "consul/v0.0.0", "authorization": "Bearer unsu-test-key-sa"} 
+    0.2 discover-k8s: ignoring pod "p2", not running: "Pending"
+    0.2 discover-k8s: ignoring pod "p3", requested IP is empty
+    0.2 discover-k8s: ignoring pod "p6", error retrieving port: strconv.ParseInt: parsing "nosuch": invalid syntax
+    0.2 discover-k8s: ignoring pod "p7", not ready state
+    0.2 discover-k8s: ignoring pod "p8", not running: "Succeeded"
+    0.2 discover-k8s: ignoring pod "p9", not running: "Failed"
+    0.2 Discovered servers: cluster=LAN cluster=LAN servers="10.5.1.1 10.5.4.1:9301 10.5.5.1:8311 10.5.10.1 2001:db8:5::b"
+    0.2 (LAN) joining: lan_addresses=["10.5.1.1", "10.5.4.1:9301", "10.5.5.1:8311", "10.5.10.1", "2001:db8:5::b"]
+    0.2 [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+    0.2 [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=5s

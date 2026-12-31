@@ -83,3 +83,11 @@ initial one is unsu-test-key-root, the others are 00000000-0000-4000-8000-000000
 - While the scripts were written up to 10 agents ran at once; the runs that are kept had 9 at most. The load is in the logs.
 - f1events: in one earlier run, which is not kept, c2 never listed two of the events with filters that it had in all others (`node=.*`, `service=e`).
 - f1exec: keys are asked for every 20 ms, so the order of keys that came between two looks is not shown.
+
+M15 (m15/, 2026-12-31): same image, one container for each run, --network none: no request can leave it. The names of the clouds stand in its /etc/hosts as
+127.0.0.1; the metadata addresses 169.254.169.254 and 169.254.170.2 are on its own lo. No cloud account and no cloud answer was used: clouds.py answers in the
+shape of the public API references (docs/protocol/auto-join.md 9). Every credential is made up (unsu-test-key-...); certificate and RSA key are made for each run
+and thrown away. In the logs signatures, JWT and dates are masked. Known limits of the runs:
+- clouds.py does not filter: it gives all its machines whatever tag, state or zone is asked for. What the agent asks for is in its request.
+- In a few cases, not the same ones in both runs, the first request to AWS came again after a second, though it had been answered. Why was not found.
+- Times under one second say nothing. The load is in the logs.
