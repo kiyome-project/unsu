@@ -629,6 +629,113 @@ async fn a_refused_entry_waits_alone() {
 
 // req: AE-001
 #[tokio::test(start_paused = true)]
+async fn a_refused_service_waits_though_its_check_flaps() {
+    let set = agent("").await;
+    // Once the service is there without its last port, its check is in some of the tries only.
+    for is_there in [false, true] {
+        set.stub.heals();
+        if is_there {
+            sleep(S * 31).await;
+            set.stub
+                .fails(only("Catalog.Register", Err("no".to_owned())));
+            let other = ServiceDefinition {
+                port: 80,
+                ..service("bad", "web", &["c"])
+            };
+            set.put(other).await;
+        } else {
+            set.stub
+                .fails(only("Catalog.Register", Err("no".to_owned())));
+            set.put(service("bad", "web", &["c"])).await;
+        }
+        sleep(S).await;
+        set.stub.writes();
+        for i in 0..120 {
+            let status = [Status::Passing, Status::Critical][i % 2];
+            set.beat("c", status, "").await;
+            sleep(S).await;
+        }
+        // agent.md §8.3
+        let tries = set.stub.writes();
+        assert!((3..=8).contains(&tries.len()), "{tries:?}");
+    }
+}
+
+// req: AE-001
+#[tokio::test(start_paused = true)]
+async fn a_new_token_is_tried_at_once() {
+    let set = agent("").await;
+    set.stub.fails(|method, body| {
+        let read = kiyome_codec::from_slice::<RegisterRequest>;
+        let wrong = method == "Catalog.Register" && read(body).unwrap().token != "right";
+        wrong.then(|| Err("no".to_owned()))
+    });
+    for token in ["wrong", "right"] {
+        let web = ServiceDefinition {
+            token: token.into(),
+            ..service("web", "web", &[])
+        };
+        set.put(web).await;
+        let mut own = check("own", "");
+        if let Definition::Check(own) = &mut own {
+            own.token = token.into();
+        }
+        set.agent.register(own, false).await.unwrap();
+        sleep(S / 10).await;
+        let ids = set.stub.at(|c| c.ids().join(" "));
+        assert_eq!(ids, if token == "right" { "web own" } else { "" });
+    }
+}
+
+// req: AE-001
+#[tokio::test(start_paused = true)]
+async fn a_server_that_lags_does_not_bring_old_tags_back() {
+    let tagged = |tag: &str| Some(vec![tag.to_owned()]);
+    // Whether the agent has seen the new tags already.
+    for is_known in [false, true] {
+        let set = agent("").await;
+        let web = ServiceDefinition {
+            tags: tagged("old"),
+            enable_tag_override: true,
+            ..service("web", "web", &["c"])
+        };
+        set.put(web).await;
+        sleep(S).await;
+        let lags = set.stub.at(|c| IndexedNodeServiceList {
+            known_leader: true,
+            node_services: NodeServiceList {
+                node: c.node.clone().map(Box::new),
+                services: Some(c.services.values().cloned().collect()),
+            },
+            ..IndexedNodeServiceList::default()
+        });
+        let lags = kiyome_codec::to_vec(&lags).unwrap();
+        set.stub
+            .at(|c| c.services.get_mut("web").unwrap().tags = tagged("operator"));
+        sleep(if is_known { FULL } else { LAGS + S }).await;
+        set.stub.fails(move |method, body| {
+            let read = kiyome_codec::from_slice::<NodeSpecificRequest>;
+            let stale = method == NODE_READ && read(body).unwrap().allow_stale;
+            stale.then(|| Ok(lags.clone()))
+        });
+        set.beat("c", Status::Passing, "").await;
+        sleep(S).await;
+        let there =
+            |c: &mut Catalog| (c.services["web"].tags.clone(), c.checks["c"].status.clone());
+        assert_eq!(set.stub.at(there), (tagged("operator"), "passing".into()));
+        // Nor does the agent show them.
+        sleep(FULL).await;
+        let local = set.agent.local();
+        assert_eq!(
+            local.service("web").unwrap().service.tags,
+            tagged("operator")
+        );
+        assert_eq!(set.stub.at(there).0, tagged("operator"));
+    }
+}
+
+// req: AE-001
+#[tokio::test(start_paused = true)]
 async fn a_refused_node_holds_up_the_other_refusals() {
     let set = agent("").await;
     set.stub
@@ -661,7 +768,10 @@ async fn ten_minutes_without_a_server() {
     assert!(set.stub.at(|c| c.reads.is_empty()));
     set.servers
         .set(vec!["a".to_owned()], None, &SeededRng::new(1));
-    sleep(S).await;
+    // agent.md §2.3: not all agents in the same moment.
+    sleep(S * 9 / 10).await;
+    assert_eq!(set.stub.at(|c| c.services.len()), 0);
+    sleep(S * 32 / 10).await;
     assert_eq!(set.stub.at(|c| c.services.len()), 3);
 }
 

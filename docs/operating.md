@@ -758,7 +758,11 @@ Every agent, a server too, has services and checks of its own, and **the catalog
 Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each agent. Give what should stay a node of its own that no agent has, for example `"Node": "external"`. The service `consul` and the check `serfHealth` belong to the servers and always stay.
 
 - **Nothing is removed on a guess.** If the catalog cannot be read whole, as without a leader, the agent changes nothing and tries again after 15 to 30 s, or as soon as a server is there. A node name that the catalog has under another node ID belongs to another agent: its entries stay, and the log has the refusal with both IDs, `refused by the catalog, and tried again`.
-- **A refused entry does not hold up the others.** It is tried again every 15 to 30 s, and logged once.
+- **Each removal is a line in the log**, `removed from the catalog, as this agent does not have it`, with the ID and the name, also if you deregistered the entry yourself.
+- **One gap is left.** Before a removal the agent looks at the node at the leader once more. If another agent takes the node name over between that look and the removal, one of its services can go; it registers it again with its next sync.
+- **A refused entry does not hold up the others.** It is tried again every 15 to 30 s, and logged once. A new definition or another token is tried at once, a new status of its check is not.
+- **`EnableTagOverride` leaves the tags of a service to the catalog**: the agent takes over what somebody set there. That also counts for the registration that turns it on: if it brings new tags too, those of the catalog win. Register the tags first, then turn it on.
+- **When a server is found again** a client agent syncs after 1 to 4 s, in a large cluster up to some seconds later, so that not all come at once.
 - **`the catalog does not follow the services and checks of this agent`** comes at most once a minute, with the reason. The catalog then shows the old state until a server with a leader answers.
 - **A new output of a check with the same status waits** for half of `check_update_interval` to one and a half (5 min by default), a new status does not.
 - **After a restore** the services of the servers come back at once, those of client agents with their next full sync, so within 1 to 2 minutes in a small cluster.

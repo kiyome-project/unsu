@@ -698,6 +698,22 @@ impl Local {
         Ok(change)
     }
 
+    /// Whether the tags of the service `id` are those of the catalog.
+    pub(crate) fn has_foreign_tags(&self, id: &str) -> bool {
+        self.service(id)
+            .is_some_and(|s| s.service.enable_tag_override)
+    }
+
+    /// Whether [`Local::adopt_tags`] finds other tags in `remote`.
+    pub(crate) fn lacks_tags(&self, remote: &Remote) -> bool {
+        remote.services().iter().any(|there| {
+            let own = self.service(&there.id);
+            own.is_some_and(|own| {
+                own.service.enable_tag_override && tags(&own.service) != tags(there)
+            })
+        })
+    }
+
     /// Takes over the tags that the catalog has for a service with `EnableTagOverride` (`agent.md`
     /// §3). To be called before each [`plan`](crate::plan()), which sends what follows from it. Tags
     /// for which there is no room are left in the catalog alone, and `plan` does not touch them.
@@ -788,8 +804,10 @@ impl Local {
         };
         let before = weigh(self);
         let new = new.map(Arc::new);
-        let old = self.services.get(&key).map(|s| &s.service);
-        change.urgent |= old != new.as_ref().map(|s| &s.service);
+        // A server may take with another token what it has refused.
+        let old = self.services.get(&key);
+        change.urgent |= old.map(|s| &s.service) != new.as_ref().map(|s| &s.service)
+            || old.map(|s| s.token.expose()) != new.as_ref().map(|s| s.token.expose());
         match &new {
             Some(new) => self.services.insert(key.clone(), Arc::clone(new)),
             None => self.services.remove(&key),
@@ -800,8 +818,10 @@ impl Local {
 
     fn put_check(&mut self, change: &mut Change, key: String, new: Option<Check>) {
         let before = self.checks.get(&key).map_or(0, |c| self.check_size(c));
-        let sent = self.sent_check(&key, "");
+        let token = |of: Option<&Arc<Check>>| of.map(|c| c.token.expose().to_owned());
         let new = new.map(Arc::new);
+        change.urgent |= token(self.checks.get(&key)) != token(new.as_ref());
+        let sent = self.sent_check(&key, "");
         match &new {
             Some(new) => self.checks.insert(key.clone(), Arc::clone(new)),
             None => self.checks.remove(&key),

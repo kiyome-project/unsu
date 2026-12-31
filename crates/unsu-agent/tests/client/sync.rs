@@ -1,5 +1,6 @@
 //! The catalog follows the agents, on clients and on servers (AE-001, AE-003, AGT-004).
 
+use indexmap::IndexMap;
 use unsu_agent::{Definition, Own, RedbStore, StopsAt, Store};
 use unsu_checks::Status;
 use unsu_state::Snapshot;
@@ -118,6 +119,13 @@ async fn past_the_agent(client: &Client, name: &str, id: &str) -> Result {
 // req: AE-001, AE-003, AGT-004
 #[test]
 fn servers_and_clients_keep_their_own_and_what_the_leader_wrote() {
+    let logs = support::capture::Logs::default();
+    let seen = logs.clone();
+    let run = || keep_their_own(seen);
+    tracing::subscriber::with_default(logs, run);
+}
+
+fn keep_their_own(seen: support::capture::Logs) {
     let hcl = "node_meta { rack = \"r1\" }\nadvertise_addr_wan = \"198.51.100.7\"\n\
                tagged_addresses { x = \"not an address\" lan = \"nope\" }";
     with_servers(600, 3, hcl, move |c, a| async move {
@@ -166,6 +174,13 @@ fn servers_and_clients_keep_their_own_and_what_the_leader_wrote() {
         };
         let cleared = || agents.iter().all(|(name, _)| !has(&c, name, "foreign"));
         within(FULL, "the foreign services to go", cleared).await?;
+        for (name, _) in &agents {
+            let of = |l: &&String| {
+                let has = |text: &str| l.contains(text);
+                has("removed from the catalog") && has("service foreign") && has(name)
+            };
+            assert_eq!(seen.lines().iter().filter(of).count(), 1, "{name}");
+        }
         assert!(whole());
         // Then nobody writes any more: neither the agents nor the leader undo the other's.
         let index = || {
@@ -204,29 +219,42 @@ fn servers_and_clients_keep_their_own_and_what_the_leader_wrote() {
 // req: AE-001, AGT-003, AGT-004
 #[test]
 fn a_restart_brings_all_back_and_the_new_config() {
-    with_servers(400, 1, "", |c, a| async move {
+    with_servers(800, 1, "", |c, a| async move {
         let dir = tempfile::tempdir()?;
-        for (i, rack) in ["r1", "r2"].into_iter().enumerate() {
-            let hcl = format!("node_meta {{ rack = \"{rack}\" }}");
-            let agent = of_client(&a, &c, dir.path(), &hcl).await?;
-            let changed = || {
-                let meta = node(&c, C1).and_then(|n| n.meta).unwrap_or_default();
-                meta.get("rack").is_some_and(|r| r == rack)
-            };
-            within(S, "the new meta", changed).await?;
-            if i == 0 {
-                agent.register(service("web"), false).await?;
-                agent.update_check("web-ttl", Status::Passing, "up").await?;
-                within(S, "the check", || {
-                    check_status(&c, C1, "web-ttl").as_deref() == Some("passing")
-                })
-                .await?;
+        for name in [C1.to_owned(), host(1)] {
+            let passing = || check_status(&c, &name, "web-ttl").as_deref() == Some("passing");
+            for (i, rack) in ["r1", "r2"].into_iter().enumerate() {
+                let wan = format!("198.51.100.{}", i + 1);
+                let hcl = format!(
+                    "node_meta {{ rack = \"{rack}\" }}\nadvertise_addr_wan = \"{wan}\"\n\
+                     tagged_addresses {{ x = \"{rack}\" }}"
+                );
+                let agent = if name == C1 {
+                    of_client(&a, &c, dir.path(), &hcl).await?
+                } else {
+                    of_server(&c, 1, &hcl).await?
+                };
+                let changed = || {
+                    let node = node(&c, &name).unwrap_or_default();
+                    let has = |of: Option<IndexMap<String, String>>, name: &str, value: &str| {
+                        of.is_some_and(|of| of.get(name).is_some_and(|v| v == value))
+                    };
+                    has(node.meta, "rack", rack)
+                        && has(node.tagged_addresses.clone(), "wan", &wan)
+                        && has(node.tagged_addresses, "x", rack)
+                };
+                within(S, "the new config", changed).await?;
+                if i == 0 {
+                    agent.register(service("web"), false).await?;
+                    agent.update_check("web-ttl", Status::Passing, "up").await?;
+                    within(S, "the check", passing).await?;
+                }
+                agent.shutdown().await;
+                drop(agent);
+                // The catalog keeps it while no agent runs.
+                tokio::time::sleep(FULL).await;
+                assert!(passing());
             }
-            agent.shutdown().await;
-            drop(agent);
-            // The catalog keeps it while no agent runs.
-            tokio::time::sleep(FULL).await;
-            assert_eq!(check_status(&c, C1, "web-ttl").as_deref(), Some("passing"));
         }
         Ok(())
     });
@@ -293,15 +321,20 @@ fn ten_minutes_without_a_server_are_a_line_a_minute() {
     let run = || {
         with_servers(900, 1, "", |c, a| async move {
             let dir = tempfile::tempdir()?;
+            turmoil::partition(host(1), C1);
             let agent = of_client(&a, &c, dir.path(), "").await?;
-            tokio::time::sleep(S).await;
+            let text = "the catalog does not follow";
+            // The start alone is no trouble.
+            tokio::time::sleep(40 * S).await;
+            assert_eq!(seen.count(tracing::Level::WARN, text), 0);
+            turmoil::repair(host(1), C1);
+            tokio::time::sleep(35 * S).await;
             turmoil::partition(host(1), C1);
             tokio::time::sleep(30 * S).await;
             for i in 0..10 {
                 agent.register(service(&format!("web{i}")), false).await?;
                 tokio::time::sleep(60 * S).await;
             }
-            let text = "the catalog does not follow";
             let said = seen.count(tracing::Level::WARN, text);
             assert!((9..=12).contains(&said), "{said}");
             turmoil::repair(host(1), C1);

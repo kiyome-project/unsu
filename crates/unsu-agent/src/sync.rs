@@ -17,7 +17,7 @@ use tracing::{debug, error, info, warn};
 use unsu_checks::Status;
 use unsu_config::Config;
 use unsu_rpc::{NO_LEADER, NO_SERVERS, Request};
-use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, TOO_MANY_VALUES};
+use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES};
 use unsu_state::fold;
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
 
@@ -32,6 +32,11 @@ const INTERVAL: Duration = Duration::from_secs(60);
 /// The least time to the next try after a sync or a write that failed, and the most on top (`agent.md`
 /// §2.3, §8.3).
 const AGAIN: Duration = Duration::from_secs(15);
+
+/// The least time from finding a server again to the sync, and with few members the most on top
+/// (`agent.md` §2.3).
+const FOUND: Duration = Duration::from_secs(1);
+const FOUND_MORE: Duration = Duration::from_secs(3);
 
 /// How often the states of checks are stored at most (ruling M9-Q7).
 const STORE_EVERY: Duration = Duration::from_secs(1);
@@ -58,7 +63,7 @@ struct State {
     beaten: BTreeMap<String, i64>,
     /// When a new output of a check goes to the catalog (`agent.md` §2.2).
     outputs: BTreeMap<String, Duration>,
-    /// The writes that a server refused, and when they are tried again.
+    /// The writes that a server refused, as [`refusal`] calls them, and when they are tried again.
     refused: BTreeMap<Op, Duration>,
     /// The agent has stopped: nothing is changed any more.
     ended: bool,
@@ -299,6 +304,10 @@ impl Agent {
             for key in changed.checks.keys() {
                 state.beaten.remove(key);
             }
+            if changed.urgent {
+                // What was refused before is another entry now.
+                state.refused.retain(|op, _| !concerns(op, &changed));
+            }
             agent.changed(state, &changed);
             Ok(())
         });
@@ -310,8 +319,6 @@ impl Agent {
         self.0.seen.send_replace(state.local.clone());
         self.0.kept.notify_one();
         if change.urgent {
-            // What was refused before is another entry now.
-            state.refused.retain(|op, _| !concerns(op, change));
             self.0.due.notify_one();
         }
     }
@@ -384,8 +391,11 @@ impl Agent {
     async fn follow(self) {
         // The agent can have written until it was started again.
         let mut wrote = self.now().monotonic;
-        let (mut told, mut took_over) = (None, false);
+        // The start alone is no trouble: an agent that has just begun may know no server yet.
+        let (mut told, mut took_over) = (Some(wrote), false);
         let upstream = &self.0.upstream;
+        // One for all rounds: a restore during a sync counts too.
+        let mut user_restores = upstream.server().map(Server::restores);
         loop {
             let asked = is_ready(upstream.found());
             let ended = self.sync(&mut wrote).await;
@@ -414,16 +424,29 @@ impl Agent {
             let found = async {
                 if failed && !(asked && is_ready(upstream.found())) {
                     upstream.found().await;
+                    // Many clients find the same server, and at the same time.
+                    if upstream.server().is_none() {
+                        let more = FOUND_MORE * spread(self.0.gossip.alive());
+                        self.0.env.clock().sleep(self.drawn(FOUND, more)).await;
+                    }
                 } else {
                     std::future::pending::<()>().await;
                 }
+            };
+            // It wakes no agent of Consul's either (agent.md §3), so a client waits for its time.
+            let restored = async {
+                if let Some(seen) = &mut user_restores
+                    && seen.changed().await.is_ok()
+                {
+                    return;
+                }
+                std::future::pending::<()>().await;
             };
             tokio::select! {
                 () = self.0.env.clock().sleep(wait) => {}
                 () = self.0.due.notified() => {}
                 () = found => {}
-                // It wakes no agent of Consul's either (agent.md §3), so a client waits for its time.
-                () = upstream.restored() => {}
+                () = restored => {}
             }
         }
     }
@@ -453,9 +476,13 @@ impl Agent {
     /// more.
     async fn sync(&self, wrote: &mut Duration) -> Result<bool, String> {
         let own = &self.0.own;
-        let now = self.now().monotonic;
-        let any = now.saturating_sub(*wrote) > LAGS;
-        let remote = self.read(any).await?;
+        let mut now = self.now().monotonic;
+        let mut any = now.saturating_sub(*wrote) > LAGS;
+        let mut remote = self.read(any).await?;
+        if any && self.is_about_tags(&remote).await {
+            (now, any) = (self.now().monotonic, false);
+            remote = self.read(false).await?;
+        }
         // When the leader was asked.
         let mut asked = (!any).then_some(now);
         let ops = {
@@ -467,7 +494,7 @@ impl Agent {
             }
             let waiting: BTreeSet<_> = state.outputs.keys().cloned().collect();
             let ops = plan(&state.local, &remote, own, &waiting);
-            let still: BTreeSet<_> = ops.iter().collect();
+            let still: BTreeSet<_> = ops.iter().map(refusal).collect();
             state.refused.retain(|op, _| still.contains(op));
             ops
         };
@@ -482,15 +509,23 @@ impl Agent {
                 }
                 asked = Some(now.monotonic);
             }
-            let again = self.0.state.lock().await.refused.get(&op).copied();
+            let refusal = refusal(&op);
+            let again = self.0.state.lock().await.refused.get(&refusal).copied();
             let done = match again {
                 Some(due) if due > now.monotonic => false,
                 _ => {
                     let written = self.write(&op).await;
                     *wrote = self.now().monotonic;
                     match written {
-                        Ok(()) => {
-                            self.0.state.lock().await.refused.remove(&op);
+                        Ok(sent) => {
+                            if drops && sent {
+                                let (entry, name) = (named(&op), cut(remote.name_of(&op)));
+                                // unsu text
+                                let text =
+                                    "removed from the catalog, as this agent does not have it";
+                                info!(?entry, ?name, node = ?own.name, "{text}");
+                            }
+                            self.0.state.lock().await.refused.remove(&refusal);
                             true
                         }
                         // Every other one would wait as long and fail alike.
@@ -501,12 +536,12 @@ impl Agent {
                             // unsu text
                             let text = "refused by the catalog, and tried again";
                             if is_node || again.is_none() {
-                                warn!(entry = ?what, node = ?own.name, node_id = own.id, ?error, "{text}");
+                                warn!(entry = ?what, removal = drops, node = ?own.name, node_id = own.id, ?error, "{text}");
                             } else {
-                                debug!(entry = ?what, ?error, "{text}");
+                                debug!(entry = ?what, removal = drops, ?error, "{text}");
                             }
                             let due = self.now().monotonic + self.drawn(AGAIN, AGAIN);
-                            self.0.state.lock().await.refused.insert(op, due);
+                            self.0.state.lock().await.refused.insert(refusal, due);
                             false
                         }
                     }
@@ -518,6 +553,25 @@ impl Agent {
             }
         }
         Ok(remote.is_of_another(own))
+    }
+
+    /// Whether a sync with `remote` would take over tags from it, or send some to the leader. A server
+    /// that lags has old ones, and then nothing would bring back the new ones.
+    async fn is_about_tags(&self, remote: &Remote) -> bool {
+        let state = self.0.state.lock().await;
+        let local = &state.local;
+        let waiting = state.outputs.keys().cloned().collect();
+        let sends = |op: &Op| {
+            let Op::Put { service, checks } = op else {
+                return false;
+            };
+            let checks = checks.iter().filter_map(|id| local.check(id));
+            let mut services = checks
+                .filter_map(|c| c.service.as_deref())
+                .chain(service.as_deref());
+            services.any(|id| local.has_foreign_tags(id))
+        };
+        local.lacks_tags(remote) || plan(local, remote, &self.0.own, &waiting).iter().any(sends)
     }
 
     /// The node in the catalog: of any server if it may be `stale`, else of the leader.
@@ -548,8 +602,8 @@ impl Agent {
     }
 
     /// Does `op` as [`Local`] is now: what changed since the plan was made is left to the next sync,
-    /// which that change has asked for.
-    async fn write(&self, op: &Op) -> Result<(), String> {
+    /// which that change has asked for. Whether something was sent.
+    async fn write(&self, op: &Op) -> Result<bool, String> {
         let own = &self.0.own;
         let local = self.local();
         let gone = |service: &str, check: &str| {
@@ -568,12 +622,13 @@ impl Agent {
             }
             Op::DropService(id) if local.service(id).is_none() => gone(id, ""),
             Op::DropCheck(id) if local.check(id).is_none() => gone("", id),
-            Op::DropService(_) | Op::DropCheck(_) => return Ok(()),
+            Op::DropService(_) | Op::DropCheck(_) => return Ok(false),
             Op::Put { service, checks } => {
-                return self.put(&local, service.as_deref(), checks).await;
+                let put = self.put(&local, service.as_deref(), checks).await;
+                return put.map(|()| true);
             }
         };
-        self.call(request).await.map(drop)
+        self.call(request).await.map(|_| true)
     }
 
     /// The fields of the node that every registration has (`agent.md` §3).
@@ -647,9 +702,26 @@ impl Agent {
     }
 }
 
-/// Whether `op` is about something in `change`.
+/// What the refusal of `op` is kept under: which checks go with a service changes with their states.
+fn refusal(op: &Op) -> Op {
+    let mut op = op.clone();
+    if let Op::Put {
+        service: Some(_),
+        checks,
+    } = &mut op
+    {
+        checks.clear();
+    }
+    op
+}
+
+/// Whether `op`, a [`refusal`], is about something in `change`.
 fn concerns(op: &Op, change: &Change) -> bool {
-    let service = |id: &str| change.services.contains_key(&fold(id));
+    let service = |id: &str| {
+        let key = fold(id);
+        let mut checks = change.checks.values().flatten();
+        change.services.contains_key(&key) || checks.any(|c| c.service.as_ref() == Some(&key))
+    };
     let check = |id: &str| change.checks.contains_key(&fold(id));
     match op {
         Op::Node => false,
@@ -668,10 +740,10 @@ fn named(op: &Op) -> String {
         Op::Node => "node".to_owned(),
         Op::Put {
             service: Some(id), ..
-        } => format!("service {id}"),
+        }
+        | Op::DropService(id) => format!("service {id}"),
         Op::Put { checks, .. } => format!("check {}", checks.join(", ")),
-        Op::DropService(id) => format!("removal of service {id}"),
-        Op::DropCheck(id) => format!("removal of check {id}"),
+        Op::DropCheck(id) => format!("check {id}"),
     }
 }
 

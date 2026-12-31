@@ -108,16 +108,6 @@ impl Upstream {
         }
     }
 
-    /// Ends once a user restore was installed at this server, which a client does not see.
-    pub(crate) async fn restored(&self) {
-        if let Self::Server(server) = self
-            && server.restores().changed().await.is_ok()
-        {
-            return;
-        }
-        std::future::pending::<()>().await;
-    }
-
     /// The server that this agent is, for what reads its state.
     #[must_use]
     pub fn server(&self) -> Option<&Server> {

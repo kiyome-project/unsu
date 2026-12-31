@@ -132,6 +132,22 @@ impl Remote {
         &self.services
     }
 
+    /// The name of the service or check that `op` removes.
+    pub(crate) fn name_of(&self, op: &Op) -> &str {
+        let name = match op {
+            Op::DropService(id) => {
+                let found = self.services.iter().find(|s| s.id == *id);
+                found.map(|s| &*s.service)
+            }
+            Op::DropCheck(id) => {
+                let found = self.checks.iter().find(|c| c.check_id == *id);
+                found.map(|c| &*c.name)
+            }
+            Op::Node | Op::Put { .. } => None,
+        };
+        name.unwrap_or_default()
+    }
+
     /// Whether the catalog has the node under another ID: the entries can be those of another agent
     /// with this name (`server.md` §5.6).
     pub(crate) fn is_of_another(&self, own: &Own) -> bool {
