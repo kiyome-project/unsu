@@ -8,6 +8,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use h2::Reason;
 use h2::server::{Connection, SendResponse};
 use h2::{Ping, PingPong, RecvStream};
 use http::header::CONTENT_TYPE;
@@ -260,6 +261,16 @@ async fn serve(
                 };
             }
             Ok(Some(Err(e))) => {
+                // `h2` counts the calls whose message comes more than 5 s after their refusal, for as
+                // long as the connection is there: a bound for hostile clients, which takes the
+                // subscriptions along (ruling M10-Q27).
+                if e.is_library()
+                    && e.reason() == Some(Reason::ENHANCE_YOUR_CALM)
+                    && let Some(left_out) = server.0.subscribers.ended.due()
+                {
+                    // unsu text
+                    tracing::warn!(%peer, left_out, "a connection was ended, with all of its subscriptions, for too many refused calls: {e}");
+                }
                 tracing::debug!("gRPC connection from {peer}: {e}");
                 break;
             }
@@ -599,7 +610,6 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::{Context, Poll, Waker};
 
-    use h2::Reason;
     use serde_json::json;
     use tokio::io::{
         AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, ReadBuf,
@@ -938,6 +948,58 @@ mod tests {
             assert_eq!(open(&mut second).await?.as_deref(), Some("14"));
             Ok(())
         });
+    }
+
+    // req: WIRE-007
+    #[test]
+    fn a_connection_that_http2_ends_for_its_refusals_is_in_the_log() {
+        // ruling: M10-Q27
+        const ENDED: &str = "too many refused calls";
+        let logs = support::capture::Logs::default();
+        let seen = logs.clone();
+        let test = async move |server: Server| {
+            const CALLS: u32 = 1100;
+            let mut calls = support::calls(CALLS, b"/x");
+            let frames = &mut calls[33..]; // after the preface and SETTINGS
+            for frame in frames.chunks_exact_mut(frames.len() / CALLS as usize) {
+                frame[4] = 4; // END_HEADERS alone: the message is still to come
+            }
+            let mut clients = Vec::new();
+            for _ in 0..2 {
+                let (io, client) = tokio::io::duplex(1 << 20);
+                let conn = Conn {
+                    route: Route::Grpc,
+                    io: Box::new(io),
+                    peer: "192.0.2.7:1".parse()?,
+                    tls: None,
+                    draining: CancellationToken::new(),
+                };
+                let serving = tokio::spawn(serve_grpc(server.clone(), conn));
+                let (mut read, mut write) = tokio::io::split(client);
+                tokio::spawn(
+                    async move { tokio::io::copy(&mut read, &mut tokio::io::sink()).await },
+                );
+                write.write_all(&calls).await?;
+                clients.push((write, serving));
+            }
+            // `h2` knows a stream for 5 s after its end, by the clock of the system.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            std::thread::sleep(Duration::from_secs(6));
+            for (write, _) in &mut clients {
+                for i in 0..CALLS {
+                    let data = [&[0, 0, 1, 0, 1][..], &(2 * i + 1).to_be_bytes(), &[0]].concat();
+                    if write.write_all(&data).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            for (_, serving) in &mut clients {
+                timeout(Duration::from_secs(5), serving).await??;
+            }
+            assert_eq!(seen.count(tracing::Level::WARN, ENDED), 1);
+            Ok(())
+        };
+        tracing::subscriber::with_default(logs, || at_a_server(test));
     }
 
     // req: WIRE-007, WIRE-001

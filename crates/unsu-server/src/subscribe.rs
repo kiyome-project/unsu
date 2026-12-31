@@ -82,6 +82,8 @@ pub(crate) struct Subscribers {
     of_one: Rare,
     all: Rare,
     late: Rare,
+    /// And for a connection that ended for its refusals.
+    pub(crate) ended: Rare,
 }
 
 /// One of the subscriptions that there may be.
@@ -99,6 +101,7 @@ impl Subscribers {
             of_one: Rare::default(),
             all: Rare::default(),
             late: Rare::default(),
+            ended: Rare::default(),
         }
     }
 
