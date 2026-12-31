@@ -454,6 +454,11 @@ async fn an_old_row_belongs_to_the_newest_version_that_is_left() {
     for i in 0..4 {
         register(&mut store, i + 1, &instance(&format!("n{i}"), "a", "web"));
     }
+    for (index, id) in [(5, "c1"), (6, "c2")] {
+        let check = json!({"Node": "n3", "CheckID": id, "ServiceID": "a"});
+        let request = json!({"Node": "n3", "Address": "192.0.2.1", "Check": check});
+        assert!(register(&mut store, index, &request));
+    }
     let (views, reader) = (Views::new(NOW_MAX, OLD_MAX), store.reader());
     let mut web = views.subscribe(&reader, "web").await.unwrap();
     let mut seen = Vec::new();
@@ -467,15 +472,102 @@ async fn an_old_row_belongs_to_the_newest_version_that_is_left() {
     // Only the oldest is left, and nobody has the version that is replaced now.
     seen.truncate(1);
     version(&mut web);
-    let before = seen[0].keeps.lock().0;
-    let row = seen[0].rows[3].held.bytes();
+    let keeps = || seen[0].keeps.lock().0;
+    let before = keeps();
+    let body = seen[0].rows[3].body.len();
     let mut request = instance("n3", "a", "web");
-    request["Service"]["Port"] = 80.into();
-    register(&mut store, 20, &request);
-    web.changed().await;
-    settled().await;
-    let after = seen[0].keeps.lock().0;
-    assert!(after >= before + row, "{before} {row} {after}");
+    for (index, port) in [(20, 80), (21, 81), (22, 82)] {
+        request["Service"]["Port"] = port.into();
+        register(&mut store, index, &request);
+        web.changed().await;
+        settled().await;
+        // The first replaces the row of the oldest, which counts with its records from now on. The
+        // others replace rows that nobody has.
+        let records = size_of::<unsu_structs::Node>()
+            + size_of::<unsu_structs::NodeService>()
+            + 2 * size_of::<HealthCheck>();
+        assert_eq!(keeps(), before + ROW + 2 * body + records);
+    }
+}
+
+// req: STS-5
+#[test]
+fn a_look_keeps_the_rows_that_did_not_change() {
+    let (mut store, mut other) = (Store::new(), Store::new());
+    for (i, node) in ["n1", "n2", "n3"].into_iter().enumerate() {
+        for store in [&mut store, &mut other] {
+            register(store, i as u64 + 1, &instance(node, "a", "web"));
+        }
+    }
+    let first = next(&store, &none()).unwrap();
+    assert_eq!(first.held.bytes(), VERSION + 3 * size_of::<usize>());
+    // Other records with the same bytes are the same row, and nothing to tell.
+    let again = next(&other, &none()).unwrap();
+    assert!(diff(&first.rows, &again.rows).is_empty());
+    deregister(&mut other, 4, &json!({"Node": "n1", "ServiceID": "a"}));
+    let second = next(&other, &first).unwrap();
+    assert_eq!(second.rows.len(), 2);
+    assert!(Arc::ptr_eq(&second.rows[0], &first.rows[1]));
+    assert!(Arc::ptr_eq(&second.rows[1], &first.rows[2]));
+}
+
+// req: STS-5, BQ-4
+#[test]
+fn the_index_of_a_version_is_above_the_last_one() {
+    // ruling: M10-Q14
+    let mut store = Store::new();
+    let look = |store: &Store, index, last: &Version| {
+        let version = look(&store.snapshot(), "web", index, last, &unlimited());
+        version.unwrap().unwrap().index
+    };
+    register(&mut store, 1, &instance("n1", "a", "db"));
+    assert_eq!(look(&store, 7, &none()), 1);
+    register(&mut store, 2, &instance("n1", "b", "web"));
+    register(&mut store, 9, &instance("n1", "c", "db"));
+    // That of the service, unless it is not above the last: then that of the catalog.
+    assert_eq!(look(&store, 2, &none()), 2);
+    let first = next(&store, &none()).unwrap();
+    register(&mut store, 10, &instance("n1", "d", "web"));
+    register(&mut store, 11, &instance("n1", "e", "db"));
+    assert_eq!(first.index, 2);
+    assert_eq!(look(&store, 10, &first), 10);
+    assert_eq!(look(&store, 2, &first), 11);
+    deregister(&mut store, 12, &json!({"Node": "n1", "ServiceID": "b"}));
+    deregister(&mut store, 13, &json!({"Node": "n1", "ServiceID": "d"}));
+    register(&mut store, 14, &instance("n1", "f", "db"));
+    assert_eq!(look(&store, 13, &first), 13);
+}
+
+// req: STS-5
+#[test]
+fn messages_reach_their_limits_and_no_further() {
+    // ruling: M10-Q10
+    let look = |outputs: &[usize]| {
+        let mut store = Store::new();
+        for (i, bytes) in outputs.iter().enumerate() {
+            let mut request = instance(&format!("n{i}"), "a", "web");
+            request["Check"] = json!({"Node": format!("n{i}"), "CheckID": "c",
+                "ServiceID": "a", "Output": "x".repeat(*bytes)});
+            assert!(register(&mut store, i as u64 + 1, &request));
+        }
+        look(&store.snapshot(), "web", 5, &none(), &unlimited()).map(Option::unwrap)
+    };
+    let beside = |outputs: &[usize]| {
+        let rows = look(outputs).unwrap().rows;
+        rows.iter().map(|row| row.body.len()).sum::<usize>() - outputs.iter().sum::<usize>()
+    };
+    let steps = |second: usize| {
+        let version = look(&[500_000, second]).unwrap();
+        let steps = Steps::new(&version, 6, diff(&[], &version.rows));
+        steps.map(|(m, _)| m.1.len()).collect::<Vec<_>>()
+    };
+    let most = PART_MAX - 2 * AROUND - beside(&[500_000; 2]) - 500_000;
+    let one = steps(most);
+    assert!(one.len() == 1 && one[0] <= PART_MAX, "{one:?}");
+    assert_eq!(steps(most + 1).len(), 2);
+    let most = MESSAGE_MAX - AROUND - beside(&[MESSAGE_MAX - 1000]);
+    assert!(look(&[most]).is_ok());
+    assert!(matches!(look(&[most + 1]), Err(End::TooLarge(_))));
 }
 
 // req: STS-5, ARC-6
