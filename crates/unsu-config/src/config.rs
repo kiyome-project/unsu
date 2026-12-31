@@ -194,6 +194,10 @@ pub struct Dns {
     pub recursor_strategy: RecursorStrategy,
     /// `recursor_timeout`, 2 s, for each of them.
     pub recursor_timeout: Duration,
+    /// `use_cache`, false: whether answers come from what the agent keeps.
+    pub use_cache: bool,
+    /// `cache_max_age`, 0: how old that of a prepared query may be (ruling M12-Q4).
+    pub cache_max_age: Duration,
 }
 
 /// `dns_config.recursor_strategy` (config.md §5.5): with which of `recursors` a search begins.
@@ -840,6 +844,8 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
         recursors,
         recursor_strategy,
         recursor_timeout,
+        use_cache: on("dns_config.use_cache", false),
+        cache_max_age: t.dur_or("dns_config.cache_max_age", Duration::ZERO)?,
     })
 }
 

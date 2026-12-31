@@ -196,8 +196,8 @@ const KEYS: &[Key] = &[
     Key("dns_config.soa.refresh", Ty::Int, U),
     Key("dns_config.soa.retry", Ty::Int, U),
     Key("dns_config.soa.min_ttl", Ty::Int, U),
-    Key("dns_config.use_cache", Ty::Bool, I),
-    Key("dns_config.cache_max_age", Ty::Dur, I),
+    Key("dns_config.use_cache", Ty::Bool, U),
+    Key("dns_config.cache_max_age", Ty::Dur, U),
     Key("dns_config.prefer_namespace", Ty::Bool, I),
     Key("recursors", Ty::List, U),
     // §5.6: connect, ui_config, auto_encrypt, auto_config, telemetry

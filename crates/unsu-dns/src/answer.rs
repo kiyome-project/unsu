@@ -623,6 +623,8 @@ pub(crate) mod tests {
             recursors: Vec::new(),
             recursor_strategy: RecursorStrategy::Sequential,
             recursor_timeout: Duration::from_secs(2),
+            use_cache: false,
+            cache_max_age: Duration::ZERO,
         }
     }
 

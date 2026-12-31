@@ -68,6 +68,8 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
                 recursors,
                 recursor_strategy,
                 recursor_timeout,
+                use_cache: dns_use_cache,
+                cache_max_age,
             },
         http_config:
             HttpConfig {
@@ -214,6 +216,8 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("DNSPort", json!(dns_port)),
         ("DNSRecursorStrategy", json!(recursor_strategy.as_str())),
         ("DNSRecursorTimeout", duration(*recursor_timeout)),
+        ("DNSUseCache", json!(dns_use_cache)),
+        ("DNSCacheMaxAge", duration(*cache_max_age)),
         ("DNSRecursors", recursors.iter().map(recursor).collect()),
         (
             "DNSSOA",
@@ -451,6 +455,8 @@ mod tests {
                 disable_compression = true
                 udp_answer_limit = 5
                 a_record_limit = 4
+                use_cache = true
+                cache_max_age = "4s"
                 enable_additional_node_meta_txt = false
                 soa { expire = 333 refresh = 111 retry = 222 min_ttl = 30 }
             }
@@ -494,6 +500,8 @@ mod tests {
             ("/DNSDisableCompression", json!(true)),
             ("/DNSUDPAnswerLimit", json!(5)),
             ("/DNSARecordLimit", json!(4)),
+            ("/DNSUseCache", json!(true)),
+            ("/DNSCacheMaxAge", json!("4s")),
             ("/DNSNodeMetaTXT", json!(false)),
             (
                 "/DNSSOA",

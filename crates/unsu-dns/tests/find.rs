@@ -5,14 +5,13 @@ mod common;
 
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::support::{self, EPOCH, wait_until};
 use common::{
-    Three, ask, ask_as, client, create_query, data, dns, dns_of_client, on_server, on_three,
-    register,
+    Three, apply_query, ask, ask_as, client, create_query, data, dns, dns_and_cache, dns_of_client,
+    on_server, on_three, register,
 };
 use hickory_proto::op::ResponseCode;
 use hickory_proto::op::ResponseCode::{NXDomain, NoError, Refused, ServFail};
@@ -22,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncReadExt as _;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
+use unsu_agent::Cache;
 use unsu_dns::{BadDomain, Dns};
 use unsu_fsm::Fsm;
 use unsu_rpc::{Request, decode_request, parse_method};
@@ -73,8 +73,8 @@ fn empty<T: serde::Serialize + Default>() -> Vec<u8> {
 struct Fresh {
     leader: Option<Server>,
     behind: bool,
-    /// It answers nothing any more.
-    down: Arc<AtomicBool>,
+    /// All that it says, if there is something.
+    says: Arc<Mutex<Option<&'static str>>>,
     /// How many reads were stale, and how many were not.
     asked: Arc<Mutex<[usize; 2]>>,
 }
@@ -88,8 +88,8 @@ impl kiyome_rpc::Router for Fresh {
             other => other.read_options().unwrap().allow_stale,
         };
         self.asked.lock().unwrap()[usize::from(!stale)] += 1;
-        if self.down.load(Ordering::SeqCst) {
-            return Err("No cluster leader".into());
+        if let Some(error) = *self.says.lock().unwrap() {
+            return Err(error.into());
         }
         match &self.leader {
             _ if stale && self.behind => Ok(match request {
@@ -112,6 +112,11 @@ impl kiyome_rpc::Router for Fresh {
 impl Fresh {
     /// Serves this on a port of the test's host; the DNS of a client agent of it.
     async fn serve(self, port: u16) -> Dns {
+        self.listen(port).await;
+        dns_of_client(format!("{}:{port}", turmoil::lookup("test")), "")
+    }
+
+    async fn listen(self, port: u16) {
         let listener = turmoil::net::TcpListener::bind(("0.0.0.0", port))
             .await
             .unwrap();
@@ -127,7 +132,6 @@ impl Fresh {
                 });
             }
         });
-        dns_of_client(format!("{}:{port}", turmoil::lookup("test")), "")
     }
 }
 
@@ -144,7 +148,7 @@ fn a_client_agent_denies_only_what_the_leader_lacks() {
         let fresh = |leader, behind| Fresh {
             leader,
             behind,
-            down: Arc::default(),
+            says: Arc::default(),
             asked: Arc::clone(&asked),
         };
         let took = || std::mem::take(&mut *asked.lock().unwrap());
@@ -211,11 +215,11 @@ fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
         register(&server, db).await;
         let asked = Arc::<Mutex<[usize; 2]>>::default();
         let took = || std::mem::take(&mut *asked.lock().unwrap());
-        let down = Arc::new(AtomicBool::new(false));
+        let says = Arc::<Mutex<Option<&str>>>::default();
         let fresh = |leader| Fresh {
             leader,
             behind: false,
-            down: Arc::clone(&down),
+            says: Arc::clone(&says),
             asked: Arc::clone(&asked),
         };
         let address = |i: usize| (format!("{}.{}.9.10.in-addr.arpa", i % 256, i / 256), PTR);
@@ -284,12 +288,12 @@ fn a_flood_at_a_client_agent_is_no_flood_at_the_servers() {
 
         // The nodes last read stay when they cannot be read again.
         sleep(EVERY).await;
-        down.store(true, Ordering::SeqCst);
+        *says.lock().unwrap() = Some("No cluster leader");
         let node = codes(&dns, 1, same("1.0.0.10.in-addr.arpa", PTR)).await;
         assert_eq!((count(&node, NoError), took()), (300, [1, 0]));
         let unknown = codes(&dns, 1, (0..300).map(|_| address(0))).await;
         assert_eq!((count(&unknown, ServFail), took()), (300, [1, 0]));
-        down.store(false, Ordering::SeqCst);
+        *says.lock().unwrap() = None;
 
         // A failure is asked for no more often.
         let alone = fresh(None).serve(9002).await;
@@ -975,6 +979,257 @@ fn packets() {
         }
         assert!(sizes[0] + 20 < sizes[1], "{sizes:?}");
     });
+}
+
+/// What asks for the cache.
+const CACHED: &str = "dns_config { use_cache = true }";
+
+/// A server in front of `leader`, and the DNS of a client agent of it with the settings `hcl`.
+struct Cached {
+    dns: Dns,
+    cache: Cache,
+    says: Arc<Mutex<Option<&'static str>>>,
+    asked: Arc<Mutex<[usize; 2]>>,
+}
+
+impl Cached {
+    async fn start(leader: &Server, port: u16, hcl: &str) -> Self {
+        let (says, asked) = (Arc::default(), Arc::default());
+        let fresh = Fresh {
+            leader: Some(leader.clone()),
+            behind: false,
+            says: Arc::clone(&says),
+            asked: Arc::clone(&asked),
+        };
+        fresh.listen(port).await;
+        let addr = format!("{}:{port}", turmoil::lookup("test"));
+        let (dns, cache) = dns_and_cache(addr, hcl);
+        Self {
+            dns,
+            cache,
+            says,
+            asked,
+        }
+    }
+
+    /// How many reads the server got since the last look.
+    fn took(&self) -> usize {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+            .iter()
+            .sum()
+    }
+
+    async fn finds(&self, name: &str, want: &str) {
+        let found = data(&self.dns, name, A).await;
+        assert_eq!(found, (NoError, vec![want.into()]), "{name}");
+    }
+
+    async fn fails(&self, name: &str) {
+        assert_failed(&self.dns, name, A).await;
+    }
+}
+
+const Q: &str = "q.query.consul";
+const N1: &str = "n1.node.consul";
+
+/// Moves `n1`, and so what `q` finds.
+async fn move_to(server: &Server, address: &str) {
+    register(server, instance("n1", address, "web", &["v1"])).await;
+}
+
+// req: DNS-003, DNSS-002, PQ-001, CACHE-001 (ruling: M12-Q4)
+#[test]
+fn a_prepared_query_is_as_old_as_it_may_be() {
+    on_server(async |server| {
+        with_web(&server).await;
+        let four = "dns_config { use_cache = true cache_max_age = \"4s\" }";
+        let c = Cached::start(&server, 9001, four).await;
+        c.finds(Q, "10.0.0.1").await;
+        move_to(&server, "10.0.0.2").await;
+        sleep(Duration::from_secs(3)).await;
+        // dns.md §28: a name in any case, so one entry.
+        c.finds("Q.query.consul", "10.0.0.1").await;
+        assert_eq!((c.took(), c.cache.figures().kept), (1, 1));
+        sleep(Duration::from_secs(2)).await;
+        c.finds(Q, "10.0.0.2").await;
+        c.finds(Q, "10.0.0.2").await;
+        assert_eq!(c.took(), 1);
+        // Its order can be from the address of the client.
+        let other = "192.0.2.7:4000".parse().unwrap();
+        ask_as(other, &c.dns, Q, A).await;
+        assert_eq!((c.took(), c.cache.figures().kept), (1, 2));
+
+        // By default each lookup asks.
+        let c = Cached::start(&server, 9002, CACHED).await;
+        for address in ["10.0.0.3", "10.0.0.4"] {
+            move_to(&server, address).await;
+            c.finds(Q, address).await;
+            assert_eq!(c.took(), 1);
+            sleep(Duration::from_millis(1)).await;
+        }
+        let answers = codes(&c.dns, 1, (0..10).map(|_| (Q.to_owned(), A))).await;
+        assert_eq!((count(&answers, NoError), c.took()), (10, 1));
+
+        // Without `use_cache` the age alone does nothing.
+        let c = Cached::start(&server, 9003, "dns_config { cache_max_age = \"4s\" }").await;
+        c.finds(Q, "10.0.0.4").await;
+        c.finds(Q, "10.0.0.4").await;
+        assert_eq!((c.took(), c.cache.figures().kept), (2, 0));
+
+        // At a server the same, but it has the nodes itself (ruling: M12-Q15).
+        let config = support::config(Path::new("/unused"), "", four);
+        let cache = Cache::new(server.clone(), Arc::clone(&config), support::env(2));
+        let dns = dns(&server, four).with_cache(cache.clone());
+        assert_eq!(data(&dns, Q, A).await.1, ["10.0.0.4"]);
+        assert_eq!(data(&dns, N1, A).await.1, ["10.0.0.4"]);
+        move_to(&server, "10.0.0.5").await;
+        assert_eq!(data(&dns, Q, A).await.1, ["10.0.0.4"]);
+        assert_eq!(data(&dns, N1, A).await.1, ["10.0.0.5"]);
+        assert_eq!((cache.figures().kept, cache.figures().following), (1, 0));
+    });
+}
+
+// req: DNSS-002, PQ-001, CACHE-001 (rulings: M12-Q4, Q17)
+#[test]
+fn without_a_server_the_last_answer_goes_on() {
+    on_server(async |server| {
+        with_web(&server).await;
+        for (port, more) in [(9001, ""), (9002, "allow_stale = false")] {
+            let hcl = format!("dns_config {{ use_cache = true max_stale = \"20s\" {more} }}");
+            let c = Cached::start(&server, port, &hcl).await;
+            move_to(&server, "10.0.0.1").await;
+            for name in [Q, N1, "web.service.consul"] {
+                c.finds(name, "10.0.0.1").await;
+            }
+            sleep(Duration::from_secs(5)).await;
+            c.finds(Q, "10.0.0.1").await;
+            *c.says.lock().unwrap() = Some("No cluster leader");
+            // The call that is out is the last one with an answer.
+            move_to(&server, "10.0.0.2").await;
+            sleep(Duration::from_secs(10)).await;
+            c.finds(Q, "10.0.0.1").await;
+            c.finds(N1, "10.0.0.2").await;
+            c.fails("web.service.consul").await;
+            sleep(Duration::from_secs(15)).await;
+            c.fails(Q).await;
+            c.fails(N1).await;
+            *c.says.lock().unwrap() = None;
+            c.finds(Q, "10.0.0.2").await;
+            c.finds(N1, "10.0.0.2").await;
+        }
+    });
+}
+
+// req: DNSS-002, SEC-004, CACHE-001 (ruling: M12-Q18)
+#[test]
+fn a_refusal_is_no_reason_for_an_old_answer() {
+    on_server(async |server| {
+        with_web(&server).await;
+        let c = Cached::start(&server, 9001, CACHED).await;
+        c.finds(Q, "10.0.0.1").await;
+        c.finds(N1, "10.0.0.1").await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(c.cache.figures().following, 1);
+        *c.says.lock().unwrap() = Some("ACL not found");
+        move_to(&server, "10.0.0.2").await;
+        sleep(Duration::from_secs(2)).await;
+        c.fails(N1).await;
+        c.fails(Q).await;
+        let left = c.cache.figures();
+        assert_eq!((left.following, left.kept), (0, 0));
+    });
+}
+
+// req: DNSS-002, PQ-001, CACHE-001 (ruling: M12-Q4)
+#[test]
+fn a_deleted_query_is_gone() {
+    on_server(async |server| {
+        with_web(&server).await;
+        let c = Cached::start(&server, 9001, CACHED).await;
+        let body = json!({"Name": "q2", "Service": {"Service": "web"}});
+        let id = apply_query(&server, "create", body).await;
+        c.finds("q2.query.consul", "10.0.0.1").await;
+        assert_eq!(c.cache.figures().kept, 1);
+        apply_query(&server, "delete", json!({"ID": id})).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(data(&c.dns, "q2.query.consul", A).await.0, NXDomain);
+        assert_eq!(c.cache.figures().kept, 0);
+        // One without an instance is there, and what it finds is asked for elsewhere too.
+        server.call(deregistration("n1"), client()).await.unwrap();
+        c.took();
+        assert_eq!(data(&c.dns, Q, A).await.0, NXDomain);
+        assert_eq!(c.took(), 2);
+    });
+}
+
+// req: DNSS-002, CACHE-001 (rulings: M12-Q1, Q17)
+#[test]
+fn a_node_follows() {
+    on_server(async |server| {
+        with_web(&server).await;
+        let c = Cached::start(&server, 9001, CACHED).await;
+        c.finds(N1, "10.0.0.1").await;
+        sleep(Duration::from_secs(1)).await;
+        c.took();
+        for i in 2..8 {
+            let address = format!("10.0.0.{i}");
+            move_to(&server, &address).await;
+            sleep(Duration::from_secs(1)).await;
+            c.finds("N1.node.consul", &address).await;
+            c.finds(N1, &address).await;
+        }
+        // Its own calls alone.
+        assert!(c.took() <= 12);
+        assert_eq!(c.cache.figures().following, 1);
+        // A cut.
+        *c.says.lock().unwrap() = Some("No cluster leader");
+        move_to(&server, "10.0.0.8").await;
+        sleep(Duration::from_secs(5)).await;
+        move_to(&server, "10.0.0.9").await;
+        c.finds(N1, "10.0.0.8").await;
+        *c.says.lock().unwrap() = None;
+        sleep(Duration::from_secs(20)).await;
+        c.finds(N1, "10.0.0.9").await;
+        // It goes and comes back; the cache denies nothing.
+        server.call(deregistration("n1"), client()).await.unwrap();
+        sleep(Duration::from_secs(2)).await;
+        c.took();
+        assert_eq!(data(&c.dns, N1, A).await.0, NXDomain);
+        assert_eq!(c.took(), 2);
+        move_to(&server, "10.0.0.1").await;
+        c.finds(N1, "10.0.0.1").await;
+        // PTR is asked for as ever (ruling: M12-Q5).
+        assert_eq!(data(&c.dns, FOUND[3].0, PTR).await.1, [FOUND[3].2]);
+        assert_eq!(c.cache.figures().following, 1);
+    });
+}
+
+// req: DNSS-002, SEC-007, CACHE-001 (ruling: M12-Q17)
+#[test]
+fn a_name_that_is_not_there_is_asked_for() {
+    on_server(async |server| {
+        with_web(&server).await;
+        let c = Cached::start(&server, 9001, CACHED).await;
+        for of in ["node", "query"] {
+            for i in 0..20 {
+                let name = format!("none-{i}.{of}.consul");
+                assert_eq!(data(&c.dns, &name, A).await.0, NXDomain);
+                // Any server, then the leader.
+                assert_eq!(c.took(), 2, "{name}");
+            }
+        }
+        let none = c.cache.figures();
+        assert_eq!((none.following, none.kept, none.calls), (0, 0, 0));
+        // And found once it is there.
+        register(&server, instance("none-1", "10.0.0.7", "db", &[])).await;
+        sleep(Duration::from_secs(2)).await;
+        c.finds("none-1.node.consul", "10.0.0.7").await;
+    });
+}
+
+fn deregistration(node: &str) -> Request {
+    let r = serde_json::from_value(json!({"Node": node})).unwrap();
+    Request::CatalogDeregister(Box::new(r))
 }
 
 // req: DNS-006

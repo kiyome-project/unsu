@@ -225,14 +225,11 @@ fn keys_without_effect() {
          soa { expire = 1 refresh = 1 retry = 1 min_ttl = 1 }\n}",
     ))
     .unwrap();
-    assert_eq!(
-        loaded.ignored,
-        [
-            "dns_config.cache_max_age",
-            "dns_config.prefer_namespace",
-            "dns_config.use_cache",
-        ]
-    );
+    assert_eq!(loaded.ignored, ["dns_config.prefer_namespace",]);
+    let cache = |d: &unsu_config::Dns| (d.use_cache, d.cache_max_age);
+    assert_eq!(cache(&loaded.config.dns), (true, Duration::from_secs(1)));
+    // config.md §5.5
+    assert_eq!(cache(&dns("")), (false, Duration::ZERO));
     // ruling: M6-Q35. unsu text
     assert_eq!(
         loaded.warnings,

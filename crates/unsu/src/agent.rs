@@ -814,7 +814,7 @@ impl Agent {
         let cache = Cache::new(node.upstream(), Arc::clone(&config), env.clone());
         let api = api.with_own(own.clone()).with_cache(cache.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
-        let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?;
+        let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?.with_cache(cache.clone());
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);
         Ok(Self {
             config,

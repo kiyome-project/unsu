@@ -508,6 +508,30 @@ impl Cache {
         answer.map_err(|e| e.text)
     }
 
+    /// The answer to `request` that follows its servers, if it is there and at most `oldest` old; nobody is
+    /// asked.
+    #[must_use]
+    pub fn followed(&self, request: Request, oldest: Duration) -> Option<RawReply> {
+        let key = key(request, &self.0.config.datacenter).ok()?;
+        let told = self.0.find(&key)?;
+        let told = told.borrow();
+        let state = told.state.as_ref().filter(|state| state.age() <= oldest);
+        state.map(State::reply)
+    }
+
+    /// Has the answer to `request` follow, if it is of a kind that does, for [`Self::followed`]; the
+    /// first call for it goes out behind the caller.
+    // shortcut: of an answer without room each such call is in vain; have the caller give the reply that
+    // it has if that shows up in a load run.
+    pub fn follow(&self, request: Request) {
+        if kind(&request) == Kind::Follows
+            && self.0.agent.server().is_none()
+            && let Ok(key) = key(request, &self.0.config.datacenter)
+        {
+            drop(self.0.enter(&Arc::new(key), true));
+        }
+    }
+
     /// Ends all calls that follow, and all waits with the answer there is. What is kept still answers.
     pub fn stop(&self) {
         self.0.stopping.cancel();
@@ -535,6 +559,20 @@ impl Inner {
     async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, Failed> {
         let _out = self.calls.take(1, usize::MAX);
         self.agent.ask(request, client).await
+    }
+
+    /// What the entry of `key` that follows says, if there is one. It is read now.
+    fn find(&self, key: &Key) -> Option<Arc<watch::Sender<Told>>> {
+        let mut places = self.lock();
+        let Entries { all, unread } = &mut places.following;
+        let place = all.get_mut(key)?;
+        if place.readers == 0
+            && let Some(key) = unread.remove(&(place.unread_since, place.id))
+        {
+            place.unread_since = Instant::now();
+            unread.insert((place.unread_since, place.id), key);
+        }
+        Some(Arc::clone(&place.told))
     }
 
     /// The entry of `key` and whether it is new; `None` if there is no place.
