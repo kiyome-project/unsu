@@ -412,8 +412,8 @@
 //!   the write of another client waited 4.2 s. Reads go on. Only the number of keys bounds it.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
-//!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
-//!   flight on one session (`rpc.md` §9.6). Only the blocking sessions have a reply budget
+//!   forwarded call waits for a stream until its hold ends (ruling M8-Q28). Consul
+//!   showed 201 calls in flight on one session (`rpc.md` §9.6). Only the blocking sessions have a reply budget
 //!   (M4c-Q90): the session for other forwarded calls reads replies of up to 64 MiB (M4-Q4) on
 //!   its 256 streams with none, so a follower can hold about 16 GiB of them in flight, up to
 //!   twice that while they are read.
@@ -842,7 +842,7 @@ fn may_have_been_done(text: &str) -> bool {
 pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES, request_body};
 pub use conns::{Conn, Conns, Full};
 pub use coordinates::send_own;
-pub use endpoints::{autopilot_defaults, least_wait, longest_wait};
+pub use endpoints::{autopilot_defaults, check_service, fill_service, least_wait, longest_wait};
 pub use forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 pub use gossip::{
     BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
@@ -857,8 +857,10 @@ pub use node::{
 pub use offload::{LARGE, Permit, has_place, place, places, with_places};
 pub use propose::ProposeError;
 pub use rare::Rare;
+pub use reconcile::tagged_addresses;
 pub use restore::RestoreError;
 pub use server::{
-    Bootstrap, Identity, MembershipError, Server, ServerOptions, StartError, start_warnings,
+    Bootstrap, Identity, MembershipError, Server, ServerOptions, StartError, private_dir,
+    start_warnings,
 };
 pub use snapshot_conn::{Archive, SNAPSHOT_BYTE, SnapshotSlot, Snapshots};

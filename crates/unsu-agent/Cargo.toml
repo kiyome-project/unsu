@@ -9,22 +9,31 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+imbl.workspace = true
+indexmap.workspace = true
+kiyome-codec.workspace = true
 kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
+redb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+unsu-checks.workspace = true
 unsu-config.workspace = true
 unsu-rpc.workspace = true
 unsu-server.workspace = true
+unsu-state.workspace = true
 unsu-structs.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 kiyome-testkit.workspace = true
-serde_json.workspace = true
+
 # whose `Error::may_have_been_done` knows the texts of this one
 unsu-api.workspace = true
 # What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).
@@ -33,18 +42,17 @@ flate2.workspace = true
 h2.workspace = true
 http.workspace = true
 jiff.workspace = true
-kiyome-codec.workspace = true
 kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-raft.workspace = true
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-snapshot.workspace = true
+proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
-serde.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "test-util"] }
+tracing-subscriber.workspace = true
 turmoil.workspace = true
 unsu-fsm.workspace = true
-unsu-state.workspace = true
 yamux.workspace = true
 
 [lints]

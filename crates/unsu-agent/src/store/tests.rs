@@ -1,0 +1,479 @@
+use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use redb::StorageBackend;
+use tempfile::TempDir;
+use unsu_structs::go::Opaque;
+use unsu_structs::{CheckType, ServiceDefinition, ServicePort};
+
+use super::*;
+use crate::local::tests::{at, check, put, service, ttl};
+use crate::{CheckDefinition, Definition, Target};
+
+/// A disk that can be full.
+#[derive(Debug)]
+pub(super) struct Disk {
+    file: FileBackend,
+    full: Arc<AtomicBool>,
+}
+
+impl Disk {
+    pub(super) fn open(path: &Path, full: Arc<AtomicBool>) -> Result<Database, DatabaseError> {
+        let file = File::options().read(true).write(true).open(path)?;
+        let file = FileBackend::new(file)?;
+        builder().create_with_backend(Self { file, full })
+    }
+
+    fn check(&self) -> Result<(), io::Error> {
+        if self.full.load(Ordering::SeqCst) {
+            return Err(ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    }
+}
+
+impl StorageBackend for Disk {
+    fn len(&self) -> Result<u64, io::Error> {
+        self.file.len()
+    }
+    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), io::Error> {
+        self.file.read(offset, out)
+    }
+    fn set_len(&self, len: u64) -> Result<(), io::Error> {
+        self.check()?;
+        self.file.set_len(len)
+    }
+    fn sync_data(&self) -> Result<(), io::Error> {
+        self.file.sync_data()
+    }
+    fn write(&self, offset: u64, data: &[u8]) -> Result<(), io::Error> {
+        self.check()?;
+        self.file.write(offset, data)
+    }
+}
+
+fn path(dir: &TempDir) -> PathBuf {
+    dir.path().join("agent/state.redb")
+}
+
+fn load(dir: &TempDir, now: Now) -> Result<Local, StoreError> {
+    let store = RedbStore::open(dir.path())?;
+    store.load(now).map(Local::restore)
+}
+
+/// All of `l` that has to survive, in a form that can be compared.
+fn all(l: &Local) -> BTreeMap<String, String> {
+    let services = l.services().map(|(key, s)| {
+        let service = l.sent_service(key);
+        (
+            format!("s {key}"),
+            format!("{service:?} {}", s.token.expose()),
+        )
+    });
+    let checks = l.checks().map(|(key, c)| {
+        let check = l.sent_check(key, "n");
+        let rest = (c.token.expose(), c.source, c.expires, c.ttl());
+        (format!("c {key}"), format!("{check:?} {rest:?}"))
+    });
+    services.chain(checks).collect()
+}
+
+/// Services and checks with all that can be in one, committed in one change each.
+fn filled(store: &dyn Store) -> Local {
+    let mut l = Local::default();
+    let commit = |change: Result<Change, Refusal>| {
+        store.commit(&change.unwrap(), true).unwrap();
+    };
+    let ports = [("a", 80, true), ("b", 81, false)];
+    let ports = ports.map(|(name, port, default)| ServicePort {
+        name: name.into(),
+        port,
+        default,
+    });
+    let mut web = ServiceDefinition {
+        tags: Some(vec!["a".into()]),
+        meta: Some([("k".to_owned(), "é\n".to_owned())].into_iter().collect()),
+        address: "192.0.2.1".into(),
+        ports: Some(ports.into()),
+        token: "secret-of-web".into(),
+        ..service("Web/1", "web", &["c1", "C2"])
+    };
+    let proxy = web.proxy.get_or_insert_default();
+    let config = [("x".to_owned(), Opaque::Array(vec![Opaque::Nil]))];
+    proxy.config = Some(config.into_iter().collect());
+    commit(put(&mut l, web));
+    commit(put(&mut l, service("", "plain", &[])));
+    let own = CheckDefinition {
+        service_id: String::new(),
+        token: "secret-of-check".into(),
+        check: CheckType {
+            name: "alone".into(),
+            notes: "n".into(),
+            ..ttl("alone")
+        },
+    };
+    commit(put(&mut l, Definition::Check(Box::new(own))));
+    commit(put(&mut l, check("on-web", "web/1")));
+    commit(l.set_status("c1", Status::Passing, "fine", at(3)));
+    commit(l.set_status("on-web", Status::Warning, "slow", at(4)));
+    commit(l.maintenance(Target::Node, Some("why"), true));
+    commit(l.maintenance(Target::Service("plain"), None, true));
+    l
+}
+
+// req: AGT-003, SEC-004
+#[test]
+fn what_went_in_comes_out() {
+    let dir = TempDir::new().unwrap();
+    let store = RedbStore::open(dir.path()).unwrap();
+    assert!(all(&Local::restore(store.load(at(0)).unwrap())).is_empty());
+    let mut l = filled(&store);
+    assert_eq!(all(&Local::restore(store.load(at(5)).unwrap())), all(&l));
+    drop(store);
+    assert_eq!(all(&load(&dir, at(5)).unwrap()), all(&l));
+    // Its state goes on from there, and what is removed stays so.
+    let store = RedbStore::open(dir.path()).unwrap();
+    store.commit(&l.deregister("web/1").unwrap(), true).unwrap();
+    let off = l.maintenance(Target::Node, None, false);
+    store.commit(&off.unwrap(), true).unwrap();
+    drop(store);
+    let left = load(&dir, at(5)).unwrap();
+    assert_eq!(all(&left), all(&l));
+    assert_eq!((left.services().count(), left.checks().count()), (1, 2));
+
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&path(&dir)), 0o600);
+    assert_eq!(mode(&dir.path().join("agent")), 0o700);
+    let names = fs::read_dir(dir.path().join("agent")).unwrap();
+    assert_eq!(names.count(), 1);
+    // Made tight again.
+    fs::set_permissions(path(&dir), Permissions::from_mode(0o644)).unwrap();
+    load(&dir, at(5)).unwrap();
+    assert_eq!(mode(&path(&dir)), 0o600);
+}
+
+// req: AGT-003
+#[test]
+fn of_a_file_only_the_states_of_checks_of_the_node_are_stored() {
+    let dir = TempDir::new().unwrap();
+    let store = RedbStore::open(dir.path()).unwrap();
+    let mut l = Local::default();
+    // First over the API, then in a file.
+    let change = put(&mut l, service("", "web", &["c"])).unwrap();
+    store.commit(&change, true).unwrap();
+    let def = || Definition::from(service("", "web", &["c"]));
+    let file = |l: &mut Local, now| l.register(def(), true, Source::File, now);
+    store.commit(&file(&mut l, at(0)).unwrap(), true).unwrap();
+    let of_node = |l: &mut Local, now| l.register(check("n", ""), true, Source::File, now);
+    store
+        .commit(&of_node(&mut l, at(0)).unwrap(), true)
+        .unwrap();
+    for id in ["C", "N"] {
+        let beat = l.set_status(id, Status::Warning, "w", at(9)).unwrap();
+        store.commit(&beat, false).unwrap();
+    }
+    let saved = store.load(at(9)).unwrap();
+    assert_eq!(saved.last.keys().collect::<Vec<_>>(), ["n"]);
+    drop(store);
+
+    // Its TTL began at 9 s.
+    for (now, state) in [(38, (Status::Warning, "w")), (39, (Status::Critical, ""))] {
+        let mut l = load(&dir, at(now)).unwrap();
+        assert!(all(&l).is_empty());
+        file(&mut l, at(now)).unwrap();
+        of_node(&mut l, at(now)).unwrap();
+        let c = l.check("n").unwrap();
+        assert_eq!((c.status(), c.output()), state);
+        // agent.md §6
+        assert_eq!(l.check("c").unwrap().status(), Status::Critical);
+    }
+}
+
+/// The text of the error of a start on `dir`.
+fn refusal(dir: &TempDir) -> StoreError {
+    load(dir, at(5)).err().expect("the start is refused")
+}
+
+// req: AGT-003
+#[test]
+fn a_damaged_store_refuses_the_start() {
+    let dir = TempDir::new().unwrap();
+    let store = RedbStore::open(dir.path()).unwrap();
+    filled(&store);
+    // Another one has it.
+    let locked = refusal(&dir);
+    assert!(matches!(locked, StoreError::Locked { .. }), "{locked}");
+    drop(store);
+    let good = fs::read(path(&dir)).unwrap();
+    let mut texts = vec![locked.to_string()];
+
+    // Cut.
+    for len in [
+        0,
+        1,
+        100,
+        4096,
+        good.len() / 2,
+        good.len() - 4096,
+        good.len() - 1,
+    ] {
+        fs::write(path(&dir), &good[..len]).unwrap();
+        let e = refusal(&dir);
+        assert!(matches!(e, StoreError::Damaged { .. }), "{len}: {e}");
+        texts.push(e.to_string());
+    }
+    fs::write(path(&dir), b"no store at all").unwrap();
+    assert!(matches!(refusal(&dir), StoreError::Damaged { .. }));
+
+    // A later version.
+    fs::write(path(&dir), &good).unwrap();
+    let db = builder().open(path(&dir)).unwrap();
+    let tx = db.begin_write().unwrap();
+    let mut meta = tx.open_table(META).unwrap();
+    meta.insert("version", VERSION + 1).unwrap();
+    drop(meta);
+    tx.commit().unwrap();
+    drop(db);
+    let newer = refusal(&dir);
+    assert!(
+        matches!(newer, StoreError::Newer { version: 2, .. }),
+        "{newer}"
+    );
+    texts.push(newer.to_string());
+
+    // Not to be read by this user: here a directory.
+    fs::remove_file(path(&dir)).unwrap();
+    fs::create_dir(path(&dir)).unwrap();
+    let e = refusal(&dir);
+    assert!(matches!(e, StoreError::Io { .. }), "{e}");
+    texts.push(e.to_string());
+
+    let file = path(&dir).display().to_string();
+    for text in &texts {
+        assert!(
+            text.contains(&file) && !text.contains("secret-of"),
+            "{text}"
+        );
+    }
+    assert!(texts[1].contains("move it away"), "{}", texts[1]);
+}
+
+/// Changes one byte after the other of the store in `dir`. Each start is refused, or has one of `good`.
+fn change_each_byte(dir: &TempDir, good: &[BTreeMap<String, String>]) {
+    let file = fs::read(path(dir)).unwrap();
+    let used = file.iter().rposition(|b| *b != 0).unwrap() + 1;
+    let mut refused = 0;
+    // The whole header, then steps.
+    for place in (0..400).chain((400..used).step_by(97)) {
+        let mut bad = file.clone();
+        bad[place] ^= 0x41;
+        fs::write(path(dir), &bad).unwrap();
+        match load(dir, at(5)) {
+            Ok(l) => assert!(good.contains(&all(&l)), "byte {place}"),
+            Err(_) => refused += 1,
+        }
+    }
+    assert!(refused > 10, "{refused}");
+    fs::write(path(dir), file).unwrap();
+}
+
+// req: AGT-003
+#[test]
+fn a_changed_byte_never_loses_an_entry_unnoticed() {
+    let dir = TempDir::new().unwrap();
+    let store = RedbStore::open(dir.path()).unwrap();
+    let mut l = filled(&store);
+    let before = all(&l);
+    drop(store);
+    change_each_byte(&dir, std::slice::from_ref(&before));
+
+    // A beat that is not synced can be taken back, and nothing else.
+    let store = RedbStore::open(dir.path()).unwrap();
+    let beat = l.set_status("alone", Status::Passing, "beat", at(4));
+    store.commit(&beat.unwrap(), false).unwrap();
+    drop(store);
+    change_each_byte(&dir, &[before, all(&l)]);
+}
+
+// req: AGT-003
+#[test]
+fn an_entry_that_is_none_refuses_the_start() {
+    for (table, key) in [(SERVICES, "x"), (CHECKS, "x")] {
+        for good in [false, true] {
+            let dir = TempDir::new().unwrap();
+            let store = RedbStore::open(dir.path()).unwrap();
+            filled(&store);
+            drop(store);
+            let db = builder().open(path(&dir)).unwrap();
+            let tx = db.begin_write().unwrap();
+            let mut t = tx.open_table(table).unwrap();
+            // A row under the key of another one, or no row.
+            let first = t.first().unwrap().map(|(_, row)| row.value().to_vec());
+            let row = if good { first.unwrap() } else { vec![0xc1] };
+            t.insert(key, &*row).unwrap();
+            drop(t);
+            tx.commit().unwrap();
+            drop(db);
+            let e = refusal(&dir);
+            assert!(matches!(e, StoreError::Damaged { .. }), "{e}");
+        }
+    }
+}
+
+// req: AGT-003
+#[test]
+fn a_start_that_was_killed_leaves_no_trace() {
+    let dir = TempDir::new().unwrap();
+    drop(RedbStore::open(dir.path()).unwrap());
+    fs::remove_file(path(&dir)).unwrap();
+    // Before the new file had its name.
+    let tmp = path(&dir).with_extension("new");
+    fs::write(&tmp, b"half").unwrap();
+    let held = File::open(&tmp).unwrap();
+    held.lock().unwrap();
+    // Another agent is making it.
+    assert!(matches!(refusal(&dir), StoreError::Locked { .. }));
+    drop(held);
+    let l = load(&dir, at(0)).unwrap();
+    assert!(all(&l).is_empty() && !tmp.exists());
+}
+
+// req: AGT-003
+#[tokio::test]
+async fn a_full_disk_leaves_all_as_it_was() {
+    let dir = TempDir::new().unwrap();
+    let mut store = RedbStore::open(dir.path()).unwrap();
+    let mut l = filled(&store);
+    let full = Arc::new(AtomicBool::new(false));
+    store.full = Some(Arc::clone(&full));
+    *store.db.lock().unwrap() = None;
+    let store: Arc<dyn Store> = Arc::new(store);
+    let mut unstored = Unstored::default();
+    let new = |l: &mut Local| put(l, service("new", "new", &["new"]));
+
+    let before = all(&l);
+    full.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        let e = change(&store, &mut l, &mut unstored, new)
+            .await
+            .err()
+            .unwrap();
+        let ChangeError::Store(e @ StoreError::Io { .. }) = e else {
+            panic!("{e}");
+        };
+        assert!(e.to_string().contains("state.redb"), "{e}");
+        assert_eq!(all(&l), before);
+    }
+    // There is room again, without a restart.
+    full.store(false, Ordering::SeqCst);
+    assert_eq!(all(&Local::restore(store.load(at(5)).unwrap())), before);
+    let done = change(&store, &mut l, &mut unstored, new).await;
+    assert!(done.unwrap().services.contains_key("new"));
+    assert_eq!(all(&Local::restore(store.load(at(5)).unwrap())), all(&l));
+
+    let refused = |l: &mut Local| l.deregister("nope");
+    let e = change(&store, &mut l, &mut unstored, refused)
+        .await
+        .err()
+        .unwrap();
+    assert!(matches!(e, ChangeError::Refused(_)));
+}
+
+// req: AGT-003
+#[tokio::test]
+async fn a_store_that_stops_does_so_before_or_after_its_commit() {
+    for after in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let store = RedbStore::open(dir.path()).unwrap();
+        let store: Arc<dyn Store> = Arc::new(StopsAt::new(store, 2, after));
+        let (mut l, mut unstored) = (Local::default(), Unstored::default());
+        for (name, works) in [("a", true), ("b", false), ("c", false)] {
+            let made = change(&store, &mut l, &mut unstored, |l| {
+                put(l, service("", name, &[]))
+            })
+            .await;
+            assert_eq!(made.is_ok(), works);
+        }
+        // Without a change nothing is committed.
+        let nothing = change(&store, &mut l, &mut unstored, |l| {
+            l.maintenance(Target::Node, None, false)
+        });
+        assert!(nothing.await.unwrap().is_empty());
+        assert_eq!(l.services().count(), 1);
+        assert!(unstored.services.contains("b") && unstored.services.contains("c"));
+        drop(store);
+        let l = load(&dir, at(0)).unwrap();
+        let there: Vec<_> = l.services().map(|(key, _)| &**key).collect();
+        assert_eq!(there, if after { vec!["a", "b"] } else { vec!["a"] });
+    }
+}
+
+// req: AGT-003
+#[test]
+fn ten_thousand_services_load_in_a_moment() {
+    let dir = TempDir::new().unwrap();
+    let store = RedbStore::open(dir.path()).unwrap();
+    let mut l = Local::default();
+    put(&mut l, service("", "service", &["check"])).unwrap();
+    let (first, of_first) = (l.service("service").unwrap(), l.check("check").unwrap());
+    let mut all = Change::default();
+    for i in 0..10_000 {
+        let (mut s, mut c) = (first.clone(), of_first.clone());
+        s.service.id = format!("service-{i}");
+        c.id = format!("check-{i}");
+        c.service = Some(s.service.id.clone());
+        all.services.insert(s.service.id.clone(), Some(Arc::new(s)));
+        all.checks.insert(c.id.clone(), Some(Arc::new(c)));
+    }
+    store.commit(&all, true).unwrap();
+    drop(store);
+    let start = Instant::now();
+    let l = load(&dir, at(0)).unwrap();
+    let took = start.elapsed();
+    assert_eq!((l.services().count(), l.checks().count()), (10_000, 10_000));
+    // Below a second, but not in a debug build and beside other tests.
+    let most = if cfg!(debug_assertions) { 20 } else { 1 };
+    assert!(took < Duration::from_secs(most), "{took:?}");
+    println!(
+        "{took:?}, {} bytes",
+        fs::metadata(path(&dir)).unwrap().len()
+    );
+}
+
+/// A store whose commits are on the disk and fail all the same, while `fails`.
+struct Unsure(RedbStore, AtomicBool);
+
+impl Store for Unsure {
+    fn load(&self, now: Now) -> Result<Saved, StoreError> {
+        self.0.load(now)
+    }
+
+    fn commit(&self, change: &Change, synced: bool) -> Result<(), StoreError> {
+        self.0.commit(change, synced)?;
+        if self.1.load(Ordering::SeqCst) {
+            return Err(StoreError::Stopped);
+        }
+        Ok(())
+    }
+}
+
+// req: AGT-003
+#[tokio::test]
+async fn a_refused_change_that_the_disk_has_is_taken_back() {
+    let dir = TempDir::new().unwrap();
+    let redb = RedbStore::open(dir.path()).unwrap();
+    let unsure = Arc::new(Unsure(redb, AtomicBool::new(false)));
+    let store: Arc<dyn Store> = Arc::<Unsure>::clone(&unsure);
+    let (mut l, mut unstored) = (Local::default(), Unstored::default());
+    let web = |l: &mut Local| put(l, service("", "web", &["c"]));
+    change(&store, &mut l, &mut unstored, web).await.unwrap();
+    unsure.1.store(true, Ordering::SeqCst);
+    let gone = change(&store, &mut l, &mut unstored, |l| l.deregister("web"));
+    assert!(gone.await.is_err() && l.service("web").is_some());
+    // The answer was that it is still there.
+    unsure.1.store(false, Ordering::SeqCst);
+    assert_eq!(unstored.store(&store, &l).await.unwrap().len(), 1);
+    assert!(unstored.is_empty());
+    assert_eq!(all(&Local::restore(store.load(at(0)).unwrap())), all(&l));
+}

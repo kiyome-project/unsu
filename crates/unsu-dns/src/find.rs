@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -169,7 +170,8 @@ impl Dns {
             }
             Next::Done(bytes(m))
         };
-        let work = Box::pin(async {
+        // Its type is left out of the caller's, which else grows past what the compiler looks through.
+        let work: Pin<Box<dyn Future<Output = Next<'_>> + Send + '_>> = Box::pin(async {
             let (found, permit) = self.0.find(&asked, client).await;
             match &outgoing {
                 Some(outgoing) if matches!(found, Found::Outside | Found::Nothing) => {

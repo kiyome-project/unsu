@@ -10,6 +10,9 @@
 #[path = "../../unsu-server/tests/support/mod.rs"]
 mod support;
 
+#[path = "client/sync.rs"]
+mod sync;
+
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::net::SocketAddr;

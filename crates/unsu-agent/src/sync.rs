@@ -1,0 +1,780 @@
+//! The services and checks of an agent, on the disk and in the catalog (AE-001, AGT-003).
+//!
+//! What may be removed from the catalog is only what this agent does not have. So nothing is removed
+//! before the agent has read all of its own ([`Agent::start`]), nor unless both answers of the catalog
+//! are whole ([`Remote::read`]) and the leader showed it within [`LOOK_LASTS`], nor while the node has
+//! another agent's ID, nor if the agent has the entry by now.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kiyome_core::{Env, Supervisor, rng::below};
+use serde::de::DeserializeOwned;
+use tokio::sync::{Mutex, Notify, watch};
+use tracing::{debug, error, info, warn};
+use unsu_checks::Status;
+use unsu_config::Config;
+use unsu_rpc::{NO_LEADER, NO_SERVERS, Request};
+use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES};
+use unsu_state::fold;
+use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
+
+use crate::plan::{Op, Own, Remote, plan};
+use crate::store::{ChangeError, Store, StoreError, Unstored, change};
+use crate::{Change, Definition, Local, Now, Refusal, Source, Target, Upstream};
+
+/// The least time from one full sync to the next, and with few members the most on top (`agent.md`
+/// §2.3).
+const INTERVAL: Duration = Duration::from_secs(60);
+
+/// The least time to the next try after a sync or a write that failed, and the most on top (`agent.md`
+/// §2.3, §8.3).
+const AGAIN: Duration = Duration::from_secs(15);
+
+/// The least time from finding a server again to the sync, and with few members the most on top
+/// (`agent.md` §2.3).
+const FOUND: Duration = Duration::from_secs(1);
+const FOUND_MORE: Duration = Duration::from_secs(3);
+
+/// How often the states of checks are stored at most (ruling M9-Q7).
+const STORE_EVERY: Duration = Duration::from_secs(1);
+
+/// How often the log has the same trouble again (unsu value).
+const TELL_EVERY: Duration = Duration::from_secs(60);
+
+/// How old a stale answer of the catalog may be (`agent.md` §3), in nanoseconds.
+const MAX_STALE: i64 = 2_000_000_000;
+
+/// How long after its last write the agent asks only the leader (unsu value). A server that lags has a
+/// service still that was removed and is registered again, and then nothing would be written.
+const LAGS: Duration = Duration::from_secs(10);
+
+/// How long after the leader showed the catalog it is a ground to remove something (unsu value). Another
+/// agent can have taken the node name since.
+const LOOK_LASTS: Duration = Duration::from_secs(5);
+
+/// What the agent has, and all that waits.
+struct State {
+    local: Local,
+    unstored: Unstored,
+    /// Of the checks that were beaten without news: when they run out by the store.
+    beaten: BTreeMap<String, i64>,
+    /// When a new output of a check goes to the catalog (`agent.md` §2.2).
+    outputs: BTreeMap<String, Duration>,
+    /// The writes that a server refused, as [`refusal`] calls them, and when they are tried again.
+    refused: BTreeMap<Op, Duration>,
+    /// The agent has stopped: nothing is changed any more.
+    ended: bool,
+}
+
+struct Inner {
+    upstream: Upstream,
+    store: Arc<dyn Store>,
+    gossip: Gossip,
+    cfg: Arc<Config>,
+    own: Own,
+    env: Env,
+    state: Mutex<State>,
+    /// `state.local`, for those that only look.
+    seen: watch::Sender<Local>,
+    /// The catalog lacks something.
+    due: Notify,
+    /// The states of the checks are others, or are to be stored.
+    kept: Notify,
+    work: Supervisor,
+}
+
+/// The services and checks of a running agent of either kind. The disk has a change before it is
+/// answered, and the catalog follows. Clones share it.
+#[derive(Clone)]
+pub struct Agent(Arc<Inner>);
+
+impl Agent {
+    /// Reads `store`, adds the `definitions` of the config files, and starts to keep the catalog of
+    /// the cluster behind `upstream` in step.
+    ///
+    /// # Errors
+    /// The store or a definition cannot be used. The agent must not run without them: its first sync
+    /// would remove from the catalog what is missing.
+    pub async fn start(
+        upstream: Upstream,
+        store: Arc<dyn Store>,
+        definitions: Vec<Definition>,
+        (cfg, own): (Arc<Config>, Own),
+        gossip: Gossip,
+        env: Env,
+    ) -> Result<Self, ChangeError> {
+        let now = Now::of(&**env.clock());
+        let from = Arc::clone(&store);
+        let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
+        let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
+        let mut unstored = Unstored::default();
+        for def in definitions {
+            let change = local.register(def, false, Source::File, now)?;
+            unstored.add(&change, true);
+        }
+        unstored.add(&local.settle(), true);
+        unstored.store(&store, &local).await?;
+        let (services, checks) = (local.services().count(), local.checks().count());
+        // unsu text
+        info!(services, checks, "the services and checks of this agent");
+        let agent = Self(Arc::new(Inner {
+            upstream,
+            store,
+            gossip,
+            cfg,
+            own,
+            env,
+            seen: watch::Sender::new(local.clone()),
+            state: Mutex::new(State {
+                local,
+                unstored,
+                beaten: BTreeMap::new(),
+                outputs: BTreeMap::new(),
+                refused: BTreeMap::new(),
+                ended: false,
+            }),
+            due: Notify::new(),
+            kept: Notify::new(),
+            work: Supervisor::new("agent"),
+        }));
+        let (keeps, syncs) = (agent.clone(), agent.clone());
+        let work = &agent.0.work;
+        drop(work.spawn(|stop| async move {
+            stop.run_until_cancelled(keeps.keep()).await;
+        }));
+        drop(work.spawn(|stop| async move {
+            stop.run_until_cancelled(Box::pin(syncs.follow())).await;
+        }));
+        Ok(agent)
+    }
+
+    /// Registers `def` as the API does; see [`Local::register`].
+    ///
+    /// # Errors
+    /// It is refused or cannot be stored, and nothing changed.
+    pub async fn register(&self, def: Definition, replace_checks: bool) -> Result<(), ChangeError> {
+        self.change(move |local, now| local.register(def, replace_checks, Source::Api, now))
+            .await
+    }
+
+    /// Removes the service `id` with its checks.
+    ///
+    /// # Errors
+    /// There is none, or the store fails, and nothing changed.
+    pub async fn deregister(&self, id: &str) -> Result<(), ChangeError> {
+        let id = id.to_owned();
+        self.change(move |local, _| local.deregister(&id)).await
+    }
+
+    /// Removes the check `id`.
+    ///
+    /// # Errors
+    /// There is none, or the store fails, and nothing changed.
+    pub async fn deregister_check(&self, id: &str) -> Result<(), ChangeError> {
+        let id = id.to_owned();
+        self.change(move |local, _| local.deregister_check(&id))
+            .await
+    }
+
+    /// Turns the maintenance mode of the node, or of the `service`, on or off; see
+    /// [`Local::maintenance`].
+    ///
+    /// # Errors
+    /// There is no such service, or the store fails, and nothing changed.
+    pub async fn maintenance(
+        &self,
+        service: Option<&str>,
+        reason: Option<&str>,
+        on: bool,
+    ) -> Result<(), ChangeError> {
+        let (service, reason) = (service.map(str::to_owned), reason.map(str::to_owned));
+        self.change(move |local, _| {
+            let of = service.as_deref().map_or(Target::Node, Target::Service);
+            local.maintenance(of, reason.as_deref(), on)
+        })
+        .await
+    }
+
+    /// A beat of the TTL check `check`; see [`Local::set_status`]. It is on the disk within a second or
+    /// so, and with nothing new within a quarter of its TTL (ruling M9-Q7).
+    ///
+    /// # Errors
+    /// There is no such check, or it has no TTL; or the agent has stopped.
+    pub async fn update_check(
+        &self,
+        check: &str,
+        status: Status,
+        output: &str,
+    ) -> Result<(), ChangeError> {
+        let state = &mut *self.0.state.lock().await;
+        if state.ended {
+            return Err(StoreError::Stopped.into());
+        }
+        let key = fold(check);
+        let before = state.local.check(&key).map_or(0, |c| c.expires);
+        let now = self.now();
+        let change = state.local.set_status(check, status, output, now)?;
+        if !change.quiet {
+            state.unstored.add(&change, false);
+        } else if let Some(c) = state.local.check(&key)
+            && !state.unstored.has_check(&key)
+        {
+            let stored = *state.beaten.entry(key.clone()).or_insert(before);
+            let quarter = i64::try_from(c.ttl().unwrap_or_default().as_millis() / 4);
+            if c.expires.saturating_sub(stored) >= quarter.unwrap_or(i64::MAX) {
+                state.unstored.add_check(key);
+            }
+        }
+        self.states_changed(state, &change, now);
+        Ok(())
+    }
+
+    /// The services and checks as they are now.
+    #[must_use]
+    pub fn local(&self) -> Local {
+        self.0.seen.borrow().clone()
+    }
+
+    /// The group `agent` of `Stats` in `/v1/agent/self` (`http-api.md` §7.6).
+    #[must_use]
+    pub fn counts(&self) -> BTreeMap<&'static str, String> {
+        let local = self.0.seen.borrow();
+        let ttls = local.checks().filter(|(_, c)| c.ttl().is_some()).count();
+        [
+            ("check_monitors", 0),
+            ("check_ttls", ttls),
+            ("checks", local.checks().count()),
+            ("services", local.services().count()),
+        ]
+        .map(|(name, n)| (name, n.to_string()))
+        .into()
+    }
+
+    /// Ends the sync, takes no change any more, and stores all states of checks. The catalog keeps what
+    /// it has. To be called before the node leaves: what a sync wrote after that would stay.
+    pub async fn shutdown(&self) {
+        let ended = self.0.work.shutdown(&**self.0.env.clock(), SHUTDOWN_GRACE);
+        if let Err(e) = ended.await {
+            warn!(error = %e, "agent shutdown"); // unsu text
+        }
+        let state = &mut *self.0.state.lock().await;
+        state.ended = true;
+        for key in std::mem::take(&mut state.beaten).into_keys() {
+            state.unstored.add_check(key);
+        }
+        let stored = state.unstored.store(&self.0.store, &state.local).await;
+        if let Err(e) = stored {
+            error!("the last states of the checks are not stored: {e}"); // unsu text
+        }
+    }
+
+    fn now(&self) -> Now {
+        Now::of(&**self.0.env.clock())
+    }
+
+    /// `least` and a random part of up to `more`.
+    fn drawn(&self, least: Duration, more: Duration) -> Duration {
+        let more = u64::try_from(more.as_millis()).unwrap_or(u64::MAX);
+        least + Duration::from_millis(below(&**self.0.env.rng(), more).unwrap_or_default())
+    }
+
+    /// Makes a change that is on the disk before the answer. In a task of its own, as [`change`] has to
+    /// go to its end when the client hangs up.
+    async fn change(
+        &self,
+        make: impl FnOnce(&mut Local, Now) -> Result<Change, Refusal> + Send + 'static,
+    ) -> Result<(), ChangeError> {
+        let agent = self.clone();
+        let done = tokio::spawn(async move {
+            let state = &mut *agent.0.state.lock().await;
+            if state.ended {
+                return Err(StoreError::Stopped.into());
+            }
+            let now = agent.now();
+            let (local, unstored) = (&mut state.local, &mut state.unstored);
+            let make = |local: &mut Local| make(local, now);
+            let changed = change(&agent.0.store, local, unstored, make).await;
+            if changed.is_err() {
+                agent.0.kept.notify_one();
+            }
+            let changed = changed?;
+            for key in changed.checks.keys() {
+                state.beaten.remove(key);
+            }
+            if changed.urgent {
+                // What was refused before is another entry now.
+                state.refused.retain(|op, _| !concerns(op, &changed));
+            }
+            agent.changed(state, &changed);
+            Ok(())
+        });
+        done.await.map_err(|_| StoreError::Stopped)?
+    }
+
+    /// Shows `state.local`, which `change` made, and has the catalog follow.
+    fn changed(&self, state: &mut State, change: &Change) {
+        self.0.seen.send_replace(state.local.clone());
+        self.0.kept.notify_one();
+        if change.urgent {
+            self.0.due.notify_one();
+        }
+    }
+
+    /// [`Self::changed`] for states of checks: an output alone waits (`agent.md` §2.2).
+    fn states_changed(&self, state: &mut State, change: &Change, now: Now) {
+        if !change.quiet && !change.urgent {
+            let interval = self.0.cfg.check_update_interval;
+            for key in change.checks.keys() {
+                let wait = || now.monotonic + self.drawn(interval / 2, interval);
+                state.outputs.entry(key.clone()).or_insert_with(wait);
+            }
+        }
+        self.changed(state, change);
+    }
+
+    /// Lets the checks run out, stores their states, and says when an output is due. Never ends.
+    async fn keep(self) {
+        let (mut next_store, mut told) = (Duration::ZERO, None);
+        loop {
+            let next = {
+                let state = &mut *self.0.state.lock().await;
+                let now = self.now();
+                let change = state.local.expire(now);
+                if !change.is_empty() {
+                    state.unstored.add(&change, false);
+                    self.states_changed(state, &change, now);
+                }
+                let waiting = state.outputs.len();
+                state.outputs.retain(|_, due| *due > now.monotonic);
+                if state.outputs.len() < waiting {
+                    self.0.due.notify_one();
+                }
+                if !state.unstored.is_empty() && now.monotonic >= next_store {
+                    next_store = now.monotonic + STORE_EVERY;
+                    match state.unstored.store(&self.0.store, &state.local).await {
+                        Ok(stored) => state.beaten.retain(|key, _| !stored.contains(key)),
+                        Err(e) if is_due(&mut told, now) => {
+                            // unsu text
+                            error!("the states of the checks are not stored: {e}");
+                        }
+                        Err(_) => {}
+                    }
+                }
+                let store = (!state.unstored.is_empty()).then_some(next_store);
+                let output = state.outputs.values().min().copied();
+                let next = [state.local.next_expiry(), store, output];
+                next.into_iter().flatten().min()
+            };
+            let sleep = async {
+                match next {
+                    Some(next) => {
+                        let left = next.saturating_sub(self.0.env.clock().monotonic());
+                        let left = left.max(Duration::from_millis(1));
+                        self.0.env.clock().sleep(left).await;
+                    }
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = sleep => {}
+                () = self.0.kept.notified() => {}
+            }
+        }
+    }
+
+    /// Syncs at once, after each change, and now and then. Never ends.
+    // shortcut: each change reads the whole node, twice; upgrade to a sync of the changed entries alone
+    // if an agent with thousands of services has checks that change all the time.
+    async fn follow(self) {
+        // The agent can have written until it was started again.
+        let mut wrote = self.now().monotonic;
+        // The start alone is no trouble: an agent that has just begun may know no server yet.
+        let (mut told, mut took_over) = (Some(wrote), false);
+        let upstream = &self.0.upstream;
+        // One for all rounds: a restore during a sync counts too.
+        let mut user_restores = upstream.server().map(Server::restores);
+        loop {
+            let asked = is_ready(upstream.found());
+            let ended = self.sync(&mut wrote).await;
+            let failed = ended.is_err();
+            match ended {
+                // Its entries are another agent's, so at once, but not for ever.
+                Ok(true) if !std::mem::replace(&mut took_over, true) => continue,
+                Ok(_) => (told, took_over) = (None, false),
+                Err(why) => {
+                    let (services, checks) = {
+                        let local = self.0.seen.borrow();
+                        (local.services().count(), local.checks().count())
+                    };
+                    // unsu text
+                    let text = "the catalog does not follow the services and checks of this agent";
+                    let error = cut(&why);
+                    if is_due(&mut told, self.now()) {
+                        warn!(services, checks, ?error, "{text}");
+                    } else {
+                        debug!(?error, "{text}");
+                    }
+                }
+            }
+            let wait = self.wait(failed).await;
+            // Not if there was somebody all the time, who does not answer.
+            let found = async {
+                if failed && !(asked && is_ready(upstream.found())) {
+                    upstream.found().await;
+                    // Many clients find the same server, and at the same time.
+                    if upstream.server().is_none() {
+                        let more = FOUND_MORE * spread(self.0.gossip.alive());
+                        self.0.env.clock().sleep(self.drawn(FOUND, more)).await;
+                    }
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            };
+            // It wakes no agent of Consul's either (agent.md §3), so a client waits for its time.
+            let restored = async {
+                if let Some(seen) = &mut user_restores
+                    && seen.changed().await.is_ok()
+                {
+                    return;
+                }
+                std::future::pending::<()>().await;
+            };
+            tokio::select! {
+                () = self.0.env.clock().sleep(wait) => {}
+                () = self.0.due.notified() => {}
+                () = found => {}
+                () = restored => {}
+            }
+        }
+    }
+
+    /// How long until the next sync without a reason.
+    async fn wait(&self, failed: bool) -> Duration {
+        if failed {
+            return self.drawn(AGAIN, AGAIN);
+        }
+        let now = self.now().monotonic;
+        let state = self.0.state.lock().await;
+        // While the node is refused, the others are not tried.
+        let node = state.refused.get(&Op::Node);
+        let again = node.or_else(|| state.refused.values().min());
+        let again = again.map(|due| due.saturating_sub(now).max(Duration::from_millis(1)));
+        drop(state);
+        let interval = self.drawn(INTERVAL, INTERVAL * spread(self.0.gossip.alive()));
+        again.map_or(interval, |again| again.min(interval))
+    }
+
+    /// Reads the catalog and makes it agree, but for what is refused. `wrote` is when that was
+    /// last tried. Whether the node was another agent's and is this one's now: the next sync looks
+    /// at its entries.
+    ///
+    /// # Errors
+    /// The catalog could not be read whole, and nothing was written; or there is no server or leader any
+    /// more.
+    async fn sync(&self, wrote: &mut Duration) -> Result<bool, String> {
+        let own = &self.0.own;
+        let mut now = self.now().monotonic;
+        let mut any = now.saturating_sub(*wrote) > LAGS;
+        let mut remote = self.read(any).await?;
+        if any && self.is_about_tags(&remote).await {
+            (now, any) = (self.now().monotonic, false);
+            remote = self.read(false).await?;
+        }
+        // When the leader was asked.
+        let mut asked = (!any).then_some(now);
+        let ops = {
+            let state = &mut *self.0.state.lock().await;
+            let change = state.local.adopt_tags(&remote, own);
+            if !change.is_empty() {
+                state.unstored.add(&change, true);
+                self.changed(state, &change);
+            }
+            let waiting: BTreeSet<_> = state.outputs.keys().cloned().collect();
+            let ops = plan(&state.local, &remote, own, &waiting);
+            let still: BTreeSet<_> = ops.iter().map(refusal).collect();
+            state.refused.retain(|op, _| still.contains(op));
+            ops
+        };
+        for op in ops {
+            let is_node = op == Op::Node;
+            let now = self.now();
+            let drops = matches!(op, Op::DropService(_) | Op::DropCheck(_));
+            let lasts = |at| now.monotonic.saturating_sub(at) <= LOOK_LASTS;
+            if drops && !asked.is_some_and(lasts) {
+                if self.read(false).await?.is_of_another(own) {
+                    return Ok(false);
+                }
+                asked = Some(now.monotonic);
+            }
+            let refusal = refusal(&op);
+            let again = self.0.state.lock().await.refused.get(&refusal).copied();
+            let done = match again {
+                Some(due) if due > now.monotonic => false,
+                _ => {
+                    let written = self.write(&op).await;
+                    *wrote = self.now().monotonic;
+                    match written {
+                        Ok(sent) => {
+                            if drops && sent {
+                                let (entry, name) = (named(&op), cut(remote.name_of(&op)));
+                                // unsu text
+                                let text =
+                                    "removed from the catalog, as this agent does not have it";
+                                info!(?entry, ?name, node = ?own.name, "{text}");
+                            }
+                            self.0.state.lock().await.refused.remove(&refusal);
+                            true
+                        }
+                        // Every other one would wait as long and fail alike.
+                        Err(e) if e == NO_SERVERS || e.ends_with(NO_LEADER) => return Err(e),
+                        Err(e) => {
+                            let what = named(&op);
+                            let error = cut(&e);
+                            // unsu text
+                            let text = "refused by the catalog, and tried again";
+                            if is_node || again.is_none() {
+                                warn!(entry = ?what, removal = drops, node = ?own.name, node_id = own.id, ?error, "{text}");
+                            } else {
+                                debug!(entry = ?what, removal = drops, ?error, "{text}");
+                            }
+                            let due = self.now().monotonic + self.drawn(AGAIN, AGAIN);
+                            self.0.state.lock().await.refused.insert(refusal, due);
+                            false
+                        }
+                    }
+                }
+            };
+            if is_node && !done {
+                // agent.md §8.3
+                return Ok(false);
+            }
+        }
+        Ok(remote.is_of_another(own))
+    }
+
+    /// Whether a sync with `remote` would take over tags from it, or send some to the leader. A server
+    /// that lags has old ones, and then nothing would bring back the new ones.
+    async fn is_about_tags(&self, remote: &Remote) -> bool {
+        let state = self.0.state.lock().await;
+        let local = &state.local;
+        let waiting = state.outputs.keys().cloned().collect();
+        let sends = |op: &Op| {
+            let Op::Put { service, checks } = op else {
+                return false;
+            };
+            let checks = checks.iter().filter_map(|id| local.check(id));
+            let mut services = checks
+                .filter_map(|c| c.service.as_deref())
+                .chain(service.as_deref());
+            services.any(|id| local.has_foreign_tags(id))
+        };
+        local.lacks_tags(remote) || plan(local, remote, &self.0.own, &waiting).iter().any(sends)
+    }
+
+    /// The node in the catalog: of any server if it may be `stale`, else of the leader.
+    async fn read(&self, stale: bool) -> Result<Remote, String> {
+        let request = || {
+            Box::new(NodeSpecificRequest {
+                datacenter: self.0.cfg.datacenter.clone(),
+                node: self.0.own.name.clone(),
+                allow_stale: stale,
+                max_stale_duration: if stale { MAX_STALE } else { 0 },
+                ..NodeSpecificRequest::default()
+            })
+        };
+        let services = self.ask(Request::CatalogNodeServiceList(request())).await?;
+        let checks = self.ask(Request::HealthNodeChecks(request())).await?;
+        Remote::read(&self.0.own.name, services, checks).map_err(|e| e.to_string())
+    }
+
+    async fn ask<T: DeserializeOwned>(&self, request: Request) -> Result<T, String> {
+        let reply = self.call(request).await?;
+        let permit = reply.permit().await;
+        reply.decode(&permit)
+    }
+
+    async fn call(&self, request: Request) -> Result<unsu_server::RawReply, String> {
+        let local = SocketAddr::from(([127, 0, 0, 1], 0));
+        self.0.upstream.call(request, local).await
+    }
+
+    /// Does `op` as [`Local`] is now: what changed since the plan was made is left to the next sync,
+    /// which that change has asked for. Whether something was sent.
+    async fn write(&self, op: &Op) -> Result<bool, String> {
+        let own = &self.0.own;
+        let local = self.local();
+        let gone = |service: &str, check: &str| {
+            Request::CatalogDeregister(Box::new(DeregisterRequest {
+                datacenter: self.0.cfg.datacenter.clone(),
+                node: own.name.clone(),
+                service_id: service.to_owned(),
+                check_id: check.to_owned(),
+                ..DeregisterRequest::default()
+            }))
+        };
+        let request = match op {
+            Op::Node => {
+                let node = self.node(String::new());
+                Request::CatalogRegister(Box::new(node))
+            }
+            Op::DropService(id) if local.service(id).is_none() => gone(id, ""),
+            Op::DropCheck(id) if local.check(id).is_none() => gone("", id),
+            Op::DropService(_) | Op::DropCheck(_) => return Ok(false),
+            Op::Put { service, checks } => {
+                let put = self.put(&local, service.as_deref(), checks).await;
+                return put.map(|()| true);
+            }
+        };
+        self.call(request).await.map(|_| true)
+    }
+
+    /// The fields of the node that every registration has (`agent.md` §3).
+    fn node(&self, token: String) -> RegisterRequest {
+        let own = &self.0.own;
+        RegisterRequest {
+            datacenter: self.0.cfg.datacenter.clone(),
+            node: own.name.clone(),
+            id: own.id.clone(),
+            address: own.address.clone(),
+            node_meta: Some(own.meta.clone()),
+            tagged_addresses: Some(own.tagged_addresses.clone()),
+            token,
+            ..RegisterRequest::default()
+        }
+    }
+
+    /// Registers `service` and `checks`, each check with its service (`agent.md` §2.1): one request for
+    /// all that have the same token, or more if that is too large.
+    async fn put(
+        &self,
+        local: &Local,
+        service: Option<&str>,
+        checks: &[String],
+    ) -> Result<(), String> {
+        let mut parts: BTreeMap<(Option<String>, String), Vec<HealthCheck>> = BTreeMap::new();
+        if let Some(s) = service.and_then(|id| local.service(id)) {
+            let key = (Some(fold(&s.service.id)), s.token.expose().to_owned());
+            parts.insert(key, Vec::new());
+        }
+        for id in checks {
+            if let (Some(c), Some(sent)) = (local.check(id), local.sent_check(id, &self.0.own.name))
+            {
+                let key = (c.service.clone(), c.token.expose().to_owned());
+                parts.entry(key).or_default().push(sent);
+            }
+        }
+        for ((service, token), checks) in parts {
+            let service = service.and_then(|id| local.sent_service(&id)).map(Box::new);
+            let mut left = vec![checks];
+            while let Some(mut checks) = left.pop() {
+                let half = checks.len() / 2;
+                let one = checks.len() == 1;
+                let mut request = RegisterRequest {
+                    service: service.clone(),
+                    skip_node_update: true,
+                    ..self.node(token.clone())
+                };
+                if one {
+                    request.check = checks.first().cloned().map(Box::new);
+                } else if !checks.is_empty() {
+                    request.checks = Some(checks.clone());
+                }
+                let put = self.call(Request::CatalogRegister(Box::new(request))).await;
+                let too_large = |e: &str| {
+                    [REQUEST_TOO_LARGE, TOO_MANY_VALUES]
+                        .iter()
+                        .any(|t| e.ends_with(t))
+                };
+                match put {
+                    Ok(_) => {}
+                    Err(e) if half > 0 && too_large(&e) => {
+                        left.push(checks.split_off(half));
+                        left.push(checks);
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What the refusal of `op` is kept under: which checks go with a service changes with their states.
+fn refusal(op: &Op) -> Op {
+    let mut op = op.clone();
+    if let Op::Put {
+        service: Some(_),
+        checks,
+    } = &mut op
+    {
+        checks.clear();
+    }
+    op
+}
+
+/// Whether `op`, a [`refusal`], is about something in `change`.
+fn concerns(op: &Op, change: &Change) -> bool {
+    let service = |id: &str| {
+        let key = fold(id);
+        let mut checks = change.checks.values().flatten();
+        change.services.contains_key(&key) || checks.any(|c| c.service.as_ref() == Some(&key))
+    };
+    let check = |id: &str| change.checks.contains_key(&fold(id));
+    match op {
+        Op::Node => false,
+        Op::Put {
+            service: of,
+            checks,
+        } => of.as_deref().is_some_and(service) || checks.iter().any(|id| check(id)),
+        Op::DropService(id) => service(id),
+        Op::DropCheck(id) => check(id),
+    }
+}
+
+/// What the log calls `op`.
+fn named(op: &Op) -> String {
+    match op {
+        Op::Node => "node".to_owned(),
+        Op::Put {
+            service: Some(id), ..
+        }
+        | Op::DropService(id) => format!("service {id}"),
+        Op::Put { checks, .. } => format!("check {}", checks.join(", ")),
+        Op::DropCheck(id) => format!("check {id}"),
+    }
+}
+
+/// A server's text as it is logged: it can quote names whole. To be logged with `?`.
+fn cut(text: &str) -> String {
+    format!("{text:.512}")
+}
+
+/// Whether the log should have a trouble at `now` that it had at `told`.
+fn is_due(told: &mut Option<Duration>, now: Now) -> bool {
+    let due = told.is_none_or(|at| now.monotonic.saturating_sub(at) >= TELL_EVERY);
+    if due {
+        *told = Some(now.monotonic);
+    }
+    due
+}
+
+/// Whether `future` ends without a wait.
+fn is_ready(future: impl Future<Output = ()>) -> bool {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    std::pin::pin!(future).poll(&mut cx).is_ready()
+}
+
+/// How often [`INTERVAL`] is in the random part of the full sync, with `alive` members (`agent.md`
+/// §2.3): once up to 128, twice up to 256, and once more for each doubling.
+fn spread(alive: usize) -> u32 {
+    match alive.saturating_sub(1).checked_ilog2() {
+        Some(log) if log >= 7 => log - 5,
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests;

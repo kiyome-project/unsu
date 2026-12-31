@@ -176,8 +176,18 @@ pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
 #[derive(Clone, Default)]
 pub struct TapNet(Option<(Frames, Accepted)>, Dials);
 
-/// The address that refuses a host's dials, if one does, and how many it refused.
-pub type Dials = Arc<Mutex<(Option<String>, usize)>>;
+/// What is wrong with the connections that a host dials.
+#[derive(Default)]
+pub struct Dialled {
+    /// The address whose dials fail, and after how long.
+    pub fails: Option<(String, Duration)>,
+    /// How many did.
+    pub failed: usize,
+    /// The next answer to arrive is lost, and its connection with it, a second later.
+    pub breaks: bool,
+}
+
+pub type Dials = Arc<Mutex<Dialled>>;
 
 impl Net for TapNet {
     type Stream = Tap;
@@ -186,18 +196,22 @@ impl Net for TapNet {
     async fn accept(&self, l: &Self::Listener) -> io::Result<(Tap, SocketAddr)> {
         let (io, peer) = TurmoilNet.accept(l).await?;
         let taps = self.0.clone().map(|(f, a)| (f, a, peer.ip()));
-        Ok((Tap::new(io, taps), peer))
+        Ok((Tap::new(io, taps, None), peer))
     }
 
     async fn connect(&self, addr: &str) -> io::Result<Tap> {
-        {
+        let fails = {
             let mut dials = self.1.lock().unwrap();
-            if dials.0.as_deref() == Some(addr) {
-                dials.1 += 1;
-                return Err(io::ErrorKind::ConnectionRefused.into());
-            }
+            let fails = dials.fails.clone().filter(|(to, _)| to == addr);
+            dials.failed += usize::from(fails.is_some());
+            fails
+        };
+        if let Some((_, after)) = fails {
+            tokio::time::sleep(after).await;
+            return Err(io::ErrorKind::ConnectionRefused.into());
         }
-        Ok(Tap::new(TurmoilNet.connect(addr).await?, None))
+        let io = TurmoilNet.connect(addr).await?;
+        Ok(Tap::new(io, None, Some(self.1.clone())))
     }
 }
 
@@ -205,14 +219,22 @@ pub struct Tap {
     io: turmoil::net::TcpStream,
     taps: Option<(Frames, Accepted, IpAddr)>,
     head: Vec<u8>,
+    dials: Option<Dials>,
+    broken: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl Tap {
-    fn new(io: turmoil::net::TcpStream, taps: Option<(Frames, Accepted, IpAddr)>) -> Self {
+    fn new(
+        io: turmoil::net::TcpStream,
+        taps: Option<(Frames, Accepted, IpAddr)>,
+        dials: Option<Dials>,
+    ) -> Self {
         Self {
             io,
             taps,
             head: Vec::new(),
+            dials,
+            broken: None,
         }
     }
 }
@@ -224,7 +246,17 @@ impl AsyncRead for Tap {
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
+        if let Some(broken) = &mut self.broken {
+            let broken = broken.as_mut().poll(cx);
+            return broken.map(|()| Err(io::ErrorKind::ConnectionReset.into()));
+        }
         let r = Pin::new(&mut self.io).poll_read(cx, buf);
+        let dials = self.dials.as_ref().filter(|_| r.is_ready());
+        if dials.is_some_and(|d| std::mem::take(&mut d.lock().unwrap().breaks)) {
+            buf.set_filled(before);
+            self.broken = Some(Box::pin(tokio::time::sleep(Duration::from_secs(1))));
+            return self.poll_read(cx, buf);
+        }
         if self.taps.is_some() && self.head.len() < HEAD {
             let new = &buf.filled()[before..];
             let take = new.len().min(HEAD - self.head.len());

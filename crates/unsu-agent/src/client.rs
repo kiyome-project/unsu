@@ -292,6 +292,11 @@ impl Client {
         }
     }
 
+    /// Ends once this agent knows a server.
+    pub(crate) async fn found(&self) {
+        self.0.servers.found().await;
+    }
+
     /// Closes the connection to each server that is gone from the pool, also one without a call under
     /// way: if the server comes back it could be dead, and a write on it lost.
     pub(crate) async fn close_gone(self, stop: CancellationToken) {

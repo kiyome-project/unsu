@@ -131,8 +131,11 @@ fn server(dir: &TempDir) -> Agent {
 fn a_client_agent_answers_from_its_server() {
     let dir = tempfile::tempdir().unwrap();
     let s = server(&dir);
-    let mut c = client_of(&s, &[], dir.path());
+    let mut c = client_of(&s, &["-node-meta=rack:r1"], dir.path());
 
+    wait_until("the metadata of the node", BOUND, || {
+        get(&s, "/v1/catalog/node/c1")["Node"]["Meta"]["rack"] == "r1"
+    });
     // http-api.md §4.6
     assert_eq!(put(&c, "/v1/kv/a", &json!(1)), true);
     let read = send(&c, "GET", "/v1/kv/a", b"");

@@ -162,6 +162,13 @@ impl Servers {
         self.0.borrow().servers.len()
     }
 
+    /// Ends once there is a server to ask.
+    pub(crate) async fn found(&self) {
+        let mut order = self.0.subscribe();
+        // The sender lives as long as `self`.
+        let _ = order.wait_for(|order| !order.servers.is_empty()).await;
+    }
+
     /// Goes on to the next server if `addr` is the one asked now: whoever failed there before
     /// changes nothing.
     pub(crate) fn failed(&self, addr: &str) {

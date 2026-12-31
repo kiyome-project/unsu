@@ -92,6 +92,22 @@ impl Upstream {
         }
     }
 
+    /// Ends once there is somebody to ask: a client knows a server, a server its leader.
+    pub(crate) async fn found(&self) {
+        match self {
+            Self::Server(server) => {
+                let mut metrics = server.metrics();
+                while server.leader_addr().is_none() {
+                    if metrics.changed().await.is_err() {
+                        // Raft stopped, and the agent follows.
+                        std::future::pending::<()>().await;
+                    }
+                }
+            }
+            Self::Client(client) => client.found().await,
+        }
+    }
+
     /// The server that this agent is, for what reads its state.
     #[must_use]
     pub fn server(&self) -> Option<&Server> {

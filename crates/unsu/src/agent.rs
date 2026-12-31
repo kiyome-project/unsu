@@ -24,7 +24,7 @@ use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{error, info, warn};
-use unsu_agent::{ClientNode, ClientOptions, Upstream};
+use unsu_agent::{ClientNode, ClientOptions, Own, RedbStore, Upstream};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
 use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
@@ -123,7 +123,7 @@ pub(crate) struct Args {
     /// The ID of this node, a UUID; a random one that the data directory keeps by default
     #[arg(long, value_name = "UUID")]
     node_id: Option<String>,
-    /// Metadata of this node; repeatable; no effect yet
+    /// Metadata of this node; repeatable
     #[arg(long, value_name = "KEY:VALUE")]
     node_meta: Vec<String>,
     /// The datacenter of this node
@@ -712,6 +712,8 @@ fn kind(config: &Config) -> &'static str {
 pub(crate) struct Agent {
     config: Arc<Config>,
     node: Node,
+    /// Its services and checks.
+    own: unsu_agent::Agent,
     http: HttpServer,
     dns: DnsServer,
     /// Logs the line of the start.
@@ -732,6 +734,10 @@ impl Agent {
         // Before anything is written or a port is bound.
         let tls = unsu_config::https_tls(&config)?;
         Dns::check(&config)?;
+        // Before the node ID is there, which tells the store that the agent has run before.
+        let of = dir.ok_or(StartError::NoDataDir)?;
+        let store =
+            RedbStore::open(of).map_err(|e| anyhow!("data directory {}: {e}", of.display()))?;
         let opts = Options::from_config(&config, &env)?;
         let ports = config.ports;
         let lan = config.serf_lan.unwrap_or(config.bind_addr);
@@ -755,8 +761,27 @@ impl Agent {
             dns_udp.push(listen_dns(addr, v6_only).await?);
         }
         let (id, advertise, rpc) = opts.identity();
+        let own = Own::new(&config, id);
         let node = Box::pin(opts.start(sockets, env.clone())).await?;
         let node = node.map_err(|e| named(e, dir))?;
+        // shortcut: `service` and `check` of the config files have no effect, until M9 Task 10.
+        let definitions = Vec::new();
+        let (upstream, about) = (node.upstream(), (Arc::clone(&config), own));
+        let own = unsu_agent::Agent::start(
+            upstream,
+            Arc::new(store),
+            definitions,
+            about,
+            node.gossip(),
+            env.clone(),
+        );
+        let own = match own.await {
+            Ok(own) => own,
+            Err(e) => {
+                node.shutdown(false).await;
+                return Err(e.into());
+            }
+        };
         let on = [&http, &https, &dns_tcp].map(|bound| addresses(bound));
         let off =
             |addr: Option<SocketAddr>| addr.map_or_else(|| "off".to_owned(), |a| a.to_string());
@@ -791,6 +816,7 @@ impl Agent {
         Ok(Self {
             config,
             node,
+            own,
             http,
             dns,
             started,
@@ -815,9 +841,10 @@ impl Agent {
             _ = fatal.wait_for(Option::is_some) => false,
         };
         // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
-        // The node ends no blocked read.
+        // The node ends no blocked read. The services before the node, which removes them if it leaves.
         let stop = async {
             tokio::join!(self.http.shutdown(), self.dns.shutdown());
+            self.own.shutdown().await;
             self.node.shutdown(leave).await;
         };
         tokio::select! {

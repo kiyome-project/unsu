@@ -36,6 +36,8 @@ pub struct Config {
     pub node_id: Option<String>,
     /// `node_meta` (§5.1).
     pub node_meta: BTreeMap<String, String>,
+    /// `tagged_addresses` (§5.1), without the four that the agent writes itself.
+    pub tagged_addresses: BTreeMap<String, String>,
     /// `bind_addr` (§4).
     pub bind_addr: IpAddr,
     /// `advertise_addr` (§5.1); unset follows the bind address.
@@ -89,6 +91,9 @@ pub struct Config {
     pub performance: Performance,
     /// `limits` (§5.7, ruling M4c-Q10).
     pub limits: Limits,
+    /// `check_update_interval`, 5 min (`golden/server.json`): how long a new output of a check waits
+    /// for the catalog, half of it more or less (`agent.md` §2.2). A negative one counts as 0.
+    pub check_update_interval: Duration,
     /// `session_ttl_min` (§9.2); unset, 0 and below mean 10 s (server.md §6.1; ruling M4d-Q102).
     /// Above 24 h, the largest TTL, it leaves no TTL that a session can have.
     pub session_ttl_min: Option<Duration>,
@@ -836,21 +841,25 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
     })
 }
 
-/// Refuses `tagged_addresses` that a server would refuse in the agent's registration, which has
-/// these and the four of the agent itself (config.md §5.1).
+/// The `tagged_addresses` without the four of the agent itself, which have no effect (config.md §5.1).
+/// Refuses what a server would refuse in the agent's registration, which has these and the four.
 // ruling: M5-Q72
-fn check_tagged_addresses(addresses: &BTreeMap<String, String>) -> Result<(), ConfigError> {
-    let own = |name: &str| matches!(name, "lan" | "wan" | "lan_ipv4" | "wan_ipv4");
-    let used = || addresses.iter().filter(|(name, _)| !own(name));
+fn tagged_addresses(
+    mut used: BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, ConfigError> {
+    used.retain(|name, _| !matches!(&**name, "lan" | "wan" | "lan_ipv4" | "wan_ipv4"));
     // unsu text
     let refused = |text| Err(ConfigError::Invalid(format!("tagged_addresses: {text}")));
-    if used().count() > 60 {
+    if used.len() > 60 {
         return refused("at most 60 are allowed besides lan, wan, lan_ipv4 and wan_ipv4");
     }
-    if used().any(|(name, value)| name.len() > 128 || value.len() > 512) {
+    if used
+        .iter()
+        .any(|(name, value)| name.len() > 128 || value.len() > 512)
+    {
         return refused("a name has at most 128 bytes and a value at most 512");
     }
-    Ok(())
+    Ok(used)
 }
 
 /// The hostname, the default `node_name` (config.md §5.1).
@@ -1206,7 +1215,7 @@ pub(crate) fn build(
         // config.md §5.1
         return Err(ConfigError::Invalid(format!("node_meta invalid: {why}")));
     }
-    check_tagged_addresses(&t.str_map("tagged_addresses"))?;
+    let tagged_addresses = tagged_addresses(t.str_map("tagged_addresses"))?;
 
     // Warnings, as `consul validate` prints them (config.md §2, §9.2, §9.8).
     if !node_name
@@ -1240,6 +1249,7 @@ pub(crate) fn build(
         node_name,
         node_id: t.str("node_id").map(str::to_owned),
         node_meta,
+        tagged_addresses,
         bind_addr,
         advertise_addr,
         advertise_addr_wan,
@@ -1306,6 +1316,9 @@ pub(crate) fn build(
                 RESTORE_MAX_ELEMENTS_CEILING,
             )?,
         },
+        check_update_interval: t
+            .dur("check_update_interval")?
+            .unwrap_or(Duration::from_secs(300)),
         // ruling: M4d-Q102
         session_ttl_min: t.dur("session_ttl_min")?.filter(|d| !d.is_zero()),
         acl_enabled: t.bool("acl.enabled").unwrap_or(false),

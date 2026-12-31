@@ -545,10 +545,12 @@ fn the_metadata_of_the_agent_is_limited() {
         ("wan_ipv4", ""),
     ];
     let allowed = [&many[..58], &own, &[("a b", ""), (&k129[1..], &v513[1..])]].concat();
-    assert_eq!(
-        load(&tagged(&allowed)).unwrap().ignored,
-        ["tagged_addresses"]
-    );
+    let loaded = load(&tagged(&allowed)).unwrap();
+    assert_eq!(loaded.ignored, [""; 0]);
+    // The four of the agent itself have no effect (config.md §5.1).
+    let mut names = loaded.config.tagged_addresses.keys();
+    assert_eq!(loaded.config.tagged_addresses.len(), 60);
+    assert!(!names.any(|name| own.iter().any(|(own, _)| name == own)));
     assert_eq!(
         err(&tagged(&many[..61])),
         "tagged_addresses: at most 60 are allowed besides lan, wan, lan_ipv4 and wan_ipv4"

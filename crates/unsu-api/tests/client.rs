@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use support::{Act, Seen, Server, answer, ok, tunnel};
+use tokio::io::AsyncReadExt as _;
 use unsu_api::{Client, Error, KvDelete, KvPut, Query, Secret, Settings};
 
 fn at(address: &impl ToString) -> Settings {
@@ -118,19 +119,25 @@ async fn a_lost_answer_is_not_a_refusal() {
     }
 }
 
-/// Runs `call` until the server has its request, then lets the time jump: `call` has to end at
-/// `quiet`, less what it had waited before and up to a second more.
+/// Ends once `server` has a request.
+async fn asked(server: &Server) {
+    while server.seen().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Runs `call` until `last` ends, after which nothing arrives any more, then lets the time jump:
+/// `call` has to end at `quiet`, less what it had waited before and up to a second more. What is
+/// still on its way in a socket then comes late, as the time does not wait for it.
 async fn silence<T: std::fmt::Debug>(
-    server: &Server,
+    last: impl Future<Output = ()>,
     quiet: Duration,
     call: impl Future<Output = Result<T, Error>>,
 ) -> Result<T, Error> {
     tokio::pin!(call);
-    while server.seen().is_empty() {
-        tokio::select! {
-            got = &mut call => panic!("too early: {got:?}"),
-            () = tokio::time::sleep(Duration::from_millis(5)) => {}
-        }
+    tokio::select! {
+        got = &mut call => panic!("too early: {got:?}"),
+        () = last => {}
     }
     tokio::time::pause();
     let start = tokio::time::Instant::now();
@@ -149,7 +156,7 @@ async fn silence_ends() {
     let any = Query::default();
     let seconds = Duration::from_secs;
     let s = server();
-    let text = lost(silence(&s, seconds(60), put(&client(&s))).await);
+    let text = lost(silence(asked(&s), seconds(60), put(&client(&s))).await);
     assert!(text.ends_with(": no answer in time"), "{text}");
     assert_eq!(s.seen().len(), 1);
 
@@ -158,13 +165,13 @@ async fn silence_ends() {
         wait: Some((5, seconds(100))),
         ..Query::default()
     };
-    lost(silence(&s, seconds(137), client(&s).kv_get("k", &query)).await);
+    lost(silence(asked(&s), seconds(137), client(&s).kv_get("k", &query)).await);
     assert_eq!(s.lines(), ["GET /v1/kv/k?index=5&wait=100000ms"]);
 
     let s = server();
     let c = client(&s);
     let save = c.snapshot_save(&any, tokio::io::sink());
-    let text = lost(silence(&s, seconds(900), save).await);
+    let text = lost(silence(asked(&s), seconds(900), save).await);
     assert!(
         text.ends_with("/v1/snapshot\": no byte for 900 s"),
         "{text}"
@@ -175,8 +182,10 @@ async fn silence_ends() {
         "HTTP/1.1 200 OK\r\nX-Consul-Index: 7\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n";
     let s = Server::start(move |_, _| Act::Keep(begun.into()));
     let c = client(&s);
-    let save = c.snapshot_save(&any, tokio::io::sink());
-    let e = silence(&s, seconds(900), save).await.expect_err("silent");
+    let (to, mut got) = tokio::io::duplex(8);
+    let save = c.snapshot_save(&any, to);
+    let byte = async { assert_eq!(got.read_u8().await.expect("a byte"), b'a') };
+    let e = silence(byte, seconds(900), save).await.expect_err("silent");
     assert!(matches!(e, Error::File(_)), "{e:?}");
 
     let s = server();
@@ -184,7 +193,7 @@ async fn silence_ends() {
     file.write_all(b"archive").expect("written");
     let c = client(&s);
     let restore = c.snapshot_restore(file, 7, &any);
-    let text = lost(silence(&s, seconds(900), restore).await);
+    let text = lost(silence(asked(&s), seconds(900), restore).await);
     assert!(text.starts_with("Put \"http://"), "{text}");
     assert_eq!(s.seen()[0].body, b"archive");
 }

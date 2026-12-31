@@ -58,14 +58,14 @@ pub(crate) const WAN_TAG: &str = "unsu_wan";
 
 /// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
 /// that a client agent has.
-fn agent_tags(cfg: &Config, node_id: uuid::Uuid) -> BTreeMap<String, String> {
+fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
     // ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
     // unset or empty one is `00000000`.
     let rev: Option<String> = option_env!("UNSU_REVISION")
         .filter(|r| !r.is_empty())
         .map(|r| r.chars().take(8).collect());
     let role = if cfg.server { SERVER_ROLE } else { CLIENT_ROLE };
-    [
+    let mut tags: BTreeMap<_, _> = [
         ("role", role.to_owned()),      // §4 role
         ("dc", cfg.datacenter.clone()), // §4 dc
         ("segment", String::new()),     // §4 segment: empty in CE
@@ -82,14 +82,19 @@ fn agent_tags(cfg: &Config, node_id: uuid::Uuid) -> BTreeMap<String, String> {
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
-    .collect()
+    .collect();
+    // ruling: M8-Q29
+    if let Some(ip) = cfg.advertise_addr_wan.filter(|_| !wan) {
+        tags.insert(WAN_TAG.to_owned(), ip.to_canonical().to_string());
+    }
+    tags
 }
 
 /// The tags of a server's LAN pool, or with `wan` its WAN pool (`gossip.md` §4, server
 /// columns), with [`UNSU_TAG`] (ruling M4d-Q10).
 #[must_use]
 pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
-    let mut t = agent_tags(cfg, node_id);
+    let mut t = agent_tags(cfg, node_id, wan);
     let mut set = |k: &str, v: String| t.insert(k.to_owned(), v);
     set("raft_vsn", "3".to_owned()); // §4 raft_vsn
     set("port", cfg.ports.server.to_string()); // §4 port
@@ -104,10 +109,6 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
     }
     if !wan && cfg.ports.serf_wan > 0 {
         set("wan_join_port", cfg.ports.serf_wan.to_string()); // §4 wan_join_port, LAN only
-    }
-    // ruling: M8-Q29
-    if let Some(ip) = cfg.advertise_addr_wan.filter(|_| !wan) {
-        set(WAN_TAG, ip.to_canonical().to_string());
     }
     // ruling: M4d-Q25
     if cfg.bootstrap_expect >= 2 {
@@ -350,7 +351,7 @@ fn pool_config(
     let mut tags = if cfg.server {
         server_tags(cfg, node_id, wan)
     } else {
-        agent_tags(cfg, node_id)
+        agent_tags(cfg, node_id, wan)
     };
     if cfg.server && !wan {
         // Room for the group ID: a server that could not announce it later would pass for one
