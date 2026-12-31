@@ -5,7 +5,7 @@ use std::path::Path;
 use proptest::prelude::*;
 use serde_json::{Value as Json, json};
 use unsu_structs as state;
-use unsu_testkit::recorded_message;
+use unsu_testkit::{recorded_message, recorded_values};
 
 use super::*;
 
@@ -102,20 +102,6 @@ fn fields(path: &str, mut bytes: &[u8], out: &mut Vec<(String, Json)>) {
     }
 }
 
-/// `name`, `between`, then a JSON value, as often as they follow each other after a comma.
-fn pairs(mut text: &str, between: &str) -> Vec<(String, Json)> {
-    let mut out = Vec::new();
-    while let Some((name, value)) = text.split_once(between) {
-        let mut values = serde_json::Deserializer::from_str(value).into_iter::<Json>();
-        out.push((name.to_owned(), values.next().unwrap().unwrap()));
-        text = value[values.byte_offset()..].trim_start_matches(", ");
-        if text.starts_with(';') {
-            break;
-        }
-    }
-    out
-}
-
 /// The fields of `a` that `b` does not have, by path.
 fn more(a: &[(String, Json)], b: &[(String, Json)]) -> Vec<(String, Json)> {
     let mut left = b.to_vec();
@@ -166,7 +152,7 @@ fn recorded_fields_have_their_numbers() {
             continue;
         }
         let mut instance = base.clone();
-        for (path, value) in pairs(catalog, "=") {
+        for (path, value) in recorded_values(catalog, "=").unwrap() {
             let (part, rest) = path.split_once('.').unwrap();
             let mut at = match part {
                 "Service" => &mut instance["Service"],
@@ -178,7 +164,7 @@ fn recorded_fields_have_their_numbers() {
             *at = value;
         }
         let (added, gone) = message.split_once("; without ").unwrap_or((message, ""));
-        let mut added = pairs(added, ": ");
+        let mut added = recorded_values(added, ": ").unwrap();
         // prost leaves out an empty value of a map, which every reader takes for the same.
         added.retain(|field| *field != ("2.2.6.2".to_owned(), json!("{}")));
         added.sort_by(|a, b| a.0.cmp(&b.0));

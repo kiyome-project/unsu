@@ -13,6 +13,7 @@ mod client;
 mod support;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use client::{Stream, connect, service, up};
@@ -22,77 +23,108 @@ use serde_json::{Value as Json, json};
 use support::{Cluster, Opts, addr, enc, rpc};
 use unsu_rpc::subscribe::Payload;
 use unsu_server::chosen;
+use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{
     CheckServiceNode, IndexedCheckServiceNodes, RegisterRequest, ServiceSpecificRequest,
 };
+use unsu_testkit::recorded_values;
 
-/// A registration with every field that a stream can carry. Not in it, as no stream has it
-/// (`agent.md` §11.1): `Connect.SidecarService`, `Proxy.MutualTLSMode`, `IngressHosts` of an
-/// upstream, `LocallyRegisteredAsSidecar`; and what a server refuses: `AI`, `PeerName`, `Partition`.
+/// What Consul's catalog had of each field of a service and of a check, registered one at a time, in one
+/// service and one check.
+fn recorded() -> [Json; 2] {
+    let log = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/server/m10/logs/b4-1.txt");
+    let log = std::fs::read_to_string(log).unwrap();
+    let mut both = json!({});
+    let fields = log.split("=== ");
+    let fields = fields.filter(|part| part.starts_with("every field of a "));
+    for line in fields.flat_map(str::lines) {
+        let Some((_, catalog)) = line.split_once("; in the catalog: ") else {
+            continue;
+        };
+        // Refused, or not kept.
+        if catalog.starts_with("no") {
+            continue;
+        }
+        for (path, value) in recorded_values(catalog, "=").unwrap() {
+            let whole = path
+                .rsplit('.')
+                .fold(value, |value, key| json!({key: value}));
+            add(&mut both, whole);
+        }
+    }
+    ["Service", "Check"].map(|part| both[part].take())
+}
+
+/// Puts into `to` what it lacks of `more`. A list of structures has one.
+fn add(to: &mut Json, more: Json) {
+    match (to, more) {
+        (Json::Object(to), Json::Object(more)) => {
+            for (key, value) in more {
+                match to.get_mut(&key) {
+                    Some(to) => add(to, value),
+                    None => drop(to.insert(key, value)),
+                }
+            }
+        }
+        (Json::Array(to), Json::Array(mut more)) if to[0].is_object() => {
+            add(&mut to[0], more[0].take());
+        }
+        (to, more) if [json!(null), json!(""), json!(false)].contains(to) => *to = more,
+        _ => {}
+    }
+}
+
+/// A registration with every field that a stream can carry: the recorded ones, and those that were
+/// refused alone. Not in it, as no stream has it (`agent.md` §11.1): `Connect.SidecarService`,
+/// `Proxy.MutualTLSMode`, `IngressHosts` of an upstream, `LocallyRegisteredAsSidecar`; and what a server
+/// refuses: `AI`, `PeerName`, `Partition`.
 fn whole() -> Json {
-    let config = json!({
-        "a": 1.5, "b": -3.0, "c": "text", "d": true, "e": null,
-        "f": {"g": [1.0, "x", {"h": false}], "i": {}}, "j": [[], [null]],
-    });
-    let port = |name: &str, default| json!({"Name": name, "Port": 7000, "Default": default});
-    let check = |id: &str, service: &str, status: &str| {
-        json!({
-            "Node": "n", "CheckID": id, "Name": "of it", "Status": status, "Notes": "notes",
-            "Output": "out\nput", "ServiceID": service, "ServiceName": "web",
-            "ServiceTags": ["v1", ""], "Type": "http", "Interval": "10s", "Timeout": "1.5s",
-            "ExposedPort": 21500,
-            "Definition": {
-                "HTTP": "http://x", "TLSSkipVerify": true, "Header": {"A": ["1", "2"], "B": ["3"]},
-                "Method": "PUT", "TCP": "x:1", "Interval": 10_000_000_001_u64,
-                "Timeout": 1_500_000_000_u64, "DeregisterCriticalServiceAfter": 60_000_000_000_u64,
-                "OutputMaxSize": 4096, "ScriptArgs": ["a", "b"], "DockerContainerID": "c",
-                "Shell": "sh", "GRPC": "x:2", "GRPCUseTLS": true, "AliasNode": "n2",
-                "AliasService": "s2", "TTL": -1_500_000_000_i64, "Body": "{}",
-                "TLSServerName": "name", "H2PING": "x:3", "H2PingUseTLS": true,
-                "DisableRedirects": true, "UDP": "x:4", "OSService": "svc", "TCPUseTLS": true,
-                "SessionName": "session",
-            },
-        })
+    let [mut service, mut check] = recorded();
+    for (path, value) in [
+        ("ID", json!("web")),
+        ("Service", json!("web")),
+        ("Port", json!(80)),
+        ("Tags", json!(["v1", "", "v2"])),
+    ] {
+        service[path] = value;
+    }
+    service["Meta"]["y"] = "".into();
+    service["Connect"]["Native"] = true.into();
+    service["Locality"]["Zone"] = "z2".into();
+    service["Weights"]["Warning"] = 3.into();
+    let proxy = &mut service["Proxy"];
+    for of in [
+        "/Config",
+        "/Upstreams/0/Config",
+        "/EnvoyExtensions/0/Arguments",
+    ] {
+        proxy.pointer_mut(of).unwrap()["nested"] = json!([[], [null, {"h": false}]]);
+    }
+    let definition = &mut check["Definition"];
+    // The catalog answers with texts, and a registration at the RPC port has numbers.
+    for of in ["Interval", "Timeout", "DeregisterCriticalServiceAfter"] {
+        let text = definition[of].as_str().unwrap();
+        definition[of] = parse_go_signed(text).unwrap().into();
+    }
+    definition["TTL"] = (-1_500_000_000).into();
+    definition["Header"]["B"] = json!(["3"]);
+    let check = |id: &str, service: &str| {
+        let mut check = check.clone();
+        for (of, value) in [
+            ("Node", "n"),
+            ("CheckID", id),
+            ("ServiceID", service),
+            ("ServiceName", "web"),
+        ] {
+            check[of] = value.into();
+        }
+        check
     };
-    let proxy = json!({
-        "DestinationServiceName": "db", "DestinationServiceID": "db1",
-        "LocalServiceAddress": "127.0.0.1", "LocalServicePort": 8080,
-        "LocalServiceSocketPath": "/run/l", "Mode": "transparent", "Config": config,
-        "LocalServicePorts": [port("main", true)],
-        "MeshGateway": {"Mode": "local"},
-        "TransparentProxy": {"OutboundListenerPort": 15001, "DialedDirectly": true},
-        "Expose": {"Checks": true, "Paths": [{"ListenerPort": 1, "Path": "/p",
-            "LocalPathPort": 2, "Protocol": "http2", "ParsedFromCheck": true}]},
-        "AccessLogs": {"Enabled": true, "DisableListenerLogs": true, "Type": "file",
-            "Path": "/log", "JSONFormat": "{}", "TextFormat": "%X"},
-        "EnvoyExtensions": [{"Name": "lua", "Required": true, "Arguments": config,
-            "ConsulVersion": ">1", "EnvoyVersion": ">2"}],
-        "Upstreams": [{
-            "DestinationType": "service", "DestinationNamespace": "ns",
-            "DestinationName": "up", "Datacenter": "dc2", "LocalBindAddress": "127.0.0.2",
-            "LocalBindPort": 9000, "Config": config, "MeshGateway": {"Mode": "remote"},
-            "CentrallyConfigured": true, "LocalBindSocketPath": "/run/u",
-            "LocalBindSocketMode": "0600", "DestinationPartition": "part",
-            "DestinationPeer": "peer", "DestinationPort": "main",
-        }],
-    });
     json!({
         "ID": "00000000-0000-4000-8000-000000000001", "Node": "n", "Address": "192.0.2.1",
         "Datacenter": "dc1", "TaggedAddresses": {"lan": "192.0.2.1", "wan": "198.51.100.1"},
         "NodeMeta": {"rack": "r1", "b": "", "a": "x"}, "Locality": {"Region": "r", "Zone": "z"},
-        "Service": {
-            "Kind": "ingress-gateway", "ID": "web", "Service": "web",
-            "Tags": ["v1", "", "v2"], "Address": "192.0.2.9", "Meta": {"z": "1", "y": ""},
-            "Port": 80, "SocketPath": "/run/s", "EnableTagOverride": true,
-            "Weights": {"Passing": 7, "Warning": 3}, "Locality": {"Region": "r2", "Zone": "z2"},
-            "TaggedAddresses": {"lan": {"Address": "192.0.2.9", "Port": 81},
-                "wan": {"Address": "198.51.100.9", "Port": 82}},
-            "Ports": [port("main", true), port("other", false)],
-            "Connect": {"Native": true,
-                "PeerMeta": {"SNI": ["s"], "SpiffeID": ["i", "j"], "Protocol": "http"}},
-            "Proxy": proxy,
-        },
-        "Checks": [check("up", "", "passing"), check("Own", "web", "warning")],
+        "Service": service, "Checks": [check("up", ""), check("Own", "web")],
     })
 }
 
@@ -145,6 +177,8 @@ fn told(value: Json) -> Json {
             members.into()
         }
         Json::Array(all) => all.into_iter().map(told).collect(),
+        // Those of a `Config` are all floating in a stream.
+        Json::Number(n) => n.as_f64().into(),
         other => other,
     }
 }

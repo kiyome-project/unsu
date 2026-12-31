@@ -1,11 +1,29 @@
 //! Test-only fixtures and cluster harness; see `docs/spec/03-architecture.md` section 2.
 
+use serde_json::Value;
+
 /// The bytes of a protobuf message that `docs/protocol/agent.md` §11 and its logs write as
 /// `{1: 20, 10: {2: "text"}}`, the fields in their order; `None` when `text` is not one.
 #[must_use]
 pub fn recorded_message(text: &str) -> Option<Vec<u8>> {
     let (message, rest) = message(text.trim())?;
     rest.is_empty().then_some(message)
+}
+
+/// A name, `between`, then a JSON value, as often as they follow each other after a comma, up to a
+/// semicolon; `None` when `text` has something else. So the logs write what a catalog has.
+#[must_use]
+pub fn recorded_values(mut text: &str, between: &str) -> Option<Vec<(String, Value)>> {
+    let mut out = Vec::new();
+    while let Some((name, value)) = text.split_once(between) {
+        let mut values = serde_json::Deserializer::from_str(value).into_iter();
+        out.push((name.to_owned(), values.next()?.ok()?));
+        text = value.get(values.byte_offset()..)?.trim_start_matches(", ");
+        if text.starts_with(';') {
+            break;
+        }
+    }
+    Some(out)
 }
 
 fn message(text: &str) -> Option<(Vec<u8>, &str)> {
@@ -46,7 +64,23 @@ fn varint(mut n: u64, out: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::recorded_message;
+    use serde_json::json;
+
+    use super::{recorded_message, recorded_values};
+
+    #[test]
+    fn recorded_values_are_read() {
+        // req: WIRE-001
+        let read = recorded_values(r#"A.b="x, y=1", C=[1, {}]; error "e=1""#, "=").unwrap();
+        assert_eq!(
+            read,
+            [
+                ("A.b".into(), json!("x, y=1")),
+                ("C".into(), json!([1, {}]))
+            ]
+        );
+        assert_eq!(recorded_values("a=b", "="), None);
+    }
 
     #[test]
     fn a_recorded_message_is_its_bytes() {
