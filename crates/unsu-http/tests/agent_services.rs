@@ -175,6 +175,48 @@ fn the_recorded_calls_are_answered_as_recorded() {
     });
 }
 
+// req: API-001, API-005
+#[test]
+fn what_the_command_registers_is_shown_as_recorded() {
+    on_agent("", async |app, _| {
+        let log = file("fixtures/cli/more/f12-services.txt");
+        let log = std::fs::read_to_string(log).unwrap();
+        let put_line = r"(?m)^PUT (/v1/agent/service/register) body='(.*)\\n' -> (\d+)(?: (.*))?$";
+        let put_line = Regex::new(put_line).unwrap();
+        let mut seen = 0;
+        // Those of a deregistration begin with services that the log does not name.
+        for case in log.split(": requests\n").skip(1) {
+            let sent: Vec<_> = put_line.captures_iter(case).collect();
+            // Its check is one of TCP. ruling: M9-Q11
+            if sent.is_empty() || case.contains("\"TCP\"") {
+                continue;
+            }
+            for call in &sent {
+                let (status, text) = put(&app, &call[1], &call[2]).await;
+                assert_eq!(status.to_string(), call[3], "{}: {text}", &call[2]);
+                let want = call.get(4).map_or("", |m| m.as_str());
+                assert!(text.starts_with(want), "{}: {text}", &call[2]);
+            }
+            let (_, listed) = case.split_once(": /v1/agent/services\n").unwrap();
+            let listed = listed.lines().take_while(|l| l.starts_with('{'));
+            let want: Vec<Value> = listed.map(|l| serde_json::from_str(l).unwrap()).collect();
+            let all = json_of(&app, "/v1/agent/services").await;
+            let got = all.as_object().unwrap().values().cloned();
+            // The log leaves these out.
+            let got = got.map(|mut service| {
+                for key in ["Datacenter", "EnableTagOverride"] {
+                    service.as_object_mut().unwrap().remove(key).unwrap();
+                }
+                service
+            });
+            assert_eq!(got.collect::<Vec<_>>(), want);
+            seen += 1;
+            clear(&app).await;
+        }
+        assert_eq!(seen, 17);
+    });
+}
+
 /// `body` in the form of the recorded lines: `passing h1 ['h1a passing', 'h1b passing']`.
 fn instances(body: &Value) -> Vec<String> {
     let one = |info: &Value| {

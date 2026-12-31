@@ -108,6 +108,17 @@ pub enum Refusal {
     Failed(String),
 }
 
+/// The kinds that show a `Proxy` (`fixtures/feature-delta/consul-2.1.1.txt` has the kinds,
+/// `fixtures/cli/more/f12-services.txt` one with it and an unknown one without).
+const PROXIES: [&str; 6] = [
+    "api-gateway",
+    "connect-proxy",
+    "inference-gateway",
+    "ingress-gateway",
+    "mesh-gateway",
+    "terminating-gateway",
+];
+
 /// A service of the agent. Not `Debug`, as it has a token.
 #[derive(Clone)]
 pub struct Service {
@@ -864,10 +875,14 @@ impl Local {
         let s = &self.service(id)?.service;
         let weights = s.weights.as_deref().cloned().unwrap_or_default();
         // The two structs have the same keys (`http-api.md` §4.2: absent unless it is a proxy).
-        let proxy = kiyome_codec::to_vec(&s.proxy)
-            .ok()
-            .filter(|_| !s.kind.is_empty())
-            .and_then(|b| kiyome_codec::from_slice(&b).ok());
+        let proxy = PROXIES
+            .contains(&&*s.kind)
+            .then(|| {
+                serde_json::to_value(&s.proxy)
+                    .and_then(serde_json::from_value)
+                    .ok()
+            })
+            .flatten();
         Some(AgentService {
             address: s.address.clone(),
             connect: s.connect.native.then(|| {

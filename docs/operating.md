@@ -291,7 +291,7 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 | Command | State |
 |---|---|
 | `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `validate`, `version` | work |
-| `services register`, `services deregister` | work with a Consul agent. **An unsu server does not take services this way yet**: they end with exit code 1 and name the route to use, `/v1/catalog/register` or `/v1/catalog/deregister` |
+| `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked, and its checks can only be TTL checks if that is one of unsu |
 | all other commands of Consul, such as `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
 
 `unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
