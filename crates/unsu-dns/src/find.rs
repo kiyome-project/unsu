@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
-use unsu_agent::{Ask, Cache, Control, Hit, Upstream};
+use unsu_agent::{Ask, Cache, Control, Failed, Hit, Upstream};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
 use unsu_server::{Permit, Rare, RawReply, Server, with_places};
@@ -563,7 +563,10 @@ impl Inner {
             None => Ok(None),
         };
         let looked = match kept {
-            Ok(None) => self.read(client, stale, request, age).await,
+            Ok(None) => {
+                let read = self.read(client, stale, request, age).await;
+                read.map_err(String::from)
+            }
             Ok(Some(reply)) => Ok(reply),
             Err(e) => Err(e),
         };
@@ -622,7 +625,7 @@ impl Inner {
         Ok(name.await?.map_or(Found::Nothing, Found::Name))
     }
 
-    /// The name of the first node with this address. A read that fails leaves those of the last one
+    /// The name of the first node with this address. A read that no server answers leaves those of the last one
     /// from any server, for `max_stale`; what the leader is asked for is never old.
     async fn node_at(
         self: &Arc<Self>,
@@ -676,7 +679,17 @@ impl Inner {
             }))
         };
         let age = |r: &IndexedNodes| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, stale, request, age).await?;
+        let (reply, permit) = match self.read(client, stale, request, age).await {
+            Ok(read) => read,
+            Err(e) => {
+                if !e.lost {
+                    // A server refuses the list now, so that of before is none (ruling: M12-Q18).
+                    let last = self.last_nodes.lock();
+                    *last.unwrap_or_else(PoisonError::into_inner) = None;
+                }
+                return Err(e.text);
+            }
+        };
         Ok(permit.run(|| {
             let mut names = HashMap::new();
             for node in reply.nodes.into_iter().flatten() {
@@ -722,7 +735,7 @@ impl Inner {
         stale: bool,
         request: impl Fn(bool) -> Request,
         age: impl Fn(&T) -> (bool, i64),
-    ) -> Result<(T, Permit), String> {
+    ) -> Result<(T, Permit), Failed> {
         let (reply, permit) = self.ask(client, request(stale)).await?;
         if !(stale && self.is_old(age(&reply))) {
             return Ok((reply, permit));
@@ -737,8 +750,8 @@ impl Inner {
         &self,
         client: SocketAddr,
         request: Request,
-    ) -> Result<(T, Permit), String> {
-        decoded(self.agent.call(request, client).await?).await
+    ) -> Result<(T, Permit), Failed> {
+        Ok(decoded(self.agent.ask(request, client).await?).await?)
     }
 
     /// Whether an answer with these `KnownLeader` and `LastContact` is above `max_stale`.

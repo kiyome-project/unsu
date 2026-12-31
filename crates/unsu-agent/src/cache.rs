@@ -930,7 +930,8 @@ impl Reader {
             Ok(new) if new.stored.held.is_some() => {
                 self.told.send_if_modified(|told| {
                     let old = told.state.as_ref();
-                    if old.is_none_or(|old| old.asked_at <= asked_at) {
+                    // Not once another reader was refused.
+                    if !told.ended && old.is_none_or(|old| old.asked_at <= asked_at) {
                         told.state = Some(new.clone());
                     }
                     false

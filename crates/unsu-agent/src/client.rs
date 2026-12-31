@@ -80,7 +80,7 @@ enum Lost {
 
 /// Why a request has no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Failed {
+pub struct Failed {
     /// For the client.
     pub text: String,
     /// No server answered it, or none that could: an earlier answer may still be right. Whatever else
@@ -91,6 +91,12 @@ pub(crate) struct Failed {
 impl Failed {
     fn lost(text: String) -> Self {
         Self { text, lost: true }
+    }
+}
+
+impl From<Failed> for String {
+    fn from(e: Failed) -> Self {
+        e.text
     }
 }
 

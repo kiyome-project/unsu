@@ -14,7 +14,7 @@ mod sync;
 mod upstream;
 
 pub use cache::{Ask, Cache, Control, Figures, Hit};
-pub use client::{Client, NO_ADDRESSES};
+pub use client::{Client, Failed, NO_ADDRESSES};
 pub use files::check_files;
 pub use local::{Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Service, Source, Target};
 pub use node::{ClientNode, ClientOptions};

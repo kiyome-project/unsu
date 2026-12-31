@@ -44,12 +44,11 @@ impl Upstream {
         }
     }
 
-    /// As [`Self::call`], for the cache.
-    pub(crate) async fn ask(
-        &self,
-        request: Request,
-        client: SocketAddr,
-    ) -> Result<RawReply, Failed> {
+    /// As [`Self::call`], for who has an earlier answer.
+    ///
+    /// # Errors
+    /// The error text of a server, and whether that earlier answer may still count.
+    pub async fn ask(&self, request: Request, client: SocketAddr) -> Result<RawReply, Failed> {
         match self {
             Self::Server(server) => Ok(server.call(request, client).await?),
             Self::Client(servers) => servers.ask(request).await,
