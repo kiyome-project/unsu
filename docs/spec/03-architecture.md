@@ -33,7 +33,7 @@ unsu/
 │  ├─ unsu-ca/                     # CA providers: built-in, Vault, AWS Private CA; rotation, cross-signing
 │  ├─ unsu-discochain/             # pure: config entries → compiled discovery chain
 │  ├─ unsu-xds/                    # pure: proxy snapshot → Envoy resources; ADS/delta server (tonic); extensions
-│  ├─ unsu-grpc/                   # public gRPC services: dataplane, server discovery, ACL, Connect CA, Subscribe, peering
+│  ├─ unsu-grpc/                   # public gRPC services: dataplane, server discovery, ACL, Connect CA, peering
 │  ├─ unsu-peering/                # peering tokens, establishment, replication stream, imported catalog
 │  ├─ unsu-agent/                  # agent: local state, anti-entropy, agent cache, proxycfg, watches, events, auto-encrypt/config
 │  ├─ unsu-checks/                 # check runners: http, tcp, udp, grpc, h2ping, script, docker, ttl, alias, os-service

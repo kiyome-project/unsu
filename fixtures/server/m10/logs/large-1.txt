@@ -1,0 +1,11 @@
+change 2: waited with 14, woke with 16: 8 instances at ['192.0.2.2']
+change 3: waited with 16, woke with 17: 8 instances at ['192.0.2.3']
+change 4: waited with 17, woke with 18: 8 instances at ['192.0.2.4']
+change 5: waited with 18, woke with 19: 8 instances at ['192.0.2.5']
+change 6: waited with 19, woke with 20: 8 instances at ['192.0.2.6']
+change 7: waited with 20, woke with 21: 8 instances at ['192.0.2.7']
+change 8: waited with 21, woke with 22: 8 instances at ['192.0.2.8']
+change 9: waited with 22, woke with 23: 8 instances at ['192.0.2.9']
+change 10: waited with 23, woke with 24: 8 instances at ['192.0.2.10']
+change 11: waited with 24, woke with 25: 8 instances at ['192.0.2.11']
+failed subscriptions in the agent's log: 0

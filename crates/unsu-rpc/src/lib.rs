@@ -5,6 +5,7 @@
 //! - [`router`]: the RPC-layer method parsing and errors (`rpc.md` §9.2), and [`Endpoints`].
 //! - [`decode`]: request body decoding (ruling M4c-Q21).
 //! - [`request`]: typed requests, reply encoding and endpoint error texts (ruling M4c-Q55).
+//! - [`subscribe`]: the messages of `Subscribe` (`agent.md` §11.1).
 //! - [`target`]: whom a forwarded call is for (ruling M4d-Q118).
 //! - [`status`]: the `Status.Leader` and `Status.Peers` replies (`rpc.md` §9.3).
 
@@ -13,6 +14,7 @@ pub mod raft;
 pub mod request;
 pub mod router;
 pub mod status;
+pub mod subscribe;
 pub mod table;
 pub mod target;
 

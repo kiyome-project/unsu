@@ -48,6 +48,7 @@ kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-testkit.workspace = true
 nix.workspace = true
+proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 tempfile.workspace = true
 # Paused time for the blocking unit tests.
@@ -55,6 +56,8 @@ tokio = { workspace = true, features = ["test-util"] }
 turmoil.workspace = true
 # What the command line reads out of the texts of failed writes.
 unsu-api.workspace = true
+# The recorded messages of `Subscribe`.
+unsu-testkit.workspace = true
 yamux.workspace = true
 
 [lints]

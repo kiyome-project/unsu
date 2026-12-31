@@ -57,6 +57,8 @@ use crate::raft::{
 };
 use crate::rare::Rare;
 use crate::session_ttl::SessionTimers;
+use crate::subscribe::{StreamLimits, Subscribers};
+use crate::view::{Subscriptions, Views};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
 /// never initialised again.
@@ -95,6 +97,9 @@ pub struct ServerOptions {
     /// install is held to (ruling M4d-Q77). Lowered only by tests.
     #[doc(hidden)]
     pub snapshot_limits: RestoreLimits,
+    /// What the streams of `Subscribe` may take. Lowered only by tests.
+    #[doc(hidden)]
+    pub stream_limits: StreamLimits,
     /// Whether it runs in a node with a LAN pool, which it looks at before it joins a group
     /// ([`Server::may_join`]).
     pub(crate) pooled: bool,
@@ -221,6 +226,7 @@ impl ServerOptions {
             propose_timeout: cfg.performance.rpc_hold_timeout,
             blocking_reply_budget: BLOCKING_REPLY_BUDGET,
             snapshot_limits: APPLY_RESTORE_LIMITS,
+            stream_limits: StreamLimits::default(),
             pooled: false,
             config: cfg,
         })
@@ -801,6 +807,9 @@ pub(crate) struct Inner {
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
     pub(crate) grpc_relays: Arc<Semaphore>,
+    /// What `Subscribe` tells of the services that somebody subscribed to (ruling M10-Q2).
+    pub(crate) views: Views,
+    pub(crate) subscribers: Subscribers,
     /// The session TTL timers, active while the `session-timers` subsystem runs (ruling M4d-Q49).
     pub(crate) session_timers: SessionTimers,
     /// The destroys the timers proposed.
@@ -819,7 +828,7 @@ pub(crate) struct Inner {
     pub(crate) reconcile_kick: Notify,
     leadership: watch::Receiver<Option<u64>>,
     /// See [`Server::caught_up`].
-    pub(crate) caught_up: Arc<AtomicBool>,
+    pub(crate) caught_up: watch::Sender<bool>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
     /// The Raft requests of peers that run, also past the deadline of their connection.
@@ -943,6 +952,8 @@ impl Server {
             leaving: AtomicBool::new(false),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
+            views: Views::new(opts.stream_limits.bytes, opts.stream_limits.old_bytes),
+            subscribers: Subscribers::new(opts.stream_limits),
             session_timers: SessionTimers::default(),
             session_expiries: AtomicU64::new(0),
             coordinates: Arc::default(),
@@ -950,7 +961,7 @@ impl Server {
             membership_lock: Arc::default(),
             autopilot_kick: Notify::new(),
             reconcile_kick: Notify::new(),
-            caught_up: Arc::default(),
+            caught_up: watch::Sender::default(),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -1115,6 +1126,12 @@ impl Server {
     #[must_use]
     pub fn grpc_relays(&self) -> usize {
         crate::grpc_conn::RELAYS_MAX - self.0.grpc_relays.available_permits()
+    }
+
+    /// What the streams of `Subscribe` take here (ruling M10-Q11).
+    #[must_use]
+    pub fn subscriptions(&self) -> Subscriptions {
+        self.0.views.subscriptions(self.0.subscribers.open())
     }
 
     /// The Raft group ID, once known (ruling M4d-Q94).
@@ -1301,7 +1318,7 @@ impl Server {
     /// first asked, or has led (ruling M8-Q9). Before that, what it does not find can be there.
     #[must_use]
     pub fn caught_up(&self) -> bool {
-        self.0.caught_up.load(Ordering::Acquire)
+        *self.0.caught_up.borrow()
     }
 
     /// The log index of the last user restore installed here since the start (ruling M4d-Q17).

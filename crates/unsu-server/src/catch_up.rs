@@ -4,7 +4,6 @@
 
 use std::future::{Future, pending};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use kiyome_core::Clock;
@@ -21,7 +20,7 @@ const RETRY: Duration = Duration::from_millis(250);
 
 /// Follows `server` until it has caught up or stops; then [`Server::caught_up`] holds.
 pub(crate) fn spawn(server: &Server) {
-    let caught_up = Arc::clone(&server.0.caught_up);
+    let caught_up = server.0.caught_up.clone();
     let (metrics, mut leadership) = (server.metrics(), server.leadership());
     let (forward, clock) = (Arc::clone(&server.0.forward), Arc::clone(&server.0.clock));
     let stop = server.0.stop.clone();
@@ -49,7 +48,7 @@ pub(crate) fn spawn(server: &Server) {
             () = stop.cancelled() => false,
         };
         if reached {
-            caught_up.store(true, Ordering::Release);
+            caught_up.send_replace(true);
         }
     });
 }
