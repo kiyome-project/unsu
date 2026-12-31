@@ -459,10 +459,10 @@ fn signals_reach_the_child() {
         let (code, out, err) = ended(child);
         let last = written(&place.file("log")).duration_since(began).unwrap();
         let took = began.elapsed().unwrap();
-        // The second signal ends the 5 s. The child is stopped before it is killed, so what a busy machine
-        // takes for the rest does not count.
+        // The second signal ends the 5 s, and after one there are no other 5 s. The child is stopped before
+        // it is killed, so what a busy machine takes for the rest does not count.
         let is_right = if signals == 1 {
-            took >= 9 * S / 2
+            took >= 9 * S / 2 && last < 9 * S
         } else {
             last < 9 * S / 2
         };
@@ -1160,7 +1160,8 @@ fn a_guard_does_not_end_a_script() {
 fn the_child_ends_with_an_unsu_that_is_killed() {
     let place = Place::new();
     let deaf = "(trap '' TERM; while :; do sleep 0.1; done) & \
-                trap 'echo >> F/terms' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+                trap 'echo >> F/terms' TERM; echo $$ > F/pid; \
+                while :; do echo >> F/log; sleep 0.1; done";
     let soft = "sleep 100 & echo $$ > F/pid; sleep 100; true";
     // How often the child was asked to end: once for each time of grace.
     let terms = || fs::read_to_string(place.file("terms")).map_or(0, |t| t.len());
@@ -1181,9 +1182,14 @@ fn the_child_ends_with_an_unsu_that_is_killed() {
     kill(unsu, Signal::SIGTERM).unwrap();
     wait_until("the signal", BOUND, || terms() == 2);
     kill(unsu, Signal::SIGKILL).unwrap();
+    let killed = SystemTime::now();
     assert_eq!(child.wait().unwrap().signal(), Some(9));
     wait_until("the end of the child", BOUND, || !is_there(group));
     assert_eq!(terms(), 2);
+    // Nor a silent one. The guard stops the child before it kills it. The last sign can be from before.
+    let last = written(&place.file("log")).duration_since(killed);
+    let last = last.unwrap_or_default();
+    assert!(last < 9 * S / 2, "{last:?}");
     // With standard input the signals can reach the child only.
     let script = "echo $$ > F/pid; exec sleep 100";
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w4", script]);
