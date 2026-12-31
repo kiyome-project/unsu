@@ -32,9 +32,10 @@ use kiyome_http::gojson::ERR_VALUES;
 use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
-use unsu_agent::{Ask, Cache, Hit, Upstream};
+use unsu_agent::{Ask, Cache, Health, Hit, Upstream};
 use unsu_config::Config;
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
+use unsu_structs::{IndexedCheckServiceNodes, ServiceSpecificRequest};
 
 use crate::budget::Charge;
 
@@ -130,6 +131,48 @@ impl Api {
         let (reply, hit) = answer.map_err(&failed)?;
         let (reply, charge) = Self::taken(reply, failed).await?;
         Ok((reply, charge, Some(hit)))
+    }
+
+    /// A read of `health/service` that waits or, with `aged`, takes `?cached`: from the view of its service
+    /// at a client agent. `true` at the end if a stream answers, or would at a server of Consul's.
+    async fn health(
+        &self,
+        request: ServiceSpecificRequest,
+        ask: Ask,
+        aged: bool,
+        conn: ConnInfo,
+        failed: impl Fn(String) -> Response,
+    ) -> Result<(IndexedCheckServiceNodes, Charge, Option<Hit>, bool), Response> {
+        let is_server = self.agent.server().is_some();
+        let Some(cache) = &self.cache else {
+            let request = unsu_rpc::Request::HealthServiceNodes(Box::new(request));
+            let (reply, charge) = self.ask(request, conn, failed).await?;
+            return Ok((reply, charge, aged.then_some(Hit::Miss), is_server));
+        };
+        // Boxed: most reads do not come here, and all would have its size.
+        let answer = Box::pin(cache.health(request, ask, aged, conn.client())).await;
+        let (health, hit) = answer.map_err(&failed)?;
+        let seen = match health {
+            Health::View(seen) => seen,
+            Health::Server(reply) => {
+                let (reply, charge) = Self::taken(reply, failed).await?;
+                return Ok((reply, charge, aged.then_some(hit), is_server));
+            }
+        };
+        let mut charge = Charge::new(seen.size)?;
+        charge.permit = seen.permit;
+        let age = match hit {
+            Hit::Hit { age } => i64::try_from(age.as_nanos()).unwrap_or(i64::MAX),
+            Hit::Miss => 0,
+        };
+        let reply = IndexedCheckServiceNodes {
+            index: seen.index,
+            nodes: Some(seen.nodes),
+            known_leader: age == 0,
+            last_contact: age,
+            ..IndexedCheckServiceNodes::default()
+        };
+        Ok((reply, charge, aged.then_some(hit), seen.streamed))
     }
 
     async fn taken<T: DeserializeOwned>(

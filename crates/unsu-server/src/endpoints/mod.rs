@@ -44,6 +44,7 @@ use crate::raft::logged;
 use crate::{ProposeError, Server};
 pub use catalog::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
 pub(crate) use coordinate::{batch_entry, batch_slices};
+pub use filter::EVALUATOR;
 pub(crate) use filter::{compile, evaluation_ends, keep};
 pub use health::chosen;
 pub(crate) use health::{Instance, many_checked, with_checks};

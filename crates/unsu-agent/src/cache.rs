@@ -745,7 +745,7 @@ impl Cache {
     #[must_use]
     pub fn followed(&self, request: Request, oldest: Duration) -> Option<RawReply> {
         let key = key(request, &self.0.config.datacenter).ok()?;
-        let told = self.0.find(&key)?;
+        let told = self.0.find::<Answer>(&key)?;
         let told = told.borrow();
         let state = told.state.as_ref().filter(|state| state.age() <= oldest);
         state.map(State::reply)
@@ -844,9 +844,9 @@ impl Inner {
     }
 
     /// What the entry of `key` that follows says, if there is one. It is read now.
-    fn find(&self, key: &Key) -> Option<Arc<watch::Sender<Told<Answer>>>> {
+    fn find<B: Content>(&self, key: &Key) -> Option<Arc<watch::Sender<Told<B>>>> {
         let mut places = self.lock();
-        let Entries { all, unread, .. } = &mut places.following;
+        let Entries { all, unread, .. } = B::entries(&mut places, true);
         let place = all.get_mut(key)?;
         if place.readers == 0
             && let Some(key) = unread.remove(&(place.unread_since, place.id))

@@ -90,6 +90,8 @@ impl Views {
 pub struct Seen {
     /// In the order of a server.
     pub nodes: Vec<CheckServiceNode>,
+    /// About what they take in memory.
+    pub size: usize,
     /// For work with them.
     pub permit: Permit,
     /// `X-Consul-Index`.
@@ -578,6 +580,10 @@ impl Cache {
             let reply = self.past(waiting(request, ask.index, ask.wait), client);
             return Ok((Health::Server(reply.await.map_err(|e| e.text)?), Hit::Miss));
         };
+        if !request.filter.is_empty() {
+            // A bad one is an error at once, and opens no view.
+            chosen(&request, std::iter::empty()).await?;
+        }
         let ends = Instant::now() + wait_time(ask.wait, &**inner.env.rng());
         let found = inner.view(&Arc::new(key), ask, aged, ends).await;
         let (state, hit) = match found {
@@ -600,15 +606,18 @@ impl Cache {
                 (old, hit)
             }
         };
-        let State { body, index, .. } = state;
-        let (nodes, permit) = chosen(&request, body.rows.instances()).await?;
-        let seen = Seen {
-            nodes,
-            permit,
-            index,
-            streamed: body.streamed,
-        };
-        Ok((Health::View(seen), hit))
+        Ok((Health::View(seen(&request, state).await?), hit))
+    }
+
+    /// The instances that the view for `request` has, if there is one, it has any that fit, and they are at
+    /// most `oldest` old; nobody is asked.
+    pub async fn viewed(&self, request: &ServiceSpecificRequest, oldest: Duration) -> Option<Seen> {
+        let key = view_key(request, &self.0.config.datacenter)?;
+        let told = self.0.find::<Viewed>(&key)?;
+        let state = told.borrow().state.clone();
+        let state = state.filter(|state| state.age() <= oldest)?;
+        let seen = seen(request, state).await.ok()?;
+        (!seen.nodes.is_empty()).then_some(seen)
     }
 
     /// Opens the view that can answer `request` later, if there is room, and does not wait for it (ruling
@@ -621,6 +630,19 @@ impl Cache {
             drop(self.0.enter::<Viewed>(&Arc::new(key), true));
         }
     }
+}
+
+/// What `request` asks for of `state`.
+async fn seen(request: &ServiceSpecificRequest, state: State<Viewed>) -> Result<Seen, String> {
+    let State { body, index, .. } = state;
+    let (nodes, permit) = chosen(request, body.rows.instances()).await?;
+    Ok(Seen {
+        size: permit.run(|| body.rows.size_of(&nodes)),
+        nodes,
+        permit,
+        index,
+        streamed: body.streamed,
+    })
 }
 
 /// What a view has for a reader.

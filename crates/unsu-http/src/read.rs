@@ -4,13 +4,14 @@
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde::de::DeserializeOwned;
-use unsu_agent::Hit;
+use unsu_agent::{Ask, Hit};
 use unsu_rpc::{FORWARDED, Request};
+use unsu_server::EVALUATOR;
 use unsu_structs::{
     IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
     IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
     IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
-    PreparedQueryExecuteResponse, PreparedQueryExplainResponse,
+    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, ServiceSpecificRequest,
 };
 
 use crate::budget::Charge;
@@ -114,6 +115,53 @@ pub(crate) async fn read<T: Indexed>(
     kind: Kind,
     build: impl Fn(&ReadParams) -> Request,
 ) -> Result<(HeaderMap, T, Charge), Response> {
+    let call = |p: &ReadParams| {
+        let read = api.read::<T>(build(p), p.cached(), conn, |e| failed(kind, e));
+        async {
+            let (reply, charge, hit) = read.await?;
+            Ok((reply, charge, hit, false))
+        }
+    };
+    read_by(api, p, kind, call).await
+}
+
+/// As [`read`], for `health/service`.
+pub(crate) async fn read_service(
+    api: &Api,
+    conn: ConnInfo,
+    p: &ReadParams,
+    build: impl Fn(&ReadParams) -> ServiceSpecificRequest,
+) -> Result<(HeaderMap, IndexedCheckServiceNodes, Charge), Response> {
+    let aged = p.cached && api.config.http_config.use_cache;
+    if !aged && p.index == 0 {
+        let build = |p: &ReadParams| Request::HealthServiceNodes(Box::new(build(p)));
+        return read(api, conn, p, Kind::Service, build).await;
+    }
+    let call = |p: &ReadParams| {
+        let ask = p.cached().unwrap_or(Ask {
+            index: p.index,
+            wait: p.wait,
+            ..Ask::default()
+        });
+        api.health(build(p), ask, aged, conn, |e| {
+            // http-api.md §9.5
+            let bare = e.trim_start_matches(FORWARDED).strip_prefix(EVALUATOR);
+            failed(Kind::Service, bare.map(str::to_owned).unwrap_or(e))
+        })
+    };
+    read_by(api, p, Kind::Service, call).await
+}
+
+/// [`read`] with `call`, which says at the end whether the answer counts as one of a stream.
+async fn read_by<T: Indexed, F>(
+    api: &Api,
+    p: &ReadParams,
+    kind: Kind,
+    call: impl Fn(&ReadParams) -> F,
+) -> Result<(HeaderMap, T, Charge), Response>
+where
+    F: Future<Output = Result<(T, Charge, Option<Hit>, bool), Response>>,
+{
     let mut p = p.clone();
     // http-api.md §9.12
     p.cached &= api.config.http_config.use_cache;
@@ -124,14 +172,15 @@ pub(crate) async fn read<T: Indexed>(
         p.stale = true;
         p.max_stale = Some(i64::try_from(discovery.as_nanos()).unwrap_or(i64::MAX));
     }
-    let (streams, bound) = (streams(kind, &p), bound(kind, &p));
+    let bound = bound(kind, &p);
     let mut consistency = match (p.consistent, p.stale) {
         (true, _) => "consistent",
         (false, true) => "stale",
         (false, false) => "leader",
     };
 
-    let call = |p: &ReadParams| api.read::<T>(build(p), p.cached(), conn, |e| failed(kind, e));
+    // Boxed, as each route would have the size of both calls.
+    let call = |p: &ReadParams| Box::pin(call(p));
     let first = call(&p);
     let first = if p.index > 0 {
         tokio::select! {
@@ -146,7 +195,7 @@ pub(crate) async fn read<T: Indexed>(
     } else {
         first.await
     };
-    let (mut reply, mut charge, mut hit) = first?;
+    let (mut reply, mut charge, mut hit, mut streamed) = first?;
     let age = reply.meta();
     // ruling: M5-Q9: without a leader since its start, a server does not know the age.
     let unknown = age.last_contact == 0 && !age.known_leader;
@@ -157,7 +206,7 @@ pub(crate) async fn read<T: Indexed>(
         p.index = 0;
         p.stale = false;
         p.max_stale = None;
-        (reply, charge, hit) = call(&p).await?;
+        (reply, charge, hit, streamed) = call(&p).await?;
         // http-api.md §9.10: `health/service` still says `stale`.
         if kind != Kind::Service {
             consistency = "leader";
@@ -165,7 +214,7 @@ pub(crate) async fn read<T: Indexed>(
     }
 
     let mut meta = reply.meta();
-    let backend = if streams {
+    let backend = if streamed {
         // http-api.md §3.2, §9.5.
         meta.known_leader = false;
         meta.last_contact = 0;
