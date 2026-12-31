@@ -1,0 +1,18 @@
+[
+  {
+    "Name": "localized-dns",
+    "Stage": "experimental",
+    "MinVersion": "2.1.0",
+    "DefaultEnabled": false,
+    "BeforeMinimumVersion": "disabled",
+    "Description": "Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars",
+    "Owner": "proxycfg",
+    "DesiredEnabled": true,
+    "EffectiveEnabled": true,
+    "Eligible": true,
+    "Source": "operator",
+    "Reason": "operator-enabled",
+    "PolicyIndex": <n>,
+    "StatusIndex": <n>
+  }
+]

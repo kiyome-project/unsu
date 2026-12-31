@@ -1,0 +1,1 @@
+<time> [ERROR] watch.watch: Watch errored: type=nodes error="Unexpected response code: 500 (rpc error making call: Failed to create boolean expression evaluator: 1:9 (8): no match found, expected: \"-\", \"0\", \"\\"\", \"`\", [ \t\r\n], [1-9] or [a-zA-Z])" retry=5s

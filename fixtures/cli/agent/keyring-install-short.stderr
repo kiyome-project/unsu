@@ -1,0 +1,10 @@
+error: Unexpected response code: 500 (9 errors occurred:
+	* WAN error: 3/3 nodes reported failure
+	* server-1.unsu-ref: key size must be 16, 24 or 32 bytes
+	* server-2.unsu-ref: key size must be 16, 24 or 32 bytes
+	* server-3.unsu-ref: key size must be 16, 24 or 32 bytes
+	* unsu-ref (LAN) error: 4/4 nodes reported failure
+	* client-1: key size must be 16, 24 or 32 bytes
+	* server-1: key size must be 16, 24 or 32 bytes
+	* server-2: key size must be 16, 24 or 32 bytes
+	* server-3: key size must be 16, 24 or 32 bytes)

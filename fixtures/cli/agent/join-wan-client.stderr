@@ -1,0 +1,2 @@
+Error joining address '<net>.11': Unexpected response code: 500 (Must be a server to join WAN cluster)
+Failed to join any nodes.

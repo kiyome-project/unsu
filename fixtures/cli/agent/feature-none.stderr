@@ -1,0 +1,9 @@
+Usage: consul operator feature <subcommand> [options]
+
+  Inspect or update cluster-wide feature gates. A token with operator
+  privileges is required when ACLs are enabled.
+
+Subcommands:
+    get     Get a cluster feature gate
+    list    List cluster feature gates
+    set     Set a cluster feature gate

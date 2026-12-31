@@ -1,0 +1,3 @@
+Name                          Stage         Desired  Effective  Eligible  Source            Reason            Min Version  Policy Index  Status Index
+api-gateway-upstream-routing  experimental  false    false      true      registry-default  default-disabled  2.1.0        <n>  <n>
+localized-dns                 experimental  false    false      true      registry-default  default-disabled  2.1.0        <n>  <n>

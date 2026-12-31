@@ -1,0 +1,28 @@
+Billable Service Instances Total: 1
+unsu-ref Billable Service Instances: 1
+
+Billable Services
+Datacenter      Services      Service instances
+unsu-ref        2             1
+                              
+Total           2             1
+
+
+Nodes
+Datacenter      Count            
+unsu-ref        5
+                
+Total           5
+
+
+Connect Services
+Datacenter      Type                     Service instances
+unsu-ref        api-gateway              0
+unsu-ref        connect-native           0
+unsu-ref        connect-proxy            0
+unsu-ref        inference-gateway        0
+unsu-ref        ingress-gateway          0
+unsu-ref        mesh-gateway             0
+unsu-ref        terminating-gateway      0
+                                         
+Total                                    0

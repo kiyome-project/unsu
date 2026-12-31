@@ -1,0 +1,1 @@
+consul exec -service=\[ uptime

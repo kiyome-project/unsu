@@ -1,0 +1,22 @@
+[
+    {
+        "ID": "<id>",
+        "Name": "deploy",
+        "Payload": null,
+        "NodeFilter": "",
+        "ServiceFilter": "",
+        "TagFilter": "",
+        "Version": 1,
+        "LTime": <n>
+    },
+    {
+        "ID": "<id>",
+        "Name": "deploy",
+        "Payload": "cGF5bG9hZA==",
+        "NodeFilter": "",
+        "ServiceFilter": "",
+        "TagFilter": "",
+        "Version": 1,
+        "LTime": <n>
+    }
+]

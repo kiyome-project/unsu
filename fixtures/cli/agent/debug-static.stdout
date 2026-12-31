@@ -1,0 +1,7 @@
+==> Starting debugger and capturing static information...
+     Agent Version: '2.1.1'
+          Interval: '5s'
+          Duration: '10s'
+            Output: '/tmp/static'
+           Capture: 'agent, members'
+    Saved debug archive: /tmp/static

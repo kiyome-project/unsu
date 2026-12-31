@@ -1,0 +1,34 @@
+[
+  {
+    "Name": "api-gateway-upstream-routing",
+    "Stage": "experimental",
+    "MinVersion": "2.1.0",
+    "DefaultEnabled": false,
+    "BeforeMinimumVersion": "disabled",
+    "Description": "Compose API Gateway HTTPRoutes with upstream routing policy",
+    "Owner": "proxycfg",
+    "DesiredEnabled": false,
+    "EffectiveEnabled": false,
+    "Eligible": true,
+    "Source": "registry-default",
+    "Reason": "default-disabled",
+    "PolicyIndex": <n>,
+    "StatusIndex": <n>
+  },
+  {
+    "Name": "localized-dns",
+    "Stage": "experimental",
+    "MinVersion": "2.1.0",
+    "DefaultEnabled": false,
+    "BeforeMinimumVersion": "disabled",
+    "Description": "Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars",
+    "Owner": "proxycfg",
+    "DesiredEnabled": false,
+    "EffectiveEnabled": false,
+    "Eligible": true,
+    "Source": "registry-default",
+    "Reason": "default-disabled",
+    "PolicyIndex": <n>,
+    "StatusIndex": <n>
+  }
+]

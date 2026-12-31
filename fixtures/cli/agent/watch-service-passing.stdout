@@ -1,0 +1,76 @@
+[
+    {
+        "Node": {
+            "ID": "00000000-0000-4000-8000-000000000031",
+            "Node": "client-1",
+            "Address": "<net>.31",
+            "Datacenter": "unsu-ref",
+            "TaggedAddresses": {
+                "lan": "<net>.31",
+                "lan_ipv4": "<net>.31",
+                "wan": "<net>.31",
+                "wan_ipv4": "<net>.31"
+            },
+            "Meta": {
+                "consul-network-segment": "",
+                "consul-version": "2.1.1"
+            },
+            "CreateIndex": <n>,
+            "ModifyIndex": <n>
+        },
+        "Service": {
+            "ID": "web-1",
+            "Service": "web",
+            "Tags": [],
+            "Meta": null,
+            "Port": 80,
+            "Address": "",
+            "Weights": {
+                "Passing": 1,
+                "Warning": 1
+            },
+            "EnableTagOverride": false,
+            "CreateIndex": <n>,
+            "ModifyIndex": <n>,
+            "Proxy": {
+                "MeshGateway": {},
+                "Expose": {}
+            },
+            "Connect": {}
+        },
+        "Checks": [
+            {
+                "Node": "client-1",
+                "CheckID": "serfHealth",
+                "Name": "Serf Health Status",
+                "Status": "passing",
+                "Notes": "",
+                "Output": "<output>",
+                "ServiceID": "",
+                "ServiceName": "",
+                "ServiceTags": [],
+                "Type": "",
+                "ExposedPort": 0,
+                "Definition": {
+                    "Interval": "0s",
+                    "Timeout": "0s",
+                    "DeregisterCriticalServiceAfter": "0s",
+                    "HTTP": "",
+                    "Header": null,
+                    "Method": "",
+                    "Body": "",
+                    "TLSServerName": "",
+                    "TLSSkipVerify": false,
+                    "TCP": "",
+                    "TCPUseTLS": false,
+                    "UDP": "",
+                    "GRPC": "",
+                    "OSService": "",
+                    "GRPCUseTLS": false
+                },
+                "CreateIndex": <n>,
+                "ModifyIndex": <n>
+            }
+        ]
+    }
+]

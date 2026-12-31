@@ -1,0 +1,1 @@
+Error force leaving: Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)

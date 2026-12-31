@@ -1,0 +1,4 @@
+    server-1: hello
+    server-1:
+==> server-1: finished with exit code 0
+1 / 1 node(s) completed / acknowledged
