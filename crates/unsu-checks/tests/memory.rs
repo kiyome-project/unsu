@@ -5,9 +5,9 @@
 mod common;
 
 use std::io::Write as _;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
-use common::{Fake, Port, S, Step, frame, plan, run, runner, send};
+use common::{Fake, Port, S, Step, alone, frame, plan, run, runner, send};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::json;
@@ -16,12 +16,6 @@ use unsu_checks::{Plan, Status};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
-
-/// `cargo test` runs tests side by side, and all that they take would count.
-fn alone() -> MutexGuard<'static, ()> {
-    static ONE: Mutex<()> = Mutex::new(());
-    ONE.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// One run of `plan` at `net`, which has to end in time and in 256 KiB; that counts the target's 16 KiB each way
 /// and what it sends at once too.

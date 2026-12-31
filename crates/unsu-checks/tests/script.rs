@@ -1,5 +1,6 @@
 //! Script checks with real processes against the recording (`checks.md` §6; ruling M11-Q11).
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test-only crate
+#![allow(clippy::await_holding_lock)] // one runtime for each test
 
 mod common;
 
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{Output, Row, S, local, plan, recorded, run};
+use common::{Output, Row, S, alone, local, plan, recorded, run};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -73,6 +74,7 @@ async fn all_end(pids: &[String]) {
 // req: CHK-001 (checks.md §6.1, §6.2)
 #[tokio::test]
 async fn ends_and_outputs() {
+    let _one = alone();
     let dir = TempDir::new().unwrap();
     let plain = dir.path().join("plain");
     std::fs::write(&plain, "echo plain\n").unwrap();
@@ -114,6 +116,7 @@ async fn ends_and_outputs() {
 // req: CHK-001 (checks.md §6.1)
 #[tokio::test]
 async fn the_process_is_the_recorded_one() {
+    let _one = alone();
     let runner = local();
     let own = std::process::id();
     let args = ["printf", "<%s>", "a  b", "$HOME * ; exit 1", ""];
@@ -176,6 +179,7 @@ async fn the_process_is_the_recorded_one() {
 // req: CHK-001 (checks.md §6.3)
 #[tokio::test]
 async fn the_slow_ones_are_the_recorded_ones() {
+    let _one = alone();
     let dir = TempDir::new().unwrap();
     let mut runs = JoinSet::new();
     let runner = Arc::new(local());
@@ -210,6 +214,7 @@ async fn the_slow_ones_are_the_recorded_ones() {
 // req: CHK-001 (checks.md §6.3; ruling M11-Q11)
 #[tokio::test]
 async fn a_group_dies_whole() {
+    let _one = alone();
     let dir = TempDir::new().unwrap();
     let file = dir.path().join("pids");
     let at = file.display();
@@ -244,6 +249,7 @@ async fn a_group_dies_whole() {
 // req: CHK-001 (ruling M11-Q11)
 #[tokio::test]
 async fn only_its_own_group_is_signalled() {
+    let _one = alone();
     let dir = TempDir::new().unwrap();
     let file = dir.path().join("pids");
     let runner = Arc::new(local());
@@ -303,6 +309,7 @@ fn children() -> Vec<String> {
 // req: CHK-001 (checks.md §6.3)
 #[tokio::test]
 async fn it_ends_when_nobody_holds_the_output() {
+    let _one = alone();
     let runner = local();
     let start = Instant::now();
     let done = run(&runner, &script("sleep 1 & echo done", 20 * S)).await;
@@ -343,6 +350,7 @@ async fn three(
 // req: CHK-001 (ruling M11-Q11)
 #[tokio::test]
 async fn stop_ends_them() {
+    let _one = alone();
     let dir = TempDir::new().unwrap();
     let runner = Arc::new(local());
     let (pids, runs) = three(&runner, dir.path()).await;
@@ -363,6 +371,16 @@ async fn stop_ends_them() {
     assert_eq!(run(&runner, &late).await, stops);
     sleep(100 * MS).await;
     assert!(!file.exists());
+    // One that is being started has ended too: its program was there before the run knew of it.
+    for micros in (0..3000).step_by(100) {
+        let runner = Arc::new(local());
+        let running = Arc::clone(&runner);
+        let sleeps = tokio::spawn(async move { run(&running, &script("sleep 60", 60 * S)).await });
+        sleep(Duration::from_micros(micros)).await;
+        runner.stop().await;
+        assert_eq!(children(), Vec::<String>::new(), "after {micros} us");
+        assert_eq!(sleeps.await.unwrap(), stops);
+    }
     // Without one that runs
     local().stop().await;
 }
@@ -370,6 +388,7 @@ async fn stop_ends_them() {
 // req: CHK-001 (ruling M11-Q11: a run that is lost leaves nobody without a timeout)
 #[tokio::test]
 async fn a_run_that_is_dropped_kills_its_group() {
+    let _one = alone();
     let dir = TempDir::new().unwrap();
     let runner = Arc::new(local());
     let (pids, runs) = three(&runner, dir.path()).await;

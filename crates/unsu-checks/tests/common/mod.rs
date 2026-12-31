@@ -11,7 +11,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -519,6 +519,12 @@ pub fn runner(net: &Arc<Fake>) -> Runner {
 
 pub fn runner_with(net: &Arc<Fake>, tls: TlsFiles) -> Runner {
     Runner::new(Arc::new(On(Arc::clone(net))), tls).unwrap()
+}
+
+/// `cargo test` runs tests side by side in one process, and what the others take or start would count.
+pub fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// For what needs no [`Fake`]: programs and Docker.

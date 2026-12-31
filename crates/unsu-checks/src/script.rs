@@ -83,12 +83,11 @@ pub(crate) async fn run(
         return critical("exec: no command".to_owned());
     }
     let mut tail = Tail::new(plan.output_max);
-    let start = timeout_at(deadline, start(args));
-    let started = tokio::select! {
-        biased;
-        _ = stops.wait_for(|stops| *stops) => return critical(STOPS.to_owned()),
-        started = start => started,
-    };
+    if *stops.borrow() {
+        return critical(STOPS.to_owned());
+    }
+    // `stop` waits for one that is being started too: it is killed below.
+    let started = timeout_at(deadline, start(args)).await;
     let (mut group, mut output) = match started {
         Err(_) => return critical(timed_out(plan.timeout, tail)),
         Ok(Err(why)) => return critical(why),
