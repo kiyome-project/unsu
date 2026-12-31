@@ -8,6 +8,8 @@ const TTL: Duration = Duration::from_secs(30);
 thread_local! {
     /// How often the tags of a service were counted, which is long work with many of them.
     pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often all checks were gone through to count those of a service.
+    pub(crate) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How often `work` counts the tags of a service.
@@ -56,12 +58,6 @@ pub(crate) fn check(id: &str, service: &str) -> Definition {
 /// Registers over the API.
 pub(crate) fn put(l: &mut Local, def: impl Into<Definition>) -> Result<Change, Refusal> {
     l.register(def.into(), false, Source::Api, at(0))
-}
-
-impl From<ServiceDefinition> for Definition {
-    fn from(def: ServiceDefinition) -> Self {
-        Self::Service(Box::new(def))
-    }
 }
 
 /// The text of a refusal with 400.
@@ -584,15 +580,15 @@ fn all_of_it_has_a_limit() {
     assert!(text.contains(&SIZE_MAX.to_string()), "{text}");
     // One byte below the limit, exactly at it, and one more.
     let mut exact = service("", "exact", &[]);
-    exact.tags = tag(SIZE_MAX - 1000);
+    exact.tags = tag(SIZE_MAX - 4_000);
     put(&mut l, exact.clone()).unwrap();
-    exact.tags = tag(SIZE_MAX - 1000 + SIZE_MAX - l.size);
+    exact.tags = tag(SIZE_MAX - 4_000 + SIZE_MAX - l.size);
     put(&mut l, exact.clone()).unwrap();
     assert_eq!(l.size, SIZE_MAX);
     exact.tags.as_mut().unwrap()[0].push('t');
     refused(&mut l, exact);
     l.deregister("exact").unwrap();
-    big.tags = tag(SIZE_MAX / 2 - 1_500);
+    big.tags = tag(SIZE_MAX / 2 - 3_500);
     put(&mut l, big.clone()).unwrap();
     // Once more takes no more room.
     put(&mut l, big).unwrap();
@@ -601,12 +597,13 @@ fn all_of_it_has_a_limit() {
         let check = kiyome_codec::to_vec(&l.sent_check("c", "n").unwrap()).unwrap();
         service.len() + check.len()
     };
-    assert!(l.size.abs_diff(real) < 1000, "{} {real}", l.size);
+    assert!(l.size.abs_diff(real) < 4_000, "{} {real}", l.size);
     // By hand: 700 for the keys, the ID and name of the check, those of the service, its tags.
     let mut c = Check::clone(l.check("c").unwrap());
     "note".clone_into(&mut c.notes);
     let own = "c".len() + c.name.len() + "note".len();
-    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 1_500) + 5;
+    // Each of the three texts of the service is one more in memory (ruling M9-Q20).
+    let copies = 2 * "big".len() + (SIZE_MAX / 2 - 3_500) + 3 * 48;
     assert_eq!(l.check_size(&c), 700 + own + copies);
     // A beat counts all the same.
     let output = "o".repeat(4_000);
@@ -639,9 +636,9 @@ fn many(count: usize) -> Vec<CheckType> {
 // req: AE-002 (ruling M9-Q18)
 #[test]
 fn a_registration_stops_at_the_limit_not_behind_it() {
-    let tags = || Some(vec!["a".to_owned(); 64_000]);
+    let tags = || Some(vec!["a".to_owned(); 32_000]);
     let empty = Local::default();
-    // A body of 516 KB with 20 000 checks, each of which has a copy of the tags.
+    // A body of 388 KB with 20 000 checks, each of which has a copy of the tags.
     let mut def = service("", "web", &[]);
     (def.tags, def.checks) = (tags(), Some(many(20_000)));
     let work = copies(|| assert!((1..100).contains(&built(&empty, def, false))));
@@ -732,7 +729,7 @@ fn what_is_not_built_yet_is_one_line_for_a_registration() {
 fn the_tags_are_not_counted_for_each_check() {
     const MANY: usize = 5_000;
     let mut web = service("", "web", &[]);
-    web.tags = Some(vec!["a".to_owned(); 64_000]);
+    web.tags = Some(vec!["a".to_owned(); 32_000]);
     // Each takes the place of the one before, so nothing grows: one ID, and two that are one.
     for ids in [["k", "k"], ["k", "K"]] {
         let mut def = web.clone();
@@ -790,13 +787,131 @@ fn the_tags_are_not_counted_for_each_check() {
     assert!(work < 10 && l.size == 0, "{work}");
 }
 
+// req: AE-001, AE-002 (ruling M9-Q20)
+#[test]
+fn a_short_body_does_not_take_hundreds_of_megabytes() {
+    // 125 KB, of which 180 checks would have 5.4 million copies of a tag.
+    let mut web = service("", "web", &[]);
+    (web.tags, web.checks) = (Some(vec!["a".to_owned(); 30_000]), Some(many(180)));
+    let mut l = Local::default();
+    assert!(refused(&mut l, web.clone()).contains(&SIZE_MAX.to_string()));
+    web.checks = Some(many(20));
+    put(&mut l, web).unwrap();
+    // What nobody notices: 1 000 services with 10 tags and 2 checks each.
+    let mut l = Local::default();
+    for i in 0..1_000 {
+        let mut def = service("", &format!("service-{i}"), &[]);
+        def.tags = Some((0..10).map(|t| format!("some-tag-{t}")).collect());
+        def.checks = Some(many(2));
+        put(&mut l, def).unwrap();
+    }
+    assert!(l.size < SIZE_MAX / 4, "{}", l.size);
+}
+
+// req: AE-001, AE-002 (ruling M9-Q21)
+#[test]
+fn many_short_elements_count_as_they_are_in_memory() {
+    let proxy = |text: String| {
+        let proxy = format!(r#"{{"DestinationServiceName": "x", {text}}}"#);
+        (r#""Kind": "connect-proxy", "Port": 1, "Proxy""#, proxy)
+    };
+    let many = |count: usize, one: &str| vec![one; count].join(",");
+    let ports = (1..=3_000).map(|i| format!(r#"{{"DestinationName": "d", "LocalBindPort": {i}}}"#));
+    let ports: Vec<_> = ports.collect();
+    let keys: Vec<_> = (0..30_000).map(|i| format!(r#""{i:x}": 1"#)).collect();
+    for (key, value) in [
+        (r#""Tags""#, format!("[{}]", many(32_000, r#""a""#))),
+        proxy(format!(r#""Config": {{{}}}"#, keys.join(","))),
+        proxy(format!(r#""Config": {{"a": [{}]}}"#, many(60_000, "1"))),
+        proxy(format!(r#""Config": {{"a": [{}]}}"#, many(20_000, "{}"))),
+        proxy(format!(r#""Upstreams": [{}]"#, ports.join(","))),
+    ] {
+        let mut l = Local::default();
+        // When only their bytes counted, 261 of the first fitted and took 460 MB.
+        let taken = (0..100).take_while(|i| {
+            let body = format!(r#"{{"Name": "s{i}", {key}: {value}}}"#);
+            let def: ServiceDefinition = serde_json::from_str(&body).unwrap();
+            put(&mut l, def).is_ok()
+        });
+        let taken = taken.count();
+        assert!((5..40).contains(&taken), "{taken} of {key} {value:.60}");
+    }
+    // By hand: two texts in a list, and a map with one entry.
+    let mut web = service("", "web", &[]);
+    let before = l_of(&web).size;
+    web.tags = Some(vec!["a".to_owned(), "b".to_owned()]);
+    web.meta = Some([("k".to_owned(), "v".to_owned())].into_iter().collect());
+    let bytes = r#"["a","b"]"#.len() + r#"{"k":"v"}"#.len() - 2 * "null".len();
+    assert!((l_of(&web).size - before).abs_diff(bytes + 5 * 48) < 5);
+}
+
+fn l_of(def: &ServiceDefinition) -> Local {
+    let mut l = Local::default();
+    put(&mut l, def.clone()).unwrap();
+    l
+}
+
+// req: AE-002 (ruling M9-Q20)
+#[test]
+fn a_service_with_more_values_than_a_write_takes_is_refused() {
+    let web = |tags| {
+        let mut web = service("", "web", &["c"]);
+        web.tags = Some(vec!["a".to_owned(); tags]);
+        web
+    };
+    let fits = |tags| {
+        let done = put(&mut Local::default(), web(tags));
+        if let Err(why) = &done {
+            assert!(why.to_string().contains("65024 values"), "{why}");
+        }
+        done.is_ok()
+    };
+    let most = (0..65_536)
+        .collect::<Vec<_>>()
+        .partition_point(|n| fits(*n))
+        - 1;
+    assert!(most > 32_000, "{most}");
+    // With the largest node, the catalog takes it.
+    let taken = |l: &Local| {
+        let map = |n: usize| (0..n).map(|i| (i.to_string(), i.to_string())).collect();
+        let request = unsu_structs::RegisterRequest {
+            node: "n".to_owned(),
+            node_meta: Some(map(64)),
+            tagged_addresses: Some(map(6)),
+            service: l.sent_service("web").map(Box::new),
+            check: l.sent_check("c", "n").map(Box::new),
+            ..Default::default()
+        };
+        let body = kiyome_codec::to_vec(&request).unwrap();
+        unsu_rpc::decode_body::<unsu_structs::RegisterRequest>(&body).is_ok()
+    };
+    let mut l = Local::default();
+    put(&mut l, web(most)).unwrap();
+    assert!(taken(&l));
+    // A check can come later, and be that of maintenance.
+    let mut alone = web(most + 1);
+    alone.checks = None;
+    for source in [Source::Api, Source::File] {
+        let refused = l.register(alone.clone().into(), false, source, at(0));
+        assert!(matches!(refused, Err(Refusal::Invalid(_))));
+    }
+    // One in the store is left out, as it would be tried for ever.
+    let mut stored = Service::clone(l.service("web").unwrap());
+    stored.service.tags = Some(vec!["a".to_owned(); 40_000]);
+    let l = Local::restore(Saved {
+        services: vec![stored],
+        ..Saved::default()
+    });
+    assert_eq!(ids(&l).0, [""; 0]);
+}
+
 // req: AE-002 (ruling M9-Q18)
 #[test]
 fn what_leaves_makes_room_for_what_comes() {
     let mut l = Local::default();
     let mut def = service("", "web", &["a", "b"]);
     for check in def.checks.as_mut().unwrap() {
-        check.notes = "n".repeat(SIZE_MAX / 2 - 2_000);
+        check.notes = "n".repeat(SIZE_MAX / 2 - 3_500);
     }
     put(&mut l, def.clone()).unwrap();
     // Neither the new tags nor the new check fit beside the old notes.

@@ -28,7 +28,8 @@ unsu-http = 6
 # its lookups and listeners use the agent, as unsu-http does (ruling M6-Q2)
 unsu-dns = 6
 unsu-ui = 6
-unsu-cli = 5
+# `unsu validate` checks definitions as the agent does (ruling M9-Q12)
+unsu-cli = 6
 unsu = 7
 
 # NOT enforced yet: spec 03 section 2 also forbids tokio and I/O crates in the unsu-xds

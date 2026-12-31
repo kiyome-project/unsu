@@ -1,12 +1,15 @@
-//! The service definitions of config files as bodies for `/v1/agent/service/register` (config.md §6,
-//! cli.md §6.3), for `unsu services`.
-//!
-//! `unsu agent` does not register them, so [`crate::load`] does not look into them.
+//! The service and check definitions of config files (config.md §6): for the agent itself, and as
+//! bodies for `/v1/agent/service/register` for `unsu services` (cli.md §6.3).
 
+use std::fmt;
 use std::path::PathBuf;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Map as Object, Value, json};
+use unsu_structs::go::quote;
+use unsu_structs::{CheckType, ServiceDefinition};
 
+use crate::config::parse_duration;
 use crate::error::ConfigError;
 use crate::keys::{self, Report, Ty, check_type};
 use crate::tree::{self, Map, Node};
@@ -33,7 +36,7 @@ enum Shape {
 struct Field(&'static str, Shape);
 
 use Shape::{Enterprise, Lists, Many, Named, Of, One, Token};
-use Ty::{Any, Bool, Dur, Int, List, Str, StrMap};
+use Ty::{Bool, Dur, Int, List, Obj, Str, StrMap};
 
 // config.md §6; the names of the JSON: http-api.md §9.20
 static SERVICE: [Field; 21] = [
@@ -119,7 +122,7 @@ static PROXY: [Field; 15] = [
     Field("LocalServiceSocketPath", Of(Str)),
     Field("Mode", Of(Str)),
     Field("MutualTLSMode", Of(Str)),
-    Field("Config", Of(Any)),
+    Field("Config", Of(Obj)),
     Field("Upstreams", Many(&UPSTREAM)),
     Field("MeshGateway", One(&MESH_GATEWAY)),
     Field("Expose", One(&EXPOSE)),
@@ -139,7 +142,7 @@ static UPSTREAM: [Field; 13] = [
     Field("LocalBindPort", Of(Int)),
     Field("LocalBindSocketPath", Of(Str)),
     Field("LocalBindSocketMode", Of(Str)),
-    Field("Config", Of(Any)),
+    Field("Config", Of(Obj)),
     Field("MeshGateway", One(&MESH_GATEWAY)),
 ];
 static EXPOSE: [Field; 2] = [Field("Checks", Of(Bool)), Field("Paths", Many(&PATH))];
@@ -164,10 +167,180 @@ static ACCESS_LOGS: [Field; 6] = [
 static EXTENSION: [Field; 5] = [
     Field("Name", Of(Str)),
     Field("Required", Of(Bool)),
-    Field("Arguments", Of(Any)),
+    Field("Arguments", Of(Obj)),
     Field("ConsulVersion", Of(Str)),
     Field("EnvoyVersion", Of(Str)),
 ];
+
+/// What is registered at an agent. `Debug` shows no more than the ID, as it has a token.
+#[derive(Clone)]
+pub enum Definition {
+    /// A service with its checks.
+    Service(Box<ServiceDefinition>),
+    /// A check of the node or of a service that is there.
+    Check(Box<CheckDefinition>),
+}
+
+/// The definition of a check of its own.
+#[derive(Clone)]
+pub struct CheckDefinition {
+    /// The service it is for; empty for the node.
+    pub service_id: String,
+    /// The token of its registration in the catalog.
+    pub token: String,
+    /// The check.
+    pub check: CheckType,
+}
+
+impl Definition {
+    /// Its ID, which is its name if it has none.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        let (id, name) = match self {
+            Self::Service(s) => (&s.id, &s.name),
+            Self::Check(c) => (&c.check.check_id, &c.check.name),
+        };
+        if id.is_empty() { name } else { id }
+    }
+
+    pub(crate) fn has_token(&self) -> bool {
+        let token = match self {
+            Self::Service(s) => &s.token,
+            Self::Check(c) => &c.token,
+        };
+        !token.is_empty()
+    }
+}
+
+impl From<ServiceDefinition> for Definition {
+    fn from(def: ServiceDefinition) -> Self {
+        Self::Service(Box::new(def))
+    }
+}
+
+/// `service "web"`
+impl fmt::Display for Definition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match self {
+            Self::Service(_) => "service",
+            Self::Check(_) => "check",
+        };
+        write!(f, "{what} {}", quote(self.id()))
+    }
+}
+
+impl fmt::Debug for Definition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+/// A definition of a config file.
+#[derive(Clone, Debug)]
+pub struct InFile {
+    /// The file, or `-hcl`.
+    pub file: String,
+    /// What it defines.
+    pub def: Definition,
+}
+
+impl fmt::Display for InFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.file, self.def)
+    }
+}
+
+/// Takes the definitions out of `map`, which [`keys::check`] has looked at, in the order in which they
+/// count: of two with the same ID the last one does (agent.md §6).
+pub(crate) fn take(map: &mut Map) -> Result<Vec<Definition>, ConfigError> {
+    let mut all = Vec::new();
+    for (path, mut node) in entries(map, "services", "service") {
+        let token = token(&path, &mut node)?;
+        let mut body = service(&path, node)?;
+        proxy_is_whole(&body)?;
+        // Its checks are all in `Checks`.
+        body.as_object_mut().map(|body| body.remove("Check"));
+        let checks = body.get_mut("Checks").and_then(Value::as_array_mut);
+        for check in checks.into_iter().flatten() {
+            durations(&path, check)?;
+        }
+        let service: ServiceDefinition = typed(&path, body)?;
+        all.push(ServiceDefinition { token, ..service }.into());
+    }
+    for (path, mut node) in entries(map, "checks", "check") {
+        let token = token(&path, &mut node)?;
+        let mut check = object(&path, node, &CHECK)?;
+        let service_id = match check.remove("ServiceID") {
+            Some(Value::String(id)) => id,
+            _ => String::new(),
+        };
+        let mut check = Value::Object(check);
+        durations(&path, &mut check)?;
+        all.push(Definition::Check(Box::new(CheckDefinition {
+            service_id,
+            token,
+            check: typed(&path, check)?,
+        })));
+    }
+    Ok(all)
+}
+
+/// Those of the list `many` and then `one`, each with its path.
+fn entries(map: &mut Map, many: &str, one: &str) -> Vec<(String, Node)> {
+    let items = match map.remove(many) {
+        Some(Node::List(items)) => items,
+        _ => Vec::new(),
+    };
+    let items = items.into_iter().enumerate();
+    let mut all: Vec<_> = items.map(|(i, n)| (format!("{many}[{i}]"), n)).collect();
+    all.extend(map.remove(one).map(|n| (one.to_owned(), n)));
+    all
+}
+
+/// Takes the token out of a definition.
+fn token(path: &str, node: &mut Node) -> Result<String, ConfigError> {
+    let Node::Map(map) = node else {
+        return Ok(String::new());
+    };
+    let Some(key) = map.keys().find(|k| k.eq_ignore_ascii_case("token")) else {
+        return Ok(String::new());
+    };
+    let key = key.clone();
+    let mut token = map.remove(&key).unwrap_or(Node::Null);
+    let path = format!("{path}.{key}");
+    check_type(&path, Str, &mut token)?;
+    if map.keys().any(|k| k.eq_ignore_ascii_case("token")) {
+        return Err(twice(&path));
+    }
+    Ok(match token {
+        Node::Str(token) => token.to_string(),
+        _ => String::new(),
+    })
+}
+
+/// Turns the durations of `check` into nanoseconds, as its type has them.
+fn durations(path: &str, check: &mut Value) -> Result<(), ConfigError> {
+    let durations = CHECK.iter().filter(|f| matches!(f.1, Of(Dur)));
+    for Field(name, _) in durations {
+        if let Some(value) = check.get_mut(*name) {
+            let text = value.as_str().unwrap_or_default();
+            let time = parse_duration(&format!("{path}.{name}"), text)?;
+            *value = i64::try_from(time.as_nanos()).unwrap_or(i64::MAX).into();
+        }
+    }
+    Ok(())
+}
+
+fn typed<T: DeserializeOwned>(path: &str, body: Value) -> Result<T, ConfigError> {
+    // Without the text of the parser, which can quote a secret.
+    let wrong = |_| ConfigError::Invalid(format!("{path}: a value has the wrong type"));
+    serde_json::from_value(body).map_err(wrong)
+}
+
+/// `id` and `ID`: which one counts is not to be seen. unsu text
+fn twice(path: &str) -> ConfigError {
+    ConfigError::Invalid(format!("{path} is there twice"))
+}
 
 /// The services, and the name of each file with a `check` or `checks` beside them, which belong to the
 /// agent, with this key.
@@ -234,16 +407,8 @@ fn in_file(map: Map) -> Result<Vec<Value>, ConfigError> {
     });
     let mut map: Map = kept.collect();
     keys::check(&mut map, "", &mut Report::default())?;
-    let mut all = Vec::new();
-    if let Some(Node::List(items)) = map.remove("services") {
-        for (i, item) in items.into_iter().enumerate() {
-            all.push(service(&format!("services[{i}]"), item)?);
-        }
-    }
-    if let Some(item) = map.remove("service") {
-        all.push(service("service", item)?);
-    }
-    Ok(all)
+    let all = entries(&mut map, "services", "service").into_iter();
+    all.map(|(path, node)| service(&path, node)).collect()
 }
 
 /// The body for one service: `fixtures/cli/more/f12-services.txt`.
@@ -292,7 +457,7 @@ fn proxy_is_whole(body: &Value) -> Result<(), ConfigError> {
     };
     Err(ConfigError::Invalid(format!(
         "service {}: {count} occurred:\n\t* {}\n\n",
-        kiyome_gotypes::quote(name),
+        quote(name),
         wrong.join("\n\t* ")
     )))
 }
@@ -331,8 +496,7 @@ fn object(
             continue;
         };
         if out.insert(name.to_owned(), value).is_some() {
-            // `id` and `ID`: which one counts is not to be seen. unsu text
-            return Err(ConfigError::Invalid(format!("{path} is there twice")));
+            return Err(twice(&path));
         }
     }
     if std::ptr::eq(fields, WEIGHTS.as_slice()) {
@@ -347,7 +511,7 @@ fn object(
 fn value(path: &str, mut node: Node, shape: &'static Shape) -> Result<Option<Value>, ConfigError> {
     let value = match shape {
         // Free in form: a `null` is sent as it stands.
-        Of(ty @ (Any | StrMap)) => {
+        Of(ty @ (Obj | StrMap)) => {
             check_type(path, *ty, &mut node)?;
             plain(node)
         }

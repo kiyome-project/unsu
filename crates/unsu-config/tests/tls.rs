@@ -772,6 +772,49 @@ fn a_readable_https_key_is_exposed() {
     assert_eq!(exposed("defaults", 0o644), [line("RPC")]);
 }
 
+// req: SEC-004, AE-002 (ruling M9-Q21)
+#[test]
+fn a_readable_token_of_a_definition_is_exposed() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.hcl");
+    let exposed = |text: &str, mode: u32| {
+        std::fs::write(&file, format!("data_dir = \"/d\"\n{text}")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        let sources = unsu_config::Sources {
+            sources: vec![unsu_config::Source::File(file.clone())],
+            ..unsu_config::Sources::default()
+        };
+        unsu_config::load(&sources).unwrap().exposed
+    };
+    let line = |what: &str| {
+        format!(
+            "every user of this host can read {}, which holds {what}: give it mode 0600",
+            file.display()
+        )
+    };
+    let service = "service { name = \"a\", token = \"s3cret\" }";
+    let check = "check { name = \"a\", ttl = \"1s\", token = \"s3cret\" }";
+    let token = "the token of a service or check";
+    assert_eq!(exposed(service, 0o644), [line(token)]);
+    assert_eq!(exposed(check, 0o644), [line(token)]);
+    assert_eq!(exposed(service, 0o600), [""; 0]);
+    assert_eq!(exposed("service { name = \"a\" }", 0o644), [""; 0]);
+    let sources = unsu_config::Sources {
+        sources: vec![unsu_config::Source::Hcl(format!(
+            "data_dir = \"/d\"\n{service}"
+        ))],
+        ..unsu_config::Sources::default()
+    };
+    let [typed] = &unsu_config::load(&sources).unwrap().exposed[..] else {
+        panic!("one line")
+    };
+    assert!(typed.contains("the command line, which holds the token"));
+    // One file is one line.
+    let both = format!("{service}\nencrypt = \"dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDk=\"");
+    let line = line(&format!("the gossip key (encrypt) and {token}"));
+    assert_eq!(exposed(&both, 0o644), [line]);
+}
+
 // req: SEC-004
 #[test]
 fn the_private_key_never_shows() {

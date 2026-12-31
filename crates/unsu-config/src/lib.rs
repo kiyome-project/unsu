@@ -42,7 +42,7 @@ pub use error::ConfigError;
 pub use flags::Flags;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
-pub use services::{Services, services};
+pub use services::{CheckDefinition, Definition, InFile, Services, services};
 pub use tls::{RpcTls, https_tls, no_own_certificate, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints
@@ -108,6 +108,8 @@ pub struct Loaded {
     pub warnings: Vec<String>,
     /// Known keys that have no effect in unsu, as dotted paths (ruling M4c-Q23).
     pub ignored: Vec<String>,
+    /// The services and checks in the files, in the order in which they are read.
+    pub definitions: Vec<InFile>,
     /// The secrets that every user of this host can read, never a key itself: one line for the
     /// command line, one per config file and one per TLS key file.
     pub exposed: Vec<String>,
@@ -143,6 +145,7 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
         config,
         warnings: report.warnings,
         ignored: report.ignored.into_iter().collect(),
+        definitions: report.definitions,
         exposed: report.exposed,
     })
 }
@@ -167,21 +170,34 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     } else {
         Map::new()
     };
-    // Whether the source sets the gossip key.
+    // Whether the source sets the gossip key, and the token of a definition.
     let mut add = |mut later: Map, name: &str, lists: Lists, report: &mut Report| {
-        keys::check(&mut later, "", report).map_err(|e| ConfigError::Key {
+        let found = keys::check(&mut later, "", report).and_then(|()| services::take(&mut later));
+        let found = found.map_err(|e| ConfigError::Key {
             source_name: name.to_owned(),
             error: Box::new(e),
         })?;
+        let token = found.iter().any(Definition::has_token);
+        report
+            .definitions
+            .extend(found.into_iter().map(|def| InFile {
+                file: name.to_owned(),
+                def,
+            }));
         let key = later.contains_key("encrypt");
         merge(&mut tree, later, lists);
-        Ok::<_, ConfigError>(key)
+        Ok::<_, ConfigError>((key, token))
     };
     let mut file = |path: &Path, format: Format, report: &mut Report| {
         let name = path.display().to_string();
-        if add(read(path, &name, format)?, &name, Lists::Append, report)? {
-            expose(path, "the gossip key (encrypt)", report);
-        }
+        let (key, token) = add(read(path, &name, format)?, &name, Lists::Append, report)?;
+        let secrets = match (key, token) {
+            (true, true) => "the gossip key (encrypt) and the token of a service or check",
+            (true, false) => "the gossip key (encrypt)",
+            (false, true) => "the token of a service or check",
+            (false, false) => return Ok(()),
+        };
+        expose(path, secrets, report);
         Ok::<_, ConfigError>(())
     };
     for source in &s.sources {
@@ -207,22 +223,28 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             Source::Hcl(_) => {}
         }
     }
-    let mut typed = add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
+    let (mut key, mut token) = add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
     for source in &s.sources {
         if let Source::Hcl(text) = source {
-            typed |= add(
-                tree::parse_hcl(text, "-hcl")?,
-                "-hcl",
-                Lists::Append,
-                &mut report,
-            )?;
+            let tree = tree::parse_hcl(text, "-hcl")?;
+            let found = add(tree, "-hcl", Lists::Append, &mut report)?;
+            key |= found.0;
+            token |= found.1;
         }
     }
-    if typed {
+    if key {
         // unsu text
         report.exposed.push(
             "every user of this host can read the command line, which holds the gossip key \
              (-encrypt or -hcl): set encrypt in a file with mode 0600"
+                .to_owned(),
+        );
+    }
+    if token {
+        // unsu text
+        report.exposed.push(
+            "every user of this host can read the command line, which holds the token of a service \
+             or check (-hcl): define it in a file with mode 0600"
                 .to_owned(),
         );
     }
