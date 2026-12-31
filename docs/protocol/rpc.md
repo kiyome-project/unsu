@@ -129,6 +129,7 @@ All on `conns/000`. Datacenter in the capture: `unsu-ref`. Request/response fiel
 | `KVS.Get` | workload (9, 17) | `KeyRequest` | `IndexedDirEntries` | `Key`; reply `Entries` list of DirEntry |
 | `KVS.List` | workload (10) | `KeyRequest` | `IndexedDirEntries` | `Key` is the prefix (`capture/`) |
 | `Session.Apply` | workload (15, 19) | `SessionRequest` | `string` | `Op` `create` / `destroy`; `Session` {`Behavior`, `Checks`, `CreateIndex`, `ID`, `LockDelay`, `ModifyIndex`, `Name`, `Node`, `NodeChecks`, `ServiceChecks`, `TTL`}. Reply on create is the new session ID; on destroy `""` |
+| `Txn.Read` | 9.22 | `TxnReadRequest` | `TxnReadResponse` | A transaction that writes nothing. `Ops` as in `Txn.Apply`, and the query options |
 | `Txn.Apply` | workload (20) | `TxnRequest` | `TxnResponse` | `Ops`: list of {`Check`, `Intention`, `KV` {`DirEnt`, `Verb`}, `Node`, `Service`, `Session`}; `Verb` seen: `set`, `get`, `delete`. Reply `Results` list of {`Check`, `KV`, `Node`, `Service`}, `Errors` nil |
 | `Operator.FeatureGateGet` | agent, stream 3 (2, 3) | *not in v1.16.1* | *not in v1.16.1* | New in the 2.x line (*open*: struct names). Request fields: the query options plus `Name`, `Node`, `NodeMetaFilters`, `Source`. Reply `Features`: list of {`BeforeMinimumVersion`, `DefaultEnabled`, `Description`, `DesiredEnabled`, `EffectiveEnabled`, `Eligible`, `MinVersion`, `Name`, `Owner`, `PolicyIndex`, `Reason`, `Source`, `Stage`, `StatusIndex`} plus query meta and `Uninitialized`. Two features listed: `api-gateway-upstream-routing`, `localized-dns` (both `Stage` experimental, `EffectiveEnabled` false) |
 
@@ -177,6 +178,7 @@ Common parts. A read request carries the twelve `QueryOptions` keys (section 5) 
 | `GET /v1/session/info/:id` | `Session.Get` | `SessionSpecificRequest` | `IndexedSessions` | as above | |
 | `GET /v1/session/list` | `Session.List` | `SessionSpecificRequest` | `IndexedSessions` | `Session` and `SessionID` empty | |
 | `GET /v1/session/node/:node` | `Session.NodeSessions` | `NodeSpecificRequest` | `IndexedSessions` | `Node` | |
+| `PUT /v1/txn` that only reads | `Txn.Read` | `TxnReadRequest` | `TxnReadResponse` | request `Ops` and the query options; reply `Results`, `Errors` and the query meta | 9.22 |
 | `PUT /v1/txn` | `Txn.Apply` | `TxnRequest` | `TxnResponse` | request `Ops`; reply `Results`, `Errors` (nil) | Layout as in section 5 |
 | `GET /v1/coordinate/datacenters` | `Coordinate.ListDatacenters` | empty struct (v1.16.1 `struct{}`): an empty map `80` | `[]DatacenterMap` | | The one read request with no `QueryOptions` keys |
 | `GET /v1/coordinate/nodes` | `Coordinate.ListNodes` | `DCSpecificRequest` | `IndexedCoordinates` | reply `Coordinates` | `Source` empty |
@@ -958,3 +960,27 @@ Runs `f18-1` and `f18-2` (`run.sh f18 RUN` with `UNSU_BIN`): one unsu server (`v
 | `health/service/:s?index=N&wait=...`, with and without `cached` | 200, `X-Consul-Query-Backend: blocking-query`; woken at once by a write, or 200 after the wait | the same 500; after some refusals `200 []` with `X-Consul-Query-Backend: streaming` (9.18) |
 
 So `use_streaming_backend = false` on the client agents is a complete workaround as long as a server refuses `Subscribe`.
+
+### 9.22 `Txn.Read` (M9 task 12)
+
+Runs `txr-1` and `txr-2` (`fixtures/server/m9/txnread.py RUN`, logs in `fixtures/server/m9/logs/`): three 2.1.1 servers and one 2.1.1 client agent, asked over HTTP, their RPC port tapped. The runs differ in Raft indexes and in `LastContact` only.
+
+**When.** An agent sends `PUT /v1/txn` as `Txn.Read`, not as `Txn.Apply`, if no operation writes. Seen for the KV verbs `get`, `get-tree`, `get-or-empty`, `check-index`, `check-session`, `check-not-exists` and one that does not exist (`frobnicate`), for `get` of a node, a service and a check, and for an empty list. One `set` beside a `get` makes it `Txn.Apply`. A follower sends the same method on to the leader; so does a server that is asked over HTTP and does not lead.
+
+**Request.** `Datacenter`, `Ops` (the list of `Txn.Apply`; nil for an empty one) and the query options of the other reads, flattened: `?stale` is `AllowStale`, `?consistent` is `RequireConsistent`, `?index` and `?wait` are `MinQueryIndex` and `MaxQueryTime`, `?cached` is `UseCache`; `?dc` and the token as elsewhere.
+
+**Reply.** `Results`, `Errors` and the query meta (section 5).
+
+| Case | `Results` | `Errors` | `Index`, `KnownLeader` |
+|---|---|---|---|
+| reads that succeed | as those of `Txn.Apply` (`http-api.md` 4.7) | nil | 1, true |
+| an empty list; `check-not-exists` that holds | `[]`, not nil | nil | 1, true |
+| a key or node that is not there, a check that fails | nil | the texts of `Txn.Apply`: `key "t/none" doesn't exist`, `node "nope" doesn't exist`, `failed index check for key "t/a", current modify index 24 != 1`, `failed session check for key "t/a", current session "" != "s"`, `key "t/a" exists` | 1, true |
+| an unknown KV verb, alone or between a `get` and a `get` of a missing key | nil | only `unknown KV operation: frobnicate` | 0, false |
+
+- `Index` is 1 whatever the state, so `MinQueryIndex` 1 with a wait of 1 s is answered at once.
+- `AllowStale` is answered by the server that is asked, with its `LastContact` (0 to 81 ms here).
+- Two of three servers frozen: `No cluster leader`; with `AllowStale` 200, `KnownLeader` false and `LastContact` the time since the leader was heard from.
+- A datacenter that does not exist: `No path to datacenter`.
+
+*Open*: what a server does with an operation that writes in `Txn.Read` (no agent sends one), and the limit of operations over RPC.

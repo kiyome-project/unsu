@@ -717,6 +717,7 @@ impl Server {
             // Not reached: a write goes through `serve_write`. Called for one under a deadline, this
             // would drop the answer to a transaction that has applied and waits for its permit.
             Request::TxnApply(r) => Ok(encode(Method::TxnApply, self.txn_apply(r).await?).await?),
+            Request::TxnRead(r) => Ok(self.txn_read(r).await?),
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),

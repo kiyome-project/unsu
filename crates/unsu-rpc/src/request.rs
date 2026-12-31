@@ -9,7 +9,7 @@ use unsu_structs::{
     DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, KVSRequest, KeyListRequest,
     KeyRequest, NodeSpecificRequest, PreparedQueryExecuteRequest, PreparedQueryRequest,
     PreparedQuerySpecificRequest, RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest,
-    SessionRequest, SessionSpecificRequest, TxnRequest,
+    SessionRequest, SessionSpecificRequest, TxnReadRequest, TxnRequest,
 };
 
 use crate::decode::decode_body;
@@ -131,6 +131,8 @@ pub enum Request {
     SessionNodeSessions(Box<NodeSpecificRequest>),
     /// `Txn.Apply`.
     TxnApply(Box<TxnRequest>),
+    /// `Txn.Read`.
+    TxnRead(Box<TxnReadRequest>),
     /// `Coordinate.Update`.
     CoordinateUpdate(Box<CoordinateUpdateRequest>),
     /// `Coordinate.ListDatacenters`.
@@ -222,6 +224,7 @@ impl Request {
             Self::SessionList(_) => Method::SessionList,
             Self::SessionNodeSessions(_) => Method::SessionNodeSessions,
             Self::TxnApply(_) => Method::TxnApply,
+            Self::TxnRead(_) => Method::TxnRead,
             Self::CoordinateUpdate(_) => Method::CoordinateUpdate,
             Self::CoordinateListDatacenters(_) => Method::CoordinateListDatacenters,
             Self::CoordinateListNodes(_) => Method::CoordinateListNodes,
@@ -278,6 +281,7 @@ impl Request {
             | Self::SessionNodeSessions(r)
             | Self::CoordinateNode(r) => &r.datacenter,
             Self::TxnApply(r) => &r.datacenter,
+            Self::TxnRead(r) => &r.datacenter,
             Self::CoordinateUpdate(r) => &r.datacenter,
             Self::OperatorRaftRemovePeerById(r) | Self::OperatorRaftRemovePeerByAddress(r) => {
                 &r.datacenter
@@ -313,6 +317,11 @@ impl Request {
             Self::PreparedQueryGet(r) => read_options!(r),
             // ruling: M4c-Q134: `Index` 1 whatever the state, so never blocking.
             Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => Some(ReadOptions {
+                min_query_index: 0,
+                ..read_options!(r)?
+            }),
+            // `Index` 1 whatever the state, so never blocking (rpc.md §9.22).
+            Self::TxnRead(r) => Some(ReadOptions {
                 min_query_index: 0,
                 ..read_options!(r)?
             }),
@@ -431,6 +440,7 @@ impl Request {
                 encode_reply(method, r)
             }
             Self::TxnApply(r) => encode_reply(method, r),
+            Self::TxnRead(r) => encode_reply(method, r),
             Self::CoordinateUpdate(r) => encode_reply(method, r),
             Self::CoordinateListDatacenters(r) => encode_reply(method, r),
             Self::PreparedQueryApply(r) => encode_reply(method, r),
@@ -477,6 +487,7 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::SessionList => Request::SessionList(decode_body(body)?),
         Method::SessionNodeSessions => Request::SessionNodeSessions(decode_body(body)?),
         Method::TxnApply => Request::TxnApply(decode_body(body)?),
+        Method::TxnRead => Request::TxnRead(decode_body(body)?),
         Method::CoordinateUpdate => Request::CoordinateUpdate(decode_body(body)?),
         Method::CoordinateListDatacenters => Request::CoordinateListDatacenters(decode_body(body)?),
         Method::CoordinateListNodes => Request::CoordinateListNodes(decode_body(body)?),

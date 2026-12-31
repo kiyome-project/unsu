@@ -222,17 +222,21 @@ pub struct Write<'a> {
 /// # Errors
 /// [`kiyome_state::Error::IndexNotAfter`] if `index` is not after the store's.
 pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::Error> {
-    Ok(Write {
-        txn: store.txn(index)?,
-        now: 0,
-        check_copies: 0,
-        moved_nodes: BTreeSet::new(),
-        pruned: false,
-        unanswered: false,
-    })
+    Ok(Write::of(store.txn(index)?))
 }
 
-impl Write<'_> {
+impl<'a> Write<'a> {
+    pub(crate) fn of(txn: kiyome_state::Txn<'a, Data, Table>) -> Self {
+        Self {
+            txn,
+            now: 0,
+            check_copies: 0,
+            moved_nodes: BTreeSet::new(),
+            pruned: false,
+            unanswered: false,
+        }
+    }
+
     /// The Raft index this write is at.
     #[must_use]
     pub fn index(&self) -> u64 {

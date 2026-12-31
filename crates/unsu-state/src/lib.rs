@@ -44,4 +44,5 @@ pub use restore::{
     register_copy_bytes, register_record, service_copy_bytes,
 };
 pub use table::{IndexKey, Table};
+pub use txn::read_txn;
 pub use watch::WatchKey;
