@@ -10,6 +10,8 @@
 #[path = "../../unsu-server/tests/support/mod.rs"]
 mod support;
 
+#[path = "client/cache.rs"]
+mod cache;
 #[path = "client/sync.rs"]
 mod sync;
 

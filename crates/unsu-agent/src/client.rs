@@ -21,7 +21,7 @@ use unsu_server::{
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::dial::Dialler;
-use crate::servers::{Group, Servers};
+use crate::servers::{Group, News, Servers};
 
 /// `agent.md` §7.1: what a client agent that knows no server answers to a leadership transfer.
 pub const NO_ADDRESSES: &str = "resolver error: resolver produced no addresses";
@@ -113,6 +113,14 @@ impl Client {
         self.0.servers.current()
     }
 
+    /// Only `servers` are there from now on.
+    #[cfg(test)]
+    pub(crate) fn known(&self, servers: &[&str]) {
+        let servers = servers.iter().map(|&s| s.to_owned()).collect();
+        let rng = kiyome_testkit::SeededRng::new(1);
+        self.0.servers.set(servers, None, &rng);
+    }
+
     fn hold(&self) -> Duration {
         self.0.cfg.performance.rpc_hold_timeout
     }
@@ -129,6 +137,34 @@ impl Client {
     /// [`NO_SERVERS`] at once if there is none; [`unsu_server::REQUEST_TOO_LARGE`] and
     /// [`unsu_server::TOO_MANY_VALUES`].
     pub async fn call(&self, request: Request) -> Result<RawReply, String> {
+        self.search_call(request, &mut None, false).await
+    }
+
+    /// As [`Client::call`] at one server only, so an error comes when it is lost. `group` is that of
+    /// the server asked before, and then that of this one.
+    ///
+    /// # Errors
+    /// As [`Client::call`].
+    pub(crate) async fn call_once(
+        &self,
+        request: Request,
+        group: &mut Option<Group>,
+    ) -> Result<RawReply, String> {
+        self.search_call(request, group, true).await
+    }
+
+    /// A look at whether there are other servers to ask.
+    pub(crate) fn news(&self) -> News {
+        self.0.servers.news()
+    }
+
+    /// `before` is the group of the server asked before, if it was known.
+    async fn search_call(
+        &self,
+        request: Request,
+        before: &mut Option<Group>,
+        once: bool,
+    ) -> Result<RawReply, String> {
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let write = method.class() == Class::Write;
@@ -136,17 +172,15 @@ impl Client {
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
         let mut search = self.search();
-        // That of the server asked before, if it was known.
-        let mut before: Option<Group> = None;
         loop {
             let (addr, group) = search.next().await?;
-            if blocking.is_some() && group.is_some() && before.is_some() && group != before {
+            if blocking.is_some() && group.is_some() && before.is_some() && group != *before {
                 // Another cluster counts its own indexes (ruling M9-Q3).
                 blocking = None;
-                request.answer_at_once();
+                request.set_min_query_index(0);
                 body = request.encode().map_err(|e| e.text)?;
             }
-            before = group.or(before);
+            *before = group.or(before.take());
             // The hold of the server, that of a leader it asks (ruling M4c-Q82), and the wait.
             let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
             let until = Instant::now() + self.hold() * 2 + wait;
@@ -186,6 +220,9 @@ impl Client {
                 search.until = Instant::now() + self.hold();
             }
             search.lost(&addr, lost, write)?;
+            if let Some(lost) = search.last.take_if(|_| once) {
+                return Err(lost);
+            }
             if let (Some(ends), Some(options)) = (ends, &mut blocking) {
                 // As a follower that finds another leader (ruling M5-Q41): only the rest of the wait,
                 // at least 1, as 0 would be the default (rpc.md §9.5).

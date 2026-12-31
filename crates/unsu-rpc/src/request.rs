@@ -335,11 +335,11 @@ impl Request {
         }
     }
 
-    /// Sets the `MinQueryIndex` of a request that can block to 0, so that it does not; others stay
+    /// Sets the `MinQueryIndex` of a request that can block, with 0 so that it does not; others stay
     /// as they are.
-    pub fn answer_at_once(&mut self) {
+    pub fn set_min_query_index(&mut self, index: u64) {
         if let Some((min, _)) = self.waits() {
-            *min = 0;
+            *min = index;
         }
     }
 
@@ -572,9 +572,12 @@ mod tests {
             let got = request.read_options().filter(|o| o.min_query_index > 0);
             assert_eq!(got, want, "{}", method.name());
             assert_eq!(request == before, blocks.is_none(), "{}", method.name());
-            request.answer_at_once();
-            let index = request.read_options().map_or(0, |o| o.min_query_index);
-            assert_eq!(index, 0, "{}", method.name());
+            for index in [6, 0] {
+                request.set_min_query_index(index);
+                let got = request.read_options().map_or(0, |o| o.min_query_index);
+                let want = if blocks.is_some() { index } else { 0 };
+                assert_eq!(got, want, "{}", method.name());
+            }
         }
     }
 }

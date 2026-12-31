@@ -1205,6 +1205,15 @@ impl Server {
         crate::coordinates::lock(&self.0.coordinates).len()
     }
 
+    /// How long ago this server heard from its leader, 0 on the leader; `None` if it has not since it
+    /// started.
+    #[must_use]
+    pub fn leader_contact(&self) -> Option<Duration> {
+        let (known_leader, nanos) = self.contact_meta();
+        let age = Duration::from_nanos(u64::try_from(nanos).unwrap_or_default());
+        (known_leader || !age.is_zero()).then_some(age)
+    }
+
     /// The time since the last accepted request of a leader; `None` before any (rulings M4c-Q62,
     /// M5-Q9).
     pub(crate) fn last_contact_age(&self) -> Option<Duration> {

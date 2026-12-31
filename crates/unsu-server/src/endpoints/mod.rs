@@ -48,8 +48,8 @@ pub(crate) use health::{Instance, many_checked, with_checks};
 pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
 pub(crate) use read::{LONG_RUN, pause};
-use read::{WithMeta, block, query_meta, wait_time};
-pub use read::{least_wait, longest_wait};
+use read::{WithMeta, block, query_meta};
+pub use read::{least_wait, longest_wait, wait_time};
 
 /// How often a follower sends a call again that the leader puts off (unsu value).
 // ruling: M8-Q20

@@ -1,0 +1,2318 @@
+//! What an agent keeps of its servers' answers, for the HTTP API and DNS (CACHE-001).
+//!
+//! An answer lies here as it came, under the request that asked for it. One of a list that changes
+//! *follows* the servers: a blocking call for it is out all the time (ruling M12-Q1). The others are
+//! *kept* until a reader finds them too old. A server has the state itself, so there nothing follows
+//! (ruling M12-Q15).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{BuildHasher as _, RandomState};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
+
+use kiyome_codec::Options;
+use kiyome_core::Env;
+use kiyome_core::rng::below;
+use kiyome_rpc::Body;
+use serde::Deserialize;
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep, sleep_until};
+use tokio_util::sync::{CancellationToken, DropGuard};
+use unsu_config::Config;
+use unsu_rpc::{FORWARDED, Method, Request, decode_request};
+use unsu_server::{Rare, RawReply, Server, least_wait, wait_time};
+use unsu_state::fold;
+
+use crate::servers::{Group, News};
+use crate::{Client, Upstream};
+
+// ruling: M12-Q11, all of these. unsu values.
+/// How many answers follow, each with a blocking call, and how many others are kept.
+const FOLLOWING: usize = 256;
+const KEPT: usize = 1024;
+/// The bytes of all answers and their keys, and of one.
+const BYTES: usize = 128 << 20;
+const ENTRY: usize = 8 << 20;
+/// What an entry takes beside its answer and its key.
+const OVERHEAD: usize = 1 << 10;
+/// An entry ends this long after its last reader.
+const UNUSED: Duration = Duration::from_mins(20);
+/// One that was read within this time makes no place for others.
+const IN_USE: Duration = Duration::from_mins(1);
+
+/// How often what follows is asked for at most while it changes all the time (unsu value).
+const EVERY: Duration = Duration::from_secs(1);
+/// The wait of a blocking call, and that at a server which knows no leader, in nanoseconds: the age of
+/// such an answer is to be known.
+const WAIT: i64 = 600_000_000_000;
+const LEADERLESS_WAIT: i64 = 10_000_000_000;
+/// The first pause after a second failure, which then doubles, and its upper bounds: a random time
+/// between it and twice of it (ruling M12-Q1).
+const AGAIN: Duration = Duration::from_millis(200);
+const AGAIN_LEAST: Duration = Duration::from_secs(20);
+const AGAIN_MOST: Duration = Duration::from_secs(30);
+/// How far apart the calls of several entries go out that failed together (unsu value): 256 take a
+/// second.
+const APART: Duration = Duration::from_millis(4);
+
+/// The requests that a server remembers for `X-Cache` (ruling M12-Q15).
+const SEEN: usize = 4096;
+
+/// How a reader asks.
+#[derive(Clone, Copy, Default)]
+pub struct Ask {
+    /// It waits until the answer has a higher index.
+    pub index: u64,
+    /// For at most so many nanoseconds, as in a request.
+    pub wait: i64,
+    /// What it takes.
+    pub control: Control,
+}
+
+/// The `Cache-Control` of a reader (RFC 9111, RFC 5861; rulings M12-Q2, Q3).
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Control {
+    /// The oldest answer that goes out before a server is asked; `None` for any. With 0 each reader
+    /// asks on its own.
+    pub max_age: Option<Duration>,
+    /// The oldest one after a server failed; `None` for none.
+    pub stale_if_error: Option<Duration>,
+}
+
+/// Where an answer is from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hit {
+    /// A server gave it to this reader.
+    Miss,
+    /// It was there.
+    Hit {
+        /// For how long it may be wrong.
+        age: Duration,
+    },
+}
+
+/// What a cache has, for tests and load runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Figures {
+    /// The answers that follow.
+    pub following: usize,
+    /// The others.
+    pub kept: usize,
+    /// The calls that are out.
+    pub calls: usize,
+    /// The bytes of all.
+    pub bytes: usize,
+}
+
+/// Whether an answer of this age goes out before a server is asked (ruling M12-Q3).
+fn fresh(age: Duration, control: Control) -> bool {
+    control.max_age.is_none_or(|max| age <= max)
+}
+
+/// Whether one of this age goes out after a server failed (ruling M12-Q2).
+fn after_error(age: Duration, control: Control) -> bool {
+    control.stale_if_error.is_some_and(|max| age <= max)
+}
+
+/// Things in use, which are counted. Clones share it.
+#[derive(Clone, Default)]
+pub(crate) struct Account(Arc<AtomicUsize>);
+
+/// A part of an [`Account`], until it is dropped.
+pub(crate) struct Held(Account, usize);
+
+impl Account {
+    /// Takes `n` if there are at most `most` in use then.
+    pub(crate) fn take(&self, n: usize, most: usize) -> Option<Held> {
+        let (set, get) = (Ordering::AcqRel, Ordering::Acquire);
+        let taken = self.0.try_update(set, get, |used| {
+            used.checked_add(n).filter(|sum| *sum <= most)
+        });
+        taken.ok().map(|_| Held(self.clone(), n))
+    }
+
+    fn used(&self) -> usize {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(self.1, Ordering::AcqRel);
+    }
+}
+
+/// A request without what only its reader wants. No `Debug`: a token is in it.
+type Key = (Method, Box<[u8]>);
+
+/// What becomes of the answer to a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Follows,
+    Kept,
+    /// It goes past the cache.
+    Past,
+}
+
+fn kind(request: &Request) -> Kind {
+    match request {
+        Request::CatalogListServices(_)
+        | Request::CatalogServiceNodes(_)
+        | Request::CatalogNodeServices(_) => Kind::Follows,
+        // ruling: M12-Q6
+        Request::HealthServiceNodes(r) if !r.source.node.is_empty() => Kind::Follows,
+        Request::CatalogListDatacenters(_) | Request::PreparedQueryExecute(_) => Kind::Kept,
+        _ => Kind::Past,
+    }
+}
+
+/// The key of `request` at an agent of the datacenter `dc` (ruling M12-Q9).
+///
+/// # Errors
+/// It cannot be encoded.
+fn key(mut request: Request, dc: &str) -> Result<Key, String> {
+    macro_rules! own {
+        ($r:ident) => {
+            $r.allow_not_modified_response = false;
+            $r.allow_stale = true;
+            $r.max_age = 0;
+            $r.max_query_time = 0;
+            $r.max_stale_duration = 0;
+            $r.min_query_index = 0;
+            $r.must_revalidate = false;
+            $r.stale_if_error = 0;
+            $r.use_cache = false;
+        };
+        ($r:ident of $dc:ident) => {
+            own!($r);
+            if $r.datacenter == $dc {
+                $r.datacenter.clear();
+            }
+        };
+    }
+    match &mut request {
+        Request::CatalogListDatacenters(r) => {
+            own!(r);
+        }
+        Request::CatalogListServices(r) => {
+            own!(r of dc);
+            r.source.ip.clear();
+        }
+        Request::CatalogServiceNodes(r) | Request::HealthServiceNodes(r) => {
+            own!(r of dc);
+            r.source.ip.clear();
+            r.service_name = fold(&r.service_name);
+        }
+        Request::CatalogNodeServices(r) => {
+            own!(r of dc);
+            r.node = fold(&r.node);
+        }
+        // A query sorts by the address of the client, and a template can take the case of its name.
+        Request::PreparedQueryExecute(r) => {
+            own!(r of dc);
+        }
+        _ => {}
+    }
+    let body = request.encode().map_err(|e| e.text)?;
+    Ok((request.method(), body.into()))
+}
+
+/// The request of `key` that waits for an index above `index`, for `wait` nanoseconds.
+fn request((method, body): &Key, index: u64, wait: i64) -> Result<Request, String> {
+    let request = decode_request(*method, body).map_err(|e| e.text)?;
+    Ok(waiting(request, index, wait))
+}
+
+fn waiting(mut request: Request, index: u64, wait: i64) -> Request {
+    request.set_min_query_index(index);
+    request.set_max_query_time(wait);
+    request
+}
+
+/// What the log calls the answer to `key`: its method and the start of its name, never a filter.
+fn name(key: &Key) -> String {
+    let name = match decode_request(key.0, &key.1) {
+        Ok(Request::CatalogServiceNodes(r) | Request::HealthServiceNodes(r)) => r.service_name,
+        Ok(Request::CatalogNodeServices(r)) => r.node,
+        Ok(Request::PreparedQueryExecute(r)) => r.query_id_or_name,
+        _ => String::new(),
+    };
+    let end = name.floor_char_boundary(512);
+    format!("{} {}", key.0.name(), name.get(..end).unwrap_or_default())
+}
+
+/// Whether the error `e` says that what was asked for is not there any more (ruling M12-Q4).
+fn is_gone(e: &str) -> bool {
+    // http-api.md §7.2
+    e.trim_start_matches(FORWARDED) == "Query not found"
+}
+
+/// The query meta of a reply.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "PascalCase")]
+struct Meta {
+    index: u64,
+    known_leader: bool,
+    last_contact: i64,
+}
+
+/// A reply as it came.
+struct Stored {
+    reply: RawReply,
+    /// Its part of the bytes of all; `None` if there was no room, so that it goes once its readers
+    /// have it.
+    held: Option<Held>,
+}
+
+impl AsRef<[u8]> for Stored {
+    fn as_ref(&self) -> &[u8] {
+        self.reply.bytes()
+    }
+}
+
+/// An answer.
+#[derive(Clone)]
+struct State {
+    method: Method,
+    stored: Arc<Stored>,
+    index: u64,
+    /// When it was asked for.
+    asked_at: Instant,
+    /// How long the server had heard from no leader then.
+    contact: Duration,
+    /// From when on it may be wrong; `None` while it follows.
+    since: Option<Instant>,
+}
+
+impl State {
+    fn age(&self) -> Duration {
+        self.contact + self.since.map_or(Duration::ZERO, |at| at.elapsed())
+    }
+
+    fn reply(&self) -> RawReply {
+        RawReply::kept(self.method, self.stored.clone())
+    }
+
+    fn hit(&self) -> (RawReply, Hit) {
+        (self.reply(), Hit::Hit { age: self.age() })
+    }
+}
+
+/// A call that several readers wait for.
+type Asking = watch::Receiver<Option<Result<State, String>>>;
+
+/// What the readers of an entry see.
+#[derive(Default)]
+struct Told {
+    state: Option<State>,
+    /// Why the last call failed.
+    error: Option<String>,
+    /// The call for all readers of a kept answer.
+    asking: Option<Asking>,
+    /// Nobody goes on with this entry.
+    ended: bool,
+}
+
+/// An entry of the map.
+struct Place {
+    id: u64,
+    /// Its readers now, and when the last one went if there is none.
+    readers: usize,
+    unread_since: Instant,
+    told: Arc<watch::Sender<Told>>,
+    /// For its key.
+    _held: Held,
+    /// Ends the task that follows.
+    _end: DropGuard,
+}
+
+/// The entries of a kind. Those without a reader are in `unread`, the longest first.
+#[derive(Default)]
+struct Entries {
+    all: HashMap<Arc<Key>, Place>,
+    unread: BTreeMap<(Instant, u64), Arc<Key>>,
+}
+
+impl Entries {
+    /// Since when the entry that is unread for longest is.
+    fn oldest(&self) -> Option<Instant> {
+        self.unread.first_key_value().map(|((at, _), _)| *at)
+    }
+
+    fn remove_oldest(&mut self) {
+        if let Some((_, key)) = self.unread.pop_first() {
+            self.all.remove(&key);
+        }
+    }
+
+    fn remove(&mut self, key: &Key, id: u64) {
+        if self.all.get(key).is_some_and(|place| place.id == id)
+            && let Some(place) = self.all.remove(key)
+        {
+            self.unread.remove(&(place.unread_since, id));
+        }
+    }
+}
+
+#[derive(Default)]
+struct Places {
+    following: Entries,
+    kept: Entries,
+    /// The ID of the last entry.
+    last: u64,
+}
+
+impl Places {
+    fn of(&mut self, follows: bool) -> &mut Entries {
+        if follows {
+            &mut self.following
+        } else {
+            &mut self.kept
+        }
+    }
+}
+
+/// The requests that a server had, by their hash.
+#[derive(Default)]
+struct Seen {
+    all: HashMap<u64, Instant>,
+    by_time: BTreeSet<(Instant, u64)>,
+}
+
+impl Seen {
+    /// Whether `hash` was there within [`UNUSED`]; it is now.
+    fn again(&mut self, hash: u64) -> bool {
+        let now = Instant::now();
+        let last = self.all.insert(hash, now);
+        if let Some(last) = last {
+            self.by_time.remove(&(last, hash));
+        }
+        self.by_time.insert((now, hash));
+        if self.all.len() > SEEN
+            && let Some((_, oldest)) = self.by_time.pop_first()
+        {
+            self.all.remove(&oldest);
+        }
+        last.is_some_and(|last| now - last < UNUSED)
+    }
+}
+
+/// What this agent keeps of its servers' answers. Clones share it.
+#[derive(Clone)]
+pub struct Cache(Arc<Inner>);
+
+struct Inner {
+    agent: Upstream,
+    config: Arc<Config>,
+    env: Env,
+    places: Mutex<Places>,
+    bytes: Account,
+    calls: Account,
+    seen: Mutex<Seen>,
+    hasher: RandomState,
+    full: Rare,
+    stopping: CancellationToken,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.stopping.cancel();
+    }
+}
+
+/// Who reads an entry, which stays as long. Dropping it is the last time that it was read.
+struct Reader {
+    cache: Arc<Inner>,
+    key: Arc<Key>,
+    follows: bool,
+    id: u64,
+    told: Arc<watch::Sender<Told>>,
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let mut places = self.cache.lock();
+        let entries = places.of(self.follows);
+        if let Some(place) = entries.all.get_mut(&self.key)
+            && place.id == self.id
+        {
+            place.readers -= 1;
+            if place.readers == 0 {
+                place.unread_since = Instant::now();
+                let at = (place.unread_since, self.id);
+                entries.unread.insert(at, Arc::clone(&self.key));
+            }
+        }
+    }
+}
+
+impl Cache {
+    /// The cache of `agent`, which runs with `config`. For a runtime of tokio.
+    #[must_use]
+    pub fn new(agent: impl Into<Upstream>, config: Arc<Config>, env: Env) -> Self {
+        let inner = Arc::new(Inner {
+            agent: agent.into(),
+            config,
+            env,
+            places: Mutex::default(),
+            bytes: Account::default(),
+            calls: Account::default(),
+            seen: Mutex::default(),
+            hasher: RandomState::new(),
+            full: Rare::default(),
+            stopping: CancellationToken::new(),
+        });
+        let stop = inner.stopping.clone();
+        let sweep = sweep(Arc::downgrade(&inner));
+        tokio::spawn(async move { stop.run_until_cancelled(sweep).await });
+        Self(inner)
+    }
+
+    /// The answer to `request` for `client`, from what is kept if that has it, and where it is from. How
+    /// `request` itself waits does not count, and what is kept is asked for with `AllowStale`. A request
+    /// of a method that nothing is kept of goes to a server as it is.
+    ///
+    /// # Errors
+    /// The error text of a server.
+    pub async fn read(
+        &self,
+        request: Request,
+        ask: Ask,
+        client: SocketAddr,
+    ) -> Result<(RawReply, Hit), String> {
+        let (inner, kind) = (&self.0, kind(&request));
+        if kind == Kind::Past {
+            let reply = inner.call(waiting(request, ask.index, ask.wait), client);
+            return Ok((reply.await?, Hit::Miss));
+        }
+        let key = key(request.clone(), &inner.config.datacenter)?;
+        match (kind, inner.agent.server()) {
+            (Kind::Follows, Some(server)) => {
+                inner.of_server(server, request, &key, ask, client).await
+            }
+            (Kind::Follows, None) => inner.following(&Arc::new(key), ask, client).await,
+            _ => inner.kept(&Arc::new(key), ask, client).await,
+        }
+    }
+
+    /// Ends all calls that follow, and all waits with the answer there is. What is kept still answers.
+    pub fn stop(&self) {
+        self.0.stopping.cancel();
+    }
+
+    /// What it has.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn figures(&self) -> Figures {
+        let places = self.0.lock();
+        Figures {
+            following: places.following.all.len(),
+            kept: places.kept.all.len(),
+            calls: self.0.calls.used(),
+            bytes: self.0.bytes.used(),
+        }
+    }
+}
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, Places> {
+        self.places.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
+        let _out = self.calls.take(1, usize::MAX);
+        self.agent.call(request, client).await
+    }
+
+    /// The entry of `key` and whether it is new; `None` if there is no place.
+    fn enter(self: &Arc<Self>, key: &Arc<Key>, follows: bool) -> Option<(Reader, bool)> {
+        let mut places = self.lock();
+        let now = Instant::now();
+        let reader = |key: &Arc<Key>, id, told: &Arc<watch::Sender<Told>>| Reader {
+            cache: Arc::clone(self),
+            key: Arc::clone(key),
+            follows,
+            id,
+            told: Arc::clone(told),
+        };
+        let entries = places.of(follows);
+        if let Some(place) = entries.all.get_mut(key) {
+            if place.readers == 0 {
+                entries.unread.remove(&(place.unread_since, place.id));
+            }
+            place.readers += 1;
+            return Some((reader(key, place.id, &place.told), false));
+        }
+        if self.stopping.is_cancelled() {
+            return None;
+        }
+        let most = if follows { FOLLOWING } else { KEPT };
+        if entries.all.len() >= most {
+            // A kept one costs its servers nothing, so it needs no rest.
+            let rest = if follows { IN_USE } else { Duration::ZERO };
+            entries.oldest().filter(|at| now - *at >= rest)?;
+            entries.remove_oldest();
+        }
+        let held = self.room(&mut places, key.1.len() + OVERHEAD)?;
+        places.last += 1;
+        let (id, end) = (places.last, CancellationToken::new());
+        let told = Arc::new(watch::Sender::new(Told::default()));
+        let place = Place {
+            id,
+            readers: 1,
+            unread_since: now,
+            told: Arc::clone(&told),
+            _held: held,
+            _end: end.clone().drop_guard(),
+        };
+        places.of(follows).all.insert(Arc::clone(key), place);
+        drop(places);
+        if let (true, Upstream::Client(servers)) = (follows, &self.agent) {
+            let entry = Entry {
+                cache: Arc::downgrade(self),
+                servers: servers.clone(),
+                news: servers.news(),
+                key: Arc::clone(key),
+                id,
+                told: Arc::clone(&told),
+                calls: self.calls.clone(),
+                group: None,
+            };
+            tokio::spawn(entry.run(self.stopping.clone(), end));
+        }
+        Some((reader(key, id, &told), true))
+    }
+
+    /// `n` of the bytes of all. If there are not so many, those that are unread for longest go, but for
+    /// those that were read within [`IN_USE`].
+    fn room(&self, places: &mut Places, n: usize) -> Option<Held> {
+        loop {
+            if let Some(held) = self.bytes.take(n, BYTES) {
+                return Some(held);
+            }
+            let (following, kept) = (places.following.oldest(), places.kept.oldest());
+            let oldest = following.into_iter().chain(kept).min()?;
+            if oldest.elapsed() < IN_USE {
+                return None;
+            }
+            places.of(following == Some(oldest)).remove_oldest();
+        }
+    }
+
+    /// The answer `reply` to `key`, asked for at `asked_at`; without room for it, it holds none.
+    ///
+    /// # Errors
+    /// A text for a reply that cannot be read.
+    async fn state(
+        &self,
+        key: &Key,
+        follows: bool,
+        reply: RawReply,
+        asked_at: Instant,
+    ) -> Result<State, String> {
+        let method = key.0;
+        let meta = if method == Method::CatalogListDatacenters {
+            // It has none.
+            Meta {
+                known_leader: true,
+                ..Meta::default()
+            }
+        } else {
+            let permit = reply.permit().await;
+            let read = || kiyome_codec::from_slice_with(reply.bytes(), Options::consul());
+            // unsu text
+            permit
+                .run(read)
+                .map_err(|_| format!("unsu: cannot read the {} reply", method.name()))?
+        };
+        let held = if key.1.len() + reply.len() <= ENTRY {
+            self.room(&mut self.lock(), reply.len())
+        } else {
+            None
+        };
+        let reply = if held.is_some() {
+            // Without its part of the budget for calls that are out, and without spare room.
+            let mut bytes = reply.into_vec();
+            bytes.shrink_to_fit();
+            RawReply::new(method, Body::new(bytes))
+        } else {
+            if let Some(left_out) = self.full.due() {
+                // unsu text
+                tracing::warn!(
+                    answer = name(key),
+                    bytes = reply.len(),
+                    left_out,
+                    "the cache has no room for an answer, so each read of it asks a server"
+                );
+            }
+            reply
+        };
+        let contact = u64::try_from(meta.last_contact).unwrap_or_default();
+        Ok(State {
+            method,
+            stored: Arc::new(Stored { reply, held }),
+            index: meta.index,
+            asked_at,
+            contact: if meta.known_leader {
+                Duration::ZERO
+            } else {
+                Duration::from_nanos(contact)
+            },
+            since: (!follows || !meta.known_leader).then_some(asked_at),
+        })
+    }
+
+    /// Asks a server for `key` alone, without an entry.
+    async fn past(
+        &self,
+        key: &Key,
+        index: u64,
+        wait: i64,
+        client: SocketAddr,
+    ) -> Result<(RawReply, Hit), String> {
+        let reply = self.call(request(key, index, wait)?, client).await?;
+        Ok((reply, Hit::Miss))
+    }
+
+    async fn following(
+        self: &Arc<Self>,
+        key: &Arc<Key>,
+        ask: Ask,
+        client: SocketAddr,
+    ) -> Result<(RawReply, Hit), String> {
+        let ends = Instant::now() + wait_time(ask.wait, &**self.env.rng());
+        let rest = || {
+            let rest = ends.saturating_duration_since(Instant::now()).as_nanos();
+            // 0 would be the default (rpc.md §9.5).
+            i64::try_from(rest).unwrap_or(i64::MAX).max(1)
+        };
+        let Some((reader, _)) = self.enter(key, true) else {
+            return self.past(key, ask.index, ask.wait, client).await;
+        };
+        let mut told = reader.told.subscribe();
+        let is_first = told.borrow_and_update().state.is_none();
+        let is_there = |t: &Told| t.state.is_some() || t.error.is_some() || t.ended;
+        // The sender lives as long as `reader`.
+        let _ = told.wait_for(is_there).await;
+        let first = {
+            let told = told.borrow_and_update();
+            if let (None, Some(e)) = (&told.state, &told.error) {
+                return Err(e.clone());
+            }
+            told.state.clone()
+        };
+        let Some(first) = first else {
+            return self.past(key, ask.index, rest(), client).await;
+        };
+        if !is_first && !fresh(first.age(), ask.control) {
+            let answer = self.past(key, ask.index, ask.wait, client).await;
+            return answer.or_else(|e| {
+                let old = Some(first).filter(|old| after_error(old.age(), ask.control));
+                old.map(|old| old.hit()).ok_or(e)
+            });
+        }
+        if ask.index == 0 || first.index > ask.index {
+            return Ok(if is_first {
+                (first.reply(), Hit::Miss)
+            } else {
+                first.hit()
+            });
+        }
+        let (mut had, mut last) = (first.index, first);
+        // As the wait of a server: the client's index is passed, or what it saw went away.
+        while last.index <= ask.index && last.index >= had {
+            if told.borrow().ended && !self.stopping.is_cancelled() {
+                drop(last);
+                return self.past(key, ask.index, rest(), client).await;
+            }
+            had = last.index;
+            tokio::select! {
+                biased;
+                _ = told.changed() => {}
+                () = sleep_until(ends) => break,
+                () = self.stopping.cancelled() => break,
+            }
+            last = told.borrow_and_update().state.clone().unwrap_or(last);
+        }
+        let (reply, hit) = last.hit();
+        Ok(if last.age().is_zero() {
+            (reply, Hit::Miss)
+        } else {
+            (reply, hit)
+        })
+    }
+
+    async fn kept(
+        self: &Arc<Self>,
+        key: &Arc<Key>,
+        ask: Ask,
+        client: SocketAddr,
+    ) -> Result<(RawReply, Hit), String> {
+        let Some((reader, _)) = self.enter(key, false) else {
+            return self.past(key, 0, 0, client).await;
+        };
+        let old = reader.told.borrow().state.clone();
+        if let Some(old) = old.as_ref().filter(|old| fresh(old.age(), ask.control)) {
+            return Ok(old.hit());
+        }
+        let answer = if ask.control.max_age == Some(Duration::ZERO) {
+            reader.ask(client).await
+        } else {
+            reader.ask_together(client).await
+        };
+        match (answer, old) {
+            (Ok(new), _) => Ok((new.reply(), Hit::Miss)),
+            (Err(e), Some(old)) if after_error(old.age(), ask.control) && !is_gone(&e) => {
+                Ok(old.hit())
+            }
+            (Err(e), _) => Err(e),
+        }
+    }
+
+    /// At a server: from its own state, with the headers of a cache (ruling M12-Q15).
+    async fn of_server(
+        &self,
+        server: &Server,
+        own: Request,
+        key: &Key,
+        ask: Ask,
+        client: SocketAddr,
+    ) -> Result<(RawReply, Hit), String> {
+        let was_there = {
+            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            seen.again(self.hasher.hash_one(key))
+        };
+        // A follower hears from its leader several times a second.
+        let age = || {
+            server
+                .leader_contact()
+                .map(|age| Duration::from_secs(age.as_secs()))
+        };
+        let Some(before) = age() else {
+            let reply = self.call(waiting(own, ask.index, ask.wait), client);
+            return Ok((reply.await?, Hit::Miss));
+        };
+        let hit = |reply| {
+            let age = age().unwrap_or(before);
+            (reply, Hit::Hit { age })
+        };
+        if fresh(before, ask.control) {
+            let reply = self
+                .call(request(key, ask.index, ask.wait)?, client)
+                .await?;
+            return Ok(if was_there {
+                hit(reply)
+            } else {
+                (reply, Hit::Miss)
+            });
+        }
+        match self.call(waiting(own, ask.index, ask.wait), client).await {
+            Ok(reply) => Ok((reply, Hit::Miss)),
+            Err(_) if after_error(age().unwrap_or(before), ask.control) => {
+                Ok(hit(self.call(request(key, 0, 0)?, client).await?))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Reader {
+    /// Another one of the same entry, or of nothing if that is gone.
+    fn again(&self) -> Self {
+        let mut places = self.cache.lock();
+        let place = places.of(self.follows).all.get_mut(&self.key);
+        if let Some(place) = place.filter(|place| place.id == self.id) {
+            place.readers += 1;
+        }
+        Self {
+            cache: Arc::clone(&self.cache),
+            key: Arc::clone(&self.key),
+            follows: self.follows,
+            id: self.id,
+            told: Arc::clone(&self.told),
+        }
+    }
+
+    fn remove(&self) {
+        let mut places = self.cache.lock();
+        places.of(self.follows).remove(&self.key, self.id);
+    }
+
+    /// Asks a server, and keeps its answer unless there is a later one.
+    async fn ask(&self, client: SocketAddr) -> Result<State, String> {
+        let (cache, asked_at) = (&self.cache, Instant::now());
+        let answer = match request(&self.key, 0, 0) {
+            Ok(request) => cache.call(request, client).await,
+            Err(e) => Err(e),
+        };
+        let state = match answer {
+            Ok(reply) => cache.state(&self.key, false, reply, asked_at).await,
+            Err(e) => Err(e),
+        };
+        match &state {
+            Ok(new) if new.stored.held.is_some() => {
+                self.told.send_if_modified(|told| {
+                    let old = told.state.as_ref();
+                    if old.is_none_or(|old| old.asked_at <= asked_at) {
+                        told.state = Some(new.clone());
+                    }
+                    false
+                });
+            }
+            Ok(_) => self.remove(),
+            Err(e) if is_gone(e) || self.told.borrow().state.is_none() => self.remove(),
+            Err(_) => {}
+        }
+        state
+    }
+
+    /// As [`Self::ask`], but all who come before the answer share the call. It goes on if they leave.
+    async fn ask_together(&self, client: SocketAddr) -> Result<State, String> {
+        let (tx, rx) = watch::channel(None);
+        let mut answer = rx.clone();
+        let mut is_first = true;
+        self.told.send_if_modified(|told| {
+            // Its task ends only with an answer.
+            if let Some(asking) = told.asking.as_ref().filter(|a| a.has_changed().is_ok()) {
+                (answer, is_first) = (asking.clone(), false);
+            } else {
+                told.asking = Some(rx);
+            }
+            false
+        });
+        if is_first {
+            let reader = self.again();
+            tokio::spawn(async move {
+                let answer = reader.ask(client).await;
+                reader.told.send_if_modified(|told| {
+                    told.asking = None;
+                    false
+                });
+                tx.send_replace(Some(answer));
+            });
+        }
+        let answer = answer.wait_for(Option::is_some).await;
+        // unsu text
+        let none = || Err("the read ended without an answer".to_owned());
+        answer.ok().and_then(|a| a.clone()).unwrap_or_else(none)
+    }
+}
+
+/// The task of an entry that follows.
+struct Entry {
+    cache: Weak<Inner>,
+    servers: Client,
+    news: News,
+    key: Arc<Key>,
+    id: u64,
+    told: Arc<watch::Sender<Told>>,
+    calls: Account,
+    group: Option<Group>,
+}
+
+impl Entry {
+    /// Follows until the cache stops, or until the entry is gone, which is `end`.
+    async fn run(mut self, stopping: CancellationToken, end: CancellationToken) {
+        let is_gone = tokio::select! {
+            biased;
+            () = stopping.cancelled() => false,
+            () = end.cancelled() => true,
+            () = self.follow() => true,
+        };
+        if is_gone || self.told.borrow().state.is_none() {
+            self.remove();
+        }
+        self.told.send_modify(|told| {
+            told.ended = true;
+            break_off(told);
+        });
+    }
+
+    fn remove(&self) {
+        if let Some(cache) = self.cache.upgrade() {
+            cache.lock().following.remove(&self.key, self.id);
+        }
+    }
+
+    /// Ends when there is nothing to follow: the first call failed, or there is no room.
+    async fn follow(&mut self) {
+        // 0 for the present answer, which is asked for first and whenever the index says nothing: after
+        // a failure, as another server counts further or less far, and one that came before the time was
+        // over and is no later, as a restore wakes a wait with the old answer (`http-api.md` §3.4.3
+        // run R).
+        let mut index = 0;
+        let mut wait = WAIT;
+        let mut failures = 0;
+        let mut last = None;
+        loop {
+            let asked_at = Instant::now();
+            let state = match self.ask(index, wait).await {
+                Ok(reply) => self.state(reply, asked_at).await,
+                Err(e) => Err(e),
+            };
+            match state {
+                Ok(None) => return,
+                Ok(Some(state)) => {
+                    failures = 0;
+                    let waited = wait;
+                    wait = if state.since.is_none() {
+                        WAIT
+                    } else {
+                        LEADERLESS_WAIT
+                    };
+                    let is_kept = state.stored.held.is_some();
+                    let (now, before) = (state.index, last.replace(state.index));
+                    self.told.send_modify(|told| told.state = Some(state));
+                    if !is_kept {
+                        return;
+                    }
+                    let is_busy = if index == 0 {
+                        before.is_some_and(|before| before != now)
+                    } else {
+                        asked_at.elapsed() < EVERY
+                    };
+                    let was_woken =
+                        index > 0 && now <= index && asked_at.elapsed() < least_wait(waited);
+                    index = if is_busy || was_woken { 0 } else { now.max(1) };
+                    if is_busy {
+                        // Not with the index, as a restore within the pause can take that back.
+                        sleep_until(asked_at + EVERY).await;
+                    }
+                }
+                Err(e) => {
+                    let is_new = self.told.borrow().state.is_none();
+                    self.told.send_modify(|told| {
+                        told.error = is_new.then_some(e);
+                        break_off(told);
+                    });
+                    if is_new {
+                        return;
+                    }
+                    index = 0;
+                    self.pause(failures).await;
+                    failures = failures.saturating_add(1);
+                }
+            }
+        }
+    }
+
+    async fn ask(&mut self, index: u64, wait: i64) -> Result<RawReply, String> {
+        let request = request(&self.key, index, wait)?;
+        let _out = self.calls.take(1, usize::MAX);
+        if self.told.borrow().state.is_none() {
+            // Its readers wait, so every server is tried.
+            return self.servers.call(request).await;
+        }
+        self.servers.call_once(request, &mut self.group).await
+    }
+
+    async fn state(&self, reply: RawReply, asked_at: Instant) -> Result<Option<State>, String> {
+        let Some(cache) = self.cache.upgrade() else {
+            return Ok(None);
+        };
+        let state = cache.state(&self.key, true, reply, asked_at).await;
+        state.map(Some)
+    }
+
+    /// Waits before the next try after a failure, which `failures` others came before in a row (ruling
+    /// M12-Q1).
+    async fn pause(&mut self, failures: u32) {
+        let Some((env, entries)) = self.cache.upgrade().map(|cache| {
+            let entries = cache.lock().following.all.len();
+            (cache.env.clone(), entries)
+        }) else {
+            return;
+        };
+        let random = |most: Duration| {
+            let most = u64::try_from(most.as_nanos()).unwrap_or(u64::MAX);
+            Duration::from_nanos(below(&**env.rng(), most).unwrap_or_default())
+        };
+        // Those that failed together do not all come at once.
+        let apart = APART * u32::try_from(entries.saturating_sub(1)).unwrap_or(u32::MAX);
+        if let Some(doubled) = failures.checked_sub(1) {
+            let least = AGAIN.saturating_mul(1 << doubled.min(10)).min(AGAIN_LEAST);
+            let more = least.min(AGAIN_MOST.saturating_sub(least));
+            tokio::select! {
+                () = sleep(least + random(more)) => return,
+                () = self.news.next() => {}
+            }
+        } else {
+            self.news.seen();
+        }
+        sleep(random(apart)).await;
+    }
+}
+
+/// The answer may be wrong from now on.
+fn break_off(told: &mut Told) {
+    if let Some(state) = &mut told.state {
+        state.since.get_or_insert_with(Instant::now);
+    }
+}
+
+/// Ends what nobody reads any more.
+async fn sweep(cache: Weak<Inner>) {
+    loop {
+        sleep(IN_USE).await;
+        let Some(cache) = cache.upgrade() else {
+            return;
+        };
+        let mut places = cache.lock();
+        for follows in [true, false] {
+            let entries = places.of(follows);
+            while entries.oldest().is_some_and(|at| at.elapsed() >= UNUSED) {
+                entries.remove_oldest();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use kiyome_core::SystemClock;
+    use kiyome_rpc::{Net, Reply, Router, SessionConfig, serve_session};
+    use kiyome_testkit::{SeededRng, SeqIdGen};
+    use serde::Serialize;
+    use tokio::io::{AsyncReadExt as _, DuplexStream, duplex};
+    use tokio::task::JoinSet;
+    use unsu_config::{Source, Sources, load};
+    use unsu_rpc::NO_SERVERS;
+    use unsu_structs::{
+        DCSpecificRequest, DatacentersRequest, NodeSpecificRequest, PreparedQueryExecuteRequest,
+        QuerySource, ServiceSpecificRequest,
+    };
+
+    use super::*;
+
+    const S: Duration = Duration::from_secs(1);
+
+    /// The `Control` of the header `text`, which is well formed.
+    fn control(text: &str) -> Control {
+        let mut control = Control::default();
+        let text = text.to_ascii_lowercase();
+        for directive in text.split(',').map(str::trim) {
+            let of = |name| {
+                let n = directive.strip_prefix(name)?.parse().ok()?;
+                Some(Duration::from_secs(n))
+            };
+            control.max_age = of("max-age=").or(control.max_age);
+            control.stale_if_error = of("stale-if-error=").or(control.stale_if_error);
+        }
+        if text.contains("must-revalidate") {
+            control.max_age = Some(Duration::ZERO);
+        }
+        control
+    }
+
+    fn log(name: &str) -> String {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/server/m12/logs/"
+        );
+        std::fs::read_to_string(format!("{dir}{name}")).unwrap()
+    }
+
+    // req: CACHE-001, API-006
+    #[test]
+    fn the_recorded_table_of_cache_control() {
+        // cache.md §3: each header on an entry of 3 s or more, and what the first read of it got.
+        let log = log("d1time-1.txt");
+        let (_, log) = log.split_once("=== Cache-Control, each").unwrap();
+        let (log, _) = log.split_once(" === ").unwrap();
+        let headers = log.lines().filter_map(|l| l.split_once(" --- "));
+        let mut rows = 0;
+        for (_, header) in headers {
+            let sent = if header == "None" {
+                String::new()
+            } else {
+                format!(" [{header}]")
+            };
+            for route in [
+                "catalog/datacenters",
+                "query/q/execute",
+                "catalog/services",
+                "health/service/web",
+            ] {
+                let read = format!("c1 {route}?cached{sent} -> 200 ");
+                // Before each row `max-age=0` is asked for as well, to begin anew.
+                let mut lines = log
+                    .lines()
+                    .skip_while(|l| !l.ends_with(&format!(" --- {header}")));
+                let got = lines.find_map(|l| Some(l.split_once(&read)?.1)).unwrap();
+                let follows = !matches!(route, "catalog/datacenters" | "query/q/execute");
+                let age = if follows { Duration::ZERO } else { S * 3 };
+                let is_fresh = fresh(age, control(header));
+                assert_eq!(is_fresh, got.starts_with("HIT"), "{route} {header}: {got}");
+                rows += 1;
+            }
+        }
+        assert_eq!(rows, 4 * 18);
+    }
+
+    // req: CACHE-001, API-006
+    #[test]
+    fn the_recorded_table_without_a_server() {
+        // cache.md §5.1: a kept answer of 12 and of 40 s.
+        let log = log("d1stale-1.txt");
+        let (mut age, mut hidden, mut rescued) = (None, 0, 0);
+        for line in log.lines() {
+            if let Some((_, of)) = line.split_once("=== ") {
+                let of = of.strip_suffix(" s after the read, a query of its own");
+                age = of.map(|n| Duration::from_secs(n.parse().unwrap()));
+            }
+            let (Some(age), Some((got, headers))) = (age, line.rsplit_once(": ")) else {
+                continue;
+            };
+            for header in headers.split(" | ") {
+                let control = control(header);
+                let (first, last) = (fresh(age, control), after_error(age, control));
+                let what = format!("{header} at {age:?}");
+                if got.contains("200 HIT") {
+                    assert!(first, "{what}");
+                    continue;
+                }
+                assert!(!first, "{what}");
+                // ruling: M12-Q2: `stale-if-error` counts, and nothing else hides the error.
+                let asked = control.stale_if_error.is_some_and(|n| n >= age);
+                assert_eq!(last, asked, "{what}");
+                if last {
+                    rescued += 1;
+                } else if got.contains("200 MISS") {
+                    hidden += 1;
+                }
+            }
+        }
+        // At each age 20 of 40 rows had the old answer as a MISS and 10 a 500.
+        assert_eq!((hidden, rescued), (12 + 16, 12 + 6));
+    }
+
+    /// The request with every field set, and whether each field changes the key.
+    macro_rules! fields {
+        ($variant:ident, $request:ident, {$($field:ident: $value:expr => $changes:expr),* $(,)?}) => {{
+            // Without `..`: a new field needs a line here.
+            let one = $request { $($field: $value),* };
+            let key = |r: &$request| key(Request::$variant(Box::new(r.clone())), "dc1").unwrap();
+            let none = key(&$request::default());
+            $({
+                let mut r = $request::default();
+                r.$field = one.$field.clone();
+                assert_ne!(r, $request::default(), stringify!($field));
+                let field = concat!(stringify!($request), ".", stringify!($field));
+                assert_eq!(key(&r) != none, $changes, "{field}");
+            })*
+            // What the key keeps goes to the server as it was.
+            assert_eq!(key(&one), {
+                let Request::$variant(sent) = request(&key(&one), 0, 0).unwrap() else {
+                    panic!("another method");
+                };
+                key(&sent)
+            });
+        }};
+    }
+
+    fn source() -> QuerySource {
+        QuerySource {
+            ip: "192.0.2.1".into(),
+            ..QuerySource::default()
+        }
+    }
+
+    // req: CACHE-001
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "a line for each field")]
+    fn the_key_has_all_that_changes_an_answer() {
+        // ruling: M12-Q9
+        let meta = || Some([("a".to_owned(), "b".to_owned())].into_iter().collect());
+        fields!(CatalogListDatacenters, DatacentersRequest, {
+            allow_not_modified_response: true => false,
+            allow_stale: true => false,
+            filter: "f".into() => true,
+            max_age: 1 => false,
+            max_query_time: 1 => false,
+            max_stale_duration: 1 => false,
+            min_query_index: 1 => false,
+            must_revalidate: true => false,
+            require_consistent: true => true,
+            stale_if_error: 1 => false,
+            token: "t".into() => true,
+            use_cache: true => false,
+        });
+        fields!(CatalogListServices, DCSpecificRequest, {
+            allow_not_modified_response: true => false,
+            allow_stale: true => false,
+            datacenter: "dc2".into() => true,
+            filter: "f".into() => true,
+            max_age: 1 => false,
+            max_query_time: 1 => false,
+            max_stale_duration: 1 => false,
+            min_query_index: 1 => false,
+            must_revalidate: true => false,
+            node_meta_filters: meta() => true,
+            peer_name: "p".into() => true,
+            require_consistent: true => true,
+            source: source() => false,
+            stale_if_error: 1 => false,
+            token: "t".into() => true,
+            use_cache: true => false,
+        });
+        for variant in [Request::CatalogServiceNodes, Request::HealthServiceNodes] {
+            let of = |name: &str| {
+                let request = ServiceSpecificRequest {
+                    service_name: name.into(),
+                    datacenter: "dc1".into(),
+                    ..ServiceSpecificRequest::default()
+                };
+                key(variant(Box::new(request)), "dc1").unwrap()
+            };
+            assert!(of("Web") == of("wEB") && of("web") != of("webs"));
+            let no_dc = ServiceSpecificRequest {
+                service_name: "web".into(),
+                ..ServiceSpecificRequest::default()
+            };
+            assert_eq!(key(variant(Box::new(no_dc)), "dc1").unwrap(), of("web"));
+        }
+        fields!(CatalogServiceNodes, ServiceSpecificRequest, {
+            api_gateway: true => true,
+            allow_not_modified_response: true => false,
+            allow_stale: true => false,
+            connect: true => true,
+            datacenter: "dc2".into() => true,
+            filter: "f".into() => true,
+            health_filter_type: 1 => true,
+            ingress: true => true,
+            max_age: 1 => false,
+            max_query_time: 1 => false,
+            max_stale_duration: 1 => false,
+            merge_central_config: true => true,
+            min_query_index: 1 => false,
+            must_revalidate: true => false,
+            node_meta_filters: meta() => true,
+            peer_name: "p".into() => true,
+            port_name: "p".into() => true,
+            require_consistent: true => true,
+            sameness_group: "g".into() => true,
+            service_address: "a".into() => true,
+            service_kind: serde_json::from_str("\"k\"").unwrap() => true,
+            service_name: "s".into() => true,
+            service_tag: "t".into() => true,
+            service_tags: Some(vec!["t".into()]) => true,
+            source: source() => false,
+            stale_if_error: 1 => false,
+            tag_filter: true => true,
+            token: "t".into() => true,
+            use_cache: true => false,
+        });
+        fields!(CatalogNodeServices, NodeSpecificRequest, {
+            allow_not_modified_response: true => false,
+            allow_stale: true => false,
+            datacenter: "dc2".into() => true,
+            filter: "f".into() => true,
+            max_age: 1 => false,
+            max_query_time: 1 => false,
+            max_stale_duration: 1 => false,
+            merge_central_config: true => true,
+            min_query_index: 1 => false,
+            must_revalidate: true => false,
+            node: "n".into() => true,
+            peer_name: "p".into() => true,
+            require_consistent: true => true,
+            stale_if_error: 1 => false,
+            token: "t".into() => true,
+            use_cache: true => false,
+        });
+        fields!(PreparedQueryExecute, PreparedQueryExecuteRequest, {
+            agent: source() => true,
+            allow_not_modified_response: true => false,
+            allow_stale: true => false,
+            connect: true => true,
+            datacenter: "dc2".into() => true,
+            filter: "f".into() => true,
+            limit: 1 => true,
+            max_age: 1 => false,
+            max_query_time: 1 => false,
+            max_stale_duration: 1 => false,
+            min_query_index: 1 => false,
+            must_revalidate: true => false,
+            query_id_or_name: "q".into() => true,
+            require_consistent: true => true,
+            // `Near: _ip` sorts by it.
+            source: source() => true,
+            stale_if_error: 1 => false,
+            token: "t".into() => true,
+            use_cache: true => false,
+        });
+        let of = |name| key(query(name, ""), "dc1").unwrap();
+        assert_ne!(of("Q"), of("q"));
+        // ruling: M12-Q6
+        let near = ServiceSpecificRequest {
+            source: QuerySource {
+                node: "n1".into(),
+                ..source()
+            },
+            ..ServiceSpecificRequest::default()
+        };
+        let far = ServiceSpecificRequest::default();
+        for (request, follows) in [(near.clone(), true), (far.clone(), false)] {
+            let request = Request::HealthServiceNodes(Box::new(request));
+            assert_eq!(kind(&request) == Kind::Follows, follows);
+        }
+        let of = |r| key(Request::CatalogServiceNodes(Box::new(r)), "dc1").unwrap();
+        assert_ne!(of(near), of(far));
+    }
+
+    // req: CACHE-001, SEC-004
+    #[test]
+    fn the_log_names_a_service_and_no_filter() {
+        let request = ServiceSpecificRequest {
+            service_name: "ä".repeat(600),
+            filter: "secret".into(),
+            token: "secret".into(),
+            ..ServiceSpecificRequest::default()
+        };
+        let key = key(Request::CatalogServiceNodes(Box::new(request)), "dc1").unwrap();
+        assert_eq!(
+            name(&key),
+            format!("Catalog.ServiceNodes {}", "ä".repeat(256))
+        );
+    }
+
+    fn services(token: &str, filter: &str) -> Request {
+        Request::CatalogListServices(Box::new(DCSpecificRequest {
+            token: token.into(),
+            filter: filter.into(),
+            ..DCSpecificRequest::default()
+        }))
+    }
+
+    fn service(name: &str) -> Request {
+        Request::CatalogServiceNodes(Box::new(ServiceSpecificRequest {
+            service_name: name.into(),
+            ..ServiceSpecificRequest::default()
+        }))
+    }
+
+    fn query(name: &str, token: &str) -> Request {
+        Request::PreparedQueryExecute(Box::new(PreparedQueryExecuteRequest {
+            query_id_or_name: name.into(),
+            token: token.into(),
+            ..PreparedQueryExecuteRequest::default()
+        }))
+    }
+
+    /// What the servers say to every request.
+    #[derive(Clone, Default, Serialize, Deserialize)]
+    #[serde(default, rename_all = "PascalCase")]
+    struct Said {
+        index: u64,
+        known_leader: bool,
+        last_contact: i64,
+        value: u64,
+        token: String,
+        pad: String,
+    }
+
+    #[derive(Deserialize, Default, Clone)]
+    #[serde(default, rename_all = "PascalCase")]
+    struct Asked {
+        min_query_index: u64,
+        max_query_time: i64,
+        allow_stale: bool,
+        allow_not_modified_response: bool,
+        token: String,
+    }
+
+    #[derive(Default)]
+    struct World {
+        said: Said,
+        /// The values it had, and since when.
+        values: Vec<(Instant, u64)>,
+        /// Goes up when all who wait get the answer there was, as after a restore.
+        woken: u64,
+        error: Option<String>,
+        /// The next replies have no index.
+        nameless: u32,
+        /// When and where each request came, but for a flood.
+        asked: Vec<(Instant, String, Asked)>,
+        /// How many came with index 0, and how many wait now.
+        plain: usize,
+        waiting: usize,
+        /// The servers that are down.
+        down: Vec<String>,
+        /// How long an answer takes.
+        slow: Duration,
+        is_flood: bool,
+    }
+
+    /// The servers `a` and `b`, which have the same state.
+    #[derive(Clone, Default)]
+    struct Servers {
+        world: Arc<Mutex<World>>,
+        changed: Arc<watch::Sender<()>>,
+    }
+
+    #[derive(Clone)]
+    struct At(String, Servers);
+
+    impl Servers {
+        fn with<T>(&self, change: impl FnOnce(&mut World) -> T) -> T {
+            change(&mut self.world.lock().unwrap())
+        }
+
+        /// As [`Self::with`], and all who wait look again.
+        fn tell(&self, change: impl FnOnce(&mut World)) {
+            self.with(change);
+            self.changed.send_replace(());
+        }
+
+        fn set(&self, index: u64) {
+            self.tell(|w| {
+                w.said.index = index;
+                w.said.value += 1;
+                w.values.push((Instant::now(), w.said.value));
+            });
+        }
+
+        fn change(&self) {
+            let index = self.with(|w| w.said.index);
+            self.set(index + 1);
+        }
+
+        /// All who wait get the answer there was, and the index is `index` (http-api.md §3.4.3).
+        fn restore(&self, index: u64) {
+            self.tell(|w| w.woken += 1);
+            self.set(index);
+        }
+
+        fn plain(&self) -> usize {
+            self.with(|w| w.plain)
+        }
+
+        fn waiting(&self) -> usize {
+            self.with(|w| w.waiting)
+        }
+
+        fn fail(&self, error: Option<&str>) {
+            self.with(|w| w.error = error.map(str::to_owned));
+        }
+
+        /// Only `up` answer; the others lose their connections.
+        fn up(&self, up: &[&str]) {
+            let down = ["a", "b"].into_iter().filter(|s| !up.contains(s));
+            self.tell(|w| w.down = down.map(str::to_owned).collect());
+        }
+
+        fn cache(&self, seed: u64) -> Cache {
+            let mut sources = Sources::default();
+            let hcl = "data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"";
+            sources.sources.push(Source::Hcl(hcl.into()));
+            let cfg = Arc::new(load(&sources).unwrap().config);
+            let addrs = vec!["a".to_owned(), "b".to_owned()];
+            let client = Client::of(self.clone(), Arc::clone(&cfg), addrs);
+            let env = Env::new(
+                Arc::new(SystemClock::new()),
+                Arc::new(SeededRng::new(seed)),
+                Arc::new(SeqIdGen::default()),
+            );
+            Cache::new(client, cfg, env)
+        }
+    }
+
+    struct Waits(Servers);
+
+    impl Drop for Waits {
+        fn drop(&mut self) {
+            self.0.world.lock().unwrap().waiting -= 1;
+        }
+    }
+
+    impl Router for At {
+        async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> Reply {
+            let (servers, mut changed) = (&self.1, self.1.changed.subscribe());
+            let asked: Asked = kiyome_codec::from_slice(&body).unwrap();
+            let slow = servers.with(|w| {
+                w.plain += usize::from(asked.min_query_index == 0);
+                if !w.is_flood {
+                    let at = Instant::now();
+                    w.asked.push((at, self.0.clone(), asked.clone()));
+                }
+                w.slow
+            });
+            if !slow.is_zero() {
+                sleep(slow).await;
+            }
+            let (mut said, woken) = servers.with(|w| (w.said.clone(), w.woken));
+            if asked.min_query_index > 0 {
+                servers.with(|w| w.waiting += 1);
+                let _waits = Waits(servers.clone());
+                let ends = Instant::now() + unsu_server::least_wait(asked.max_query_time);
+                while said.index <= asked.min_query_index {
+                    tokio::select! {
+                        _ = changed.changed() => {}
+                        () = sleep_until(ends) => {
+                            said = servers.with(|w| w.said.clone());
+                            break;
+                        }
+                    }
+                    let now = servers.world.lock().unwrap();
+                    if now.woken != woken {
+                        break;
+                    }
+                    said = now.said.clone();
+                }
+            }
+            let error = servers.with(|w| {
+                if w.nameless > 0 {
+                    w.nameless -= 1;
+                    said.index = 0;
+                }
+                w.error.clone()
+            });
+            if let Some(e) = error {
+                return Err(e.into());
+            }
+            said.token = asked.token;
+            if method == "Catalog.ListDatacenters" {
+                let names = vec![said.value.to_string()];
+                return Ok(kiyome_codec::to_vec(&names).unwrap());
+            }
+            Ok(kiyome_codec::to_vec(&said).unwrap())
+        }
+    }
+
+    impl Net for Servers {
+        type Stream = DuplexStream;
+        type Listener = ();
+
+        async fn accept(&self, (): &()) -> io::Result<(DuplexStream, SocketAddr)> {
+            std::future::pending().await
+        }
+
+        async fn connect(&self, addr: &str) -> io::Result<DuplexStream> {
+            tokio::task::yield_now().await;
+            if self.world.lock().unwrap().down.iter().any(|s| s == addr) {
+                return Err(io::ErrorKind::ConnectionRefused.into());
+            }
+            let (near, mut far) = duplex(64 << 10);
+            let at = At(addr.to_owned(), self.clone());
+            let (world, mut changed) = (Arc::clone(&self.world), self.changed.subscribe());
+            let addr = addr.to_owned();
+            tokio::spawn(async move {
+                let peer = SocketAddr::from(([10, 0, 0, 1], 1));
+                let session = async {
+                    // rpc.md §1
+                    assert_eq!(far.read_u8().await.unwrap(), 0x04);
+                    let config = SessionConfig::default();
+                    let _ = serve_session(Box::new(far), peer, at, config).await;
+                };
+                let cut = async {
+                    while !world.lock().unwrap().down.contains(&addr) {
+                        let _ = changed.changed().await;
+                    }
+                };
+                tokio::select! {
+                    () = session => {}
+                    () = cut => {}
+                }
+            });
+            Ok(near)
+        }
+    }
+
+    const ME: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 9);
+
+    fn index(index: u64, wait: Duration) -> Ask {
+        Ask {
+            index,
+            wait: i64::try_from(wait.as_nanos()).unwrap(),
+            ..Ask::default()
+        }
+    }
+
+    fn with(text: &str) -> Ask {
+        Ask {
+            control: control(text),
+            ..Ask::default()
+        }
+    }
+
+    /// The value and the token of an answer, and where it is from.
+    fn said((reply, hit): (RawReply, Hit)) -> (u64, String, Hit) {
+        if let Ok(said) = kiyome_codec::from_slice::<Said>(reply.bytes()) {
+            return (said.value, said.token, hit);
+        }
+        let names: Vec<String> = kiyome_codec::from_slice(reply.bytes()).unwrap();
+        (names[0].parse().unwrap(), String::new(), hit)
+    }
+
+    async fn get(cache: &Cache, request: Request, ask: Ask) -> Result<(u64, Hit), String> {
+        let (value, _, hit) = said(cache.read(request, ask, ME).await?);
+        Ok((value, hit))
+    }
+
+    const NOW: Hit = Hit::Hit {
+        age: Duration::ZERO,
+    };
+
+    fn aged(age: Duration) -> Hit {
+        Hit::Hit { age }
+    }
+
+    /// Servers at index 10 with the value 1, and a cache.
+    fn start(seed: u64) -> (Servers, Cache) {
+        let servers = Servers::default();
+        servers.with(|w| w.said.known_leader = true);
+        servers.set(10);
+        let cache = servers.cache(seed);
+        (servers, cache)
+    }
+
+    fn datacenters() -> Request {
+        Request::CatalogListDatacenters(Box::default())
+    }
+
+    // req: CACHE-001 (ruling M12-Q1)
+    #[test]
+    fn what_is_kept_follows() {
+        fn some(seeds: impl Iterator<Item = u64>) {
+            for seed in seeds {
+                let mut runtime = tokio::runtime::Builder::new_current_thread();
+                let runtime = runtime.enable_all().start_paused(true).build();
+                runtime.unwrap().block_on(follow_a_script(seed));
+            }
+        }
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                scope.spawn(move || some((0..1000).skip(thread).step_by(4)));
+            }
+        });
+    }
+
+    async fn follow_a_script(seed: u64) {
+        let (servers, cache) = start(seed);
+        let rng = SeededRng::new(seed);
+        let mut readers = JoinSet::new();
+        let requests = || {
+            [
+                services("", ""),
+                services("t", ""),
+                service("web"),
+                datacenters(),
+            ]
+        };
+        for _ in 0..40 {
+            sleep(Duration::from_millis(below(&rng, 4000).unwrap())).await;
+            let now = servers.with(|w| w.said.index);
+            match below(&rng, 12).unwrap() {
+                0..=2 => servers.change(),
+                3 => (0..5).for_each(|_| servers.change()),
+                4 => servers.tell(|w| w.woken += 1),
+                5 => servers.restore(1 + below(&rng, now).unwrap()),
+                6 => {
+                    servers.with(|w| w.nameless = 2);
+                    servers.change();
+                }
+                7 => servers.fail(Some("boom")),
+                8 => servers.up(&["b"]),
+                9 => servers.up(&["a"]),
+                10 => servers.up(&[]),
+                _ => {
+                    servers.fail(None);
+                    servers.up(&["a", "b"]);
+                }
+            }
+            for request in requests() {
+                let of = match below(&rng, 6).unwrap() {
+                    0 => index(now, S * 3),
+                    1 => index(now.saturating_sub(1), S * 2),
+                    2 => index(now + 5, S),
+                    3 => with("max-age=0"),
+                    _ => Ask::default(),
+                };
+                let (cache, servers) = (cache.clone(), servers.clone());
+                readers.spawn(async move {
+                    let Ok((value, hit)) = get(&cache, request, of).await else {
+                        return;
+                    };
+                    let age = match hit {
+                        Hit::Miss => Duration::ZERO,
+                        Hit::Hit { age } => age,
+                    };
+                    // It was so no earlier than `age` ago, or a second more while all changes.
+                    let since = Instant::now().checked_sub(age + S * 11 / 10);
+                    let values = servers.with(|w| w.values.clone());
+                    let next = values.iter().find(|(_, v)| *v == value + 1);
+                    let is_right = next.is_none_or(|(until, _)| Some(*until) >= since);
+                    assert!(is_right, "seed {seed}: {value}, {hit:?}");
+                });
+            }
+        }
+        servers.fail(None);
+        servers.up(&["a", "b"]);
+        servers.with(|w| w.nameless = 0);
+        servers.change();
+        while let Some(done) = readers.join_next().await {
+            done.unwrap();
+        }
+        // The longest pause and what the calls that failed together are apart.
+        sleep(AGAIN_MOST + S).await;
+        let last = servers.with(|w| w.said.value);
+        let figures = cache.figures();
+        assert_eq!(servers.waiting(), figures.following, "seed {seed}");
+        assert_eq!(figures.calls, figures.following, "seed {seed}");
+        let [a, b, c, _] = requests();
+        for request in [a, b, c] {
+            let (value, _) = get(&cache, request, Ask::default()).await.unwrap();
+            assert_eq!(value, last, "seed {seed}");
+        }
+        // None was asked again but those that were not there.
+        assert_eq!(cache.figures().following, 3, "seed {seed}");
+        assert!(
+            servers.with(|w| w
+                .asked
+                .iter()
+                .all(|(_, _, asked)| !asked.allow_not_modified_response && asked.allow_stale)),
+            "seed {seed}"
+        );
+    }
+
+    // req: CACHE-001 (ruling M12-Q1)
+    #[tokio::test(start_paused = true)]
+    async fn not_modified_is_never_asked_for() {
+        let (servers, cache) = start(1);
+        for request in [
+            Request::CatalogListServices(Box::new(DCSpecificRequest {
+                allow_not_modified_response: true,
+                ..DCSpecificRequest::default()
+            })),
+            Request::CatalogServiceNodes(Box::new(ServiceSpecificRequest {
+                allow_not_modified_response: true,
+                ..ServiceSpecificRequest::default()
+            })),
+        ] {
+            get(&cache, request, Ask::default()).await.unwrap();
+        }
+        sleep(S).await;
+        servers.change();
+        sleep(S).await;
+        servers.with(|w| {
+            assert_eq!(w.asked.len(), 6);
+            assert!(w.asked.iter().all(|a| !a.2.allow_not_modified_response));
+        });
+    }
+
+    // req: CACHE-001 (rulings M12-Q1, Q2)
+    #[tokio::test(start_paused = true)]
+    async fn age_counts_from_the_break() {
+        let (servers, cache) = start(1);
+        let read = |ask| get(&cache, service("web"), ask);
+        assert_eq!(read(Ask::default()).await, Ok((1, Hit::Miss)));
+        sleep(S * 100).await;
+        assert_eq!(read(Ask::default()).await, Ok((1, NOW)));
+        servers.up(&[]);
+        sleep(S * 9).await;
+        assert_eq!(read(Ask::default()).await, Ok((1, aged(S * 9))));
+        assert_eq!(read(with("max-age=9")).await, Ok((1, aged(S * 9))));
+        // A server is asked, for as long as a call may take.
+        assert!(read(with("max-age=8")).await.is_err());
+        let Ok((1, Hit::Hit { age })) = read(with("max-age=0, stale-if-error=60")).await else {
+            panic!("no old answer");
+        };
+        assert!(age > S * 9 && age < S * 60, "{age:?}");
+        assert!(read(with("max-age=0, stale-if-error=9")).await.is_err());
+        servers.up(&["a", "b"]);
+        sleep(AGAIN_MOST).await;
+        assert_eq!(read(with("max-age=0")).await, Ok((1, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q1)
+    #[tokio::test(start_paused = true)]
+    async fn without_a_leader_age_adds_the_contact() {
+        let (servers, cache) = start(1);
+        let contact = |known, secs: i64| {
+            servers.with(|w| {
+                w.said.known_leader = known;
+                w.said.last_contact = secs * 1_000_000_000;
+            });
+        };
+        contact(false, 30);
+        for request in [service("web"), query("q", "")] {
+            get(&cache, request.clone(), Ask::default()).await.unwrap();
+            sleep(S * 3).await;
+            let old = get(&cache, request, Ask::default()).await;
+            assert_eq!(old, Ok((1, aged(S * 33))));
+        }
+        // It is asked for again without a change, as a leader changes nothing.
+        contact(true, 7);
+        sleep(S * 12).await;
+        let read = get(&cache, service("web"), Ask::default());
+        assert_eq!(read.await, Ok((1, NOW)));
+    }
+
+    // req: CACHE-001
+    #[tokio::test(start_paused = true)]
+    async fn ten_first_reads_are_one_call() {
+        let (servers, cache) = start(1);
+        servers.with(|w| w.slow = S);
+        let ten = async |request: &Request, ask, first_leaves| {
+            let before = servers.plain();
+            let mut readers = JoinSet::new();
+            for i in 0..10 {
+                let (cache, request) = (cache.clone(), request.clone());
+                let read = readers.spawn(async move { get(&cache, request, ask).await });
+                tokio::task::yield_now().await;
+                if i == 0 && first_leaves {
+                    read.abort();
+                }
+            }
+            let mut answers = Vec::new();
+            while let Some(answer) = readers.join_next().await {
+                answers.extend(answer.ok());
+            }
+            assert_eq!(answers.len(), if first_leaves { 9 } else { 10 });
+            assert!(answers.iter().all(|a| *a == answers[0]));
+            (servers.plain() - before, answers.remove(0))
+        };
+        for request in [service("web"), query("q", "")] {
+            servers.fail(Some("boom"));
+            let (calls, answer) = ten(&request, Ask::default(), false).await;
+            assert_eq!(calls, 1);
+            assert_eq!(answer, Err("rpc error making call: boom".to_owned()));
+            servers.fail(None);
+            // The error is not kept.
+            assert_eq!(cache.figures().following + cache.figures().kept, 0);
+            let (calls, answer) = ten(&request, Ask::default(), true).await;
+            assert_eq!((calls, answer), (1, Ok((1, Hit::Miss))));
+            let read = get(&cache, request, Ask::default()).await.unwrap();
+            assert!(matches!(read.1, Hit::Hit { .. }));
+            cache.0.lock().following = Entries::default();
+            cache.0.lock().kept = Entries::default();
+        }
+        // cache.md §2: of what is kept each of them makes its own.
+        for request in [query("q", ""), query("r", "")] {
+            get(&cache, query("q", ""), Ask::default()).await.unwrap();
+            let (calls, answer) = ten(&request, with("max-age=0"), false).await;
+            assert_eq!((calls, answer), (10, Ok((1, Hit::Miss))));
+        }
+        // Too old for all: one call.
+        sleep(S * 5).await;
+        let (calls, _) = ten(&query("q", ""), with("max-age=2"), false).await;
+        assert_eq!(calls, 1);
+    }
+
+    // req: CACHE-001, PQ-001 (rulings M12-Q2, Q4)
+    #[tokio::test(start_paused = true)]
+    async fn a_kept_answer_goes_out_by_its_age() {
+        let (servers, cache) = start(1);
+        let read = |ask| get(&cache, query("q", ""), ask);
+        assert_eq!(read(Ask::default()).await, Ok((1, Hit::Miss)));
+        servers.change();
+        sleep(S * 5).await;
+        assert_eq!(read(Ask::default()).await, Ok((1, aged(S * 5))));
+        assert_eq!(read(with("max-age=5")).await, Ok((1, aged(S * 5))));
+        // It never waits.
+        assert_eq!(read(index(900, S)).await, Ok((1, aged(S * 5))));
+        assert_eq!(read(with("max-age=4")).await, Ok((2, Hit::Miss)));
+        sleep(S).await;
+        // The new one took its place.
+        assert_eq!(read(Ask::default()).await, Ok((2, aged(S))));
+        servers.fail(Some("boom"));
+        assert!(read(with("max-age=0")).await.is_err());
+        let rescued = read(with("max-age=0, stale-if-error=1")).await;
+        assert_eq!(rescued, Ok((2, aged(S))));
+        assert_eq!(read(Ask::default()).await, Ok((2, aged(S))));
+        servers.fail(Some("Query not found"));
+        let gone = with("max-age=0, stale-if-error=60");
+        assert!(read(gone).await.is_err());
+        assert_eq!(cache.figures().kept, 0);
+        assert_eq!(cache.figures().bytes, 0);
+    }
+
+    // req: CACHE-001, BQ-3
+    #[tokio::test(start_paused = true)]
+    async fn waits_as_recorded() {
+        let (servers, cache) = start(1);
+        let spawn = |ask| {
+            let cache = cache.clone();
+            tokio::spawn(async move { get(&cache, service("web"), ask).await })
+        };
+        let read = |ask| get(&cache, service("web"), ask);
+        // cache.md §3: below the index of the entry at once, first or not.
+        assert_eq!(read(index(9, S * 60)).await, Ok((1, Hit::Miss)));
+        assert_eq!(read(index(9, S * 60)).await, Ok((1, NOW)));
+        // Equal or above: until the time is over, then a MISS.
+        for at in [10, 11] {
+            let start = Instant::now();
+            assert_eq!(read(index(at, S * 16)).await, Ok((1, Hit::Miss)));
+            let took = start.elapsed();
+            assert!(took >= S * 16 && took <= S * 17, "{took:?}");
+        }
+        // Or until a change.
+        let (waits, waits_more) = (spawn(index(10, S * 60)), spawn(index(11, S * 60)));
+        sleep(S * 2).await;
+        servers.change();
+        let start = Instant::now();
+        assert_eq!(waits.await.unwrap(), Ok((2, Hit::Miss)));
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        sleep(S * 2).await;
+        servers.change();
+        assert_eq!(waits_more.await.unwrap(), Ok((3, Hit::Miss)));
+        // Or until what was seen goes away, as after a restore.
+        let waits = spawn(index(12, S * 60));
+        sleep(S * 2).await;
+        servers.restore(3);
+        assert_eq!(waits.await.unwrap(), Ok((4, Hit::Miss)));
+        sleep(S * 2).await;
+        // Without contact the old one with its age.
+        let start = Instant::now();
+        servers.up(&[]);
+        let waits = read(index(3, S * 16)).await;
+        assert_eq!(waits, Ok((4, aged(start.elapsed()))));
+        servers.up(&["a"]);
+        sleep(S * 30).await;
+        let waits = spawn(index(3, S * 60));
+        sleep(S * 2).await;
+        cache.stop();
+        assert!(matches!(waits.await.unwrap(), Ok((4, _))));
+        sleep(S * 2).await;
+        assert_eq!(servers.waiting(), 0);
+        // What it has still answers, and is not taken for new; what it has not comes from a server.
+        assert_eq!(read(Ask::default()).await, Ok((4, aged(S * 2))));
+        let other = get(&cache, service("other"), Ask::default());
+        assert_eq!(other.await, Ok((4, Hit::Miss)));
+        assert_eq!(cache.figures().calls, 0);
+    }
+
+    // req: CACHE-001, SEC-004 (ruling M12-Q9)
+    #[tokio::test(start_paused = true)]
+    async fn tokens_share_nothing() {
+        let (_servers, cache) = start(1);
+        let mut readers = JoinSet::new();
+        for i in 0..200 {
+            let cache = cache.clone();
+            readers.spawn(async move {
+                let token = format!("t{}", i % 5);
+                let request = if i % 2 == 0 {
+                    services(&token, "")
+                } else {
+                    query("q", &token)
+                };
+                let answer = cache.read(request, Ask::default(), ME).await.unwrap();
+                assert_eq!(said(answer).1, token);
+            });
+        }
+        while let Some(done) = readers.join_next().await {
+            done.unwrap();
+        }
+        let Figures {
+            following, kept, ..
+        } = cache.figures();
+        assert_eq!((following, kept), (5, 5));
+    }
+
+    /// Reads all of `used` and says that each was there.
+    async fn use_all(cache: &Cache, used: &[Request]) {
+        for request in used {
+            let (_, hit) = get(cache, request.clone(), Ask::default()).await.unwrap();
+            assert_eq!(hit, NOW);
+        }
+    }
+
+    // req: CACHE-001, SEC-007 (ruling M12-Q11)
+    #[tokio::test(start_paused = true)]
+    async fn a_flood_moves_nobody_out() {
+        let (servers, cache) = start(1);
+        servers.with(|w| w.is_flood = true);
+        let used: Vec<_> = (0..200).map(|i| service(&format!("s{i}"))).collect();
+        for request in &used {
+            get(&cache, request.clone(), Ask::default()).await.unwrap();
+        }
+        let mut before = servers.plain();
+        for round in 0..50 {
+            for i in 0..2000 {
+                let filter = format!("{round} {i}");
+                let answer = get(&cache, services("", &filter), Ask::default()).await;
+                assert_eq!(answer, Ok((1, Hit::Miss)));
+                let now = cache.figures();
+                assert!(now.following <= FOLLOWING && now.bytes <= BYTES);
+                assert!(now.calls <= FOLLOWING);
+            }
+            assert_eq!(servers.plain() - before, 2000);
+            sleep(S * 30).await;
+            use_all(&cache, &used).await;
+            before = servers.plain();
+        }
+        // The other kind: the oldest goes at once.
+        for i in 0..KEPT * 3 {
+            let of_flood = query(&format!("q{i}"), "");
+            get(&cache, of_flood, Ask::default()).await.unwrap();
+        }
+        assert_eq!(cache.figures().kept, KEPT);
+        assert_eq!(servers.plain() - before, KEPT * 3);
+        use_all(&cache, &used).await;
+    }
+
+    // req: CACHE-001, SEC-007 (ruling M12-Q11)
+    #[tokio::test(start_paused = true)]
+    async fn what_is_large_counts() {
+        let (servers, cache) = start(1);
+        let used: Vec<_> = (0..20).map(|i| service(&format!("s{i}"))).collect();
+        for request in &used {
+            get(&cache, request.clone(), Ask::default()).await.unwrap();
+        }
+        // Keys.
+        for i in 0..800 {
+            let long = format!("{i}{}", "q".repeat(200_000));
+            let answer = get(&cache, query(&long, ""), Ask::default()).await;
+            assert_eq!(answer, Ok((1, Hit::Miss)));
+            assert!(cache.figures().bytes <= BYTES);
+        }
+        assert!(cache.figures().bytes > BYTES - (1 << 20));
+        assert!(cache.figures().kept < 700);
+        sleep(S * 59).await;
+        use_all(&cache, &used).await;
+        sleep(S).await;
+        // Answers. They take the places of the keys, which are unread for a minute now.
+        let pad = |n| servers.with(|w| w.said.pad = "p".repeat(n));
+        pad(ENTRY - 1000);
+        for i in 0..20 {
+            let before = servers.plain();
+            let request = || services("", &i.to_string());
+            for _ in 0..2 {
+                get(&cache, request(), Ask::default()).await.unwrap();
+                assert!(cache.figures().bytes <= BYTES);
+            }
+            let has_room = i < 15;
+            assert_eq!(
+                servers.plain() - before,
+                if has_room { 1 } else { 2 },
+                "{i}"
+            );
+        }
+        use_all(&cache, &used).await;
+        assert_eq!(cache.figures().following, 35);
+        // One above the bound is an answer, and is not kept.
+        sleep(IN_USE).await;
+        use_all(&cache, &used).await;
+        pad(ENTRY);
+        for request in [services("", "x"), query("x", "")] {
+            for _ in 0..2 {
+                let before = servers.plain();
+                let answer = get(&cache, request.clone(), Ask::default()).await;
+                assert_eq!(answer, Ok((1, Hit::Miss)));
+                assert_eq!(servers.plain() - before, 1);
+            }
+        }
+        // One that grows above it goes, and whoever waits for its change gets that.
+        let waits = {
+            let cache = cache.clone();
+            tokio::spawn(async move { get(&cache, service("s0"), index(10, S * 60)).await })
+        };
+        sleep(S).await;
+        servers.change();
+        assert_eq!(waits.await.unwrap(), Ok((2, Hit::Miss)));
+        sleep(S).await;
+        assert_eq!(cache.figures().following, 0);
+        // And whoever waits for more goes to a server.
+        let waits = {
+            let cache = cache.clone();
+            tokio::spawn(async move { get(&cache, service("s0"), index(11, S * 60)).await })
+        };
+        sleep(S * 2).await;
+        servers.change();
+        assert_eq!(waits.await.unwrap(), Ok((3, Hit::Miss)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q11)
+    #[tokio::test(start_paused = true)]
+    async fn unused_entries_end() {
+        let (servers, cache) = start(1);
+        for request in [service("a"), service("b"), query("q", ""), datacenters()] {
+            get(&cache, request, Ask::default()).await.unwrap();
+        }
+        let waits = {
+            let cache = cache.clone();
+            tokio::spawn(async move {
+                for _ in 0..3 {
+                    get(&cache, service("a"), index(10, S * 600)).await.unwrap();
+                }
+            })
+        };
+        sleep(S * 1199).await;
+        let two = Figures {
+            following: 2,
+            kept: 2,
+            ..cache.figures()
+        };
+        assert_eq!(cache.figures(), two);
+        sleep(IN_USE + S).await;
+        let now = cache.figures();
+        assert_eq!((now.following, now.kept, now.calls), (1, 0, 1));
+        assert_eq!(servers.waiting(), 1);
+        waits.await.unwrap();
+        sleep(UNUSED + IN_USE).await;
+        let none = Figures {
+            following: 0,
+            kept: 0,
+            calls: 0,
+            bytes: 0,
+        };
+        assert_eq!(cache.figures(), none);
+        assert_eq!(servers.waiting(), 0);
+        // One that nobody holds any more asks nothing.
+        get(&cache, service("a"), Ask::default()).await.unwrap();
+        sleep(S).await;
+        assert_eq!(servers.waiting(), 1);
+        drop(cache);
+        sleep(S).await;
+        assert_eq!(servers.waiting(), 0);
+    }
+
+    // req: CACHE-001 (ruling M12-Q11)
+    #[tokio::test(start_paused = true)]
+    async fn under_steady_writes_one_call_a_second() {
+        let (servers, cache) = start(1);
+        let read = || get(&cache, service("web"), Ask::default());
+        read().await.unwrap();
+        sleep(S * 5).await;
+        // One change after a quiet time is there at once.
+        servers.change();
+        sleep(Duration::from_millis(1)).await;
+        assert_eq!(read().await, Ok((2, NOW)));
+        sleep(S * 5).await;
+        let before = servers.with(|w| w.asked.len());
+        for _ in 0..1000 {
+            servers.change();
+            sleep(Duration::from_millis(20)).await;
+        }
+        let calls = servers.with(|w| w.asked.len()) - before;
+        assert!((18..=22).contains(&calls), "{calls}");
+        sleep(S).await;
+        assert_eq!(read().await, Ok((1002, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q1)
+    #[tokio::test(start_paused = true)]
+    async fn a_failure_is_tried_again_ever_more_slowly() {
+        let (servers, cache) = start(1);
+        get(&cache, service("web"), Ask::default()).await.unwrap();
+        sleep(S).await;
+        servers.fail(Some("boom"));
+        servers.tell(|w| w.woken += 1);
+        sleep(S * 300).await;
+        let at = servers.with(|w| w.asked.iter().map(|a| a.0).collect::<Vec<_>>());
+        let pauses: Vec<_> = at.windows(2).skip(1).map(|w| w[1] - w[0]).collect();
+        let ms = Duration::from_millis;
+        assert!(pauses[0] >= S && pauses[0] <= S + ms(5), "{pauses:?}");
+        for (i, pause) in pauses[1..].iter().enumerate() {
+            let least = (ms(200) * (1 << i.min(10))).min(S * 20);
+            let most = (least * 2).min(S * 30) + ms(5);
+            assert!(*pause >= least && *pause <= most, "{i}: {pauses:?}");
+        }
+        assert!(pauses.len() > 15, "{pauses:?}");
+        // For as long as the entry lives.
+        servers.fail(None);
+        servers.change();
+        sleep(S * 31).await;
+        let read = get(&cache, service("web"), Ask::default());
+        assert_eq!(read.await, Ok((2, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q1)
+    #[tokio::test(start_paused = true)]
+    async fn a_found_server_ends_the_pause() {
+        let (servers, cache) = start(1);
+        get(&cache, service("web"), Ask::default()).await.unwrap();
+        let Upstream::Client(client) = &cache.0.agent else {
+            panic!("no client");
+        };
+        client.known(&[]);
+        servers.up(&[]);
+        sleep(S * 200).await;
+        let none = get(&cache, service("other"), Ask::default()).await;
+        assert_eq!(none, Err(NO_SERVERS.to_owned()));
+        servers.up(&["b"]);
+        servers.change();
+        client.known(&["b"]);
+        sleep(Duration::from_millis(10)).await;
+        let read = get(&cache, service("web"), Ask::default());
+        assert_eq!(read.await, Ok((2, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q1)
+    #[tokio::test(start_paused = true)]
+    async fn another_server_goes_on() {
+        let (servers, cache) = start(1);
+        let all: Vec<_> = (0..FOLLOWING).map(|i| service(&format!("s{i}"))).collect();
+        for request in &all {
+            get(&cache, request.clone(), Ask::default()).await.unwrap();
+        }
+        sleep(S).await;
+        assert_eq!(servers.waiting(), FOLLOWING);
+        let before = servers.with(|w| w.asked.len());
+        let died = Instant::now();
+        servers.up(&["b"]);
+        for _ in 0..20 {
+            for request in &all {
+                let (value, _) = get(&cache, request.clone(), Ask::default()).await.unwrap();
+                assert_eq!(value, 1);
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        use_all(&cache, &all).await;
+        assert_eq!(servers.waiting(), FOLLOWING);
+        servers.with(|w| {
+            let new = &w.asked[before..];
+            assert_eq!(new.len(), FOLLOWING * 2);
+            assert!(new.iter().all(|(_, at, _)| at == "b"));
+            for tenth in 0..10 {
+                let from = died + S * tenth / 10;
+                let within = |at: &Instant| *at >= from && *at < from + S / 10;
+                let calls = new.iter().filter(|(at, ..)| within(at)).count();
+                assert!((10..120).contains(&calls), "{tenth}: {calls}");
+            }
+        });
+    }
+
+    // req: CACHE-001 (ruling M12-Q15)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_remembers_what_was_asked_of_it() {
+        let mut seen = Seen::default();
+        assert!(!seen.again(1) && seen.again(1));
+        sleep(S * 1199).await;
+        assert!(seen.again(1));
+        sleep(UNUSED).await;
+        assert!(!seen.again(1));
+        for i in 2..=SEEN as u64 {
+            assert!(!seen.again(i));
+        }
+        sleep(S).await;
+        assert!(seen.again(1));
+        // The one before is the oldest now.
+        sleep(S).await;
+        assert!(!seen.again(0) && seen.again(1) && !seen.again(2));
+        assert_eq!((seen.all.len(), seen.by_time.len()), (SEEN, SEEN));
+    }
+
+    // req: CACHE-001
+    #[tokio::test(start_paused = true)]
+    async fn what_is_not_kept_goes_past() {
+        let (servers, cache) = start(1);
+        let nodes = || Request::CatalogListNodes(Box::default());
+        for calls in 1..=2 {
+            let read = get(&cache, nodes(), Ask::default()).await;
+            assert_eq!(read, Ok((1, Hit::Miss)));
+            assert_eq!(servers.plain(), calls);
+        }
+        let start = Instant::now();
+        let read = get(&cache, nodes(), index(10, S * 16)).await;
+        assert_eq!(read, Ok((1, Hit::Miss)));
+        assert!(start.elapsed() >= S * 16);
+        // It is asked as it was, not with `AllowStale`.
+        servers.with(|w| assert!(w.asked.iter().all(|a| !a.2.allow_stale)));
+        assert_eq!(cache.figures().following + cache.figures().kept, 0);
+    }
+}
