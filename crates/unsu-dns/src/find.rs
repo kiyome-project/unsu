@@ -751,7 +751,14 @@ impl Inner {
         client: SocketAddr,
         request: Request,
     ) -> Result<(T, Permit), Failed> {
-        Ok(decoded(self.agent.ask(request, client).await?).await?)
+        // Its type is left out, as that of the work of a query above.
+        let reply: Pin<Box<dyn Future<Output = Result<RawReply, Failed>> + Send + '_>> =
+            match self.cache.get() {
+                // A refusal counts for what is kept too (ruling: M12-Q19).
+                Some(cache) => Box::pin(cache.past(request, client)),
+                None => Box::pin(self.agent.ask(request, client)),
+            };
+        Ok(decoded(reply.await?).await?)
     }
 
     /// Whether an answer with these `KnownLeader` and `LastContact` is above `max_stale`.

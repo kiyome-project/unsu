@@ -114,9 +114,16 @@ impl Api {
                 | R::PreparedQueryExecute(_)
         );
         let cached = cached.filter(|_| has_cache && self.config.http_config.use_cache);
-        let (Some(cache), Some(ask)) = (&self.cache, cached) else {
+        let Some(cache) = self.cache.as_ref().filter(|_| has_cache) else {
             let (reply, charge) = self.ask(request, conn, failed).await?;
             return Ok((reply, charge, cached.map(|_| Hit::Miss)));
+        };
+        let Some(ask) = cached else {
+            // A refusal counts for what is kept too (ruling M12-Q19).
+            let reply = cache.past(request, conn.client()).await;
+            let reply = reply.map_err(|e| failed(e.into()))?;
+            let (reply, charge) = Self::taken(reply, failed).await?;
+            return Ok((reply, charge, None));
         };
         // Boxed: most reads do not come here, and all would have its size.
         let answer = Box::pin(cache.read(request, ask, conn.client())).await;
