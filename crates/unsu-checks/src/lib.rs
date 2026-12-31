@@ -1,8 +1,29 @@
-//! Checks; see `docs/spec/03-architecture.md` section 2. Pure state machines: the caller has the
-//! clock and runs what a check needs (ruling M9-Q15).
+//! Checks; see `docs/spec/03-architecture.md` section 2. What a check is: its [`Plan`], the pure
+//! machines of its state ([`Ttl`], [`Counter`], [`Critical`]), and what runs it ([`Runs`]). When a
+//! check runs and whose it is, the caller knows, who has the clock (ruling M9-Q15).
 
+mod count;
+mod docker;
+mod grpc;
+mod h2ping;
+mod http;
+mod net;
+mod out;
+mod plan;
+mod run;
+mod script;
 mod state;
+mod tcp;
+mod tls;
 mod ttl;
+mod udp;
 
+pub use count::{Counter, Critical};
+pub use net::{DialError, Dialed, Net, SOCKETS, Stream, System, Tcp};
+pub use plan::{OUTPUT_MAX, Plan, Probe, Tls};
+#[cfg(any(test, feature = "test"))]
+pub use run::{Answer, End, Fixed, Ran};
+pub use run::{Place, Places, Runner, Runs};
 pub use state::{State, Status, Update};
+pub use tls::TlsFiles;
 pub use ttl::{Event, Ttl};

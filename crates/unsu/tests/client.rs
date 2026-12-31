@@ -118,8 +118,11 @@ fn client_of(server: &Agent, args: &[&str], dir: &Path) -> Agent {
     wait_until("the client in the catalog", BOUND, || {
         health(server).as_deref() == Some("passing")
     });
-    // From the client: it has a server.
-    assert_eq!(health(&client).as_deref(), Some("passing"));
+    // From the client: it has a server, and that sees it. After a kill it can have failed for a moment.
+    wait_until("the server at the client", BOUND, || {
+        send(&client, "GET", "/v1/health/node/c1", b"").status == 200
+            && health(&client).as_deref() == Some("passing")
+    });
     client
 }
 
@@ -307,7 +310,10 @@ fn the_services_of_the_files_are_in_the_catalog() {
     c.ended();
     write("a.hcl", "");
     write("b.json", r#"{"service": {"name": "b", "port": 2}}"#);
-    let mut c = client_of(&s, &[&arg], dir.path());
+    // As one that is started again: from another address, while the server believes the old one alive, it
+    // would be a second agent with the name, and end (gossip.md §10.11, §13.7).
+    let gossip = format!("-serf-lan-port={}", c.ports[1]);
+    let mut c = client_of(&s, &[&arg, &gossip], dir.path());
     wait_until("the services of the new files", BOUND, || ids("b own"));
     assert_eq!(get(&c, "/v1/agent/service/b")["Port"], 2);
     let warning = "service \"b\" counts, and the one with this ID that was registered over the API";
