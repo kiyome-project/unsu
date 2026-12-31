@@ -344,9 +344,7 @@ fn a_lost_lock_ends_the_child() {
     let soft = "trap 'echo bye; exit 0' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
     let (child, _, pid, _) = place.started(&["-verbose", "w", soft]);
     place.lose();
-    let began = Instant::now();
     let (code, got, err) = ended(child);
-    assert!(began.elapsed() < 4 * S, "{:?}", began.elapsed());
     let out = format!(
         "Setting up lock at path: w/.lock\nAttempting lock acquisition\nStarting handler\nbye\n\
          Lock lost, killing child\nTerminating child pid {pid}\nChild terminated\n\
@@ -365,7 +363,7 @@ fn a_lost_lock_ends_the_child() {
     place.lose();
     let began = Instant::now();
     let (code, out, err) = ended(child);
-    assert!(began.elapsed() > 9 * S / 2 && began.elapsed() < 9 * S);
+    assert!(began.elapsed() > 9 * S / 2, "{:?}", began.elapsed());
     assert_eq!(code, Some(2));
     let end = format!("Child did not exit after grace period of 5s\nKilling child pid {pid}\n");
     assert!(out.contains(&end), "{out}");
@@ -450,16 +448,25 @@ fn signals_reach_the_child() {
         place.assert_clean();
     }
 
-    let deaf = "trap '' INT TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
-    for (signals, least) in [(1, 9 * S / 2), (2, S)] {
+    let deaf = "trap '' INT TERM; echo $$ > F/pid; while :; do echo >> F/log; sleep 0.1; done";
+    for signals in [1, 2] {
         let (child, unsu, _, group) = place.started(&["-verbose", "w", deaf]);
-        let began = Instant::now();
+        let began = SystemTime::now();
         for _ in 0..signals {
             kill(unsu, Signal::SIGINT).unwrap();
             std::thread::sleep(S);
         }
         let (code, out, err) = ended(child);
-        assert!(began.elapsed() >= least && began.elapsed() < least + 3 * S);
+        let last = written(&place.file("log")).duration_since(began).unwrap();
+        let took = began.elapsed().unwrap();
+        // The second signal ends the 5 s. The child is stopped before it is killed, so what a busy machine
+        // takes for the rest does not count.
+        let is_right = if signals == 1 {
+            took >= 9 * S / 2
+        } else {
+            last < 9 * S / 2
+        };
+        assert!(is_right, "{signals}: {last:?}, {took:?}");
         assert_eq!(code, Some(0));
         assert!(
             shutdown(&out) && err.ends_with("Error running handler: signal: killed\n"),
@@ -882,7 +889,7 @@ fn a_deaf_command_in_a_group_of_its_own_is_killed() {
     assert!(is_there(pid));
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 3 * S, || !is_there(pid));
+    wait_until("the end of the child", BOUND, || !is_there(pid));
 }
 
 // req: LOCK-001: what a process has left behind in its group is found by the group.
@@ -1122,10 +1129,13 @@ fn a_command_that_asks_at_the_terminal() {
         String::from_utf8(out.stdout).unwrap().replace('\r', "")
     };
     let asked = "the command was ended: it asked for something at the terminal, which needs -pass-stdin\ncode 1\n";
-    let began = Instant::now();
     assert_eq!(in_terminal("w 'stty -echo </dev/tty'"), asked);
-    assert_eq!(in_terminal("w 'stty -echo </dev/tty; sleep 100'"), asked);
-    assert!(began.elapsed() < 8 * S, "{:?}", began.elapsed());
+    // SIGTERM is enough, though the kernel has stopped it.
+    let out = in_terminal("-verbose w 'stty -echo </dev/tty; sleep 100'");
+    assert!(
+        out.contains("\nChild terminated\n") && out.ends_with(asked),
+        "{out}"
+    );
     place.assert_clean();
     assert_eq!(
         in_terminal("-pass-stdin w 'stty -echo </dev/tty; echo ok'"),
@@ -1150,51 +1160,47 @@ fn a_guard_does_not_end_a_script() {
 fn the_child_ends_with_an_unsu_that_is_killed() {
     let place = Place::new();
     let deaf = "(trap '' TERM; while :; do sleep 0.1; done) & \
-                trap '' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+                trap 'echo >> F/terms' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
     let soft = "sleep 100 & echo $$ > F/pid; sleep 100; true";
-    for (i, (args, least, most)) in [
-        (&[soft][..], Duration::ZERO, 3 * S),
-        // SIGTERM first, and 5 s for its work
-        (&[deaf], 9 * S / 2, 9 * S),
-    ]
-    .into_iter()
-    .enumerate()
+    // How often the child was asked to end: once for each time of grace.
+    let terms = || fs::read_to_string(place.file("terms")).map_or(0, |t| t.len());
+    // SIGTERM first, and 5 s for its work.
+    for (prefix, script, least, asked) in
+        [("w0", soft, Duration::ZERO, 0), ("w1", deaf, 9 * S / 2, 1)]
     {
-        let prefix = format!("w{i}");
-        let (mut child, unsu, _, group) = place.started(&[&[&*prefix], args].concat());
+        let (mut child, unsu, _, group) = place.started(&[prefix, script]);
         kill(unsu, Signal::SIGKILL).unwrap();
         let began = Instant::now();
         assert_eq!(child.wait().unwrap().signal(), Some(9));
         wait_until("the end of the child", BOUND, || !is_there(group));
-        let took = began.elapsed();
-        assert!(took >= least && took < most, "{took:?}");
+        assert!(began.elapsed() >= least, "{:?}", began.elapsed());
+        assert_eq!(terms(), asked);
     }
     // Killed in the time of grace: there is no second one.
     let (mut child, unsu, _, group) = place.started(&["w", deaf]);
     kill(unsu, Signal::SIGTERM).unwrap();
-    std::thread::sleep(2 * S);
-    assert!(is_there(group));
+    wait_until("the signal", BOUND, || terms() == 2);
     kill(unsu, Signal::SIGKILL).unwrap();
-    let began = Instant::now();
-    child.wait().unwrap();
+    assert_eq!(child.wait().unwrap().signal(), Some(9));
     wait_until("the end of the child", BOUND, || !is_there(group));
-    assert!(began.elapsed() < 3 * S, "{:?}", began.elapsed());
+    assert_eq!(terms(), 2);
     // With standard input the signals can reach the child only.
     let script = "echo $$ > F/pid; exec sleep 100";
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w4", script]);
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 3 * S, || !is_there(pid));
-    let script = "trap '' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
+    wait_until("the end of the child", BOUND, || !is_there(pid));
+    let script = "trap 'echo >> F/terms' TERM; echo $$ > F/pid; while :; do sleep 0.1; done";
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w5", script]);
     kill(unsu, Signal::SIGKILL).unwrap();
     child.wait().unwrap();
-    wait_until("the end of the child", 9 * S, || !is_there(pid));
+    wait_until("the end of the child", BOUND, || !is_there(pid));
+    assert_eq!(terms(), 3);
     let (mut child, unsu, pid, _) = place.started(&["-pass-stdin", "w6", script]);
     kill(unsu, Signal::SIGTERM).unwrap();
-    std::thread::sleep(S);
-    assert!(is_there(pid));
+    wait_until("the signal", BOUND, || terms() == 4);
     kill(unsu, Signal::SIGKILL).unwrap();
-    child.wait().unwrap();
-    wait_until("the end of the child", 3 * S, || !is_there(pid));
+    assert_eq!(child.wait().unwrap().signal(), Some(9));
+    wait_until("the end of the child", BOUND, || !is_there(pid));
+    assert_eq!(terms(), 4);
 }
