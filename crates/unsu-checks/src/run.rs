@@ -7,8 +7,11 @@ use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, timeout};
+use tokio_util::task::AbortOnDropHandle;
+use tracing::warn;
 
 use crate::docker::Docker;
+use crate::script::Scripts;
 use crate::tls::Connector;
 use crate::{Net, Plan, Probe, State, Status, TlsFiles, grpc, h2ping, http, script, tcp, udp};
 
@@ -19,8 +22,8 @@ const PROGRAMS: usize = 64;
 /// could not be asked.
 ///
 /// A run of a network probe can be dropped at any time; its connection is closed then. **A run of a
-/// script ([`Plan::is_script`]) is not dropped before its end**: its process would be lost, and nobody
-/// would hold it to its timeout. Who does not want the result any more throws it away (ruling M11-Q5).
+/// script ([`Plan::is_script`]) is not dropped before its end**: that kills its program, and Docker goes on
+/// with one that nobody knows. Who does not want the result any more throws it away (ruling M11-Q5).
 /// No type says so.
 pub trait Runs: Send + Sync {
     /// One run of `plan`.
@@ -36,6 +39,7 @@ pub struct Runner {
     net: Arc<dyn Net>,
     tls: Connector,
     docker: Docker,
+    scripts: Scripts,
     /// Whether the agent stops. Each run of a program has a receiver until its group has ended.
     stops: watch::Sender<bool>,
 }
@@ -52,6 +56,7 @@ impl Runner {
             net,
             tls,
             docker: Docker::new(&host),
+            scripts: Scripts::default(),
             stops: watch::Sender::new(false),
         })
     }
@@ -64,10 +69,15 @@ impl Runner {
     }
 
     /// Kills the groups of all scripts that run, and waits at most 1 s for their end; none starts after it.
-    /// The runs have to go on meanwhile: it is they who do it. One that is dropped kills its group too.
+    /// Nobody has to poll their runs meanwhile. One that is dropped kills its group too, but not if the runtime
+    /// is forgotten.
     pub async fn stop(&self) {
         self.stops.send_replace(true);
-        let _ = timeout(Duration::from_secs(1), self.stops.closed()).await;
+        let ended = timeout(Duration::from_secs(1), self.stops.closed()).await;
+        if ended.is_err() {
+            // unsu text
+            warn!("not all programs of checks have ended");
+        }
     }
 }
 
@@ -88,9 +98,18 @@ impl Runs for Runner {
             Probe::H2Ping { addr, tls: how } => {
                 Box::pin(h2ping::run(net, tls, addr, how.as_ref(), deadline))
             }
-            Probe::Script { args } => {
-                Box::pin(script::run(args, plan, deadline, self.stops.subscribe()))
-            }
+            Probe::Script { args } => Box::pin(async move {
+                let (scripts, stops) = (self.scripts.clone(), self.stops.subscribe());
+                let run = script::run(scripts, args.clone(), plan.clone(), deadline, stops);
+                // A task of its own: it holds the program to its timeout, and hears that the agent stops, also
+                // if nobody polls this.
+                let ended = AbortOnDropHandle::new(tokio::spawn(run)).await;
+                ended.unwrap_or_else(|e| State {
+                    status: Status::Critical,
+                    // unsu text
+                    output: format!("the run is lost: {e}"),
+                })
+            }),
             Probe::Docker { container, args } => {
                 let mut stops = self.stops.subscribe();
                 Box::pin(async move {

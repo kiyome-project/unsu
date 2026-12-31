@@ -15,7 +15,7 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
-use unsu_checks::{Plan, Probe, Status};
+use unsu_checks::{Plan, Probe, Runs as _, Status};
 
 const MS: Duration = Duration::from_millis(1);
 
@@ -401,6 +401,38 @@ async fn stop_ends_them() {
     }
     // Without one that runs
     local().stop().await;
+}
+
+// req: CHK-001 (ruling M11-Q11)
+#[tokio::test]
+async fn stop_ends_one_that_nobody_polls() {
+    let _one = alone();
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("pid");
+    let runner = local();
+    let plan = script(&format!("echo $$ >{}; sleep 60", file.display()), 60 * S);
+    let mut running = runner.run(&plan);
+    assert!(tokio::time::timeout(10 * MS, &mut running).await.is_err());
+    let pids = lines(&file, 1).await;
+    let start = Instant::now();
+    runner.stop().await;
+    assert!(start.elapsed() < S, "{:?}", start.elapsed());
+    assert!(stat(&pids[0]).is_none());
+    assert_eq!(running.await.output, "the agent stops");
+}
+
+// req: CHK-001 (ruling M11-Q11): only `setsid` and its like are out of reach.
+#[tokio::test]
+async fn one_that_moves_into_another_group_dies() {
+    let _one = alone();
+    let runner = local();
+    let text = "$| = 1; setpgrp(0, getpgrp(getppid())) or die; print \"$$\\n\"; sleep 60";
+    let args = ["perl", "-e", text].map(str::to_owned).to_vec();
+    let plan = Plan::new(Probe::Script { args }, S, S, 0);
+    let (_, output) = run(&runner, &plan).await;
+    let pid = output.strip_prefix("Timed out (1s) running check\n\n");
+    let pid = pid.unwrap_or_else(|| unreachable!("{output}")).trim();
+    all_end(&[pid.to_owned()]).await;
 }
 
 // req: CHK-001 (ruling M11-Q11: a run that is lost leaves nobody without a timeout)
