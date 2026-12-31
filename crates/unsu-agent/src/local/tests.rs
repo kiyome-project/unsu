@@ -709,24 +709,24 @@ fn a_check_keeps_its_state_when_it_changes() {
         (run.counter, _) = run.counter.step(result);
         l.checks.insert("c".to_owned(), Arc::new(c));
     };
-    // Whether a first failure counts at once.
+    // Whether one success counts at once, and whether it is not critical yet.
     let is_new = |l: &Local| {
         let result = State {
             status: Status::Passing,
             output: String::new(),
         };
         let since = l.check("c").unwrap().critical;
-        run(l, "c").counter.step(result).1.is_some()
-            && !since.is_over(Duration::ZERO, at(9).monotonic)
+        let counts = run(l, "c").counter.step(result).1.is_some();
+        (counts, !since.is_over(Duration::ZERO, at(9).monotonic))
     };
     let mut strict = http();
     strict["SuccessBeforePassing"] = json!(3);
     put(&mut l, own("c", "", strict.clone())).unwrap();
     assert_eq!(run(&l, "c").generation, first);
     failed(&mut l);
-    assert!(!is_new(&l));
+    assert_eq!(is_new(&l), (false, false));
     let change = put(&mut l, own("c", "", strict)).unwrap();
-    assert!(is_new(&l) && !change.urgent);
+    assert_eq!((is_new(&l), change.urgent), ((true, true), false));
     assert_eq!((run(&l, "c").generation, state(&l, "c")), (first, kept));
 
     // Each change of what it does is another runner.
@@ -749,7 +749,7 @@ fn a_check_keeps_its_state_when_it_changes() {
     let tcp = json!({"TCP": "h:1", "Interval": "5s"});
     put(&mut l, own("c", "", tcp.clone())).unwrap();
     assert!(run(&l, "c").generation > before);
-    assert_eq!((state(&l, "c"), is_new(&l)), (kept, true));
+    assert_eq!((state(&l, "c"), is_new(&l)), (kept, (true, true)));
     // Taken away and registered again it is another check.
     before = run(&l, "c").generation;
     l.deregister_check("c").unwrap();
