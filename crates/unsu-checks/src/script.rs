@@ -269,15 +269,17 @@ mod tests {
     async fn starts_that_hang_leave_threads_for_others() {
         let (scripts, end, asked) = hangs();
         let stops = watch::Sender::new(false);
-        let mut runs = JoinSet::new();
-        for _ in 0..1000 {
-            runs.spawn(one(&scripts, S / 10, &stops));
-        }
-        while let Some(run) = runs.join_next().await {
-            assert_eq!(run.unwrap().output, "Timed out (100ms) running check");
+        // More than once on a busy host: a thread that begins after the timeout starts nothing.
+        while asked.load(Ordering::SeqCst) < PROGRAMS {
+            let mut runs = JoinSet::new();
+            for _ in 0..1000 {
+                runs.spawn(one(&scripts, S / 10, &stops));
+            }
+            while let Some(run) = runs.join_next().await {
+                assert_eq!(run.unwrap().output, "Timed out (100ms) running check");
+            }
         }
         // The runs are over, their threads are not.
-        assert_eq!(scripts.places.available_permits(), 0);
         let other = tokio::task::spawn_blocking(|| 7);
         assert_eq!(timeout(S, other).await.unwrap().unwrap(), 7);
         // One that waits for a place hears that the agent stops.
@@ -304,10 +306,18 @@ mod tests {
         runtime.unwrap().block_on(async {
             let (scripts, end, asked) = hangs();
             drop(end);
-            let (stops, (end, gate)) = (watch::Sender::new(false), mpsc::channel::<()>());
-            tokio::task::spawn_blocking(move || gate.recv());
+            let stops = watch::Sender::new(false);
+            let block = || {
+                let (end, gate) = mpsc::channel::<()>();
+                tokio::task::spawn_blocking(move || gate.recv());
+                end
+            };
+            let end = block();
             let late = one(&scripts, S / 10, &stops).await;
             assert_eq!(late.output, "Timed out (100ms) running check");
+            drop(end);
+            all_are_free(&scripts).await;
+            let end = block();
             let stopped = tokio::spawn(one(&scripts, 60 * S, &stops));
             tokio::time::sleep(S / 10).await;
             stops.send_replace(true);

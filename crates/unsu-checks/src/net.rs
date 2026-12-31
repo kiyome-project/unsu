@@ -537,7 +537,10 @@ mod tests {
     fn dials(port: u16) -> usize {
         let all = std::fs::read_to_string("/proc/net/tcp").unwrap();
         let end = format!(":{port:04X} 02 ");
-        all.lines().filter(|l| l.contains(&end)).count()
+        let hang = all.lines().filter(|l| l.contains(&end));
+        // By their own address: the kernel can show one twice if others come and go meanwhile.
+        let own = hang.map(|l| l.split_whitespace().nth(1));
+        own.collect::<std::collections::HashSet<_>>().len()
     }
 
     // req: CHK-002 (ruling M11-Q13)
