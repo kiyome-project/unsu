@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), a snapshot from Consul to unsu and back (compat-snapshot), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
 name: nightly
 
 on:
@@ -79,6 +79,22 @@ jobs:
             missed: sum(.missed), timeout: sum(.timeout), unviable: sum(.unviable), outcomes: sum(.outcomes)}' "$@" >outcomes.json
           jq 'del(.outcomes)' outcomes.json
           cargo xtask mutation-score --outcomes outcomes.json --min 85
+
+  # AGT-003: `kill -9` of the binary under load, 200 times a client agent and 50 times a server.
+  restart:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # One after the other: each round measures how old a lost state is.
+      - run: cargo nextest run -p unsu --locked --run-ignored only --no-fail-fast --test-threads 1 -E 'binary(restart)'
 
   reference-smoke:
     runs-on: ubuntu-24.04
