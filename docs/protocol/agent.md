@@ -244,7 +244,7 @@ The agent **starts**, logs an error, and goes on without that entry. **The first
 - **In a file and over HTTP with the same ID:** HTTP changes the service until the restart, then the file's is back and the stored one is deleted from `services/`. A service of a file that is deregistered over HTTP is back after the restart.
 - **Taken out of the files:** deregistered from the catalog with its checks by the first sync after the restart. Its `checks/state/` stays behind.
 
-Not tried: `consul reload` and SIGHUP for services (SIGHUP: section 9).
+`consul reload` and SIGHUP for services: section 9 and `agent-operations.md` 7.
 
 **Rulings.** M9-Q12 is **refuted** for a double ID: Consul starts and takes the last. A definition that is refused does refuse the start, as ruled.
 
@@ -364,7 +364,7 @@ A blocking read whose server is killed is tried again and goes on; with a frozen
 
 The `token` of a service in a file is the `Token` of its `Catalog.Register`.
 
-Not tried: a second signal during the leave; which other keys a reload takes (E2).
+Not tried: a second signal during the leave; which other keys a reload takes: `agent-operations.md` 7.
 
 **Rulings.** M9-Q13 is confirmed in all points but SIGHUP, which does reload here (planned for M13). M9-Q14 is confirmed for a definition in a file.
 

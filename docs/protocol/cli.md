@@ -218,7 +218,7 @@ Writes read their answer loosely: with an empty 200, `kv put`, `kv delete`, `kv 
 | `connect` | `ca`, `envoy`, `expose`, `proxy`, `redirect-traffic` |
 | `debug`, `event`, `exec`, `force-leave`, `info`, `join`, `keygen`, `leave`, `login`, `logout`, `maint`, `members`, `monitor`, `reload`, `rtt`, `validate`, `version`, `watch` | none |
 | `intention` | `check`, `create`, `delete`, `get`, `list`, `match` |
-| `keyring` | none (flags: install, list, remove, use, ... are options; not recorded) |
+| `keyring` | none (install, list, remove, use, ... are options; recorded in `fixtures/cli/agent/`) |
 | `kv` | `delete`, `export`, `get`, `import`, `put` |
 | `lock` | none |
 | `operator` | `autopilot`, `feature`, `raft`, `usage`, `utilization` |
@@ -232,7 +232,7 @@ Writes read their answer loosely: with an empty 200, `kv put`, `kv delete`, `kv 
 Notes:
 
 - The public commands page lists the same names minus `config` and `resource`, and its sidebar adds `license`, `namespace` and `partition`. The binary does not know those three (exit 127, section 4), which matches CLI-001's "Enterprise commands return the OSS error". `config` and `resource` exist in 2.1.1 CE (`resource` is an experimental surface, `docs/protocol/feature-delta.md` section 2).
-- `operator` has three entries beyond the Phase 1 core (`feature`, `usage`, `utilization`); `snapshot decode` is not on the docs pages read. Their flags are *open* (outside Task 4's list); `help-operator` and `help-snapshot` hold their one-line descriptions.
+- `operator` has three entries beyond the Phase 1 core (`feature`, `usage`, `utilization`); `snapshot decode` is not on the docs pages read. Their flags and output: `agent-operations.md` 2 and `fixtures/cli/agent/` (E1; only `utilization` is for Enterprise); `help-operator` and `help-snapshot` hold their one-line descriptions.
 - Leaf commands of `acl`, `config`, `connect`, `intention`, `peering`, `resource`, `tls`, `troubleshoot`, `operator feature`, `usage`, `utilization`, `services export` and the other agent commands are outside this task; only the group-level `-h` text is recorded.
 - Subcommand lists were read from the group `-h` text; `keyring` takes its action from flags, so it has no subcommand list.
 
@@ -676,6 +676,6 @@ The golden files sort table rows (`members*`, `catalog nodes*`, `catalog service
 1. `CONSUL_GRPC_CACERT` is named by the spec (CLI-002) but by neither the commands page nor any `-h` text. It has no effect on `kv get`; what it does for the commands that use gRPC is open. Autocomplete was not probed.
 2. `lock`: the points at the end of section 6.5.
 3. `info` on a server (raft and `serf_wan` sections).
-4. Help text of commands outside Task 4's list was recorded only as group-level `-h`; flags, outputs and exit codes of those commands are for later tasks.
+4. Help text of commands outside Task 4's list was recorded only as group-level `-h`; flags, outputs and exit codes of those commands are for later tasks. Closed for the commands that operate an agent, events, `watch`, `exec` and the rest of `operator`: `agent-operations.md` 2.
 5. What an agent's HTTPS port answers to plain http, seen through the CLI. The default port of `https://host`.
 6. The member status `leaving`.
