@@ -1521,6 +1521,29 @@ mod tests {
         }
     }
 
+    // req: BQ-1, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn calls_of_a_broken_connection_go_on_over_one() {
+        let servers = Servers::new(|_, respond| refuse(respond, "14"));
+        tell(&servers, "db", 9, 80);
+        let cache = cache_of(servers.client(&["a"]), "");
+        for _ in 0..200 {
+            let cache = cache.clone();
+            tokio::spawn(async move {
+                let request = Request::HealthServiceNodes(Box::new(of("db")));
+                cache.past(waiting(request, 9, 0), ME).await
+            });
+        }
+        sleep(S * 5).await;
+        servers.with(|w| w.cuts += 1);
+        sleep(S * 5).await;
+        // Each has asked again.
+        let now = servers.with(|w| (w.asked.len(), w.waiting));
+        assert_eq!(now, (400, 200));
+        let open = servers.with(|w| w.open["a"].0);
+        assert!(open <= 4, "{open}");
+    }
+
     // req: CACHE-002, ARC-6 (rulings M12-Q11, Q14)
     #[tokio::test(start_paused = true)]
     async fn all_streams_come_back_in_order() {

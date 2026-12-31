@@ -86,6 +86,7 @@ struct Sessions {
 struct Asked<'a> {
     client: &'a Client,
     addr: &'a str,
+    at: &'a Arc<AtServer>,
     since: Option<Instant>,
 }
 
@@ -96,7 +97,7 @@ impl Drop for Asked<'_> {
             .is_some_and(|at| at.elapsed() > self.client.hold())
         {
             self.client.0.servers.failed(self.addr);
-            self.client.forget(self.addr);
+            self.client.forget(self.addr, Some(self.at));
         }
     }
 }
@@ -307,12 +308,17 @@ impl Client {
         self.0.servers.redraw_often(env).await;
     }
 
-    /// Closes the connections to `addr`.
-    fn forget(&self, addr: &str) {
+    /// Closes the connections to `addr`. With `failed` only if they are still those: another call that
+    /// failed there may already have new ones, on which others wait.
+    fn forget(&self, addr: &str, failed: Option<&Arc<AtServer>>) {
         let mut sessions = self.0.sessions();
-        let Some(at) = sessions.all.remove(addr).and_then(|at| at.upgrade()) else {
+        let Some(at) = sessions.all.get(addr).and_then(Weak::upgrade) else {
             return;
         };
+        if failed.is_some_and(|failed| !Arc::ptr_eq(failed, &at)) {
+            return;
+        }
+        sessions.all.remove(addr);
         sessions.now.take_if(|now| Arc::ptr_eq(now, &at));
         drop(sessions);
         at.forward.forget(addr);
@@ -404,6 +410,7 @@ impl Client {
             let mut asked = Asked {
                 client: self,
                 addr: &addr,
+                at: &at,
                 since: blocking.is_none().then(Instant::now),
             };
             let mut waited = false;
@@ -422,7 +429,7 @@ impl Client {
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
                 Err(lost) => lost,
             };
-            self.forget(&addr);
+            self.forget(&addr, Some(&at));
             if waited && !sent && !search.waited {
                 // The wait took the time of the search. Once, so that the call has an end.
                 search.waited = true;
@@ -546,7 +553,7 @@ impl Client {
     /// Closes the connection to each server that is gone from the pool, also one without a call under
     /// way: if the server comes back it could be dead, and a write on it lost.
     pub(crate) async fn close_gone(self, stop: CancellationToken) {
-        let close = |addr: &str| self.forget(addr);
+        let close = |addr: &str| self.forget(addr, None);
         stop.run_until_cancelled(self.0.servers.each_gone(close))
             .await;
     }

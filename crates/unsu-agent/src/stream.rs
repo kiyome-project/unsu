@@ -580,6 +580,8 @@ pub(crate) mod tests {
         pub(crate) silent: HashSet<String>,
         /// They take no more calls on the connections there are.
         pub(crate) going: HashSet<String>,
+        /// How often all connections for calls broke; new ones are taken at once.
+        pub(crate) cuts: usize,
         /// The connections of type `0x08`, by their server.
         pub(crate) opened: Vec<String>,
         pub(crate) closed: Vec<String>,
@@ -782,9 +784,10 @@ pub(crate) mod tests {
                         let peer = SocketAddr::from(([10, 0, 0, 1], 1));
                         let at = At(addr.clone(), servers.clone());
                         let config = SessionConfig::default();
+                        let cuts = servers.with(|w| w.cuts);
                         tokio::select! {
                             _ = serve_session(Box::new(far), peer, at, config) => {}
-                            () = servers.until(|w| w.down.contains(&addr)) => {}
+                            () = servers.until(|w| w.cuts > cuts || w.down.contains(&addr)) => {}
                         }
                     }
                     _ => {}
