@@ -190,7 +190,7 @@ rec lock-semaphore-zero text lock -n=0 locks/sem true
 rec lock-name text lock -name=my-session -verbose locks/named true
 rec lock-no-args text lock
 rec lock-no-child text lock locks/x
-consul lock locks/held sleep 8 </dev/null >/dev/null 2>&1 &
+consul lock locks/held sleep 15 </dev/null >/dev/null 2>&1 &
 holder=$!
 sleep 2
 rec lock-timeout text lock -timeout=2s locks/held true
