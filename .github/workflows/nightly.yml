@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
 name: nightly
 
 on:
@@ -294,6 +294,24 @@ jobs:
             target/compat/logs/
             target/compat/cli/
             target/compat/cli-logs/
+
+  # WIRE-001: Consul's client agents on their defaults, which subscribe to services, at three unsu servers that
+  # stop, freeze, are restored and are restarted one after the other. All scenarios of the API through such an
+  # agent are in `compat-mixed`.
+  streaming:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Compare with what the agents do at Consul's servers
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 35
+        run: fixtures/server/m10/agents.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: streaming
+          path: target/m10/logs/
 
   compat-snapshot:
     runs-on: ubuntu-24.04
