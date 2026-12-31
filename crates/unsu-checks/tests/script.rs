@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -122,12 +123,16 @@ async fn the_process_is_the_recorded_one() {
     assert_eq!(printed, (Status::Passing, want));
 
     // What an agent has open: a socket that listens, and a file.
-    let _listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let _file = tempfile::tempfile().unwrap();
-    let args = ["ls", "/proc/self/fd"].map(str::to_owned).to_vec();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let file = tempfile::tempfile().unwrap();
+    let args = ["ls", "-l", "/proc/self/fd"].map(str::to_owned).to_vec();
     let (_, open) = run(&runner, &Plan::new(Probe::Script { args }, S, S, 0)).await;
-    // 3 is the directory that `ls` reads.
-    assert_eq!(open, "0\n1\n2\n3\n");
+    assert!(open.contains("0 -> /dev/null\n"), "{open}");
+    // Not a comparison of the whole: cargo gives its tests files that all their children get.
+    for own in [listener.as_raw_fd(), file.as_raw_fd()] {
+        let what = std::fs::read_link(format!("/proc/self/fd/{own}")).unwrap();
+        assert!(!open.contains(what.to_str().unwrap()), "{open}");
+    }
 
     let text = "echo $$; readlink /proc/self/fd/0; pwd; umask; id -u; cat; echo end";
     let (_, output) = run(&runner, &script(text, 2 * S)).await;
