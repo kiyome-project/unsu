@@ -441,7 +441,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `bootstrap_expect` | int | none | not stated | Requires server mode. Used: 3 (reference), 1 (capture). Mutually exclusive with `bootstrap` (observed). |
 | `bind_addr` | address or go-sockaddr template | `0.0.0.0` | not stated | Internal cluster traffic, TCP and UDP. Template must resolve to a single address. |
 | `client_addr` | address or template | `127.0.0.1` | not stated | HTTP and DNS (and gRPC) interfaces. Used: `0.0.0.0`. |
-| `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. |
+| `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. `provider=...` (cloud auto-join): `auto-join.md`. |
 | `log_level` | string | `info` | yes (docs, general page: reloadable by a config reload; paraphrase) | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value. At agent start the value is compared without case (`DEBUG`, `Warn`) and an unknown word refuses the start (section 9.8; that message also lists `ERR`, which was not tried as input). |
 | `enable_script_checks` | bool | `false` | not stated | Remote-execution risk. Used: `false`. |
 | `enable_local_script_checks` | bool | not stated | not stated | Allows script checks only from config files. Used: `false`. |
