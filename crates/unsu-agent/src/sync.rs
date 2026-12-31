@@ -522,7 +522,7 @@ impl Agent {
                     match written {
                         Ok(sent) => {
                             if drops && sent {
-                                let (entry, name) = (named(&op), cut(remote.name_of(&op)));
+                                let (entry, name) = (cut(&named(&op)), cut(remote.name_of(&op)));
                                 // unsu text
                                 let text =
                                     "removed from the catalog, as this agent does not have it";
@@ -534,7 +534,7 @@ impl Agent {
                         // Every other one would wait as long and fail alike.
                         Err(e) if e == NO_SERVERS || e.ends_with(NO_LEADER) => return Err(e),
                         Err(e) => {
-                            let what = named(&op);
+                            let what = cut(&named(&op));
                             let error = cut(&e);
                             // unsu text
                             let text = "refused by the catalog, and tried again";

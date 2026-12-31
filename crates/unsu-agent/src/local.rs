@@ -1,6 +1,6 @@
 //! The services and checks that an agent owns, and the rules for a change of them (AE-002).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use kiyome_core::Clock;
 use unsu_checks::{Event, State, Status, Ttl, Update};
 use unsu_config::Secret;
-use unsu_server::{check_service, fill_service};
+use unsu_server::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
 use unsu_state::fold;
 use unsu_structs::go::{GoZero, Opaque, quote};
 use unsu_structs::{
@@ -25,6 +25,9 @@ pub const SIZE_MAX: usize = 32 << 20;
 
 /// The most bytes of an output that are kept (`agent.md` §4.3).
 const OUTPUT_MAX: usize = 4096;
+
+/// What a check takes besides its texts: the names of its keys and those of its `Definition`.
+const CHECK_KEYS: usize = 700;
 
 /// What the servers own on every node (`agent.md` §3): the service of a server and its health.
 pub(crate) const CONSUL: &str = "consul";
@@ -108,8 +111,9 @@ pub enum Refusal {
     Failed(String),
 }
 
-/// The kinds that show a `Proxy` (`fixtures/feature-delta/consul-2.1.1.txt` has the kinds,
-/// `fixtures/cli/more/f12-services.txt` one with it and an unknown one without).
+/// The kinds that show a `Proxy`. Of the kinds in `fixtures/feature-delta/consul-2.1.1.txt` only
+/// `connect-proxy` is recorded with it, and an unknown one without
+/// (`fixtures/cli/more/f12-services.txt`); that the other five show it is inferred.
 const PROXIES: [&str; 6] = [
     "api-gateway",
     "connect-proxy",
@@ -282,11 +286,29 @@ impl Local {
     pub fn restore(saved: Saved) -> Self {
         let mut local = Self::default();
         let mut change = Change::default();
+        let mut skipped = 0;
         for s in saved.services {
+            // The catalog would never take it (ruling M9-Q18). Its checks go with it, see `settle`.
+            if service_names(&s.service.id, &s.service.service).is_err() {
+                skipped += 1;
+                continue;
+            }
             local.put_service(&mut change, fold(&s.service.id), Some(s));
         }
         for c in saved.checks {
+            if check_names(&c.id, &c.name).is_err() {
+                skipped += 1;
+                continue;
+            }
             local.put_check(&mut change, fold(&c.id), Some(c));
+        }
+        if skipped > 0 {
+            // unsu text
+            tracing::warn!(
+                skipped,
+                "stored services or checks are left out, as their ID or name is too long for the \
+                 catalog: at most {NAME_MAX} bytes for a service, {TEXT_MAX} for a check"
+            );
         }
         local.last = saved.last.into_iter().collect();
         local
@@ -324,17 +346,41 @@ impl Local {
         now: Now,
     ) -> Result<Change, Refusal> {
         let mut next = self.clone();
-        let change = match def {
-            Definition::Service(def) => next.add_service(*def, replace_checks, source, now)?,
-            Definition::Check(def) => next.add_own_check(*def, source, now)?,
-        };
         // Maintenance can bring it above: what makes it smaller is taken all the same.
-        if next.size > SIZE_MAX.max(self.size) {
+        let most = SIZE_MAX.max(self.size);
+        let after = |c: &CheckType| usize::from(c.deregister_critical_service_after != 0);
+        let (id, checks, change) = match def {
+            Definition::Service(def) => {
+                let checks = def.checks.iter().flatten().chain([&def.check]);
+                let checks = checks.map(after).sum::<usize>();
+                let id = if def.id.is_empty() {
+                    &def.name
+                } else {
+                    &def.id
+                };
+                let id = id.clone();
+                let change = next.add_service(*def, replace_checks, source, now, most)?;
+                (id, checks, change)
+            }
+            Definition::Check(def) => {
+                let c = &def.check;
+                let id = if c.check_id.is_empty() {
+                    &c.name
+                } else {
+                    &c.check_id
+                };
+                let (id, checks) = (id.clone(), after(c));
+                (id, checks, next.add_own_check(*def, source, now)?)
+            }
+        };
+        fits(next.size, most)?;
+        if checks > 0 {
             // unsu text
-            return Err(Refusal::Invalid(format!(
-                "the services and checks of this agent would take {} bytes, the most is {SIZE_MAX}",
-                next.size
-            )));
+            tracing::warn!(
+                of = ?format!("{id:.512}"),
+                checks,
+                "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays"
+            );
         }
         *self = next;
         Ok(change)
@@ -346,11 +392,14 @@ impl Local {
         replace_checks: bool,
         source: Source,
         now: Now,
+        most: usize,
     ) -> Result<Change, Refusal> {
         if def.name.is_empty() {
             // http-api.md §3.7
             return Err(Refusal::Invalid("Missing service name".to_owned()));
         }
+        // Before anything repeats them.
+        service_names(&def.id, &def.name)?;
         // agent.md §4.2, §6: a file may have these.
         let api = source == Source::Api;
         if api && matches!(&*def.address, "0.0.0.0" | "[::]") {
@@ -392,16 +441,10 @@ impl Local {
             let text = "the service ID \"consul\" is that of the servers";
             return Err(Refusal::Invalid(text.to_owned()));
         }
-        let mut change = Change::default();
-        let service = Service {
-            service,
-            token: token.clone(),
-            source,
-        };
-        self.put_service(&mut change, key.clone(), Some(service));
         let count = checks.len();
-        let mut stay = Vec::with_capacity(count);
-        for (i, mut check) in checks.into_iter().enumerate() {
+        // More would not fit in any case, and their IDs would take memory.
+        fits(count.saturating_mul(CHECK_KEYS), most)?;
+        for (i, check) in checks.iter_mut().enumerate() {
             if check.check_id.is_empty() {
                 // rpc.md §5.1 for one check. ruling: M9-Q11 for more of them.
                 check.check_id = match count {
@@ -409,23 +452,53 @@ impl Local {
                     _ => format!("service:{id}:{}", i + 1),
                 };
             }
+        }
+        let mut change = Change::default();
+        // The size of each check that one of `checks` replaces, which goes off only then.
+        let mut old: HashMap<String, usize> =
+            checks.iter().map(|c| (fold(&c.check_id), 0)).collect();
+        if replace_checks {
+            for gone in self.checks_of(&key) {
+                let check = self.checks.get(&gone);
+                let mode = check.is_some_and(|c| matches!(c.kind, Kind::Maintenance));
+                if !mode && !old.contains_key(&gone) {
+                    self.put_check(&mut change, gone, None);
+                }
+            }
+        }
+        let service = Service {
+            service,
+            token: token.clone(),
+            source,
+        };
+        self.put_service(&mut change, key.clone(), Some(service));
+        let copies = self.copies(Some(&key));
+        for (id, size) in &mut old {
+            let there = self.checks.get(id);
+            *size = there.map_or(0, |c| {
+                own_size(c)
+                    + if c.service.as_ref() == Some(&key) {
+                        copies
+                    } else {
+                        self.copies(c.service.as_ref())
+                    }
+            });
+        }
+        let mut leaves: usize = old.values().sum();
+        fits(self.size.saturating_sub(leaves), most)?;
+        for mut check in checks {
             if check.name.is_empty() {
                 // agent.md §5.1
                 check.name = format!("Service '{name}' check");
             }
             let check =
                 self.new_check(check, Some(key.clone()), token.clone(), source, false, now)?;
-            stay.push(fold(&check.id));
-            self.put_check(&mut change, fold(&check.id), Some(check));
-        }
-        if replace_checks {
-            for gone in self.checks_of(&key) {
-                let check = self.checks.get(&gone);
-                let mode = check.is_some_and(|c| matches!(c.kind, Kind::Maintenance));
-                if !mode && !stay.contains(&gone) {
-                    self.put_check(&mut change, gone, None);
-                }
-            }
+            let id = fold(&check.id);
+            leaves -= old.remove(&id).unwrap_or_default();
+            self.put_check(&mut change, id, Some(check));
+            // At once: a short request can have checks whose copies of the name and the tags of the
+            // service take gigabytes (ruling M9-Q18).
+            fits(self.size.saturating_sub(leaves), most)?;
         }
         Ok(change)
     }
@@ -471,6 +544,7 @@ impl Local {
         now: Now,
     ) -> Result<Check, Refusal> {
         let ttl = ttl_of(&def)?;
+        check_names(&def.check_id, &def.name)?;
         let key = fold(&def.check_id);
         if key == fold(SERF_HEALTH) {
             // unsu text: as for the service `consul`
@@ -482,13 +556,6 @@ impl Local {
             let id = quote(&def.check_id);
             let text = format!("the check ID {id} is that of a maintenance mode");
             return Err(Refusal::Invalid(text));
-        }
-        if def.deregister_critical_service_after != 0 {
-            // unsu text
-            tracing::warn!(
-                check = ?def.check_id,
-                "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays"
-            );
         }
         let first = match &*def.status {
             // http-api.md §4.2
@@ -820,11 +887,12 @@ impl Local {
     }
 
     fn put_service(&mut self, change: &mut Change, key: String, new: Option<Service>) {
-        let checks = self.checks_of(&key);
+        let checks = self.checks.values();
+        let checks = checks.filter(|c| c.service.as_ref() == Some(&key)).count();
+        // Each check has a copy of what `copies` counts, which is long to count for each.
         let weigh = |all: &Self| -> usize {
-            let checks = checks.iter().filter_map(|c| all.checks.get(c));
-            let checks: usize = checks.map(|c| all.check_size(c)).sum();
-            checks + all.services.get(&key).map_or(0, |s| service_size(s))
+            let service = all.services.get(&key).map_or(0, |s| service_size(s));
+            service.saturating_add(checks.saturating_mul(all.copies(Some(&key))))
         };
         let before = weigh(self);
         let new = new.map(Arc::new);
@@ -845,28 +913,43 @@ impl Local {
         let token = |of: Option<&Arc<Check>>| of.map(|c| c.token.expose().to_owned());
         let new = new.map(Arc::new);
         change.urgent |= token(self.checks.get(&key)) != token(new.as_ref());
-        let sent = self.sent_check(&key, "");
+        // Its service is the same before and after.
+        change.urgent |= self.sent_part(self.checks.get(&key)) != self.sent_part(new.as_ref());
         match &new {
             Some(new) => self.checks.insert(key.clone(), Arc::clone(new)),
             None => self.checks.remove(&key),
         };
         let after = new.as_ref().map_or(0, |c| self.check_size(c));
         self.size = (self.size + after).saturating_sub(before);
-        change.urgent |= sent != self.sent_check(&key, "");
         change.checks.insert(key, new);
     }
 
-    /// About the bytes of `c` in the catalog: each check has a copy of the tags of its service.
-    fn check_size(&self, c: &Check) -> usize {
-        // The names of its keys and those of its `Definition`.
-        const KEYS: usize = 700;
-        let service = c.service.as_ref().and_then(|key| self.services.get(key));
-        let copies = service.map_or(0, |s| {
-            let tags = s.service.tags.iter().flatten().map(|t| text_size(t) + 5);
-            text_size(&s.service.id) + text_size(&s.service.service) + tags.sum::<usize>()
-        });
-        let own = [&*c.id, &c.name, &c.notes, c.output()].map(text_size);
-        KEYS + own.iter().sum::<usize>() + copies
+    /// What a sync sends of `check` besides what it takes from its service; none if that is not there.
+    fn sent_part<'a>(&self, check: Option<&'a Arc<Check>>) -> Option<impl PartialEq + use<'a>> {
+        let c = check?;
+        let service = c.service.as_ref();
+        let sent = service.is_none_or(|key| self.services.contains_key(key));
+        let maintenance = matches!(c.kind, Kind::Maintenance);
+        let texts = [&*c.id, &c.name, &c.notes, c.output()];
+        sent.then_some((texts, c.status(), c.alone, maintenance, service))
+    }
+
+    /// About the bytes of `c`, most of them in the catalog.
+    #[must_use]
+    pub fn check_size(&self, c: &Check) -> usize {
+        own_size(c) + self.copies(c.service.as_ref())
+    }
+
+    /// What each check of `service` has a copy of: its ID, its name and its tags.
+    fn copies(&self, service: Option<&String>) -> usize {
+        service
+            .and_then(|key| self.services.get(key))
+            .map_or(0, |s| {
+                #[cfg(test)]
+                tests::COPIES.set(tests::COPIES.get() + 1);
+                let tags = s.service.tags.iter().flatten().map(|t| text_size(t) + 5);
+                text_size(&s.service.id) + text_size(&s.service.service) + tags.sum::<usize>()
+            })
     }
 
     /// The service `key` as `GET /v1/agent/service/:id` shows it, without `ContentHash`.
@@ -962,6 +1045,39 @@ impl Local {
     }
 }
 
+/// Refuses a registration that brings the size to `size` when `most` is allowed.
+fn fits(size: usize, most: usize) -> Result<(), Refusal> {
+    if size <= most {
+        return Ok(());
+    }
+    // unsu text
+    Err(Refusal::Invalid(format!(
+        "the services and checks of this agent would take more than {SIZE_MAX} bytes, which is the \
+         most"
+    )))
+}
+
+/// Refuses what the catalog would (rulings M5-Q67 and M9-Q18), before it is taken for registered.
+fn service_names(id: &str, name: &str) -> Result<(), Refusal> {
+    short("ID of the service", id, NAME_MAX)
+        .and_then(|()| short("name of the service", name, NAME_MAX))
+        .map_err(Refusal::Invalid)
+}
+
+/// The same for a check.
+fn check_names(id: &str, name: &str) -> Result<(), Refusal> {
+    short("ID of the check", id, TEXT_MAX)
+        .and_then(|()| short("name of the check", name, TEXT_MAX))
+        .map_err(Refusal::Invalid)
+}
+
+/// What `c` takes without the copies of what its service has. Its token is not in the catalog, but
+/// in memory and in the store, once for each check of a registration.
+fn own_size(c: &Check) -> usize {
+    let own = [&*c.id, &c.name, &c.notes, c.output(), c.token.expose()].map(text_size);
+    CHECK_KEYS + own.iter().sum::<usize>()
+}
+
 /// The recorded text for an ID that is not there.
 fn unknown(what: &str, id: &str) -> Refusal {
     // http-api.md §4.2, scenario `agent`
@@ -972,10 +1088,11 @@ fn unknown(what: &str, id: &str) -> Refusal {
 }
 
 /// The larger of its two forms: unsu's servers bound an answer by the size of its JSON (ruling
-/// M8-Q10).
+/// M8-Q10). And its token, as for a check.
 fn service_size(s: &Service) -> usize {
     let json = serde_json::to_vec(&s.service).map_or(0, |b| b.len());
-    kiyome_codec::to_vec(&s.service).map_or(0, |b| b.len().max(json))
+    let sent = kiyome_codec::to_vec(&s.service).map_or(0, |b| b.len().max(json));
+    sent + text_size(s.token.expose())
 }
 
 /// The bytes of `text` in JSON, without its quotes; never less than it has itself.

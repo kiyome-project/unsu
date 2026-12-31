@@ -5,6 +5,18 @@ use super::*;
 
 const TTL: Duration = Duration::from_secs(30);
 
+thread_local! {
+    /// How often the tags of a service were counted, which is long work with many of them.
+    pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How often `work` counts the tags of a service.
+pub(crate) fn copies(work: impl FnOnce()) -> usize {
+    let before = COPIES.get();
+    work();
+    COPIES.get() - before
+}
+
 /// `secs` after the start; the wall clock is somewhere else.
 pub(crate) fn at(secs: i64) -> Now {
     Now {
@@ -610,6 +622,196 @@ fn all_of_it_has_a_limit() {
     );
     l.deregister("big").unwrap();
     assert_eq!(l.size, 0);
+}
+
+/// How many checks `l` has when it refuses `def`.
+fn built(l: &Local, def: ServiceDefinition, replace: bool) -> usize {
+    let mut next = l.clone();
+    let refused = next.add_service(def, replace, Source::Api, at(0), SIZE_MAX);
+    assert!(matches!(refused, Err(Refusal::Invalid(_))));
+    next.checks.len()
+}
+
+fn many(count: usize) -> Vec<CheckType> {
+    vec![ttl(""); count]
+}
+
+// req: AE-002 (ruling M9-Q18)
+#[test]
+fn a_registration_stops_at_the_limit_not_behind_it() {
+    let tags = || Some(vec!["a".to_owned(); 64_000]);
+    let empty = Local::default();
+    // A body of 516 KB with 20 000 checks, each of which has a copy of the tags.
+    let mut def = service("", "web", &[]);
+    (def.tags, def.checks) = (tags(), Some(many(20_000)));
+    let work = copies(|| assert!((1..100).contains(&built(&empty, def, false))));
+    assert!(work < 500, "{work}");
+    // One of 129 KB, whose checks would take their IDs and names from it: 2.5 GB.
+    let long = service("", &"n".repeat(64_000), &[""; 5_000]);
+    assert_eq!(built(&empty, long, false), 0);
+    // The token goes to each check too.
+    let mut token = service("", "web", &[]);
+    (token.token, token.checks) = ("t".repeat(60_000), Some(many(20_000)));
+    assert!((1..600).contains(&built(&empty, token, false)));
+    // More than can fit, whatever they are.
+    let mut count = service("", "web", &[]);
+    count.checks = Some(many(SIZE_MAX / 700 + 1));
+    assert_eq!(built(&empty, count, false), 0);
+
+    // The tags come to checks that are there.
+    let mut l = Local::default();
+    let mut web = service("", "web", &[]);
+    web.checks = Some(many(20_000));
+    put(&mut l, web.clone()).unwrap();
+    let before = ids(&l).1.len();
+    let mut more = service("", "web", &[]);
+    more.tags = tags();
+    let work = copies(|| assert_eq!(built(&l, more.clone(), false), before));
+    assert!(work < 10, "{work}");
+    assert!(refused(&mut l, more.clone()).contains(&SIZE_MAX.to_string()));
+    // Without these checks the same tags fit, and as many other checks in their place.
+    let mut other = web.clone();
+    for (i, check) in other.checks.as_mut().unwrap().iter_mut().enumerate() {
+        check.check_id = format!("other-{i}");
+        check.notes = "n".repeat(300);
+    }
+    let mut done = l.clone();
+    done.register(other.into(), true, Source::Api, at(0))
+        .unwrap();
+    assert_eq!(done.checks.len(), 20_000);
+    assert!(done.check("other-7").is_some());
+    done.register(more.into(), true, Source::Api, at(0))
+        .unwrap();
+    assert_eq!(done.checks.len(), 0);
+    // And all of them once more, with their states.
+    l.set_status("service:web:7", Status::Passing, "", at(0))
+        .unwrap();
+    let size = l.size;
+    put(&mut l, web).unwrap();
+    assert_eq!(
+        (l.size, state(&l, "service:web:7").0),
+        (size, Status::Passing)
+    );
+}
+
+// req: CHK-001 (ruling M9-Q18)
+#[test]
+fn what_is_not_built_yet_is_one_line_for_a_registration() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let to = file.reopen().unwrap();
+    let log = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(std::sync::Mutex::new(to))
+        .finish();
+    let mut def = service("", "web", &["a", "b", "c"]);
+    for check in def.checks.as_mut().unwrap() {
+        check.deregister_critical_service_after = 1;
+    }
+    let mut wrong = def.clone();
+    wrong.checks.as_mut().unwrap()[2].ttl = 0;
+    tracing::subscriber::with_default(log, || {
+        let mut l = Local::default();
+        refused(&mut l, wrong);
+        put(&mut l, def).unwrap();
+        // The longest ID that a check may have.
+        let mut own = check(&"i".repeat(4_096), "");
+        if let Definition::Check(own) = &mut own {
+            own.check.deregister_critical_service_after = 1;
+        }
+        put(&mut l, own).unwrap();
+    });
+    let log = std::fs::read_to_string(file.path()).unwrap();
+    let lines: Vec<_> = log.lines().collect();
+    assert_eq!(lines.len(), 2, "{log}");
+    assert!(lines[0].ends_with("of=\"web\" checks=3"), "{log}");
+    assert!(lines[1].len() < 800, "{log}");
+}
+
+// req: AE-002 (ruling M9-Q18)
+#[test]
+fn what_leaves_makes_room_for_what_comes() {
+    let mut l = Local::default();
+    let mut def = service("", "web", &["a", "b"]);
+    for check in def.checks.as_mut().unwrap() {
+        check.notes = "n".repeat(SIZE_MAX / 2 - 2_000);
+    }
+    put(&mut l, def.clone()).unwrap();
+    // Neither the new tags nor the new check fit beside the old notes.
+    def.tags = Some(vec!["t".repeat(SIZE_MAX / 8)]);
+    for check in def.checks.as_mut().unwrap() {
+        check.notes = "m".repeat(SIZE_MAX / 4);
+    }
+    put(&mut l, def.clone()).unwrap();
+    // The size that is kept is the one that is counted anew.
+    let checks: usize = l.checks().map(|(_, c)| l.check_size(c)).sum();
+    assert_eq!(l.size, service_size(l.service("web").unwrap()) + checks);
+}
+
+// req: AE-002 (rulings M5-Q67 and M9-Q18)
+#[test]
+fn names_have_the_limits_of_the_catalog() {
+    let name = |len| "n".repeat(len);
+    let mut l = Local::default();
+    for source in [Source::Api, Source::File] {
+        for (def, what, most) in [
+            (
+                Definition::from(service(&name(513), "a", &[])),
+                "ID of the service",
+                512,
+            ),
+            (
+                service("", &name(513), &[]).into(),
+                "name of the service",
+                512,
+            ),
+            (
+                service("", "a", &[&name(4_097)]).into(),
+                "ID of the check",
+                4_096,
+            ),
+            (check(&name(4_097), ""), "ID of the check", 4_096),
+        ] {
+            let refused = l.register(def, false, source, at(0)).err();
+            let why = format!(
+                "the {what} has {} bytes, at most {most} are allowed",
+                most + 1
+            );
+            assert_eq!(refused, Some(Refusal::Invalid(why)));
+        }
+        let mut def = check("c", "");
+        if let Definition::Check(def) = &mut def {
+            def.check.name = name(4_097);
+        }
+        let refused = l.register(def, false, source, at(0)).err().unwrap();
+        assert!(
+            refused
+                .to_string()
+                .starts_with("the name of the check has 4097 bytes")
+        );
+    }
+    assert_eq!(ids(&l).0, [""; 0]);
+    // The longest ones, with what a check takes from them.
+    put(&mut l, service(&name(512), &name(512), &[""])).unwrap();
+    assert_eq!(l.checks().count(), 1);
+}
+
+// req: AGT-003 (ruling M9-Q18)
+#[test]
+fn a_stored_name_that_is_too_long_is_left_out() {
+    let mut l = Local::default();
+    put(&mut l, service("", "a", &["a"])).unwrap();
+    put(&mut l, service("", "b", &["b"])).unwrap();
+    let mut services: Vec<_> = l.services().map(|(_, s)| s.clone()).collect();
+    let mut checks: Vec<_> = l.checks().map(|(_, c)| c.clone()).collect();
+    services[0].service.id = "a".repeat(513);
+    checks[1].name = "b".repeat(4_097);
+    let mut l = Local::restore(Saved {
+        services,
+        checks,
+        ..Saved::default()
+    });
+    assert!(l.settle().checks.contains_key("a"));
+    assert_eq!(ids(&l), (vec!["b"], vec![]));
 }
 
 // req: AE-001, AE-002

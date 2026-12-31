@@ -153,9 +153,8 @@ async fn found(
         ));
     }
 
-    // Besides the texts, the keys of a check and of its `Definition`.
-    let size = |c: &&Check| 700 + c.id.len() + c.name.len() + c.notes.len() + c.output().len();
-    let size = local.size() + of_node.iter().map(size).sum::<usize>() * keys.len();
+    let size = of_node.iter().map(|c| local.check_size(c)).sum::<usize>();
+    let size = local.size() + size * keys.len();
     if size > MOST {
         // unsu text
         return Err(failed(format!(

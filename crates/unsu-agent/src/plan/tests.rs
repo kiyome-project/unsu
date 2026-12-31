@@ -5,7 +5,7 @@ use unsu_checks::Status;
 use unsu_structs::{NodeServiceList, ServiceAddress, ServiceDefinition, ServicePort};
 
 use super::*;
-use crate::local::tests::{at, check, put, service};
+use crate::local::tests::{at, check, copies, put, service, ttl};
 use crate::{Source, Target};
 
 const ID: &str = "00000000-0000-4000-8000-0000000000aa";
@@ -473,6 +473,21 @@ fn tags_are_taken_over_up_to_the_limit() {
     assert!(!adopt(&mut l, most + 1));
     assert!(adopt(&mut l, most));
     assert_eq!(l.size, crate::SIZE_MAX);
+}
+
+// req: AE-001, AE-002 (ruling M9-Q18)
+#[test]
+fn many_tags_of_the_catalog_for_many_checks_are_little_work() {
+    let mut l = Local::default();
+    let mut def = service("web", "web", &[]);
+    def.enable_tag_override = true;
+    def.checks = Some(vec![ttl(""); 5_000]);
+    put(&mut l, def).unwrap();
+    let mut r = synced(&l);
+    let web = r.services.iter_mut().find(|s| s.id == "web").unwrap();
+    web.tags = Some(vec!["a".to_owned(); 64_000]);
+    let work = copies(|| assert!(l.adopt_tags(&r, &own()).is_empty()));
+    assert!(work < 10, "{work}");
 }
 
 // req: AE-003

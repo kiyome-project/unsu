@@ -474,6 +474,37 @@ fn self_counts_the_services_and_checks() {
     });
 }
 
+// req: API-001 (review of M9 Task 9, C1)
+#[test]
+fn a_long_name_with_many_checks_is_refused_at_once() {
+    on_agent("", async |app, _| {
+        // More are "too many values": 65 536 fields (ruling M5-Q51).
+        let checks = vec![json!({"TTL": "1s"}); 1_500];
+        let body = json!({"Name": "n".repeat(64_000), "Checks": checks});
+        let want = "the name of the service has 64000 bytes, at most 512 are allowed";
+        assert_eq!(put(&app, SERVICE, body).await, (400, want.to_owned()));
+    });
+}
+
+// req: API-001 (review of M9 Task 9, Minor 1)
+#[test]
+fn a_control_character_counts_as_it_is_written() {
+    on_agent("", async |app, _| {
+        for i in 0..2 {
+            let check =
+                json!({"Name": format!("c{i}"), "TTL": "1h", "Notes": "\u{1}".repeat(70 << 10)});
+            done(&app, CHECK, check).await;
+        }
+        for i in 0..100 {
+            done(&app, SERVICE, json!({"Name": "a", "ID": format!("a{i}")})).await;
+        }
+        // 14 MB of notes, but 84 MB of JSON.
+        let (status, text) = shown(&get(&app, "/v1/agent/health/service/name/a").await);
+        assert_eq!(status, 500);
+        assert!(text.contains("the most is 67108864"), "{}", text.len());
+    });
+}
+
 // req: API-001
 #[test]
 fn an_answer_with_the_checks_of_the_node_for_each_instance_has_a_bound() {
