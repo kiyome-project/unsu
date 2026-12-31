@@ -158,11 +158,21 @@ fn a_definition_that_is_refused_names_its_file() {
     let why = "Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or \
                'enable_local_script_checks' to true";
     assert_eq!(refused(script()), format!("a: check \"k\": {why}"));
+    // Wherever it is: also for a service that these files do not have, and in one.
+    let args = json!({"ScriptArgs": ["a"], "Interval": "1s"});
+    let elsewhere = || own("k", "api", args.clone());
+    assert_eq!(refused(elsewhere()), format!("a: check \"k\": {why}"));
+    let mut web = service("", "web", &["c"]);
+    web.checks.as_mut().unwrap().push(def_of(args.clone()));
+    assert_eq!(refused(web.into()), format!("a: service \"web\": {why}"));
     let scripts = Scripts {
         local: true,
         ..Scripts::default()
     };
     assert!(check_files(vec![file("a", script())], scripts).is_ok());
+    let warnings = check_files(vec![file("a", elsewhere())], scripts).unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("ServiceID \"api\" does not exist"));
     let os = own("o", "", json!({"OSService": "x", "Interval": "1s"}));
     assert_eq!(refused(os), "a: check \"o\": not implemented");
     let mut web = service("", "web", &[]);
