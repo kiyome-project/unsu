@@ -33,6 +33,29 @@ pub(crate) struct Rows {
 }
 
 impl Rows {
+    /// The instances of an answer with `index`, which took `bytes`.
+    pub fn of(nodes: Vec<CheckServiceNode>, index: u64, bytes: usize) -> Self {
+        let mut rows = Self {
+            index,
+            size: bytes,
+            ..Self::default()
+        };
+        for instance in nodes {
+            if let (Some(node), Some(service)) = (&instance.node, &instance.service) {
+                let key = (node_key(&node.node), fold(&service.id));
+                let size = ROW + places(&instance);
+                rows.size += size;
+                let instance = Arc::new(instance);
+                rows.map.insert(key, Arc::new(Row { instance, size }));
+            }
+        }
+        rows
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
     pub fn instances(&self) -> impl Iterator<Item = Arc<CheckServiceNode>> + Send {
         self.map.values().map(|row| Arc::clone(&row.instance))
     }
@@ -160,6 +183,17 @@ impl Staged {
     /// About what all takes in memory.
     pub fn size(&self) -> usize {
         self.shown.size + self.next.as_ref().map_or(0, |rows| rows.size)
+    }
+
+    /// The size of the larger one: of what readers see, or of the snapshot under way.
+    pub fn largest(&self) -> usize {
+        let next = self.next.as_ref().map_or(0, |rows| rows.size);
+        self.shown.size.max(next)
+    }
+
+    /// Drops what readers see if a snapshot is under way, and says whether there was something.
+    pub fn forget(&mut self) -> bool {
+        self.next.is_some() && std::mem::take(&mut self.shown).size > 0
     }
 
     pub fn take(&mut self, event: Event) -> Took {

@@ -14,6 +14,8 @@ mod support;
 mod cache;
 #[path = "client/sync.rs"]
 mod sync;
+#[path = "client/views.rs"]
+mod views;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;

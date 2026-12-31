@@ -8,17 +8,9 @@ mod files;
 mod local;
 mod node;
 mod plan;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the views of M12 Task 6 use it")
-)]
 mod rows;
 mod servers;
 mod store;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the views of M12 Task 6 use it")
-)]
 mod stream;
 #[cfg(test)]
 #[path = "../../unsu-server/tests/support/mod.rs"]
@@ -26,7 +18,7 @@ mod support;
 mod sync;
 mod upstream;
 
-pub use cache::{Ask, Cache, Control, Figures, Hit};
+pub use cache::{Ask, Cache, Control, Figures, Health, Hit, Seen};
 pub use client::{Client, Failed, NO_ADDRESSES};
 pub use files::check_files;
 pub use local::{Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Service, Source, Target};

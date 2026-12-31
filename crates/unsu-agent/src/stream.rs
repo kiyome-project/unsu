@@ -1,7 +1,10 @@
 //! The client of `Subscribe` (`agent.md` §11): many streams on one connection of the type `0x08`.
 
 use std::collections::HashMap;
+use std::io;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::{Buf as _, Bytes, BytesMut};
@@ -10,6 +13,7 @@ use h2::{Ping, PingPong, Reason, RecvStream};
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, Request, StatusCode};
 use kiyome_rpc::BoxIo;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout};
 use tracing::debug;
@@ -21,10 +25,14 @@ use crate::Client;
 use crate::cache::{Account, BYTES, Held};
 
 /// How often the server is asked whether it is there and whether it has a leader, and how long it may
-/// take: a server that says nothing is left after 40 s (`agent.md` §11.4).
-// ruling: M12-Q13
+/// say nothing at all then: it is left after 40 s (`agent.md` §11.4). On a slow line the answer to a PING
+/// comes behind all that the server has sent before, so any byte is a sign of life.
+// rulings: M12-Q13, Q21
 const LOOK: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(10);
+/// A message that has begun goes on within this time, as it holds its room.
+// ruling: M12-Q21
+const STALLED: Duration = Duration::from_secs(60);
 /// After so many answers in a row without a leader the server is out of contact.
 const LEADERLESS: usize = 2;
 
@@ -51,6 +59,9 @@ const GRPC_STATUS: &str = "grpc-status";
 const GRPC_MESSAGE: &str = "grpc-message";
 /// The most bytes of the text of a server that are kept (unsu value).
 const TEXT: usize = 512;
+/// The bytes of all begun messages beside a full cache (unsu value): the rows make room for theirs, so
+/// that a small message always finds some.
+const BEGUN: usize = 16 << 20;
 
 /// Why there is no next message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +109,61 @@ struct State {
     out_of_contact: watch::Sender<Option<Instant>>,
 }
 
+/// A socket, and when the last byte came.
+struct Heard {
+    io: BoxIo,
+    at: Arc<Mutex<Instant>>,
+}
+
+fn last(at: &Mutex<Instant>) -> Instant {
+    *at.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl AsyncRead for Heard {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        ready!(Pin::new(&mut self.io).poll_read(cx, buf))?;
+        if buf.filled().len() > before {
+            *self.at.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for Heard {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.io.is_write_vectored()
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
+
 impl Streams {
     pub fn new(client: Client, bytes: Account) -> Self {
         Self(Arc::new(Inner {
@@ -134,12 +200,13 @@ impl Streams {
         let (response, mut body) = calls
             .send_request(request, false)
             .map_err(|e| lost(&e.to_string()))?;
-        body.send_data(message.into(), true)
-            .map_err(|e| lost(&e.to_string()))?;
+        // Its error can be a refusal that was faster: `Reading::next` has that.
+        let _ = body.send_data(message.into(), true);
         Ok(Reading {
             streams: Arc::clone(&self.0),
             state: Body::Asked(response),
             read: BytesMut::new(),
+            read_at: Instant::now(),
             held: self.0.bytes.none(),
             conn,
         })
@@ -216,6 +283,11 @@ impl Inner {
             .data_frame_budget(FRAMES)
             .initial_max_send_streams(STREAMS)
             .max_header_list_size(HEADERS);
+        let heard = Arc::new(Mutex::new(Instant::now()));
+        let io = Heard {
+            io,
+            at: Arc::clone(&heard),
+        };
         let (send, mut io) = timeout(ANSWER, builder.handshake(io))
             .await
             .map_err(|e| e.to_string())?
@@ -233,7 +305,7 @@ impl Inner {
         drop(at);
         let ping = io.ping_pong();
         let (inner, server) = (Arc::clone(self), server.to_owned());
-        tokio::spawn(async move { inner.keep(&server, io, ping, &state).await });
+        tokio::spawn(async move { inner.keep(&server, io, (ping, &heard), &state).await });
         Ok(conn)
     }
 
@@ -241,15 +313,15 @@ impl Inner {
     async fn keep(
         &self,
         server: &str,
-        mut io: Connection<BoxIo, Bytes>,
-        ping: Option<PingPong>,
+        mut io: Connection<Heard, Bytes>,
+        life: (Option<PingPong>, &Mutex<Instant>),
         state: &State,
     ) {
         let ended = tokio::select! {
             ended = &mut io => ended.map_err(|e| e.to_string()),
             // unsu texts
             () = self.client.gone(server) => Err("the server is gone from the pool".to_owned()),
-            why = self.look(server, ping, state) => {
+            why = self.look(server, life, state) => {
                 // Before the streams know that the connection ends.
                 let _ = state.ended.set(why);
                 Err(why.to_owned())
@@ -269,7 +341,12 @@ impl Inner {
     }
 
     /// Asks the server at once and then every [`LOOK`], and says why it is left.
-    async fn look(&self, server: &str, ping: Option<PingPong>, state: &State) -> &'static str {
+    async fn look(
+        &self,
+        server: &str,
+        (ping, heard): (Option<PingPong>, &Mutex<Instant>),
+        state: &State,
+    ) -> &'static str {
         let Some(mut ping) = ping else {
             // Nobody else took it.
             return "no PING";
@@ -279,9 +356,25 @@ impl Inner {
         let mut at = Instant::now();
         loop {
             sleep_until(at).await;
-            let answer = timeout(ANSWER, ping.ping(Ping::opaque()));
+            let answer = async {
+                let mut answer = std::pin::pin!(ping.ping(Ping::opaque()));
+                let sent = Instant::now();
+                loop {
+                    let silent = last(heard).max(sent) + ANSWER;
+                    tokio::select! {
+                        answer = &mut answer => return answer.is_ok(),
+                        () = sleep_until(silent) => {}
+                    }
+                    if last(heard) + ANSWER <= Instant::now() {
+                        return false;
+                    }
+                }
+            };
             let (answer, leads) = tokio::join!(answer, self.client.has_leader(server, ANSWER));
-            if !matches!(answer, Ok(Ok(_))) {
+            if !answer {
+                state.out_of_contact.send_modify(|out| {
+                    out.get_or_insert(good);
+                });
                 // unsu text
                 return "no answer to a PING";
             }
@@ -323,14 +416,16 @@ pub(crate) struct Reading {
     state: Body,
     /// What came of the next messages.
     read: BytesMut,
+    /// When the last of it came.
+    read_at: Instant,
     /// For `read`, which can be 8 MiB of each stream.
     held: Held,
     conn: Arc<Conn>,
 }
 
 impl Reading {
-    /// Since when the server is without a leader, so that this stream says nothing new; it is not known
-    /// at once. A silent server ends the stream.
+    /// Since when the server is without a leader or silent, so that this stream says nothing new; it is not
+    /// known at once. A silent server ends the stream.
     pub fn out_of_contact(&self) -> watch::Receiver<Option<Instant>> {
         self.conn.state.out_of_contact.subscribe()
     }
@@ -357,11 +452,23 @@ impl Reading {
                     continue;
                 }
             };
-            match body.data().await {
+            let has_begun = !self.read.is_empty();
+            let next = tokio::select! {
+                biased;
+                next = body.data() => next,
+                () = sleep_until(self.read_at + STALLED), if has_begun => {
+                    // unsu text
+                    return Err(Lost::Again("a message stopped".to_owned()));
+                }
+            };
+            match next {
                 Some(Ok(bytes)) => {
                     // At once, so that only the connection's window bounds what others get.
                     let released = body.flow_control().release_capacity(bytes.len());
                     released.map_err(|e| self.lost(&e))?;
+                    if !bytes.is_empty() {
+                        self.read_at = Instant::now();
+                    }
                     self.read.extend_from_slice(&bytes);
                 }
                 Some(Err(e)) => return Err(self.lost(&e)),
@@ -387,7 +494,7 @@ impl Reading {
         }
         let Some(length) = length.filter(|length| self.read.len() - PREFIX >= *length) else {
             // Twice for the growth of the buffer.
-            if !self.held.resize(2 * self.read.len(), BYTES) {
+            if !self.held.resize(2 * self.read.len(), BYTES + BEGUN) {
                 return again("the cache has no room for a message");
             }
             return Ok(None);
@@ -399,6 +506,8 @@ impl Reading {
             // Its room goes with the message.
             self.read = BytesMut::new();
         }
+        // Less than before, so before the message counts among the rows.
+        self.held.resize(2 * self.read.len(), usize::MAX);
         let event = permit.run(|| Event::read(message));
         event.map_or_else(|e| again(&e), |event| Ok(Some(event)))
     }
@@ -434,7 +543,7 @@ impl Reading {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashSet;
     use std::io;
     use std::net::SocketAddr;
@@ -446,37 +555,44 @@ mod tests {
     use tokio::task::JoinHandle;
     use unsu_config::{Config, Source, Sources, load};
     use unsu_rpc::subscribe::{Instance, Named, Node, Payload, ServiceHealth};
-    use unsu_structs::RegisterRequest;
+    use unsu_structs::{IndexedCheckServiceNodes, RegisterRequest, ServiceSpecificRequest};
     use unsu_testkit::recorded_message;
 
     use super::*;
     use crate::support::{self, Cluster, NodeOpts, Pki, wait_until};
 
-    const S: Duration = Duration::from_secs(1);
+    pub(crate) const S: Duration = Duration::from_secs(1);
 
     /// What a server does with the call for a name.
     type Play = Arc<dyn Fn(String, SendResponse<Bytes>) + Send + Sync>;
 
     #[derive(Default)]
-    struct World {
+    pub(crate) struct World {
         /// Those that know a leader.
-        leaders: HashSet<String>,
+        pub(crate) leaders: HashSet<String>,
         /// Nobody can connect to them, and connections break.
-        down: HashSet<String>,
+        pub(crate) down: HashSet<String>,
         /// They take connections and say nothing any more.
-        silent: HashSet<String>,
+        pub(crate) silent: HashSet<String>,
         /// They take no more calls on the connections there are.
-        going: HashSet<String>,
+        pub(crate) going: HashSet<String>,
         /// The connections of type `0x08`, by their server.
-        opened: Vec<String>,
-        closed: Vec<String>,
+        pub(crate) opened: Vec<String>,
+        pub(crate) closed: Vec<String>,
         dials: usize,
         /// The head and the body of each call.
-        calls: Vec<(http::request::Parts, Bytes)>,
+        pub(crate) calls: Vec<(http::request::Parts, Bytes)>,
+        /// What `Health.ServiceNodes` answers for a service; without it nobody has one, at index 1.
+        pub(crate) health: HashMap<String, IndexedCheckServiceNodes>,
+        /// The text that it answers instead.
+        pub(crate) refuses: Option<String>,
+        /// The requests for it, and how many of them wait.
+        pub(crate) asked: Vec<ServiceSpecificRequest>,
+        pub(crate) waiting: usize,
     }
 
     #[derive(Clone)]
-    struct Servers {
+    pub(crate) struct Servers {
         world: Arc<Mutex<World>>,
         changed: Arc<watch::Sender<()>>,
         play: Play,
@@ -486,7 +602,9 @@ mod tests {
     struct At(String, Servers);
 
     impl Servers {
-        fn new(play: impl Fn(String, SendResponse<Bytes>) + Send + Sync + 'static) -> Self {
+        pub(crate) fn new(
+            play: impl Fn(String, SendResponse<Bytes>) + Send + Sync + 'static,
+        ) -> Self {
             let leaders = ["a", "b"].map(str::to_owned).into();
             Self {
                 world: Arc::new(Mutex::new(World {
@@ -498,20 +616,20 @@ mod tests {
             }
         }
 
-        fn with<T>(&self, change: impl FnOnce(&mut World) -> T) -> T {
+        pub(crate) fn with<T>(&self, change: impl FnOnce(&mut World) -> T) -> T {
             let done = change(&mut self.world.lock().unwrap());
             self.changed.send_replace(());
             done
         }
 
-        async fn until(&self, is_so: impl Fn(&World) -> bool) {
+        pub(crate) async fn until(&self, is_so: impl Fn(&World) -> bool) {
             let mut changed = self.changed.subscribe();
             while !is_so(&self.world.lock().unwrap()) {
                 changed.changed().await.unwrap();
             }
         }
 
-        fn client(&self, servers: &[&str]) -> Client {
+        pub(crate) fn client(&self, servers: &[&str]) -> Client {
             let servers = servers.iter().map(|&s| s.to_owned()).collect();
             Client::of(self.clone(), config(""), servers)
         }
@@ -557,17 +675,54 @@ mod tests {
         }
     }
 
+    impl At {
+        async fn health(&self, r: ServiceSpecificRequest) -> Reply {
+            let servers = &self.1;
+            servers.with(|w| w.asked.push(r.clone()));
+            let said = |w: &World| {
+                let said = w.health.get(&r.service_name).cloned();
+                said.unwrap_or(IndexedCheckServiceNodes {
+                    index: 1,
+                    known_leader: true,
+                    ..IndexedCheckServiceNodes::default()
+                })
+            };
+            if r.min_query_index > 0 {
+                servers.with(|w| w.waiting += 1);
+                let _waits = Waits(servers.clone());
+                let wait = unsu_server::least_wait(r.max_query_time);
+                let first = servers.with(|w| said(w).index);
+                // A restore ends the wait too.
+                let is_over = |w: &World| {
+                    let index = said(w).index;
+                    index > r.min_query_index || index < first || w.refuses.is_some()
+                };
+                drop(tokio::time::timeout(wait, servers.until(is_over)).await);
+            }
+            if let Some(text) = servers.with(|w| w.refuses.clone()) {
+                return Err(text.into());
+            }
+            Ok(kiyome_codec::to_vec(&servers.with(|w| said(w))).unwrap())
+        }
+    }
+
+    struct Waits(Servers);
+
+    impl Drop for Waits {
+        fn drop(&mut self) {
+            self.0.with(|w| w.waiting -= 1);
+        }
+    }
+
     impl Router for At {
-        fn call(
-            &self,
-            method: String,
-            _: Vec<u8>,
-            _: SocketAddr,
-        ) -> impl Future<Output = Reply> + Send {
+        async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> Reply {
+            if method == "Health.ServiceNodes" {
+                return self.health(kiyome_codec::from_slice(&body).unwrap()).await;
+            }
             assert_eq!(method, "Status.Leader");
             let leads = self.1.with(|w| w.leaders.contains(&self.0));
             let leader = if leads { "192.0.2.1:8300" } else { "" };
-            std::future::ready(Ok(unsu_rpc::status_leader_reply(Some(leader))))
+            Ok(unsu_rpc::status_leader_reply(Some(leader)))
         }
     }
 
@@ -601,9 +756,12 @@ mod tests {
                     }
                     Ok(0x04) => {
                         let peer = SocketAddr::from(([10, 0, 0, 1], 1));
-                        let at = At(addr, servers);
+                        let at = At(addr.clone(), servers.clone());
                         let config = SessionConfig::default();
-                        drop(serve_session(Box::new(far), peer, at, config).await);
+                        tokio::select! {
+                            _ = serve_session(Box::new(far), peer, at, config) => {}
+                            () = servers.until(|w| w.down.contains(&addr)) => {}
+                        }
                     }
                     _ => {}
                 }
@@ -612,14 +770,14 @@ mod tests {
         }
     }
 
-    fn config(hcl: &str) -> Arc<Config> {
+    pub(crate) fn config(hcl: &str) -> Arc<Config> {
         let mut sources = Sources::default();
         let hcl = format!("data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"\n{hcl}");
         sources.sources.push(Source::Hcl(hcl));
         Arc::new(load(&sources).unwrap().config)
     }
 
-    fn named(name: &str) -> SubscribeRequest {
+    pub(crate) fn named(name: &str) -> SubscribeRequest {
         SubscribeRequest {
             topic: 1,
             datacenter: "dc1".into(),
@@ -628,7 +786,7 @@ mod tests {
         }
     }
 
-    fn end(index: u64) -> Event {
+    pub(crate) fn end(index: u64) -> Event {
         Event {
             index,
             payload: Some(Payload::EndOfSnapshot(true)),
@@ -636,7 +794,7 @@ mod tests {
     }
 
     /// An instance whose message has `bytes` bytes.
-    fn sized(bytes: usize) -> Event {
+    pub(crate) fn sized(bytes: usize) -> Event {
         let of = |n: usize| {
             let instance = Instance {
                 node: Some(Node {
@@ -661,7 +819,7 @@ mod tests {
             .unwrap()
     }
 
-    fn framed(event: &Event) -> Vec<u8> {
+    pub(crate) fn framed(event: &Event) -> Vec<u8> {
         let message = event.encode_to_vec();
         let length = u32::try_from(message.len()).unwrap().to_be_bytes();
         [&[0][..], &length, &message].concat()
@@ -681,18 +839,18 @@ mod tests {
     }
 
     /// The head of an answer, whose body follows.
-    fn answer(mut respond: SendResponse<Bytes>) -> h2::SendStream<Bytes> {
+    pub(crate) fn answer(mut respond: SendResponse<Bytes>) -> h2::SendStream<Bytes> {
         respond.send_response(Response::new(()), false).unwrap()
     }
 
-    fn refuse(mut respond: SendResponse<Bytes>, with: &str) {
+    pub(crate) fn refuse(mut respond: SendResponse<Bytes>, with: &str) {
         let mut answer = Response::new(());
         *answer.headers_mut() = status(with);
         respond.send_response(answer, true).unwrap();
     }
 
     /// Sends `bytes` once there is room for them.
-    async fn put(body: &mut h2::SendStream<Bytes>, bytes: Bytes) -> bool {
+    pub(crate) async fn put(body: &mut h2::SendStream<Bytes>, bytes: Bytes) -> bool {
         body.reserve_capacity(bytes.len());
         while body.capacity() < bytes.len() {
             let more = std::future::poll_fn(|cx| body.poll_capacity(cx)).await;
@@ -711,7 +869,7 @@ mod tests {
     }
 
     /// Keeps the stream until the client goes.
-    fn hold(mut body: h2::SendStream<Bytes>) {
+    pub(crate) fn hold(mut body: h2::SendStream<Bytes>) {
         tokio::spawn(async move {
             let _ = std::future::poll_fn(|cx| body.poll_reset(cx)).await;
         });
@@ -1032,6 +1190,93 @@ mod tests {
         assert_eq!(servers.with(|w| w.opened.clone()), ["a", "b"]);
     }
 
+    // req: CACHE-002 (ruling M12-Q21)
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_line_is_not_a_silent_one() {
+        // 2 Mbit/s behind a buffer of 4 MiB, which streams that never end keep full: the answer to a PING
+        // takes 16 s.
+        let servers = Servers::new(|_, respond| {
+            let mut body = answer(respond);
+            let part = Bytes::from(framed(&sized(10_000)));
+            tokio::spawn(async move { while put(&mut body, part.clone()).await {} });
+        });
+        let (far, mut line) = duplex(4 << 20);
+        let (near, mut client) = duplex(64 << 10);
+        let is_dead = Arc::new(Mutex::new(false));
+        let dead = Arc::clone(&is_dead);
+        tokio::spawn(async move {
+            let (mut from_server, mut to_server) = tokio::io::split(&mut line);
+            let (mut from_client, mut to_client) = tokio::io::split(&mut client);
+            let down = async {
+                let mut some = vec![0; 25_000];
+                while !*dead.lock().unwrap() {
+                    let n = from_server.read(&mut some).await.unwrap();
+                    to_client.write_all(&some[..n]).await.unwrap();
+                    tokio::time::sleep(S / 10).await;
+                }
+                std::future::pending::<()>().await;
+            };
+            let up = tokio::io::copy(&mut from_client, &mut to_server);
+            let _ = tokio::join!(down, up);
+        });
+        let of_server = servers.clone();
+        tokio::spawn(async move { of_server.serve("a", far).await });
+        let streams = servers.streams(&["a"]);
+        let conn = streams.0.start("a", Box::new(near)).await.unwrap();
+        let mut all = Vec::new();
+        for i in 0..8 {
+            all.push(streams.subscribe(&named(&i.to_string())).await.unwrap());
+        }
+        drop(conn);
+        let start = Instant::now();
+        while start.elapsed() < S * 300 {
+            for reading in &mut all {
+                assert_eq!(reading.next().await, Ok(sized(10_000)));
+            }
+        }
+        *is_dead.lock().unwrap() = true;
+        let start = Instant::now();
+        let lost = loop {
+            if let Err(lost) = all[0].next().await {
+                break lost;
+            }
+        };
+        assert!(start.elapsed() <= S * 41, "{:?}", start.elapsed());
+        assert_eq!(lost, Lost::Elsewhere("a: no answer to a PING".into()));
+        assert!(all[0].out_of_contact().borrow().is_some());
+    }
+
+    // req: ARC-6 (ruling M12-Q21)
+    #[tokio::test(start_paused = true)]
+    async fn a_message_that_stops_gives_its_room_back() {
+        let servers = Servers::new(|name, respond| {
+            let mut body = answer(respond);
+            tokio::spawn(async move {
+                assert!(put(&mut body, Bytes::from_static(&BEGIN)).await);
+                // One of them goes on, slowly.
+                if name == "slow" {
+                    loop {
+                        tokio::time::sleep(S * 50).await;
+                        assert!(put(&mut body, Bytes::from_static(&[0])).await);
+                    }
+                }
+                hold(body);
+            });
+        });
+        let streams = servers.streams(&["a"]);
+        let mut slow = streams.subscribe(&named("slow")).await.unwrap();
+        let mut stops = streams.subscribe(&named("stops")).await.unwrap();
+        let start = Instant::now();
+        let (lost, waits) = tokio::join!(stops.next(), async {
+            tokio::time::timeout(S * 300, slow.next()).await
+        });
+        assert_eq!(lost, Err(Lost::Again("a message stopped".into())));
+        assert!(waits.is_err(), "{waits:?}");
+        assert_eq!(start.elapsed(), S * 300);
+        drop((slow, stops));
+        assert_eq!(streams.0.bytes.used(), 0);
+    }
+
     // req: CACHE-002 (ruling M12-Q13)
     #[tokio::test(start_paused = true)]
     async fn one_without_a_leader_is_left() {
@@ -1087,6 +1332,18 @@ mod tests {
         client.known(&[]);
         let none = first(&streams, "x").await.err();
         assert_eq!(none, Some(Lost::Elsewhere(NO_SERVERS.into())));
+    }
+
+    // req: ARC-6 (ruling M12-Q21)
+    #[tokio::test(start_paused = true)]
+    async fn the_question_for_a_leader_dials_no_connection_more() {
+        let servers = Servers::new(|_, respond| quiet(respond));
+        let streams = servers.streams(&["a", "b"]);
+        let stays = streams.subscribe(&named("x")).await.unwrap();
+        tokio::time::sleep(S * 300).await;
+        // One for the calls and one for the streams.
+        assert_eq!(servers.with(|w| w.dials), 2);
+        drop(stays);
     }
 
     // req: ARC-6
@@ -1260,7 +1517,7 @@ mod tests {
             lost.extend(ended.ok().map(Result::unwrap_err));
         }
         let takes = memory().saturating_sub(before) >> 20;
-        assert!(streams.0.bytes.used() <= BYTES);
+        assert!(streams.0.bytes.used() <= BYTES + BEGUN);
         drop(readings);
         assert_eq!(streams.0.bytes.used(), 0);
         (takes, lost)

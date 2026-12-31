@@ -67,6 +67,10 @@ pub struct Config {
     pub disable_http_unprintable_char_filter: bool,
     /// `discovery_max_stale` (http-api.md §9.10); unset, 0 and below are zero, which is off.
     pub discovery_max_stale: Duration,
+    /// `use_streaming_backend`, true: whether a client agent has the instances of a service from
+    /// `Subscribe`, not by blocking calls.
+    // ruling: M12-Q16
+    pub use_streaming_backend: bool,
     /// `compat_mode` (unsu only), false: as Consul where unsu is stricter by default.
     // ruling: M5-Q11
     pub compat_mode: bool,
@@ -1283,6 +1287,7 @@ pub(crate) fn build(
             .bool("disable_http_unprintable_char_filter")
             .unwrap_or(false),
         discovery_max_stale: t.dur_or("discovery_max_stale", Duration::ZERO)?,
+        use_streaming_backend: t.bool("use_streaming_backend").unwrap_or(true),
         compat_mode: t.bool("compat_mode").unwrap_or(false),
         // config.md §3.1: an empty entry is dropped.
         retry_join: (t.strings("retry_join").into_iter())

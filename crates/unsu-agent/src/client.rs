@@ -130,7 +130,7 @@ pub struct Failed {
 }
 
 impl Failed {
-    fn lost(text: String) -> Self {
+    pub(crate) fn lost(text: String) -> Self {
         Self {
             text,
             lost: true,
@@ -231,15 +231,25 @@ impl Client {
         self.0.forward.dial(addr, byte).await
     }
 
-    /// Whether the server `addr` says within that time that it knows a leader.
+    /// Whether the server `addr` says within that time that it knows a leader. The one that calls go to
+    /// is asked on the session for these, so that it has no connection more (ruling M12-Q21).
     pub(crate) async fn has_leader(&self, addr: &str, within: Duration) -> bool {
         // rpc.md §9.3: a text, empty without one.
-        let asked = self
-            .0
-            .forward
-            .call_to(addr, "Status.Leader", NO_FIELDS, within);
-        let answer = asked.await.map(|body| kiyome_codec::from_slice(&body));
-        matches!(answer, Ok(Ok(leader)) if !String::is_empty(&leader))
+        let says = |body: &[u8]| {
+            let leader = kiyome_codec::from_slice::<String>(body);
+            leader.is_ok_and(|leader| !leader.is_empty())
+        };
+        let (forward, method) = (&self.0.forward, "Status.Leader");
+        if self.0.servers.current().is_some_and(|now| now == addr) {
+            let sent = AtomicBool::new(false);
+            let asked = forward.call(addr, method, NO_FIELDS, false, &sent);
+            timeout(within, asked)
+                .await
+                .is_ok_and(|answer| answer.is_ok_and(|reply| says(&reply)))
+        } else {
+            let asked = forward.call_to(addr, method, NO_FIELDS, within);
+            asked.await.is_ok_and(|body| says(&body))
+        }
     }
 
     /// Only `servers` are there from now on.

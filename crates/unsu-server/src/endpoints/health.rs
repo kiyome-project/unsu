@@ -379,6 +379,23 @@ mod tests {
         }
     }
 
+    // req: CACHE-002, ARC-3 (ruling M12-Q8)
+    #[tokio::test(start_paused = true)]
+    async fn many_checks_of_few_instances_wait_for_a_permit() {
+        let _held = crate::offload::all_permits().await;
+        for (checks, waits) in [(MANY / 2 - 1, false), (MANY / 2, true)] {
+            let row = Arc::new(CheckServiceNode {
+                checks: Some(vec![HealthCheck::default(); checks]),
+                ..CheckServiceNode::default()
+            });
+            let rows = [Arc::clone(&row), row];
+            let request = ServiceSpecificRequest::default();
+            let second = std::time::Duration::from_secs(1);
+            let done = tokio::time::timeout(second, chosen(&request, rows.into_iter())).await;
+            assert_eq!(done.is_err(), waits, "{checks}");
+        }
+    }
+
     // req: CAT-003
     #[test]
     fn health_filter_type_follows_section_9_17_t() {

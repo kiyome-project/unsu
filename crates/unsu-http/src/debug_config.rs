@@ -80,6 +80,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
             },
         disable_http_unprintable_char_filter,
         discovery_max_stale,
+        use_streaming_backend,
         // unsu's own.
         compat_mode: _,
         // No entry holds credentials: the server does not start with one that could (ruling
@@ -311,6 +312,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ),
         ("TxnMaxReqLen", json!(txn_max_req_len)),
         ("UIConfig", json!({ "Enabled": ui })),
+        ("UseStreamingBackend", json!(use_streaming_backend)),
     ];
     let named = values.into_iter().map(|(name, v)| (name.to_owned(), v));
     named.collect()

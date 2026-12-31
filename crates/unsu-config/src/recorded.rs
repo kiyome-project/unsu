@@ -472,6 +472,7 @@ fn fields(c: &Config, tree: &Map, definitions: &[InFile]) -> BTreeMap<String, Va
         json!(c.disable_http_unprintable_char_filter),
     );
     set("DiscoveryMaxStale", json!(format_go(c.discovery_max_stale)));
+    set("UseStreamingBackend", json!(c.use_streaming_backend));
     set("LeaveOnTerm", json!(c.leave_on_terminate));
     set(
         "RPCMaxConnsPerClient",
