@@ -1,5 +1,5 @@
 """Stands in for AWS, Azure, GCE and Kubernetes inside the network namespace of one container that has no network but `lo`.
-`clouds.py DIR`: DIR has cert and key; DIR/plan is read for each request ({"no": [hosts that never answer], "status": {path part: code}}). Each request is one JSON line on stdout.
+`clouds.py DIR [all]`: with `all` every header is noted as it came, in its order (g2.py). DIR has cert and key; DIR/plan is read for each request ({"no": [hosts that never answer], "status": {path part: code}}). Each request is one JSON line on stdout.
 The answers are written from the public API references (docs/protocol/auto-join.md 8); the addresses are chosen so that each one tells where it was read."""
 import http.server, json, ssl, sys, threading, time, urllib.parse
 
@@ -147,7 +147,7 @@ class H(http.server.BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl("&".join(filter(None, (query, form))), keep_blank_values=True))
         with open(DIR + "/plan") as f:
             plan = json.load(f)
-        print(json.dumps({"at": at, "tls": self.server.tls, "host": host, "method": self.command, "path": self.path, "head": {k: head[k] for k in SHOWN if k in head}, "body": body}), flush=True)
+        print(json.dumps({"at": at, "tls": self.server.tls, "host": host, "method": self.command, "path": self.path, "head": self.headers.items() if sys.argv[2:] else {k: head[k] for k in SHOWN if k in head}, "body": body}), flush=True)
         if any(host.startswith(h) for h in plan["no"]):
             time.sleep(100)
             return
@@ -187,4 +187,6 @@ def serve(port, tls):
 threading.Thread(target=serve, args=(443, True), daemon=True).start()
 print(json.dumps({"ready": 1}), flush=True)
 threading.Thread(target=serve, args=(80, False), daemon=True).start()
+if sys.argv[2:]:
+    threading.Thread(target=serve, args=(8080, False), daemon=True).start()
 sys.stdin.read()

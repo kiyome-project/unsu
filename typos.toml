@@ -31,3 +31,6 @@ quiting = "quiting"
 flate = "flate"
 # The name of a test of the Go api module: fixtures/sdk/results.tsv.
 Adddresses = "Adddresses"
+# Azure Kubernetes Service, and its command `az aks`: docs/protocol/auto-join.md.
+AKS = "AKS"
+aks = "aks"

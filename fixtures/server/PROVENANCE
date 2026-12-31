@@ -98,3 +98,6 @@ and thrown away. In the logs signatures, JWT and dates are masked. Known limits 
 - clouds.py does not filter: it gives all its machines whatever tag, state or zone is asked for. What the agent asks for is in its request.
 - In a few cases, not the same ones in both runs, the first request to AWS came again after a second, though it had been answered. Why was not found.
 - Times under one second say nothing. The load is in the logs.
+- g2: here signatures and dates are not masked, vectors/ and logs/g2-?.txt hold them whole. The keys are `unsu-test-key-id` with `unsu-test-key-secret`,
+  `unsu-test-key-env-id` with `unsu-test-key-env`, and the session token `unsu-test-key-session/+==`. vectors/aws.json is from two public pages of AWS, named
+  in it; its secret is the example of those pages, written in two parts, and the id of the key is left out, as no signature depends on it.

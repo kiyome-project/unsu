@@ -1,13 +1,13 @@
 # Cloud auto-join: `retry_join = ["provider=..."]`
 
-Status: M14r, 2026-12-31: recording G1, for M15. Providers: aws, azure, gce, k8s (P2-Q5).
+Status: M14r, 2026-12-31: recordings G1 and G2, for M15. Providers: aws, azure, gce, k8s (P2-Q5).
 
 ## 1. Sources
 
 Two kinds, and each fact says which:
 
 - **[P..]**: a public page, read on 2026-12-31; the list is in section 9. The syntax is from Consul's documentation, the requests are from the references of the clouds. No release note, changelog or source repository was read.
-- **obs**: Consul 2.1.1 (the image of `devenv/compose.yaml`) as a black box, `fixtures/server/m15/g1.py`, two runs. The agent ran in a container **without any network** (`--network none`). `clouds.py`, a server of our own, stood beside it on `lo` under the names and addresses of the clouds and answered as the references say. **No request went to a cloud, and no account was used.** So obs tells what Consul sends and what it makes of an answer, not what a real cloud does.
+- **obs**: Consul 2.1.1 (the image of `devenv/compose.yaml`) as a black box, `fixtures/server/m15/g1.py` and `g2.py`, two runs each. The agent ran in a container **without any network** (`--network none`). `clouds.py`, a server of our own, stood beside it on `lo` under the names and addresses of the clouds and answered as the references say. **No request went to a cloud, and no account was used.** So obs tells what Consul sends and what it makes of an answer, not what a real cloud does.
 
 Where the documentation and the binary differ, both are given. The list is in section 7.
 
@@ -102,8 +102,9 @@ GET with a query is the same to the API [A1c]. In the value of a filter `*` and 
 | `public_v6` | `networkInterfaceSet/item/ipv6AddressesSet/item/ipv6Address` | **all, of all interfaces**, in the order of the answer. The field `ipv6Address` of the instance is not read |
 
 - **Pages.** `MaxResults` and `NextToken`; the answer has `nextToken` while there is more [A1]. AWS advises pages, as a call without them can be throttled or time out. **obs: Consul asks without `MaxResults` and does not follow a `nextToken`**: the second page is lost.
-- The order within an answer is not fixed [A1].
-- Errors: XML `Response/Errors/Error/{Code,Message}` [A1d]. obs: 403 is given up at once, 503 is asked three times in all, with some 1 to 3 s between them.
+- `MaxResults`: AWS's own example uses 1000 [A18]. It must not stand beside a list of instance IDs (`InvalidParameterCombination`) [A1, A1c]; filters are fine. A page can be empty and still have a `nextToken`: only its absence is the end [A1c]. The lowest and highest value are on neither page.
+- The order within an answer is not fixed [A1c].
+- Errors: 3.8. obs: 403 is given up at once, 503 is asked three times in all, with some 1 to 3 s between them.
 
 ### 3.5 ECS: requests and addresses
 
@@ -124,6 +125,49 @@ GET with a query is the same to the API [A1c]. In the value of a filter `*` and 
 - Key: HMAC-SHA256 chain of `"AWS4"+secret`, date, region, service, `aws4_request`.
 - `Authorization: AWS4-HMAC-SHA256 Credential=<id>/<date>/<region>/<service>/aws4_request, SignedHeaders=.., Signature=<hex>`.
 - To sign at least: `host`, all `x-amz-*`, and `content-type` if there is one. `X-Amz-Date` is needed. With a temporary credential `X-Amz-Security-Token` too, and signed.
+- Not to sign: what a proxy may change, such as `connection`, `user-agent`, `transfer-encoding`.
+
+**obs (`g2.py`): these rules give the signature of Consul for each of its requests.** A dozen lines of Python, `sign` in `g2.py`, came to the same 64 digits for all 66 requests of both runs.
+
+- Consul signs `amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date`, with `x-amz-security-token` and `x-amz-target` where they are sent. Sent and not signed: `User-Agent`, `Accept-Encoding`.
+- `host` has the port if it is in the URL (`aws.test:8080`).
+- **The path is encoded once more than it is sent**: `/a%20b/c+d//e` is signed as `/a%2520b/c%2Bd//e`. `//` stays. The examples of S3 are encoded once [A19]. With `/`, all that the clouds need, it makes no difference.
+- The form encodes a blank as `+`; `*` as `%2A`, `~` stays. The JSON for ECS has `<`, `>` and `&` as they are.
+
+**Vectors**, in `fixtures/server/m15/vectors/`; `g2.py check` signs all again:
+
+| | |
+|---|---|
+| `aws.json` | five published examples with the hash of the canonical request and the signature: one of Glacier [A20], four of S3 [A19]. **One has a body** (`PUT`, `Welcome to Amazon S3.`), two a query. None is a form or for EC2 |
+| `consul-1.json`, `consul-2.json` | the whole requests of Consul: ec2, ecs, both with a session token, with text beyond ASCII, a port and a path |
+
+### 3.7 Hosts of the partitions
+
+| Region | Host (obs, ec2; ecs for the first two) | Page |
+|---|---|---|
+| all others, `us-gov-*` too | `<service>.<region>.amazonaws.com` | [A21] |
+| `cn-*` | `<service>.<region>.amazonaws.com.cn` | [A22], for another service |
+| `eusc-*` | `<service>.<region>.amazonaws.eu` | not found; that the partition exists: [A23] |
+| unknown (`xx-nowhere-9`) | `<service>.<region>.amazonaws.com`, no error | |
+
+STS has regional hosts of the same form [A21]; `sts.amazonaws.com` is the old one for all.
+
+### 3.8 Errors
+
+| | Where the code stands | Source |
+|---|---|---|
+| EC2 | XML `Response/Errors/Error/{Code,Message}`, `RequestID` beside `Errors`; 4xx the caller's fault, 5xx the server's | [A1d] |
+| ECS | JSON: **the header `X-Amzn-Errortype`, or `code`, or `__type` in the body**. The name may stand between `#` and `:` (`a.b#FooError:http://...` is `FooError`). Text in `message` | [A24] |
+| STS | XML `ErrorResponse/Error/{Type,Code,Message}`, `Type` `Sender` or `Receiver` | [A25], the protocol; not on a page of STS |
+
+Worth to tell apart:
+
+| | EC2 [A1d] | ECS [A26] |
+|---|---|---|
+| wrong or unknown key | `AuthFailure`, `InvalidClientTokenId`, `SignatureDoesNotMatch` | `UnrecognizedClientException` 403, `IncompleteSignature` 403 |
+| the credential has ended, the clock is wrong (by more than 15 minutes, EC2) | `RequestExpired` | `ExpiredTokenException` 403 |
+| no right | `UnauthorizedOperation` | `AccessDeniedException` 403 |
+| too many | `RequestLimitExceeded` | **`ThrottlingException`, 400** |
 
 ## 4. azure
 
@@ -172,6 +216,10 @@ Versions: those that Consul sends (obs); [Z4] shows a later one as well. Pages: 
 **Addresses (obs): every `properties.ipConfigurations[].properties.privateIPAddress` of every interface that matches**, in the order of the answer. `primary`, of the configuration as of the interface, is not looked at, IPv6 is taken as well, and an interface at no machine too. The documentation says "the first private IP address" [P1]. Name and value of the tag: upper and lower case differ.
 
 429 has `Retry-After` in seconds [Z8].
+
+**The machine of an interface is `properties.virtualMachine.id`**, in both lists [Z4, Z5]. It is not there if the interface is at no machine: in Microsoft's own example of [Z4] the first interface has it, the second has not. In a scale set it is `.../virtualMachineScaleSets/<set>/virtualMachines/<n>`. Whether the machine runs is not in the list.
+
+**Errors.** Resource Manager: `{"error":{"code":"..","message":"..","target":"..","details":[..]}}`; `code` is made for programs [Z4]. Token: `{"error":"invalid_scope","error_description":"AADSTS70011: ..","error_codes":[70011],"trace_id":..,"correlation_id":..}`, 400; `error` is for programs, and Microsoft says never to act upon the text or the AADSTS numbers [Z9].
 
 ## 5. gce
 
@@ -225,9 +273,9 @@ The filter for labels is `labels.<label_key>="<label_value>"`, for both `(tags.i
 
 Pages: `nextPageToken`, `?pageToken=`; at most 500 a page [G2]; obs: followed for instances. There is a call for all zones at once, `/projects/<p>/aggregated/instances`, for which Google advises `returnPartialSuccess=true` [G1].
 
-**Address: `networkInterfaces[0].networkIP`**, the first in the answer, one for each instance, an instance without interface is left out. `nic0` is the default one [G3]; that it is always the first is not written there. **The state is neither asked for nor looked at: a `TERMINATED` instance was taken.** `status` is in the answer [G3].
+**Address: `networkInterfaces[0].networkIP`**, the first in the answer, one for each instance, an instance without interface is left out. `nic0` is the default one [G3]; that it is always the first is not written there. **The state is neither asked for nor looked at: a `TERMINATED` instance was taken.** `status` is in the answer: `PROVISIONING`, `STAGING`, `RUNNING`, `STOPPING`, `SUSPENDING`, `SUSPENDED`, `REPAIRING`, `TERMINATED` [G3]; the page on the life of an instance has `PENDING` and `PENDING_STOP` too [G10]. A stopped instance is `TERMINATED`. In `RUNNING` it may still boot; in `PENDING_STOP` it still works.
 
-Errors of the API are given up at once (403).
+**Errors**: `{"error":{"code":403,"message":"..","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":..,"domain":..}]}}`, `code` is the HTTP status [G11]. obs: given up at once (403). The token's address: `error` and `error_description` [G6].
 
 ## 6. k8s
 
@@ -243,14 +291,28 @@ Errors of the API are given up at once (403).
 ### 6.2 Credentials
 
 - **obs: the kubeconfig comes first, `$HOME/.kube/config` if none is named; the pod's own only if that file is not there**, also when a `kubeconfig` was named and is missing, without a word. [P1] says the other way round. `KUBECONFIG` is not read (obs).
-- **In a pod**: `https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT`, `Authorization: Bearer` with `/var/run/secrets/kubernetes.io/serviceaccount/token`, CA `ca.crt` beside it [K2] ([K2] has the port in `KUBERNETES_SERVICE_PORT_HTTPS`).
+- **In a pod**: `https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT`, `Authorization: Bearer` with `/var/run/secrets/kubernetes.io/serviceaccount/token`, CA `ca.crt` beside it [K2] ([K2] has the port in `KUBERNETES_SERVICE_PORT_HTTPS`; obs: Consul does not read that one, and without the other: `unable to load in-cluster configuration`).
+- **A pod with IPv6**: the variable is the cluster address of the service `kubernetes` as it is [K4], so without brackets. obs: `2001:db8::1` gives `https://[2001:db8::1]:443/...`; whoever joins the two parts with a colon gets no address. The certificate holds for the address in the variable, not surely for `kubernetes.default.svc` [K2].
 - **kubeconfig** [K3]: `current-context` → `contexts[].context.{cluster,user}` → `clusters[].cluster.{server, certificate-authority(-data), insecure-skip-tls-verify, tls-server-name, proxy-url}` and `users[].user.{token, tokenFile, client-certificate(-data), client-key(-data), username, password, exec}`. `-data` is base64 and comes first; paths are relative to the file [K3b]. **`exec` runs a program** that prints the credential. A kubeconfig from elsewhere can so run code [K3b].
 - Right: `list` for pods.
+- **What the tools of the three managed clusters write (public pages):**
+
+| | `users[].user` | Without `exec` |
+|---|---|---|
+| EKS, `aws eks update-kubeconfig` | `exec`: `aws eks get-token` [K7] | no way shown |
+| GKE, `gcloud container clusters get-credentials` | `exec`: `gke-gcloud-auth-plugin`; **the file that Google shows for machines without `gcloud` has it as well** [K8, K9] | client certificate, old, off for new clusters [K9] |
+| AKS, `az aks get-credentials` | with Entra, from 1.24: `exec`: `kubelogin` [K10]. **`--admin`: `client-certificate-data`, `client-key-data` and `token`** [K11] | `--admin`, if local accounts are not switched off |
+
+  So `exec` in all three of them, but for clusters of AKS with local accounts. The way that is the same everywhere is a ServiceAccount: a Secret of the type `kubernetes.io/service-account-token` with the annotation `kubernetes.io/service-account.name` gets a `token` that does not end [K12, K13]; it goes into `users[].user.token` of a kubeconfig made by hand. Kubernetes advises against it where short tokens will do. In a pod none of this is needed.
 - **Time limit (obs)**: none within 60 s, the agent hangs there.
 
 ### 6.3 Request and addresses
 
-`GET <server>/api/v1/namespaces/<ns>/pods?labelSelector=..&fieldSelector=..`, for all namespaces `GET <server>/api/v1/pods` [K1]. Pages with `limit` and `continue` [K1]; obs: asked without `limit`, so there are none.
+`GET <server>/api/v1/namespaces/<ns>/pods?labelSelector=..&fieldSelector=..`, for all namespaces `GET <server>/api/v1/pods` [K1]. obs: asked without `limit`, so there are no pages.
+
+With `limit=<n>` the answer has `metadata.continue` while there is more; the next request has the same query and `&continue=<it>`; an empty one is the end. **It is good for some 5 minutes, then the answer is 410 `Gone`: begin again, or without `limit`** [K5]. `remainingItemCount` is missing if there is a selector [K5].
+
+**Errors**: `{"kind":"Status","status":"Failure","reason":"Forbidden","code":403,"message":".."}`; `reason` is for programs [K6].
 
 | Pod (obs) | |
 |---|---|
@@ -278,11 +340,11 @@ Port: the annotation `consul.hashicorp.com/auto-join-port`, a number or the name
 2. **An entry with `=` but without `provider=`** should be refused at the start and not go to the DNS. Wrong entries in general: refuse at the start what can be seen without the cloud (unknown provider, missing key, quotes), or start as Consul does. An unknown key: a warning at least.
 3. Single quotes: refuse with a hint, or take them, as the documentation of Consul shows them for azure.
 4. **Several addresses**: azure, take all as Consul, or only `primary`. A wrong address costs a failed join, not more; a missing one can cost the join.
-5. Follow the pages of aws; leave out instances of gce that do not run. Both only better than Consul.
+5. Follow the pages of aws; leave out instances of gce that do not run, and interfaces of Azure without `virtualMachine` (4.3). All only better than Consul.
 6. k8s without `namespace`: `default` as the binary, or all as the documentation. All needs a right for the whole cluster, else 403.
 7. A time limit for each entry, so that a silent metadata server does not hold up the others: 5 s for aws and 1 s for azure are what Consul has; gce and k8s have none.
 8. No proxy for link-local addresses.
-9. `exec` in a kubeconfig, `AWS_PROFILE`, web identity, federation: which of them in M15. How many kubeconfigs of managed clusters need `exec` is worth a look first.
+9. `exec` in a kubeconfig, `AWS_PROFILE`, web identity, federation: which of them in M15. Nearly all kubeconfigs of managed clusters need `exec` (6.2); without it a hint to the ServiceAccount token is needed.
 10. RS256 for gce needs RSA signing; whether what unsu has for TLS offers it is for the plan.
 
 ## 9. Pages
@@ -302,22 +364,40 @@ Read on 2026-12-31.
 | A8, A9, A10, A11, A12, A15 | docs.aws.amazon.com/sdkref/latest/guide/ file-format.html, feature-static-credentials.html, feature-container-credentials.html, feature-imds-credentials.html, feature-ec2-instance-metadata.html, feature-assume-role-credentials.html |
 | A16 | docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithWebIdentity.html |
 | A13 | docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html |
+| A18 | docs.aws.amazon.com/ec2/latest/devguide/ec2-api-pagination.html |
+| A19, A20 | docs.aws.amazon.com/ AmazonS3/latest/developerguide/sig-v4-header-based-auth.html, amazonglacier/latest/dev/amazon-glacier-signing-requests.html |
+| A21 | docs.aws.amazon.com/general/latest/gr/ ec2-service.html, ecs-service.html, sts.html |
+| A22 | docs.amazonaws.cn/en_us/aws/latest/userguide/endpoints-arns.html |
+| A23 | docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/partitions.html |
+| A24, A25 | smithy.io/2.0/aws/protocols/ aws-json-1_1-protocol.html, aws-query-protocol.html |
+| A26 | docs.aws.amazon.com/AmazonECS/latest/APIReference/CommonErrors.html |
 | Z1, Z6 | learn.microsoft.com/en-us/entra/identity-platform/ v2-oauth2-client-creds-grant-flow, authentication-national-cloud |
 | Z2 | learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/how-to-use-vm-token |
 | Z3 | learn.microsoft.com/en-us/azure/virtual-machines/instance-metadata-service |
 | Z4, Z5 | learn.microsoft.com/en-us/rest/api/virtualnetwork/network-interfaces/ list-all, list-virtual-machine-scale-set-network-interfaces |
 | Z7, Z8 | learn.microsoft.com/en-us/azure/ app-service/overview-managed-identity, azure-resource-manager/management/request-limits-and-throttling |
+| Z9 | learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes |
 | G1, G2, G2b, G3 | docs.cloud.google.com/compute/docs/reference/rest/v1/ instances/aggregatedList, instances/list, zones/list, instances |
 | G4, G4b, G5b | docs.cloud.google.com/compute/docs/ metadata/querying-metadata, metadata/predefined-metadata-keys, access/authenticate-workloads |
 | G5, G7 | docs.cloud.google.com/docs/authentication/application-default-credentials |
 | G6, G9 | developers.google.com/identity/protocols/oauth2/ service-account, web-server |
 | G8 | docs.cloud.google.com/iam/docs/keys-create-delete |
+| G10 | docs.cloud.google.com/compute/docs/instances/instance-lifecycle |
+| G11 | google.aip.dev/193 |
 | K1 | kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/ |
 | K2 | kubernetes.io/docs/tasks/run-application/access-api-from-pod/ |
 | K3, K3b | kubernetes.io/docs/reference/config-api/kubeconfig.v1/, kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/ |
+| K4 | kubernetes.io/docs/concepts/services-networking/service/ |
+| K5 | kubernetes.io/docs/reference/using-api/api-concepts/ |
+| K6 | kubernetes.io/docs/reference/kubernetes-api/definitions/status-v1-meta/ |
+| K7 | docs.aws.amazon.com/ eks/latest/userguide/create-kubeconfig.html, cli/latest/reference/eks/update-kubeconfig.html |
+| K8, K9 | docs.cloud.google.com/kubernetes-engine/docs/how-to/ cluster-access-for-kubectl, api-server-authentication |
+| K10, K11 | learn.microsoft.com/en-us/azure/aks/ kubelogin-authentication, control-kubeconfig-access |
+| K12, K13 | kubernetes.io/docs/ concepts/configuration/secret/, tasks/configure-pod-container/configure-service-account/ |
 
 ## 10. Not tried
 
 - Anything against a real cloud or a real Kubernetes, so also: what a cloud answers to a wrong signature, and whether its answers have the shape of the references.
-- Signatures: that Consul's are right was not checked, only their form.
-- The end of a credential while the agent waits; `exec` and client certificates in a kubeconfig; `IDENTITY_ENDPOINT`; the AWS partitions of China and GovCloud; IMDS over IPv6.
+- The published examples and our own calculation agree with Consul's signatures; no cloud has judged them.
+- No kubeconfig was made by the tools of a cloud: what they write is from their pages.
+- The end of a credential while the agent waits; `exec` and client certificates in a kubeconfig; `IDENTITY_ENDPOINT`; the AWS partitions of China, GovCloud and Europe beyond the name of the host; IMDS over IPv6.
