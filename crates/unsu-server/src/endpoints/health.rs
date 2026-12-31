@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use kiyome_rpc::Reply;
+use kiyome_rpc::{ErrorReply, Reply};
 use kiyome_state::WatchSet;
 use unsu_rpc::Method;
 use unsu_state::{Data, Snapshot, Table, TableIndexFor as _, fold};
@@ -15,14 +15,17 @@ use unsu_structs::{
     IndexedHealthChecks, Node, NodeService, NodeSpecificRequest, QueryMeta, ServiceSpecificRequest,
 };
 
-use super::catalog::{instances, listed, node_meta_matches, watch_service};
-use super::filter::compile;
+use super::catalog::{
+    instances, listed, meta_matches, node_meta_matches, passes, tags_match, wanted_tags,
+    watch_service,
+};
+use super::filter::{compile, evaluation_ends};
 use super::{
-    Asked, Room, WithMeta as _, are_large, copied, encode_instances, encode_of_node, encode_rows,
-    many, whole,
+    Asked, Room, WAY_OUT, WithMeta as _, are_large, copied, encode_instances, encode_of_node,
+    encode_rows, many, too_large, whole, within_limit,
 };
 use crate::Server;
-use crate::offload::{Kind, LARGE, needs_place};
+use crate::offload::{Kind, LARGE, Permit, needs_place, offload, offload_on};
 
 /// Whether an instance with `check` passes `HealthFilterType`, for all that this check says (ruling
 /// M4c-Q127): 1 drops one with a critical check, 2 keeps one whose checks all pass, any other value
@@ -151,6 +154,61 @@ pub(super) fn check_service_node(instance: &Instance) -> CheckServiceNode {
         // rulings: M4c-Q129, Q136: an empty list is nil.
         checks: (!checks.is_empty()).then(|| checks.into_iter().map(copied).collect()),
     }
+}
+
+/// What `Health.ServiceNodes` answers to `request` when the service of its name has `rows`, by node then
+/// ID: with its tags, its filter and its bounds, but without `Source`, and the permit for work with
+/// the answer. For an agent that has the rows itself.
+///
+/// # Errors
+/// The text of the endpoint: for a bad filter, or an answer that is too large.
+pub async fn chosen(
+    request: &ServiceSpecificRequest,
+    rows: impl Iterator<Item = Arc<CheckServiceNode>> + Send,
+) -> Result<(Vec<CheckServiceNode>, Permit), String> {
+    let r = request;
+    let filter = compile::<CheckServiceNode>(&r.filter).await;
+    let filter = filter.map_err(|e| e.text)?;
+    // ruling: M4c-Q127, as `instances` has it.
+    if r.connect || r.ingress || !r.peer_name.is_empty() {
+        return Ok(<_>::default());
+    }
+    let rows: Vec<_> = rows.collect();
+    let kind = if filter.is_some() {
+        Kind::Filter
+    } else {
+        let checks = rows.iter().flat_map(|row| row.checks.iter().flatten());
+        Kind::from(many(&rows) || many(checks) || (needs_place() && rows.len() >= MANY_FOR_DNS))
+    };
+    let kept = offload(kind, || {
+        let wanted = wanted_tags(r);
+        let until = evaluation_ends();
+        let mut kept = Vec::new();
+        for row in rows {
+            let (Some(node), Some(service)) = (&row.node, &row.service) else {
+                continue;
+            };
+            let mut checks = row.checks.iter().flatten();
+            if meta_matches(node, r.node_meta_filters.as_ref())
+                && tags_match(wanted.as_ref(), service)
+                && checks.all(|c| health_kept(r.health_filter_type, c))
+                && passes(filter.as_ref(), until, &row, whole, copied)?
+            {
+                kept.push(row);
+            }
+        }
+        Ok(kept)
+    });
+    let kept = kept.await.map_err(|e: ErrorReply| e.text)?;
+    let (nodes, permit) = offload_on(are_large(Some(&kept)), || {
+        if within_limit(|mut room| room.takes_all(Some(&kept), whole)) {
+            Ok(kept.iter().map(copied).collect())
+        } else {
+            Err(too_large(Some(&kept), whole, WAY_OUT).text)
+        }
+    })
+    .await;
+    Ok((nodes?, permit))
 }
 
 impl Server {
@@ -318,6 +376,23 @@ mod tests {
             let places = Arc::new(Semaphore::new(1));
             let of_dns = with_places(places, async { many_checked(&s, "web") }).await;
             assert_eq!(of_dns, Some(dns), "{n}");
+        }
+    }
+
+    // req: CACHE-002, ARC-3 (ruling M12-Q8)
+    #[tokio::test(start_paused = true)]
+    async fn many_checks_of_few_instances_wait_for_a_permit() {
+        let _held = crate::offload::all_permits().await;
+        for (checks, waits) in [(MANY / 2 - 1, false), (MANY / 2, true)] {
+            let row = Arc::new(CheckServiceNode {
+                checks: Some(vec![HealthCheck::default(); checks]),
+                ..CheckServiceNode::default()
+            });
+            let rows = [Arc::clone(&row), row];
+            let request = ServiceSpecificRequest::default();
+            let second = std::time::Duration::from_secs(1);
+            let done = tokio::time::timeout(second, chosen(&request, rows.into_iter())).await;
+            assert_eq!(done.is_err(), waits, "{checks}");
         }
     }
 

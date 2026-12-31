@@ -8,12 +8,17 @@ mod files;
 mod local;
 mod node;
 mod plan;
+mod rows;
 mod servers;
 mod store;
+mod stream;
+#[cfg(test)]
+#[path = "../../unsu-server/tests/support/mod.rs"]
+mod support;
 mod sync;
 mod upstream;
 
-pub use cache::{Ask, Cache, Control, Figures, Hit};
+pub use cache::{Ask, Cache, Control, Figures, Health, Hit, Seen};
 pub use client::{Client, Failed, NO_ADDRESSES};
 pub use files::check_files;
 pub use local::{

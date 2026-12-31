@@ -272,6 +272,8 @@ const KEYS: &[Key] = &[
     Key("http_config.idle_timeout", Ty::Dur, I),
     // http-api.md §9.10
     Key("discovery_max_stale", Ty::Dur, U),
+    // rpc.md §9.21
+    Key("use_streaming_backend", Ty::Bool, U),
     // http-api.md §9.3
     Key("disable_http_unprintable_char_filter", Ty::Bool, U),
     // ruling: M5-Q11 (unsu only)

@@ -3,7 +3,7 @@
 //! An answer lies here as it came, under the request that asked for it. One of a list that changes
 //! *follows* the servers: a blocking call for it is out all the time (ruling M12-Q1). The others are
 //! *kept* until a reader finds them too old. A server has the state itself, so there nothing follows
-//! (ruling M12-Q15).
+//! (ruling M12-Q15). The instances of a service are a [`view`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher as _, RandomState};
@@ -27,14 +27,20 @@ use unsu_state::fold;
 
 use crate::client::Failed;
 use crate::servers::{Group, News};
+use crate::stream::Streams;
 use crate::{Client, Upstream};
 
+mod view;
+pub use view::{Health, Seen};
+use view::{Viewed, Views};
+
 // ruling: M12-Q11, all of these. unsu values.
-/// How many answers follow, each with a blocking call, and how many others are kept.
+/// How many answers follow, each with a blocking call, the views on their second way among them, and how
+/// many others are kept.
 const FOLLOWING: usize = 256;
 const KEPT: usize = 1024;
 /// The bytes of all answers and their keys, and of one.
-const BYTES: usize = 128 << 20;
+pub(crate) const BYTES: usize = 128 << 20;
 const ENTRY: usize = 8 << 20;
 /// What an entry takes beside its answer and its key.
 const OVERHEAD: usize = 1 << 10;
@@ -108,6 +114,10 @@ pub struct Figures {
     pub kept: usize,
     /// The calls that are out.
     pub calls: usize,
+    /// The services whose instances are here, and how many of these are fed by calls.
+    pub views: usize,
+    #[expect(missing_docs, reason = "above")]
+    pub fed_by_calls: usize,
     /// The bytes of all.
     pub bytes: usize,
 }
@@ -139,8 +149,29 @@ impl Account {
         taken.ok().map(|_| Held(self.clone(), n))
     }
 
-    fn used(&self) -> usize {
+    /// Nothing of it, to [`Held::resize`].
+    pub(crate) fn none(&self) -> Held {
+        Held(self.clone(), 0)
+    }
+
+    pub(crate) fn used(&self) -> usize {
         self.0.load(Ordering::Acquire)
+    }
+}
+
+impl Held {
+    /// Has `n` from now on, less at once and more if there are at most `most` in use then.
+    pub(crate) fn resize(&mut self, n: usize, most: usize) -> bool {
+        if let Some(more) = n.checked_sub(self.1) {
+            let Some(mut more) = self.0.take(more, most) else {
+                return false;
+            };
+            more.1 = 0;
+        } else {
+            self.0.0.fetch_sub(self.1 - n, Ordering::AcqRel);
+        }
+        self.1 = n;
+        true
     }
 }
 
@@ -272,11 +303,76 @@ impl AsRef<[u8]> for Stored {
     }
 }
 
-/// An answer.
+/// What an entry holds, and how that follows its servers.
+trait Content: Clone + Send + Sync + 'static {
+    fn entries(places: &mut Places, follows: bool) -> &mut Entries<Self>;
+
+    /// How many entries of the kind there may be.
+    fn most(cache: &Inner, follows: bool) -> usize;
+
+    /// The state that `reply` tells.
+    fn read(
+        entry: &Entry<Self>,
+        cache: &Arc<Inner>,
+        reply: RawReply,
+        asked_at: Instant,
+    ) -> impl Future<Output = Result<State<Self>, Failed>> + Send;
+
+    /// Tells the readers, and says whether the entry goes on.
+    fn show(entry: &Entry<Self>, state: State<Self>) -> bool;
+
+    /// Ends when there is nothing to follow.
+    fn follow(entry: &mut Entry<Self>) -> impl Future<Output = ()> + Send;
+}
+
+/// A reply and its method.
 #[derive(Clone)]
-struct State {
+struct Answer {
     method: Method,
     stored: Arc<Stored>,
+}
+
+impl Content for Answer {
+    fn entries(places: &mut Places, follows: bool) -> &mut Entries<Self> {
+        if follows {
+            &mut places.following
+        } else {
+            &mut places.kept
+        }
+    }
+
+    fn most(cache: &Inner, follows: bool) -> usize {
+        if follows {
+            FOLLOWING.saturating_sub(cache.views.by_calls.used())
+        } else {
+            KEPT
+        }
+    }
+
+    async fn read(
+        entry: &Entry<Self>,
+        cache: &Arc<Inner>,
+        reply: RawReply,
+        asked_at: Instant,
+    ) -> Result<State<Self>, Failed> {
+        Ok(cache.state(&entry.key, true, reply, asked_at).await?)
+    }
+
+    fn show(entry: &Entry<Self>, state: State<Self>) -> bool {
+        let is_kept = state.body.stored.held.is_some();
+        entry.told.send_modify(|told| told.state = Some(state));
+        is_kept
+    }
+
+    async fn follow(entry: &mut Entry<Self>) {
+        entry.follow_by_calls().await;
+    }
+}
+
+/// What a server said.
+#[derive(Clone)]
+struct State<B> {
+    body: B,
     index: u64,
     /// When it was asked for.
     asked_at: Instant,
@@ -286,13 +382,15 @@ struct State {
     since: Option<Instant>,
 }
 
-impl State {
+impl<B> State<B> {
     fn age(&self) -> Duration {
         self.contact + self.since.map_or(Duration::ZERO, |at| at.elapsed())
     }
+}
 
+impl State<Answer> {
     fn reply(&self) -> RawReply {
-        RawReply::kept(self.method, self.stored.clone())
+        RawReply::kept(self.body.method, self.body.stored.clone())
     }
 
     fn hit(&self) -> (RawReply, Hit) {
@@ -301,21 +399,31 @@ impl State {
 }
 
 /// A call that several readers wait for.
-type Asking = watch::Receiver<Option<Result<State, Failed>>>;
+type Asking<B> = watch::Receiver<Option<Result<State<B>, Failed>>>;
 
 /// What the readers of an entry see.
-#[derive(Default)]
-struct Told {
-    state: Option<State>,
+struct Told<B> {
+    state: Option<State<B>>,
     /// Why the last call failed.
     error: Option<Failed>,
     /// The call for all readers of a kept answer.
-    asking: Option<Asking>,
+    asking: Option<Asking<B>>,
     /// Nobody goes on with this entry.
     ended: bool,
 }
 
-impl Told {
+impl<B> Default for Told<B> {
+    fn default() -> Self {
+        Self {
+            state: None,
+            error: None,
+            asking: None,
+            ended: false,
+        }
+    }
+}
+
+impl<B> Told<B> {
     /// A server refused what is asked for here: its earlier answer is none any more, and this one goes to
     /// all readers (ruling M12-Q18).
     fn refuse(&mut self, error: Failed) {
@@ -323,17 +431,26 @@ impl Told {
         self.error = Some(error);
         self.ended = true;
     }
+
+    /// The state may be wrong from `at` on.
+    fn break_off(&mut self, at: Instant) {
+        if let Some(state) = &mut self.state {
+            state.since.get_or_insert(at);
+        }
+    }
 }
 
 /// An entry of the map.
-struct Place {
+struct Place<B> {
     id: u64,
     /// Its readers now, and when the last one went if there is none.
     readers: usize,
     unread_since: Instant,
-    told: Arc<watch::Sender<Told>>,
-    /// For its key.
-    _held: Held,
+    told: Arc<watch::Sender<Told<B>>>,
+    /// For its key, and the rows of a view.
+    held: Arc<Mutex<Held>>,
+    /// A view of a service without an instance.
+    is_empty: bool,
     /// Has the task that follows ask for the present answer.
     look: Arc<Notify>,
     /// Ends that task.
@@ -341,22 +458,70 @@ struct Place {
 }
 
 /// The entries of a kind. Those without a reader are in `unread`, the longest first.
-#[derive(Default)]
-struct Entries {
-    all: HashMap<Arc<Key>, Place>,
+struct Entries<B> {
+    all: HashMap<Arc<Key>, Place<B>>,
     unread: BTreeMap<(Instant, u64), Arc<Key>>,
+    /// How many of them are empty.
+    empty: usize,
 }
 
-impl Entries {
+impl<B> Default for Entries<B> {
+    fn default() -> Self {
+        Self {
+            all: HashMap::new(),
+            unread: BTreeMap::new(),
+            empty: 0,
+        }
+    }
+}
+
+impl<B> Entries<B> {
     /// Since when the entry that is unread for longest is.
     fn oldest(&self) -> Option<Instant> {
         self.unread.first_key_value().map(|((at, _), _)| *at)
     }
 
-    fn remove_oldest(&mut self) {
-        if let Some((_, key)) = self.unread.pop_first() {
-            self.all.remove(&key);
+    /// Whether there was one to remove, which nobody has read within [`IN_USE`].
+    fn remove_oldest(&mut self) -> bool {
+        let oldest = self.unread.first_key_value();
+        let oldest = oldest.filter(|((at, _), _)| at.elapsed() >= IN_USE);
+        let Some(key) = oldest.map(|(_, key)| Arc::clone(key)) else {
+            return false;
+        };
+        self.evict(&key);
+        true
+    }
+
+    /// Removes the entry of `key`, which has no reader. Its bytes are free at once, and not only when
+    /// its task has ended.
+    fn evict(&mut self, key: &Key) {
+        if let Some(place) = self.take(key) {
+            place.told.send_if_modified(|told| {
+                told.state = None;
+                false
+            });
+            lock(&place.held).resize(0, 0);
         }
+    }
+
+    /// Removes what nobody has read for [`UNUSED`], and what is empty after [`IN_USE`].
+    fn sweep(&mut self) {
+        while self.oldest().is_some_and(|at| at.elapsed() >= UNUSED) {
+            self.remove_oldest();
+        }
+        while self.empty > 0 && self.remove_oldest_empty() {}
+    }
+
+    /// As [`Self::remove_oldest`], of those that are empty.
+    fn remove_oldest_empty(&mut self) -> bool {
+        let old = self.unread.iter();
+        let mut old = old.take_while(|((at, _), _)| at.elapsed() >= IN_USE);
+        let is_empty = |key: &Key| self.all.get(key).is_some_and(|place| place.is_empty);
+        let Some(key) = old.find_map(|(_, key)| is_empty(key).then(|| Arc::clone(key))) else {
+            return false;
+        };
+        self.evict(&key);
+        true
     }
 
     fn remove(&mut self, key: &Key, id: u64) {
@@ -365,8 +530,9 @@ impl Entries {
         }
     }
 
-    fn take(&mut self, key: &Key) -> Option<Place> {
+    fn take(&mut self, key: &Key) -> Option<Place<B>> {
         let place = self.all.remove(key)?;
+        self.empty -= usize::from(place.is_empty);
         self.unread.remove(&(place.unread_since, place.id));
         Some(place)
     }
@@ -374,30 +540,43 @@ impl Entries {
 
 #[derive(Default)]
 struct Places {
-    following: Entries,
-    kept: Entries,
+    following: Entries<Answer>,
+    kept: Entries<Answer>,
+    views: Entries<Viewed>,
     /// The ID of the last entry.
     last: u64,
 }
 
 impl Places {
-    fn of(&mut self, follows: bool) -> &mut Entries {
-        if follows {
-            &mut self.following
+    /// Removes the entry that is unread for longest, if that is at least [`IN_USE`], and says whether.
+    fn remove_oldest(&mut self) -> bool {
+        let (following, kept) = (self.following.oldest(), self.kept.oldest());
+        let views = self.views.oldest();
+        let oldest = following.into_iter().chain(kept).chain(views).min();
+        if oldest.is_none() {
+            false
+        } else if oldest == following {
+            self.following.remove_oldest()
+        } else if oldest == kept {
+            self.kept.remove_oldest()
         } else {
-            &mut self.kept
+            self.views.remove_oldest()
         }
     }
 }
 
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The requests that a server had, by their hash.
 #[derive(Default)]
-struct Seen {
+struct Recent {
     all: HashMap<u64, Instant>,
     by_time: BTreeSet<(Instant, u64)>,
 }
 
-impl Seen {
+impl Recent {
     /// Whether `hash` was there within [`UNUSED`]; it is now.
     fn again(&mut self, hash: u64) -> bool {
         let now = Instant::now();
@@ -426,9 +605,10 @@ struct Inner {
     places: Mutex<Places>,
     bytes: Account,
     calls: Account,
-    seen: Mutex<Seen>,
+    seen: Mutex<Recent>,
     hasher: RandomState,
     full: Rare,
+    views: Views,
     /// When the index of an entry last fell: all others then look again.
     fell: watch::Sender<Option<Instant>>,
     stopping: CancellationToken,
@@ -441,18 +621,18 @@ impl Drop for Inner {
 }
 
 /// Who reads an entry, which stays as long. Dropping it is the last time that it was read.
-struct Reader {
+struct Reader<B: Content> {
     cache: Arc<Inner>,
     key: Arc<Key>,
     follows: bool,
     id: u64,
-    told: Arc<watch::Sender<Told>>,
+    told: Arc<watch::Sender<Told<B>>>,
 }
 
-impl Drop for Reader {
+impl<B: Content> Drop for Reader<B> {
     fn drop(&mut self) {
         let mut places = self.cache.lock();
-        let entries = places.of(self.follows);
+        let entries = B::entries(&mut places, self.follows);
         if let Some(place) = entries.all.get_mut(&self.key)
             && place.id == self.id
         {
@@ -470,16 +650,24 @@ impl Cache {
     /// The cache of `agent`, which runs with `config`. For a runtime of tokio.
     #[must_use]
     pub fn new(agent: impl Into<Upstream>, config: Arc<Config>, env: Env) -> Self {
+        let (agent, bytes) = (agent.into(), Account::default());
+        let streams = match &agent {
+            Upstream::Client(client) if config.use_streaming_backend => {
+                Some(Streams::new(client.clone(), bytes.clone()))
+            }
+            _ => None,
+        };
         let inner = Arc::new(Inner {
-            agent: agent.into(),
+            agent,
             config,
             env,
             places: Mutex::default(),
-            bytes: Account::default(),
+            bytes,
             calls: Account::default(),
             seen: Mutex::default(),
             hasher: RandomState::new(),
             full: Rare::default(),
+            views: Views::new(streams),
             fell: watch::Sender::default(),
             stopping: CancellationToken::new(),
         });
@@ -540,9 +728,13 @@ impl Cache {
             Request::PreparedQueryExecute(r) => r.require_consistent = false,
             _ => return answer,
         }
-        if let Err(e) = &answer
-            && let Ok(key) = key(asked, &self.0.config.datacenter)
-        {
+        let Err(e) = &answer else {
+            return answer;
+        };
+        if let Request::HealthServiceNodes(r) = &asked {
+            self.0.view_failed(r, e);
+        }
+        if let Ok(key) = key(asked, &self.0.config.datacenter) {
             self.0.failed(&key, e, client);
         }
         answer
@@ -568,7 +760,7 @@ impl Cache {
             && self.0.agent.server().is_none()
             && let Ok(key) = key(request, &self.0.config.datacenter)
         {
-            drop(self.0.enter(&Arc::new(key), true));
+            drop(self.0.enter::<Answer>(&Arc::new(key), true));
         }
     }
 
@@ -586,6 +778,8 @@ impl Cache {
             following: places.following.all.len(),
             kept: places.kept.all.len(),
             calls: self.0.calls.used(),
+            views: places.views.all.len(),
+            fed_by_calls: self.0.views.by_calls.used(),
             bytes: self.0.bytes.used(),
         }
     }
@@ -593,7 +787,7 @@ impl Cache {
 
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, Places> {
-        self.places.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.places)
     }
 
     async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, Failed> {
@@ -611,7 +805,7 @@ impl Inner {
         }
         if error.denied() {
             for follows in [true, false] {
-                let place = self.lock().of(follows).take(key);
+                let place = Answer::entries(&mut self.lock(), follows).take(key);
                 if let Some(place) = place {
                     place.told.send_modify(|told| told.refuse(error.clone()));
                 }
@@ -629,7 +823,7 @@ impl Inner {
             .map(|(key, _)| Arc::clone(key));
         drop(places);
         // There is one, so it is not entered anew.
-        if let Some((reader, _)) = kept.and_then(|key| self.enter(&key, false)) {
+        if let Some((reader, _)) = kept.and_then(|key| self.enter::<Answer>(&key, false)) {
             tokio::spawn(async move { reader.ask_together(client).await });
         }
     }
@@ -650,9 +844,9 @@ impl Inner {
     }
 
     /// What the entry of `key` that follows says, if there is one. It is read now.
-    fn find(&self, key: &Key) -> Option<Arc<watch::Sender<Told>>> {
+    fn find(&self, key: &Key) -> Option<Arc<watch::Sender<Told<Answer>>>> {
         let mut places = self.lock();
-        let Entries { all, unread } = &mut places.following;
+        let Entries { all, unread, .. } = &mut places.following;
         let place = all.get_mut(key)?;
         if place.readers == 0
             && let Some(key) = unread.remove(&(place.unread_since, place.id))
@@ -664,17 +858,20 @@ impl Inner {
     }
 
     /// The entry of `key` and whether it is new; `None` if there is no place.
-    fn enter(self: &Arc<Self>, key: &Arc<Key>, follows: bool) -> Option<(Reader, bool)> {
+    fn enter<B: Content>(
+        self: &Arc<Self>,
+        key: &Arc<Key>,
+        follows: bool,
+    ) -> Option<(Reader<B>, bool)> {
         let mut places = self.lock();
-        let now = Instant::now();
-        let reader = |key: &Arc<Key>, id, told: &Arc<watch::Sender<Told>>| Reader {
+        let reader = |key: &Arc<Key>, id, told: &Arc<watch::Sender<Told<B>>>| Reader {
             cache: Arc::clone(self),
             key: Arc::clone(key),
             follows,
             id,
             told: Arc::clone(told),
         };
-        let entries = places.of(follows);
+        let entries = B::entries(&mut places, follows);
         if let Some(place) = entries.all.get_mut(key) {
             if place.readers == 0 {
                 entries.unread.remove(&(place.unread_since, place.id));
@@ -685,12 +882,11 @@ impl Inner {
         if self.stopping.is_cancelled() {
             return None;
         }
-        let most = if follows { FOLLOWING } else { KEPT };
-        if entries.all.len() >= most {
-            entries.oldest().filter(|at| now - *at >= IN_USE)?;
-            entries.remove_oldest();
+        if entries.all.len() >= B::most(self, follows) && !entries.remove_oldest() {
+            return None;
         }
         let held = self.room(&mut places, key.1.len() + OVERHEAD)?;
+        let held = Arc::new(Mutex::new(held));
         places.last += 1;
         let (id, end) = (places.last, CancellationToken::new());
         let told = Arc::new(watch::Sender::new(Told::default()));
@@ -698,13 +894,16 @@ impl Inner {
         let place = Place {
             id,
             readers: 1,
-            unread_since: now,
+            unread_since: Instant::now(),
             told: Arc::clone(&told),
-            _held: held,
+            held: Arc::clone(&held),
+            is_empty: false,
             look: Arc::clone(&look),
             _end: end.clone().drop_guard(),
         };
-        places.of(follows).all.insert(Arc::clone(key), place);
+        B::entries(&mut places, follows)
+            .all
+            .insert(Arc::clone(key), place);
         drop(places);
         if let (true, Upstream::Client(servers)) = (follows, &self.agent) {
             let entry = Entry {
@@ -714,6 +913,7 @@ impl Inner {
                 key: Arc::clone(key),
                 id,
                 told: Arc::clone(&told),
+                held,
                 calls: self.calls.clone(),
                 group: None,
                 fell: self.fell.subscribe(),
@@ -724,19 +924,22 @@ impl Inner {
         Some((reader(key, id, &told), true))
     }
 
-    /// `n` of the bytes of all. If there are not so many, those that are unread for longest go, but for
-    /// those that were read within [`IN_USE`].
+    /// `n` of the bytes of all, if there is room.
     fn room(&self, places: &mut Places, n: usize) -> Option<Held> {
+        let mut held = self.bytes.none();
+        Self::make_room(places, || held.resize(n, BYTES)).then_some(held)
+    }
+
+    /// Whether what `takes` wants fits in. If it does not, those that are unread for longest go, but for
+    /// those that were read within [`IN_USE`].
+    fn make_room(places: &mut Places, mut takes: impl FnMut() -> bool) -> bool {
         loop {
-            if let Some(held) = self.bytes.take(n, BYTES) {
-                return Some(held);
+            if takes() {
+                return true;
             }
-            let (following, kept) = (places.following.oldest(), places.kept.oldest());
-            let oldest = following.into_iter().chain(kept).min()?;
-            if oldest.elapsed() < IN_USE {
-                return None;
+            if !places.remove_oldest() {
+                return false;
             }
-            places.of(following == Some(oldest)).remove_oldest();
         }
     }
 
@@ -750,7 +953,7 @@ impl Inner {
         follows: bool,
         reply: RawReply,
         asked_at: Instant,
-    ) -> Result<State, String> {
+    ) -> Result<State<Answer>, String> {
         let method = key.0;
         let meta = if method == Method::CatalogListDatacenters {
             // It has none.
@@ -790,8 +993,10 @@ impl Inner {
         };
         let contact = u64::try_from(meta.last_contact).unwrap_or_default();
         Ok(State {
-            method,
-            stored: Arc::new(Stored { reply, held }),
+            body: Answer {
+                method,
+                stored: Arc::new(Stored { reply, held }),
+            },
             index: meta.index,
             asked_at,
             contact: if meta.known_leader {
@@ -832,14 +1037,14 @@ impl Inner {
             // 0 would be the default (rpc.md §9.5).
             i64::try_from(rest).unwrap_or(i64::MAX).max(1)
         };
-        let Some((reader, _)) = self.enter(key, true) else {
+        let Some((reader, _)) = self.enter::<Answer>(key, true) else {
             return self.past(key, ask.index, ask.wait, client).await;
         };
         let mut told = reader.told.subscribe();
         let is_first = told.borrow_and_update().state.is_none();
         // Whoever goes to a server lets go of the entry first: what that has may count no more, and the
         // wait there can be long.
-        let is_there = |t: &Told| t.state.is_some() || t.error.is_some() || t.ended;
+        let is_there = |t: &Told<Answer>| t.state.is_some() || t.error.is_some() || t.ended;
         // The sender lives as long as `reader`.
         let _ = told.wait_for(is_there).await;
         let first = {
@@ -909,7 +1114,7 @@ impl Inner {
         ask: Ask,
         client: SocketAddr,
     ) -> Result<(RawReply, Hit), Failed> {
-        let Some((reader, _)) = self.enter(key, false) else {
+        let Some((reader, _)) = self.enter::<Answer>(key, false) else {
             return self.past(key, 0, 0, client).await;
         };
         let old = |is_good: fn(Duration, Control) -> bool| {
@@ -980,11 +1185,13 @@ impl Inner {
     }
 }
 
-impl Reader {
+impl Reader<Answer> {
     /// Another one of the same entry, or of nothing if that is gone.
     fn again(&self) -> Self {
         let mut places = self.cache.lock();
-        let place = places.of(self.follows).all.get_mut(&self.key);
+        let place = Answer::entries(&mut places, self.follows)
+            .all
+            .get_mut(&self.key);
         if let Some(place) = place.filter(|place| place.id == self.id) {
             place.readers += 1;
         }
@@ -999,11 +1206,11 @@ impl Reader {
 
     fn remove(&self) {
         let mut places = self.cache.lock();
-        places.of(self.follows).remove(&self.key, self.id);
+        Answer::entries(&mut places, self.follows).remove(&self.key, self.id);
     }
 
     /// Asks a server, and keeps its answer unless there is a later one.
-    async fn ask(&self, client: SocketAddr) -> Result<State, Failed> {
+    async fn ask(&self, client: SocketAddr) -> Result<State<Answer>, Failed> {
         let (cache, asked_at) = (&self.cache, Instant::now());
         let answer = match request(&self.key, 0, 0) {
             Ok(request) => cache.call(request, client).await,
@@ -1017,7 +1224,7 @@ impl Reader {
             Err(e) => Err(e),
         };
         match &state {
-            Ok(new) if new.stored.held.is_some() => {
+            Ok(new) if new.body.stored.held.is_some() => {
                 self.told.send_if_modified(|told| {
                     let old = told.state.as_ref();
                     // Not once another reader was refused.
@@ -1039,7 +1246,7 @@ impl Reader {
     }
 
     /// As [`Self::ask`], but all who come before the answer share the call. It goes on if they leave.
-    async fn ask_together(&self, client: SocketAddr) -> Result<State, Failed> {
+    async fn ask_together(&self, client: SocketAddr) -> Result<State<Answer>, Failed> {
         let (tx, rx) = watch::channel(None);
         let mut answer = rx.clone();
         let mut is_first = true;
@@ -1071,45 +1278,46 @@ impl Reader {
 }
 
 /// The task of an entry that follows.
-struct Entry {
+struct Entry<B> {
     cache: Weak<Inner>,
     servers: Client,
     news: News,
     key: Arc<Key>,
     id: u64,
-    told: Arc<watch::Sender<Told>>,
+    told: Arc<watch::Sender<Told<B>>>,
+    held: Arc<Mutex<Held>>,
     calls: Account,
     group: Option<Group>,
     fell: watch::Receiver<Option<Instant>>,
     look: Arc<Notify>,
 }
 
-impl Entry {
+impl<B: Content> Entry<B> {
     /// Follows until the cache stops, or until the entry is gone, which is `end`.
     async fn run(mut self, stopping: CancellationToken, end: CancellationToken) {
         let is_gone = tokio::select! {
             biased;
             () = stopping.cancelled() => false,
             () = end.cancelled() => true,
-            () = self.follow() => true,
+            () = B::follow(&mut self) => true,
         };
         if is_gone || self.told.borrow().state.is_none() {
             self.remove();
         }
         self.told.send_modify(|told| {
             told.ended = true;
-            break_off(told);
+            told.break_off(Instant::now());
         });
     }
 
     fn remove(&self) {
         if let Some(cache) = self.cache.upgrade() {
-            cache.lock().following.remove(&self.key, self.id);
+            B::entries(&mut cache.lock(), true).remove(&self.key, self.id);
         }
     }
 
-    /// Ends when there is nothing to follow: the first call failed, or there is no room.
-    async fn follow(&mut self) {
+    /// Follows by blocking calls. Ends when the first one failed, or there is no room.
+    async fn follow_by_calls(&mut self) {
         // 0 for the present answer, which is asked for first and whenever the index says nothing: after
         // a failure, as another server counts further or less far, and one that came before the time was
         // over and is no later, as a restore wakes a wait with the old answer (`http-api.md` §3.4.3
@@ -1152,7 +1360,6 @@ impl Entry {
                     } else {
                         LEADERLESS_WAIT
                     };
-                    let is_kept = state.stored.held.is_some();
                     let (now, before) = (state.index, last.replace(state.index));
                     // 1 is what no longer is there, as a node that left (ruling M4c-Q148).
                     if before.is_some_and(|before| now < before)
@@ -1162,8 +1369,7 @@ impl Entry {
                         cache.index_fell();
                         fell.mark_unchanged();
                     }
-                    self.told.send_modify(|told| told.state = Some(state));
-                    if !is_kept {
+                    if !B::show(self, state) {
                         return;
                     }
                     let is_busy = if index == 0 {
@@ -1190,7 +1396,7 @@ impl Entry {
                         self.told.send_modify(|told| told.refuse(e));
                         return;
                     }
-                    self.told.send_modify(break_off);
+                    self.told.send_modify(|told| told.break_off(Instant::now()));
                     // Without room it is asked for again the same way, as that is what bounds the memory.
                     index = if e.no_room { index } else { 0 };
                     self.pause(failures).await;
@@ -1210,12 +1416,11 @@ impl Entry {
         self.servers.call_once(request, &mut self.group).await
     }
 
-    async fn state(&self, reply: RawReply, asked_at: Instant) -> Result<Option<State>, Failed> {
+    async fn state(&self, reply: RawReply, asked_at: Instant) -> Result<Option<State<B>>, Failed> {
         let Some(cache) = self.cache.upgrade() else {
             return Ok(None);
         };
-        let state = cache.state(&self.key, true, reply, asked_at).await;
-        Ok(Some(state?))
+        Ok(Some(B::read(self, &cache, reply, asked_at).await?))
     }
 
     /// Waits before the next try after a failure, which `failures` others came before in a row (ruling
@@ -1227,31 +1432,32 @@ impl Entry {
         }) else {
             return;
         };
-        let random = |most: Duration| {
-            let most = u64::try_from(most.as_nanos()).unwrap_or(u64::MAX);
-            Duration::from_nanos(below(&**env.rng(), most).unwrap_or_default())
-        };
         // Those that failed together do not all come at once.
         let apart = APART * u32::try_from(entries.saturating_sub(1)).unwrap_or(u32::MAX);
         if let Some(doubled) = failures.checked_sub(1) {
-            let least = AGAIN.saturating_mul(1 << doubled.min(10)).min(AGAIN_LEAST);
-            let more = least.min(AGAIN_MOST.saturating_sub(least));
+            let pause = ever_longer(&env, doubled, AGAIN_LEAST, AGAIN_MOST);
             tokio::select! {
-                () = sleep(least + random(more)) => return,
+                () = sleep(pause) => return,
                 () = self.news.next() => {}
             }
         } else {
             self.news.seen();
         }
-        sleep(random(apart)).await;
+        sleep(random(&env, apart)).await;
     }
 }
 
-/// The answer may be wrong from now on.
-fn break_off(told: &mut Told) {
-    if let Some(state) = &mut told.state {
-        state.since.get_or_insert_with(Instant::now);
-    }
+/// A random time below `most`.
+fn random(env: &Env, most: Duration) -> Duration {
+    let most = u64::try_from(most.as_nanos()).unwrap_or(u64::MAX);
+    Duration::from_nanos(below(&**env.rng(), most).unwrap_or_default())
+}
+
+/// A random pause that begins with [`AGAIN`] to twice of it, is `doubled` so often, and ends with
+/// `least` to `most`.
+fn ever_longer(env: &Env, doubled: u32, least: Duration, most: Duration) -> Duration {
+    let least = AGAIN.saturating_mul(1 << doubled.min(10)).min(least);
+    least + random(env, least.min(most.saturating_sub(least)))
 }
 
 /// Ends what nobody reads any more.
@@ -1262,12 +1468,15 @@ async fn sweep(cache: Weak<Inner>) {
             return;
         };
         let mut places = cache.lock();
-        for follows in [true, false] {
-            let entries = places.of(follows);
-            while entries.oldest().is_some_and(|at| at.elapsed() >= UNUSED) {
-                entries.remove_oldest();
-            }
-        }
+        let Places {
+            following,
+            kept,
+            views,
+            ..
+        } = &mut *places;
+        following.sweep();
+        kept.sweep();
+        views.sweep();
     }
 }
 
@@ -2454,7 +2663,7 @@ mod tests {
         servers.with(|w| w.said.pad = "p".repeat(ENTRY));
         servers.change();
         seen.changed().await.unwrap();
-        let stored = Arc::downgrade(&seen.borrow().state.as_ref().unwrap().stored);
+        let stored = Arc::downgrade(&seen.borrow().state.as_ref().unwrap().body.stored);
         drop(seen);
         sleep(S * 2).await;
         assert!(!waits.is_finished());
@@ -2775,6 +2984,8 @@ mod tests {
             following: 0,
             kept: 0,
             calls: 0,
+            views: 0,
+            fed_by_calls: 0,
             bytes: 0,
         };
         assert_eq!(cache.figures(), none);
@@ -2897,7 +3108,7 @@ mod tests {
     // req: CACHE-001 (ruling M12-Q15)
     #[tokio::test(start_paused = true)]
     async fn a_server_remembers_what_was_asked_of_it() {
-        let mut seen = Seen::default();
+        let mut seen = Recent::default();
         assert!(!seen.again(1) && seen.again(1));
         sleep(S * 1199).await;
         assert!(seen.again(1));

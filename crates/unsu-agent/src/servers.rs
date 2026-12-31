@@ -206,6 +206,18 @@ impl Servers {
         });
     }
 
+    pub(crate) fn knows(&self, addr: &str) -> bool {
+        self.0.borrow().servers.iter().any(|s| s == addr)
+    }
+
+    /// The one after `addr` in the order; the one that is asked now if `addr` is none of them.
+    pub(crate) fn after(&self, addr: &str) -> Option<String> {
+        let order = self.0.borrow();
+        let at = order.servers.iter().position(|s| s == addr);
+        let next = at.map_or(order.at, |at| (at + 1) % order.servers.len());
+        order.servers.get(next).cloned()
+    }
+
     /// Ends once `addr` is no server to ask any more.
     pub(crate) async fn gone(&self, addr: &str) {
         let mut order = self.0.subscribe();

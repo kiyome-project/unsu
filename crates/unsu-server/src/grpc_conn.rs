@@ -869,6 +869,37 @@ mod tests {
         });
     }
 
+    // req: WIRE-007, ARC-6
+    #[test]
+    fn a_refusal_counts_before_its_task_runs() {
+        at_a_server(async |server| {
+            let calls = support::calls(4096, b"/x");
+            // As many bytes fit in as the server took out.
+            let (io, mut client) = tokio::io::duplex(calls.len());
+            client.write_all(&calls).await?;
+            let unread = Arc::new(Unread::default());
+            let io = Watched::new(Box::new(io), Arc::clone(&unread));
+            let mut builder = h2::server::Builder::new();
+            builder.max_concurrent_streams(MAX_STREAMS);
+            let h2 = builder.handshake::<_, Bytes>(io).await?;
+            unread.limit(true);
+            let (peer, stops) = ("192.0.2.7:1".parse()?, CancellationToken::new());
+            let mut serving = Box::pin(serve(&server, peer, &stops, &unread, h2));
+            poll_fn(|cx| {
+                assert!(serving.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            let mut waits = Context::from_waker(Waker::noop());
+            let Poll::Ready(taken) = Pin::new(&mut client).poll_write(&mut waits, &calls) else {
+                panic!("nothing was read");
+            };
+            let taken = taken?;
+            assert!(taken < calls.len() / 2, "{taken} of {}", calls.len());
+            Ok(())
+        });
+    }
+
     // req: WIRE-007, WIRE-001
     #[test]
     fn who_reads_its_refusals_keeps_its_connection() {

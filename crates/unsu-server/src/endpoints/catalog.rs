@@ -108,7 +108,7 @@ pub(super) fn distinct<'a>(list: impl IntoIterator<Item = &'a String>) -> IndexS
 
 /// The tags `r` asks for (ruling M4c-Q127): none without `TagFilter`, else `ServiceTags` when
 /// it is not empty, else `ServiceTag`.
-fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
+pub(super) fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
     if !r.tag_filter {
         return None;
     }
@@ -125,7 +125,7 @@ fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
 
 /// Whether `service` has each of `wanted`, exactly; anything matches without `wanted`.
 // The instance's tags are hashed once, so the cost is linear in both lists.
-fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
+pub(super) fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
     wanted.is_none_or(|w| {
         let have = distinct(service.tags.iter().flatten());
         w.iter().all(|t| have.contains(t))
@@ -198,7 +198,7 @@ pub(super) fn listed<R, T: Serialize>(
 
 /// Whether the `item` of `row` passes `filter`, which works on copies of it, so a row that is too
 /// large is refused before (ruling M8-Q23).
-fn passes<R, T: Serialize>(
+pub(super) fn passes<R, T: Serialize>(
     filter: Option<&Filter>,
     until: Instant,
     row: &R,

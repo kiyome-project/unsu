@@ -9,17 +9,22 @@ use unsu_structs::{
 
 use super::*;
 
-const ME: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 9);
+pub(super) const ME: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 9);
 
 /// Followers hear from their leader far more often than this.
-const NOW: Hit = Hit::Hit {
+pub(super) const NOW: Hit = Hit::Hit {
     age: Duration::ZERO,
 };
 
 fn cache(agent: impl Into<Upstream>) -> Cache {
-    let hcl = "data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"";
+    cache_with(agent, "")
+}
+
+pub(super) fn cache_with(agent: impl Into<Upstream>, hcl: &str) -> Cache {
+    let hcl = format!("data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"\n{hcl}");
     let mut s = Sources::default();
-    s.sources.push(Source::Hcl(hcl.into()));
+    s.sources.push(Source::Hcl(hcl));
     let cfg = Arc::new(load(&s).unwrap().config);
     let env = Env::new(
         Arc::new(SimClock::new(0)),
@@ -29,7 +34,7 @@ fn cache(agent: impl Into<Upstream>) -> Cache {
     Cache::new(agent, cfg, env)
 }
 
-fn index(index: u64, wait: Duration) -> Ask {
+pub(super) fn index(index: u64, wait: Duration) -> Ask {
     Ask {
         index,
         wait: i64::try_from(wait.as_nanos()).unwrap(),
@@ -45,7 +50,7 @@ fn service(name: &str) -> Request {
 }
 
 /// Puts the service `name` with the tag `tag` on the node `n1`.
-fn register(name: &str, tag: &str) -> Request {
+pub(super) fn register(name: &str, tag: &str) -> Request {
     Request::CatalogRegister(Box::new(RegisterRequest {
         node: "n1".into(),
         address: "192.0.2.1".into(),
