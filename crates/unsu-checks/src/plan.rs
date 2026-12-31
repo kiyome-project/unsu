@@ -8,6 +8,11 @@ const INTERVAL_MIN: Duration = Duration::from_secs(1);
 /// The most bytes of an output that are kept (`checks.md` §3.2, §6.2).
 pub const OUTPUT_MAX: usize = 4096;
 
+/// What a text in a list takes besides its bytes, and a header besides its name and its values: each has
+/// an allocation of its own (ruling M9-Q20).
+const TEXT: usize = 48;
+const HEADER: usize = 2 * TEXT;
+
 /// What a check does and how often. Equal plans are the same runner (ruling M11-Q9). `Debug` is not
 /// derived, here and below: tokens and passwords are in it.
 #[derive(Clone, PartialEq)]
@@ -121,7 +126,7 @@ impl Plan {
     #[must_use]
     pub fn size(&self) -> usize {
         fn list(texts: &[String]) -> usize {
-            size_of_val(texts) + texts.iter().map(String::len).sum::<usize>()
+            texts.iter().map(|t| TEXT + t.len()).sum()
         }
         let name = |tls: &Option<Tls>| tls.as_ref().map_or(0, |t| t.name.len());
         match &self.probe {
@@ -133,11 +138,10 @@ impl Plan {
                 redirects: _,
                 tls,
             } => {
-                let header = size_of_val(header.as_slice())
-                    + header
-                        .iter()
-                        .map(|(name, values)| name.len() + list(values))
-                        .sum::<usize>();
+                let header = header
+                    .iter()
+                    .map(|(name, values)| HEADER + name.len() + list(values))
+                    .sum::<usize>();
                 url.len() + method.len() + header + body.len() + tls.name.len()
             }
             Probe::Udp { addr } => addr.len(),
@@ -274,9 +278,8 @@ mod tests {
             name: text(n),
             skip_verify: false,
         };
-        // What a text in a list takes besides its bytes: many empty ones are not for nothing.
-        let each = size_of::<String>();
-        let pair = size_of::<(String, Vec<String>)>();
+        // Many empty ones are not for nothing.
+        let (each, pair) = (48, 96);
         let header = vec![(text(100), vec![text(1000), text(2000), text(0)])];
         assert_eq!(
             size(http(text(10), header, tls(7))),
