@@ -198,6 +198,55 @@ fn as_many_as_there_may_be_outlive_their_server() {
     });
 }
 
+// req: CACHE-001 (ruling M12-Q20)
+#[test]
+fn a_leader_that_dies_ends_no_entry() {
+    with_servers(300, 3, "", |c, a| async move {
+        let client = a.client();
+        let mut leader = c.wait_leader(&c.all()).await?;
+        if asked(client, &c) == leader {
+            client.transfer_leadership(None).await?;
+            let follows = || {
+                let own = c.server(leader).and_then(|s| s.leader_addr());
+                own.is_some_and(|now| now != support::addr(leader))
+            };
+            wait_until("another leader", follows).await?;
+            leader = c.wait_leader(&c.all()).await?;
+        }
+        assert_ne!(asked(client, &c), leader);
+        client.call(register("web", "t1")).await?;
+        let cache = cache(client.clone());
+        let (_, seen, _) = tags(&cache, "web", Ask::default()).await?;
+        let waits = {
+            let cache = cache.clone();
+            tokio::spawn(async move {
+                let waits = tags(&cache, "web", index(seen, 200 * S)).await;
+                waits.map_err(|e| e.to_string())
+            })
+        };
+        // As a program without the cache asks: by way of the leader.
+        let mut plain = service("web");
+        plain.set_min_query_index(seen);
+        let plain = {
+            let cache = cache.clone();
+            tokio::spawn(async move { cache.past(plain, ME).await.map(|_| ()) })
+        };
+        tokio::time::sleep(2 * S).await;
+        c.crash(leader);
+        let failed = plain.await?.expect_err("the leader is dead");
+        assert!(failed.lost, "{failed:?}");
+        tokio::time::sleep(S / 10).await;
+        assert!(!waits.is_finished());
+        let (now, _, hit) = tags(&cache, "web", Ask::default()).await?;
+        assert_eq!((now.as_str(), hit), ("t1", NOW));
+        c.wait_leader(&c.running()).await?;
+        client.call(register("web", "t2")).await?;
+        let (now, ..) = waits.await??;
+        assert_eq!(now, "t2");
+        Ok(())
+    });
+}
+
 // req: CACHE-001 (ruling M12-Q1, http-api.md §3.4.3)
 #[test]
 fn a_restore_reaches_what_follows() {

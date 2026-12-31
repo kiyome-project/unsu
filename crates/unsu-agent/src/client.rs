@@ -13,7 +13,10 @@ use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, RpcTls};
-use unsu_rpc::{Class, FORWARDED, NO_LEADER, NO_PATH, NO_SERVERS, Request, STOPPED};
+use unsu_rpc::{
+    Class, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, LEADER_LOST, NO_LEADER, NO_PATH,
+    NO_ROOM, NO_SERVERS, Request, STOPPED, TIMED_OUT,
+};
 use unsu_server::{
     Archive, BLOCKING_REPLY_BUDGET, Forward, RPC_GRPC, RawReply, SNAPSHOT_BYTE, Snapshots,
     forwarder, least_wait, longest_wait, request_body, transfer_over,
@@ -86,6 +89,30 @@ enum Lost {
     Sent(String),
 }
 
+/// What a server says that could not answer: it found no leader or lost it, or it was full (rulings
+/// M12-Q18, Q20). Those of Consul are recorded.
+const NO_ANSWER: [&str; 10] = [
+    NO_PATH,
+    NO_SERVERS,
+    STOPPED,
+    TIMED_OUT,
+    NO_ROOM,
+    FULL_FOR_ADDRESS,
+    FULL,
+    FULL_OF_BYTES,
+    // agent.md §7.2
+    "EOF",
+    // rpc.md §9.3
+    "Raft leader not found in server lookup mapping",
+];
+const NO_ANSWER_BEFORE: [&str; 3] = [
+    // `LEAVING` too
+    NO_LEADER,
+    LEADER_LOST,
+    // agent.md §7.2, rpc.md §9.3
+    "rpc error getting client: ",
+];
+
 /// Why a request has no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failed {
@@ -108,6 +135,16 @@ impl Failed {
     }
 }
 
+impl Failed {
+    /// Whether whoever asked may not read, which counts for every read of the same (ruling M12-Q20).
+    pub(crate) fn denied(&self) -> bool {
+        // Consul puts more before the second one (`snapshot.md`).
+        ["Permission denied", "ACL not found"]
+            .iter()
+            .any(|denied| self.text.contains(denied))
+    }
+}
+
 impl From<Failed> for String {
     fn from(e: Failed) -> Self {
         e.text
@@ -118,8 +155,8 @@ impl From<Failed> for String {
 impl From<String> for Failed {
     fn from(text: String) -> Self {
         let bare = text.trim_start_matches(FORWARDED);
-        // `NO_LEADER` begins `LEAVING` too.
-        let lost = bare.starts_with(NO_LEADER) || [NO_PATH, NO_SERVERS, STOPPED].contains(&bare);
+        let lost =
+            NO_ANSWER.contains(&bare) || NO_ANSWER_BEFORE.iter().any(|b| bare.starts_with(b));
         Self {
             text,
             lost,
@@ -632,6 +669,54 @@ mod tests {
         let servers = Arc::new(Servers::fixed(both()));
         let client = Client::new(net.clone(), cfg, None, Arc::clone(&servers));
         (client, net, servers)
+    }
+
+    // req: CACHE-001 (rulings M12-Q18, Q20)
+    #[test]
+    fn a_text_is_a_refusal_unless_it_says_that_nobody_could_answer() {
+        for (text, lost, denied) in [
+            (NO_LEADER, true, false),
+            (unsu_rpc::LEAVING, true, false),
+            (NO_PATH, true, false),
+            (NO_SERVERS, true, false),
+            (STOPPED, true, false),
+            (TIMED_OUT, true, false),
+            (NO_ROOM, true, false),
+            (FULL_FOR_ADDRESS, true, false),
+            (FULL, true, false),
+            (FULL_OF_BYTES, true, false),
+            (
+                "the way to the leader broke: RPC session closed",
+                true,
+                false,
+            ),
+            // of Consul
+            ("EOF", true, false),
+            (
+                "rpc error getting client: failed to get conn: x",
+                true,
+                false,
+            ),
+            (
+                "Raft leader not found in server lookup mapping",
+                true,
+                false,
+            ),
+            ("Permission denied: token lacks permission", false, true),
+            ("token does not exist: ACL not found", false, true),
+            ("Query not found", false, false),
+            ("x: No cluster leader", false, false),
+            ("RPC reply: malformed msgpack: x", false, false),
+        ] {
+            for text in [
+                text.to_owned(),
+                format!("{FORWARDED}{text}"),
+                format!("{FORWARDED}{FORWARDED}{text}"),
+            ] {
+                let failed = Failed::from(text.clone());
+                assert_eq!((failed.lost, failed.denied()), (lost, denied), "{text}");
+            }
+        }
     }
 
     // req: WIRE-002 (ruling M9-Q5)

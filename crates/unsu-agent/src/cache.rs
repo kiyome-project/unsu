@@ -17,7 +17,7 @@ use kiyome_core::Env;
 use kiyome_core::rng::below;
 use kiyome_rpc::Body;
 use serde::Deserialize;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use unsu_config::Config;
@@ -334,7 +334,9 @@ struct Place {
     told: Arc<watch::Sender<Told>>,
     /// For its key.
     _held: Held,
-    /// Ends the task that follows.
+    /// Has the task that follows ask for the present answer.
+    look: Arc<Notify>,
+    /// Ends that task.
     _end: DropGuard,
 }
 
@@ -539,10 +541,9 @@ impl Cache {
             _ => return answer,
         }
         if let Err(e) = &answer
-            && !e.lost
             && let Ok(key) = key(asked, &self.0.config.datacenter)
         {
-            self.0.refused(&key, e);
+            self.0.failed(&key, e, client);
         }
         answer
     }
@@ -600,19 +601,44 @@ impl Inner {
         self.agent.ask(request, client).await
     }
 
-    /// A server refused `key`: what is kept of it ends (rulings M12-Q18, Q19).
-    fn refused(&self, key: &Key, error: &Failed) {
-        for follows in [true, false] {
-            let place = self.lock().of(follows).take(key);
-            if let Some(place) = place {
-                place.told.send_modify(|told| told.refuse(error.clone()));
+    /// A read of `key` past what is kept of it failed. If its reader may not read, nobody may with this
+    /// token, and it ends. Any other refusal can come from the way of that call alone, as it went by the
+    /// leader: what is kept looks again, and that call decides.
+    // rulings: M12-Q18 to Q20
+    fn failed(self: &Arc<Self>, key: &Key, error: &Failed, client: SocketAddr) {
+        if error.lost {
+            return;
+        }
+        if error.denied() {
+            for follows in [true, false] {
+                let place = self.lock().of(follows).take(key);
+                if let Some(place) = place {
+                    place.told.send_modify(|told| told.refuse(error.clone()));
+                }
             }
+            return;
+        }
+        let places = self.lock();
+        if let Some(place) = places.following.all.get(key) {
+            place.look.notify_one();
+        }
+        let kept = places
+            .kept
+            .all
+            .get_key_value(key)
+            .map(|(key, _)| Arc::clone(key));
+        drop(places);
+        // There is one, so it is not entered anew.
+        if let Some((reader, _)) = kept.and_then(|key| self.enter(&key, false)) {
+            tokio::spawn(async move { reader.ask_together(client).await });
         }
     }
 
     /// The index of an entry fell, as after a restore: the calls of the others may wait with one that is
     /// above that of the state now. They are told at most once in [`EVERY`].
     // ruling: M12-Q19
+    // shortcut: all agents look at the same moments after a restore; spread them at random if that load
+    // shows in Phase 5 (ruling M12-Q20).
     fn index_fell(&self) {
         self.fell.send_if_modified(|last| {
             let is_due = last.is_none_or(|last| last.elapsed() >= EVERY);
@@ -668,12 +694,14 @@ impl Inner {
         places.last += 1;
         let (id, end) = (places.last, CancellationToken::new());
         let told = Arc::new(watch::Sender::new(Told::default()));
+        let look = Arc::<Notify>::default();
         let place = Place {
             id,
             readers: 1,
             unread_since: now,
             told: Arc::clone(&told),
             _held: held,
+            look: Arc::clone(&look),
             _end: end.clone().drop_guard(),
         };
         places.of(follows).all.insert(Arc::clone(key), place);
@@ -689,6 +717,7 @@ impl Inner {
                 calls: self.calls.clone(),
                 group: None,
                 fell: self.fell.subscribe(),
+                look,
             };
             tokio::spawn(entry.run(self.stopping.clone(), end));
         }
@@ -776,7 +805,7 @@ impl Inner {
 
     /// Asks a server for `key` alone, without an entry. A refusal ends the one there is.
     async fn past(
-        &self,
+        self: &Arc<Self>,
         key: &Key,
         index: u64,
         wait: i64,
@@ -785,9 +814,7 @@ impl Inner {
         match self.call(request(key, index, wait)?, client).await {
             Ok(reply) => Ok((reply, Hit::Miss)),
             Err(e) => {
-                if !e.lost {
-                    self.refused(key, &e);
-                }
+                self.failed(key, &e, client);
                 Err(e)
             }
         }
@@ -1054,6 +1081,7 @@ struct Entry {
     calls: Account,
     group: Option<Group>,
     fell: watch::Receiver<Option<Instant>>,
+    look: Arc<Notify>,
 }
 
 impl Entry {
@@ -1090,6 +1118,7 @@ impl Entry {
         let mut wait = WAIT;
         let mut soon: std::slice::Iter<'_, i64> = [].iter();
         let mut fell = self.fell.clone();
+        let look = Arc::clone(&self.look);
         let mut failures = 0;
         let mut last = None;
         loop {
@@ -1099,6 +1128,12 @@ impl Entry {
                 // Not from the present answer: one that came from before the restore waits after it.
                 Ok(()) = fell.changed(), if index > 0 => {
                     (index, soon) = (0, SOON.iter());
+                    continue;
+                }
+                () = look.notified(), if index > 0 => {
+                    // Not for each of many readers who fail.
+                    sleep_until(asked_at + EVERY).await;
+                    index = 0;
                     continue;
                 }
                 answer = self.ask(index, wait) => answer,
@@ -1119,7 +1154,9 @@ impl Entry {
                     };
                     let is_kept = state.stored.held.is_some();
                     let (now, before) = (state.index, last.replace(state.index));
+                    // 1 is what no longer is there, as a node that left (ruling M4c-Q148).
                     if before.is_some_and(|before| now < before)
+                        && now > 1
                         && let Some(cache) = self.cache.upgrade()
                     {
                         cache.index_fell();
@@ -1605,6 +1642,8 @@ mod tests {
         /// How many came with index 0, and how many wait now.
         plain: usize,
         waiting: usize,
+        /// The node that is asked for is not there.
+        node_gone: bool,
         /// The servers that are down.
         down: Vec<String>,
         /// How long an answer takes.
@@ -1709,12 +1748,22 @@ mod tests {
             if !slow.is_zero() {
                 sleep(slow).await;
             }
+            let of_node = method == "Catalog.NodeServices";
             let (mut said, woken) = servers.with(|w| (w.said.clone(), w.woken));
             if asked.min_query_index > 0 {
                 servers.with(|w| w.waiting += 1);
                 let _waits = Waits(servers.clone());
                 let ends = Instant::now() + unsu_server::least_wait(asked.max_query_time);
-                while said.index <= asked.min_query_index {
+                let is_over = |w: &World, said: &Said| {
+                    let (index, most) = (said.index, asked.min_query_index);
+                    // It wakes whoever saw it.
+                    if of_node && w.node_gone {
+                        most > 1
+                    } else {
+                        index > most
+                    }
+                };
+                while !servers.with(|w| is_over(w, &said)) {
                     tokio::select! {
                         _ = changed.changed() => {}
                         () = sleep_until(ends) => {
@@ -1733,6 +1782,9 @@ mod tests {
                 if w.nameless > 0 {
                     w.nameless -= 1;
                     said.index = 0;
+                }
+                if of_node && w.node_gone {
+                    said.index = 1;
                 }
                 w.error.clone()
             });
@@ -2223,6 +2275,61 @@ mod tests {
             assert!(read.is_err());
             assert_eq!(cache.figures().following, stays, "{error}");
         }
+    }
+
+    // req: CACHE-001 (ruling M12-Q20)
+    #[tokio::test(start_paused = true)]
+    async fn another_error_beside_an_entry_has_it_look_again() {
+        let entries = |cache: &Cache| {
+            let figures = cache.figures();
+            figures.following + figures.kept
+        };
+        for kept in [service("web"), query("q", "")] {
+            // The call of the entry does as well, or it does not.
+            for (goes_on, reads) in [(true, 1), (false, 100)] {
+                let (servers, cache) = start(1);
+                get(&cache, kept.clone(), Ask::default()).await.unwrap();
+                sleep(S * 2).await;
+                servers.fail(Some("a text that nobody knows"));
+                let before = servers.plain();
+                for _ in 0..reads {
+                    assert!(cache.past(kept.clone(), ME).await.is_err());
+                }
+                if goes_on {
+                    // Before the look, which comes at once.
+                    servers.fail(None);
+                }
+                sleep(S * 2).await;
+                assert_eq!(entries(&cache), usize::from(goes_on), "{goes_on}");
+                // One look for all who failed, not one for each.
+                let looks = servers.plain() - before - reads;
+                assert!((1..=2).contains(&looks), "{looks}");
+            }
+        }
+    }
+
+    // req: CACHE-001 (ruling M12-Q20)
+    #[tokio::test(start_paused = true)]
+    async fn a_node_that_goes_is_no_restore() {
+        let (servers, cache) = start(1);
+        servers.set(50);
+        let node = Request::CatalogNodeServices(Box::new(NodeSpecificRequest {
+            node: "n1".into(),
+            ..NodeSpecificRequest::default()
+        }));
+        get(&cache, node.clone(), Ask::default()).await.unwrap();
+        for i in 0..200 {
+            let request = service(&format!("s{i}"));
+            get(&cache, request, Ask::default()).await.unwrap();
+        }
+        sleep(S * 5).await;
+        let before = servers.plain();
+        servers.tell(|w| w.node_gone = true);
+        sleep(S * 10).await;
+        // The entry of the node alone looks.
+        let looks = servers.plain() - before;
+        assert!((1..=4).contains(&looks), "{looks}");
+        assert_eq!(cache.figures().following, 201);
     }
 
     impl Servers {

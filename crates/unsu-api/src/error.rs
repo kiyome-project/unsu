@@ -63,8 +63,10 @@ impl Error {
 /// leader. All others refuse it.
 fn was_proposed(text: &str) -> bool {
     // `http-api.md` §3.7: once for each server that sent it on; what the store refused
-    const BEFORE: [&str; 3] = [
+    const BEFORE: [&str; 4] = [
         "rpc error making call: ",
+        // `LEADER_LOST` of unsu-rpc
+        "the way to the leader broke: ",
         "raft apply failed: ",
         "apply failed: ",
     ];
@@ -337,6 +339,16 @@ mod tests {
             ),
             // yamux 0.14.1, `connection/stream.rs`: `write_zero_err`
             ("rpc error making call: 5a1b/3: connection is closed", true),
+            // `LEADER_LOST` of unsu-rpc
+            (
+                "rpc error making call: rpc error making call: the way to the leader broke: \
+                 stream closed before the reply",
+                true,
+            ),
+            (
+                "rpc error making call: the way to the leader broke: RPC session closed",
+                false,
+            ),
             // `CallError::Header`, `Read` and `Seq`
             ("rpc error making call: RPC header: x", true),
             ("rpc error making call: RPC reply: x", true),
