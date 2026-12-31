@@ -10,7 +10,7 @@
 
 **Requirements:** CLI-001 to CLI-004, API-007, API-009 (route and form), SEC-001 (certificates by reload), SEC-002, SEC-004, ARC-6, spec 03 (reload), spec 10 (log keys).
 
-**Sources:** `docs/protocol/agent-operations.md` (E1 to E4), `fixtures/cli/agent/`, `fixtures/server/m13/`, `config.md` §3, §9.8 and the row of the log keys, `gossip.md` §8.5, §12, §13.5, `rpc.md` §9.2, §9.13, `snapshot.md` §5, `2026-12-30-phase-2.md` (row M13, carries, exit criteria), the phase's `rulings.md` (M9-Q3, Q13, Q18 to Q21), M11-Q10, M12-Q16.
+**Sources:** `docs/protocol/agent-operations.md` (E1 to E4), `fixtures/cli/agent/`, `fixtures/server/m13/`, `config.md` §3, §9.8 and the row of the log keys, `gossip.md` §8.5, §12, §13.5, `rpc.md` §9.2, §9.13, `snapshot.md` §5, `2026-12-30-phase-2.md` (row M13, carries, exit criteria), the phase's `rulings.md` (M9-Q3, Q13, Q18 to Q21), M11-Q10, M12-Q16; `agent.md` §13.2 (H1: what the Go `api` suite wants of these routes).
 
 ---
 
@@ -30,7 +30,7 @@
 | 2 | yes | `unsu/src/agent.rs` (flags), `unsu-config/src/{keys,config,flags}.rs`: lines are added, whoever merges second takes both |
 | 3 | yes | `unsu-agent/src/local.rs`: a few lines in `maintenance` (Q12); M11 Tasks 5 to 7 work in that file |
 | 4 | done | |
-| 5 | yes | `unsu/src/agent.rs` (`run_until`), `unsu-http/src/lib.rs` (M12 Task 2 adds the cache to `Api`) |
+| 5 | yes | `unsu/src/agent.rs` (`run_until`), `unsu-http/src/lib.rs` (M12 Task 2 adds the cache to `Api`), `unsu-http/src/debug_config.rs` (two lines; Task 10 and M15 Task 2 work there too) |
 | 6 | yes | `unsu-agent/src/client.rs` (one counter; M12 Task 5 works there); `unsu/src/agent.rs`, `unsu-config/src/{keys,config}.rs` (two `telemetry` keys) |
 | 7 | yes | `unsu-http/src/lib.rs`; `docs/protocol/schema/` and the generated structs (M14 Task 2) |
 | 8 | yes | `unsu-server/src/lib.rs` (M12 Task 4); `docs/protocol/schema/` and the generated structs |
@@ -43,7 +43,7 @@
 
 One implementer: 2, 1, 3, 5, 6, 7, 8, 9; then 10, 11. With two: one takes 1, 7, 3, 9, the other 2, 5, 6, 8. Each task merges alone.
 
-Not here: `event`, `watch`, `watches`, `exec` (M14); `retry_join` with cloud providers (M15); syslog, systemd checks, pid file (Phase 5); metric names and sinks (Phase 5); `auto_reload_config` (not recorded; stays refused as a flag); ACL rights of these routes (Phase 3); other datacenters in `keyring` (with WAN federation, Task 7 says so in its answer); `debug -since`; `operator utilization` beyond its Enterprise text.
+Not here: `event`, `watch`, `watches`, `exec` (M14); `retry_join` with cloud providers (M15); syslog, systemd checks, pid file (Phase 5); metric names beyond the four of Q14, and sinks (Phase 5); `auto_reload_config` (not recorded; stays refused as a flag); ACL rights of these routes (Phase 3); other datacenters in `keyring` (with WAN federation, Task 7 says so in its answer), the join of a datacenter's servers over WAN by themselves (Phase 4); `debug -since`; `operator utilization` beyond its Enterprise text.
 
 ## Global Constraints
 
@@ -146,7 +146,9 @@ Each one is flagged for the review of this plan. *If wrong:* says what it costs 
 **The rest**
 
 - **M13-Q13 (what a reload changes):** services, checks (Q2), `log_level`, `dns_config.*` and `recursors`, `node_meta`, `limits.http_max_conns_per_client`, `discard_check_output`, certificates, keys and CAs in `tls`, `verify_incoming`. Differences: `node_meta` reaches the catalog at once, not with the next full sync; all of `dns_config`, not only the two recorded keys. Without effect, though Consul has one: `raft_snapshot_*` (openraft fixes them at the start); keys that unsu does not use yet. TLS cannot be turned on or off, only changed. **Connections that exist keep their certificate and their rights**; the guide says so.
-- **M13-Q14 (metrics):** The route has its recorded form, filled with three recorded names, one of each kind: `memberlist.node.instances`, `client.rpc`, `api.http`. `telemetry.prometheus_retention_time` and `disable_hostname` come into use, the other `telemetry` keys stay named as unused. Everything else about names is Phase 5; a dashboard that needs them does not work before.
+- **M13-Q14 (metrics):** The route has its recorded form, filled with four recorded names: `memberlist.node.instances`, `client.rpc`, `api.http`, one of each kind, and the gauge `runtime.alloc_bytes`, which the Go `api` suite looks for (`agent.md` §13.2). Rust has no count of what it has allocated, so the gauge is **the resident memory of the process** (`VmRSS`), larger than Go's figure at the same load; the guide says so. It is set at the start and once in each interval, so that every interval has it; where the system does not say it, it is missing.
+  **What stands before the name of a gauge is the host name** (`consul.HOSTNAME.runtime.alloc_bytes`), not the node name, and nothing with `disable_hostname` (`agent-operations.md` §5; `e2metrics-*.txt`: `consul.c1.…`, for c2 `consul.runtime.…`). In the recordings both names are the same, so they do not prove which it is; the run of `AgentMetrics` does, as the suite gives its nodes names of their own. *If wrong:* one argument.
+  `telemetry.prometheus_retention_time` and `disable_hostname` come into use, the other `telemetry` keys stay named as unused. Everything else about names is Phase 5; a dashboard that needs them does not work before.
 - **M13-Q15 (log keys):** `log_json`, `log_file`, `log_rotate_*` in config and flags as in §12: names (`consul.log` in a directory, `a-<nanoseconds>.log` for a full file), appending, mode 0640 (a log shipper reads it through its group, and no secret is in it), the refusals at the start. Where unsu differs, as Consul loses or deletes something there:
   - **`log_rotate_max_files` counts and deletes only what unsu's own rotation names**: `a-` and then nothing but digits before the ending. `a-b.log` is somebody else's.
   - **A rotation that fails stops nothing**: the lines go on into the file that is open; without one (its directory is gone) stderr says it once, and once a minute it is tried again. After a full disk the first line says how many are missing, and it begins at the start of a line.
@@ -159,6 +161,24 @@ Each one is flagged for the review of this plan. *If wrong:* says what it costs 
   `RegistryDigest` is written as recorded; what it is made of is not known, and unsu does not compare it. *If wrong:* `set` is refused with a text.
 - **M13-Q17 (usage):** As §11.1: whoever is asked answers from its own state. But **with `?consistent` a follower asks its leader**, as for all other reads, where Consul gives 500 by the luck of which server the agent has. `Global` counts one datacenter until WAN. *If wrong:* one condition.
 - **M13-Q18 (`check_output_max_size`):** Comes into use (Task 11), as in §14: agent and check, the smaller of the two, 4096 for a check from a file that names none, TTL checks keep the beginning and others the end; 0 and negative do not start; a reload does not change it (it is named in the warning). **The most is 1 MiB**; more counts as that, with a WARN: every output goes into the catalog of all servers. Memory is taken as the output comes, and the outputs count in the agent's 32 MiB. *If wrong:* a constant.
+
+## The Go `api` suite: which task brings which test
+
+The suite is a black box (M16, constraint "Suites of others"): no implementer opens or runs it. Before one of these tasks merges, the protocol team runs its tests by name (`fixtures/sdk/run.sh`, helped as in M16-Q3) on the branch and gives back "request, expected, got". **The task ends with its tests green.**
+
+| Task | Tests (`TestAPI_`) | What they ask (`agent.md` §13.2) |
+|---|---|---|
+| 5 | `AgentJoin` | `GET agent/self` with `DebugConfig.SerfAdvertiseAddrLAN`, then `PUT agent/join/...` |
+| 5 | `AgentLeave` | `join`, `leave`, then `agent/members` of the other |
+| 5 | `AgentForceLeave`, `AgentForceLeavePrune`, `AgentForceLeaveOptions` | `force-leave/NAME`, `?prune=1` |
+| 5 | `AgentMembersOpts` | `join/IP:PORT?wan=1` to a server of `dc2`, `members?wan=1` with a filter, a bad one is 500 |
+| 5 | `AgentMonitor`, `AgentMonitorJSON` | `monitor?loglevel=debug`, `&logjson=true` |
+| 6 | `AgentMetrics` | `metrics` with the gauge `consul.HOSTNAME.runtime.alloc_bytes` |
+| 7 | `OperatorKeyringInstallListPutRemove` | `operator/keyring` with `POST`, `GET`, `PUT`, `DELETE` |
+| 8 | `OperatorUsage` | `GET operator/usage` |
+| 11 | `AgentReload`, `AgentReload_MultiPort` | a changed service of the file is in `agent/services` after `reload`, the second with `Ports` |
+
+These are 13: Tasks 5 and 6 bring 9, 7 and 8 bring 2, 11 brings 2.
 
 ## Accepted risks
 
@@ -254,7 +274,7 @@ Done: `agent-operations.md` §11 (usage and gates between agents, in Raft and in
 
 **Requirements:** API-007, CLI-001. **Rulings:** Q7 to Q10.
 
-**Files:** Create: `crates/unsu-http/src/routes/agent/operate.rs`, `crates/unsu/src/operate.rs`, `crates/unsu-cli/src/monitor.rs`, `crates/unsu/tests/operate.rs`. Modify: `crates/unsu-http/src/{lib,guard,conventions}.rs`, `crates/unsu-server/src/{gossip_view,node}.rs`, `crates/unsu/src/agent.rs`, `crates/unsu-cli/src/{agent_ops,command}.rs`.
+**Files:** Create: `crates/unsu-http/src/routes/agent/operate.rs`, `crates/unsu/src/operate.rs`, `crates/unsu-cli/src/monitor.rs`, `crates/unsu/tests/operate.rs`. Modify: `crates/unsu-http/src/{lib,guard,conventions,debug_config}.rs`, `crates/unsu-server/src/{gossip_view,node}.rs`, `crates/unsu/src/agent.rs`, `crates/unsu-cli/src/{agent_ops,command}.rs`.
 
 **Interfaces:**
 
@@ -272,8 +292,12 @@ pub trait Operate: Send + Sync {
 
 - [ ] **Step 1: failing tests** on `e2routes-*.txt`: every request there to these four routes, with status, headers and text (`the_recorded_requests_get_their_answers`): 307 without a name, partition 400, `?wan` on a client 500, 405.
 - [ ] **Step 2: failing tests:** `the_answer_of_a_leave_arrives` (on a slow connection; the process ends with 0), `a_leave_and_a_signal_at_once`, `a_stopped_pool_answers_500`, `join_is_refused_from_outside_the_fence` and the same for each row W of the table above, one table-driven test `the_fence_holds_for_every_write`, which **takes its routes from the router**, so that a new one cannot be missed; `force_leave_releases_the_group` (M9-Q3 as amended).
+- [ ] **Step 2a: failing tests** for what the suite wants beyond the routes:
+  - `self_has_the_advertised_gossip_addresses`: `DebugConfig` has `SerfAdvertiseAddrLAN` and `SerfAdvertiseAddrWAN` in the form of the goldens (`fixtures/config/golden/addr-flags.fields`, `addr-default.fields`): `tcp://10.1.1.1:9301`, that is `advertise_addr` (WAN: `advertise_addr_wan`) with the port of the pool, never `serf_lan` (`rpc.md` §9.20).
+  - `a_server_of_another_datacenter_joins_over_wan`: two servers, `dc1` and `dc2`, each its own cluster. `PUT agent/join/IP:PORT?wan=1` with the other's WAN address is 200; both show `s1.dc1` and `s2.dc2` alive with `?wan=1`; a filter finds one of them, a bad one is 500; the LAN lists, the catalog and the Raft configuration of both are what they were.
 - [ ] **Step 3: failing tests** for monitor: `a_slow_monitor_is_told`, `logjson_false_is_text`, `the_seventeenth_waits_for_nobody` (429), `a_reader_that_left_frees_its_place`, `a_monitor_ends_with_the_agent`, `an_idle_monitor_stays` (no lines for an hour is no fault); `no_secret_leaves` over the stream.
 - [ ] **Step 4: implement.** The monitor's reader is a body of its own, not in the log's task. The request of a monitor logs nothing for each line it sends.
+  **`join?wan=1` needs no federation.** A server has its WAN pool since M4d, whose merge check asks only that every member is a server (`gossip.md` §2), and `Pool::join` takes the address as it is. So this is enough for `TestAPI_AgentMembersOpts`. What stays for Phase 4: that the servers of one datacenter join each other over WAN by themselves (`gossip.md` §2.1; the other servers of `dc1` do so only if they are joined too), `retry_join_wan`, and any call to the other datacenter.
 - [ ] **Step 5:** goldens `join-*`, `leave*`, `force-leave-*`, `members-after-*`, `monitor-*`, `gone-*` of these.
 - [ ] Commits: `feat(http): join, leave, force-leave`, `feat(http): monitor`
 
@@ -283,7 +307,7 @@ pub trait Operate: Send + Sync {
 
 **Files:** Create: `crates/unsu-telemetry/src/metrics.rs`, `crates/unsu-http/src/routes/agent/metrics.rs`. Modify: `crates/unsu-http/src/lib.rs`, `crates/unsu-agent/src/client.rs`, `crates/unsu-config/src/{keys,config}.rs`, `crates/unsu/src/agent.rs`.
 
-- [ ] **Step 1: failing tests:** `the_form_is_the_recorded_one` (keys and their order, indentation, `Timestamp`), `the_last_interval_that_is_over`, `the_first_one_grows`, `the_host_name_is_in_gauges_only`, `prometheus_only_with_retention` (three requests of §5), `the_text_is_valid_exposition` (label values with quotes and newlines), `a_path_is_a_template` (10 000 different URLs make no new series), `too_many_series_are_one`, `a_stream_gives_one_object_for_each_interval`, `a_slow_reader_gets_the_newest`; Stddev of one value is no NaN in JSON.
+- [ ] **Step 1: failing tests:** `every_interval_has_the_memory` (`runtime.alloc_bytes` above 0, right after the start too; `consul.HOST.runtime.alloc_bytes` with a host name that is not the node name; without it with `disable_hostname`), `the_form_is_the_recorded_one` (keys and their order, indentation, `Timestamp`), `the_last_interval_that_is_over`, `the_first_one_grows`, `the_host_name_is_in_gauges_only`, `prometheus_only_with_retention` (three requests of §5), `the_text_is_valid_exposition` (label values with quotes and newlines), `a_path_is_a_template` (10 000 different URLs make no new series), `too_many_series_are_one`, `a_stream_gives_one_object_for_each_interval`, `a_slow_reader_gets_the_newest`; Stddev of one value is no NaN in JSON.
 - [ ] **Step 2: implement.** Two intervals are kept, no more. A count costs one lock at most and no allocation once its series is there.
 - [ ] Commit: `feat(http): /v1/agent/metrics and its stream`
 
@@ -392,8 +416,8 @@ impl Config {
 | Watches are checked in a reload; `event`, `watch`, `exec` | M14 |
 | `acl.tokens.*` by reload | Phase 3 |
 | Gates that do something; secrets of CA and peering in `decode` | Phase 4 |
-| Metric names, sinks, `prefix_filter`; `rpc_rate`, `request_limits` and their reload; syslog; a profiler; `auto_reload_config` | Phase 5 |
-| Keyring of other datacenters | with WAN |
+| Metric names beyond the four of Q14, sinks, `prefix_filter`; `rpc_rate`, `request_limits` and their reload; syslog; a profiler; `auto_reload_config` | Phase 5 |
+| Keyring of other datacenters; the servers of a datacenter that join each other over WAN by themselves | Phase 4, with WAN |
 | `raft_snapshot_*` by reload | if openraft lets it |
 
 ## Self-review
@@ -401,5 +425,6 @@ impl Config {
 - **`agent-operations.md` §9:** 1 is Q1 to Q3; 2 and 4 are Q4 (4 also Q8); 3 is Q7; 5 is Q6; 6 is Q10; 7 is Q11; 8 is Q12. **Row M13 of the phase:** every command has a task (3, 5, 7, 8, 9, 11); log flags (2); metrics (6); encryption and keyring in `compat-mixed` (12).
 - **Asked of this plan:** the eight rulings; files shared with M11 and M12 (scope check); the anonymous reader (table, Q5); bounds and products (table).
 - **E4 is in:** §11 is Q16 and Q17 (Task 8), §12 is Q15 (2), §13 is Q2 (11), §14 is Q18 (11). No task waits for a recording any more.
-- **Input classes without a test:** two datacenters; a pool above 5 nodes in a rotation; a log file on a network drive that hangs (its own thread, so only lines are lost); clients of others that parse the 500 of `keyring` beyond its first lines.
+- **The Go `api` suite:** the 13 tests of `agent.md` §13.2 that wait for M13 each have a task (table above). They bring the bound of Phase 2 (M16-Q2), which is not reached without them.
+- **Input classes without a test:** two datacenters beyond a join and its members; a pool above 5 nodes in a rotation; a log file on a network drive that hangs (its own thread, so only lines are lost); clients of others that parse the 500 of `keyring` beyond its first lines.
 - **Names across tasks:** `Log`, `Form`, `Lines` (2) in 5; `Operate` (5) in 11; `KeyOp`, `KeyReport` (1) in 7; `Live`, `Effective`, `Config::reloaded` (10) in 11; `no_secret_leaves` (2) in 5, 7, 9, 11, 12.
