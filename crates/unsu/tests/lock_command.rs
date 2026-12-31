@@ -867,6 +867,61 @@ fn one_that_starts_while_the_others_end_is_found() {
     assert_eq!(went_on, Vec::<String>::new());
 }
 
+// req: LOCK-001: a shell blocks its signals while it starts a program, so SIGTERM ends it only after that.
+#[test]
+fn one_that_blocks_its_signals_while_it_starts_another_leaves_none() {
+    let place = Place::new();
+    let text = "echo >> \"$1\"\nsleep 0.02\nkill -0 $2 || { sleep 0.5; echo > \"$1.late\"; }\n";
+    fs::write(place.file("work"), text).unwrap();
+    // As a shell does, but it takes 0.1 s.
+    let text =
+        "use POSIX; my ($work, $log) = @ARGV; my $term = POSIX::SigSet->new(SIGTERM); my $id = $$;
+                while (1) {
+                    sigprocmask(SIG_BLOCK, $term); select(undef, undef, undef, 0.1);
+                    my $new = fork; sigprocmask(SIG_UNBLOCK, $term);
+                    exec 'timeout', '60', 'sh', $work, $log, $id if !$new;
+                    waitpid($new, 0);
+                }";
+    fs::write(place.file("starter"), text).unwrap();
+    // Each round at another moment. SIGKILL: the guard ends them.
+    let round = |signal: Signal, n: u32| {
+        let name = format!("{signal}{n}");
+        let (log, late) = (place.file(&name), place.file(&format!("{name}.late")));
+        let script = format!("exec perl F/starter F/work F/{name}");
+        let mut child = place.lock(&[&name, &script]).spawn().unwrap();
+        wait_until("the work", BOUND, || log.exists());
+        let unsu = Pid::from_raw(child.id().try_into().unwrap());
+        let guard = guard_of(unsu);
+        std::thread::sleep(TOLD + n * S / 50);
+        kill(unsu, signal).unwrap();
+        child.wait().unwrap();
+        wait_until("the end of the guard", BOUND, || !is_there(guard));
+        std::thread::sleep(S);
+        late.exists().then_some(name)
+    };
+    let some = |signal| (0..8).filter_map(|n| round(signal, n)).collect::<Vec<_>>();
+    let went_on = std::thread::scope(|scope| {
+        let by_guard = scope.spawn(|| some(Signal::SIGKILL));
+        (some(Signal::SIGTERM), by_guard.join().unwrap())
+    });
+    assert_eq!(went_on, (vec![], vec![]));
+}
+
+// req: LOCK-001: one that blocks SIGTERM for good takes nothing from the time of grace of the others.
+#[test]
+fn a_command_that_blocks_sigterm_delays_no_other() {
+    let place = Place::new();
+    let script = "sh -c 'trap \"sleep 2; echo > F/done; exit\" TERM; echo $$ > F/pid; while :; do sleep 0.1; done' & \
+                  exec env --block-signal=TERM sleep 1000";
+    let (child, unsu, ..) = place.started(&["w", script]);
+    std::thread::sleep(TOLD);
+    let began = Instant::now();
+    kill(unsu, Signal::SIGTERM).unwrap();
+    assert_eq!(ended(child).0, Some(0));
+    assert!(began.elapsed() >= 9 * S / 2, "{:?}", began.elapsed());
+    assert!(place.file("done").exists());
+}
+
 // req: LOCK-001: what comes after the first signal ends too, and one that hears no SIGTERM.
 #[test]
 fn a_deaf_command_in_a_group_of_its_own_is_killed() {

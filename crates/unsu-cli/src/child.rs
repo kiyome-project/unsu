@@ -32,9 +32,14 @@ pub(crate) const GRACE: Duration = Duration::from_secs(5);
 /// Between two looks whether anybody is left.
 const LOOK: Duration = Duration::from_millis(50);
 /// The most to wait until all have stopped before the first signal. Whoever has not stopped by then can start
-/// another process that nobody finds, and that goes on without the lock. The price: a program that hangs in
-/// the kernel, and so never stops, delays the end by this much.
+/// another process that nobody finds, and that goes on without the lock. On a busy host it took 3 s, mostly
+/// as the whole host stood still. The price: a program that hangs in the kernel, and so never stops, delays
+/// the end by this much.
 const STOP: Duration = Duration::from_secs(5);
+/// For so many looks one that blocks SIGTERM counts as one that has not stopped. Looks, not time: a host can
+/// stand still for longer than [`STOP`]. shortcut: who blocks SIGTERM for longer, and then starts a program
+/// in a group of its own, leaves it behind; if that matters, put the child into a cgroup.
+const EARLY: u32 = 100;
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
 /// there is nothing to run.
@@ -53,6 +58,8 @@ struct Process {
     parent: i32,
     group: i32,
     is_stopped: bool,
+    /// In the kernel, as one is that has started another until that runs a program.
+    is_waiting: bool,
 }
 
 impl Process {
@@ -68,6 +75,7 @@ impl Process {
         Some(Self {
             id,
             is_stopped: matches!(state, "T" | "t"),
+            is_waiting: state == "D",
             parent: fields.next()?.parse().ok()?,
             group: fields.next()?.parse().ok()?,
             start: fields.nth(16)?.parse().ok()?,
@@ -142,7 +150,8 @@ impl Tree {
     /// Sends `signals` to all of them, also to those that are stopped, when all have stopped or after
     /// `limit`.
     async fn send(&mut self, signals: &[Signal], limit: Duration) {
-        self.stop(limit).await;
+        let is_term = signals.contains(&Signal::SIGTERM);
+        self.stop(limit, is_term).await;
         for signal in signals {
             self.signal(*signal);
         }
@@ -152,19 +161,34 @@ impl Tree {
     /// Stops all of them. Else one that ends by a signal could have started another since the last look,
     /// and nobody would know whose that is. On a busy host it takes a while until a process stops; one
     /// that hangs in the kernel does not.
-    async fn stop(&mut self, limit: Duration) {
+    ///
+    /// A shell blocks its signals while it starts a program. Stopped there, it would start the program after
+    /// SIGCONT and only then end by the SIGTERM (`is_term`), and nobody would know the new one. So it has to
+    /// finish the start first.
+    async fn stop(&mut self, limit: Duration, is_term: bool) {
         let began = Instant::now();
         let mut was_quiet = false;
+        let mut looks = 0;
         loop {
             self.look();
+            looks += 1;
+            let is_early = is_term && looks <= EARLY;
+            let is_ready = |p: &Process| p.is_stopped && !(is_early && blocks_sigterm(p.id));
             let mut found = self.found.iter();
-            let is_quiet = found.all(|p| p.is_stopped || is_of_another_user(p.id));
+            let is_quiet = found.all(|p| is_ready(p) || is_of_another_user(p.id));
             // What was started before the last one stopped can be missing in the first such look.
-            if is_quiet && was_quiet || began.elapsed() >= limit {
+            if is_quiet && was_quiet || !is_early && began.elapsed() >= limit {
                 return;
             }
             was_quiet = is_quiet;
-            self.signal(Signal::SIGSTOP);
+            // One that waits in the kernel for its new program stops only when that goes on.
+            let is_held = |p: &Process| p.is_stopped || p.is_waiting || is_of_another_user(p.id);
+            let is_starting = !is_quiet && self.found.iter().all(is_held);
+            self.signal(if is_starting {
+                Signal::SIGCONT
+            } else {
+                Signal::SIGSTOP
+            });
             sleep(Duration::from_millis(5)).await;
         }
     }
@@ -198,6 +222,14 @@ impl Tree {
             }
         }
     }
+}
+
+/// Whether SIGTERM would have to wait (`proc_pid_status(5)`).
+fn blocks_sigterm(id: i32) -> bool {
+    let status = fs::read_to_string(format!("/proc/{id}/status")).unwrap_or_default();
+    let mask = status.lines().find_map(|l| l.strip_prefix("SigBlk:"));
+    let mask = mask.and_then(|m| u64::from_str_radix(m.trim(), 16).ok());
+    mask.is_some_and(|m| m & (1 << (Signal::SIGTERM as u32 - 1)) != 0)
 }
 
 fn is_of_another_user(id: i32) -> bool {
@@ -421,6 +453,7 @@ impl Run for Guard {
                 parent: 0,
                 group: 0,
                 is_stopped: false,
+                is_waiting: false,
             })
         }));
         if !told.ends_with(ENDING) {
@@ -656,7 +689,7 @@ mod tests {
             std::thread::sleep(LOOK);
         }
         let began = tokio::time::Instant::now();
-        child.tree.stop(STOP).await;
+        child.tree.stop(STOP, true).await;
         assert!(!began.elapsed().is_zero(), "it looked once");
         child.tree.signal(Signal::SIGKILL);
         child.wait().await.expect("its end");
