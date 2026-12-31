@@ -466,6 +466,9 @@ mod tests {
             }
             Ok(vec![at([127, 0, 0, 1])])
         }));
+        let told = || *net.told.lock().unwrap();
+        assert!(net.tcp("other", 0).await.is_err());
+        assert_eq!(told(), None);
         let mut runs = JoinSet::new();
         for _ in 0..1000 {
             let net = Arc::clone(&net);
@@ -477,8 +480,9 @@ mod tests {
         while let Some(run) = runs.join_next().await {
             assert!(run.unwrap().is_err());
         }
-        // The runs are over, their threads are not. The log has it, but not again and again.
-        assert!(net.told.lock().unwrap().is_some());
+        // The runs are over, their threads are not.
+        let first = told();
+        assert!(first.is_some());
         assert_eq!(net.lookups.available_permits(), 0);
         let other = tokio::task::spawn_blocking(|| 7);
         assert_eq!(
@@ -494,6 +498,8 @@ mod tests {
         drop(end);
         let later = tokio::time::timeout(Duration::from_secs(10), net.tcp("other", 0)).await;
         assert!(matches!(later, Ok(Err(DialError::Connect(..)))));
+        // The log does not have it again so soon.
+        assert_eq!(told(), first);
     }
 
     // req: CHK-002

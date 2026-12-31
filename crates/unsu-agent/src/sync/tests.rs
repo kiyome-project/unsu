@@ -1148,7 +1148,17 @@ async fn an_agent_without_the_key_runs_no_stored_script() {
         ("enable_script_checks = true", true),
     ] {
         let stored = vec![stored.clone()];
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let to = StdMutex::new(file.reopen().unwrap());
+        let log = tracing_subscriber::fmt().with_writer(to).finish();
+        let log = tracing::subscriber::set_default(log);
         let set = agent_that_runs(stored, hcl, |_| says(Status::Passing, "")).await;
+        drop(log);
+        let log = std::fs::read_to_string(file.path()).unwrap();
+        assert_eq!(
+            log.contains("stored checks that are scripts do not run"),
+            !runs
+        );
         // Never passing, not even at the start.
         let is_passing = set.agent.local().check("s").unwrap().status() == Status::Passing;
         assert_eq!(is_passing, runs);

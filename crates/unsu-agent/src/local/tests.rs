@@ -1986,13 +1986,14 @@ fn a_result_goes_through_the_thresholds() {
     assert_eq!((statuses.checks.len(), outputs.checks.len()), (1, 0));
     assert!(!is_over(&l));
     // Without room the status counts all the same.
-    let before = l.size;
     l.size = SIZE_MAX;
     after(&mut l, id, Status::Critical, "x");
+    after(&mut l, id, Status::Critical, "x");
+    // It is as long as the one before.
+    assert_eq!(state(&l, "c"), (Status::Critical, "x"));
     after(&mut l, id, Status::Critical, "long");
     assert_eq!(state(&l, "c"), (Status::Critical, ""));
     assert_eq!(l.size, SIZE_MAX - 1);
-    assert!(before > 0);
 }
 
 // req: CHK-001
