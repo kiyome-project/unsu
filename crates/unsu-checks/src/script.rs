@@ -19,10 +19,6 @@ use crate::{Plan, State, Status};
 /// How long a killed process may take to end: one that waits for a disk does not hear a signal.
 const END: Duration = Duration::from_millis(500);
 
-/// The most that is read of what a killed group had written: what a pipe holds, so that one with a session of
-/// its own cannot go on for ever.
-const REST: usize = 64 << 10;
-
 /// A program that was started, and with it its process group, whose number is that of the program.
 ///
 /// **That number can belong to nobody else as long as the program is not reaped**, and `child` is reaped in
@@ -118,12 +114,6 @@ pub(crate) async fn run(
     }
     group.kill();
     let _ = timeout(END, group.end()).await;
-    let mut part = vec![0; REST];
-    let mut rest = REST;
-    while let Ok(length @ 1..) = output.try_read(part.get_mut(..rest).unwrap_or_default()) {
-        tail.push(part.get(..length).unwrap_or_default());
-        rest -= length;
-    }
     critical(match ended {
         None => STOPS.to_owned(),
         Some(_) => timed_out(plan.timeout, tail),
