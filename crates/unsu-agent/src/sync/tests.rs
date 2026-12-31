@@ -663,6 +663,31 @@ async fn a_refused_service_waits_though_its_check_flaps() {
 
 // req: AE-001
 #[tokio::test(start_paused = true)]
+async fn a_refused_check_waits_though_it_flaps() {
+    let set = agent("").await;
+    set.put(service("web", "web", &["c"])).await;
+    sleep(S).await;
+    set.stub
+        .fails(only("Catalog.Register", Err("no".to_owned())));
+    set.stub.writes();
+    // At each second beat nothing differs from the catalog.
+    for i in 0..120 {
+        let status = [Status::Passing, Status::Critical][i % 2];
+        set.beat("c", status, "").await;
+        sleep(S).await;
+    }
+    // agent.md §8.3
+    let tries = set.stub.writes();
+    assert!((3..=8).contains(&tries.len()), "{tries:?}");
+    set.stub.heals();
+    set.beat("c", Status::Passing, "").await;
+    // Before its TTL is over.
+    sleep(S * 59 / 2).await;
+    assert_eq!(set.stub.writes(), ["put web [\"c\"]"]);
+}
+
+// req: AE-001
+#[tokio::test(start_paused = true)]
 async fn a_new_token_is_tried_at_once() {
     let set = agent("").await;
     set.stub.fails(|method, body| {

@@ -495,7 +495,10 @@ impl Agent {
             let waiting: BTreeSet<_> = state.outputs.keys().cloned().collect();
             let ops = plan(&state.local, &remote, own, &waiting);
             let still: BTreeSet<_> = ops.iter().map(refusal).collect();
-            state.refused.retain(|op, _| still.contains(op));
+            // One that is no difference for a moment, as of a check that flaps, waits all the same.
+            let now = self.now().monotonic;
+            let waits = |op: &Op, due: &mut Duration| *due > now || still.contains(op);
+            state.refused.retain(waits);
             ops
         };
         for op in ops {
