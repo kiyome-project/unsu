@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use kiyome_core::{Env, Supervisor, rng::below};
 use serde::de::DeserializeOwned;
-use tokio::sync::{Mutex, Notify, watch};
+use tokio::sync::{Mutex, Notify, mpsc, watch};
 use tracing::{debug, error, info, warn};
-use unsu_checks::Status;
+use unsu_checks::{Places, Runs, Status};
 use unsu_config::Config;
 use unsu_rpc::{NO_LEADER, NO_SERVERS, Request};
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES};
@@ -23,8 +23,11 @@ use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, Register
 
 use crate::files;
 use crate::plan::{Op, Own, Remote, plan};
+use crate::sched::{Ended, RESULTS, Scheduler};
 use crate::store::{ChangeError, Store, StoreError, Unstored, change};
-use crate::{Change, Definition, InFile, Local, Now, Refusal, Source, Target, Upstream};
+use crate::{
+    Change, Check, Definition, InFile, Local, Now, Refusal, Scripts, Source, Target, Upstream,
+};
 
 /// The least time from one full sync to the next, and with few members the most on top (`agent.md`
 /// §2.3).
@@ -41,6 +44,9 @@ const FOUND_MORE: Duration = Duration::from_secs(3);
 
 /// How often the states of checks are stored at most (ruling M9-Q7).
 const STORE_EVERY: Duration = Duration::from_secs(1);
+
+/// The least time from one sync for the new status of a check to the next (ruling M11-Q14).
+const SYNC_EVERY: Duration = Duration::from_secs(1);
 
 /// How often the log has the same trouble again (unsu value).
 const TELL_EVERY: Duration = Duration::from_secs(60);
@@ -64,6 +70,12 @@ struct State {
     beaten: BTreeMap<String, i64>,
     /// When a new output of a check goes to the catalog (`agent.md` §2.2).
     outputs: BTreeMap<String, Duration>,
+    /// The same by time.
+    outputs_due: BTreeSet<(Duration, String)>,
+    /// When the new status of a check goes to the catalog, and the first time at which the next one may.
+    status_due: Option<Duration>,
+    next_status: Duration,
+    checks: Scheduler,
     /// The writes that a server refused, as [`refusal`] calls them, and when they are tried again.
     refused: BTreeMap<Op, Duration>,
     /// The agent has stopped: nothing is changed any more.
@@ -94,7 +106,7 @@ pub struct Agent(Arc<Inner>);
 
 impl Agent {
     /// Reads `store`, adds the `definitions` of the config files, and starts to keep the catalog of
-    /// the cluster behind `upstream` in step.
+    /// the cluster behind `upstream` in step. `runs` runs the checks, so many at once as there are places.
     ///
     /// # Errors
     /// The store or a definition cannot be used. The agent must not run without them: its first sync
@@ -105,24 +117,38 @@ impl Agent {
         definitions: Vec<InFile>,
         (cfg, own): (Arc<Config>, Own),
         gossip: Gossip,
+        runs: (Arc<dyn Runs>, Places),
         env: Env,
     ) -> Result<Self, ChangeError> {
+        let scripts = Scripts::from(&*cfg);
         let now = Now::of(&**env.clock());
         let from = Arc::clone(&store);
         let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
         let mut unstored = Unstored::default();
-        let (change, warnings) =
-            files::register(&mut local, definitions, (&*cfg).into(), now, true)?;
+        let (change, warnings) = files::register(&mut local, definitions, scripts, now, true)?;
         unstored.add(&change, true);
         for warning in warnings {
             warn!("{warning}");
         }
         unstored.add(&local.settle(), true);
+        let (held, scripts_held) = local.hold_scripts(scripts);
+        unstored.add(&held, false);
+        if scripts_held > 0 {
+            // unsu text
+            warn!(
+                checks = scripts_held,
+                "stored checks that are scripts do not run, as scripts are disabled on this agent; to enable, \
+                 configure 'enable_script_checks' to true"
+            );
+        }
         unstored.store(&store, &local).await?;
         let (services, checks) = (local.services().count(), local.checks().count());
         // unsu text
         info!(services, checks, "the services and checks of this agent");
+        let (results, ended) = mpsc::channel(RESULTS);
+        let mut scheduler = Scheduler::new(runs, scripts, env.clone(), results);
+        scheduler.follow(&local.all_checks(), true);
         let agent = Self(Arc::new(Inner {
             upstream,
             store,
@@ -136,6 +162,10 @@ impl Agent {
                 unstored,
                 beaten: BTreeMap::new(),
                 outputs: BTreeMap::new(),
+                outputs_due: BTreeSet::new(),
+                status_due: None,
+                next_status: Duration::ZERO,
+                checks: scheduler,
                 refused: BTreeMap::new(),
                 ended: false,
             }),
@@ -143,10 +173,13 @@ impl Agent {
             kept: Notify::new(),
             work: Supervisor::new("agent"),
         }));
-        let (keeps, syncs) = (agent.clone(), agent.clone());
+        let (keeps, syncs, takes) = (agent.clone(), agent.clone(), agent.clone());
         let work = &agent.0.work;
         drop(work.spawn(|stop| async move {
             stop.run_until_cancelled(keeps.keep()).await;
+        }));
+        drop(work.spawn(|stop| async move {
+            stop.run_until_cancelled(takes.take(ended)).await;
         }));
         drop(work.spawn(|stop| async move {
             stop.run_until_cancelled(Box::pin(syncs.follow())).await;
@@ -249,8 +282,9 @@ impl Agent {
     pub fn counts(&self) -> BTreeMap<&'static str, String> {
         let local = self.0.seen.borrow();
         let ttls = local.checks().filter(|(_, c)| c.ttl().is_some()).count();
+        let runs = local.checks().filter(|(_, c)| c.is_run()).count();
         [
-            ("check_monitors", 0),
+            ("check_monitors", runs),
             ("check_ttls", ttls),
             ("checks", local.checks().count()),
             ("services", local.services().count()),
@@ -268,6 +302,10 @@ impl Agent {
         }
         let state = &mut *self.0.state.lock().await;
         state.ended = true;
+        state.checks.stop();
+        for (_, key) in std::mem::take(&mut state.outputs_due) {
+            state.unstored.add_check(key);
+        }
         for key in std::mem::take(&mut state.beaten).into_keys() {
             state.unstored.add_check(key);
         }
@@ -314,6 +352,7 @@ impl Agent {
                 // What was refused before is another entry now.
                 state.refused.retain(|op, _| !concerns(op, &changed));
             }
+            state.checks.follow(&changed, false);
             agent.changed(state, &changed);
             Ok(())
         });
@@ -329,16 +368,41 @@ impl Agent {
         }
     }
 
-    /// [`Self::changed`] for states of checks: an output alone waits (`agent.md` §2.2).
+    /// [`Self::changed`] for states of checks: an output alone waits (`agent.md` §2.2), and a new status for a
+    /// moment if the one before was just now.
     fn states_changed(&self, state: &mut State, change: &Change, now: Now) {
-        if !change.quiet && !change.urgent {
+        if change.urgent {
+            let due = now.monotonic.max(state.next_status);
+            state.status_due.get_or_insert(due);
+        } else if !change.quiet {
             let interval = self.0.cfg.check_update_interval;
             for key in change.checks.keys() {
-                let wait = || now.monotonic + self.drawn(interval / 2, interval);
-                state.outputs.entry(key.clone()).or_insert_with(wait);
+                if !state.outputs.contains_key(key) {
+                    let due = now.monotonic + self.drawn(interval / 2, interval);
+                    state.outputs.insert(key.clone(), due);
+                    state.outputs_due.insert((due, key.clone()));
+                }
             }
         }
-        self.changed(state, change);
+        self.0.seen.send_replace(state.local.clone());
+        self.0.kept.notify_one();
+    }
+
+    /// Takes the results of the checks that run. Never ends.
+    async fn take(self, mut ended: mpsc::Receiver<Ended>) {
+        let mut results = Vec::new();
+        while ended.recv_many(&mut results, RESULTS).await > 0 {
+            let state = &mut *self.0.state.lock().await;
+            let now = self.now();
+            let (statuses, outputs) = state.local.apply(std::mem::take(&mut results), now);
+            state.unstored.add(&statuses, false);
+            // An output alone is stored when it goes to the catalog (ruling M11-Q14).
+            for change in [statuses, outputs] {
+                if !change.is_empty() {
+                    self.states_changed(state, &change, now);
+                }
+            }
+        }
     }
 
     /// Lets the checks run out, stores their states, and says when an output is due. Never ends.
@@ -353,9 +417,20 @@ impl Agent {
                     state.unstored.add(&change, false);
                     self.states_changed(state, &change, now);
                 }
-                let waiting = state.outputs.len();
-                state.outputs.retain(|_, due| *due > now.monotonic);
-                if state.outputs.len() < waiting {
+                while let Some((due, key)) = state.outputs_due.pop_first() {
+                    if due > now.monotonic {
+                        state.outputs_due.insert((due, key));
+                        break;
+                    }
+                    state.outputs.remove(&key);
+                    if state.local.check(&key).is_some_and(Check::is_run) {
+                        state.unstored.add_check(key);
+                    }
+                    self.0.due.notify_one();
+                }
+                if state.status_due.is_some_and(|due| due <= now.monotonic) {
+                    state.status_due = None;
+                    state.next_status = now.monotonic + SYNC_EVERY;
                     self.0.due.notify_one();
                 }
                 if !state.unstored.is_empty() && now.monotonic >= next_store {
@@ -370,8 +445,8 @@ impl Agent {
                     }
                 }
                 let store = (!state.unstored.is_empty()).then_some(next_store);
-                let output = state.outputs.values().min().copied();
-                let next = [state.local.next_expiry(), store, output];
+                let output = state.outputs_due.first().map(|(due, _)| *due);
+                let next = [state.local.next_expiry(), store, output, state.status_due];
                 next.into_iter().flatten().min()
             };
             let sleep = async {
@@ -799,4 +874,4 @@ fn spread(alive: usize) -> u32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
