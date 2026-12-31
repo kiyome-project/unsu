@@ -94,13 +94,13 @@ pub(crate) fn masked(url: &str, is_good: bool) -> String {
 }
 
 /// Whether `url` can have been meant otherwise: in `http://me:12#x@h/` the port 12 is the start of a password
-/// whose `#` is not encoded.
+/// whose `#` is not encoded, and in `http://me:a@b/x@h/` the host `b` is a part of one.
 pub(crate) fn hides_a_password(url: &str) -> bool {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, path) = rest.split_at_checked(end).unwrap_or((rest, ""));
     let port = authority.rsplit(']').next().unwrap_or_default();
-    !authority.contains('@') && port.contains(':') && path.contains('@')
+    path.contains('@') && (authority.contains('@') || port.contains(':'))
 }
 
 /// The output of a program (`checks.md` §6.2): a long one behind a line that says so.
@@ -200,8 +200,13 @@ mod tests {
             ("http://me:?pw@h/", "http://me:***@h/", "http://me:***@h/"),
             (
                 "http://me:pw@h:1/a:b@c",
-                "http://me:***@h:1/a:b@c",
                 "http://me:***@c",
+                "http://me:***@c",
+            ),
+            (
+                "http://me:pw@h:1/a:b",
+                "http://me:***@h:1/a:b",
+                "http://me:***@h:1/a:b",
             ),
             ("http://me:p@w@h", "http://me:***@h", "http://me:***@h"),
             ("http://:pw@h?q", "http://:***@h?q", "http://:***@h?q"),

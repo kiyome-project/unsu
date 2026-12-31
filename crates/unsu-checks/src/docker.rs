@@ -73,7 +73,8 @@ impl Docker {
         deadline: Instant,
     ) -> State {
         let mut hasher = DefaultHasher::new();
-        (container, args).hash(&mut hasher);
+        // With the timeout: the time of another check says nothing about this one.
+        (container, args, plan.timeout).hash(&mut hasher);
         let key = hasher.finish();
         // checks.md §7: `OutputMaxSize` has no effect.
         let mut tail = Tail::new(OUTPUT_MAX);
@@ -94,9 +95,13 @@ impl Docker {
             Ok(Ok(1)) => (Status::Warning, captured(tail)),
             Ok(Ok(_)) => (Status::Critical, captured(tail)),
             Ok(Err(Failed::Why(why))) => (Status::Critical, why),
-            Ok(Err(Failed::StillRuns)) | Err(_) => {
-                (Status::Critical, timed_out(plan.timeout, tail))
+            Ok(Err(Failed::StillRuns)) => {
+                let late = timed_out(plan.timeout, tail);
+                // unsu text
+                let why = format!("{late} (the program of an earlier run has not ended)");
+                (Status::Critical, why)
             }
+            Err(_) => (Status::Critical, timed_out(plan.timeout, tail)),
         };
         State { status, output }
     }
@@ -111,17 +116,19 @@ impl Docker {
         exec: &mut Option<String>,
         tail: &mut Tail,
     ) -> Result<i64, Failed> {
-        let find = |old: &[(u64, String)]| old.iter().position(|o| o.0 == key);
         let old = {
-            let old = self.old();
-            find(&old).and_then(|i| old.get(i)).map(|o| o.1.clone())
+            // Out of the list, so that an equal check does not ask for the same one and start another beside this.
+            let mut old = self.old();
+            let at = old.iter().position(|o| o.0 == key);
+            at.map(|i| old.remove(i).1)
         };
-        if let Some(old) = old {
-            let now = self.inspect(net, &old).await?;
-            if now.is_some_and(|now| runs(&now)) {
+        if let Some(id) = old {
+            // `run` puts it back, unless it is over.
+            let id = exec.insert(id);
+            if self.inspect(net, id).await?.is_some_and(|now| runs(&now)) {
                 return Err(Failed::StillRuns);
             }
-            self.old().retain(|o| o.1 != old);
+            *exec = None;
         }
 
         let shown = short(container);
@@ -173,6 +180,7 @@ impl Docker {
         }
         loop {
             let now = self.inspect(net, id).await?;
+            // checks.md §7: `Running` does not count.
             if let Some(code) = now.as_ref().and_then(|now| now.get("ExitCode")?.as_i64()) {
                 return Ok(code);
             }
@@ -214,8 +222,9 @@ impl Docker {
             "unix" => utf8_percent_encode(host, SEGMENT).to_string(),
             _ => host.to_owned(),
         };
+        let cut = short(path);
         let failed =
-            |why: String| Failed::Why(format!("{what}: {name} \"http://{shown}{path}\": {why}"));
+            |why: String| Failed::Why(format!("{what}: {name} \"http://{shown}{cut}\": {why}"));
         let mut request = Request::new(Full::new(Bytes::from(body.unwrap_or_default())));
         *request.uri_mut() = path.parse().map_err(|_| failed("no path".to_owned()))?;
         let headers = request.headers_mut();
@@ -232,7 +241,8 @@ impl Docker {
                 let io = |e: &std::io::Error| format!("read unix {host}: read: {}", system(e));
                 Answer::on(Box::new(stream), request, io).await
             }
-            "tcp" => {
+            // One with a user is none that Docker knows, and its password would be shown.
+            "tcp" if !host.contains('@') => {
                 let tcp = dial(net, host).await.map_err(failed)?;
                 let stream: Box<dyn Stream> = tcp.stream;
                 Answer::on(stream, request, |e| lost("tcp", tcp.peer, e)).await
@@ -241,7 +251,7 @@ impl Docker {
             _ => {
                 let host = masked(&self.host, false);
                 let why = format!(
-                    "DOCKER_HOST is neither unix:// nor tcp://: {:?}",
+                    "DOCKER_HOST is neither unix://PATH nor tcp://HOST:PORT: {:?}",
                     short(&host)
                 );
                 return Err(Failed::Why(format!("{what}: {why}")));

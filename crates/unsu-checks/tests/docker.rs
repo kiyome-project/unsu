@@ -22,6 +22,8 @@ struct Fake {
     seen: Mutex<Vec<(String, bool, String)>>,
     /// The end of each exec
     ends: Mutex<HashMap<String, Instant>>,
+    /// The execs of the container `each`, and the most that ran at once
+    each: Mutex<(usize, usize)>,
 }
 
 fn frame(stream: u8, text: &[u8]) -> Vec<u8> {
@@ -61,16 +63,29 @@ impl Fake {
             ("containers", _, "stopped") => (409, text(&json!({"message": "it is not running"}))),
             ("containers", _, "angry") => (500, text(&json!({"message": "no space left"}))),
             ("containers", _, "silly") => (201, b"[]".to_vec()),
+            ("containers", _, "each") => {
+                let mut each = self.each.lock().unwrap();
+                each.0 += 1;
+                (201, text(&json!({"Id": format!("id-each-{}", each.0)})))
+            }
             ("containers", ..) => (201, text(&json!({"Id": format!("id-{who}")}))),
             (_, "start", "gone") => (409, text(&json!({"message": "it has stopped"}))),
             (_, "start", _) => {
                 let late: u32 = if kind == "late" {
                     n.parse().unwrap()
+                } else if kind == "each" {
+                    2
                 } else {
                     0
                 };
                 let end = Instant::now() + late * S;
-                self.ends.lock().unwrap().insert(who.clone(), end);
+                {
+                    let mut ends = self.ends.lock().unwrap();
+                    ends.insert(who.clone(), end);
+                    let run = ends.values().filter(|end| **end > Instant::now());
+                    let mut each = self.each.lock().unwrap();
+                    each.1 = each.1.max(run.count());
+                }
                 sleep(late * S).await;
                 let out = match kind {
                     "big" => (0..1000)
@@ -251,12 +266,18 @@ async fn failures() {
         (Status::Critical, want)
     );
 
-    let runner = local().docker_host("ssh://me:geheim@h");
-    let want = "create exec failed for container x: DOCKER_HOST is neither unix:// nor tcp://: \"ssh://me:***@h\"";
-    assert_eq!(
-        run(&runner, &check("x")).await,
-        (Status::Critical, want.to_owned())
-    );
+    for (host, shown) in [
+        ("ssh://me:geheim@h", "ssh://me:***@h"),
+        ("tcp://me:geheim@127.0.0.1:1", "tcp://me:***@127.0.0.1:1"),
+        ("tcp://geheim@127.0.0.1:1", "tcp://***@127.0.0.1:1"),
+        ("geheim@h:1", "***@h:1"),
+    ] {
+        let want = format!(
+            "create exec failed for container x: DOCKER_HOST is neither unix://PATH nor tcp://HOST:PORT: {shown:?}"
+        );
+        let got = run(&local().docker_host(host), &check("x")).await;
+        assert_eq!(got, (Status::Critical, want));
+    }
 }
 
 // req: CHK-001 (checks.md §7)
@@ -295,26 +316,48 @@ async fn docker_over_tcp() {
 async fn an_exec_that_still_runs_is_not_doubled() {
     let (_dir, fake, runner) = docker();
     let late = (Status::Critical, "Timed out (1s) running check".to_owned());
+    let text = format!("{} (the program of an earlier run has not ended)", late.1);
+    let still = (Status::Critical, text);
     let start = Instant::now();
     assert_eq!(run(&runner, &check("late-2")).await, late);
     assert!(start.elapsed() >= S && start.elapsed() < 2 * S);
     let first = ["POST /containers/late-2/exec", "POST /exec/id-late-2/start"];
     assert_eq!(fake.requests(), first);
     // It runs for another second: the next runs only ask.
-    assert_eq!(run(&runner, &check("late-2")).await, late);
-    assert_eq!(fake.requests(), ["GET /exec/id-late-2/json"]);
-    // Another command does not wait for it.
-    assert_eq!(run(&runner, &check("exit-0")).await.0, Status::Passing);
-    fake.requests();
-    sleep(S + S / 2).await;
+    for _ in 0..2 {
+        assert_eq!(run(&runner, &check("late-2")).await, still);
+        assert_eq!(fake.requests(), ["GET /exec/id-late-2/json"]);
+    }
+    // Not so one that has more time: it is another check.
     let mut long = check("late-2");
     long.timeout = 9 * S;
     assert_eq!(run(&runner, &long).await.0, Status::Passing);
-    let ask = "GET /exec/id-late-2/json";
-    assert_eq!(fake.requests(), [ask, first[0], first[1], ask]);
-    // Nothing is left of the old one.
+    fake.requests();
+    // Another command does not wait for it.
+    assert_eq!(run(&runner, &check("exit-0")).await.0, Status::Passing);
+    fake.requests();
+    // It is over by now.
     assert_eq!(run(&runner, &check("late-2")).await, late);
-    assert_eq!(fake.requests(), first);
+    let ask = "GET /exec/id-late-2/json";
+    assert_eq!(fake.requests(), [ask, first[0], first[1]]);
+    // Nothing is left of the old one.
+    sleep(S + S / 2).await;
+    assert_eq!(run(&runner, &check("late-2")).await, late);
+    assert_eq!(fake.requests(), [ask, first[0], first[1]]);
+}
+
+// req: CHK-001 (ruling M11-Q1)
+#[tokio::test]
+async fn equal_checks_have_one_exec_each() {
+    let (_dir, fake, runner) = docker();
+    let checks = [check("each"), check("each")];
+    for _ in 0..8 {
+        tokio::join!(run(&runner, &checks[0]), run(&runner, &checks[1]));
+        sleep(S / 5).await;
+    }
+    let (all, most) = *fake.each.lock().unwrap();
+    assert!(all > 2, "{all}");
+    assert_eq!(most, 2);
 }
 
 // req: CHK-001 (ruling M11-Q12)
@@ -324,6 +367,13 @@ async fn an_id_is_one_segment_of_the_path() {
     run(&runner, &check("a/../b?x#y%\r\n\u{e4}")).await;
     let want = "POST /containers/a%2F..%2Fb%3Fx%23y%25%0D%0A%C3%A4/exec";
     assert_eq!(fake.requests()[0], want);
+    // Nobody is there: the text has not all of a long one.
+    let (_, output) = run(
+        &local().docker_host("unix:///nope"),
+        &check(&"%".repeat(20_000)),
+    )
+    .await;
+    assert!(output.len() < 2000, "{}", output.len());
 }
 
 // req: CHK-001 (ruling M11-Q11)
