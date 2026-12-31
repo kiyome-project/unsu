@@ -1,5 +1,6 @@
 //! The services and checks of the config files (AE-002, `agent.md` §6, ruling M9-Q12).
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use indexmap::IndexMap;
@@ -44,6 +45,15 @@ pub(crate) fn register(
     let (mut change, mut warnings) = (Change::default(), Vec::new());
     let mut last = IndexMap::new();
     for new in defs {
+        if let Definition::Service(s) = &new.def {
+            let mut ids = HashSet::new();
+            let named = s.checks.iter().flatten().map(|c| &c.check_id);
+            for id in named.filter(|id| !id.is_empty() && !ids.insert(fold(id))) {
+                // unsu text
+                let text = "of which the last one counts";
+                warnings.push(format!("{new} has two checks with the ID {id:?}, {text}"));
+            }
+        }
         let key = (matches!(new.def, Definition::Check(_)), fold(new.def.id()));
         if let Some(old) = last.shift_remove(&key) {
             // unsu text

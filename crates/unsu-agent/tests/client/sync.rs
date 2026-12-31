@@ -1,7 +1,7 @@
 //! The catalog follows the agents, on clients and on servers (AE-001, AE-003, AGT-004).
 
 use indexmap::IndexMap;
-use unsu_agent::{Definition, Own, RedbStore, StopsAt, Store};
+use unsu_agent::{Definition, Own, RedbStore, StopsAt, Store, StoreError};
 use unsu_checks::Status;
 use unsu_state::Snapshot;
 use unsu_structs::{CheckType, Node, NodeService, RegisterRequest, ServiceDefinition};
@@ -36,16 +36,48 @@ async fn owner(
     Ok(started.await?)
 }
 
+/// The store in `dir`. A commit on a thread of its own can outlive the agent for a moment of real time,
+/// and has the file until then.
+fn open(dir: &Path) -> Result<RedbStore> {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match RedbStore::open(dir) {
+            Err(StoreError::Locked { .. }) if std::time::Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            opened => return Ok(opened?),
+        }
+    }
+}
+
 /// Those of the client agent `a` with `hcl`, which has `dir`.
 async fn of_client(a: &Agent, c: &Cluster, dir: &Path, hcl: &str) -> Result<unsu_agent::Agent> {
+    client_with(a, c, dir, hcl, open(dir)?).await
+}
+
+async fn client_with(
+    a: &Agent,
+    c: &Cluster,
+    dir: &Path,
+    hcl: &str,
+    store: impl Store + 'static,
+) -> Result<unsu_agent::Agent> {
     let cfg = config(dir, C1, &c.all(), hcl);
     let id = node_id(c, C1).ok_or("no node")?;
-    let store = RedbStore::open(dir)?;
     owner(a.client().clone().into(), a.gossip(), cfg, id, store).await
 }
 
 /// Those of server `i`.
 async fn of_server(c: &Cluster, i: usize, hcl: &str) -> Result<unsu_agent::Agent> {
+    server_with(c, i, hcl, open(&c.dir(i))?).await
+}
+
+async fn server_with(
+    c: &Cluster,
+    i: usize,
+    hcl: &str,
+    store: impl Store + 'static,
+) -> Result<unsu_agent::Agent> {
     let node = c.node(i).ok_or("no server")?;
     let dir = c.dir(i);
     let at = format!(
@@ -55,7 +87,6 @@ async fn of_server(c: &Cluster, i: usize, hcl: &str) -> Result<unsu_agent::Agent
     );
     let cfg = support::config(&dir, "", &at);
     let id = support::node_uuid(i).as_u128();
-    let store = RedbStore::open(&dir)?;
     owner(node.server().clone().into(), node.gossip(), cfg, id, store).await
 }
 
@@ -295,7 +326,7 @@ fn a_name_with_another_node_id_is_left_alone() {
             past_the_agent(a.client(), C1, "theirs").await?;
             let theirs = node(&c, C1).ok_or("no node")?.id;
             let dir = tempfile::tempdir()?;
-            let store = RedbStore::open(dir.path())?;
+            let store = open(dir.path())?;
             let cfg = config(dir.path(), C1, &c.all(), "");
             let upstream = a.client().clone().into();
             let agent = owner(upstream, a.gossip(), cfg, 0xbb, store).await?;
@@ -353,11 +384,8 @@ fn a_store_that_fails_changes_nothing() {
     with_servers(200, 1, "", |c, a| async move {
         for after in [false, true] {
             let dir = tempfile::tempdir()?;
-            let cfg = config(dir.path(), C1, &c.all(), "");
-            let id = node_id(&c, C1).ok_or("no node")?;
-            let store = StopsAt::new(RedbStore::open(dir.path())?, 2, after);
-            let upstream = a.client().clone().into();
-            let agent = owner(upstream, a.gossip(), cfg, id, store).await?;
+            let store = StopsAt::new(open(dir.path())?, 2, after);
+            let agent = client_with(&a, &c, dir.path(), "", store).await?;
             agent.register(service("one"), false).await?;
             assert!(agent.register(service("two"), false).await.is_err());
             within(S, "the first", || has(&c, C1, "one")).await?;
@@ -370,6 +398,125 @@ fn a_store_that_fails_changes_nothing() {
             within(S, "the second", || has(&c, C1, "two") == after).await?;
             agent.deregister("one").await?;
             agent.shutdown().await;
+        }
+        Ok(())
+    });
+}
+
+/// What an agent or the catalog has of the node: the port of each service and the status of each check,
+/// sorted. One that is there twice is twice in it.
+type Shown = Vec<String>;
+
+fn shown_by(agent: &unsu_agent::Agent) -> Shown {
+    let local = agent.local();
+    let services = local.services();
+    let services = services.map(|(_, s)| format!("{} {}", s.service.id, s.service.port));
+    let checks = local
+        .checks()
+        .map(|(_, c)| format!("{} {}", c.id, c.status().as_str()));
+    let mut all: Vec<_> = services.chain(checks).collect();
+    all.sort();
+    all
+}
+
+fn shown_in_catalog(c: &Cluster, name: &str) -> Shown {
+    let Some(snap) = catalog(c) else {
+        return Vec::new();
+    };
+    let services = snap
+        .instances()
+        .filter(|(n, s)| n.node == name && s.id != "consul");
+    let services = services.map(|(_, s)| format!("{} {}", s.id, s.port));
+    let checks = snap
+        .node_checks(name)
+        .filter(|c| c.check_id != "serfHealth");
+    let checks = checks.map(|c| format!("{} {}", c.check_id, c.status));
+    let mut all: Vec<_> = services.chain(checks).collect();
+    all.sort();
+    all
+}
+
+/// Longer than a state of a check waits for its commit, one second (ruling M9-Q7).
+const STORED: Duration = Duration::from_millis(1_100);
+
+/// One commit each: what `agent` has at the start and after each step that it answered. Ends with the
+/// first that fails, as nobody gets an answer from an agent that was killed.
+async fn sequence(agent: &unsu_agent::Agent) -> Vec<Shown> {
+    let web = |port| {
+        let Definition::Service(mut def) = service("web") else {
+            unreachable!()
+        };
+        def.port = port;
+        Definition::Service(def)
+    };
+    let mut seen = vec![shown_by(agent)];
+    for step in 1..=7 {
+        let done = match step {
+            1 => agent.register(web(80), false).await,
+            2 => agent.register(web(81), false).await,
+            3 => agent.register(service("db"), false).await,
+            4 => {
+                let beat = agent.update_check("web-ttl", Status::Passing, "up").await;
+                tokio::time::sleep(STORED).await;
+                beat
+            }
+            5 => agent.maintenance(Some("db"), Some("why"), true).await,
+            6 => agent.deregister("db").await,
+            _ => agent.deregister_check("web-ttl").await,
+        };
+        if done.is_err() {
+            break;
+        }
+        seen.push(shown_by(agent));
+    }
+    seen
+}
+
+// req: AGT-003, AE-001 (rulings M9-Q6 and M9-Q7)
+#[test]
+fn no_commit_point_loses_a_service() {
+    with_servers(3_000, 1, "", |c, a| async move {
+        for name in [C1.to_owned(), host(1)] {
+            let start = async |dir: &Path, commit, after| {
+                let store = StopsAt::new(open(dir)?, commit, after);
+                if name == C1 {
+                    client_with(&a, &c, dir, "", store).await
+                } else {
+                    server_with(&c, 1, "", store).await
+                }
+            };
+            let dir = tempfile::tempdir()?;
+            let whole = start(dir.path(), usize::MAX, false).await?;
+            let states = sequence(&whole).await;
+            assert_eq!(
+                states[4],
+                ["db 0", "db-ttl critical", "web 81", "web-ttl passing"]
+            );
+            assert_eq!(states.len(), 8);
+            whole.shutdown().await;
+            for commit in 1..states.len() {
+                for after in [false, true] {
+                    let what = format!("{name}, commit {commit}, after it: {after}");
+                    let dir = tempfile::tempdir()?;
+                    let agent = start(dir.path(), commit, after).await?;
+                    let seen = sequence(&agent).await;
+                    // The beat is answered before its commit.
+                    assert_eq!(seen.len(), if commit == 4 { 5 } else { commit }, "{what}");
+                    agent.shutdown().await;
+                    drop(agent);
+                    // No process is back at once: its last request to a server is done by then.
+                    tokio::time::sleep(S / 10).await;
+
+                    let agent = start(dir.path(), usize::MAX, false).await?;
+                    let want = &states[if after { commit } else { commit - 1 }];
+                    assert_eq!(&shown_by(&agent), want, "{what}");
+                    let same = || &shown_in_catalog(&c, &name) == want;
+                    if let Err(e) = within(S, &what, same).await {
+                        panic!("{e}: {:?} not {want:?}", shown_in_catalog(&c, &name));
+                    }
+                    agent.shutdown().await;
+                }
+            }
         }
         Ok(())
     });

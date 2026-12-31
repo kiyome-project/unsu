@@ -138,7 +138,7 @@ impl Agent {
         self.log().contains(text)
     }
 
-    fn has_started(&self) -> bool {
+    pub fn has_started(&self) -> bool {
         STARTED.iter().any(|s| self.has(s))
     }
 
