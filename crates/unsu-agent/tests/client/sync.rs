@@ -1,7 +1,7 @@
 //! The catalog follows the agents, on clients and on servers (AE-001, AE-003, AGT-004).
 
 use indexmap::IndexMap;
-use unsu_agent::{Definition, Own, RedbStore, StopsAt, Store};
+use unsu_agent::{Definition, Own, RedbStore, StopsAt, Store, StoreError};
 use unsu_checks::Status;
 use unsu_state::Snapshot;
 use unsu_structs::{CheckType, Node, NodeService, RegisterRequest, ServiceDefinition};
@@ -36,9 +36,23 @@ async fn owner(
     Ok(started.await?)
 }
 
+/// The store in `dir`. A commit on a thread of its own can outlive the agent for a moment of real time,
+/// and has the file until then.
+fn open(dir: &Path) -> Result<RedbStore> {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match RedbStore::open(dir) {
+            Err(StoreError::Locked { .. }) if std::time::Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            opened => return Ok(opened?),
+        }
+    }
+}
+
 /// Those of the client agent `a` with `hcl`, which has `dir`.
 async fn of_client(a: &Agent, c: &Cluster, dir: &Path, hcl: &str) -> Result<unsu_agent::Agent> {
-    client_with(a, c, dir, hcl, RedbStore::open(dir)?).await
+    client_with(a, c, dir, hcl, open(dir)?).await
 }
 
 async fn client_with(
@@ -55,7 +69,7 @@ async fn client_with(
 
 /// Those of server `i`.
 async fn of_server(c: &Cluster, i: usize, hcl: &str) -> Result<unsu_agent::Agent> {
-    server_with(c, i, hcl, RedbStore::open(&c.dir(i))?).await
+    server_with(c, i, hcl, open(&c.dir(i))?).await
 }
 
 async fn server_with(
@@ -312,7 +326,7 @@ fn a_name_with_another_node_id_is_left_alone() {
             past_the_agent(a.client(), C1, "theirs").await?;
             let theirs = node(&c, C1).ok_or("no node")?.id;
             let dir = tempfile::tempdir()?;
-            let store = RedbStore::open(dir.path())?;
+            let store = open(dir.path())?;
             let cfg = config(dir.path(), C1, &c.all(), "");
             let upstream = a.client().clone().into();
             let agent = owner(upstream, a.gossip(), cfg, 0xbb, store).await?;
@@ -370,7 +384,7 @@ fn a_store_that_fails_changes_nothing() {
     with_servers(200, 1, "", |c, a| async move {
         for after in [false, true] {
             let dir = tempfile::tempdir()?;
-            let store = StopsAt::new(RedbStore::open(dir.path())?, 2, after);
+            let store = StopsAt::new(open(dir.path())?, 2, after);
             let agent = client_with(&a, &c, dir.path(), "", store).await?;
             agent.register(service("one"), false).await?;
             assert!(agent.register(service("two"), false).await.is_err());
@@ -464,7 +478,7 @@ fn no_commit_point_loses_a_service() {
     with_servers(3_000, 1, "", |c, a| async move {
         for name in [C1.to_owned(), host(1)] {
             let start = async |dir: &Path, commit, after| {
-                let store = StopsAt::new(RedbStore::open(dir)?, commit, after);
+                let store = StopsAt::new(open(dir)?, commit, after);
                 if name == C1 {
                     client_with(&a, &c, dir, "", store).await
                 } else {
