@@ -31,8 +31,10 @@ use crate::io::{Exit, Io, Stop};
 pub(crate) const GRACE: Duration = Duration::from_secs(5);
 /// Between two looks whether anybody is left.
 const LOOK: Duration = Duration::from_millis(50);
-/// The most to wait until all have stopped before the first signal.
-const STOP: Duration = Duration::from_secs(1);
+/// The most to wait until all have stopped before the first signal. Whoever has not stopped by then can start
+/// another process that nobody finds, and that goes on without the lock. The price: a program that hangs in
+/// the kernel, and so never stops, delays the end by this much.
+const STOP: Duration = Duration::from_secs(5);
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
 /// there is nothing to run.
