@@ -107,10 +107,10 @@ fn a_key_counts_in_any_case() {
 #[test]
 fn known_unused_keys_are_listed() {
     let loaded = load(&server_hcl(
-        "dns_config {\n  use_cache = true\n}\nservice {\n  name = \"web\"\n}\nacl {\n  tokens {\n    default = \"t\"\n  }\n}",
+        "dns_config {\n  use_cache = true\n}\nacl {\n  tokens {\n    default = \"t\"\n  }\n}",
     ))
     .unwrap();
-    for key in ["dns_config.use_cache", "service", "acl.tokens.default"] {
+    for key in ["dns_config.use_cache", "acl.tokens.default"] {
         assert!(
             loaded.ignored.iter().any(|k| k == key),
             "{key}: {:?}",

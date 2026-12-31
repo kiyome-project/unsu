@@ -303,7 +303,13 @@ async fn agent_with(
     let agent = Agent::start(
         client.into(),
         Arc::clone(&store) as Arc<dyn Store>,
-        definitions,
+        definitions
+            .into_iter()
+            .map(|def| InFile {
+                file: "a".to_owned(),
+                def,
+            })
+            .collect(),
         (cfg, own),
         Gossip::default(),
         env,

@@ -63,11 +63,13 @@ impl Run for Validate {
         });
         let loaded =
             loaded.map_err(|e| Stop::Failed(format!("Config validation failed: {}", why(&e))))?;
+        let warnings = unsu_agent::check_files(loaded.definitions)
+            .map_err(|e| Stop::Failed(format!("Config validation failed: {e}")))?;
         if self.quiet {
             return Ok(Exit::Ok);
         }
         io.out(b"Configuration is valid!\n")?;
-        for warning in &loaded.warnings {
+        for warning in loaded.warnings.iter().chain(&warnings) {
             io.err(warning);
         }
         if !loaded.ignored.is_empty() {
@@ -130,7 +132,8 @@ mod tests {
             self.seen += 1;
             let differs = self.differ.iter().any(|(n, _)| *n == name);
             // The texts may differ, but not these, unless that is the reason.
-            let excused = self.differ.contains(&(name, DEPRECATED));
+            let excused = [DEPRECATED, NO_START].map(|why| self.differ.contains(&(name, why)));
+            let excused = excused.contains(&true);
             let same = (&got.0, &got.1) == (&want.0, &want.1);
             if (got == want) == differs || !(same || excused) {
                 self.wrong
@@ -145,6 +148,8 @@ mod tests {
         }
     }
 
+    /// ruling: M9-Q19
+    const NO_START: &str = "no agent starts with it";
     const IGNORED: &str = "the keys without an effect are named";
     const PLACE: &str = "a place only, as the text of a parser can quote a secret";
     const FILE: &str = "the file is named too";
@@ -176,7 +181,7 @@ mod tests {
         ("two unknown keys", FIRST),
         ("two wrong types", FIRST),
         ("an unknown key and a wrong type", FIRST),
-        ("a service with an error", IGNORED),
+        ("a service with an error", NO_START),
         ("a duration without a unit", FILE),
     ];
 
@@ -367,5 +372,30 @@ mod tests {
         assert_eq!(err, want);
         let got = unsu(&["validate", "-quiet", &path]);
         assert_eq!(got, (Exit::Ok, String::new(), String::new()));
+    }
+
+    // req: CLI-001, AE-002 (ruling M9-Q12)
+    #[test]
+    fn definitions_are_checked_as_the_agent_does() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let validate = |text: &str| {
+            let file = dir.path().join("a.hcl");
+            fs::write(&file, format!("data_dir = \"/d\"\n{text}")).expect("a file");
+            unsu(&["validate", file.to_str().expect("UTF-8")])
+        };
+        let (exit, _, err) = validate("services { name = \"a\" }\nservice { name = \"a\" }");
+        assert_eq!(exit, Exit::Ok);
+        assert!(err.contains("service \"a\" does not count: "), "{err}");
+        assert!(!err.contains("no effect"), "{err}");
+        let (exit, _, err) = validate("check { name = \"k\", service_id = \"a\", ttl = \"1m\" }");
+        assert_eq!(exit, Exit::Ok);
+        assert!(err.contains("ServiceID \"a\" does not exist"), "{err}");
+        let (exit, out, err) = validate("service { name = \"a\", check { http = \"http://x\" } }");
+        assert_eq!((exit, &*out), (Exit::Error, ""));
+        assert!(err.starts_with("Config validation failed: "), "{err}");
+        assert!(
+            err.contains("a.hcl: service \"a\": a check of the type HTTP "),
+            "{err}"
+        );
     }
 }

@@ -42,7 +42,7 @@ pub use error::ConfigError;
 pub use flags::Flags;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
-pub use services::{Services, services};
+pub use services::{CheckDefinition, Definition, InFile, Services, services};
 pub use tls::{RpcTls, https_tls, no_own_certificate, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints
@@ -108,6 +108,8 @@ pub struct Loaded {
     pub warnings: Vec<String>,
     /// Known keys that have no effect in unsu, as dotted paths (ruling M4c-Q23).
     pub ignored: Vec<String>,
+    /// The services and checks in the files, in the order in which they are read.
+    pub definitions: Vec<InFile>,
     /// The secrets that every user of this host can read, never a key itself: one line for the
     /// command line, one per config file and one per TLS key file.
     pub exposed: Vec<String>,
@@ -143,6 +145,7 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
         config,
         warnings: report.warnings,
         ignored: report.ignored.into_iter().collect(),
+        definitions: report.definitions,
         exposed: report.exposed,
     })
 }
@@ -169,10 +172,17 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     };
     // Whether the source sets the gossip key.
     let mut add = |mut later: Map, name: &str, lists: Lists, report: &mut Report| {
-        keys::check(&mut later, "", report).map_err(|e| ConfigError::Key {
+        let found = keys::check(&mut later, "", report).and_then(|()| services::take(&mut later));
+        let found = found.map_err(|e| ConfigError::Key {
             source_name: name.to_owned(),
             error: Box::new(e),
         })?;
+        report
+            .definitions
+            .extend(found.into_iter().map(|def| InFile {
+                file: name.to_owned(),
+                def,
+            }));
         let key = later.contains_key("encrypt");
         merge(&mut tree, later, lists);
         Ok::<_, ConfigError>(key)

@@ -21,9 +21,10 @@ use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VA
 use unsu_state::fold;
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
 
+use crate::files;
 use crate::plan::{Op, Own, Remote, plan};
 use crate::store::{ChangeError, Store, StoreError, Unstored, change};
-use crate::{Change, Definition, Local, Now, Refusal, Source, Target, Upstream};
+use crate::{Change, Definition, InFile, Local, Now, Refusal, Source, Target, Upstream};
 
 /// The least time from one full sync to the next, and with few members the most on top (`agent.md`
 /// §2.3).
@@ -101,7 +102,7 @@ impl Agent {
     pub async fn start(
         upstream: Upstream,
         store: Arc<dyn Store>,
-        definitions: Vec<Definition>,
+        definitions: Vec<InFile>,
         (cfg, own): (Arc<Config>, Own),
         gossip: Gossip,
         env: Env,
@@ -111,9 +112,10 @@ impl Agent {
         let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
         let mut unstored = Unstored::default();
-        for def in definitions {
-            let change = local.register(def, false, Source::File, now)?;
-            unstored.add(&change, true);
+        let (change, warnings) = files::register(&mut local, definitions, now, true)?;
+        unstored.add(&change, true);
+        for warning in warnings {
+            warn!("{warning}");
         }
         unstored.add(&local.settle(), true);
         unstored.store(&store, &local).await?;

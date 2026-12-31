@@ -68,6 +68,12 @@ fn put(agent: &Agent, path: &str, body: &Value) -> Value {
     answer.json()
 }
 
+/// A `PUT` to one of the routes of the agent itself, which answer without a body.
+fn change(agent: &Agent, path: &str, body: &Value) {
+    let answer = send(agent, "PUT", path, body.to_string().as_bytes());
+    assert_eq!((answer.status, answer.text()), (200, ""), "{path}");
+}
+
 /// The code of the answer of the agent's DNS, and the data of its records.
 fn dns(agent: &Agent, name: &str, kind: RecordType) -> (ResponseCode, Vec<RData>) {
     let mut query = Message::new(1, MessageType::Query, OpCode::Query);
@@ -226,12 +232,8 @@ fn a_service_of_a_client_agent_is_in_the_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let s = server(&dir);
     let c = client_of(&s, &[], dir.path());
-    let change = |path: &str, body: &Value| {
-        let answer = send(&c, "PUT", path, body.to_string().as_bytes());
-        assert_eq!((answer.status, answer.text()), (200, ""), "{path}");
-    };
     let web = json!({"Name": "web", "Port": 80, "Check": {"TTL": "1h"}});
-    change("/v1/agent/service/register", &web);
+    change(&c, "/v1/agent/service/register", &web);
     let status = |want: &str| {
         let found = get(&s, "/v1/health/service/web");
         let checks = found[0]["Checks"].as_array().cloned().unwrap_or_default();
@@ -240,7 +242,7 @@ fn a_service_of_a_client_agent_is_in_the_catalog() {
         check.is_some_and(|c| c["Status"] == want && c["Node"] == "c1")
     };
     wait_until("the service in the catalog", BOUND, || status("critical"));
-    change("/v1/agent/check/pass/service:web", &json!(null));
+    change(&c, "/v1/agent/check/pass/service:web", &json!(null));
     wait_until("the beat in the catalog", BOUND, || status("passing"));
     assert_eq!(get(&c, "/v1/agent/services")["web"]["Port"], 80);
     assert_eq!(get(&s, "/v1/agent/services"), json!({}));
@@ -251,12 +253,81 @@ fn a_service_of_a_client_agent_is_in_the_catalog() {
     );
     // The store in the data directory of the client.
     assert!(dir.path().join("c1/agent/state.redb").exists());
-    change("/v1/agent/service/deregister/web", &json!(null));
+    change(&c, "/v1/agent/service/deregister/web", &json!(null));
     wait_until("the catalog without it", BOUND, || {
         get(&s, "/v1/health/service/web") == json!([])
     });
     let left = get(&s, "/v1/health/node/c1");
     assert_eq!(left.as_array().unwrap().len(), 1, "{left}");
+}
+
+// req: AE-002, AE-001 (ruling M9-Q12)
+#[test]
+fn the_services_of_the_files_are_in_the_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(&dir);
+    let conf = dir.path().join("conf");
+    std::fs::create_dir(&conf).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(conf.join(name), text).unwrap();
+    write("a.hcl", "service { name = \"a\", port = 1 }");
+    write(
+        "b.json",
+        r#"{"services": [{"name": "b", "check": {"ttl": "1h", "status": "passing"}}, {"name": "A"}],
+            "check": {"name": "k", "service_id": "b", "ttl": "1h", "token": "s3cret"}}"#,
+    );
+    let arg = format!("-config-dir={}", conf.display());
+    let ids = |of: &str| {
+        let services = get(&s, "/v1/catalog/node/c1")["Services"].clone();
+        let checks = get(&s, "/v1/health/node/c1");
+        let checks = checks.as_array().unwrap().iter();
+        let mut all: Vec<_> = services.as_object().unwrap().keys().cloned().collect();
+        all.extend(checks.map(|c| c["CheckID"].as_str().unwrap().to_owned()));
+        all.retain(|id| id != "serfHealth");
+        all.sort();
+        all.join(" ") == of
+    };
+    let mut c = client_of(&s, &[&arg], dir.path());
+    wait_until("the services", BOUND, || ids("A b k service:b"));
+    assert_eq!(get(&s, "/v1/health/service/b?passing"), json!([]));
+    let warning = "a.hcl: service \"a\" does not count: ";
+    assert!(c.has(warning) && !c.has("s3cret"), "{}", c.log());
+    // Until the restart that of the API counts.
+    change(
+        &c,
+        "/v1/agent/service/register",
+        &json!({"Name": "b", "Port": 9}),
+    );
+    change(&c, "/v1/agent/service/register", &json!({"Name": "own"}));
+    wait_until("the service of the API", BOUND, || {
+        ids("A b k own service:b")
+    });
+
+    // Without a leave the node stays, and what is gone from the files goes from it.
+    c.signal(Signal::SIGKILL);
+    c.ended();
+    write("a.hcl", "");
+    write("b.json", r#"{"service": {"name": "b", "port": 2}}"#);
+    let mut c = client_of(&s, &[&arg], dir.path());
+    wait_until("the services of the new files", BOUND, || ids("b own"));
+    assert_eq!(get(&c, "/v1/agent/service/b")["Port"], 2);
+    let warning = "service \"b\" counts, and the one with this ID that was registered over the API";
+    assert!(c.has(warning), "{}", c.log());
+    c.signal(Signal::SIGKILL);
+    c.ended();
+
+    // Before anything is there.
+    write(
+        "a.hcl",
+        "check { name = \"k\", args = [\"true\"], interval = \"10s\" }",
+    );
+    let data = dir.path().join("c2");
+    let data_arg = format!("-data-dir={}", data.display());
+    let mut c = Agent::spawn(agent::ports(), &[&data_arg, &arg], dir.path());
+    let (code, log) = c.ended();
+    assert_eq!(code, Some(1), "{log}");
+    let why = "a.hcl: check \"k\": a check of the type script comes with a later version of unsu";
+    assert!(log.contains(why), "{log}");
+    assert!(!data.join("agent").exists());
 }
 
 // req: DNS-001, AGT-004

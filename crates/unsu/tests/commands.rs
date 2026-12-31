@@ -353,6 +353,20 @@ fn operator_and_services() {
     let (code, _, err) = run(line);
     assert_eq!(code, Some(1));
     assert!(err.contains("Unknown service ID \"web\""), "{err}");
+
+    let file = tmp.path().join("two.hcl");
+    let two =
+        "services { name = \"a\" }\nservices { id = \"b1\", name = \"b\", check { ttl = \"1m\" } }";
+    fs::write(&file, two).unwrap();
+    let file = file.to_str().unwrap();
+    let done = ok(&format!("services register {file}"));
+    assert_eq!(done, "Registered service: a\nRegistered service: b\n");
+    let url = format!("http://{addr}/v1/agent/checks");
+    let checks = HttpTransport::default().send("GET", &url, &BTreeMap::new(), None);
+    let checks = String::from_utf8(checks.unwrap().body).unwrap();
+    assert!(checks.contains("service:b1"), "{checks}");
+    let done = ok(&format!("services deregister {file}"));
+    assert_eq!(done, "Deregistered service: a\nDeregistered service: b1\n");
 }
 
 /// `sh -c SCRIPT`, in which `$0` is `unsu` and `$1` is `file`.

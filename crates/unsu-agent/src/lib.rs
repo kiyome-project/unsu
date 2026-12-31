@@ -3,6 +3,7 @@
 
 mod client;
 mod dial;
+mod files;
 mod local;
 mod node;
 mod plan;
@@ -12,13 +13,12 @@ mod sync;
 mod upstream;
 
 pub use client::{Client, NO_ADDRESSES};
-pub use local::{
-    Change, Check, CheckDefinition, Definition, Local, Now, Refusal, SIZE_MAX, Saved, Service,
-    Source, Target,
-};
+pub use files::check_files;
+pub use local::{Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Service, Source, Target};
 pub use node::{ClientNode, ClientOptions};
 pub use plan::{Op, Own, Remote, Unread, plan};
 pub use servers::{Choice, Group, choose};
 pub use store::{ChangeError, RedbStore, StopsAt, Store, StoreError, Unstored, change};
 pub use sync::Agent;
+pub use unsu_config::{CheckDefinition, Definition, InFile};
 pub use upstream::Upstream;

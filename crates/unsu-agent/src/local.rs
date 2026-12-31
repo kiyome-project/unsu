@@ -8,7 +8,7 @@ use imbl::OrdMap;
 use indexmap::IndexMap;
 use kiyome_core::Clock;
 use unsu_checks::{Event, State, Status, Ttl, Update};
-use unsu_config::Secret;
+use unsu_config::{CheckDefinition, Definition, Secret};
 use unsu_server::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
 use unsu_state::fold;
 use unsu_structs::go::{GoZero, Opaque, quote};
@@ -68,24 +68,6 @@ pub enum Source {
     Api,
     /// The configuration.
     File,
-}
-
-/// What is registered. Not `Debug`, as it has a token.
-pub enum Definition {
-    /// A service with its checks.
-    Service(Box<ServiceDefinition>),
-    /// A check of the node or of a service that is there.
-    Check(Box<CheckDefinition>),
-}
-
-/// The definition of a check of its own.
-pub struct CheckDefinition {
-    /// The service it is for; empty for the node.
-    pub service_id: String,
-    /// The token of its registration in the catalog.
-    pub token: String,
-    /// The check.
-    pub check: CheckType,
 }
 
 /// What a maintenance mode is for.
@@ -479,12 +461,21 @@ impl Local {
         // The size of each check that one of `checks` replaces, which goes off only then.
         let mut old: HashMap<String, usize> =
             checks.iter().map(|c| (fold(&c.check_id), 0)).collect();
-        if replace_checks {
+        if replace_checks || !api {
             let mut copies = Copies::default();
             for gone in self.checks_of(&key) {
                 let check = self.checks.get(&gone);
-                let mode = check.is_some_and(|c| matches!(c.kind, Kind::Maintenance));
-                if !mode && !old.contains_key(&gone) {
+                let goes = check.is_some_and(|c| {
+                    // ruling: M9-Q12, of a stored service that a file has too the checks of its
+                    // definition are dropped: those of the file start as it has them (agent.md §6).
+                    let of_old = if api {
+                        !old.contains_key(&gone)
+                    } else {
+                        !c.alone
+                    };
+                    of_old && matches!(c.kind, Kind::Ttl(_))
+                });
+                if goes {
                     self.put_check(&mut change, &mut copies, gone, None);
                 }
             }

@@ -8,7 +8,7 @@ use kiyome_gotypes::duration::format_go;
 use serde_json::{Value, json};
 
 use crate::tree::{Map, Node};
-use crate::{Config, Dns, Flags, Source, Sources, config, merged};
+use crate::{Config, Definition, Dns, Flags, InFile, Source, Sources, config, merged};
 
 /// Recorded fields that say nothing about the file which another field does not say.
 const NOT_READ: [&str; 9] = [
@@ -130,32 +130,44 @@ const DIFFERENT: &[(&str, Unsu, &[&str])] = &[
         ],
     ),
     (
-        "unsu does not read what a service holds, so it does not check it",
-        Accepted,
-        &[
-            "label-service",
-            "label-service-name",
-            "label-services",
-            "label-services-two",
-            "service-check-twice",
-            "service-meta-twice",
-            "twice-service-proxy",
-        ],
-    ),
-    (
-        "The same: the `service` of two files is merged, not a list",
-        Fields(r#"{"Services": {"name": "b"}}"#),
-        &["two-service"],
-    ),
-    (
-        "The same, with one name",
-        Fields(r#"{"Services": {"name": "a", "port": 1001}}"#),
-        &["two-service-same-name"],
-    ),
-    (
         "Own: a block with and without a label gives two objects, which no key that unsu reads takes",
         Accepted,
         &["opaque-label-then-plain", "opaque-plain-then-label"],
+    ),
+    (
+        "Own: in `proxy.config` a list of one stays a list, and an object an object",
+        Fields(
+            r#"{"Services": {"kind": "connect-proxy", "name": "a", "port": 1001, "proxy": {"destinationservicename": "b", "config": {"a": [1], "b": [], "c": [[1], 2], "d": [{"a": 1}, {"b": 2}], "e": [{"a": 1}, {"b": 2}], "f": [{"a": 1}, {}]}}}}"#,
+        ),
+        &["opaque-dup-lists"],
+    ),
+    (
+        "The same",
+        Fields(
+            r#"{"Services": {"kind": "connect-proxy", "name": "a", "port": 1001, "proxy": {"destinationservicename": "b", "config": {"a": [{"x": 1}, {"y": 2}, {"z": 3}], "b": [{"l": {"x": 1}}, {"l": {"y": 2}}]}}}}"#,
+        ),
+        &["opaque-dup-three"],
+    ),
+    (
+        "The same",
+        Fields(
+            r#"{"Services": {"kind": "connect-proxy", "name": "a", "port": 1001, "proxy": {"destinationservicename": "b", "config": {"a": [{"l": {"x": 1}}, {"m": {"x": 2}}], "b": 1}}}}"#,
+        ),
+        &["opaque-label-same-name"],
+    ),
+    (
+        "The same",
+        Fields(
+            r#"{"Services": {"kind": "connect-proxy", "name": "a", "port": 1001, "proxy": {"destinationservicename": "b", "config": {"a": [], "b": [1], "c": ["x"], "d": [[1]], "e": [[]], "f": [{"a": 1}], "g": [{}], "h": [[{"a": 1}]], "i": [{"a": 1}, 5]}}}}"#,
+        ),
+        &["opaque-lists"],
+    ),
+    (
+        "The same",
+        Fields(
+            r#"{"Services": {"kind": "connect-proxy", "name": "a", "port": 1001, "proxy": {"destinationservicename": "b", "config": {"a": {}, "b": {}, "c": {"d": {"e": 1}}, "f": {"g": {"h": 1}}, "i": {"j": {"k": {"l": 1}}}, "m": [{"n": {"o": 1}}, {"p": {"q": 1}}]}}}}"#,
+        ),
+        &["opaque-objects"],
     ),
     (
         "Own: a negative count of logs is out of range",
@@ -286,7 +298,11 @@ fn load_all(sources: Vec<Source>) -> Result<BTreeMap<String, Value>, String> {
     // Without the check of `load` for headers (M5-Q19): Consul takes the names of these cases,
     // which are there to test how HCL reads a name.
     let config = config::build(tree.clone(), false, &mut report.warnings);
-    Ok(fields(&config.map_err(|e| e.to_string())?, &tree))
+    Ok(fields(
+        &config.map_err(|e| e.to_string())?,
+        &tree,
+        &report.definitions,
+    ))
 }
 
 /// As [`load_all`], but the fields alone that differ from `base`.
@@ -309,41 +325,47 @@ fn at<'a>(tree: &'a Map, path: &str) -> Option<&'a Node> {
     Some(node)
 }
 
-/// `node` as the recorder writes a value. In a map without a schema a list of one is its
-/// element, and the objects inside a list hold their objects as lists of one (§3.2, "Values of
-/// a map without a schema").
-fn value(node: &Node, in_list: bool) -> Value {
+/// `node`, which is no map, as the recorder writes a value.
+fn value(node: &Node) -> Value {
     match node {
-        Node::Null => json!(null),
-        Node::Bool(b) => json!(b),
         Node::Int(i) => json!(i),
         // JSON does not tell 5 from 5.0.
         Node::Float(f) => (f.to_string().parse::<i64>()).map_or_else(|_| json!(f), |i| json!(i)),
         Node::Str(s) => json!(s.as_str()),
-        Node::List(items) => items.iter().map(|n| value(n, true)).collect(),
-        Node::Map(m) => m
-            .iter()
-            .map(|(k, v)| {
-                let v = match v {
-                    Node::List(l) if l.len() == 1 && !in_list => value(&l[0], true),
-                    Node::Map(_) if in_list => json!([value(v, true)]),
-                    _ => value(v, in_list),
-                };
-                (k.clone(), v)
-            })
-            .collect(),
+        Node::List(items) => items.iter().map(value).collect(),
+        _ => panic!("{}", node.go_type()),
     }
 }
 
 /// A service or check, recorded or read, in one form: names in lower case without `_`, without
-/// Consul's defaults, and a list of one as its element. `config` has no schema and stays.
+/// Consul's defaults and what is zero, and a list of one as its element. `config` has no schema and
+/// stays.
 fn plain(v: Value) -> Value {
     match v {
         Value::Object(o) => o
             .into_iter()
             .map(|(k, v)| (k.to_lowercase().replace('_', ""), v))
             .filter(|(k, _)| !["weights", "outputmaxsize", "destinationtype"].contains(&&**k))
-            .map(|(k, v)| if k == "config" { (k, v) } else { (k, plain(v)) })
+            .map(|(k, v)| match v {
+                v if k == "config" => (k, whole(v)),
+                Value::Number(ns) if k == "ttl" => {
+                    let ttl = std::time::Duration::from_nanos(ns.as_u64().unwrap());
+                    (k, json!(format_go(ttl)))
+                }
+                v => (k, plain(v)),
+            })
+            .filter(|(_, v)| {
+                let zero = [
+                    json!(null),
+                    json!(""),
+                    json!("0s"),
+                    json!(0),
+                    json!(false),
+                    json!([]),
+                    json!({}),
+                ];
+                !zero.contains(v)
+            })
             .collect(),
         Value::Array(mut a) if a.len() == 1 => plain(a.remove(0)),
         Value::Array(a) => a.into_iter().map(plain).collect(),
@@ -351,9 +373,22 @@ fn plain(v: Value) -> Value {
     }
 }
 
+/// JSON does not tell 5 from 5.0.
+fn whole(v: Value) -> Value {
+    match v {
+        Value::Object(o) => o.into_iter().map(|(k, v)| (k, whole(v))).collect(),
+        Value::Array(a) => a.into_iter().map(whole).collect(),
+        Value::Number(n) if n.is_f64() => {
+            let int = n.as_f64().unwrap().to_string().parse::<i64>();
+            int.map_or(Value::Number(n), |i| json!(i))
+        }
+        v => v,
+    }
+}
+
 /// The recorded fields that unsu can name, from the config and the checked tree.
 #[allow(clippy::too_many_lines)]
-fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
+fn fields(c: &Config, tree: &Map, definitions: &[InFile]) -> BTreeMap<String, Value> {
     let mut f = BTreeMap::new();
     let mut set = |name: &str, v: Value| f.insert(name.to_owned(), v);
     set("Datacenter", json!(c.datacenter));
@@ -482,7 +517,7 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
         if let Some(node) = node
             && !matches!(node, Node::Float(f) if *f < 0.0)
         {
-            set(name, value(node, true));
+            set(name, value(node));
         }
     }
     for (k, v) in &c.http_config.response_headers {
@@ -500,15 +535,14 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
     if let Some(Node::List(l)) = tree.get("watches") {
         set("Watches", l.iter().map(|_| json!({})).collect());
     }
-    for (name, list, one) in [
-        ("Services", "services", "service"),
-        ("Checks", "checks", "check"),
-    ] {
-        let mut all: Vec<Value> = Vec::new();
-        if let Some(Node::List(l)) = tree.get(list) {
-            all.extend(l.iter().map(|n| value(n, false)));
+    let (mut services, mut checks) = (Vec::new(), Vec::new());
+    for d in definitions {
+        match &d.def {
+            Definition::Service(s) => services.push(json!(s)),
+            Definition::Check(c) => checks.push(json!(c.check)),
         }
-        all.extend(tree.get(one).map(|n| value(n, false)));
+    }
+    for (name, all) in [("Services", services), ("Checks", checks)] {
         if !all.is_empty() {
             set(name, plain(json!(all)));
         }

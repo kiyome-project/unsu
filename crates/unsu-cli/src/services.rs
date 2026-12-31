@@ -1,4 +1,4 @@
-//! `unsu services` (cli.md §6.3; rulings M7-Q8, Q12 and Q19).
+//! `unsu services` (cli.md §6.3; rulings M7-Q8 and Q12).
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -133,7 +133,7 @@ impl Run for Register {
         for (done, service) in all.iter().enumerate() {
             let name = field(service, "Name");
             let sent = client.service_register(service, dc.as_deref()).await;
-            sent.map_err(|e| refused("registering", name, "/v1/catalog/register", &e))?;
+            sent.map_err(|e| refused("registering", name, &e))?;
             let note = format!("{} of {count} services were registered", done + 1);
             io.written(
                 &format!("Registered service: {}", unsu_api::escape(name)),
@@ -171,7 +171,7 @@ impl Run for Deregister {
         if count == 0 {
             io.err(NO_SERVICE);
         }
-        let failed = |name: &str, e| refused("deregistering", name, "/v1/catalog/deregister", &e);
+        let failed = |name: &str, e| refused("deregistering", name, &e);
         for (id, name) in &all {
             check_service_id(id).map_err(|e| failed(name, e))?;
         }
@@ -204,17 +204,8 @@ fn both(what: &str) -> Stop {
     ))
 }
 
-fn refused(what: &str, name: &str, instead: &str, e: &Error) -> Stop {
-    let more = match e {
-        // ruling: M7-Q19. unsu text
-        Error::Status {
-            code: 404, body, ..
-        } if body.starts_with("Invalid URL path") => format!(
-            "unsu servers do not take services of an agent yet: ask a Consul agent, or use {instead}"
-        ),
-        _ => String::new(),
-    };
-    Stop::write_and(&format!("Error {what} service {}: ", quote(name)), e, &more)
+fn refused(what: &str, name: &str, e: &Error) -> Stop {
+    Stop::write(&format!("Error {what} service {}", quote(name)), e)
 }
 
 /// All services in the files, before anything is sent, and the checks beside them.

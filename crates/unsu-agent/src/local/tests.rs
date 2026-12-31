@@ -58,12 +58,6 @@ pub(crate) fn put(l: &mut Local, def: impl Into<Definition>) -> Result<Change, R
     l.register(def.into(), false, Source::Api, at(0))
 }
 
-impl From<ServiceDefinition> for Definition {
-    fn from(def: ServiceDefinition) -> Self {
-        Self::Service(Box::new(def))
-    }
-}
-
 /// The text of a refusal with 400.
 fn refused(l: &mut Local, def: impl Into<Definition>) -> String {
     let size = l.size;

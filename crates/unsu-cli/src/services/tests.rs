@@ -236,25 +236,6 @@ fn golden_cases() {
     }
 }
 
-// req: CLI-003 (ruling M7-Q19): an unsu server has no such route.
-#[test]
-fn an_unsu_server_does_not_take_services() {
-    let body = "Invalid URL path: not a recognized HTTP API endpoint\n";
-    let answer = || vec![Some((404, body.to_owned()))];
-    for (args, instead) in [
-        (&["register", "-name=a"][..], "/v1/catalog/register"),
-        (&["deregister", "-id=a"], "/v1/catalog/deregister"),
-    ] {
-        let (ran, out) = services(args, answer());
-        assert_eq!((ran.exit, &*out), (Exit::Error, ""));
-        let want = format!(
-            "unsu servers do not take services of an agent yet: ask a Consul agent, or use {instead}"
-        );
-        assert_eq!(ran.err.lines().nth(1), Some(&*want), "{}", ran.err);
-        assert_eq!(ran.err.lines().count(), 2);
-    }
-}
-
 // req: CLI-003 (rulings M7-Q12 and Q15)
 #[test]
 fn a_write_whose_end_nobody_sees() {

@@ -729,11 +729,13 @@ impl Agent {
         if let Err(e) = unsu_sys::raise_open_files() {
             warn!("cannot raise the soft limit of open files to the hard one: {e}");
         }
-        let config = Arc::new(loaded.config);
+        let (config, definitions) = (Arc::new(loaded.config), loaded.definitions);
         let dir = config.data_dir.as_deref();
         // Before anything is written or a port is bound.
         let tls = unsu_config::https_tls(&config)?;
         Dns::check(&config)?;
+        // The start of the services says the warnings.
+        unsu_agent::check_files(definitions.clone())?;
         // Before the node ID is there, which tells the store that the agent has run before.
         let of = dir.ok_or(StartError::NoDataDir)?;
         let store =
@@ -764,8 +766,6 @@ impl Agent {
         let own = Own::new(&config, id);
         let node = Box::pin(opts.start(sockets, env.clone())).await?;
         let node = node.map_err(|e| named(e, dir))?;
-        // shortcut: `service` and `check` of the config files have no effect, until M9 Task 10.
-        let definitions = Vec::new();
         let (upstream, about) = (node.upstream(), (Arc::clone(&config), own));
         let own = unsu_agent::Agent::start(
             upstream,

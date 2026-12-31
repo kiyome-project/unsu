@@ -3263,6 +3263,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "unsu-agent",
  "unsu-api",
  "unsu-config",
  "unsu-structs",

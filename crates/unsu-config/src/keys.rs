@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::config::parse_duration;
 use crate::error::ConfigError;
+use crate::services::InFile;
 use crate::tree::{Map, Node};
 
 /// The value a key takes. `Any` is a key with no stated type. The type names
@@ -254,10 +255,10 @@ const KEYS: &[Key] = &[
     Key("performance.enable_xds_load_balancing", Ty::Bool, I),
     Key("ui", Ty::Bool, I),
     // §6: service, check and watch definitions
-    Key("service", Ty::Obj, I),
-    Key("services", Ty::Objs, I),
-    Key("check", Ty::Obj, I),
-    Key("checks", Ty::Objs, I),
+    Key("service", Ty::Obj, U),
+    Key("services", Ty::Objs, U),
+    Key("check", Ty::Obj, U),
+    Key("checks", Ty::Objs, U),
     Key("watches", Ty::Objs, I),
     // §5.8: http_config
     Key("http_config.allow_write_http_from", Ty::List, U),
@@ -308,6 +309,8 @@ pub(crate) struct Report {
     pub(crate) warnings: Vec<String>,
     pub(crate) ignored: BTreeSet<String>,
     pub(crate) exposed: Vec<String>,
+    /// The services and checks, which are in no tree.
+    pub(crate) definitions: Vec<InFile>,
 }
 
 /// Checks every key of `map` (below `prefix`) against the table and gives it the form that
