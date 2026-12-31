@@ -210,6 +210,8 @@ fn keep_their_own(seen: support::capture::Logs) {
                 let has = |text: &str| l.contains(text);
                 has("removed from the catalog") && has("service foreign") && has(name)
             };
+            // Said once the answer is there, a moment after the catalog has it.
+            within(S, "its line", || seen.lines().iter().any(|l| of(&l))).await?;
             assert_eq!(seen.lines().iter().filter(of).count(), 1, "{name}");
         }
         assert!(whole());
@@ -439,6 +441,9 @@ fn shown_in_catalog(c: &Cluster, name: &str) -> Shown {
 /// Longer than a state of a check waits for its commit, one second (ruling M9-Q7).
 const STORED: Duration = Duration::from_millis(1_100);
 
+/// The most from the start of an agent to the end of its second full sync (ruling M9-Q22).
+const TWICE: Duration = Duration::from_secs(25);
+
 /// One commit each: what `agent` has at the start and after each step that it answered. Ends with the
 /// first that fails, as nobody gets an answer from an agent that was killed.
 async fn sequence(agent: &unsu_agent::Agent) -> Vec<Shown> {
@@ -450,18 +455,26 @@ async fn sequence(agent: &unsu_agent::Agent) -> Vec<Shown> {
         Definition::Service(def)
     };
     let mut seen = vec![shown_by(agent)];
-    for step in 1..=7 {
+    for step in 1..=8 {
         let done = match step {
             1 => agent.register(web(80), false).await,
             2 => agent.register(web(81), false).await,
             3 => agent.register(service("db"), false).await,
             4 => {
                 let beat = agent.update_check("web-ttl", Status::Passing, "up").await;
+                // Stored at once, the next one after its second.
+                tokio::time::sleep(S / 10).await;
+                beat
+            }
+            5 => {
+                let beat = agent
+                    .update_check("web-ttl", Status::Critical, "down")
+                    .await;
                 tokio::time::sleep(STORED).await;
                 beat
             }
-            5 => agent.maintenance(Some("db"), Some("why"), true).await,
-            6 => agent.deregister("db").await,
+            6 => agent.maintenance(Some("db"), Some("why"), true).await,
+            7 => agent.deregister("db").await,
             _ => agent.deregister_check("web-ttl").await,
         };
         if done.is_err() {
@@ -492,7 +505,7 @@ fn no_commit_point_loses_a_service() {
                 states[4],
                 ["db 0", "db-ttl critical", "web 81", "web-ttl passing"]
             );
-            assert_eq!(states.len(), 8);
+            assert_eq!(states.len(), 9);
             whole.shutdown().await;
             for commit in 1..states.len() {
                 for after in [false, true] {
@@ -500,18 +513,18 @@ fn no_commit_point_loses_a_service() {
                     let dir = tempfile::tempdir()?;
                     let agent = start(dir.path(), commit, after).await?;
                     let seen = sequence(&agent).await;
-                    // The beat is answered before its commit.
-                    assert_eq!(seen.len(), if commit == 4 { 5 } else { commit }, "{what}");
+                    // The beats are answered before their commits.
+                    let answered = if matches!(commit, 4 | 5) { 6 } else { commit };
+                    assert_eq!(seen.len(), answered, "{what}");
                     agent.shutdown().await;
                     drop(agent);
-                    // No process is back at once: its last request to a server is done by then.
-                    tokio::time::sleep(S / 10).await;
 
+                    // Back at once: a server can still take the last write of the one before.
                     let agent = start(dir.path(), usize::MAX, false).await?;
                     let want = &states[if after { commit } else { commit - 1 }];
                     assert_eq!(&shown_by(&agent), want, "{what}");
                     let same = || &shown_in_catalog(&c, &name) == want;
-                    if let Err(e) = within(S, &what, same).await {
+                    if let Err(e) = within(TWICE, &what, same).await {
                         panic!("{e}: {:?} not {want:?}", shown_in_catalog(&c, &name));
                     }
                     agent.shutdown().await;

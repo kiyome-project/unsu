@@ -397,6 +397,9 @@ impl Agent {
     async fn follow(self) {
         // The agent can have written until it was started again.
         let mut wrote = self.now().monotonic;
+        // So a server can take such a write after the first sync has read: one more (ruling M9-Q22).
+        let more = LAGS * spread(self.0.gossip.alive());
+        let mut second = Some(wrote + self.drawn(LAGS, more));
         // The start alone is no trouble: an agent that has just begun may know no server yet.
         let (mut told, mut took_over) = (Some(wrote), false);
         let upstream = &self.0.upstream;
@@ -404,6 +407,8 @@ impl Agent {
         let mut user_restores = upstream.server().map(Server::restores);
         loop {
             let asked = is_ready(upstream.found());
+            let begun = self.now().monotonic;
+            second = second.filter(|at| *at > begun);
             let ended = self.sync(&mut wrote).await;
             let failed = ended.is_err();
             match ended {
@@ -425,7 +430,10 @@ impl Agent {
                     }
                 }
             }
-            let wait = self.wait(failed).await;
+            let mut wait = self.wait(failed).await;
+            if let Some(at) = second.filter(|_| !failed) {
+                wait = wait.min(at.saturating_sub(self.now().monotonic));
+            }
             // Not if there was somebody all the time, who does not answer.
             let found = async {
                 if failed && !(asked && is_ready(upstream.found())) {
