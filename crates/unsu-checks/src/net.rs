@@ -234,7 +234,7 @@ pub(crate) async fn open(
     };
     // `dial` has taken it apart too.
     let host = split(addr).map_or(addr, |(host, _)| host);
-    let stream = timeout_at(deadline, tls.connect(how, host, alpn, tcp)).await;
+    let stream = timeout_at(deadline, tls.connect(how, host, alpn, true, tcp)).await;
     let late = |_| not(Step::Tls, true)("context deadline exceeded".to_owned());
     let stream = stream.map_err(late)?.map_err(not(Step::Tls, false))?;
     let alpn = stream.get_ref().1.alpn_protocol().map(<[u8]>::to_vec);

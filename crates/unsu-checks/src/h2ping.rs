@@ -12,7 +12,7 @@ use h2::client::{Builder, Connection, SendRequest};
 use h2::{Ping, Reason};
 use tokio::time::{Instant, timeout_at};
 
-use crate::net::{First, Opened, Seen, lost, open};
+use crate::net::{First, Opened, Seen, open};
 use crate::out::short;
 use crate::tls::{Connector, tls_error};
 use crate::{Net, State, Status, Tls};
@@ -30,14 +30,10 @@ pub(crate) struct Http2 {
     /// The first bytes that came.
     first: First,
     peer: SocketAddr,
-    is_tls: bool,
 }
 
 impl Http2 {
-    pub(crate) async fn new(
-        opened: Opened,
-        is_tls: bool,
-    ) -> Result<(Self, SendRequest<Bytes>), h2::Error> {
+    pub(crate) async fn new(opened: Opened) -> Result<(Self, SendRequest<Bytes>), h2::Error> {
         let (seen, first) = Seen::new(opened.stream);
         let mut builder = Builder::new();
         builder
@@ -52,7 +48,6 @@ impl Http2 {
             over: None,
             first,
             peer: opened.peer,
-            is_tls,
         };
         Ok((http2, send))
     }
@@ -104,18 +99,14 @@ impl Http2 {
         }
         // Whoever asks can hear of the end later than the connection.
         let end = self.over.as_ref().and_then(|o| o.as_ref().err());
-        let e = match end {
-            Some(end) if e.reason() == Some(Reason::NO_ERROR) => end,
-            _ => e,
-        };
+        let e = end.unwrap_or(e);
         let io = e.get_io().or_else(|| end.and_then(h2::Error::get_io));
         match io {
             // h2's own error for an end without a goodbye
             Some(io) if io.raw_os_error().is_none() && io.kind() == ErrorKind::BrokenPipe => {
                 "EOF".to_owned()
             }
-            Some(io) if self.is_tls => tls_error(self.peer, io),
-            Some(io) => lost("tcp", self.peer, io),
+            Some(io) => tls_error(self.peer, io),
             // unsu text
             None => match e.reason() {
                 Some(Reason::NO_ERROR) => "EOF".to_owned(),
@@ -156,7 +147,7 @@ async fn ping(
     let opened = opened.map_err(|not| format!("Failed to dial to {addr}: {}", not.why))?;
     let failed = |why: &str| format!("HTTP2 ping failed: {why}");
     let late = |_| failed("context deadline exceeded");
-    let http2 = timeout_at(deadline, Http2::new(opened, how.is_some())).await;
+    let http2 = timeout_at(deadline, Http2::new(opened)).await;
     let http2 = http2.map_err(late)?;
     let (mut http2, send) = http2.map_err(|e| failed(short(&e.to_string())))?;
     let Some(mut pings) = http2.conn.ping_pong() else {

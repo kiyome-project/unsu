@@ -32,6 +32,8 @@ pub struct TlsFiles {
 /// Makes connections with TLS.
 pub(crate) struct Connector {
     config: ClientConfig,
+    /// Without the agent's own certificate.
+    without: ClientConfig,
     verifier: Arc<Verifier>,
 }
 
@@ -62,30 +64,41 @@ impl Connector {
             .map_err(io::Error::other)?
             .dangerous()
             .with_custom_certificate_verifier(verifier.clone());
-        let mut config = match files.own {
-            Some((chain, key)) => config
-                .with_client_auth_cert(chain, key)
-                .map_err(io::Error::other)?,
-            None => config.with_no_client_auth(),
-        };
+        let mut without = config.clone().with_no_client_auth();
         // A connection that goes on with an old session does not show its certificate again.
-        config.resumption = Resumption::disabled();
-        Ok(Self { config, verifier })
+        without.resumption = Resumption::disabled();
+        let config = match files.own {
+            Some((chain, key)) => {
+                let own = config.with_client_auth_cert(chain, key);
+                let mut own = own.map_err(io::Error::other)?;
+                own.resumption = Resumption::disabled();
+                own
+            }
+            None => without.clone(),
+        };
+        Ok(Self {
+            config,
+            without,
+            verifier,
+        })
     }
 
-    /// The handshake on `tcp`, a connection to `host`; `alpn` is offered. The error is what a check says.
+    /// The handshake on `tcp`, a connection to `host`; `alpn` is offered, and the agent's certificate shown if
+    /// it `is_own`. The error is what a check says.
     pub(crate) async fn connect(
         &self,
         tls: &Tls,
         host: &str,
         alpn: Option<&[u8]>,
+        is_own: bool,
         tcp: Tcp,
     ) -> Result<TlsStream<Box<dyn Stream>>, String> {
         let name = if tls.name.is_empty() { host } else { &tls.name };
         // unsu text
         let name = ServerName::try_from(name.to_owned())
             .map_err(|_| format!("tls: {:?} is no name of a server", short(name)))?;
-        let mut config = self.config.clone();
+        let config = if is_own { &self.config } else { &self.without };
+        let mut config = config.clone();
         config.alpn_protocols = alpn.map(<[u8]>::to_vec).into_iter().collect();
         if tls.skip_verify {
             let verifier = Verifier {

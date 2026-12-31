@@ -16,6 +16,7 @@ use http::{HeaderMap, Response};
 
 use serde_json::json;
 
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UdpSocket;
 use tokio::time::{Instant, sleep};
 use unsu_checks::{Runner, Status, System, TlsFiles};
@@ -452,4 +453,73 @@ async fn udp_that_is_silent_is_critical_and_runs_again() {
         assert_eq!(target.try_recv_from(&mut [0]).unwrap().0, 0);
         assert!(target.try_recv_from(&mut [0]).is_err());
     }
+}
+
+/// The frames of HTTP/2 in what a client sent behind its preface: their kinds and flags, and what is in them.
+fn frames(sent: &[u8]) -> Vec<(u8, u8, Vec<u8>)> {
+    let mut rest = sent
+        .strip_prefix(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        .unwrap_or_default();
+    let mut all = Vec::new();
+    while let Some((head, more)) = rest.split_at_checked(9) {
+        let length = usize::from(head[1]) << 8 | usize::from(head[2]);
+        let Some((data, more)) = more.split_at_checked(length) else {
+            break;
+        };
+        all.push((head[3], head[4], data.to_vec()));
+        rest = more;
+    }
+    all
+}
+
+// req: CHK-001 (checks.md §5.4)
+#[tokio::test(start_paused = true)]
+async fn one_ping_and_a_goodbye() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let (seen, bad) = (Arc::clone(&sent), frame(4, 0, 0, &[0; 5]));
+    let net = Fake::new(
+        move |port| {
+            let (seen, bad) = (Arc::clone(&seen), bad.clone());
+            let serve = Port::Served(Arc::new(move |mut stream, _| {
+                let (seen, bad) = (Arc::clone(&seen), bad.clone());
+                Box::pin(async move {
+                    let hello = if port == 1 { frame(4, 0, 0, &[]) } else { bad };
+                    stream.write_all(&hello).await.unwrap();
+                    let mut has_answered = false;
+                    let mut part = [0; 1024];
+                    while let Ok(length @ 1..) = stream.read(&mut part).await {
+                        seen.lock().unwrap().extend_from_slice(&part[..length]);
+                        let frames = frames(&seen.lock().unwrap());
+                        let ping = frames.iter().find(|f| f.0 == 6);
+                        if let Some((_, _, data)) = ping.filter(|_| !has_answered) {
+                            has_answered = true;
+                            stream.write_all(&frame(6, 1, 0, data)).await.unwrap();
+                        }
+                    }
+                })
+            }));
+            (serve, None)
+        },
+        |_, _| Vec::new(),
+    );
+    let runner = runner(&net);
+    let mut plan =
+        json!({"H2PING": "h:1", "H2PingUseTLS": false, "Interval": "5s", "Timeout": "2s"});
+    let start = Instant::now();
+    assert_eq!(run(&runner, &common::plan(&plan)).await.0, Status::Passing);
+    assert!(start.elapsed() < S);
+    sleep(S).await;
+    let kinds: Vec<_> = frames(&sent.lock().unwrap())
+        .iter()
+        .map(|f| (f.0, f.1))
+        .collect();
+    assert_eq!(kinds.iter().filter(|k| k.0 == 6).count(), 1, "{kinds:?}");
+    // GOAWAY
+    assert_eq!(kinds.last(), Some(&(7, 0)));
+    // What the connection ended with counts, not that it ended.
+    plan["H2PING"] = json!("h:2");
+    let want =
+        "HTTP2 ping failed: http2: connection error detected: unspecific protocol error detected";
+    let got = run(&runner, &common::plan(&plan)).await;
+    assert_eq!(got, (Status::Critical, want.to_owned()));
 }

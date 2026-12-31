@@ -72,12 +72,12 @@ pub(crate) fn system(e: &io::Error) -> String {
     first.into_iter().chain(chars).collect()
 }
 
-/// `url` with `***` for its password (ruling M11-Q12). Of one that `is_good` for nothing nobody knows
-/// where its password ends, so more than that can be gone.
+/// `url` with `***` for its password, and for a user that stands alone: it can be a token (ruling M11-Q12). Of
+/// one that `is_good` for nothing nobody knows where its password ends, so more than that can be gone.
 pub(crate) fn masked(url: &str, is_good: bool) -> String {
     let start = url.find("://").map_or(0, |i| i + 3);
     let (scheme, rest) = url.split_at_checked(start).unwrap_or((url, ""));
-    let end = if is_good {
+    let end = if is_good && !hides_a_password(url) {
         rest.find(['/', '?', '#']).unwrap_or(rest.len())
     } else {
         rest.len()
@@ -88,8 +88,18 @@ pub(crate) fn masked(url: &str, is_good: bool) -> String {
     };
     match user.split_once(':') {
         Some((user, _)) => format!("{scheme}{user}:***@{host}{path}"),
-        None => url.to_owned(),
+        None => format!("{scheme}***@{host}{path}"),
     }
+}
+
+/// Whether `url` can have been meant otherwise: in `http://me:12#x@h/` the port 12 is the start of a password
+/// whose `#` is not encoded.
+pub(crate) fn hides_a_password(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at_checked(end).unwrap_or((rest, ""));
+    let port = authority.rsplit(']').next().unwrap_or_default();
+    !authority.contains('@') && port.contains(':') && path.contains('@')
 }
 
 #[cfg(test)]
@@ -146,8 +156,13 @@ mod tests {
     #[test]
     fn a_password_is_masked() {
         for (url, good, bad) in [
-            ("http://h/x@y:z", "http://h/x@y:z", "http://h/x@y:z"),
-            ("http://me@h:1/", "http://me@h:1/", "http://me@h:1/"),
+            ("http://h/x@y:z", "http://h/x@y:z", "http://***@y:z"),
+            ("http://[::1]/x@y", "http://[::1]/x@y", "http://[:***@y"),
+            ("http://me@h:1/", "http://***@h:1/", "http://***@h:1/"),
+            // A password that is not encoded, behind what looks like a port
+            ("http://me:12#pw@h/", "http://me:***@h/", "http://me:***@h/"),
+            ("http://me:12/pw@h/", "http://me:***@h/", "http://me:***@h/"),
+            ("http://me:?pw@h/", "http://me:***@h/", "http://me:***@h/"),
             (
                 "http://me:pw@h:1/a:b@c",
                 "http://me:***@h:1/a:b@c",
@@ -155,7 +170,7 @@ mod tests {
             ),
             ("http://me:p@w@h", "http://me:***@h", "http://me:***@h"),
             ("http://:pw@h?q", "http://:***@h?q", "http://:***@h?q"),
-            ("me:p/w@h:1/x", "me:p/w@h:1/x", "me:***@h:1/x"),
+            ("me:p/w@h:1/x", "me:***@h:1/x", "me:***@h:1/x"),
         ] {
             assert_eq!(masked(url, true), good);
             assert_eq!(masked(url, false), bad);

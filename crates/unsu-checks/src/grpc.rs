@@ -109,7 +109,7 @@ async fn ask(
     }
     let name = how.map(|t| &*t.name).filter(|n| !n.is_empty());
     let scheme = if how.is_some() { "https" } else { "http" };
-    let http2 = timeout_at(deadline, Http2::new(opened, how.is_some())).await;
+    let http2 = timeout_at(deadline, Http2::new(opened)).await;
     let http2 = http2.map_err(|_| not_ready())?;
     let (mut http2, send) = http2.map_err(|e| error("Unavailable", short(&e.to_string())))?;
     let call = call(&send, scheme, name.unwrap_or(target), service, deadline);

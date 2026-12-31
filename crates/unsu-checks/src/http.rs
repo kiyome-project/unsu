@@ -5,13 +5,13 @@ use std::io::{self, Write as _};
 use std::pin::Pin;
 
 use bytes::Bytes;
-use flate2::write::GzDecoder;
+use flate2::write::MultiGzDecoder;
 use http_body_util::Full;
 use hyper::body::{Body as _, Incoming};
 use hyper::client::conn::http1::{Builder, Connection};
 use hyper::header::{
-    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH, COOKIE,
-    HOST, HeaderMap, HeaderName, HeaderValue, LOCATION, REFERER, TRANSFER_ENCODING, USER_AGENT,
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH, HOST,
+    HeaderMap, HeaderName, HeaderValue, LOCATION, REFERER, TRANSFER_ENCODING, USER_AGENT,
 };
 use hyper::http::uri::PathAndQuery;
 use hyper::{Method, Request, Response, StatusCode, Uri};
@@ -19,8 +19,8 @@ use hyper_util::rt::TokioIo;
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use tokio::time::{Instant, timeout_at};
 
-use crate::net::{Seen, beside, dial, lost};
-use crate::out::{Tail, masked, short};
+use crate::net::{Seen, beside, dial};
+use crate::out::{Tail, hides_a_password, masked, short};
 use crate::tls::{Connector, tls_error};
 use crate::{Net, Plan, Probe, State, Status, Stream, Tls};
 
@@ -94,11 +94,12 @@ pub(crate) async fn run(net: &dyn Net, tls: &Connector, plan: &Plan, deadline: I
             _ => Status::Critical,
         },
         output: format!(
-            "HTTP {} {}: {} {} Output: {body}",
+            "HTTP {} {}: {} {}{} Output: {body}",
             ask.method,
             masked(url, true),
             status.as_u16(),
             short(&reason),
+            answer.note,
         ),
     }
 }
@@ -136,12 +137,14 @@ impl Ask<'_> {
             headers.insert(AUTHORIZATION, user);
         }
         let mut body = Bytes::copy_from_slice(self.body.as_bytes());
+        // Whether all requests went to the host of the definition.
+        let mut is_home = true;
         for followed in 0..=REDIRECTS {
             let failed = |why: String| self.failed(now, &why);
             let request = target.request(&method, &headers, body.clone());
             let request = request.map_err(failed)?;
-            let answer = Answer::to(request, net, tls, self.tls, &target).await;
-            let answer = answer.map_err(failed)?;
+            let answer = Answer::to(request, net, tls, self.tls, is_home, &target).await;
+            let mut answer = answer.map_err(failed)?;
             let status = answer.response.status();
             let is_redirect = matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308);
             let to = answer.response.headers().get(LOCATION);
@@ -165,15 +168,29 @@ impl Ask<'_> {
             let base = url::Url::parse(&url).map_err(nowhere)?;
             let joined = String::from(base.join(&to).map_err(nowhere)?);
             let next_target = Target::parse(&joined);
-            let is_good = next_target.as_ref().is_ok_and(|t| t.check().is_ok());
+            // `join` leaves out a port that is the default.
+            let is_good =
+                next_target.as_ref().is_ok_and(|t| t.check().is_ok()) && !hides_a_password(&to);
             short(&masked(&joined, is_good)).clone_into(now);
             let mut next_target = next_target?;
             next_target.check().map_err(|why| self.failed(now, &why))?;
 
-            if !next_target.is_same_host(&target) {
-                // Whoever answers there has not to see them (ruling M11-Q12).
-                for secret in [AUTHORIZATION, COOKIE, HOST] {
-                    headers.remove(secret);
+            let is_same = next_target.is_same_host(&target);
+            if status.as_u16() >= 307 && !body.is_empty() && !is_same {
+                // unsu text
+                answer.note = " (not followed: the body would go to another host)";
+                return Ok(answer);
+            }
+            is_home &= is_same;
+            if !is_same {
+                // Any of the others can be a secret, whatever its name; they do not come back, not even at
+                // the first host (ruling M11-Q12).
+                let stays = |name: &HeaderName| {
+                    *name == USER_AGENT || name.as_str().split('-').next() == Some("accept")
+                };
+                let names: Vec<_> = headers.keys().filter(|n| !stays(n)).cloned().collect();
+                for name in names {
+                    headers.remove(name);
                 }
             }
             if let Some(user) = next_target.user.take()
@@ -182,8 +199,8 @@ impl Ask<'_> {
                 headers.insert(AUTHORIZATION, user);
             }
             headers.remove(REFERER);
-            // RFC 9110 §10.1.3
-            if next_target.is_tls || !target.is_tls {
+            // It has the whole URL, and that can have a secret in its query.
+            if is_same {
                 headers.insert(REFERER, target.referer()?);
             }
             // RFC 9110 §15.4; checks.md §3.1 has it for POST and 302.
@@ -247,7 +264,8 @@ struct Target {
 }
 
 impl Target {
-    /// Takes `url` apart, or says why that does not go; [`Target::check`] says the rest.
+    /// Takes `url` apart, or says why that does not go; [`Target::check`] says the rest. An address of IPv6
+    /// cannot have a zone here.
     fn parse(url: &str) -> Result<Self, String> {
         let bad = |why: &str| Err(format!("parse {:?}: {why}", masked(url, false)));
         let whole = url.split('#').next().unwrap_or_default();
@@ -322,6 +340,7 @@ impl Target {
         Ok(())
     }
 
+    /// Whether what is a secret of `other` is one here too: scheme, host and port are the same.
     fn is_same_host(&self, other: &Self) -> bool {
         self.is_tls == other.is_tls
             && self.port == other.port
@@ -416,8 +435,10 @@ fn base64(bytes: &[u8]) -> String {
 type Conn = Connection<TokioIo<Seen>, Full<Bytes>>;
 
 /// An answer whose header is there. The connection lives in it: dropped, it is closed.
-struct Answer {
-    response: Response<Incoming>,
+pub(crate) struct Answer {
+    pub(crate) response: Response<Incoming>,
+    /// Why it is the result and no redirect.
+    note: &'static str,
     conn: Pin<Box<Conn>>,
     /// How the connection ended.
     over: Option<hyper::Result<()>>,
@@ -430,6 +451,7 @@ impl Answer {
         net: &dyn Net,
         tls: &Connector,
         how: &Tls,
+        is_own: bool,
         target: &Target,
     ) -> Result<Self, String> {
         let host = if target.host.contains(':') {
@@ -441,12 +463,22 @@ impl Answer {
         let peer = tcp.peer;
         let stream: Box<dyn Stream> = if target.is_tls {
             Box::new(
-                tls.connect(how, &target.host, Some(b"http/1.1"), tcp)
+                tls.connect(how, &target.host, Some(b"http/1.1"), is_own, tcp)
                     .await?,
             )
         } else {
             tcp.stream
         };
+        // An error without TLS has the same words with it.
+        Self::on(stream, request, |e| tls_error(peer, e)).await
+    }
+
+    /// Sends `request` on `stream`; `io` has the words for an error of that.
+    pub(crate) async fn on(
+        stream: Box<dyn Stream>,
+        request: Request<Full<Bytes>>,
+        io: impl Fn(&io::Error) -> String,
+    ) -> Result<Self, String> {
         let (seen, first) = Seen::new(stream);
         let mut builder = Builder::new();
         builder
@@ -461,11 +493,7 @@ impl Answer {
         let response = response.map_err(|e| {
             let source = std::error::Error::source(&e);
             if let Some(e) = source.and_then(|e| e.downcast_ref::<io::Error>()) {
-                return if target.is_tls {
-                    tls_error(peer, e)
-                } else {
-                    lost("tcp", peer, e)
-                };
+                return io(e);
             }
             let first = first.get();
             match (e.is_incomplete_message(), first.is_empty()) {
@@ -477,6 +505,7 @@ impl Answer {
         })?;
         Ok(Self {
             response,
+            note: "",
             conn,
             over,
         })
@@ -488,27 +517,13 @@ impl Answer {
         let asked = self.response.headers().get(CONTENT_ENCODING);
         let is_gzip = asked.is_some_and(|e| e.as_bytes().eq_ignore_ascii_case(b"gzip"));
         let mut plain = Limited(Tail::new(max));
-        let mut gzip = GzDecoder::new(Limited(Tail::new(max)));
-        let incoming = self.response.body_mut();
-        let (conn, over) = (&mut self.conn, &mut self.over);
-        let read = beside(conn, over, async {
-            while let Some(Ok(frame)) = poll_fn(|cx| Pin::new(&mut *incoming).poll_frame(cx)).await
-            {
-                let Ok(data) = frame.into_data() else {
-                    continue;
-                };
-                // In small parts: each can be a thousand times as long when it is unpacked.
-                for part in data.chunks(1024) {
-                    let written = if is_gzip {
-                        tokio::task::consume_budget().await;
-                        gzip.write_all(part)
-                    } else {
-                        plain.write_all(part)
-                    };
-                    if written.is_err() {
-                        return;
-                    }
-                }
+        let mut gzip = MultiGzDecoder::new(Limited(Tail::new(max)));
+        // In small parts: each can be a thousand times as long when it is unpacked.
+        let read = self.each(1024, |part| {
+            if is_gzip {
+                gzip.write_all(part).is_ok()
+            } else {
+                plain.write_all(part).is_ok()
             }
         });
         // What came until then counts.
@@ -518,6 +533,30 @@ impl Answer {
             std::mem::swap(gzip.get_mut(), &mut plain);
         }
         plain.0.finish()
+    }
+
+    /// Gives the body to `take`, at most `size` bytes at a time, until that is `false`. Whether that was the
+    /// whole body.
+    pub(crate) async fn each(&mut self, size: usize, mut take: impl FnMut(&[u8]) -> bool) -> bool {
+        let incoming = self.response.body_mut();
+        beside(&mut self.conn, &mut self.over, async {
+            while let Some(frame) = poll_fn(|cx| Pin::new(&mut *incoming).poll_frame(cx)).await {
+                let Ok(frame) = frame else {
+                    return false;
+                };
+                let Ok(data) = frame.into_data() else {
+                    continue;
+                };
+                for part in data.chunks(size) {
+                    tokio::task::consume_budget().await;
+                    if !take(part) {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
+        .await
     }
 }
 

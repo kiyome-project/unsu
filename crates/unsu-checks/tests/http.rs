@@ -337,6 +337,26 @@ async fn what_a_definition_can_ask() {
             Err("parse \"http://h:x/\": invalid port after host"),
         ),
         (
+            "http://h:+80/",
+            json!({}),
+            Err("parse \"http://h:+80/\": invalid port after host"),
+        ),
+        (
+            "http://[::1]80/",
+            json!({}),
+            Err("parse \"http://[::1]80/\": invalid port after host"),
+        ),
+        (
+            "http://a:%3E%3E%3E@h/",
+            json!({}),
+            Ok("Authorization: Basic YTo+Pj4="),
+        ),
+        (
+            "http://h/",
+            json!({"Header": {"X-Empty": [""]}}),
+            Ok("X-Empty: "),
+        ),
+        (
             "http://h:70000/",
             json!({}),
             Err("parse \"http://h:70000/\": invalid port after host"),
@@ -432,6 +452,8 @@ async fn a_body_that_hangs_passes_and_so_does_a_gzip_that_is_none() {
         send(&format!("HTTP/1.1 200 OK\r\n{coding}"))
     };
     let half = packed.len() / 2;
+    let second = gzip(b"second");
+    let whole_and_second = format!("{whole}second");
     for (steps, want, time) in [
         (
             vec![head("gzip", packed.len()), Step::Send(packed.clone())],
@@ -441,6 +463,14 @@ async fn a_body_that_hangs_passes_and_so_does_a_gzip_that_is_none() {
         (
             vec![head("GZIP", packed.len()), Step::Send(packed.clone())],
             Some(end),
+            Duration::ZERO,
+        ),
+        (
+            vec![
+                head("gzip", packed.len() + second.len()),
+                Step::Send([&packed[..], &second].concat()),
+            ],
+            Some(&whole_and_second[8006 - 4096..]),
             Duration::ZERO,
         ),
         // A part of it, and what follows is something else.
@@ -576,7 +606,7 @@ fn once_to(to: &'static str) -> Arc<Fake> {
 // req: CHK-001 (ruling M11-Q12)
 #[tokio::test(start_paused = true)]
 async fn secrets_stay_with_their_host() {
-    let own = json!({"Header": {"Authorization": ["Bearer t"], "Cookie": ["c=1"], "Host": ["own.test"], "X-Key": ["k"]}});
+    let own = json!({"Header": {"Authorization": ["Bearer t"], "Cookie": ["c=1"], "Host": ["own.test"], "X-Api-Key": ["k"], "Proxy-Authorization": ["p"], "Acceptance": ["a"], "Referer": ["r"], "Accept": ["x/y"], "Accept-Language": ["de"], "User-Agent": ["mine"]}});
     for (to, stays) in [
         ("/end", true),
         ("http://h:7/end", true),
@@ -601,9 +631,16 @@ async fn secrets_stay_with_their_host() {
             assert_eq!(second.has("cookie"), stays && first.has("cookie"), "{to}");
             let host = second.head.contains(&"Host: own.test".to_owned());
             assert_eq!(host, stays && first.has("cookie"), "{to}");
-            // Others go along: `X-Key` is not known to be a secret.
-            assert_eq!(second.has("x-key"), first.has("x-key"));
+            for name in ["x-api-key", "proxy-authorization", "acceptance"] {
+                assert_eq!(second.has(name), stays && first.has(name), "{to}: {name}");
+            }
+            for line in ["Accept: x/y", "Accept-Language: de", "User-Agent: mine"] {
+                let has = |r: &Request| r.head.contains(&line.to_owned());
+                assert_eq!(has(second), has(first), "{to}: {line}");
+            }
             assert!(!second.head.iter().any(|l| l.contains("me:pw")));
+            // The URL can have a secret too.
+            assert_eq!(second.has("referer"), stays, "{to}");
         }
     }
     // There and back: they do not come again.
@@ -616,8 +653,15 @@ async fn secrets_stay_with_their_host() {
         vec![answer("302 Found", "", &format!("Location: {to}\r\n"))]
     });
     run(&runner(&net), &definition("http://h:7/start", &own)).await;
-    let has: Vec<_> = net.seen().iter().map(|r| r.has("cookie")).collect();
-    assert_eq!(has, [true, false, false]);
+    for name in [
+        "authorization",
+        "cookie",
+        "x-api-key",
+        "proxy-authorization",
+    ] {
+        let has: Vec<_> = net.seen().iter().map(|r| r.has(name)).collect();
+        assert_eq!(has, [true, false, false], "{name}");
+    }
     // The user of a redirect's own URL is for that one.
     let net = once_to("http://he:pw@other/end");
     run(&runner(&net), &definition("http://h:7/start", &json!({}))).await;
@@ -628,27 +672,113 @@ async fn secrets_stay_with_their_host() {
 
 // req: CHK-001 (ruling M11-Q12)
 #[tokio::test(start_paused = true)]
-async fn https_is_in_no_referer() {
+async fn a_body_stays_with_its_host() {
+    let more = json!({"Method": "POST", "Body": "password=geheim"});
+    let url = "http://h:7/start?token=geheim";
+    for (code, to, is_followed) in [
+        (307, "http://evil:9/end", false),
+        (308, "https://h:7/end", false),
+        (307, "http://h:7/end", true),
+        // Without its body it can go there.
+        (302, "http://evil:9/end", true),
+    ] {
+        let net = Fake::http(move |r| {
+            vec![if r.path().starts_with("/start") {
+                answer(
+                    &format!("{code} Moved"),
+                    "over there",
+                    &format!("Location: {to}\r\n"),
+                )
+            } else {
+                answer("200 OK", "end", "")
+            }]
+        });
+        let (status, output) = run(&runner(&net), &definition(url, &more)).await;
+        let seen = net.seen();
+        if is_followed {
+            assert_eq!(status, Status::Passing, "{output}");
+            let has = seen[1].body == "password=geheim";
+            assert_eq!(has, code == 307);
+        } else {
+            let want = format!(
+                "HTTP POST {url}: {code} Moved (not followed: the body would go to another host) Output: over there"
+            );
+            assert_eq!((status, output), (Status::Critical, want));
+            assert_eq!(seen.len(), 1);
+        }
+    }
+    // Without a body there is nothing to keep.
+    let net = Fake::http(|r| {
+        let to = "Location: http://evil:9/end\r\n";
+        vec![if r.path() == "/start" {
+            answer("307 Moved", "", to)
+        } else {
+            answer("200 OK", "end", "")
+        }]
+    });
+    let (status, _) = run(
+        &runner(&net),
+        &definition("http://h:7/start", &json!({"Method": "PUT"})),
+    )
+    .await;
+    assert_eq!(status, Status::Passing);
+}
+
+// req: CHK-001 (rulings M11-Q12, M11-Q16)
+#[tokio::test(start_paused = true)]
+async fn the_agents_certificate_stays_with_its_host() {
     let pki = Pki::new(T);
+    for (to, shown) in [
+        ("https://target.test:7/end", [true, true]),
+        ("https://target.test:9/end", [true, false]),
+        (&*format!("https://{T}:7/end"), [true, false]),
+    ] {
+        for more in [
+            json!({}),
+            json!({"TLSSkipVerify": true}),
+            json!({"TLSServerName": "target.test"}),
+        ] {
+            let server = pki.server(&[]);
+            let head = format!("Location: {to}\r\n");
+            let net = Fake::new(
+                move |_| (Port::Http, Some(Arc::clone(&server))),
+                move |r, _| {
+                    vec![match r.path() {
+                        "/start" => answer("302 Found", "", &head),
+                        _ => answer("200 OK", "end", ""),
+                    }]
+                },
+            );
+            let plan = definition("https://target.test:7/start", &more);
+            let (status, output) = run(&runner_with(&net, pki.files(true)), &plan).await;
+            assert_eq!(status, Status::Passing, "{output}");
+            let has = |r: &Request| r.tls.as_ref().unwrap().contains("shows a certificate");
+            assert_eq!(
+                net.seen().iter().map(has).collect::<Vec<_>>(),
+                shown,
+                "{to}"
+            );
+        }
+    }
+    // https to http on the same host is another one.
     let server = pki.server(&[]);
     let net = Fake::new(
         move |port| (Port::Http, (port == 443).then(|| Arc::clone(&server))),
         |r, _| {
             vec![match r.path() {
-                "/start" => answer("302 Found", "", "Location: http://h/end\r\n"),
-                "/up" => answer("302 Found", "", "Location: https://h/end\r\n"),
+                "/start" => answer("302 Found", "", "Location: http://target.test:80/end\r\n"),
                 _ => answer("200 OK", "end", ""),
             }]
         },
     );
-    let runner = runner(&net);
-    let skip = json!({"TLSSkipVerify": true});
-    for url in ["https://h/start", "http://h/up"] {
-        let (_, output) = run(&runner, &definition(url, &skip)).await;
-        assert!(output.ends_with("end"), "{output}");
-    }
-    let referer: Vec<_> = net.seen().iter().map(|r| r.has("referer")).collect();
-    assert_eq!(referer, [false, false, false, true]);
+    let own = json!({"Header": {"X-Token": ["t"]}});
+    run(
+        &runner_with(&net, pki.files(true)),
+        &definition("https://target.test/start", &own),
+    )
+    .await;
+    let seen = net.seen();
+    assert!(seen[0].has("x-token") && !seen[1].has("x-token") && !seen[1].has("referer"));
 }
 
 // req: CHK-001 (ruling M11-Q12)
@@ -691,6 +821,11 @@ async fn no_output_has_the_password() {
         "http://me:geheim@/",
         "//me:geheim@h/",
         "http:/me:geheim@h/",
+        "http://me:12#geheim@h/",
+        "http://me:12/geheim@h/",
+        "http://me:12?geheim@h/",
+        "http://me:#geheim@h/",
+        "http://geheim@h/",
         "http:me:geheim@h/",
     ] {
         let (status, output) = run(&runner, &definition(url, &json!({}))).await;
@@ -705,6 +840,10 @@ async fn no_output_has_the_password() {
         "//me:geheim@h:8009",
         "http://me:ge/geheim@h/",
         "http://me:geheim@/start",
+        "http://me:8009#geheim@h/",
+        "http://me:8009/geheim@h/",
+        "http://me:80/geheim@h/",
+        "http://geheim@h:8009/",
     ] {
         let url = definition("http://h/start", &json!({}));
         let (_, output) = run(&common::runner(&once_to(to)), &url).await;
