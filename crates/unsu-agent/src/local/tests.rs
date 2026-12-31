@@ -337,7 +337,7 @@ fn what_is_refused_changes_nothing() {
     for (passing, warning, text) in [
         (0, 0, "Invalid Weights: Passing must be greater than 0"),
         (0, 1, "Invalid Weights: Passing must be greater than 0"),
-        (-1, 1, range),
+        (-1, 1, "Invalid Weights: Passing must be greater than 0"),
         (1, -1, range),
         (65_536, 1, range),
         (1, 65_536, range),

@@ -347,7 +347,7 @@ impl Local {
         }
         if let Some(w) = def.weights.as_deref() {
             let range = 0..=65535;
-            let why = if w.passing == 0 && (api || w.warning != 0) {
+            let why = if w.passing < 0 || w.passing == 0 && (api || w.warning != 0) {
                 "Passing must be greater than 0"
             } else if !range.contains(&w.passing) || !range.contains(&w.warning) {
                 "DNS Weight must be between 0 and 65535"
