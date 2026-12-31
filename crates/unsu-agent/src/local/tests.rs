@@ -901,6 +901,9 @@ fn thresholds_reach_their_places() {
         steps(def, &[P, C, C, C]),
         [Some(P), Some(W), Some(W), Some(C)]
     );
+    // Without a threshold for the warning there is none.
+    let def = json!({"FailuresBeforeCritical": 3});
+    assert_eq!(steps(def, &[P, C, C, C]), [Some(P), None, None, Some(C)]);
 }
 
 // req: AE-002, CHK-001 (ruling M11-Q13)
