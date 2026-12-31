@@ -1,6 +1,6 @@
 # What a client agent does
 
-Status: M10r, 2026-12-30: recordings A1 to A9, B1 to B7, S1 and S2 of Consul 2.1.1, two runs each.
+Status: M16, 2026-12-31: recordings A1 to A9, B1 to B7, H1 to H3, S1 and S2 of Consul 2.1.1, two runs each.
 
 ## 1. Method
 
@@ -9,6 +9,8 @@ Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.ya
 `fixtures/server/m9/` has one script for each case, named after it (`a2.py RUN`), on top of `lab.py`; what a run saw is in `logs/CASE-RUN.txt`, with seconds since its start. Every run has an `--internal` podman network of its own with static addresses, 10.92.86.0/24 and up, joined by address, and removes it with its containers and their volumes. `fake.py` puts members into the pool that do not exist, `stub.py` is a server's RPC port without a server behind it, `sub.py` a client for `Subscribe`. `lab.py` reads the calls on port 8300 from the packets on the bridge, looks at `/v1/catalog/node-services/:node` and `/v1/health/node/:node` of a server ten times a second (*catalog*), and at the agent's own `/v1/agent/services` and `/v1/agent/checks` twenty times a second (*itself*).
 
 `fixtures/server/m10/` has B4 to B7 in the same way, on 10.92.111.0/24 and up; `feed.py` plays servers whose `Subscribe` goes wrong on purpose.
+
+`fixtures/server/m16/` has H1 to H3 in the same way, on 10.92.161.0/24 and up.
 
 Every section ends with the rulings of the M9 or M10 plan that it confirms or refutes.
 
@@ -178,9 +180,9 @@ Paths are below `data_dir`. All belong to the user of the agent.
 | `services/HASH` | 0600 | `{"Token": "", "Service": {...}, "Source": "remote"}`; `Service` has the fields of a sync (`ID`, `Service`, `Tags`, `Address`, `Meta`, `Port`, `Weights`, ...), `Port` missing if 0 |
 | `checks/HASH` | 0600 | `{"Check": {...}, "ChkType": {...}, "Token": "", "Source": "remote"}`; `Check` as the health API shows it, `ChkType` the definition with its `TTL`, `Interval` and so on. A maintenance mode is a check with `ChkType` null and `Source` `local` |
 | `checks/state/HASH` | 0600 | `{"CheckID": "t30-pass", "Output": "from-pass", "Status": "passing", "Expires": 1798625701}`: the last beat of a TTL check. `Expires` is that beat plus the TTL, in seconds since 1970 |
-| `node-id`, `checkpoint-signature`, `serf/local.snapshot` | | not looked at here; `node-id` is missing as these agents get their ID by flag |
+| `node-id`, `checkpoint-signature`, `serf/local.snapshot` | | 5.6; `node-id` is missing here as these agents get their ID by flag |
 
-- `HASH` is 64 hex digits and depends on the ID alone: a service or check has the same name in every run, and a check's state the same as the check.
+- **`HASH` is the SHA-256 of the ID** in hex, small letters (H2: true for each of them, `ü`, `/` and spaces in the ID included): a service or check has the same name in every run, and a check's state the same as the check.
 - **`checks/HASH` keeps the status of the registration.** A later status is only in `checks/state/HASH`, and only TTL checks have that file: a beat writes it, an expiry does not. A check that nobody has beaten since its registration has none.
 - They are written as `HASH-UUID.tmp` first and then renamed: a kill left such files in `services/` in both runs.
 
@@ -219,6 +221,59 @@ The agent **starts**, logs an error, and goes on without that entry. **The first
 
 - **M9-Q6** (a damaged store refuses the start): Consul does the opposite and loses the service, also in the catalog. A deviation on purpose. The files are plain JSON, so **M16's import (P2-Q7) can read them**.
 - **M9-Q7**: confirmed for the last status and for the TTL that starts anew. **Refuted** in two places: a TTL that ran out while the agent was down is `critical` at once in Consul, not one TTL late; and a check without a beat is `critical`, not in the status of its definition.
+
+### 5.5 The files of every type (H2)
+
+`m16/h2files.py`: 21 services and 18 checks over HTTP, each followed by its files, whole in `logs/h2files-?.txt`. **`m16/data/` is the data directory of run 1** after that, with one maintenance of a service and of the node and three beats; all its modes are 0600 (directories 0700), which git does not keep.
+
+**A service.** One file for each, `{"Token", "Service", "Source"}`, always `"Source":"remote"`.
+
+- **`Token` is the one of the request** (`X-Consul-Token`); the `Token` of the body is in no file (as in 4.5).
+- Left out if empty: `Kind`, `TaggedAddresses`, `Port`, `Ports`, `SocketPath`, `Locality`. Always there: `ID`, `Service`, `Tags` and `Meta` (`null`), `Address`, `Weights` (1 and 1 filled in), `EnableTagOverride`, `Proxy` (`{"Mode":"","MeshGateway":{},"Expose":{}}`), `Connect` (`{}`, `{"Native":true}`), `PeerName`, `CreateIndex`, `ModifyIndex` (0).
+- With an `Address` it has `lan_ipv4` and `wan_ipv4` in `TaggedAddresses` beside those that were sent. `Ports` stand without a `Port`.
+- `Proxy` of a `connect-proxy` has all that was sent, `Upstreams` with `DestinationType` `service` and `Datacenter` `""` filled in. The gateways (`mesh-`, `terminating-`, `ingress-`, `api-gateway`) differ from a service in `Kind` alone.
+- **`Connect.SidecarService` makes a second service** `ID-sidecar-proxy` with a file of its own, and is not in the file of the first. Beside `Token`, `Service` and `Source` this one has **`"LocallyRegisteredAsSidecar":true`**, and `"DisableSidecarDefaultChecks":true` if the definition brought a check.
+- **`services/configs/` is a directory** (0700) with a file `SHA256(ID)` for each service with a `Kind`: `{"ServiceID": ..., "Defaults": {...}}`, what the servers answered for its defaults. It is made anew from the servers. A reader of `services/` meets it with the first proxy.
+- Two spellings of an ID are two services with two files.
+- **A service or check of a config file has no file.** But what happens to it has: a beat writes `checks/state/HASH`, a maintenance mode `checks/HASH`. If its ID comes over HTTP as well, it gets a file and the new values; **at the next start the definition of the config file wins and that file is removed**.
+- Refused, so in no file: `AI` (400 `ai is ent only feature`).
+
+**A check.** One file, `{"Check", "ChkType", "Token", "Source"}`. `ChkType` has all its fields always, in this order; those that a type does not use are empty (`""`, 0, `false`, `null`):
+
+`CheckID`, `Name`, `Status`, `Notes`, `ScriptArgs`, `HTTP`, `H2PING`, `H2PingUseTLS`, `Header`, `Method`, `Body`, `DisableRedirects`, `TCP`, `TCPUseTLS`, `UDP`, `Interval`, `AliasNode`, `AliasService`, `DockerContainerID`, `Shell`, `GRPC`, `GRPCUseTLS`, `OSService`, `TLSServerName`, `TLSSkipVerify`, `Timeout`, `TTL`, `SuccessBeforePassing`, `FailuresBeforeWarning`, `FailuresBeforeCritical`, `ProxyHTTP`, `ProxyGRPC`, `DeregisterCriticalServiceAfter`, `OutputMaxSize`
+
+- `Header` is an object of lists, `ScriptArgs` a list (`Args` of the request is there as `ScriptArgs`), `Interval`, `Timeout`, `TTL` and `DeregisterCriticalServiceAfter` are whole nanoseconds, all else as it was sent. `Header`, `Body` and `ScriptArgs` stand there in clear text.
+- The type is in `Check.Type` (`http`, `tcp`, `udp`, `grpc`, `h2ping`, `script`, `docker`, `alias`, `ttl`, `maintenance`), not in `ChkType`. With `HTTP` and `TCP` both are kept and the type is `http`.
+- `H2PingUseTLS` is `true` if it was not sent; 0 stays 0 for limits, intervals and `OutputMaxSize`, so the defaults are not in the file.
+- Of a check that came with its service `ChkType.CheckID` and `ChkType.Name` are what the definition said, mostly empty; ID and name are in `Check`: `service:ID`, `service:ID:1` and so on, or its own. `Check.Interval` and `Check.Timeout` are empty there if there is none, `0s` for a check that came alone. `ServiceTags` is `null` without tags.
+- The two default checks of a sidecar (`tcp` and `alias`) have files until the next start. **Then these files are gone and the checks are still there**, made anew from the service (`LocallyRegisteredAsSidecar`).
+- JSON is on one line without a line end; `<`, `>` and `&` are `\u003c`, `\u003e`, `\u0026`, other letters are UTF-8.
+
+**After a restart** all services and checks were there with the same definition, but for the one that a config file had too. Deregistering removes the files of the service, its sidecar, its entry in `configs/`, its checks and their state. **The way back works:** with `services/` and `checks/` moved away the agent starts with what its config files say, and with both moved back it has everything again.
+
+### 5.6 The rest of the data directory (H2)
+
+`m16/h2dir.py`; all names and modes are in `logs/h2dir-?.txt`.
+
+| Path | Mode | Who | Holds |
+|---|---|---|---|
+| `node-id` | 0600 | each that found its ID by itself | **36 bytes: the UUID in small letters, no line end** |
+| `checkpoint-signature` | 0644 | each, some seconds after the start | a UUID and a text for people; not with `disable_update_check` (not tried) |
+| `serf/` | 0755; 0700 with `encrypt` | each | |
+| `serf/local.snapshot`, `serf/remote.snapshot` (servers) | 0644 | each | `gossip.md` 14 |
+| `serf/local.keyring`, `serf/remote.keyring` (servers) | 0600 | with `encrypt` | `gossip.md` 8.5 |
+| `acl-tokens.json` | 0600 | with `acl.enable_token_persistence`, from the first `PUT /v1/agent/token/...` on | `{"replication": ..., "agent_recovery": ..., "default": ..., "agent": ..., "config_file_service_registration": ..., "dns": ...}` in clear text |
+| `server_metadata.json` | 0600 | servers | `{"last_seen_unix":1798741163}` |
+| `raft/peers.info` | 0755 | servers | a text for people |
+| `raft/snapshots/TERM-INDEX-MS/` | 0755 | servers | `meta.json`, `state.bin` (0644). The directory `snapshots` is there from the start |
+| `raft/wal/wal-meta.db`, `raft/wal/*.wal` | 0644 | servers, the default | the segment is 64 MiB at once |
+| **`raft/raft.db`** | 0600 | servers with `raft_logstore.backend = "boltdb"` | the older store; then there is no `raft/wal/` |
+
+- **A server that finds `raft/raft.db` goes on with it**, also without the key: nothing is lost, and no `raft/wal/` comes.
+- **The other way round it loses data without a word**: a server with `raft/wal/` that is started with `boltdb` begins an empty `raft/raft.db` beside it. What the last snapshot had was there, a key written after it was gone (404), and no line of the log at `WARN` or `ERROR` said so. One server alone; with others it would get the rest from them (not tried).
+- A client has nothing below `raft/`.
+
+**Rulings.** **M16-Q8** needs two words more: `services/configs/` is not an entry and must be left out, or the first proxy refuses the start; and `LocallyRegisteredAsSidecar`, `DisableSidecarDefaultChecks` are fields of a service's file. The default checks of a sidecar may have no file. **M16-Q11** is confirmed: `raft/wal/` or `raft/raft.db`, and both can be there. **M16-Q12** is confirmed.
 
 ## 6. Definitions in the configuration (A5)
 
@@ -365,6 +420,24 @@ A blocking read whose server is killed is tried again and goes on; with a frozen
 The `token` of a service in a file is the `Token` of its `Catalog.Register`.
 
 Not tried: a second signal during the leave; which other keys a reload takes: `agent-operations.md` 7.
+
+### 9.1 `rejoin_after_leave` (H3)
+
+`m16/h3rejoin.py`: a server s1 that stays, servers s2 and s3, clients c1 and c2; s2 and c1 have the key. Nobody has `retry_join`; they join once over HTTP. Times are from the start of the container, at a load of 30.
+
+| Stopped by | With the key | Without it |
+|---|---|---|
+| a leave: SIGTERM of a client, `consul leave` of a client or a server | **has joined again 0.4 to 0.7 s after its start** | **stays alone**, for the 45 s watched; one that is told to join is back at once |
+| no leave: SIGKILL, SIGTERM of a server (its default, exit code 1) | is a member again, as fast | **the same** |
+
+- **What counts is the key at the start, not at the leave**: left with the key and started without it: alone. Left without it and started with it: a member again.
+- With the key the log says `serf: Ignoring previous leave in snapshot`, once for each line `leave` in `serf/local.snapshot`, then in both cases `serf: Attempting re-join to previously known node: s2: 10.92.163.12:8301` and `serf: Re-joined to previously known node: ...`.
+- It asks **the members that the file has as alive, servers and clients, in random order, and is content with the first that answers**. In run 1 this was a client that was itself alone: the two then had each other and no server, until somebody joined one of them. Nothing tries again.
+- A server does the same in both its pools (LAN and WAN), and comes back into Raft as a non-voter first.
+- Without it the only signs are `agent.router.manager: No servers available` every 5 s and errors of the calls.
+- **Events:** after a rejoin from the file `/v1/event/list` has those that were fired while the agent was away, and none from before it left. After a leave without the key and a join over HTTP it has none of either.
+
+**Rulings.** **M16-Q13 is confirmed**: without the key a `leave` clears what the file knows, with it the line is ignored, clocks included. It holds for a server too, in both pools.
 
 **Rulings.** M9-Q13 is confirmed in all points but SIGHUP, which does reload here (planned for M13). M9-Q14 is confirmed for a definition in a file.
 
@@ -717,30 +790,47 @@ They cannot be told to use an agent that is there; a program named `consul` in t
 
 ### 13.2 Results
 
-| Phase | Tests | Consul, runs 1 and 2 | unsu as it is | unsu, helped |
+Measured again on 2026-12-31 (H1) with `main` of that day (M9, M10a, M11 Tasks 1 to 4, M12 Tasks 1 to 3).
+
+| Phase | Tests | Consul | unsu, helped, 12-30 | unsu, helped, 12-31 |
 |---|---|---|---|---|
-| 1 | 125 | 124 | 0 | 74 |
-| 2 | 15 | 15 | 0 | 1 |
+| 1 | 125 | 125 | 74 | **116** |
+| 2 | 15 | 15 | 1 | 2 |
 | 3 (ACLs) | 16 | 16 | 0 | 0 |
 | 4 (config entries, CA, connect, peering) | 34 | 34 | 0 | 0 |
-| none: no agent, or `/debug/pprof` | 43 | 39 | 30 | 34 |
-| **all** | **233** | **228** | **30** | **109** |
+| none: no agent, or `/debug/pprof` | 43 | 39 | 34 | 34 |
+| **all** | **233** | **229** | **109** | **152** (65.2 %) |
 
-- **Against Consul 4 always fail**: `TestAPI_SetupTLSConfig`, `TestAPI_ClientTLSOptions`, `TestAPI_Peering_List` and `TestAPI_Peering_Read_ErrorHandling` want certificates from outside the module. Two failed now and then on a busy machine: `TestAPI_OperatorRaftLeaderTransfer` (2 of 3 runs) and `TestAPI_LockLockUnlock` (1 of 3).
-- **unsu as it is refuses the config file**, so no test with an agent runs. In its way, one after the other: the keys `version` and `peering`; `ports.https` above 0 without a certificate; 404 for `agent/connect/ca/roots`; for 16 tests `acl.enabled`, for one a unix socket as `addresses.http`.
-- "Helped" is unsu without these keys and with an answer for the roots (`shim-helped/`), so 109 is what it could do, not what it does.
+- **Two runs: 152 and 151.** In the second `TestAPI_HealthState_NodeMetaFilter` failed, see below. Nothing that passed the day before was lost, and no test that passes has the route of the wrapper as its subject.
+- **Against Consul 4 always fail**: `TestAPI_SetupTLSConfig`, `TestAPI_ClientTLSOptions`, `TestAPI_Peering_List` and `TestAPI_Peering_Read_ErrorHandling` want certificates from outside the module. With a process for each test all others pass; in one process `TestAPI_OperatorRaftLeaderTransfer` (2 of 3 runs) and `TestAPI_LockLockUnlock` (1 of 3) failed now and then.
+- unsu as it is still refuses the config file: `version`, `peering`, `ports.https` without a certificate; `agent/connect/ca/roots` is 404. "Helped" is without these keys and with an answer for the roots (`shim-helped/`), so this is what unsu could do.
 
-Why tests of phase 1 fail with the help (51):
+**The 31 failures outside of Phases 3 and 4**, each found by comparing requests and answers at Consul and at unsu:
 
-| Tests | Reason |
-|---|---|
-| 34 | a route that is not there yet: `agent/service/...`, `agent/check/...`, `agent/services`, `agent/checks`, `agent/monitor` and the like |
-| 11 | the server's own node: Consul's has `TaggedAddresses` `lan`, `lan_ipv4`, `wan`, `wan_ipv4` and in `Meta` also `consul-network-segment` (empty) and what `node_meta` says; unsu's had only `consul-version` when this was measured. Since M8-Q29 only `node_meta` is missing; the tests were not run again |
-| 2 | `operator/raft/peer` with `DELETE`: 500 `a Raft configuration change is in progress; try again`; passed in one earlier run |
-| 1 | `?cached` on `catalog/service`: no sign of a cache in the answer |
-| 1 | a transaction with writes (`TestAPI_ClientTxnWrite`); why was not looked into |
-| 2 | a unix socket; `TestAPI_OperatorRaftLeaderTransfer`, which is not steady against Consul either |
+| Tests (`TestAPI_`) | Request | Consul | unsu | Comes with |
+|---|---|---|---|---|
+| `AgentReload`, `AgentReload_MultiPort` | `PUT agent/reload`, then `agent/services` has the changed service of the file, the second with `Ports` | 200 | 404 | M13 |
+| `AgentLeave` | `PUT agent/join/IP:PORT`, `PUT agent/leave`, then `agent/members` of the other | 200 | 404 | M13 |
+| `AgentForceLeave`, `...Prune`, `...Options` | `PUT agent/force-leave/NAME`, `?prune=1` | 200 | 404 | M13 |
+| `AgentMembersOpts` | `PUT agent/join/IP:PORT?wan=1` to a server of `dc2`, then `agent/members?wan=1` with a filter, also a bad one (500) | 200 | 404 | M13, if a server of another datacenter can join |
+| `AgentMonitor`, `AgentMonitorJSON` | `GET agent/monitor?loglevel=debug`, `&logjson=true` | a stream | 404 | M13 |
+| `OperatorKeyringInstallListPutRemove` | `operator/keyring` with `POST`, `GET`, `PUT`, `DELETE` | 200 | 404 | M13 |
+| `OperatorUsage` | `GET operator/usage` | 200 | 404 | M13 |
+| `AgentJoin` | `GET agent/self`, then `PUT agent/join/...` | `DebugConfig` has **`SerfAdvertiseAddrLAN`** | the key is missing, and the test ends there | M13 **and this key** |
+| `AgentMetrics` | `GET agent/metrics` | 200 | 404 | M13 **and a gauge `consul.HOSTNAME.runtime.alloc_bytes`**: with this gauge alone the test passes, without it it fails |
+| `EventFireList`, `Headers` | `PUT event/fire/NAME` | 200 | 404 | M14 |
+| `AgentScriptCheck`, `AgentChecks_Docker` | a check with `ScriptArgs`; with `DockerContainerID` | 200 | 400, a later version | M11 |
+| `ClientTxnWrite` | a transaction with a service and a check of it that has a `ServiceName` | 200 | 409 `unknown service ID` | a fault of unsu: `http-api.md` 9.21 |
+| `OperatorRaftLeaderTransfer` | a server that joins after a change of leader is a voter within some 7 s | after 2.1 s | after 10 s | a fault of unsu: `server.md` 9.5 |
+| `UnixSocket` | `addresses.http` with `unix://` | | refuses to start | no plan (M16-Q2 as a reserve) |
+| `AgentService` | `GET agent/service/foo` | `ContentHash` `1d5d568c14309fa8` | another one | never: the value is Consul's own (M12-Q7) |
+| `AgentServices_SidecarService` | `Connect.SidecarService` | 200 | 400, a later version | Phase 4 |
+| `RawV2ExportedServices` | `/api/multicluster/v2/exportedservices/...` | 200 | 404 | Phase 4 |
+| `DebugHeap`, `...Profile`, `...Goroutine`, `...Trace` | `/debug/pprof/...` | 200 | 404 | never (M13-Q8) |
+| the four that fail at Consul too | | | | never |
+
+- **A fault that shows now and then:** in 4 of 533 starts the agent of a server logged `the catalog does not follow the services and checks of this agent error="the answers do not belong together"` right after the leader had put its node into the catalog. It then did not try again for as long as the test ran (9 s), so the node had no `node_meta`. It failed one test in one run.
 
 **Rulings.**
-- **P2-Q3 is confirmed**: a program named `consul` in the path is all that the suite needs. But unsu must then take `version`, `peering` and `ports.https` without a certificate, which Consul takes, or the job needs a wrapper; and it needs `agent/connect/ca/roots` with a root, a route of phase 4.
-- **O1**: 50 of the 229 tests that Consul passes belong to phases 3 and 4, 22 %. So 70 % of the whole suite is within reach of phase 2, with little to spare (78 % at most). Of what belongs to phases 1 and 2 and to none it is today 109 of 179, helped.
+- **P2-Q3 is confirmed**: a program named `consul` in the path is all that the suite needs, with the two helps of M16-Q3.
+- **M16-Q2: 164 can be reached, but only with M13.** 152, and 13 with M13, 2 with M11, 2 with M14, 1 with the transaction: **170**; 171 with the voter, 172 with the unix socket. Without the key and the gauge above it is 168, without the WAN join too 167.

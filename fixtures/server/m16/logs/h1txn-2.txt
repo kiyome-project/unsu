@@ -1,0 +1,107 @@
+  10.428 === 1. node, service and check in one transaction; the check has the ID of the service alone
+  10.429 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n1", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n1", "Service": {"ID": "s1", "Service": "s1-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n1", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s1"}}}] -> 409 {"Results":null,"Errors":[{"OpIndex":2,"What":"unknown service ID \"s1\" for check ID \"c\""}]}
+  10.437    /v1/health/node/n1: []
+  10.440    /v1/health/service/s1-name: []
+  10.446    /v1/health/checks/s1-name: []
+  10.451    /v1/health/checks/other: []
+  10.451 === 2. the same with every other field, but no name of the service
+  10.452 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n2", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n2", "Service": {"ID": "s2", "Service": "s2-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n2", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s2", "Type": "tcp", "ServiceTags": ["x"], "Notes": "", "Definition": {"Interval": "40s", "Timeout": "80s", "TCP": "192.0.2.9:1"}}}}] -> 409 {"Results":null,"Errors":[{"OpIndex":2,"What":"unknown service ID \"s2\" for check ID \"c\""}]}
+  10.461    /v1/health/node/n2: []
+  10.466    /v1/health/service/s2-name: []
+  10.469    /v1/health/checks/s2-name: []
+  10.473    /v1/health/checks/other: []
+  10.473 === 3. with the name of the service
+  10.474 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n3", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n3", "Service": {"ID": "s3", "Service": "s3-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n3", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s3", "ServiceName": "s3-name"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n3","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":17,"ModifyIndex":17}},{"Service":{"ID":"s3","Service":"s3-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":f
+  10.489    /v1/health/node/n3: [{"CheckID": "c", "ServiceID": "s3", "ServiceName": "s3-name", "ServiceTags": ["t"], "Type": ""}]
+  10.495    /v1/health/service/s3-name: [{"CheckID": "c", "ServiceID": "s3", "ServiceName": "s3-name", "ServiceTags": ["t"], "Type": ""}]
+  10.499    /v1/health/checks/s3-name: [{"CheckID": "c", "ServiceID": "s3", "ServiceName": "s3-name", "ServiceTags": ["t"], "Type": ""}]
+  10.504    /v1/health/checks/other: []
+  10.504 === 4. with the name and every other field
+  10.505 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n4", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n4", "Service": {"ID": "s4", "Service": "s4-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n4", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s4", "ServiceName": "s4-name", "Type": "tcp", "ServiceTags": ["x"], "Notes": "", "Definition": {"Interval": "40s", "Timeout": "80s", "TCP": "192.0.2.9:1"}}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n4","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":18,"ModifyIndex":18}},{"Service":{"ID":"s4","Service":"s4-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":f
+  10.519    /v1/health/node/n4: [{"CheckID": "c", "ServiceID": "s4", "ServiceName": "s4-name", "ServiceTags": ["t"], "Type": "tcp"}]
+  10.522    /v1/health/service/s4-name: [{"CheckID": "c", "ServiceID": "s4", "ServiceName": "s4-name", "ServiceTags": ["t"], "Type": "tcp"}]
+  10.527    /v1/health/checks/s4-name: [{"CheckID": "c", "ServiceID": "s4", "ServiceName": "s4-name", "ServiceTags": ["t"], "Type": "tcp"}]
+  10.532    /v1/health/checks/other: []
+  10.532 === 5. with a wrong name
+  10.533 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n5", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n5", "Service": {"ID": "s5", "Service": "s5-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n5", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s5", "ServiceName": "other"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n5","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":19,"ModifyIndex":19}},{"Service":{"ID":"s5","Service":"s5-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":f
+  10.547    /v1/health/node/n5: [{"CheckID": "c", "ServiceID": "s5", "ServiceName": "s5-name", "ServiceTags": ["t"], "Type": ""}]
+  10.550    /v1/health/service/s5-name: [{"CheckID": "c", "ServiceID": "s5", "ServiceName": "s5-name", "ServiceTags": ["t"], "Type": ""}]
+  10.553    /v1/health/checks/s5-name: [{"CheckID": "c", "ServiceID": "s5", "ServiceName": "s5-name", "ServiceTags": ["t"], "Type": ""}]
+  10.555    /v1/health/checks/other: []
+  10.555 === 6. with the name, the check before the service
+  10.555 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n6", "Address": "192.0.2.1"}}}, {"Check": {"Verb": "set", "Check": {"Node": "n6", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s6", "ServiceName": "s6-name"}}}, {"Service": {"Verb": "set", "Node": "n6", "Service": {"ID": "s6", "Service": "s6-name", "Tags": ["t"], "Port": 80}}}] -> 409 {"Results":null,"Errors":[{"OpIndex":1,"What":"Missing service registration"}]}
+  10.567    /v1/health/node/n6: []
+  10.570    /v1/health/service/s6-name: []
+  10.579    /v1/health/checks/s6-name: []
+  10.584    /v1/health/checks/other: []
+  10.584 === 7. with the name, and no such service at all
+  10.585 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n7", "Address": "192.0.2.1"}}}, {"Check": {"Verb": "set", "Check": {"Node": "n7", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s7", "ServiceName": "s7-name"}}}] -> 409 {"Results":null,"Errors":[{"OpIndex":1,"What":"Missing service registration"}]}
+  10.596    /v1/health/node/n7: []
+  10.599    /v1/health/service/s7-name: []
+  10.604    /v1/health/checks/s7-name: []
+  10.606    /v1/health/checks/other: []
+  10.606 === 8. the ID alone, and no such service at all
+  10.607 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n8", "Address": "192.0.2.1"}}}, {"Check": {"Verb": "set", "Check": {"Node": "n8", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s8"}}}] -> 409 {"Results":null,"Errors":[{"OpIndex":1,"What":"unknown service ID \"s8\" for check ID \"c\""}]}
+  10.614    /v1/health/node/n8: []
+  10.618    /v1/health/service/s8-name: []
+  10.622    /v1/health/checks/s8-name: []
+  10.626    /v1/health/checks/other: []
+  10.626 === 9. the service is there from an earlier transaction, no name
+  10.627 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n9", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n9", "Service": {"ID": "s9", "Service": "s9-name", "Tags": ["t"], "Port": 80}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n9","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":22,"ModifyIndex":22}},{"Service":{"ID":"s9","Service":"s9-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":f
+  10.636 s1: PUT /v1/txn [{"Check": {"Verb": "set", "Check": {"Node": "n9", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s9"}}}, {"Check": {"Verb": "get", "Check": {"Node": "n9", "CheckID": "c"}}}] -> 200 {"Results":[{"Check":{"Node":"n9","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"s9","ServiceName":"s9-name","ServiceTags":["t"],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":23,"ModifyIndex":23}},{"Check":{"Node":"n9","CheckID":"
+  10.651    /v1/health/node/n9: [{"CheckID": "c", "ServiceID": "s9", "ServiceName": "s9-name", "ServiceTags": ["t"], "Type": ""}]
+  10.654    /v1/health/service/s9-name: [{"CheckID": "c", "ServiceID": "s9", "ServiceName": "s9-name", "ServiceTags": ["t"], "Type": ""}]
+  10.657    /v1/health/checks/s9-name: [{"CheckID": "c", "ServiceID": "s9", "ServiceName": "s9-name", "ServiceTags": ["t"], "Type": ""}]
+  10.661    /v1/health/checks/other: []
+  10.661 === 10. the service is there from an earlier transaction, a wrong name
+  10.662 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n10", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n10", "Service": {"ID": "s10", "Service": "s10-name", "Tags": ["t"], "Port": 80}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n10","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":24,"ModifyIndex":24}},{"Service":{"ID":"s10","Service":"s10-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride
+  10.671 s1: PUT /v1/txn [{"Check": {"Verb": "set", "Check": {"Node": "n10", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s10", "ServiceName": "other"}}}, {"Check": {"Verb": "get", "Check": {"Node": "n10", "CheckID": "c"}}}] -> 200 {"Results":[{"Check":{"Node":"n10","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"s10","ServiceName":"s10-name","ServiceTags":["t"],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":25,"ModifyIndex":25}},{"Check":{"Node":"n10","CheckI
+  10.683    /v1/health/node/n10: [{"CheckID": "c", "ServiceID": "s10", "ServiceName": "s10-name", "ServiceTags": ["t"], "Type": ""}]
+  10.689    /v1/health/service/s10-name: [{"CheckID": "c", "ServiceID": "s10", "ServiceName": "s10-name", "ServiceTags": ["t"], "Type": ""}]
+  10.693    /v1/health/checks/s10-name: [{"CheckID": "c", "ServiceID": "s10", "ServiceName": "s10-name", "ServiceTags": ["t"], "Type": ""}]
+  10.695    /v1/health/checks/other: []
+  10.695 === 11. a name without an ID
+  10.695 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n11", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n11", "Service": {"ID": "s11", "Service": "s11-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n11", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "", "ServiceName": "s11-name"}}}, {"Check": {"Verb": "get", "Check": {"Node": "n11", "CheckID": "c"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n11","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":26,"ModifyIndex":26}},{"Service":{"ID":"s11","Service":"s11-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride
+  10.704    /v1/health/node/n11: [{"CheckID": "c", "ServiceID": "", "ServiceName": "s11-name", "ServiceTags": [], "Type": ""}]
+  10.706    /v1/health/service/s11-name: [{"CheckID": "c", "ServiceID": "", "ServiceName": "s11-name", "ServiceTags": [], "Type": ""}]
+  10.708    /v1/health/checks/s11-name: [{"CheckID": "c", "ServiceID": "", "ServiceName": "s11-name", "ServiceTags": [], "Type": ""}]
+  10.711    /v1/health/checks/other: []
+  10.711 === 12. with the name, by cas with index 0
+  10.711 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n12", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n12", "Service": {"ID": "s12", "Service": "s12-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "cas", "Check": {"Node": "n12", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s12", "ServiceName": "s12-name"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n12","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":27,"ModifyIndex":27}},{"Service":{"ID":"s12","Service":"s12-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride
+  10.721    /v1/health/node/n12: [{"CheckID": "c", "ServiceID": "s12", "ServiceName": "s12-name", "ServiceTags": ["t"], "Type": ""}]
+  10.724    /v1/health/service/s12-name: [{"CheckID": "c", "ServiceID": "s12", "ServiceName": "s12-name", "ServiceTags": ["t"], "Type": ""}]
+  10.730    /v1/health/checks/s12-name: [{"CheckID": "c", "ServiceID": "s12", "ServiceName": "s12-name", "ServiceTags": ["t"], "Type": ""}]
+  10.734    /v1/health/checks/other: []
+  10.734 === 13. no node, with the name
+  10.734 s1: PUT /v1/txn [{"Check": {"Verb": "set", "Check": {"Node": "n13", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s13", "ServiceName": "s13-name"}}}] -> 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Missing node registration"}]}
+  10.745    /v1/health/node/n13: []
+  10.748    /v1/health/service/s13-name: []
+  10.752    /v1/health/checks/s13-name: []
+  10.756    /v1/health/checks/other: []
+  10.756 === 14. with the name, read in the same transaction
+  10.756 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n14", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n14", "Service": {"ID": "s14", "Service": "s14-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n14", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s14", "ServiceName": "s14-name"}}}, {"Check": {"Verb": "get", "Check": {"Node": "n14", "CheckID": "c"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n14","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":29,"ModifyIndex":29}},{"Service":{"ID":"s14","Service":"s14-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride
+  10.765    /v1/health/node/n14: [{"CheckID": "c", "ServiceID": "s14", "ServiceName": "s14-name", "ServiceTags": ["t"], "Type": ""}]
+  10.768    /v1/health/service/s14-name: [{"CheckID": "c", "ServiceID": "s14", "ServiceName": "s14-name", "ServiceTags": ["t"], "Type": ""}]
+  10.770    /v1/health/checks/s14-name: [{"CheckID": "c", "ServiceID": "s14", "ServiceName": "s14-name", "ServiceTags": ["t"], "Type": ""}]
+  10.775    /v1/health/checks/other: []
+  10.775 === 15. the service and then its check are deleted in one transaction
+  10.775 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n15", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n15", "Service": {"ID": "s15", "Service": "s15-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n15", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s15", "ServiceName": "s15-name"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n15","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":30,"ModifyIndex":30}},{"Service":{"ID":"s15","Service":"s15-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride
+  10.785 s1: PUT /v1/txn [{"Service": {"Verb": "delete", "Node": "n15", "Service": {"ID": "s15", "Service": "s15-name"}}}, {"Check": {"Verb": "delete", "Check": {"Node": "n15", "CheckID": "c"}}}] -> 200 {"Results":[],"Errors":null}
+  10.798    /v1/health/node/n15: []
+  10.801    /v1/health/service/s15-name: []
+  10.805    /v1/health/checks/s15-name: []
+  10.808    /v1/health/checks/other: []
+  10.808 === 16. the check and then its service are deleted in one transaction
+  10.809 s1: PUT /v1/txn [{"Node": {"Verb": "set", "Node": {"Node": "n16", "Address": "192.0.2.1"}}}, {"Service": {"Verb": "set", "Node": "n16", "Service": {"ID": "s16", "Service": "s16-name", "Tags": ["t"], "Port": 80}}}, {"Check": {"Verb": "set", "Check": {"Node": "n16", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "s16", "ServiceName": "s16-name"}}}] -> 200 {"Results":[{"Node":{"ID":"","Node":"n16","Address":"192.0.2.1","Datacenter":"dc1","TaggedAddresses":null,"Meta":null,"CreateIndex":32,"ModifyIndex":32}},{"Service":{"ID":"s16","Service":"s16-name","Tags":["t"],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride
+  10.818 s1: PUT /v1/txn [{"Check": {"Verb": "delete", "Check": {"Node": "n16", "CheckID": "c"}}}, {"Service": {"Verb": "delete", "Node": "n16", "Service": {"ID": "s16", "Service": "s16-name"}}}] -> 200 {"Results":[],"Errors":null}
+  10.828    /v1/health/node/n16: []
+  10.831    /v1/health/service/s16-name: []
+  10.833    /v1/health/checks/s16-name: []
+  10.835    /v1/health/checks/other: []
+  10.835 === the same over catalog/register
+  10.835 s1: PUT /v1/catalog/register {"Node": "r1", "Address": "192.0.2.1", "Check": {"CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "nope"}} -> 500 Unknown service ID 'nope' for check ID 'c'
+  10.840    /v1/health/node/r1: 200 []
+  10.841 s1: PUT /v1/catalog/register {"Node": "r2", "Address": "192.0.2.1", "Check": {"CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "nope", "ServiceName": "nope-name"}} -> 500 Unknown service ID 'nope' for check ID 'c'
+  10.845    /v1/health/node/r2: 200 []
+  10.845 s1: PUT /v1/catalog/register {"Node": "r3", "Address": "192.0.2.1", "Check": {"CheckID": "c", "Name": "c", "Status": "passing", "ServiceName": "nope-name"}} -> 200 true
+  10.857    /v1/health/node/r3: 200 [{"Node":"r3","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"nope-name","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":34,"ModifyIndex":34}]

@@ -1,0 +1,1 @@
+{"Token":"","Service":{"Kind":"terminating-gateway","ID":"terminating","Service":"terminating","Tags":null,"Address":"","Meta":null,"Port":444,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}

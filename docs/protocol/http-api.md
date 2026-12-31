@@ -250,7 +250,7 @@ Messages are verbatim from the recordings. Many validation failures are **500**,
 | Malformed query string (`%zz`, `;`) | 500 | empty (9.10) |
 | `PUT /v1/txn` with a failing operation | 409 | `{"Results":null,"Errors":[{"OpIndex":1,"What":"failed to set key \"t/a\", index is stale"}]}` |
 
-`PUT /v1/txn` answers 409 with the same shape for an unknown verb (`unknown KV operation: frobnicate`), a `get` of a missing key (`key "t/none" doesn't exist`) and a check that names a service registered earlier in the same transaction (`unknown service ID "svc1" for check ID "chk1"`). Some of these 409 bodies also carry the query metadata (`Index`, `LastContact`, `KnownLeader`, `ConsistencyLevel`, `NotModified`, `Backend`, `ResultsFilteredByACLs`) and the `X-Consul-KnownLeader` header; others do not (compare `rollback` with `get-missing-key-in-txn` in `txn.json`). A successful empty transaction (`[]`) carries the metadata too. The rule is in 9.15: a transaction of KV reads and other reads alone carries it, one with a write never does.
+`PUT /v1/txn` answers 409 with the same shape for an unknown verb (`unknown KV operation: frobnicate`), a `get` of a missing key (`key "t/none" doesn't exist`) and a check that names a service registered earlier in the same transaction, if it has no `ServiceName` (`unknown service ID "svc1" for check ID "chk1"`; the rule is in 9.21). Some of these 409 bodies also carry the query metadata (`Index`, `LastContact`, `KnownLeader`, `ConsistencyLevel`, `NotModified`, `Backend`, `ResultsFilteredByACLs`) and the `X-Consul-KnownLeader` header; others do not (compare `rollback` with `get-missing-key-in-txn` in `txn.json`). A successful empty transaction (`[]`) carries the metadata too. The rule is in 9.15: a transaction of KV reads and other reads alone carries it, one with a write never does.
 
 ## 4. Per-group notes
 
@@ -1416,6 +1416,18 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 - `PeerName` with a value, in a node, service or check: 409 `modifying peer-imported catalog objects is not supported`.
 - **A node's `Datacenter` is stored as sent**, `nope` too. A bad `ID` is 409 with the texts of 9.20.
 - A check's `Type`, `ExposedPort`, `ServiceName` and `ServiceTags` are stored as sent; with a `ServiceID` the name and the tags of the service replace them.
+- **A check with a `ServiceID` and its service in one transaction** (`fixtures/server/m16/h1txn.py`, H1; `set` and `cas` alike). It depends on whether the check has a `ServiceName`:
+
+  | The check has | The service is | Answer |
+  |---|---|---|
+  | `ServiceID` alone | there before the transaction | 200 |
+  | `ServiceID` alone | set by an operation **before** it in the same transaction, or nowhere | 409 `unknown service ID "s1" for check ID "c"` |
+  | `ServiceID` and any `ServiceName`, also a wrong one | there, or set by an operation before it | **200**; the stored name is the one of the service |
+  | the same | set by a later operation, or nowhere | 409 **`Missing service registration`** |
+  | the same, and no such node | | 409 `Missing node registration` |
+  | `ServiceName` without `ServiceID` | not looked at | 200, stored as sent, as a check of the node |
+
+  So without a name it is looked up in the state before the transaction, with one only when the operation is applied. The Go `api` module's own test sends the name. `catalog/register` has no such difference: 500 `Unknown service ID 'nope' for check ID 'c'` with and without a name. A service and its check can be deleted in one transaction in either order: 200, `Results` `[]`.
 - `"Definition": null` closes the connection without an answer, as in 9.4. `Definition.IntervalDuration` is read here: 5 is `5ns`.
 - **`Interval` and `IntervalDuration` together** [`w20`]: **the one with `Duration` wins**, in both orders of the keys, against `"10s"`, `"0s"` and `0`; and **also when it is itself `"0s"` or `0`**: then nothing is stored (`Definition` `{}`, 0 on `0x04`). Only `null` in it leaves the plain one. The plain one alone works as well. Both are read, so a fault in either is 400, even if the other wins: `""` in either is `Failed to parse body: time: invalid duration ""`, `"x"` likewise, and **`"Interval":null` is `Failed to parse body: strconv.ParseFloat: parsing "null": invalid syntax`**. The answer of the transaction and `/v1/health/node/:node` show the result under the plain name (`"Interval":"20s"`). `Timeout` and `DeregisterCriticalServiceAfter` with their `Duration` names do the same in all these cases.
 
