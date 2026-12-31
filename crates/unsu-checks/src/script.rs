@@ -428,7 +428,9 @@ mod tests {
         timeout(10 * S, scripts.ended())
             .await
             .expect("one is there");
-        // It runs again, and nothing of it is kept.
+        // It runs again, though still noted, and then nothing of it is kept.
+        let noted = scripts.left.lock().unwrap()[0].0.clone();
+        assert!(!scripts.has_left(&noted));
         let state = of(&scripts, "hangs", 10 * S, &stops).await;
         assert!(state.status == Status::Passing, "{}", state.output);
         assert!(scripts.left.lock().unwrap().is_empty());
