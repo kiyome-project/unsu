@@ -162,6 +162,38 @@ fn no_https_pair() -> ConfigError {
     )
 }
 
+/// What checks use of the agent's TLS.
+#[derive(Default)]
+pub struct ChecksTls {
+    /// The CAs; none are those of the system.
+    pub ca: Vec<CertificateDer<'static>>,
+    /// The certificate with its chain, and its key.
+    pub own: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
+}
+
+/// The files of `tls.defaults` for checks: nothing without `enable_agent_tls_for_checks` (checks.md §4;
+/// ruling M11-Q16).
+///
+/// # Errors
+/// Only one of `cert_file` and `key_file`, a file that cannot be read or holds no usable PEM, or no
+/// certificate in `ca_path`: checks would trust the CAs of the system then.
+pub fn checks_tls(c: &Config) -> Result<ChecksTls, ConfigError> {
+    if !c.enable_agent_tls_for_checks {
+        return Ok(ChecksTls::default());
+    }
+    let t = &c.tls.defaults;
+    let own = match pair("tls.defaults", t)? {
+        Some(pair) => Some((certs(pair.cert_file)?, private_key(pair.key_file)?)),
+        None => None,
+    };
+    let ca: Vec<_> = ca(t)?.into_iter().flat_map(|(_, ders)| ders).collect();
+    // `certs` has refused such a `ca_file`, which counts first.
+    if let (true, Some(path)) = (ca.is_empty(), &t.ca_path) {
+        return Err(refuse(path, NO_CERT.to_owned()));
+    }
+    Ok(ChecksTls { ca, own })
+}
+
 const FROM_1_3: &[&SupportedProtocolVersion] = &[&TLS13];
 // `TLS12` needs rustls' `tls12`.
 const FROM_1_2: &[&SupportedProtocolVersion] = &[&TLS13, &TLS12];
@@ -257,11 +289,7 @@ fn material<'a>(
         None => RootCertStore::empty(),
     };
     let chain = certs(pair.cert_file)?;
-    let bytes = read_bytes(pair.key_file)?;
-    // The PEM error can quote the file, so only the path is reported.
-    // unsu text
-    let key = PrivateKeyDer::from_pem_slice(&bytes)
-        .map_err(|_| refuse(pair.key_file, "no valid PEM private key".to_owned()))?;
+    let key = private_key(pair.key_file)?;
     Ok(Some(Material {
         pair,
         provider: Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
@@ -328,6 +356,14 @@ fn ca(t: &Tls) -> Result<Vec<(PathBuf, Vec<CertificateDer<'static>>)>, ConfigErr
         }
     }
     Ok(ca)
+}
+
+fn private_key(path: &Path) -> Result<PrivateKeyDer<'static>, ConfigError> {
+    let bytes = read_bytes(path)?;
+    // The PEM error can quote the file, so only the path is reported.
+    // unsu text
+    PrivateKeyDer::from_pem_slice(&bytes)
+        .map_err(|_| refuse(path, "no valid PEM private key".to_owned()))
 }
 
 // unsu text
