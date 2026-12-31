@@ -597,6 +597,7 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 | an event with a lower index | takes it, the index goes down; a waiting read is not woken |
 | a message of 1, 4, 5, 8 MiB (8388608 bytes) | takes it |
 | one byte more, or 20 MiB | a failure, again and again: `ResourceExhausted desc = grpc: received message larger than max (8388609 vs. 8388608)` |
+| a change above 1 MiB in several messages, all but the last with the index that the agent has already, the last with the new one (`m10/large.sh`, at an unsu server) | takes them; **a read that waits wakes once, with the last, and has the whole change** (10 of 10 changes, 8 instances each) |
 
 **PINGs** (`m10/b5ping.py`). The agent sends an HTTP/2 PING every 30 s on a connection with a stream. **One without an answer for 10 s ends the connection**: at most 40 s after the server fell silent. It is a failure at once (no 5 tries), `keepalive ping failed to receive ACK within timeout`; a waiting read gets a 503 with that text, and the agent subscribes at another server in the same moment, with its last index. It is the same whether only the PINGs stay without an answer or every packet of the server is lost.
 
