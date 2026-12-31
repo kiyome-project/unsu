@@ -1623,9 +1623,14 @@ impl Server {
     /// [`Server::remove_server`] for `Operator.RaftRemovePeer*`: refused with the in-progress
     /// text once another membership change has been under way for [`OTHER_CHANGE`], and as by a
     /// follower if this server leads no more after the wait. Dropped, it ends the wait, but not a
-    /// change that has begun.
+    /// change that has begun. `find` is how the caller found `id`. After the wait it may find
+    /// another server, or `id` be somewhere else: neither is removed, and the text is the same.
     // ruling: M4d-Q61 (amended)
-    pub(crate) async fn remove_server_now(&self, id: u128) -> Result<(), MembershipError> {
+    pub(crate) async fn remove_server_now(
+        &self,
+        id: u128,
+        find: impl Fn(&RaftMetrics<u128, BasicNode>) -> Option<u128>,
+    ) -> Result<(), MembershipError> {
         // Of a shorter hold the same part: the call ends with it.
         let call = self.0.config.performance.rpc_hold_timeout;
         let until = tokio::time::Instant::now() + OTHER_CHANGE.min(call * 5 / 7);
@@ -1638,8 +1643,12 @@ impl Server {
             if !leads || self.defers(true) {
                 return Err(ProposeError::NotLeader { leader: None }.into());
             }
-            let Some(change) = self.removal(id) else {
-                return Ok(());
+            let found = find(&self.0.raft.metrics().borrow());
+            let change = match self.removal(id) {
+                // Another removal was faster.
+                None if found.is_none() => return Ok(()),
+                Some(change) if found == Some(id) => change,
+                _ => return Err(MembershipError::Refused(IN_PROGRESS)),
             };
             let (this, deadline) = (
                 self.clone(),
@@ -2639,7 +2648,7 @@ mod tests {
             let add = s.add_nonvoter(7, "192.0.2.7:8300".into());
             let cut = tokio::time::timeout(Duration::from_millis(100), add).await;
             assert!(cut.is_err() && s.membership_lock().try_lock().is_ok());
-            let removed = s.remove_server_now(id);
+            let removed = s.remove_server_now(id, |_| Some(id));
             let (removed, ()) = tokio::join!(removed, async {
                 tokio::time::sleep(Duration::from_millis(400)).await;
                 for i in &others {
@@ -2648,6 +2657,33 @@ mod tests {
             });
             assert_eq!(removed, Ok(()));
             assert_eq!(s.membership_of(id), (false, false));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_server_that_has_moved_in_the_wait_is_not_removed() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let (old, new) = ("192.0.2.7:8300", "192.0.2.9:8300");
+            s.add_nonvoter(7, old.into()).await?;
+            // The lock is served in order.
+            let (moved, removed) = tokio::join!(
+                s.readdress(7, new.into()),
+                s.remove_server_now(7, |m| {
+                    let mut nodes = m.membership_config.membership().nodes();
+                    nodes.find(|(_, n)| n.addr == old).map(|(id, _)| *id)
+                })
+            );
+            moved?;
+            assert_eq!(removed, Err(MembershipError::Refused(IN_PROGRESS)));
+            assert_eq!(s.membership_of(7), (true, false));
             Ok(())
         });
         sim.run().unwrap();

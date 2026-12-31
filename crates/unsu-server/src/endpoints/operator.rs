@@ -702,7 +702,7 @@ impl Server {
             ))
             .into());
         };
-        match self.remove_server_now(id).await {
+        match self.remove_server_now(id, |m| named(m, r, by_id)).await {
             Ok(()) => Ok(EMPTY_MAP.to_vec()),
             Err(MembershipError::Refused(text)) => Err(ErrorReply::from(text).into()),
             Err(MembershipError::Propose(e)) => Err(refused("", e)),
