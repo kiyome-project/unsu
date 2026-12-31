@@ -1,0 +1,2 @@
+Error joining address '<net>.11': Unexpected response code: 400 (Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature)
+Failed to join any nodes.

@@ -1,0 +1,11 @@
+error: Unexpected response code: 500 (10 errors occurred:
+	* WAN error: 3/3 nodes reported failure
+	* server-1.unsu-ref: Keyring is empty (encryption not enabled)
+	* server-2.unsu-ref: Keyring is empty (encryption not enabled)
+	* server-3.unsu-ref: Keyring is empty (encryption not enabled)
+	* unsu-ref (LAN) error: 5/5 nodes reported failure
+	* client-1: Keyring is empty (encryption not enabled)
+	* client-2: Keyring is empty (encryption not enabled)
+	* server-1: Keyring is empty (encryption not enabled)
+	* server-2: Keyring is empty (encryption not enabled)
+	* server-3: Keyring is empty (encryption not enabled))

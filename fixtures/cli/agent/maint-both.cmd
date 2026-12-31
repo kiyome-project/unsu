@@ -1,0 +1,1 @@
+consul maint -enable -disable

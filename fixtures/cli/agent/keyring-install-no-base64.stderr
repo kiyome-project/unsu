@@ -1,0 +1,3 @@
+error: Unexpected response code: 500 (2 errors occurred:
+	* WAN error: illegal base64 data at input byte 0
+	* unsu-ref (LAN) error: illegal base64 data at input byte 0)

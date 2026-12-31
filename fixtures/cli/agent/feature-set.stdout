@@ -1,0 +1,2 @@
+Name           Stage         Desired  Effective  Eligible  Source    Reason            Min Version  Policy Index  Status Index
+localized-dns  experimental  true     true       true      operator  operator-enabled  2.1.0        <n>  <n>

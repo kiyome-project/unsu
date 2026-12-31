@@ -1,0 +1,1 @@
+consul watch -type=nodes

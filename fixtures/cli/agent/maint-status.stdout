@@ -1,0 +1,4 @@
+Node:
+  Name:   client-1
+  Reason: Maintenance mode is enabled for this node, but no reason was provided. This is a default message.
+

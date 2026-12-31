@@ -1,0 +1,1 @@
+Error getting coordinates: Get "http://127.0.0.1:1/v1/coordinate/nodes": dial tcp 127.0.0.1:1: connect: connection refused

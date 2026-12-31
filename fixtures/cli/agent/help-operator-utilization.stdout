@@ -1,0 +1,30 @@
+Usage: consul operator utilization [options]
+
+  Generate a license utilization bundle that can be shared with HashiCorp. The
+  bundle is written to a JSON file and can optionally be sent automatically to
+  HashiCorp during generation.
+
+  Examples:
+    Export all snapshots (in a bundle):
+      $ consul operator utilization -message "Change Control 12345"
+
+    Export today only:
+      $ consul operator utilization --today-only
+
+    Custom file path for bundle output:
+      $ consul operator utilization -output "/reports/latest.json"
+
+Command Options
+
+  -message=<string>
+     Optional context that will be logged with the utilization export.
+
+  -output=<string>
+     Path to write the utilization bundle JSON. Defaults to
+     consul-utilization-<timestamp>.json in the current directory.
+
+  -today-only
+     Include only the most recent utilization snapshot.
+
+  -y
+     Automatically send the utilization report to HashiCorp.

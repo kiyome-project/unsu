@@ -1,0 +1,39 @@
+  17.382 === c1 with the first file
+  17.388    the catalog: Meta {"consul-network-segment": "", "consul-version": "2.1.1", "gone": "x", "m": "old"}, TaggedAddresses {"lan": "10.92.225.31", "lan_ipv4": "10.92.225.31", "wan": "10.92.225.31", "wan_ipv4": "10.92.225.31"}
+  17.396    agent/self: Meta {"consul-network-segment": "", "consul-version": "2.1.1", "gone": "x", "m": "old"}
+  17.410    response header: old
+  18.010    a name of another domain over the recursor: REFUSED
+  18.011 s1$ consul exec -node=c1 -wait=1s echo hello => 0, 1.98 s
+           o| 0 / 0 node(s) completed / acknowledged
+  21.674    log: ['INFO'] are the levels of the last second
+  30.403 load 20.04, a sleep of 100 ms late by up to 7 ms
+  41.684    metrics: consul.runtime, consul.serf.coordinate
+  42.157 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "X-Test": "old", "Connection": "close"}; 0.01 s; ''
+  42.168 === c1 after the reload
+  42.178    the catalog: Meta {"consul-network-segment": "", "consul-version": "2.1.1", "gone": "x", "m": "old"}, TaggedAddresses {"lan": "10.92.225.31", "lan_ipv4": "10.92.225.31", "wan": "10.92.225.31", "wan_ipv4": "10.92.225.31"}
+  42.184    agent/self: Meta {"consul-network-segment": "", "consul-version": "2.1.1", "m": "new", "more": "y"}
+  42.188    response header: old
+  42.457    a name of another domain over the recursor: NOERROR s1.node.alt A 10.92.225.11; s1.node.alt type 16; s1.node.alt type 16
+  42.457 s1$ consul exec -node=c1 -wait=1s echo hello => 0, 1.76 s
+           o| 0 / 0 node(s) completed / acknowledged
+  45.867    log: ['DEBUG', 'INFO'] are the levels of the last second
+  60.421 load 20.89, a sleep of 100 ms late by up to 7 ms
+  65.874    metrics: consul.memberlist, consul.memberlist.udp, consul.serf.coordinate
+  90.474 load 20.01, a sleep of 100 ms late by up to 3 ms
+ 120.508 load 19.86, a sleep of 100 ms late by up to 1 ms
+ 126.141    log c1 [INFO]  agent: Synced node info
+ 126.192    catalog of c1: node.Meta.gone: "x" -> null; node.Meta.m: "old" -> "new"; node.Meta.more: null -> "y"
+ 150.560 load 20.05, a sleep of 100 ms late by up to 10 ms
+ 165.874 === c1 125 s later
+ 165.881    the catalog: Meta {"consul-network-segment": "", "consul-version": "2.1.1", "m": "new", "more": "y"}, TaggedAddresses {"lan": "10.92.225.31", "lan_ipv4": "10.92.225.31", "wan": "10.92.225.31", "wan_ipv4": "10.92.225.31"}
+ 165.894    agent/self: Meta {"consul-network-segment": "", "consul-version": "2.1.1", "m": "new", "more": "y"}
+ 165.903    response header: old
+ 166.449    a name of another domain over the recursor: NOERROR s1.node.alt A 10.92.225.11; s1.node.alt type 16; s1.node.alt type 16
+ 166.449 s1$ consul exec -node=c1 -wait=1s echo hello => 0, 1.76 s
+           o| 0 / 0 node(s) completed / acknowledged
+ 169.880    log: ['DEBUG', 'INFO'] are the levels of the last second
+ 180.619 load 21.93, a sleep of 100 ms late by up to 3 ms
+ 189.900    metrics: consul.memberlist, consul.memberlist.node, consul.memberlist.size, consul.memberlist.tcp, consul.memberlist.udp, consul.serf.coordinate
+ 190.123 === c2 has joined nobody; its file gets retry_join
+ 190.641 c2: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 200.657    its members: ['c2']

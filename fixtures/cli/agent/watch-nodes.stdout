@@ -1,0 +1,92 @@
+[
+    {
+        "ID": "00000000-0000-4000-8000-000000000031",
+        "Node": "client-1",
+        "Address": "<net>.31",
+        "Datacenter": "unsu-ref",
+        "TaggedAddresses": {
+            "lan": "<net>.31",
+            "lan_ipv4": "<net>.31",
+            "wan": "<net>.31",
+            "wan_ipv4": "<net>.31"
+        },
+        "Meta": {
+            "consul-network-segment": "",
+            "consul-version": "2.1.1"
+        },
+        "CreateIndex": <n>,
+        "ModifyIndex": <n>
+    },
+    {
+        "ID": "00000000-0000-4000-8000-000000000032",
+        "Node": "client-2",
+        "Address": "<net>.32",
+        "Datacenter": "unsu-ref",
+        "TaggedAddresses": {
+            "lan": "<net>.32",
+            "lan_ipv4": "<net>.32",
+            "wan": "<net>.32",
+            "wan_ipv4": "<net>.32"
+        },
+        "Meta": {
+            "consul-network-segment": "",
+            "consul-version": "2.1.1"
+        },
+        "CreateIndex": <n>,
+        "ModifyIndex": <n>
+    },
+    {
+        "ID": "00000000-0000-4000-8000-000000000011",
+        "Node": "server-1",
+        "Address": "<net>.11",
+        "Datacenter": "unsu-ref",
+        "TaggedAddresses": {
+            "lan": "<net>.11",
+            "lan_ipv4": "<net>.11",
+            "wan": "<net>.11",
+            "wan_ipv4": "<net>.11"
+        },
+        "Meta": {
+            "consul-network-segment": "",
+            "consul-version": "2.1.1"
+        },
+        "CreateIndex": <n>,
+        "ModifyIndex": <n>
+    },
+    {
+        "ID": "00000000-0000-4000-8000-000000000012",
+        "Node": "server-2",
+        "Address": "<net>.12",
+        "Datacenter": "unsu-ref",
+        "TaggedAddresses": {
+            "lan": "<net>.12",
+            "lan_ipv4": "<net>.12",
+            "wan": "<net>.12",
+            "wan_ipv4": "<net>.12"
+        },
+        "Meta": {
+            "consul-network-segment": "",
+            "consul-version": "2.1.1"
+        },
+        "CreateIndex": <n>,
+        "ModifyIndex": <n>
+    },
+    {
+        "ID": "00000000-0000-4000-8000-000000000013",
+        "Node": "server-3",
+        "Address": "<net>.13",
+        "Datacenter": "unsu-ref",
+        "TaggedAddresses": {
+            "lan": "<net>.13",
+            "lan_ipv4": "<net>.13",
+            "wan": "<net>.13",
+            "wan_ipv4": "<net>.13"
+        },
+        "Meta": {
+            "consul-network-segment": "",
+            "consul-version": "2.1.1"
+        },
+        "CreateIndex": <n>,
+        "ModifyIndex": <n>
+    }
+]

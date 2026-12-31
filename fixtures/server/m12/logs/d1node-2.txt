@@ -1,0 +1,41 @@
+  13.530 first questions: 30 of 30
+  17.008 change 1, 2 s later: 30; sent Health.NodeChecks(c1), Catalog.NodeServiceList(c1), Health.NodeChecks(c1)
+  20.416 change 2, 2 s later: 30; sent nothing
+  23.813 change 3, 2 s later: 30; sent nothing
+  27.881 change 4, 2 s later: 30; sent nothing
+  30.326 load 11.27, a sleep of 100 ms late by up to 5 ms
+  31.994 change 5, 2 s later: 30; sent nothing
+  35.843 change 6, 2 s later: 30; sent nothing
+  35.844 === the agent starts anew, then the server is away for 5 s
+  35.844 === KILL to c1
+  38.404    c1 has ended, exit code 137
+  38.404 === c1 starts
+  53.742 first questions: 30
+  53.742 === KILL to s1
+  54.012    s1 has ended, exit code 137
+  60.388 load 13.79, a sleep of 100 ms late by up to 5 ms
+  60.656 without a server: 30 answers
+  60.656 === s1 starts
+  83.282 2 s more after the change: 30
+  90.471 load 16.24, a sleep of 100 ms late by up to 16 ms
+ 106.387 20 s more after the change: 30
+ 120.538 load 18.11, a sleep of 100 ms late by up to 5 ms
+ 150.623 load 22.36, a sleep of 100 ms late by up to 14 ms
+ 168.315 60 s more after the change: 30
+ 168.315 === the agent starts anew, then the server is away for 40 s
+ 168.315 === KILL to c1
+ 169.455    c1 has ended, exit code 137
+ 169.455 === c1 starts
+ 171.555 first questions: 30
+ 171.555 === KILL to s1
+ 172.334    s1 has ended, exit code 137
+ 180.700 load 19.76, a sleep of 100 ms late by up to 5 ms
+ 210.736 load 14.64, a sleep of 100 ms late by up to 1 ms
+ 213.738 without a server: 30 answers
+ 213.738 === s1 starts
+ 236.311 2 s more after the change: 29
+ 240.805 load 15.94, a sleep of 100 ms late by up to 8 ms
+ 259.312 20 s more after the change: 30
+ 270.863 load 16.47, a sleep of 100 ms late by up to 5 ms
+ 300.910 load 14.42, a sleep of 100 ms late by up to 3 ms
+ 322.843 60 s more after the change: 30

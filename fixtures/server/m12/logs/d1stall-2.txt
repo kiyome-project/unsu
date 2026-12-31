@@ -1,0 +1,92 @@
+   9.889    call index 0
+   9.890    reply to index 0: index 22, ports [1000]
+   9.891    call index 22
+   9.918    call index 0
+   9.919    reply to index 0: index 25, ports [1000]
+   9.923    call index 25
+  10.012    call index 0
+  10.016    reply to index 0: index 34, ports [1000]
+  10.017    call index 34
+  10.024 first reads: plain 1000, maxage0 1000, maxage1 1000, revalidate 1000, stale 1000, index-own 1000, index-1 1000, index-0 1000, index-far 1000, index-revalidate 1000, uncached 1000, unread 1000, watched 1000, server 1000
+  10.029    the watcher with an index has 1000, index 34
+  14.040    reply to index 22: index 36, ports [1001]
+  14.042    call index 36
+  14.095    reply to index 25: index 39, ports [1001]
+  14.251    reply to index 34: index 48, ports [1001]
+  14.254    the watcher with an index has 1001, index 48
+  14.259    call index 48
+  14.279 === port 1001
+  15.365 1 s later: plain 1001, maxage0 1001, maxage1 1001, revalidate 1001, stale 1001, index-own 1001, index-1 1001, index-0 1001, index-far 1001, index-revalidate 1001, uncached 1001, watched 1001, server 1001
+  19.384    reply to index 36: index 50, ports [1002]
+  19.386    call index 50
+  19.575    the watcher with an index has 1002, index 62
+  19.577    reply to index 48: index 62, ports [1002]
+  19.581    call index 62
+  19.592 === port 1002
+  20.662 1 s later: plain 1002, maxage0 1002, maxage1 1002, revalidate 1001, stale 1001, index-own 1001, index-1 1002, index-0 1002, index-far 1002, index-revalidate 1002, uncached 1002, watched 1002, server 1001
+  24.676    reply to index 50: index 65, ports [1003]
+  24.677    call index 65
+  24.846    reply to index 62: index 77, ports [1003]
+  24.846    call index 77
+  24.849    the watcher with an index has 1003, index 77
+  24.860 === port 1003
+  25.918 1 s later: plain 1003, maxage0 1003, maxage1 1002, revalidate 1001, stale 1001, index-own 1001, index-1 1002, index-0 1003, index-far 1003, index-revalidate 1002, uncached 1003, watched 1003, server 1001
+  25.921 the one that was not read since the first time: unread 1003
+  25.921 === one read of each kind
+  25.923 plain  [None] -> 200 HIT, Age 0, index 65, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Addre, port 1003; sent nothing
+  26.232 maxage0  [max-age=0] -> 200 HIT, Age 0, index 66, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Addre, port 1003; sent nothing
+  26.544 maxage1  [max-age=1] -> 200 HIT, Age 0, index 52, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Addre, port 1002; sent nothing
+  26.857 revalidate  [must-revalidate] -> 200 HIT, Age 0, index 39, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Addre, port 1001; sent nothing
+  27.172 stale &stale [None] -> 200 HIT, Age 0, index 40, leader true, contact 0, blocking-query, stale; 0.00 s; '[{"ID":"","Node":"n","Addres, port 1001; sent nothing
+  27.480 index-own &index=41&wait=3s [None] -> 200 MISS, index 70, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"1, port 1003; sent Catalog.ServiceNodes(index-own index 41), Catalog.ServiceNodes(index-own index 70)
+  27.793 index-1 &index=1&wait=3s [None] -> 200 HIT, Age 0, index 56, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Addre, port 1002; sent nothing
+  28.105 index-0 &index=0&wait=3s [None] -> 200 HIT, Age 0, index 72, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Addre, port 1003; sent nothing
+  28.419 index-far &index=1000000&wait=3s [None] -> 200 MISS, index 73, leader true, contact 0, blocking-query, leader; 3.06 s; '[{"ID":"","Node":"n","Address":"1, port 1003; sent Catalog.ServiceNodes(index-far index 73)
+  30.275 load 17.16, a sleep of 100 ms late by up to 4 ms
+  31.793 index-revalidate &index=59&wait=3s [must-revalidate] -> 200 MISS, index 74, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"","Node":"n","Address":"1, port 1003; sent Catalog.ServiceNodes(index-revalidate index 59), Catalog.ServiceNodes(index-revalidate index 74)
+  32.106 uncached  [None] -> 200 index 75, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"","Node":"n","Address":"192.0.2, port 1003; sent Catalog.ServiceNodes(uncached)
+  33.508 plain ?cached after it: plain 1003, maxage0 1003, maxage1 1002, revalidate 1001, stale 1001, index-own 1003, index-1 1002, index-0 1003, index-far 1003, index-revalidate 1003, uncached 1003, unread 1003, watched 1003, server 1001
+  33.523    reply to index 65: index 79, ports [1004]
+  33.664    reply to index 77: index 91, ports [1004]
+  33.667    call index 91
+  33.669    the watcher with an index has 1004, index 91
+  33.683 === port 1004
+  36.738 3 s later: plain 1004, maxage0 1003, maxage1 1002, revalidate 1001, stale 1001, index-own 1004, index-1 1002, index-0 1004, index-far 1004, index-revalidate 1004, uncached 1004, unread 1003, watched 1004, server 1001
+  36.844    reply to index 91: index 105, ports [1005]
+  36.845    the watcher with an index has 1005, index 105
+  36.847    call index 105
+  36.853 === port 1005
+  39.912 3 s later: plain 1004, maxage0 1003, maxage1 1002, revalidate 1001, stale 1001, index-own 1004, index-1 1002, index-0 1005, index-far 1005, index-revalidate 1004, uncached 1004, unread 1003, watched 1005, server 1001
+  39.912 === the agent restarts
+  39.912 === KILL to c1
+  40.025    the watcher with an index has , index None
+  40.697    c1 has ended, exit code 137
+  40.697 === c1 starts
+  41.035    call index 0
+  41.036    reply to index 0: index 93, ports [1005]
+  41.037    call index 93
+  41.056    call index 0
+  41.057    reply to index 0: index 96, ports [1005]
+  41.058    call index 96
+  41.130    call index 0
+  41.130    reply to index 0: index 105, ports [1005]
+  41.131    call index 105
+  41.139 after it: plain 1005, maxage0 1005, maxage1 1005, revalidate 1005, stale 1005, index-own 1005, index-1 1005, index-0 1005, index-far 1005, index-revalidate 1005, uncached 1005, unread 1005, watched 1005, server 1001
+  41.148    reply to index 93: index 107, ports [1006]
+  41.149    call index 107
+  41.170    the watcher with an index has 1005, index 105
+  41.178    reply to index 96: index 110, ports [1006]
+  41.179    call index 110
+  41.279    reply to index 105: index 120, ports [1006]
+  41.283    the watcher with an index has 1006, index 120
+  41.287    call index 120
+  44.344 port 1006, 3 s later: plain 1006, maxage0 1006, maxage1 1006, revalidate 1006, stale 1006, index-own 1006, index-1 1006, index-0 1006, index-far 1006, index-revalidate 1006, uncached 1006, unread 1006, watched 1006, server 1001
+  44.357    reply to index 107: index 123, ports [1007]
+  44.387    reply to index 110: index 126, ports [1007]
+  44.472    reply to index 120: index 135, ports [1007]
+  44.473    call index 135
+  44.475    the watcher with an index has 1007, index 135
+  47.547 port 1007, 3 s later: plain 1007, maxage0 1006, maxage1 1007, revalidate 1007, stale 1007, index-own 1006, index-1 1006, index-0 1006, index-far 1007, index-revalidate 1006, uncached 1006, unread 1006, watched 1007, server 1001
+  47.547 === the calls for plain
+  47.548 === the calls for revalidate
+  47.548 === the calls for watched

@@ -1,0 +1,8 @@
+Usage: consul snapshot decode [options] FILE
+
+  Decodes snapshot data and outputs a stream of line delimited JSON objects of the form:
+  
+  {"Type": "SnapshotHeader", "Data": {"<json encoded snapshot header>"}}
+  {"Type": "<type name>","Data": {<json encoded data>}}
+  {"Type": "<type name>","Data": {<json encoded data>}}
+  ...

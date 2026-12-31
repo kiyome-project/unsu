@@ -1,0 +1,14 @@
+   8.370 s1: PUT /v1/catalog/register {"Node": "n", "Address": "192.0.2.1"} -> 200 true
+  10.207 first reads: catalog/service, read each time: 100, catalog/service, not read between: 100, health/service with near=, read each time: 100
+  14.772 port 1001, 1 s later, of 100: catalog/service, read each time: 100, health/service with near=, read each time: 99
+  19.384 port 1002, 1 s later, of 100: catalog/service, read each time: 46, health/service with near=, read each time: 37
+  24.003 port 1003, 1 s later, of 100: catalog/service, read each time: 19, health/service with near=, read each time: 14
+  28.533 port 1004, 1 s later, of 100: catalog/service, read each time: 8, health/service with near=, read each time: 7
+  30.262 load 11.03, a sleep of 100 ms late by up to 2 ms
+  33.068 port 1005, 1 s later, of 100: catalog/service, read each time: 4, health/service with near=, read each time: 6
+  37.589 port 1006, 1 s later, of 100: catalog/service, read each time: 2, health/service with near=, read each time: 2
+  42.130 port 1007, 1 s later, of 100: catalog/service, read each time: 2, health/service with near=, read each time: 0
+  46.684 port 1008, 1 s later, of 100: catalog/service, read each time: 1, health/service with near=, read each time: 0
+  46.964 at the end: catalog/service, not read between: 1
+  46.969 calls for an entry of the first kind (2 is: never again after the first change): 2: 54 entries, 3: 27 entries, 4: 11 entries, 5: 4 entries, 6: 2 entries, 8: 1 entries, 9: 1 entries
+  46.969 calls for an entry of the second kind (2 is: never again after the first change): 2: 51 entries, 3: 29 entries, 4: 11 entries, 5: 4 entries, 6: 3 entries, 8: 1 entries, 10: 1 entries

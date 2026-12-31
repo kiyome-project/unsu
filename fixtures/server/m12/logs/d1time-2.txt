@@ -1,0 +1,581 @@
+  21.134 === three reads at c1, at 0, 1 and 4 s
+  21.134 c1 catalog/datacenters?cached -> 200 MISS; 0.01 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  21.295 c1 catalog/services?cached -> 200 MISS, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent Catalog.ListServices(), Catalog.ListServices( index 26)
+  21.451 c1 catalog/service/web?cached -> 200 MISS, index 22, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web index 22)
+  21.614 c1 health/service/web?cached -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "web"}}
+  21.777 c1 health/connect/web?cached -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 0.01 s; '[]'; sent Subscribe{1: 2, 5: "dc1", 10: {1: "web"}}
+  21.935 c1 query/q/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q)
+  23.102 c1 catalog/datacenters?cached -> 200 HIT, Age 2; 0.00 s; '["dc1"]'; sent nothing
+  23.257 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  23.414 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  23.569 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  23.727 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  23.882 c1 query/q/execute?cached -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  27.038 c1 catalog/datacenters?cached -> 200 HIT, Age 6; 0.00 s; '["dc1"]'; sent nothing
+  27.193 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  27.352 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  27.510 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  27.666 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  27.822 c1 query/q/execute?cached -> 200 HIT, Age 6, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  27.977 === three reads at s1, at 0, 1 and 4 s
+  27.977 s1 catalog/datacenters?cached -> 200 MISS; 0.00 s; '["dc1"]'; sent nothing
+  28.133 s1 catalog/services?cached -> 200 MISS, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  28.291 s1 catalog/service/web?cached -> 200 MISS, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  28.450 s1 health/service/web?cached -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent nothing
+  28.611 s1 health/connect/web?cached -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  28.770 s1 query/q/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  29.925 s1 catalog/datacenters?cached -> 200 HIT, Age 2; 0.00 s; '["dc1"]'; sent nothing
+  30.081 s1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  30.239 s1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  30.396 s1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  30.446 load 17.16, a sleep of 100 ms late by up to 34 ms
+  30.554 s1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  30.707 s1 query/q/execute?cached -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  33.865 s1 catalog/datacenters?cached -> 200 HIT, Age 6; 0.00 s; '["dc1"]'; sent nothing
+  34.021 s1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  34.177 s1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  34.334 s1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  34.489 s1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  34.643 s1 query/q/execute?cached -> 200 HIT, Age 6, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  34.797 === other routes, twice
+  34.797 c1 catalog/connect/web?cached -> 200 MISS, index 22, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web index 22)
+  34.956 c1 catalog/connect/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent nothing
+  35.109 c1 catalog/gateway-services/tg?cached -> 200 index 1, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent Catalog.GatewayServices(tg)
+  35.266 c1 catalog/gateway-services/tg?cached -> 200 index 1, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent Catalog.GatewayServices(tg)
+  35.419 c1 catalog/nodes?cached -> 200 index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000902","Node":"c1","Address":"1'; sent Catalog.ListNodes()
+  35.575 c1 catalog/nodes?cached -> 200 index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000902","Node":"c1","Address":"1'; sent Catalog.ListNodes()
+  35.735 c1 health/ingress/web?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'; sent Health.ServiceNodes(web)
+  35.892 c1 health/ingress/web?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent nothing
+  36.045 c1 health/checks/web?cached -> 200 index 16, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent Health.ServiceChecks(web)
+  36.201 c1 health/checks/web?cached -> 200 index 16, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent Health.ServiceChecks(web)
+  36.354 c1 discovery-chain/web?cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.01 s; '{"Chain":{"ServiceName":"web","Namespace":"default","Partition":"defau'; sent DiscoveryChain.Get(web), DiscoveryChain.Get(web index 12)
+  36.512 c1 discovery-chain/web?cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"Chain":{"ServiceName":"web","Namespace":"default","Partition":"defau'; sent nothing
+  36.666 c1 agent/connect/ca/roots?cached -> 200 MISS, index 11, leader true, contact 0, blocking-query; 0.01 s; '{"ActiveRootID":"0b:e8:1a:e5:f1:bb:20:93:c9:62:48:c2:4f:80:81:ac:b2:70'; sent ConnectCA.Roots(), ConnectCA.Roots( index 11)
+  36.829 c1 agent/connect/ca/roots?cached -> 200 HIT, Age 0, index 11, leader true, contact 0, blocking-query; 0.00 s; '{"ActiveRootID":"0b:e8:1a:e5:f1:bb:20:93:c9:62:48:c2:4f:80:81:ac:b2:70'; sent nothing
+  36.982 c1 agent/connect/ca/leaf/web?cached -> 200 MISS, index 32; 0.01 s; '{"SerialNumber":"0a","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent ConnectCA.Sign()
+  37.146 c1 agent/connect/ca/leaf/web?cached -> 200 MISS, index 32; 0.00 s; '{"SerialNumber":"0a","CertPEM":"-----BEGIN CERTIFICATE-----\\nMIICFzCCA'; sent nothing
+  37.299 c1 config/service-defaults/web?cached -> 404 index 12, leader true, contact 0, blocking-query; 0.00 s; Config entry not found for "service-defaults" / "web"; sent ConfigEntry.Get(web)
+  37.454 c1 config/service-defaults/web?cached -> 404 index 12, leader true, contact 0, blocking-query; 0.00 s; Config entry not found for "service-defaults" / "web"; sent ConfigEntry.Get(web)
+  37.610 c1 connect/intentions/match?by=destination&name=web&cached -> 200 MISS, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"web":null}'; sent Intention.Match(), Intention.Match( index 12)
+  37.767 c1 connect/intentions/match?by=destination&name=web&cached -> 200 HIT, Age 0, index 12, leader true, contact 0, blocking-query, leader; 0.00 s; '{"web":null}'; sent nothing
+  37.919 c1 internal/ui/services?cached -> 200 index 26, leader true, contact 0, blocking-query; 0.01 s; '[{"Name":"consul","Datacenter":"dc1","Tags":null,"Nodes":["s1"],"Exter'; sent Internal.ServiceDump()
+  38.084 c1 internal/ui/services?cached -> 200 index 26, leader true, contact 0, blocking-query; 0.01 s; '[{"Name":"consul","Datacenter":"dc1","Tags":null,"Nodes":["s1"],"Exter'; sent Internal.ServiceDump()
+  38.245 c1 connect/ca/roots?cached -> 200 index 11, leader true, contact 0, blocking-query; 0.00 s; '{"ActiveRootID":"0b:e8:1a:e5:f1:bb:20:93:c9:62:48:c2:4f:80:81:ac:b2:70'; sent ConnectCA.Roots()
+  38.401 c1 connect/ca/roots?cached -> 200 index 11, leader true, contact 0, blocking-query; 0.00 s; '{"ActiveRootID":"0b:e8:1a:e5:f1:bb:20:93:c9:62:48:c2:4f:80:81:ac:b2:70'; sent ConnectCA.Roots()
+  38.554 c1 event/list?cached -> 200 index 1; 0.00 s; '[]'; sent nothing
+  38.707 c1 event/list?cached -> 200 index 1; 0.00 s; '[]'; sent nothing
+  38.860 c1 kv/x?cached -> 404 index 1, leader true, contact 0, blocking-query; 0.00 s; ; sent KVS.Get()
+  39.013 c1 kv/x?cached -> 404 index 1, leader true, contact 0, blocking-query; 0.00 s; ; sent KVS.Get()
+  39.171 === Cache-Control, each on an entry of 3 s, and a plain ?cached after it
+  39.171 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  39.177 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  42.182 --- None
+  42.182 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  42.336 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.01 s; '["dc1"]'
+  42.342 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  42.499 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  42.504 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  42.659 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  42.664 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  42.817 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  42.821 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  42.974 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  42.977 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  43.131 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  43.136 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+  43.143 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  46.150 --- max-age=0
+  46.150 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  46.308 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+  46.312 c1 catalog/services?cached [max-age=0] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  46.467 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  46.472 c1 catalog/service/web?cached [max-age=0] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  46.627 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  46.633 c1 health/service/web?cached [max-age=0] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  46.788 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  46.793 c1 health/connect/web?cached [max-age=0] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  46.949 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  46.954 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q)
+  47.113 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  47.117 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+  47.124 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  50.131 --- max-age=1
+  50.131 c1 catalog/datacenters?cached [max-age=1] -> 200 MISS; 0.00 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  50.285 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+  50.291 c1 catalog/services?cached [max-age=1] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  50.444 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  50.450 c1 catalog/service/web?cached [max-age=1] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  50.606 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  50.610 c1 health/service/web?cached [max-age=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  50.764 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  50.768 c1 health/connect/web?cached [max-age=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  50.921 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  50.925 c1 query/q/execute?cached [max-age=1] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q)
+  51.081 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  51.085 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  51.091 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  54.097 --- max-age=60
+  54.097 c1 catalog/datacenters?cached [max-age=60] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  54.252 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  54.257 c1 catalog/services?cached [max-age=60] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  54.416 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  54.421 c1 catalog/service/web?cached [max-age=60] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  54.576 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  54.581 c1 health/service/web?cached [max-age=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  54.737 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  54.742 c1 health/connect/web?cached [max-age=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  54.898 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  54.904 c1 query/q/execute?cached [max-age=60] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent nothing
+  55.063 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  55.067 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+  55.075 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  58.084 --- max-age=-1
+  58.084 c1 catalog/datacenters?cached [max-age=-1] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  58.240 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  58.245 c1 catalog/services?cached [max-age=-1] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  58.400 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  58.408 c1 catalog/service/web?cached [max-age=-1] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  58.564 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  58.571 c1 health/service/web?cached [max-age=-1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  58.725 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  58.731 c1 health/connect/web?cached [max-age=-1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  58.887 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  58.894 c1 query/q/execute?cached [max-age=-1] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  59.049 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  59.056 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+  59.064 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  60.512 load 16.53, a sleep of 100 ms late by up to 4 ms
+  62.074 --- max-age
+  62.074 c1 catalog/datacenters?cached [max-age] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  62.229 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  62.235 c1 catalog/services?cached [max-age] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  62.390 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  62.398 c1 catalog/service/web?cached [max-age] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  62.551 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  62.556 c1 health/service/web?cached [max-age] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  62.712 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  62.720 c1 health/connect/web?cached [max-age] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  62.876 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  62.880 c1 query/q/execute?cached [max-age] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent nothing
+  63.040 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  63.047 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  63.052 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  66.062 --- Max-Age=1
+  66.062 c1 catalog/datacenters?cached [Max-Age=1] -> 200 MISS; 0.01 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  66.222 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+  66.227 c1 catalog/services?cached [Max-Age=1] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  66.380 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  66.385 c1 catalog/service/web?cached [Max-Age=1] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  66.542 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  66.547 c1 health/service/web?cached [Max-Age=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  66.703 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  66.707 c1 health/connect/web?cached [Max-Age=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  66.862 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  66.868 c1 query/q/execute?cached [Max-Age=1] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q)
+  67.026 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  67.029 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  67.036 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  70.044 --- max-age=1, max-age=60
+  70.044 c1 catalog/datacenters?cached [max-age=1, max-age=60] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  70.200 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  70.206 c1 catalog/services?cached [max-age=1, max-age=60] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  70.361 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  70.366 c1 catalog/service/web?cached [max-age=1, max-age=60] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  70.521 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  70.525 c1 health/service/web?cached [max-age=1, max-age=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  70.684 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  70.689 c1 health/connect/web?cached [max-age=1, max-age=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  70.843 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  70.847 c1 query/q/execute?cached [max-age=1, max-age=60] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  71.003 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  71.009 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  71.016 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  74.024 --- max-age=60, max-age=1
+  74.024 c1 catalog/datacenters?cached [max-age=60, max-age=1] -> 200 MISS; 0.00 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  74.181 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+  74.188 c1 catalog/services?cached [max-age=60, max-age=1] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  74.345 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  74.350 c1 catalog/service/web?cached [max-age=60, max-age=1] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  74.505 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  74.511 c1 health/service/web?cached [max-age=60, max-age=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent nothing
+  74.673 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  74.678 c1 health/connect/web?cached [max-age=60, max-age=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  74.832 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  74.838 c1 query/q/execute?cached [max-age=60, max-age=1] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q)
+  74.999 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  75.004 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  75.011 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  78.016 --- max-age=1,max-age=60
+  78.016 c1 catalog/datacenters?cached [max-age=1,max-age=60] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  78.170 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  78.176 c1 catalog/services?cached [max-age=1,max-age=60] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  78.330 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  78.336 c1 catalog/service/web?cached [max-age=1,max-age=60] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  78.493 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  78.498 c1 health/service/web?cached [max-age=1,max-age=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  78.653 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  78.659 c1 health/connect/web?cached [max-age=1,max-age=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  78.816 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  78.821 c1 query/q/execute?cached [max-age=1,max-age=60] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  78.974 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  78.978 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  78.984 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  81.992 --- must-revalidate
+  81.992 c1 catalog/datacenters?cached [must-revalidate] -> 200 MISS; 0.00 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  82.148 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+  82.155 c1 catalog/services?cached [must-revalidate] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  82.313 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  82.319 c1 catalog/service/web?cached [must-revalidate] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  82.475 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  82.488 c1 health/service/web?cached [must-revalidate] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  82.645 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.01 s; port 80
+  82.654 c1 health/connect/web?cached [must-revalidate] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.01 s; '[]'; sent nothing
+  82.812 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  82.820 c1 query/q/execute?cached [must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q)
+  82.977 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  82.983 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  82.989 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  85.995 --- max-age=60, must-revalidate
+  85.995 c1 catalog/datacenters?cached [max-age=60, must-revalidate] -> 200 MISS; 0.00 s; '["dc1"]'; sent Catalog.ListDatacenters()
+  86.149 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+  86.154 c1 catalog/services?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  86.310 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  86.320 c1 catalog/service/web?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  86.478 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  86.483 c1 health/service/web?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  86.640 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  86.648 c1 health/connect/web?cached [max-age=60, must-revalidate] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  86.807 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  86.814 c1 query/q/execute?cached [max-age=60, must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q), Catalog.NodeServiceList(c1), Health.NodeChecks(c1)
+  86.972 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  86.979 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  86.987 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  89.995 --- no-cache
+  89.995 c1 catalog/datacenters?cached [no-cache] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  90.149 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.01 s; '["dc1"]'
+  90.156 c1 catalog/services?cached [no-cache] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  90.314 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  90.318 c1 catalog/service/web?cached [no-cache] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  90.475 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  90.482 c1 health/service/web?cached [no-cache] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  90.556 load 16.80, a sleep of 100 ms late by up to 3 ms
+  90.639 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  90.643 c1 health/connect/web?cached [no-cache] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  90.796 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  90.800 c1 query/q/execute?cached [no-cache] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  90.954 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  90.960 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  90.967 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  93.972 --- no-store
+  93.972 c1 catalog/datacenters?cached [no-store] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  94.129 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  94.135 c1 catalog/services?cached [no-store] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  94.293 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  94.302 c1 catalog/service/web?cached [no-store] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  94.456 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  94.461 c1 health/service/web?cached [no-store] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  94.617 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  94.621 c1 health/connect/web?cached [no-store] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  94.776 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  94.784 c1 query/q/execute?cached [no-store] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  94.942 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  94.947 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.00 s; '["dc1"]'
+  94.954 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+  97.961 --- only-if-cached
+  97.961 c1 catalog/datacenters?cached [only-if-cached] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+  98.115 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+  98.119 c1 catalog/services?cached [only-if-cached] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+  98.276 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+  98.289 c1 catalog/service/web?cached [only-if-cached] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+  98.446 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+  98.452 c1 health/service/web?cached [only-if-cached] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+  98.613 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+  98.618 c1 health/connect/web?cached [only-if-cached] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+  98.772 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+  98.777 c1 query/q/execute?cached [only-if-cached] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+  98.933 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+  98.938 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+  98.945 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+ 101.952 --- stale-if-error=60
+ 101.952 c1 catalog/datacenters?cached [stale-if-error=60] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+ 102.108 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+ 102.113 c1 catalog/services?cached [stale-if-error=60] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 102.295 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+ 102.307 c1 catalog/service/web?cached [stale-if-error=60] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 102.461 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 102.468 c1 health/service/web?cached [stale-if-error=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 102.624 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 102.628 c1 health/connect/web?cached [stale-if-error=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+ 102.782 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.01 s; '[]'
+ 102.791 c1 query/q/execute?cached [stale-if-error=60] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 102.948 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+ 102.955 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+ 102.965 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80
+ 105.975 --- max-age=1, stale-if-error=60
+ 105.975 c1 catalog/datacenters?cached [max-age=1, stale-if-error=60] -> 200 MISS; 0.01 s; '["dc1"]'; sent Catalog.ListDatacenters()
+ 106.133 c1 catalog/datacenters?cached -> 200 HIT, Age 0; 0.00 s; '["dc1"]'
+ 106.141 c1 catalog/services?cached [max-age=1, stale-if-error=60] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 106.301 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+ 106.306 c1 catalog/service/web?cached [max-age=1, stale-if-error=60] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 106.461 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 106.467 c1 health/service/web?cached [max-age=1, stale-if-error=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 106.625 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 106.631 c1 health/connect/web?cached [max-age=1, stale-if-error=60] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+ 106.785 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+ 106.790 c1 query/q/execute?cached [max-age=1, stale-if-error=60] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q)
+ 106.948 c1 query/q/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+ 106.957 c1 catalog/datacenters?cached [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'
+ 106.965 c1 query/q/execute?cached [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+ 109.974 --- s-maxage=1
+ 109.974 c1 catalog/datacenters?cached [s-maxage=1] -> 200 HIT, Age 3; 0.00 s; '["dc1"]'; sent nothing
+ 110.132 c1 catalog/datacenters?cached -> 200 HIT, Age 3; 0.00 s; '["dc1"]'
+ 110.137 c1 catalog/services?cached [s-maxage=1] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 110.293 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'
+ 110.299 c1 catalog/service/web?cached [s-maxage=1] -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 110.457 c1 catalog/service/web?cached -> 200 HIT, Age 0, index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 110.464 c1 health/service/web?cached [s-maxage=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 110.622 c1 health/service/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; port 80
+ 110.628 c1 health/connect/web?cached [s-maxage=1] -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+ 110.784 c1 health/connect/web?cached -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'
+ 110.794 c1 query/q/execute?cached [s-maxage=1] -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 110.950 c1 query/q/execute?cached -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80
+ 110.958 === Cache-Control without ?cached
+ 110.958 c1 catalog/datacenters [max-age=60] -> 200 no headers; 0.00 s; '["dc1"]'; sent Catalog.ListDatacenters()
+ 111.114 c1 catalog/services [max-age=60] -> 200 index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent Catalog.ListServices()
+ 111.268 c1 catalog/service/web [max-age=60] -> 200 index 22, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(web)
+ 111.428 c1 health/service/web [max-age=60] -> 200 index 22, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent Health.ServiceNodes(web)
+ 111.593 c1 health/connect/web [max-age=60] -> 200 index 22, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'; sent Health.ServiceNodes(web)
+ 111.754 c1 query/q/execute [max-age=60] -> 200 index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q)
+ 111.917 === what is an entry of its own: each twice
+ 111.917 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 112.071 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 112.225 c1 catalog/services?cached&stale -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, stale; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 112.381 c1 catalog/services?cached&stale -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, stale; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 112.537 c1 catalog/services?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 112.693 c1 catalog/services?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 112.849 c1 catalog/services?cached&dc=dc1 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 113.004 c1 catalog/services?cached&dc=dc1 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 113.162 c1 catalog/services?cached&tag=t -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 113.318 c1 catalog/services?cached&tag=t -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 113.474 c1 catalog/services?cached&filter=Service.Port==80 -> 500 index 1, leader false, contact 0, blocking-query; 0.00 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Service" is not valid; sent Catalog.ListServices(), Catalog.ListServices()
+ 113.633 c1 catalog/services?cached&filter=Service.Port==80 -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Service" is not valid; sent Catalog.ListServices(), Catalog.ListServices(), Catalog.ListServices(), Catalog.ListServices()
+ 113.802 c1 catalog/services?cached&near=_agent -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 113.959 c1 catalog/services?cached&near=_agent -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 114.117 c1 catalog/services?cached&node-meta=a:b -> 200 MISS, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{}'; sent Catalog.ListServices(), Catalog.ListServices( index 26)
+ 114.276 c1 catalog/services?cached&node-meta=a:b -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{}'; sent nothing
+ 114.431 c1 catalog/services?cached&passing -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 114.585 c1 catalog/services?cached&passing -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 114.738 c1 catalog/services?cached&limit=1 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 114.892 c1 catalog/services?cached&limit=1 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 115.049 c1 catalog/services?cached&ns=default -> 400 no headers; 0.00 s; Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature; sent nothing
+ 115.202 c1 catalog/services?cached&ns=default -> 400 no headers; 0.00 s; Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature; sent nothing
+ 115.358 c1 catalog/services?cached&wait=5s -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 115.514 c1 catalog/services?cached&wait=5s -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 115.669 c1 catalog/services?cached&index=0 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 115.825 c1 catalog/services?cached&index=0 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 115.980 c1 catalog/services?cached&pretty -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{\n    "consul": [],\n    "keys": [\n        "t"\n    ],\n    "par": [\n    '; sent nothing
+ 116.137 c1 catalog/services?cached&pretty -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{\n    "consul": [],\n    "keys": [\n        "t"\n    ],\n    "par": [\n    '; sent nothing
+ 116.291 c1 catalog/services?cached&nonsense=1 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 116.450 c1 catalog/services?cached&nonsense=1 -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 116.611 c1 catalog/services?cached&stale&max_stale=1s -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, stale; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 116.764 c1 catalog/services?cached&stale&max_stale=1s -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, stale; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 116.917 c1 catalog/services?cached -> 200 MISS, index 26, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent Catalog.ListServices(), Catalog.ListServices( index 26)
+ 117.077 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 117.231 c1 catalog/services?cached -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 117.385 c1 catalog/service/keys?cached -> 200 MISS, index 24, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys index 24)
+ 117.547 c1 catalog/service/keys?cached -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 117.704 c1 catalog/service/keys?cached&stale -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, stale; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 117.864 c1 catalog/service/keys?cached&stale -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, stale; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 118.021 c1 catalog/service/keys?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 118.178 c1 catalog/service/keys?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 118.332 c1 catalog/service/keys?cached&dc=dc1 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 118.489 c1 catalog/service/keys?cached&dc=dc1 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 118.643 c1 catalog/service/keys?cached&tag=t -> 200 MISS, index 24, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys index 24)
+ 118.802 c1 catalog/service/keys?cached&tag=t -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 118.960 c1 catalog/service/keys?cached&filter=Service.Port==80 -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Service" is not valid; sent Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys)
+ 119.122 c1 catalog/service/keys?cached&filter=Service.Port==80 -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Service" is not valid; sent Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys)
+ 119.280 c1 catalog/service/keys?cached&near=_agent -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 119.437 c1 catalog/service/keys?cached&near=_agent -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 119.595 c1 catalog/service/keys?cached&node-meta=a:b -> 200 MISS, index 24, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'; sent Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys index 24)
+ 119.754 c1 catalog/service/keys?cached&node-meta=a:b -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent nothing
+ 119.910 c1 catalog/service/keys?cached&passing -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 120.064 c1 catalog/service/keys?cached&passing -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 120.220 c1 catalog/service/keys?cached&limit=1 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 120.377 c1 catalog/service/keys?cached&limit=1 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 120.532 c1 catalog/service/keys?cached&ns=default -> 400 no headers; 0.00 s; Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature; sent nothing
+ 120.616 load 16.65, a sleep of 100 ms late by up to 6 ms
+ 120.686 c1 catalog/service/keys?cached&ns=default -> 400 no headers; 0.00 s; Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature; sent nothing
+ 120.841 c1 catalog/service/keys?cached&wait=5s -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 120.997 c1 catalog/service/keys?cached&wait=5s -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 121.150 c1 catalog/service/keys?cached&index=0 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 121.303 c1 catalog/service/keys?cached&index=0 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 121.460 c1 catalog/service/keys?cached&pretty -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[\n    {\n        "ID": "00000000-0000-4000-8000-000000000901",\n        '; sent nothing
+ 121.617 c1 catalog/service/keys?cached&pretty -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[\n    {\n        "ID": "00000000-0000-4000-8000-000000000901",\n        '; sent nothing
+ 121.772 c1 catalog/service/keys?cached&nonsense=1 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 121.933 c1 catalog/service/keys?cached&nonsense=1 -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 122.089 c1 catalog/service/keys?cached&stale&max_stale=1s -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, stale; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 122.245 c1 catalog/service/keys?cached&stale&max_stale=1s -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, stale; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 122.401 c1 catalog/service/keys?cached -> 200 MISS, index 24, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(keys), Catalog.ServiceNodes(keys index 24)
+ 122.562 c1 catalog/service/keys?cached -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 122.718 c1 catalog/service/KEYS?cached -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 122.872 c1 health/service/keys?cached -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "keys"}}
+ 123.028 c1 health/service/keys?cached -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 123.185 c1 health/service/keys?cached&stale -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, stale; 0.00 s; port 80; sent nothing
+ 123.340 c1 health/service/keys?cached&stale -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, stale; 0.00 s; port 80; sent nothing
+ 123.498 c1 health/service/keys?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 123.653 c1 health/service/keys?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent Status.Ping()
+ 123.808 c1 health/service/keys?cached&dc=dc1 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 123.965 c1 health/service/keys?cached&dc=dc1 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 124.122 c1 health/service/keys?cached&tag=t -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "keys"}}
+ 124.278 c1 health/service/keys?cached&tag=t -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 124.434 c1 health/service/keys?cached&filter=Service.Port==80 -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "keys"}}
+ 124.594 c1 health/service/keys?cached&filter=Service.Port==80 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 124.747 c1 health/service/keys?cached&near=_agent -> 200 MISS, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent Health.ServiceNodes(keys), Health.ServiceNodes(keys index 24)
+ 124.906 c1 health/service/keys?cached&near=_agent -> 200 HIT, Age 0, index 24, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 125.062 c1 health/service/keys?cached&node-meta=a:b -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.01 s; '[]'; sent Subscribe{1: 1, 5: "dc1", 10: {1: "keys"}}
+ 125.220 c1 health/service/keys?cached&node-meta=a:b -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+ 125.379 c1 health/service/keys?cached&passing -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 5: "dc1", 10: {1: "keys"}}
+ 125.536 c1 health/service/keys?cached&passing -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 125.694 c1 health/service/keys?cached&limit=1 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 125.850 c1 health/service/keys?cached&limit=1 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 126.005 c1 health/service/keys?cached&ns=default -> 400 no headers; 0.00 s; Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature; sent nothing
+ 126.158 c1 health/service/keys?cached&ns=default -> 400 no headers; 0.00 s; Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature; sent nothing
+ 126.313 c1 health/service/keys?cached&wait=5s -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent nothing
+ 126.473 c1 health/service/keys?cached&wait=5s -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 126.627 c1 health/service/keys?cached&index=0 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 126.783 c1 health/service/keys?cached&index=0 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 126.938 c1 health/service/keys?cached&pretty -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 127.092 c1 health/service/keys?cached&pretty -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 127.246 c1 health/service/keys?cached&nonsense=1 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 127.401 c1 health/service/keys?cached&nonsense=1 -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 127.559 c1 health/service/keys?cached&stale&max_stale=1s -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, stale; 0.00 s; port 80; sent nothing
+ 127.713 c1 health/service/keys?cached&stale&max_stale=1s -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, stale; 0.01 s; port 80; sent nothing
+ 127.873 c1 health/service/keys?cached -> 200 MISS, index 24, leader false, contact 0, streaming, leader; 0.01 s; port 80; sent Subscribe{1: 1, 3: "unsu-test-key", 5: "dc1", 10: {1: "keys"}}
+ 128.034 c1 health/service/keys?cached -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 128.190 c1 health/service/KEYS?cached -> 200 HIT, Age 0, index 24, leader false, contact 0, streaming, leader; 0.00 s; port 80; sent nothing
+ 128.345 c1 query/q-keys/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent PreparedQuery.Execute(q-keys)
+ 128.504 c1 query/q-keys/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 128.660 c1 query/q-keys/execute?cached&stale -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, stale; 0.00 s; port 80; sent nothing
+ 128.817 c1 query/q-keys/execute?cached&stale -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, stale; 0.00 s; port 80; sent nothing
+ 128.974 c1 query/q-keys/execute?cached&consistent -> 400 no headers; 0.00 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 129.132 c1 query/q-keys/execute?cached&consistent -> 400 no headers; 0.01 s; Cannot specify ?cached with ?consistent, conflicting semantics.; sent nothing
+ 129.290 c1 query/q-keys/execute?cached&dc=dc1 -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 129.446 c1 query/q-keys/execute?cached&dc=dc1 -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 129.603 c1 query/q-keys/execute?cached&tag=t -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 129.759 c1 query/q-keys/execute?cached&tag=t -> 200 HIT, Age 1, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 129.917 c1 query/q-keys/execute?cached&filter=Service.Port==80 -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 130.074 c1 query/q-keys/execute?cached&filter=Service.Port==80 -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 130.228 c1 query/q-keys/execute?cached&near=_agent -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 130.383 c1 query/q-keys/execute?cached&near=_agent -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 130.538 c1 query/q-keys/execute?cached&node-meta=a:b -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent nothing
+ 130.697 c1 query/q-keys/execute?cached&node-meta=a:b -> 200 HIT, Age 2, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 130.851 c1 query/q-keys/execute?cached&passing -> 200 HIT, Age 3, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 131.009 c1 query/q-keys/execute?cached&passing -> 200 HIT, Age 3, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 131.163 c1 query/q-keys/execute?cached&limit=1 -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q-keys)
+ 131.321 c1 query/q-keys/execute?cached&limit=1 -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 131.477 c1 query/q-keys/execute?cached&ns=default -> 200 HIT, Age 3, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 131.634 c1 query/q-keys/execute?cached&ns=default -> 200 HIT, Age 3, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 131.791 c1 query/q-keys/execute?cached&wait=5s -> 200 HIT, Age 3, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 131.946 c1 query/q-keys/execute?cached&wait=5s -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 132.103 c1 query/q-keys/execute?cached&index=0 -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 132.262 c1 query/q-keys/execute?cached&index=0 -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 132.418 c1 query/q-keys/execute?cached&pretty -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 132.575 c1 query/q-keys/execute?cached&pretty -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent nothing
+ 132.733 c1 query/q-keys/execute?cached&nonsense=1 -> 200 HIT, Age 4, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent nothing
+ 132.890 c1 query/q-keys/execute?cached&nonsense=1 -> 200 HIT, Age 5, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 133.046 c1 query/q-keys/execute?cached&stale&max_stale=1s -> 200 HIT, Age 5, index 1, leader true, contact 0, blocking-query, stale; 0.00 s; port 80; sent nothing
+ 133.200 c1 query/q-keys/execute?cached&stale&max_stale=1s -> 200 HIT, Age 5, index 1, leader true, contact 0, blocking-query, stale; 0.00 s; port 80; sent nothing
+ 133.358 c1 query/q-keys/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q-keys)
+ 133.516 c1 query/q-keys/execute?cached -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 133.674 c1 query/q-KEYS/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 80; sent PreparedQuery.Execute(q-KEYS)
+ 133.835 === a change at the server: when ?cached at c1 has it
+ 133.865    catalog/service/web: port 1000 seen 6 ms after the registration's answer: 200 HIT, Age 0, index 46, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 135.392    health/service/web: port 1001 seen 6 ms after the registration's answer: 200 HIT, Age 0, index 47, leader false, contact 0, streaming, leader; 0.00 s; port 1001
+ 139.915    catalog/service/web: port 1010 not seen in 3 s: 200 HIT, Age 0, index 47, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 141.446    health/service/web: port 1011 seen 8 ms after the registration's answer: 200 HIT, Age 0, index 49, leader false, contact 0, streaming, leader; 0.01 s; port 1011
+ 145.974    catalog/service/web: port 1020 not seen in 3 s: 200 HIT, Age 0, index 47, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 147.499    health/service/web: port 1021 seen 6 ms after the registration's answer: 200 HIT, Age 0, index 51, leader false, contact 0, streaming, leader; 0.00 s; port 1021
+ 150.669 load 17.00, a sleep of 100 ms late by up to 8 ms
+ 152.020    catalog/service/web: port 1030 not seen in 3 s: 200 HIT, Age 0, index 47, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 153.538    health/service/web: port 1031 seen 3 ms after the registration's answer: 200 HIT, Age 0, index 53, leader false, contact 0, streaming, leader; 0.00 s; port 1031
+ 158.065    catalog/service/web: port 1040 not seen in 3 s: 200 HIT, Age 0, index 47, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'
+ 159.595    health/service/web: port 1041 seen 6 ms after the registration's answer: 200 HIT, Age 0, index 56, leader false, contact 0, streaming, leader; 0.00 s; port 1041
+ 161.095 c1 query/q/execute?cached -> 200 HIT, Age 54, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 161.253 c1 query/q/execute?cached -> 200 HIT, Age 54, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 80; sent nothing
+ 161.409 c1 query/q/execute?cached [max-age=1] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 1041; sent PreparedQuery.Execute(q)
+ 161.569 === ?cached with an index
+ 161.574 c1 catalog/datacenters?cached&index=1&wait=2s -> 200 HIT, Age 55; 0.00 s; '["dc1"]'; sent nothing
+ 161.730 c1 catalog/datacenters?cached&index=1&wait=2s [max-age=0] -> 200 MISS; 0.01 s; '["dc1"]'; sent Catalog.ListDatacenters()
+ 161.893 c1 catalog/datacenters?cached&index=1&wait=2s [must-revalidate] -> 200 MISS; 0.01 s; '["dc1"]'; sent Catalog.ListDatacenters()
+ 162.052 c1 catalog/datacenters?cached&index=1&wait=2s -> 200 HIT, Age 0; 0.00 s; '["dc1"]'; sent nothing
+ 162.209 c1 catalog/datacenters?cached&index=1000000&wait=2s -> 200 HIT, Age 0; 0.00 s; '["dc1"]'; sent nothing
+ 162.378 c1 catalog/datacenters?cached&index=1&wait=10s -> 200 HIT, Age 0; 0.00 s; '["dc1"]'; sent nothing
+ 163.410 c1 catalog/services?cached&index=26&wait=2s -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 163.567 c1 catalog/services?cached&index=26&wait=2s [max-age=0] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 163.722 c1 catalog/services?cached&index=26&wait=2s [must-revalidate] -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 163.876 c1 catalog/services?cached&index=1&wait=2s -> 200 HIT, Age 0, index 26, leader true, contact 0, blocking-query, leader; 0.00 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 164.033 c1 catalog/services?cached&index=1000000&wait=2s -> 200 MISS, index 58, leader true, contact 0, blocking-query, leader; 2.07 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent Catalog.ListServices( index 47), Catalog.ListServices( index 58)
+ 166.258 c1 catalog/services?cached&index=26&wait=10s -> 200 HIT, Age 0, index 58, leader true, contact 0, blocking-query, leader; 0.01 s; '{"consul":[],"keys":["t"],"par":["t"],"web":["t"]}'; sent nothing
+ 167.401 c1 catalog/service/web?cached&index=47&wait=2s -> 200 MISS, index 59, leader true, contact 0, blocking-query, leader; 0.01 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent Catalog.ServiceNodes(web index 47), Catalog.ServiceNodes(web index 59)
+ 167.560 c1 catalog/service/web?cached&index=47&wait=2s [max-age=0] -> 200 HIT, Age 0, index 59, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 167.715 c1 catalog/service/web?cached&index=47&wait=2s [must-revalidate] -> 200 HIT, Age 0, index 59, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 167.872 c1 catalog/service/web?cached&index=1&wait=2s -> 200 HIT, Age 0, index 59, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 168.028 c1 catalog/service/web?cached&index=1000000&wait=2s -> 200 MISS, index 59, leader true, contact 0, blocking-query, leader; 2.06 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 170.240 c1 catalog/service/web?cached&index=47&wait=10s -> 200 HIT, Age 0, index 59, leader true, contact 0, blocking-query, leader; 0.00 s; '[{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"1'; sent nothing
+ 171.271 c1 health/service/web?cached&index=60&wait=2s -> 200 MISS, index 60, leader false, contact 0, streaming, leader; 2.00 s; port 2047; sent nothing
+ 173.428 c1 health/service/web?cached&index=60&wait=2s [max-age=0] -> 200 MISS, index 60, leader false, contact 0, streaming, leader; 2.00 s; port 2047; sent nothing
+ 175.583 c1 health/service/web?cached&index=60&wait=2s [must-revalidate] -> 200 MISS, index 60, leader false, contact 0, streaming, leader; 2.00 s; port 2047; sent Catalog.NodeServiceList(c1), Health.NodeChecks(c1)
+ 177.739 c1 health/service/web?cached&index=1&wait=2s -> 200 HIT, Age 0, index 60, leader false, contact 0, streaming, leader; 0.00 s; port 2047; sent nothing
+ 177.896 c1 health/service/web?cached&index=1000000&wait=2s -> 200 MISS, index 60, leader false, contact 0, streaming, leader; 2.00 s; port 2047; sent nothing
+ 180.055 c1 health/service/web?cached&index=60&wait=10s -> 200 MISS, index 62, leader false, contact 0, streaming, leader; 1.03 s; port 2060; sent nothing
+ 180.712 load 16.69, a sleep of 100 ms late by up to 3 ms
+ 181.239 c1 health/connect/web?cached&index=22&wait=2s -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 2.00 s; '[]'; sent nothing
+ 183.397 c1 health/connect/web?cached&index=22&wait=2s [max-age=0] -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 2.00 s; '[]'; sent nothing
+ 185.553 c1 health/connect/web?cached&index=22&wait=2s [must-revalidate] -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 2.00 s; '[]'; sent nothing
+ 187.711 c1 health/connect/web?cached&index=1&wait=2s -> 200 HIT, Age 0, index 22, leader false, contact 0, streaming, leader; 0.00 s; '[]'; sent nothing
+ 187.866 c1 health/connect/web?cached&index=1000000&wait=2s -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 2.01 s; '[]'; sent nothing
+ 190.026 c1 health/connect/web?cached&index=22&wait=10s -> 200 MISS, index 22, leader false, contact 0, streaming, leader; 10.00 s; '[]'; sent nothing
+ 200.190 c1 query/q/execute?cached&index=1&wait=2s -> 200 HIT, Age 39, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 1041; sent nothing
+ 200.346 c1 query/q/execute?cached&index=1&wait=2s [max-age=0] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 2022; sent PreparedQuery.Execute(q index 1)
+ 200.505 c1 query/q/execute?cached&index=1&wait=2s [must-revalidate] -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.01 s; port 2022; sent PreparedQuery.Execute(q index 1)
+ 200.664 c1 query/q/execute?cached&index=1&wait=2s -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 2022; sent nothing
+ 200.819 c1 query/q/execute?cached&index=1000000&wait=2s -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 2022; sent nothing
+ 200.977 c1 query/q/execute?cached&index=1&wait=10s -> 200 HIT, Age 0, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 2022; sent nothing
+ 202.017 === ten first reads at once
+ 202.017 catalog/service/par: ['HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'MISS None']; sent Catalog.ServiceNodes(par), Catalog.ServiceNodes(par index 26)
+ 202.251 health/service/par: ['HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'MISS None', 'MISS None', 'MISS None']; sent Subscribe{1: 1, 5: "dc1", 10: {1: "par"}}
+ 202.480 query/q-par/execute: ['HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'HIT 0', 'MISS None', 'MISS None']; sent PreparedQuery.Execute(q-par)
+ 202.716 catalog/datacenters?x: ['HIT 0', 'HIT 0', 'HIT 0', 'HIT 41', 'HIT 41', 'MISS None', 'MISS None', 'MISS None', 'MISS None', 'MISS None']; sent Catalog.ListDatacenters(), Catalog.ListDatacenters(), Catalog.ListDatacenters(), Catalog.ListDatacenters(), Catalog.ListDatacenters()
+ 202.941 === errors
+ 202.941 c1 query/nope/execute?cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Query not found; sent PreparedQuery.Execute(nope)
+ 203.103 c1 query/nope/execute?cached -> 500 index 1, leader false, contact 0, blocking-query; 0.00 s; rpc error making call: Query not found; sent PreparedQuery.Execute(nope)
+ 205.261 c1 query/nope/execute?cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Query not found; sent PreparedQuery.Execute(nope)
+ 205.419 c1 catalog/service/web?dc=nope&cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: No path to datacenter; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web)
+ 205.579 c1 catalog/service/web?dc=nope&cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: No path to datacenter; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web)
+ 207.741 c1 catalog/service/web?dc=nope&cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: No path to datacenter; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web)
+ 207.903 c1 catalog/service/web?filter=Nope==1&cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Nope" is not valid; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web)
+ 208.089 c1 catalog/service/web?filter=Nope==1&cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Nope" is not valid; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web)
+ 210.254 c1 catalog/service/web?filter=Nope==1&cached -> 500 index 1, leader false, contact 0, blocking-query; 0.01 s; rpc error making call: Failed to create boolean expression evaluator: Selector "Nope" is not valid; sent Catalog.ServiceNodes(web), Catalog.ServiceNodes(web), Catalog.ServiceNodes(web)
+ 210.412 c1 catalog/service/none?cached -> 200 MISS, index 67, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'; sent Catalog.ServiceNodes(none), Catalog.ServiceNodes(none index 67)
+ 210.572 c1 catalog/service/none?cached -> 200 HIT, Age 0, index 67, leader true, contact 0, blocking-query, leader; 0.00 s; '[]'; sent nothing
+ 210.756 load 16.73, a sleep of 100 ms late by up to 3 ms
+ 212.728 c1 catalog/service/none?cached -> 200 HIT, Age 0, index 67, leader true, contact 0, blocking-query, leader; 0.01 s; '[]'; sent nothing
+ 212.902 c1 query/nope/execute?cached -> 200 MISS, index 1, leader true, contact 0, blocking-query, leader; 0.00 s; port 2001; sent PreparedQuery.Execute(nope)
+ 224.064    metric consul.cache.entries_count {} 28
+ 224.064    metric consul.consul.cache.entries_count {} 28
+ 224.064    metric consul.cache.catalog-services.fetch_error {'fatal': 'false'} 3
+ 224.064    metric consul.cache.catalog-services.fetch_success {'result_not_modified': 'false'} 1
+ 224.064    metric consul.cache.catalog-services.hit {} 2
+ 224.064    metric consul.cache.catalog-services.miss_new {} 2
+ 224.064    metric consul.cache.fetch_error {'fatal': 'false'} 3
+ 224.064    metric consul.cache.fetch_success {'result_not_modified': 'false'} 2
+ 224.064    metric consul.cache.prepared-query.fetch_success {'result_not_modified': 'false'} 1
+ 224.064    metric consul.cache.prepared-query.miss_new {} 1
+ 224.064    metric consul.consul.cache.catalog-services.fetch_error {'fatal': 'false'} 3
+ 224.064    metric consul.consul.cache.catalog-services.fetch_success {'result_not_modified': 'false'} 1
+ 224.064    metric consul.consul.cache.catalog-services.hit {} 2
+ 224.064    metric consul.consul.cache.catalog-services.miss_new {} 2
+ 224.064    metric consul.consul.cache.fetch_error {'fatal': 'false'} 3
+ 224.064    metric consul.consul.cache.fetch_success {'result_not_modified': 'false'} 2
+ 224.064    metric consul.consul.cache.prepared-query.fetch_success {'result_not_modified': 'false'} 1
+ 224.064    metric consul.consul.cache.prepared-query.miss_new {} 1

@@ -1,0 +1,124 @@
+  20.218 === one kind of each, as it is
+  20.222    keys ['Timestamp', 'Gauges', 'PrecisionGauges', 'Points', 'Counters', 'Samples'], Timestamp 2026-12-31 10:13:40 +0000 UTC
+  20.222    Gauges: [{"Name": "consul.c1.grpc.client.connections", "Value": 1, "Labels": {"server_type": "internal"}}, {"Name": "consul.c1.memberlist.node.instances", "Value": 1, "Labels": {"network": "lan", "node_state": "alive"}}]
+  20.222    PrecisionGauges: []
+  20.222    Points: []
+  20.222    Counters: [{"Name": "consul.client.rpc", "Count": 7, "Rate": 0.7, "Sum": 7, "Min": 1, "Max": 1, "Mean": 1, "Stddev": 0, "Labels": {}}, {"Name": "consul.client.rpc.failed", "Count": 3, "Rate": 0.3, "Sum": 3, "Min": 1, "Max": 1, "Mean": 1, "Stddev": 0, "Labels": {}}]
+  20.222    Samples: [{"Name": "consul.api.http", "Count": 1, "Rate": 0.25971169471740724, "Sum": 2.5971169471740723, "Min": 2.5971169471740723, "Max": 2.5971169471740723, "Mean": 2.5971169471740723, "Stddev": 0, "Labels": {"method": "GET", "path": "v1_health_node_"}}, {"Name": "consul.memberlist.gossip", "Count": 4, "Rate": 0.2274541974067688, "Sum": 2.274541974067688, "Min": 0.4295009970664978, "Max": 0.7047929763793945, "Mean": 0.568635493516922, "Stddev": 0.1312314632752648, "Labels": {"network": "lan"}}]
+  20.222 === when the answer changes: asked every 250 ms for 25 s; the time stamp, the number of entries, a counter
+  20.223    10:13:42: ('2026-12-31 10:13:40 +0000 UTC', 6, 9, 7), http [{"Name": "consul.api.http", "Count": 1, "Rate": 0.043271198868751526, "Sum": 0.43271198868751526, "Min": 0.43271198868751526, "Max": 0.43271198868751526, "Mean": 0.43271198868751526, "Stddev": 0, "Labels": {"method": "GET", "path": "v1_agent_metrics"}}]
+  20.477    10:13:42: ('2026-12-31 10:13:40 +0000 UTC', 14, 9, 10), http [{"Name": "consul.api.http", "Count": 2, "Rate": 0.07999959886074066, "Sum": 0.7999959886074066, "Min": 0.36728399991989136, "Max": 0.43271198868751526, "Mean": 0.3999979943037033, "Stddev": 0.04626457453698413, "Labels": {"method": "GET", "path": "v1_agent_metrics"}}]
+  30.242 load 10.90, a sleep of 100 ms late by up to 3 ms
+  38.001    10:14:00: ('2026-12-31 10:13:50 +0000 UTC', 13, 4, 5), http [{"Name": "consul.api.http", "Count": 40, "Rate": 2.1789763897657393, "Sum": 21.789763897657394, "Min": 0.2592659890651703, "Max": 2.438462972640991, "Mean": 0.5447440974414348, "Stddev": 0.3522528061729432, "Labels": {"method": "GET", "path": "v1_agent_metrics"}}]
+  45.428 === the names after a write, a read, a DNS question and an event
+  56.210    s1 Gauges (55): consul.s1.autopilot.failure_tolerance, consul.s1.autopilot.healthy, consul.s1.grpc.server.streams{server_type}, consul.s1.members.clients{datacenter}, consul.s1.members.servers{datacenter}, consul.s1.raft.applied_index, consul.s1.raft.commitNumLogs, consul.s1.raft.last_index, consul.s1.raft.leader.dispatchNumLogs, consul.s1.raft.leader.oldestLogAge, consul.s1.runtime.alloc_bytes, consul.s1.runtime.free_count, consul.s1.runtime.heap_objects, consul.s1.runtime.malloc_count, consul.s1.runtime.num_goroutines, consul.s1.runtime.sys_bytes, consul.s1.runtime.total_gc_pause_ns, consul.s1.runtime.total_gc_runs, consul.s1.server.isLeader, consul.s1.session_ttl.active, consul.s1.state.billable_service_instances{datacenter}, consul.s1.state.config_entries{datacenter,kind}, consul.s1.state.connect_instances{datacenter,kind}, consul.s1.state.kv_entries{datacenter}, consul.s1.state.nodes{datacenter}, consul.s1.state.peerings{datacenter}, consul.s1.state.service_instances{datacenter}, consul.s1.state.services{datacenter}, consul.s1.version{pre_release,version}
+  56.210    s1 PrecisionGauges (0):
+  56.210    s1 Points (0):
+  56.211    s1 Counters (17): consul.client.rpc, consul.grpc.client.request.count{server_type}, consul.grpc.server.request.count{server_type}, consul.grpc.server.stream.count{server_type}, consul.health.service.not-found{service}, consul.health.service.query{service}, consul.memberlist.udp.received{network}, consul.memberlist.udp.sent{network}, consul.raft.apply, consul.raft.verify_leader, consul.raft.wal.log_appends, consul.raft.wal.log_entries_written, consul.raft.wal.log_entry_bytes_written, consul.rpc.query, consul.rpc.request, consul.serf.events.consul:event:x{network}, consul.serf.events{network}
+  56.211    s1 Samples (26): consul.api.http{method,path}, consul.catalog.register, consul.dns.domain_query{node}, consul.dns.query{node,type}, consul.fsm.coordinate.batch-update, consul.fsm.kvs{op}, consul.fsm.register, consul.kvs.apply, consul.memberlist.gossip{network}, consul.memberlist.probeNode{network}, consul.raft.commitTime, consul.raft.fsm.apply, consul.raft.fsm.enqueue, consul.raft.leader.dispatchLog, consul.raft.thread.fsm.saturation, consul.raft.thread.main.saturation, consul.rpc.consistentRead, consul.serf.coordinate.adjustment-ms{network}, consul.serf.msgs.received{network}, consul.serf.msgs.sent{network}, consul.serf.snapshot.appendLine{network}
+  56.217    c1 Gauges (8): consul.c1.runtime.alloc_bytes, consul.c1.runtime.free_count, consul.c1.runtime.heap_objects, consul.c1.runtime.malloc_count, consul.c1.runtime.num_goroutines, consul.c1.runtime.sys_bytes, consul.c1.runtime.total_gc_pause_ns, consul.c1.runtime.total_gc_runs
+  56.217    c1 PrecisionGauges (0):
+  56.217    c1 Points (0):
+  56.217    c1 Counters (6): consul.client.rpc, consul.grpc.client.request.count{server_type}, consul.memberlist.udp.received{network}, consul.memberlist.udp.sent{network}, consul.serf.events.consul:event:x{network}, consul.serf.events{network}
+  56.217    c1 Samples (15): consul.api.http{method,path}, consul.dns.domain_query{node}, consul.dns.query{node,type}, consul.memberlist.gossip{network}, consul.memberlist.probeNode{network}, consul.runtime.gc_pause_ns, consul.serf.coordinate.adjustment-ms{network}, consul.serf.msgs.received{network}, consul.serf.msgs.sent{network}, consul.serf.snapshot.appendLine{network}
+  56.217 === c2: without the host name, consul.http taken out; c3: another prefix, nothing but runtime
+  56.224    c2 Gauges (8): consul.runtime.alloc_bytes, consul.runtime.free_count, consul.runtime.heap_objects, consul.runtime.malloc_count, consul.runtime.num_goroutines, consul.runtime.sys_bytes, consul.runtime.total_gc_pause_ns, consul.runtime.total_gc_runs
+  56.224    c2 PrecisionGauges (0):
+  56.224    c2 Points (0):
+  56.224    c2 Counters (5): consul.client.rpc, consul.memberlist.udp.received{network}, consul.memberlist.udp.sent{network}, consul.serf.events.consul:event:x{network}, consul.serf.events{network}
+  56.224    c2 Samples (7): consul.memberlist.gossip{network}, consul.memberlist.probeNode{network}, consul.runtime.gc_pause_ns, consul.serf.coordinate.adjustment-ms{network}, consul.serf.msgs.received{network}, consul.serf.msgs.sent{network}, consul.serf.snapshot.appendLine{network}
+  56.232    c3 Gauges (8): my.c3.runtime.alloc_bytes, my.c3.runtime.free_count, my.c3.runtime.heap_objects, my.c3.runtime.malloc_count, my.c3.runtime.num_goroutines, my.c3.runtime.sys_bytes, my.c3.runtime.total_gc_pause_ns, my.c3.runtime.total_gc_runs
+  56.232    c3 PrecisionGauges (0):
+  56.232    c3 Points (0):
+  56.232    c3 Counters (0):
+  56.232    c3 Samples (1): my.runtime.gc_pause_ns
+  56.232 === prometheus
+  56.233 c1: GET metrics?format=prometheus  -> 200 application/json; charset=utf-8, Prometheus is not enabled since its retention time is not positive, 0 lines
+  56.240 c1: GET metrics?format=Prometheus  -> 200 application/json, None, 1 lines
+  56.248 c1: GET metrics  -> 200 application/json, None, 1 lines
+  56.256 c1: GET metrics?format=prometheus {'Accept': 'application/openmetrics-text'} -> 200 application/json; charset=utf-8, Prometheus is not enabled since its retention time is not positive, 0 lines
+  56.260 c1: GET metrics?format=Prometheus {'Accept': 'application/openmetrics-text'} -> 200 application/json; charset=utf-8, Prometheus is not enabled since its retention time is not positive, 0 lines
+  56.263 c1: GET metrics {'Accept': 'application/openmetrics-text'} -> 200 application/json; charset=utf-8, Prometheus is not enabled since its retention time is not positive, 0 lines
+  56.269 c2: GET metrics?format=prometheus  -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 1065 lines
+           | # HELP consul_acl_ResolveToken This measures the time it takes to resolve an ACL token.
+           | # TYPE consul_acl_ResolveToken summary
+           | consul_acl_ResolveToken{quantile="0.5"} NaN
+           | consul_acl_ResolveToken{quantile="0.9"} NaN
+           | consul_acl_ResolveToken{quantile="0.99"} NaN
+           | consul_acl_ResolveToken_sum 0
+           | consul_acl_ResolveToken_count 0
+           | # HELP consul_acl_authmethod_delete Measures the time it takes to delete an ACL authmethod.
+           | # TYPE consul_acl_authmethod_delete summary
+           | consul_acl_authmethod_delete{quantile="0.5"} NaN
+           | consul_acl_authmethod_delete{quantile="0.9"} NaN
+           | consul_acl_authmethod_delete{quantile="0.99"} NaN
+  56.277 c2: GET metrics?format=Prometheus  -> 200 application/json, None, 1 lines
+  56.281 c2: GET metrics  -> 200 application/json, None, 1 lines
+  56.289 c2: GET metrics?format=prometheus {'Accept': 'application/openmetrics-text'} -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 1065 lines
+  56.301 c2: GET metrics?format=Prometheus {'Accept': 'application/openmetrics-text'} -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 1065 lines
+  56.318 c2: GET metrics {'Accept': 'application/openmetrics-text'} -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 1065 lines
+  56.331 c3: GET metrics?format=prometheus  -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 956 lines
+           | # HELP go_gc_duration_seconds A summary of the wall-time pause (stop-the-world) duration in garbage collection cycles.
+           | # TYPE go_gc_duration_seconds summary
+           | go_gc_duration_seconds{quantile="0"} 0.000113438
+           | go_gc_duration_seconds{quantile="0.25"} 0.000156691
+           | go_gc_duration_seconds{quantile="0.5"} 0.000759685
+           | go_gc_duration_seconds{quantile="0.75"} 0.001167751
+           | go_gc_duration_seconds{quantile="1"} 0.00152003
+           | go_gc_duration_seconds_sum 0.003880604
+           | go_gc_duration_seconds_count 6
+           | # HELP go_gc_gogc_percent Heap size target percentage configured by the user, otherwise 100. This value is set by the GOGC environment variable, and the runtime/debug.SetGCPercent function. Sourced fr
+           | # TYPE go_gc_gogc_percent gauge
+           | go_gc_gogc_percent 100
+  56.340 c3: GET metrics?format=Prometheus  -> 200 application/json, None, 1 lines
+  56.345 c3: GET metrics  -> 200 application/json, None, 1 lines
+  56.350 c3: GET metrics?format=prometheus {'Accept': 'application/openmetrics-text'} -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 956 lines
+  56.359 c3: GET metrics?format=Prometheus {'Accept': 'application/openmetrics-text'} -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 956 lines
+  56.368 c3: GET metrics {'Accept': 'application/openmetrics-text'} -> 200 text/plain; version=0.0.4; charset=utf-8; escaping=underscores, None, 956 lines
+  56.389    the types: {"counter": 85, "gauge": 80, "summary": 80, "histogram": 0, "untyped": 0}
+  56.390    a summary: 
+           | # HELP consul_api_http Samples how long it takes to service the given HTTP request for the given verb and path.
+           | # TYPE consul_api_http summary
+           | consul_api_http{quantile="0.5"} NaN
+           | consul_api_http{quantile="0.9"} NaN
+           | consul_api_http{quantile="0.99"} NaN
+           | consul_api_http_sum 0
+           | consul_api_http_count 0
+           | consul_api_http{method="GET",path="v1_agent_metrics",quantile="0.5"} 3.1373720169067383
+           | consul_api_http{method="GET",path="v1_agent_metrics",quantile="0.9"} 8.73042106628418
+           | consul_api_http{method="GET",path="v1_agent_metrics",quantile="0.99"} 8.73042106628418
+           | consul_api_http_sum{method="GET",path="v1_agent_metrics"} 23.445982843637466
+           | consul_api_http_count{method="GET",path="v1_agent_metrics"} 7
+           | # HELP consul_client_rpc Increments whenever a Consul agent makes an RPC request to a Consul server.
+           | # TYPE consul_client_rpc counter
+           | consul_client_rpc 10
+           | # HELP consul_client_rpc_error_catalog_datacenters Increments whenever a Consul agent receives an RPC error for a request to list datacenters.
+           | # TYPE consul_client_rpc_error_catalog_datacenters counter
+           | consul_client_rpc_error_catalog_datacenters 0
+           | # HELP consul_client_rpc_error_catalog_deregister Increments whenever a Consul agent receives an RPC error for a catalog deregister request.
+           | # TYPE consul_client_rpc_error_catalog_deregister counter
+           | consul_client_rpc_error_catalog_deregister 0
+           | # HELP consul_client_rpc_error_catalog_gateway_services Increments whenever a Consul agent receives an RPC error for a request to list services associated with a gateway.
+           | # TYPE consul_client_rpc_error_catalog_gateway_services counter
+           | consul_client_rpc_error_catalog_gateway_services 0
+           | # HELP consul_client_rpc_error_catalog_node_service_list Increments whenever a Consul agent receives an RPC error for request to list a node's registered services.
+           | # TYPE consul_client_rpc_error_catalog_node_service_list counter
+           | consul_client_rpc_error_catalog_node_service_list 0
+           | # HELP consul_client_rpc_error_catalog_node_services Increments whenever a Consul agent receives an RPC error for a request to list services in a node.
+           | # TYPE consul_client_rpc_error_catalog_node_services counter
+           | consul_client_rpc_error_catalog_node_services 0
+           | # HELP consul_client_rpc_error_catalog_nodes Increments whenever a Consul agent receives an RPC error for a request to list nodes.
+           | # TYPE consul_client_rpc_error_catalog_nodes counter
+           | consul_client_rpc_error_catalog_nodes 0
+           | # HELP consul_client_rpc_error_catalog_register Increments whenever a Consul agent receives an RPC error for a catalog register request.
+           | # TYPE con
+  56.390 === the stream
+  56.391 c1: GET /v1/agent/metrics/stream begins
+  56.542    comes: 'HTTP/1.1 200 OK\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Thu, 31 Dec 2026 10:14:18 GMT\r\nTransfer-Encoding: chunked\r\n\r\n'
+  57.809    comes: '1a25\r\n{\n    "Timestamp": "2026-12-31 10:14:10 +0000 UTC",\n    "Gauges": [\n        {\n            "Name": "consul.c1.memberlist.node.instances",\n            "Value": 4,\n            "Labels": {\n                "network": "lan",\n                "node_state": "alive"\n            }\n        },\n        {\n            "Name": "consul.c1.memberlist.node.instances",\n            "Value": 0,\n            "Labels": {\n               '… (4096)
+  57.810    comes: 'Sum": 2.374583995435387,\n            "Min": 0.007772000040858984,\n            "Max": 0.24071599543094635,\n            "Mean": 0.047491679908707736,\n            "Stddev": 0.04746938066889929,\n            "Labels": {\n                "network": "lan"\n            }\n        },\n        {\n            "Name": "consul.memberlist.probeNode",\n            "Count": 10,\n            "Rate": 2.2250576078891755,\n            "Sum": 22'… (2605)
+  60.315 load 13.04, a sleep of 100 ms late by up to 5 ms
+  67.806    comes: '1434\r\n{\n    "Timestamp": "2026-12-31 10:14:20 +0000 UTC",\n    "Gauges": [\n        {\n            "Name": "consul.c1.memberlist.node.instances",\n            "Value": 4,\n            "Labels": {\n                "network": "lan",\n                "node_state": "alive"\n            }\n        },\n        {\n            "Name": "consul.c1.memberlist.node.instances",\n            "Value": 0,\n            "Labels": {\n               '… (4096)
+  67.806    comes: ' "Sum": 13.531590163707733,\n            "Min": 0.6080080270767212,\n            "Max": 3.354408025741577,\n            "Mean": 1.3531590163707734,\n            "Stddev": 0.8178547114593429,\n            "Labels": {\n                "network": "lan"\n            }\n        },\n        {\n            "Name": "consul.memberlist.pushPullNode",\n            "Count": 1,\n            "Rate": 0.2398029088973999,\n            "Sum": 2.39'… (1084)
+  77.807    comes: 'd35\r\n{\n    "Timestamp": "2026-12-31 10:14:30 +0000 UTC",\n    "Gauges": [\n        {\n            "Name": "consul.c1.runtime.alloc_bytes",\n            "Value": 17753200,\n            "Labels": {}\n        },\n        {\n            "Name": "consul.c1.runtime.free_count",\n            "Value": 118540,\n            "Labels": {}\n        },\n        {\n            "Name": "consul.c1.runtime.heap_objects",\n            "Value": 51360'… (3388)
+  87.901    comes: '12ea\r\n{\n    "Timestamp": "2026-12-31 10:14:40 +0000 UTC",\n    "Gauges": [\n        {\n            "Name": "consul.c1.runtime.alloc_bytes",\n            "Value": 12481728,\n            "Labels": {}\n        },\n        {\n            "Name": "consul.c1.runtime.free_count",\n            "Value": 133098,\n            "Labels": {}\n        },\n        {\n            "Name": "consul.c1.runtime.heap_objects",\n            "Value": 4207'… (4850)

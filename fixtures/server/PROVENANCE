@@ -58,3 +58,21 @@ for each run and thrown away. Port 8099 is dropped by an nft rule in the agent's
 - c1docker: fakedocker.py was written from Docker's public API documentation, no Docker was asked.
 - c1: gRPC's own warnings ([core]) and requests after the third of a check are not in the logs.
 - The first, shorter versions of the scripts were run once each while they were written; those logs are not kept.
+
+M12 (m12/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 171 (d1time), 172 (d1gone), 173 (d1gone
+noleader), 174 (d1dns), 175 (d1idle), 176 (d2), 178 (d1stall), 179 (d1many), 180 (d1query), 181 (d1stale), 193 (d1back), 195 (d1node), 196 (d1kinds),
+and 10 more for run 2. Known limits of the runs:
+- d1time run 2 and d1stale run 1, d1gone run 2 and d1back would share a subnet at the same time; they ran one after the other. d1back run 2 was made on 192.
+- d1time run 1 and d1gone run 1 were repeated after a change of the script; d1noleader-1 is from before `ages()` was there, and d2-1 from before
+  the three waits without an end were moved to the last step. What is in both is the same.
+
+M13 (m13/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 209 (e2routes), 211 (e2monitor),
+212 (e2metrics), 213 (e2debug), 214 (e2keys), 215 (e2slow), 216 (e2broken), 220 (e2order), 222 (e3), and 10 more for run 2 (e2metrics run 2 and e3
+run 1 shared 222, one after the other). ../cli/agent: 208 and 218, networks unsu_cli_agent_<n>. Each script removes what it made, with its volumes.
+Keys: gossip keys are the base64 of `unsu-test-key-not-a-secret-0000N`, `unsu-test-key-16`, `unsu-test-key-24-bytes-x` and, to be refused, `short`
+(`c2hvcnQ=`); in the logs of e3 also as raw bytes in packets. Tokens are unsu-test-key-*. Keys made by `consul keygen` are masked. TLS keys are made for
+each run and thrown away. Known limits of the runs:
+- 8 agents at most at once, on a machine with other builds (load 13 to 30); the load is in each log.
+- e2debug: the values of host.json and agent.json are those of the machine and are not kept, only their keys and types.
+- e2monitor: in run 1 one stream (?logjson) began too late for the lines of its step; run 2 and the other JSON steps have them.
+- e3: in run 1 the killed server stayed outside both pools, in run 2 it came back in the WAN pool.

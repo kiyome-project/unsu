@@ -6,8 +6,11 @@ extend-exclude = ["devenv/image.lock", "*.lock", "fixtures/snapshot/consul-2.1.1
 # KVS.ListKeys request (docs/protocol/rpc.md section 5.1).
 # Raft checksums in recorded server logs are hex, kept verbatim: fixtures/server/m4d2/logs.
 # A log line cut at 300 characters inside "name": fixtures/server/m4d3-nodeid/logs/extra-{1,2}.txt.
+# Content hashes, 15 or 16 hex digits: fixtures/server/m12/logs/d2-{1,2}.txt. Answers cut at 70 bytes, inside
+# "Address" and "default": d1stall and d1idle beside them.
+# Fingerprints of certificates and a key cut inside "Batch": fixtures/server/m13/logs/e2order-{1,2}.txt, e2debug-{1,2}.txt.
 [default]
-extend-ignore-re = ["(?:leader|read)Checksum=[0-9a-f]+", "(?m)with nam$"]
+extend-ignore-re = ["(?:leader|read)Checksum=[0-9a-f]+", "\\b[0-9a-f]{15,16}\\b", "\"(?:Addres,|defaul')", "(?m)with nam$", "certificate [0-9a-f]{8}\\b", "(?m)UpdateBa$"]
 
 [default.extend-words]
 transfering = "transfering"

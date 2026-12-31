@@ -1,0 +1,11 @@
+==> Starting debugger and capturing static information...
+     Agent Version: '2.1.1'
+          Interval: '5s'
+          Duration: '10s'
+            Output: '/tmp/dbg.tar.gz'
+           Capture: 'metrics, logs, host, agent, members'
+==> Beginning capture interval <time> (0)
+==> Capture successful <time> (0)
+==> Capture successful <time> (1)
+==> Capture successful <time> (2)
+    Saved debug archive: /tmp/dbg.tar.gz

@@ -1,0 +1,10 @@
+error: Unexpected response code: 500 (9 errors occurred:
+	* WAN error: 3/3 nodes reported failure
+	* server-1.unsu-ref: requested key is not in the keyring
+	* server-2.unsu-ref: requested key is not in the keyring
+	* server-3.unsu-ref: requested key is not in the keyring
+	* unsu-ref (LAN) error: 4/4 nodes reported failure
+	* client-1: requested key is not in the keyring
+	* server-1: requested key is not in the keyring
+	* server-2: requested key is not in the keyring
+	* server-3: requested key is not in the keyring)

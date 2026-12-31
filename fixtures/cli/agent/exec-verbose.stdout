@@ -1,0 +1,9 @@
+Created remote execution session: <id>
+Uploaded remote execution spec
+Fired remote execution event: <id>
+==> server-1: acknowledged
+    server-1: hello
+    server-1:
+==> server-1: finished with exit code 0
+1 / 1 node(s) completed / acknowledged
+Completed in <n> seconds

@@ -1,0 +1,100 @@
+  13.166 === c1 with the first file
+  13.172    -- the effects on c1
+  13.177    http_config.response_headers: X-Test old
+  13.197    http_config.block_endpoints, /v1/status: 200; enable_debug, /debug/pprof/cmdline: 404; ui: 404
+  13.203    enable_script_checks: 500 "Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true"
+  14.277    discard_check_output: 'output'
+  14.473    dns_config.only_passing, a service with a warning, port 8600: code 0 answers 1 TTL 0
+  14.612    dns_config.node_ttl, port 8600: code 0 answers 1 TTL 1
+  14.782    dns_config.only_passing, a service with a warning, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  15.003    dns_config.node_ttl, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  15.169    limits.http_max_conns_per_client: of 12 connections at once 12 were served; the last one: b'HTTP/1.1 200 OK\r\nContent-Type: applicati'
+  15.242    limits (rpc_rate, request_limits, kv_max_value_size), 20 writes of 15 bytes at once: {200: 20};
+  15.246    services: [('old', 1)]
+  15.246    acl.tokens.default: tokens on the wire {'"unsu-test-key-old"'}
+  15.580 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "X-Test": "old", "Connection": "close"}; 0.01 s; ''
+  15.589    log c1 [WARN]  agent.auto_config: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  15.590    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/reload from=10.92.214.1:58268 latency=9.276094ms
+  15.590    log c1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/reload
+  15.590    log c1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/reload
+  18.067    log c1 [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+  18.665    DebugConfig of c1 after the reload: Cache.EntryFetchMaxBurst: 2 -> 3; Cache.EntryFetchRate: 100000 -> 5; CheckUpdateInterval: "5m0s" -> "1m0s"; DNSAddrs: ["tcp://0.0.0.0:8600", "udp://0.0.0.0:8600"] -> ["tcp://0.0.0.0:8601", "udp://0.0.0.0:8601"]; DNSEnableTruncate: false -> true; DNSMaxStale: "87600h0m0s" -> "1h0m0s"; DNSNodeTTL: "1s" -> "9s"; DNSOnlyPassing: false -> true; DNSPort: 8600 -> 8601; DNSUDPAnswerLimit: 3 -> 5; DisableHostNodeID: true -> false; DisableRemoteExec: true -> false; DiscardCheckOutput: false -> true; EnableDebug: false -> true; EnableLocalScriptChecks: false -> true; EnableRemoteScriptChecks: false -> true; HTTPBlockEndpoints: [] -> ["/v1/status"]; HTTPMaxConnsPerClient: 200 -> 7; HTTPResponseHeaders.X-Test: "old" -> "new"; HTTPUseCache: true -> false; KVMaxValueSize: 524288 -> 10; LeaveDrainTime: "5s" -> "1s"; LeaveOnTerm: true -> false; RPCHandshakeTimeout: "5s" -> "6s"; RPCHoldTimeout: "7s" -> "8s"; RPCMaxBurst: 100000 -> 5; RPCMaxConnsPerClient: 100 -> 50; RPCRateLimit: 100000 -> 5; RequestLimitsMode: 0 -> 2; RequestLimitsReadRate: 1.7976931348623157e+308 -> 3; RequestLimitsWriteRate: 1.7976931348623157e+308 -> 3; RetryJoinIntervalLAN: "30s" -> "31s"; SessionTTLMin: "10s" -> "20s"; SkipLeaveOnInt: false -> true; TranslateWANAddrs: false -> true; TxnMaxReqLen: 524288 -> 10; UIConfig.Enabled: false -> true; Watches: [] -> [{}]
+  18.672    -- the effects on c1
+  18.675    http_config.response_headers: X-Test old
+  18.679    http_config.block_endpoints, /v1/status: 200; enable_debug, /debug/pprof/cmdline: 200; ui: 404
+  18.681    enable_script_checks: 500 "Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true"
+  19.699    discard_check_output: ''
+  19.802    dns_config.only_passing, a service with a warning, port 8600: code 3 answers 0
+  19.899    dns_config.node_ttl, port 8600: code 0 answers 1 TTL 9
+  20.046    dns_config.only_passing, a service with a warning, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  20.167    dns_config.node_ttl, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  20.302    limits.http_max_conns_per_client: of 12 connections at once 7 were served; the last one: b'HTTP/1.1 429 Too Many Requests\r\nContent-'
+  20.349    limits (rpc_rate, request_limits, kv_max_value_size), 20 writes of 15 bytes at once: {200: 5, 429: 15}; RPC rate limit exceeded
+  20.353    services: [('new', 2)]
+  20.353    acl.tokens.default: tokens on the wire {'"unsu-test-key-new"'}
+  20.511    watches: the handler has 'null\n{"Key":"w","CreateIndex":48,"ModifyIndex":48,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\n'
+  20.524 === TERM to c1: leave_on_terminate was true, is false in the file since the reload
+  25.328    c1 has ended, exit code 0
+  25.328 === c1 starts
+  28.809    DebugConfig of c1 after a new start, what the reload did not change:
+  28.809 === s1 with the first file
+  28.813    -- the effects on s1
+  28.815    http_config.response_headers: X-Test old
+  28.828    http_config.block_endpoints, /v1/status: 200; enable_debug, /debug/pprof/cmdline: 404; ui: 404
+  28.831    enable_script_checks: 500 "Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true"
+  29.865    discard_check_output: 'output'
+  30.009    dns_config.only_passing, a service with a warning, port 8600: code 0 answers 1 TTL 0
+  30.190    dns_config.node_ttl, port 8600: code 0 answers 1 TTL 1
+  30.295 load 13.20, a sleep of 100 ms late by up to 3 ms
+  30.401    dns_config.only_passing, a service with a warning, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  30.600    dns_config.node_ttl, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  30.757    limits.http_max_conns_per_client: of 12 connections at once 12 were served; the last one: b'HTTP/1.1 200 OK\r\nContent-Type: applicati'
+  30.816    limits (rpc_rate, request_limits, kv_max_value_size), 20 writes of 15 bytes at once: {200: 20};
+  30.819    services: [('old', 1)]
+  30.819    acl.tokens.default: tokens on the wire set()
+  31.151 s1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "X-Test": "old", "Connection": "close"}; 0.01 s; ''
+  31.156    log s1 [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  31.156    log s1 [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+  31.156    log s1 [WARN]  agent.auto_config: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  31.163    log s1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/agent/reload from=10.92.214.1:41948 latency=11.189735ms
+  31.163    log s1 [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent/reload
+  31.163    log s1 [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/agent/reload
+  33.292    log s1 [INFO]  agent.fsm: snapshot created: duration="110.278µs"
+  33.292    log s1 [INFO]  agent.server.raft: starting snapshot up to: index=85
+  33.292    log s1 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-85-1798712199626.tmp
+  33.292    log s1 [INFO]  agent.fsm: snapshot created: duration="110.278µs"
+  33.292    log s1 [INFO]  agent.server.raft: starting snapshot up to: index=85
+  33.292    log s1 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-85-1798712199626.tmp
+  33.322    log s1 [INFO]  agent.server.raft: snapshot complete up to: index=85
+  33.322    log s1 [INFO]  agent.server.raft: snapshot complete up to: index=85
+  34.281    DebugConfig of s1 after the reload: AutopilotCleanupDeadServers: true -> false; Cache.EntryFetchMaxBurst: 2 -> 3; Cache.EntryFetchRate: 100000 -> 5; CheckUpdateInterval: "5m0s" -> "1m0s"; ConfigEntryBootstrap: [] -> [{"Kind": "service-defaults", "Name": "late", "Protocol": "http", "TransparentProxy": {}, "MeshGateway": {}, "Expose": {}, "Hash": 12233044644422608883, "CreateIndex": 0, "ModifyIndex": 0}]; DNSAddrs: ["tcp://0.0.0.0:8600", "udp://0.0.0.0:8600"] -> ["tcp://0.0.0.0:8601", "udp://0.0.0.0:8601"]; DNSEnableTruncate: false -> true; DNSMaxStale: "87600h0m0s" -> "1h0m0s"; DNSNodeTTL: "1s" -> "9s"; DNSOnlyPassing: false -> true; DNSPort: 8600 -> 8601; DNSUDPAnswerLimit: 3 -> 5; DefaultQueryTime: "5m0s" -> "3m20s"; DisableHostNodeID: true -> false; DisableRemoteExec: true -> false; DiscardCheckOutput: false -> true; EnableDebug: false -> true; EnableLocalScriptChecks: false -> true; EnableRemoteScriptChecks: false -> true; HTTPBlockEndpoints: [] -> ["/v1/status"]; HTTPMaxConnsPerClient: 200 -> 7; HTTPResponseHeaders.X-Test: "old" -> "new"; HTTPUseCache: true -> false; KVMaxValueSize: 524288 -> 10; LeaveDrainTime: "5s" -> "1s"; LeaveOnTerm: true -> false; MaxQueryTime: "10m0s" -> "8m20s"; RPCHandshakeTimeout: "5s" -> "6s"; RPCHoldTimeout: "7s" -> "8s"; RPCMaxBurst: 100000 -> 5; RPCMaxConnsPerClient: 100 -> 50; RPCRateLimit: 100000 -> 5; RaftSnapshotInterval: "30s" -> "1s"; RaftSnapshotThreshold: 16384 -> 8; RaftTrailingLogs: 10240 -> 11; RequestLimitsMode: 0 -> 2; RequestLimitsReadRate: 1.7976931348623157e+308 -> 3; RequestLimitsWriteRate: 1.7976931348623157e+308 -> 3; RetryJoinIntervalLAN: "30s" -> "31s"; SessionTTLMin: "10s" -> "20s"; SkipLeaveOnInt: false -> true; TranslateWANAddrs: false -> true; TxnMaxReqLen: 524288 -> 10; UIConfig.Enabled: false -> true; Watches: [] -> [{}]
+  34.290    -- the effects on s1
+  34.293    http_config.response_headers: X-Test old
+  34.305    http_config.block_endpoints, /v1/status: 200; enable_debug, /debug/pprof/cmdline: 200; ui: 404
+  34.308    enable_script_checks: 500 "Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true"
+  35.333    discard_check_output: ''
+  35.485    dns_config.only_passing, a service with a warning, port 8600: code 3 answers 0
+  35.647    dns_config.node_ttl, port 8600: code 0 answers 1 TTL 9
+  35.799    dns_config.only_passing, a service with a warning, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  35.959    dns_config.node_ttl, port 8601: ConnectionRefusedError: [Errno 111] Connection refused
+  36.082    limits.http_max_conns_per_client: of 12 connections at once 7 were served; the last one: b'HTTP/1.1 429 Too Many Requests\r\nContent-'
+  36.120    limits (rpc_rate, request_limits, kv_max_value_size), 20 writes of 15 bytes at once: {200: 5, 429: 12, 0: 3}; RPC rate limit exceeded; no answer: [Errno 104] Connection reset by peer; no answer: [Errno 32] Broken pipe
+  36.121    services: [('new', 2)]
+  36.121    acl.tokens.default: tokens on the wire set()
+  36.154    log s1 [INFO]  agent.fsm: snapshot created: duration="143.988µs"
+  36.154    log s1 [INFO]  agent.server.raft: starting snapshot up to: index=93
+  36.154    log s1 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-93-1798712202488.tmp
+  36.169    log s1 [INFO]  agent.server.raft: snapshot complete up to: index=93
+  38.897    log s1 [INFO]  agent.fsm: snapshot created: duration="118.141µs"
+  38.898    log s1 [INFO]  agent.server.raft: starting snapshot up to: index=101
+  38.898    log s1 [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-101-1798712205232.tmp
+  38.931    log s1 [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-85-1798712199626
+  38.938    log s1 [INFO]  agent.server.raft: snapshot complete up to: index=101
+  43.961    config_entries.bootstrap: 200 {"Kind":"service-defaults","Name":"late","Protocol":"http","TransparentProxy":{},"MeshGateway":{},"Expose":{},"Hash":12233044644422608883,"CreateIndex":84,"ModifyIndex":84}
+  43.965    autopilot: 200 {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":4,"ModifyIndex":4}
+  44.272    watches: the handler has '{"Key":"w","CreateIndex":48,"ModifyIndex":48,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\n'
+  44.301 === TERM to s1: leave_on_terminate was true, is false in the file since the reload
+  57.605    s1 has ended, exit code 0
+  57.605 === s1 starts
+  60.311 load 16.22, a sleep of 100 ms late by up to 12 ms
+  61.726    DebugConfig of s1 after a new start, what the reload did not change:

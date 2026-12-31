@@ -1,0 +1,2 @@
+Error querying feature gate: Get "http://127.0.0.1:1/v1/operator/feature/x": dial tcp 127.0.0.1:1: connect: connection refused
+If this is a new cluster, the feature-gate policy may not be initialized yet. Wait for the leader to complete reconciliation and retry.
