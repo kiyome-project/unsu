@@ -48,7 +48,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   | SEC-009, DNSS-004 | targets for DNS queries, replies of recursors and HTTP bodies. Those of the other parsers, and the campaign: Phase 5 |
   | SNAP-003 | `snapshot decode` waits for a recording |
   | STS-2 | the tables of ACLs, config entries, intentions, peering and the CA come with their phases |
-  | WIRE-001 | tokens: Phase 3; leaf certificates and proxies: Phase 4; the streaming backend: Phase 2 |
+  | WIRE-001 | tokens: Phase 3; leaf certificates and proxies: Phase 4 |
   | WIRE-002, WIRE-003 | only gossip is tested: Phase 2 and Phase 4 |
   | WIRE-006 | auto-encrypt: Phase 3 |
   | WIRE-007 | the types of this phase |
@@ -82,6 +82,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 
 ## Phase 5 — Hardening & GA
 - Performance NFRs, chaos/linearizability suites, security review/pentest, fuzzing campaign, docs site, packaging. Windows and macOS client agents (no transparent proxy).
+- A rate for new subscriptions of one address, and refusals of them that end no connection when the message of the call comes late ([operating](../operating.md): `too many refused calls`).
 - **Exit (1.0 GA):** 100 % of MUST requirements traced to passing tests. NFR-1…8 met. No open P0/P1 issues. External security audit closed.
 
 ## Tracking the baseline

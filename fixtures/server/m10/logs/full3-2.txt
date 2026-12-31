@@ -1,0 +1,35 @@
+   3.589 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+  22.576 f1, 4096 names without an instance: {'right': 4096} in 12.4 s, the longest 0.1 s
+  36.239 f2, 4096 names without an instance: {'right': 4096} in 13.7 s, the longest 0.2 s
+  36.627     s1: processor time in 0.01 s: 1158 209 VmRSS: 99636 kB
+  37.045     s2: processor time in 0.01 s: 106 17 VmRSS: 56940 kB
+  37.438     s3: processor time in 0.01 s: 137 45 VmRSS: 59088 kB
+  40.067 c1, 300 names, ?cached: {'right': 300} in 1.6 s, the longest 1.0 s
+  40.954 c1, 300 names, ?cached: {'right': 300} in 0.9 s, the longest 0.0 s
+  41.761 c1, 300 names, ?index=1&wait=2s: {'right': 300} in 0.8 s, the longest 0.0 s
+  43.269 c1, 300 names, ?: {'right': 300} in 1.5 s, the longest 0.1 s
+ 104.327 c1 is asked for them again and again, 1 min: {200: 9900}
+ 104.677     s1: processor time in 0.01 s: 1397 250 VmRSS: 102848 kB
+ 105.149     s2: processor time in 0.01 s: 291 49 VmRSS: 58736 kB
+ 105.537     s3: processor time in 0.01 s: 491 139 VmRSS: 66476 kB
+ 106.409 c1, a minute later, ?cached: {'right': 300} in 0.9 s, the longest 0.0 s
+ 106.966 a change of a name of f1, which has its place: 200, 0.003 s after the write
+ 106.966 === f1 and f2 end, so there is place
+ 113.361 c1, 5 s later, ?cached: {'right': 300} in 1.0 s, the longest 0.0 s
+ 139.266 c1, 25 s later, ?cached: {'right': 300} in 0.9 s, the longest 0.0 s
+ 200.095 c1, 60 s later, ?cached: {'right': 300} in 0.8 s, the longest 0.0 s
+ 260.897 c1, 60 s later, ?cached: {'right': 300} in 0.8 s, the longest 0.0 s
+ 261.193     s1: processor time in 0.01 s: 1862 348 VmRSS: 101008 kB
+ 261.458     s2: processor time in 0.01 s: 734 128 VmRSS: 60292 kB
+ 261.733     s3: processor time in 0.01 s: 1127 345 VmRSS: 67552 kB
+ 261.851 the log of c1:
+ 262.455 the log of s1:
+ 262.467 connections for streams that s1 ended: {'ADDR: idle': 1}
+ 262.508 subscriptions that s1 refused: 1, and those since the last line of its log
+ 262.532     2026-12-31T19:04:40.097977Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.129.21 left_out=0
+ 262.690 the log of s2:
+ 262.690 connections for streams that s2 ended: {}
+ 262.694 subscriptions that s2 refused: 0, and those since the last line of its log
+ 262.814 the log of s3:
+ 262.814 connections for streams that s3 ended: {}
+ 262.815 subscriptions that s3 refused: 0, and those since the last line of its log

@@ -1,0 +1,32 @@
+   4.245 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+  53.075 names 0 to 1999, ?cached: {'right': 2000} in 6.4 s, the longest 0.1 s
+  59.534 names 2000 to 3999, ?cached: {'right': 2000} in 6.5 s, the longest 0.2 s
+  66.852 names 4000 to 5999, ?cached: {'right': 2000} in 7.3 s, the longest 0.2 s
+  73.199 names 6000 to 7999, ?cached: {'right': 2000} in 6.3 s, the longest 0.1 s
+  73.747 names 8000 to 8191, ?cached: {'right': 192} in 0.5 s, the longest 0.0 s
+  74.048     s1: processor time in 0.01 s: 2656 308 VmRSS: 130720 kB
+  74.300     s2: processor time in 0.01 s: 691 62 VmRSS: 86036 kB
+  74.661     s3: processor time in 0.01 s: 1077 141 VmRSS: 88332 kB
+  76.150 names 8192 to 8391, ?cached: {'right': 200} in 1.5 s, the longest 1.1 s
+  76.473 names 8392 to 8491, ?index=1&wait=2s: {'right': 100} in 0.3 s, the longest 0.0 s
+  76.797 names 8492 to 8599, ?index=1&wait=60s: {'right': 108} in 0.3 s, the longest 0.1 s
+  78.215 names 8192 to 8599, plain: {'right': 408} in 1.4 s, the longest 0.0 s
+  78.472     s1: processor time in 0.01 s: 2721 322 VmRSS: 131476 kB
+  78.806     s2: processor time in 0.01 s: 706 64 VmRSS: 86056 kB
+  79.070     s3: processor time in 0.01 s: 1233 162 VmRSS: 89936 kB
+ 136.486 names 0 to 8191 after a change, ?cached: {'right': 8192} in 24.4 s, the longest 0.0 s
+ 137.548 names 8192 to 8599 after a change, ?cached: {'right': 408} in 1.1 s, the longest 0.0 s
+ 137.793     s1: processor time in 0.01 s: 4512 445 VmRSS: 164268 kB
+ 138.112     s2: processor time in 0.01 s: 1469 132 VmRSS: 103696 kB
+ 138.417     s3: processor time in 0.01 s: 2406 311 VmRSS: 124372 kB
+ 138.517 the log of c1:
+ 139.040 the log of s1:
+ 139.050 connections for streams that s1 ended: {}
+ 139.087 subscriptions that s1 refused: 1, and those since the last line of its log
+ 139.113     2026-12-31T19:16:13.099341Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.119.21 left_out=0
+ 139.237 the log of s2:
+ 139.238 connections for streams that s2 ended: {}
+ 139.241 subscriptions that s2 refused: 0, and those since the last line of its log
+ 139.376 the log of s3:
+ 139.378 connections for streams that s3 ended: {}
+ 139.380 subscriptions that s3 refused: 0, and those since the last line of its log
