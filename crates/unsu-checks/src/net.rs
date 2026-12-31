@@ -586,4 +586,41 @@ mod tests {
         let found = net.addresses("fe80::1%lo", 9).await.unwrap();
         assert_eq!(found[0].to_string(), "[fe80::1%1]:9");
     }
+
+    // req: CHK-001 (ruling M11-Q12)
+    #[test]
+    fn a_lost_connection() {
+        let peer = SocketAddr::from(([10, 0, 0, 1], 80));
+        for (kind, want) in [
+            (io::ErrorKind::UnexpectedEof, "EOF"),
+            (
+                io::ErrorKind::ConnectionReset,
+                "read tcp 10.0.0.1:80: read: connection reset by peer",
+            ),
+            (
+                io::ErrorKind::BrokenPipe,
+                "write tcp 10.0.0.1:80: write: broken pipe",
+            ),
+        ] {
+            assert_eq!(lost("tcp", peer, &io::Error::from(kind)), want);
+        }
+    }
+
+    // req: CHK-001: TLS keeps what it could not send yet until a flush.
+    #[tokio::test]
+    async fn what_waits_is_sent() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, BufWriter, duplex};
+
+        let (ours, mut theirs) = duplex(100);
+        let (mut seen, _first) = Seen::new(Box::new(BufWriter::new(ours)));
+        seen.write_all(b"asks").await.unwrap();
+        seen.flush().await.unwrap();
+        let mut got = [0; 4];
+        let read = timeout(NEXT_ADDRESS, theirs.read_exact(&mut got)).await;
+        read.expect("nothing was sent").unwrap();
+        seen.shutdown().await.unwrap();
+        let end = timeout(NEXT_ADDRESS, theirs.read(&mut got)).await;
+        assert_eq!(end.expect("it is still open").unwrap(), 0);
+        drop(seen);
+    }
 }

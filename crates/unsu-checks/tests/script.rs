@@ -244,6 +244,15 @@ async fn a_group_dies_whole() {
     assert!(lives(&pids[0]));
     // It is this test's own.
     let _ = std::process::Command::new("kill").arg(&pids[0]).status();
+
+    // Not even if it never stops writing.
+    let start = Instant::now();
+    let (_, output) = run(&runner, &script("setsid yes & wait", S)).await;
+    assert!(start.elapsed() < LONG);
+    assert!(
+        output.contains("running check\n\nCaptured 4096 of "),
+        "{output:.99}"
+    );
 }
 
 // req: CHK-001 (ruling M11-Q11)
