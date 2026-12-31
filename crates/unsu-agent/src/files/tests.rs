@@ -109,14 +109,17 @@ fn a_file_counts_before_what_the_api_registered() {
 fn a_check_id_of_two_services_is_said() {
     let defs = vec![
         file("a", service("", "a", &["x", "y"])),
-        file("b", service("", "b", &["X"])),
+        file("b", service("", "b", &["X", "", "", "z", "Z"])),
     ];
     let mut local = Local::default();
     let (_, warnings) = register(&mut local, defs.clone(), at(0), true).unwrap();
-    let text = "b: service \"b\" counts, and the check \"x\" of the service \"a\" does not";
-    assert_eq!(warnings, [text]);
-    assert_eq!(ids(&local), "a b X y");
-    assert_eq!(check_files(defs).unwrap(), [text]);
+    let texts = [
+        "b: service \"b\" has two checks with the ID \"Z\", of which the last one counts",
+        "b: service \"b\" counts, and the check \"x\" of the service \"a\" does not",
+    ];
+    assert_eq!(warnings, texts);
+    assert_eq!(ids(&local), "a b service:b:2 service:b:3 X y Z");
+    assert_eq!(check_files(defs).unwrap(), texts);
 }
 
 // req: AE-002, CHK-001 (ruling M9-Q21)
