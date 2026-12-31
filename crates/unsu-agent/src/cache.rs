@@ -21,10 +21,11 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use unsu_config::Config;
-use unsu_rpc::{FORWARDED, Method, Request, decode_request};
+use unsu_rpc::{Method, Request, decode_request};
 use unsu_server::{Rare, RawReply, Server, least_wait, wait_time};
 use unsu_state::fold;
 
+use crate::client::Failed;
 use crate::servers::{Group, News};
 use crate::{Client, Upstream};
 
@@ -243,12 +244,6 @@ fn name(key: &Key) -> String {
     format!("{} {}", key.0.name(), name.get(..end).unwrap_or_default())
 }
 
-/// Whether the error `e` says that what was asked for is not there any more (ruling M12-Q4).
-fn is_gone(e: &str) -> bool {
-    // http-api.md §7.2
-    e.trim_start_matches(FORWARDED) == "Query not found"
-}
-
 /// The query meta of a reply.
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "PascalCase")]
@@ -301,18 +296,28 @@ impl State {
 }
 
 /// A call that several readers wait for.
-type Asking = watch::Receiver<Option<Result<State, String>>>;
+type Asking = watch::Receiver<Option<Result<State, Failed>>>;
 
 /// What the readers of an entry see.
 #[derive(Default)]
 struct Told {
     state: Option<State>,
     /// Why the last call failed.
-    error: Option<String>,
+    error: Option<Failed>,
     /// The call for all readers of a kept answer.
     asking: Option<Asking>,
     /// Nobody goes on with this entry.
     ended: bool,
+}
+
+impl Told {
+    /// A server refused what is asked for here: its earlier answer is none any more, and this one goes to
+    /// all readers (ruling M12-Q18).
+    fn refuse(&mut self, error: Failed) {
+        self.state = None;
+        self.error = Some(error);
+        self.ended = true;
+    }
 }
 
 /// An entry of the map.
@@ -482,19 +487,25 @@ impl Cache {
         ask: Ask,
         client: SocketAddr,
     ) -> Result<(RawReply, Hit), String> {
-        let (inner, kind) = (&self.0, kind(&request));
+        let (inner, server) = (&self.0, self.0.agent.server());
+        let kind = match (kind(&request), &request) {
+            // No view there either (ruling M12-Q15).
+            (_, Request::HealthServiceNodes(_)) if server.is_some() => Kind::Follows,
+            (kind, _) => kind,
+        };
         if kind == Kind::Past {
             let reply = inner.call(waiting(request, ask.index, ask.wait), client);
-            return Ok((reply.await?, Hit::Miss));
+            return Ok((reply.await.map_err(|e| e.text)?, Hit::Miss));
         }
         let key = key(request.clone(), &inner.config.datacenter)?;
-        match (kind, inner.agent.server()) {
+        let answer = match (kind, server) {
             (Kind::Follows, Some(server)) => {
                 inner.of_server(server, request, &key, ask, client).await
             }
             (Kind::Follows, None) => inner.following(&Arc::new(key), ask, client).await,
             _ => inner.kept(&Arc::new(key), ask, client).await,
-        }
+        };
+        answer.map_err(|e| e.text)
     }
 
     /// Ends all calls that follow, and all waits with the answer there is. What is kept still answers.
@@ -521,9 +532,9 @@ impl Inner {
         self.places.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
+    async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, Failed> {
         let _out = self.calls.take(1, usize::MAX);
-        self.agent.call(request, client).await
+        self.agent.ask(request, client).await
     }
 
     /// The entry of `key` and whether it is new; `None` if there is no place.
@@ -671,7 +682,7 @@ impl Inner {
         index: u64,
         wait: i64,
         client: SocketAddr,
-    ) -> Result<(RawReply, Hit), String> {
+    ) -> Result<(RawReply, Hit), Failed> {
         let reply = self.call(request(key, index, wait)?, client).await?;
         Ok((reply, Hit::Miss))
     }
@@ -681,7 +692,7 @@ impl Inner {
         key: &Arc<Key>,
         ask: Ask,
         client: SocketAddr,
-    ) -> Result<(RawReply, Hit), String> {
+    ) -> Result<(RawReply, Hit), Failed> {
         let ends = Instant::now() + wait_time(ask.wait, &**self.env.rng());
         let rest = || {
             let rest = ends.saturating_duration_since(Instant::now()).as_nanos();
@@ -693,6 +704,8 @@ impl Inner {
         };
         let mut told = reader.told.subscribe();
         let is_first = told.borrow_and_update().state.is_none();
+        // Whoever goes to a server lets go of the entry first: what that has may count no more, and the
+        // wait there can be long.
         let is_there = |t: &Told| t.state.is_some() || t.error.is_some() || t.ended;
         // The sender lives as long as `reader`.
         let _ = told.wait_for(is_there).await;
@@ -704,14 +717,28 @@ impl Inner {
             told.state.clone()
         };
         let Some(first) = first else {
+            drop((told, reader));
             return self.past(key, ask.index, rest(), client).await;
         };
         if !is_first && !fresh(first.age(), ask.control) {
+            let (id, entry) = (reader.id, Arc::downgrade(&reader.told));
+            drop((first, told, reader));
             let answer = self.past(key, ask.index, ask.wait, client).await;
-            return answer.or_else(|e| {
-                let old = Some(first).filter(|old| after_error(old.age(), ask.control));
-                old.map(|old| old.hit()).ok_or(e)
-            });
+            let Err(e) = answer else {
+                return answer;
+            };
+            let Some(entry) = entry.upgrade() else {
+                return Err(e);
+            };
+            if !e.lost {
+                self.lock().following.remove(key, id);
+                entry.send_modify(|told| told.refuse(e.clone()));
+                return Err(e);
+            }
+            let told = entry.borrow();
+            let old = told.state.as_ref();
+            let old = old.filter(|old| after_error(old.age(), ask.control));
+            return old.map(State::hit).ok_or(e);
         }
         if ask.index == 0 || first.index > ask.index {
             return Ok(if is_first {
@@ -724,7 +751,7 @@ impl Inner {
         // As the wait of a server: the client's index is passed, or what it saw went away.
         while last.index <= ask.index && last.index >= had {
             if told.borrow().ended && !self.stopping.is_cancelled() {
-                drop(last);
+                drop((last, told, reader));
                 return self.past(key, ask.index, rest(), client).await;
             }
             had = last.index;
@@ -734,7 +761,11 @@ impl Inner {
                 () = sleep_until(ends) => break,
                 () = self.stopping.cancelled() => break,
             }
-            last = told.borrow_and_update().state.clone().unwrap_or(last);
+            let told = told.borrow_and_update();
+            if let (None, Some(e)) = (&told.state, &told.error) {
+                return Err(e.clone());
+            }
+            last = told.state.clone().unwrap_or(last);
         }
         let (reply, hit) = last.hit();
         Ok(if last.age().is_zero() {
@@ -749,25 +780,28 @@ impl Inner {
         key: &Arc<Key>,
         ask: Ask,
         client: SocketAddr,
-    ) -> Result<(RawReply, Hit), String> {
+    ) -> Result<(RawReply, Hit), Failed> {
         let Some((reader, _)) = self.enter(key, false) else {
             return self.past(key, 0, 0, client).await;
         };
-        let old = reader.told.borrow().state.clone();
-        if let Some(old) = old.as_ref().filter(|old| fresh(old.age(), ask.control)) {
-            return Ok(old.hit());
+        let old = |is_good: fn(Duration, Control) -> bool| {
+            let told = reader.told.borrow();
+            let old = told.state.as_ref();
+            old.filter(|old| is_good(old.age(), ask.control))
+                .map(State::hit)
+        };
+        if let Some(old) = old(fresh) {
+            return Ok(old);
         }
         let answer = if ask.control.max_age == Some(Duration::ZERO) {
             reader.ask(client).await
         } else {
             reader.ask_together(client).await
         };
-        match (answer, old) {
-            (Ok(new), _) => Ok((new.reply(), Hit::Miss)),
-            (Err(e), Some(old)) if after_error(old.age(), ask.control) && !is_gone(&e) => {
-                Ok(old.hit())
-            }
-            (Err(e), _) => Err(e),
+        match answer {
+            Ok(new) => Ok((new.reply(), Hit::Miss)),
+            Err(e) if e.lost => old(after_error).ok_or(e),
+            Err(e) => Err(e),
         }
     }
 
@@ -779,7 +813,7 @@ impl Inner {
         key: &Key,
         ask: Ask,
         client: SocketAddr,
-    ) -> Result<(RawReply, Hit), String> {
+    ) -> Result<(RawReply, Hit), Failed> {
         let was_there = {
             let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
             seen.again(self.hasher.hash_one(key))
@@ -810,7 +844,7 @@ impl Inner {
         }
         match self.call(waiting(own, ask.index, ask.wait), client).await {
             Ok(reply) => Ok((reply, Hit::Miss)),
-            Err(_) if after_error(age().unwrap_or(before), ask.control) => {
+            Err(e) if e.lost && after_error(age().unwrap_or(before), ask.control) => {
                 Ok(hit(self.call(request(key, 0, 0)?, client).await?))
             }
             Err(e) => Err(e),
@@ -841,14 +875,17 @@ impl Reader {
     }
 
     /// Asks a server, and keeps its answer unless there is a later one.
-    async fn ask(&self, client: SocketAddr) -> Result<State, String> {
+    async fn ask(&self, client: SocketAddr) -> Result<State, Failed> {
         let (cache, asked_at) = (&self.cache, Instant::now());
         let answer = match request(&self.key, 0, 0) {
             Ok(request) => cache.call(request, client).await,
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         };
         let state = match answer {
-            Ok(reply) => cache.state(&self.key, false, reply, asked_at).await,
+            Ok(reply) => {
+                let state = cache.state(&self.key, false, reply, asked_at).await;
+                state.map_err(Failed::from)
+            }
             Err(e) => Err(e),
         };
         match &state {
@@ -862,14 +899,18 @@ impl Reader {
                 });
             }
             Ok(_) => self.remove(),
-            Err(e) if is_gone(e) || self.told.borrow().state.is_none() => self.remove(),
+            Err(e) if !e.lost => {
+                self.remove();
+                self.told.send_modify(|told| told.refuse(e.clone()));
+            }
+            Err(_) if self.told.borrow().state.is_none() => self.remove(),
             Err(_) => {}
         }
         state
     }
 
     /// As [`Self::ask`], but all who come before the answer share the call. It goes on if they leave.
-    async fn ask_together(&self, client: SocketAddr) -> Result<State, String> {
+    async fn ask_together(&self, client: SocketAddr) -> Result<State, Failed> {
         let (tx, rx) = watch::channel(None);
         let mut answer = rx.clone();
         let mut is_first = true;
@@ -895,7 +936,7 @@ impl Reader {
         }
         let answer = answer.wait_for(Option::is_some).await;
         // unsu text
-        let none = || Err("the read ended without an answer".to_owned());
+        let none = || Err("the read ended without an answer".to_owned().into());
         answer.ok().and_then(|a| a.clone()).unwrap_or_else(none)
     }
 }
@@ -982,14 +1023,11 @@ impl Entry {
                     }
                 }
                 Err(e) => {
-                    let is_new = self.told.borrow().state.is_none();
-                    self.told.send_modify(|told| {
-                        told.error = is_new.then_some(e);
-                        break_off(told);
-                    });
-                    if is_new {
+                    if !e.lost || self.told.borrow().state.is_none() {
+                        self.told.send_modify(|told| told.refuse(e));
                         return;
                     }
+                    self.told.send_modify(break_off);
                     index = 0;
                     self.pause(failures).await;
                     failures = failures.saturating_add(1);
@@ -998,22 +1036,22 @@ impl Entry {
         }
     }
 
-    async fn ask(&mut self, index: u64, wait: i64) -> Result<RawReply, String> {
+    async fn ask(&mut self, index: u64, wait: i64) -> Result<RawReply, Failed> {
         let request = request(&self.key, index, wait)?;
         let _out = self.calls.take(1, usize::MAX);
         if self.told.borrow().state.is_none() {
             // Its readers wait, so every server is tried.
-            return self.servers.call(request).await;
+            return self.servers.ask(request).await;
         }
         self.servers.call_once(request, &mut self.group).await
     }
 
-    async fn state(&self, reply: RawReply, asked_at: Instant) -> Result<Option<State>, String> {
+    async fn state(&self, reply: RawReply, asked_at: Instant) -> Result<Option<State>, Failed> {
         let Some(cache) = self.cache.upgrade() else {
             return Ok(None);
         };
         let state = cache.state(&self.key, true, reply, asked_at).await;
-        state.map(Some)
+        Ok(Some(state?))
     }
 
     /// Waits before the next try after a failure, which `failures` others came before in a row (ruling
@@ -1080,7 +1118,7 @@ mod tests {
     use tokio::io::{AsyncReadExt as _, DuplexStream, duplex};
     use tokio::task::JoinSet;
     use unsu_config::{Source, Sources, load};
-    use unsu_rpc::NO_SERVERS;
+    use unsu_rpc::{NO_LEADER, NO_PATH, NO_SERVERS, STOPPED};
     use unsu_structs::{
         DCSpecificRequest, DatacentersRequest, NodeSpecificRequest, PreparedQueryExecuteRequest,
         QuerySource, ServiceSpecificRequest,
@@ -1715,7 +1753,7 @@ mod tests {
                     servers.with(|w| w.nameless = 2);
                     servers.change();
                 }
-                7 => servers.fail(Some("boom")),
+                7 => servers.fail(Some(NO_LEADER)),
                 8 => servers.up(&["b"]),
                 9 => servers.up(&["a"]),
                 10 => servers.up(&[]),
@@ -1919,7 +1957,7 @@ mod tests {
         sleep(S).await;
         // The new one took its place.
         assert_eq!(read(Ask::default()).await, Ok((2, aged(S))));
-        servers.fail(Some("boom"));
+        servers.fail(Some(NO_LEADER));
         assert!(read(with("max-age=0")).await.is_err());
         let rescued = read(with("max-age=0, stale-if-error=1")).await;
         assert_eq!(rescued, Ok((2, aged(S))));
@@ -1929,6 +1967,138 @@ mod tests {
         assert!(read(gone).await.is_err());
         assert_eq!(cache.figures().kept, 0);
         assert_eq!(cache.figures().bytes, 0);
+    }
+
+    // req: CACHE-001, SEC-004 (ruling M12-Q18)
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_ends_what_was_there() {
+        let old = with("max-age=0, stale-if-error=600");
+        for (error, is_kept) in [
+            ("ACL not found", false),
+            ("rpc error making call: ACL not found", false),
+            ("Permission denied: token lacks permission", false),
+            ("Query not found", false),
+            ("a bad request", false),
+            (NO_LEADER, true),
+            (NO_PATH, true),
+            (STOPPED, true),
+        ] {
+            let text = format!("rpc error making call: {error}");
+            // The call that is out gets it, and the readers that wait.
+            let (servers, cache) = start(1);
+            get(&cache, service("web"), Ask::default()).await.unwrap();
+            let waits = {
+                let cache = cache.clone();
+                tokio::spawn(async move { get(&cache, service("web"), index(10, S * 60)).await })
+            };
+            sleep(S * 2).await;
+            servers.fail(Some(error));
+            servers.tell(|w| w.woken += 1);
+            sleep(S * 2).await;
+            assert_eq!(cache.figures().following, usize::from(is_kept), "{error}");
+            assert_eq!(waits.is_finished(), !is_kept, "{error}");
+            for ask in [Ask::default(), old] {
+                let read = get(&cache, service("web"), ask).await;
+                if is_kept {
+                    assert!(
+                        matches!(read, Ok((1, Hit::Hit { .. }))),
+                        "{error}: {read:?}"
+                    );
+                } else {
+                    assert_eq!(read, Err(text.clone()));
+                }
+            }
+            if is_kept {
+                waits.abort();
+            } else {
+                assert_eq!(waits.await.unwrap(), Err(text.clone()));
+                assert_eq!(cache.figures().bytes, 0);
+            }
+            servers.fail(None);
+            sleep(S * 30).await;
+            let read = get(&cache, service("web"), Ask::default()).await;
+            assert_eq!(read, Ok((1, if is_kept { NOW } else { Hit::Miss })));
+
+            // A reader asks by itself.
+            servers.with(|w| w.said.last_contact = 1_000_000_000);
+            servers.tell(|w| {
+                w.said.known_leader = false;
+                w.woken += 1;
+            });
+            sleep(S).await;
+            get(&cache, query("q", ""), Ask::default()).await.unwrap();
+            let all = cache.figures().following + cache.figures().kept;
+            assert_eq!(all, 2);
+            sleep(S).await;
+            servers.fail(Some(error));
+            for request in [service("web"), query("q", "")] {
+                for ask in [old, Ask::default()] {
+                    let read = get(&cache, request.clone(), ask).await;
+                    if is_kept {
+                        assert!(
+                            matches!(read, Ok((1, Hit::Hit { .. }))),
+                            "{error}: {read:?}"
+                        );
+                    } else {
+                        assert_eq!(read, Err(text.clone()));
+                    }
+                }
+            }
+            let left = cache.figures().following + cache.figures().kept;
+            assert_eq!(left, if is_kept { 2 } else { 0 }, "{error}");
+        }
+    }
+
+    // req: CACHE-001, SEC-007 (ruling M12-Q11)
+    #[tokio::test(start_paused = true)]
+    async fn who_waits_at_a_server_holds_no_answer() {
+        let (servers, cache) = start(1);
+        let web = |ask| {
+            let cache = cache.clone();
+            tokio::spawn(async move { get(&cache, service("web"), ask).await })
+        };
+        let entry = || {
+            let places = cache.0.lock();
+            Arc::downgrade(&places.following.all.values().next().unwrap().told)
+        };
+        web(Ask::default()).await.unwrap().unwrap();
+        // It grows above the bound, so the entry ends, and the reader waits for a later one.
+        let told = entry();
+        let mut seen = told.upgrade().unwrap().subscribe();
+        let waits = web(index(11, S * 60));
+        sleep(S * 2).await;
+        servers.with(|w| w.said.pad = "p".repeat(ENTRY));
+        servers.change();
+        seen.changed().await.unwrap();
+        let stored = Arc::downgrade(&seen.borrow().state.as_ref().unwrap().stored);
+        drop(seen);
+        sleep(S * 2).await;
+        assert!(!waits.is_finished());
+        assert_eq!((told.strong_count(), stored.strong_count()), (0, 0));
+        waits.abort();
+
+        // One is there and too old, and its reader waits at a server when it goes.
+        servers.with(|w| {
+            w.said.pad.clear();
+            w.said.known_leader = false;
+            w.said.last_contact = 1_000_000_000;
+        });
+        for control in ["max-age=0", "max-age=0, stale-if-error=60"] {
+            web(Ask::default()).await.unwrap().unwrap();
+            let told = entry();
+            let waits = web(Ask {
+                control: with(control).control,
+                ..index(11, S * 60)
+            });
+            sleep(S).await;
+            assert!(!waits.is_finished());
+            cache.0.lock().following = Entries::default();
+            sleep(S).await;
+            assert!(!waits.is_finished());
+            assert_eq!(told.strong_count(), 0, "{control}");
+            assert_eq!(cache.figures().bytes, 0, "{control}");
+            waits.abort();
+        }
     }
 
     // req: CACHE-001, BQ-3
@@ -2200,7 +2370,7 @@ mod tests {
         let (servers, cache) = start(1);
         get(&cache, service("web"), Ask::default()).await.unwrap();
         sleep(S).await;
-        servers.fail(Some("boom"));
+        servers.fail(Some(NO_LEADER));
         servers.tell(|w| w.woken += 1);
         sleep(S * 300).await;
         let at = servers.with(|w| w.asked.iter().map(|a| a.0).collect::<Vec<_>>());

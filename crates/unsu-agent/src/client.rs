@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, RpcTls};
-use unsu_rpc::{Class, FORWARDED, NO_SERVERS, Request};
+use unsu_rpc::{Class, FORWARDED, NO_LEADER, NO_PATH, NO_SERVERS, Request, STOPPED};
 use unsu_server::{
     Archive, BLOCKING_REPLY_BUDGET, Forward, RPC_GRPC, RawReply, SNAPSHOT_BYTE, Snapshots,
     forwarder, least_wait, longest_wait, request_body, transfer_over,
@@ -78,6 +78,32 @@ enum Lost {
     Sent(String),
 }
 
+/// Why a request has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failed {
+    /// For the client.
+    pub text: String,
+    /// No server answered it, or none that could: an earlier answer may still be right. Whatever else
+    /// a server says is its answer now, and an earlier one is no longer (ruling M12-Q18).
+    pub lost: bool,
+}
+
+impl Failed {
+    fn lost(text: String) -> Self {
+        Self { text, lost: true }
+    }
+}
+
+/// For the text of a server.
+impl From<String> for Failed {
+    fn from(text: String) -> Self {
+        let bare = text.trim_start_matches(FORWARDED);
+        // `NO_LEADER` begins `LEAVING` too.
+        let lost = bare.starts_with(NO_LEADER) || [NO_PATH, NO_SERVERS, STOPPED].contains(&bare);
+        Self { text, lost }
+    }
+}
+
 impl Client {
     pub(crate) fn new<N: Net>(
         net: N,
@@ -137,6 +163,14 @@ impl Client {
     /// [`NO_SERVERS`] at once if there is none; [`unsu_server::REQUEST_TOO_LARGE`] and
     /// [`unsu_server::TOO_MANY_VALUES`].
     pub async fn call(&self, request: Request) -> Result<RawReply, String> {
+        self.ask(request).await.map_err(|e| e.text)
+    }
+
+    /// As [`Client::call`].
+    ///
+    /// # Errors
+    /// As [`Client::call`].
+    pub(crate) async fn ask(&self, request: Request) -> Result<RawReply, Failed> {
         self.search_call(request, &mut None, false).await
     }
 
@@ -149,7 +183,7 @@ impl Client {
         &self,
         request: Request,
         group: &mut Option<Group>,
-    ) -> Result<RawReply, String> {
+    ) -> Result<RawReply, Failed> {
         self.search_call(request, group, true).await
     }
 
@@ -164,7 +198,7 @@ impl Client {
         request: Request,
         before: &mut Option<Group>,
         once: bool,
-    ) -> Result<RawReply, String> {
+    ) -> Result<RawReply, Failed> {
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let write = method.class() == Class::Write;
@@ -173,7 +207,7 @@ impl Client {
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
         let mut search = self.search();
         loop {
-            let (addr, group) = search.next().await?;
+            let (addr, group) = search.next().await.map_err(Failed::lost)?;
             if blocking.is_some() && group.is_some() && before.is_some() && group != *before {
                 // Another cluster counts its own indexes (ruling M9-Q3).
                 blocking = None;
@@ -219,9 +253,9 @@ impl Client {
                 search.waited = true;
                 search.until = Instant::now() + self.hold();
             }
-            search.lost(&addr, lost, write)?;
+            search.lost(&addr, lost, write).map_err(Failed::lost)?;
             if let Some(lost) = search.last.take_if(|_| once) {
-                return Err(lost);
+                return Err(Failed::lost(lost));
             }
             if let (Some(ends), Some(options)) = (ends, &mut blocking) {
                 // As a follower that finds another leader (ruling M5-Q41): only the rest of the wait,

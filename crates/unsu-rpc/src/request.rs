@@ -27,6 +27,9 @@ pub const NO_SERVERS: &str = "No known Consul servers";
 /// still apply.
 // unsu text
 pub const LEAVING: &str = "No cluster leader: the server asked hands over";
+/// What a server that stops answers a call that is under way.
+// unsu text
+pub const STOPPED: &str = "server stopped";
 /// `rpc.md` §9.4: the prefix a follower puts on the leader's error, once.
 pub const FORWARDED: &str = "rpc error making call: ";
 /// The largest `0x05` request header read: Consul answered headers up to exactly 4 MiB
