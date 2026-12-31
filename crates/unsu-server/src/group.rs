@@ -629,7 +629,7 @@ mod tests {
 
     use kiyome_gossip::{PoolError, Vsn};
     use kiyome_raft::openraft::raft::AppendEntriesRequest;
-    use kiyome_raft::openraft::{CommittedLeaderId, Entry, EntryPayload, LogId};
+    use kiyome_raft::openraft::{CommittedLeaderId, Entry, EntryPayload, LogId, ServerState};
     use kiyome_testkit::SeededRng;
 
     use super::*;
@@ -1014,14 +1014,14 @@ mod tests {
         let logs = with_naming(false, vec![], async |c, _, s| {
             let id = s.0.group.proposal(&*s.0.rng);
             let leader = c.leader(&c.all()).unwrap();
-            // Without a quorum the leader stays leader for 6 s, and keeps what it appended.
+            // Without a quorum the leader stays leader for 30 s, and keeps what it appended.
             for i in c.all().into_iter().filter(|i| *i != leader) {
                 c.crash(i);
             }
             let last = || s.metrics().borrow().last_log_index.unwrap();
             tokio::time::sleep(Duration::from_secs(1)).await;
             let first = last();
-            tokio::time::sleep(Duration::from_secs(20)).await;
+            tokio::time::sleep(Duration::from_secs(10)).await;
             assert!(last() >= first + 2);
             assert_eq!(s.group(), None);
             for i in c.all().into_iter().filter(|i| *i != leader) {
@@ -1043,6 +1043,77 @@ mod tests {
         let count = |text: &str| lines.iter().filter(|l| l.contains(text)).count();
         assert_eq!(count("Raft group ID not proposed"), 1, "{lines:?}");
         assert_eq!(count("differs"), 0, "{lines:?}");
+    }
+
+    /// `run_naming` on `s` whenever it leads, as the leader's subsystem.
+    async fn name_while_leading(s: Server) {
+        let mut leads = s.leadership();
+        while leads.wait_for(Option::is_some).await.is_ok() {
+            let naming = run_naming(
+                s.clone(),
+                Arc::new(Fake::default()),
+                Arc::new(SimClock::new(0)),
+                CancellationToken::new(),
+            );
+            tokio::select! {
+                () = naming => return,
+                _ = leads.wait_for(Option::is_none) => {}
+            }
+        }
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_leader_that_stepped_down_before_it_named_the_group_leaves_one_name() {
+        // ruling: M8-Q27: its proposals are in its log only, and the next leader may be another one.
+        // The voters that come back give no vote for a lease, 2 s times the multiplier, and an
+        // election begins up to as long after it.
+        for (multiplier, steps_down, elects) in [(1, 8, 7), (5, 40, 35)] {
+            let (steps_down, elects) =
+                (Duration::from_secs(steps_down), Duration::from_secs(elects));
+            let mut sim = sim(300);
+            let opts = Opts {
+                performance: format!("raft_multiplier = {multiplier}"),
+                propose_timeout: Some(Duration::from_secs(1)),
+                ..Opts::default()
+            };
+            let c = Cluster::start(&mut sim, 3, &opts);
+            let cc = c.clone();
+            sim.client("test", async move {
+                c.started().await?;
+                let old = c.wait_leader(&c.all()).await?;
+                let others: Vec<_> = c.all().into_iter().filter(|i| *i != old).collect();
+                for i in &others {
+                    c.crash(*i);
+                }
+                let s = c.server(old).unwrap();
+                let last = || s.metrics().borrow().last_log_index.unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let before = last();
+                tokio::spawn(name_while_leading(s.clone()));
+                let leads = || s.metrics().borrow().state == ServerState::Leader;
+                within(steps_down, "the step-down", || !leads()).await?;
+                assert!(last() > before);
+                for i in &others {
+                    c.restart(*i);
+                }
+                c.started().await?;
+                for i in &others {
+                    tokio::spawn(name_while_leading(c.server(*i).unwrap()));
+                }
+                let ids = || c.all().into_iter().map(|i| c.server(i).unwrap().group());
+                within(elects, "the ID", || ids().all(|id| id.is_some())).await?;
+                let ids: BTreeSet<_> = ids().collect();
+                assert_eq!(ids.len(), 1, "{ids:?}");
+                c.propose(&c.all(), kv_set("k", b"v".to_vec())).await?;
+                c.converged(&c.all()).await?;
+                Ok(())
+            });
+            let logs = Logs::default();
+            tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+            let lines = logs.lines();
+            assert!(!lines.iter().any(|l| l.contains("differs")), "{lines:?}");
+        }
     }
 
     // req: RFT-004
@@ -1127,7 +1198,8 @@ mod tests {
         let mut sim = sim(300);
         let opts = Opts {
             hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
-            // Well below the time for which a leader without a quorum stays leader.
+            // Only the first leader names here, so it has to stay leader without a quorum: 30 s.
+            performance: "raft_multiplier = 5".into(),
             propose_timeout: Some(Duration::from_secs(1)),
             ..Opts::default()
         };
