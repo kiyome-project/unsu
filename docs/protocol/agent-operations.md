@@ -1,6 +1,6 @@
 # Operating an agent: join, leave, reload, maintenance, monitor, metrics, debug, keyring
 
-Status: M13r, 2026-12-31: recordings E1, E2 and E3 of Consul 2.1.1, two runs each.
+Status: M13r, 2026-12-31: recordings E1, E2 and E3 of Consul 2.1.1, two runs each. M14r, 2026-12-31: E4 (sections 11 to 14), two runs each.
 
 What is known from before is not repeated: signals and leaving (`agent.md` 9), maintenance checks (`agent.md` 4.4), the envelope of Serf queries, answers and relays, and the keyring files (`gossip.md` 8.5, 12.2, 13.5).
 
@@ -20,6 +20,10 @@ The routes: `fixtures/server/m13/` has one script for each case, on `server/m9/l
 | `e2debug.py` | 6 |
 | `e2keys.py`, `e2slow.py` which key a reload takes; `e2broken.py`, `e2order.py` reloads that fail | 7 |
 | `e3.py` | 8 |
+| `e4wire.py`, with `unknown.py` for a server that does not know a method | 11 |
+| `e4log.py` | 12 |
+| `e4reload.py` | 13 |
+| `e4output.py` | 14 |
 
 ## 2. The commands (E1)
 
@@ -216,8 +220,179 @@ What Consul does here is hardly wanted. The plan has to say for each whether uns
 ## 10. Not tried
 
 - The rights these routes need with ACLs.
-- `auto_reload_config`; the flags for log files.
+- `auto_reload_config`.
+- The rights that `usage` and the feature gates need; the key `feature_gates` of a server; gates whose minimum version is not reached.
+- A log file on a full disk that has to turn over at that moment; two agents that write to one file.
 - Metrics sinks (statsd and others); all metric names (Phase 5).
 - More than two datacenters; the query timeouts in pools of other sizes.
 - `debug -since`; `operator utilization -y`, which would send data out.
 - Filters of events at the receiving node, handlers of watches, `_rexec` in KV: now in `events.md`.
+
+## 11. Usage and feature gates between agents (E4)
+
+### 11.1 `Operator.Usage`
+
+| | |
+|---|---|
+| Request | the query options, flat, with `Datacenter`, `NodeMetaFilters` (nil), `PeerName`, and **`Global`** (bool) |
+| Reply | the query meta, flat, and `Usage`: map of datacenter to `{Services, ServiceInstances, ConnectServiceInstances: map[kind]int, BillableServiceInstances, Nodes}` |
+
+- `ConnectServiceInstances` has always the seven kinds `api-gateway`, `connect-native`, `connect-proxy`, `inference-gateway`, `ingress-gateway`, `mesh-gateway`, `terminating-gateway`, with 0.
+- **The server that is asked answers itself, also a follower**, though the header says `X-Consul-Effective-Consistency: leader`; `LastContact` is that of the follower. Nothing is sent on to the leader.
+- **`?consistent` at a follower is an error**: 500 `rpc error making call: node is not the leader` (`Error` is `node is not the leader`). Whether it works depends on which server the client agent has at that moment.
+- `Datacenter: "nope"` is ignored. With `Global` the server asks one server of each datacenter it knows, itself through another server of its own, with `Global: false`.
+- `?index=` gives `MinQueryIndex` and `MaxQueryTime`; `Index` is that of the last change of what is counted.
+
+### 11.2 `Operator.FeatureGateSet`
+
+| | |
+|---|---|
+| Request | **`{Datacenter, Enabled, ExpectedPolicyIndex, Name, Token}`** |
+| Reply | `{Applied: bool, Feature: {...}}`, the 14 fields of `Operator.FeatureGateGet` (`rpc.md` 9.13) |
+
+- `ExpectedPolicyIndex` is `?cas=`. **0 and absent are the same**: `cas=0` always sets, also a gate that was set before.
+- A follower sends it on to the leader as it is.
+- A stale index is no error: `Applied: false` and the gate as it stands. The same value again: `Applied: true`, no entry in the log, the index stays.
+- `PolicyIndex` and `StatusIndex` are **one number for all gates**: after one is set, both have the new index.
+- Unknown name: `Error` `unknown feature gate "nope"`, from a client over a follower `rpc error making call: rpc error making call: ...` and 404 all the same. Unknown datacenter: 500 `No path to datacenter`.
+
+| | Before | Set | Unset |
+|---|---|---|---|
+| `DesiredEnabled`, `EffectiveEnabled` | false | true | false |
+| `Source` | `registry-default` | `operator` | `operator` |
+| `Reason` | `default-disabled` | `operator-enabled` | `operator-disabled` |
+
+**The value is effective at once**, on all three servers and both clients at the first look 0.4 s later. The blocking `Operator.FeatureGateGet` of the client agents came back within 0.1 s, with the new `Index`. In an earlier run, whose log is not kept, the first call of a client in a new cluster got `Uninitialized: true` with `Features` empty and `Index` 1; it asked again 5 s later.
+
+### 11.3 In the Raft log and in a snapshot
+
+Three things, not one:
+
+1. At the first election, type 31: `{Datacenter: "", Entry: {CreateIndex: 0, Key: "feature-gates-version", ModifyIndex: 0, Value: "2.1.0"}, Op: "upsert", Token: ""}`.
+2. **The gates have a type of their own, byte `0xad`: type 45 with the bit 128 that says that who does not know it may skip it** (`snapshot.md` 5). One entry with the defaults, by the leader itself, right after the first; then one for each set:
+
+```
+{ExpectedPolicyIndex: 8, ExpectedStatusIndex: 8,
+ Policy: {CreateIndex: 8, ModifyIndex: 8, Settings: {"localized-dns": {Enabled: true, Source: "operator"}}},
+ Status: {CreateIndex: 0, ModifyIndex: 0, PolicyIndex: 8, RegistryDigest: "cf3cbf19...",
+          Features: {<each gate>: {DesiredEnabled, EffectiveEnabled, Eligible, Reason, Source}}}}
+```
+
+   The leader writes the whole state, not the one change. The indexes in it are those **before** the entry; whoever applies it puts the entry's own index into `ModifyIndex` and `PolicyIndex`. `RegistryDigest` is the same in all runs: `cf3cbf1998effcf4db1541ad6881b697cf84f503b46214b41d340389dad68a50`. The bytes are in `e4wire-*.txt`.
+3. In a snapshot there is no type 45. It is type 31, `feature-gates-state` with `CreateIndex` 0, whose `Value` is JSON:
+
+```
+{"Policy":{"Settings":{"localized-dns":{"Enabled":true,"Source":"operator"}},"CreateIndex":7,"ModifyIndex":34},
+ "Status":{"PolicyIndex":34,"RegistryDigest":"cf3cbf19...","Features":{...},"CreateIndex":7,"ModifyIndex":34}}
+```
+
+   Before a gate is set `Settings` is `{}`.
+
+After `kill -9` of all servers the gates are still set. Followers go through the old states again while they read their log.
+
+### 11.4 A server that does not know the methods
+
+The answers are those of a real server to a name it does not know.
+
+| | Over HTTP | Command |
+|---|---|---|
+| `Operator.Usage` | 500 `rpc error making call: rpc: can't find method ...` | 1, `Error fetching usage information: Unexpected response code: 500 (...)` |
+| `Operator.FeatureGateSet` | **503 `feature-gate policy is not yet initialized; retry after the leader has committed the first policy generation`**, which is not true | 1, `Error updating feature gate: Unexpected response code: 503 (...)` |
+
+Each logs `[ERROR] agent.client: RPC failed to server: ...`. The agent goes on, other requests work. (`FeatureGateGet`: `rpc.md` 9.13.)
+
+## 12. Log files (E4)
+
+Keys `log_file`, `log_json`, `log_rotate_bytes`, `log_rotate_duration`, `log_rotate_max_files`; the flags have the same names. A flag wins over the file.
+
+| `-log-file=` | |
+|---|---|
+| `/log/a.log`, `/log/agent`, `rel.log` | that very file; relative to the directory of the agent; no ending is added |
+| `/log/d/` | **`/log/d/consul.log`** |
+| `/log/d`, a directory | not started, 1: `==> Failed to setup logging: open /log/d: is a directory` |
+| the directory is missing | the same with `no such file or directory`; it is not made |
+| no right to write | the same with `permission denied` |
+| the file is there | it is appended to, mode and owner stay |
+
+- **A new file has the mode 0640.**
+- stdout goes on with all of it. The file has the same lines, but not the block from `==> Starting Consul agent...` to `==> Log data will now stream in`. With `log_json` that block is on neither.
+- **The current file keeps its name; the full one is renamed**: `a.log` becomes `a-<nanoseconds since 1970>.log`, the time of the renaming. The part behind the last point stays the ending: `a.b.log`.
+- `log_rotate_bytes`: before a line is written, if this agent has already written at least so many bytes into the file. So a file is up to one line longer, and **what was in the file before the start does not count**: 9500 old bytes and a limit of 9000 gave a file of 18 kB. 0 and negative: no limit. No minimum: with 1 each line is a file.
+- `log_rotate_duration`: counted from the start or the last turn, not from the age of the file; only a new line can cause it, so a silent agent keeps its file. Not given, and `0s`: 24 h (not waited for; 0s did not turn over within 9 s). **Negative: each line is a file, and one is empty.** A wrong text: `log_rotate_duration: invalid duration: "x": ...`, 1.
+- Without `log_file` the other keys do nothing and say nothing.
+
+| `log_rotate_max_files` | |
+|---|---|
+| 0, the default | all are kept |
+| 2 | the two last beside the current one |
+| negative | **none is kept but the current one** |
+
+**What is counted and deleted is every file `a-*.log` of the directory**, in the order of the names, at each turn: files of an earlier start too, and those of others. A foreign `a-b.log` sorts behind the numbers: it was never deleted, but took one of the two places. `a2.log` was left alone.
+
+While it runs:
+
+- **It does not open the file again.** When it was renamed by hand, the agent went on in the renamed one. SIGHUP does not change that, so `logrotate` needs `copytruncate`.
+- A reload with another `log_file`, `log_json` or `log_rotate_bytes`: 200, no effect.
+- **Disk full**: nothing is said, nobody waits, stdout goes on, the lines are missing in the file. When there is room again it goes on, in the middle of a line that was cut.
+- **Its directory is gone when it has to turn over**: nothing is said, and **no line reaches a file again until the next start**, also when the directory is back.
+
+## 13. A reload and checks that have a result (E4)
+
+**The definition is taken away and registered again; status and `Output` stay, the clock begins anew.**
+
+| Reload with | Status, `Output` | Then |
+|---|---|---|
+| the same file | stay | nothing is sent, but for an `Output` that waited for the next full sync: that is sent now |
+| other `notes` | stay | registered in the catalog, new `ModifyIndex`, same `CreateIndex` |
+| **another `interval`, nothing else** | stay | the agent has it at once, **the catalog keeps the old one** until something else of the check changes |
+| another URL | stay, with the text of the old URL, until the first run | |
+| a TTL check that becomes an HTTP check with the same ID, and back | stay | |
+| other port or tags of the service | stay | one registration with the service and its checks |
+| the check in another service, same ID | stay | |
+| `status = "critical"` for one that is passing | passing | `status` counts for a check that is not there yet |
+| a TTL check that has expired | `critical`, `TTL expired` | |
+| maintenance of the node, of a service | stays, with its reason | |
+
+- **A check runs first after a random part of its interval**, as after a registration (`checks.md` 2): 0.2 to 4.0 s after the reload with 4 s. A reload each few seconds does not hold it up for ever, but moves it.
+- **A TTL has its full time again**: beat, reload 8 or 11 s later, `critical` 15 s after the reload with a TTL of 15 s. Who reloads often keeps a dead service passing.
+- **During the reload the agent's own API can show no services and no checks**, or half of them (seen in run 2, asked every 50 ms). The catalog never lost one.
+
+A check or service that was away for one reload:
+
+| | Comes back as |
+|---|---|
+| a check of the node | with the status and `Output` it had: read from its state file in `checks/state` |
+| a check of a service | `critical`, empty |
+
+### 13.1 The same service ID in a file and over HTTP
+
+| | |
+|---|---|
+| registered over HTTP, then in a file | **the file wins at the reload**: port, tags, `meta` and check are its own, status and `Output` stay. **The files in `services/` and `checks/` are deleted**: when it goes from the config file it is gone |
+| in a file, then registered over HTTP | what came last holds, at once; the checks of the file stay. The next reload brings back the file's. Nothing is left on the disk |
+| in a file, deregistered over HTTP | gone; the next reload brings it back, `critical` |
+
+## 14. `check_output_max_size` (E4)
+
+No more than a number: it takes the place of 4096 in `checks.md` 3 and 6.
+
+- Default 4096. **0 and negative do not start**: `==> check_output_max_size must be positive, to discard check output use the discard_check_output flag`. A text is refused too. **No maximum**, but the agent takes the memory at once for each check: 2147483647 ended one with 1 GiB, 1048576 is fine.
+- **A reload does not change it**, and says nothing.
+- In a check `output_max_size`, over HTTP `OutputMaxSize`: the smaller of the two holds. Negative: 400 `Invalid check: MaxOutputMaxSize must be positive`, from a file the agent does not start (`check "x": MaxOutputMaxSize must be positive`).
+
+| In the check | Holds, with 8000 for the agent |
+|---|---|
+| 10; 5000; 9000 | 10; 5000; 8000 |
+| **from a file, not given** | **4096** |
+| from a file, `0` | 8000 |
+| over HTTP, not given or 0 | 8000 |
+
+So a value above 4096 does nothing for a check from a file that does not name one itself.
+
+| Kind | Kept | Said |
+|---|---|---|
+| script | the last bytes | `Captured 100 of 12500 bytes\n...\n` in front |
+| HTTP | the last bytes of the body | nothing |
+| **TTL** | **the first bytes** | ` ... (captured 100 of 12500 bytes)` behind |
+
+`discard_check_output` leaves all empty but those of TTL checks.

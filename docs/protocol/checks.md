@@ -68,7 +68,7 @@ Connection: close
 
 `Output` is `HTTP GET http://10.92.131.1:8001/code-200: 200 OK Output: ` and the body: the method and the URL as defined, the status line's code and reason as they came (`299 Odd`, `200 ` without a reason).
 
-- **Of a long body the last 4096 bytes are kept**, not the first, and nothing says that something is missing. `OutputMaxSize` 10 keeps ten; 9000 and 0 are 4096. The text before the body does not count. The cut is by bytes: it can go through a character. Bytes that are no UTF-8 are U+FFFD in the JSON.
+- **Of a long body the last 4096 bytes are kept**, not the first, and nothing says that something is missing. `OutputMaxSize` 10 keeps ten; 9000 and 0 are 4096 (with `check_output_max_size`: `agent-operations.md` 14). The text before the body does not count. The cut is by bytes: it can go through a character. Bytes that are no UTF-8 are U+FFFD in the JSON.
 - A body in gzip is unpacked. One that is not what it says, or that ends too soon: the status is that of the code, `Output` has what came, and the log has `[WARN] agent: Check error while reading body: check=... error="unexpected EOF"`.
 - **So a body that hangs does not make a check fail**: with the header 200 and then nothing, or a body that drips, the check is `passing` after the timeout with the part that came.
 
@@ -283,7 +283,7 @@ What Consul does here is hardly wanted. The plan has to say for each whether uns
 
 ## 14. Not tried
 
-- Windows, `consul reload`, an agent with ACLs, `enable_script_checks` with ACLs.
+- Windows, an agent with ACLs, `enable_script_checks` with ACLs.
 - A real Docker; HTTP through a proxy; IPv6; names with several addresses.
 - UDP under loss after a first success; it follows from 5.2, but was not run.
 - What other checks do while the machine sleeps or the clock jumps.

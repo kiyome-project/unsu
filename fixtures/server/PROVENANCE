@@ -76,6 +76,10 @@ each run and thrown away. Known limits of the runs:
 - e2debug: the values of host.json and agent.json are those of the machine and are not kept, only their keys and types.
 - e2monitor: in run 1 one stream (?logjson) began too late for the lines of its step; run 2 and the other JSON steps have them.
 - e3: in run 1 the killed server stayed outside both pools, in run 2 it came back in the WAN pool.
+- e4 (n = 152 e4wire, 153 e4log, 154 e4reload, 155 e4output, and 10 more for run 2): an old server is not a real one, unknown.py changes the last letter
+  of the method on its way. e4output: the agent `huge` has 1 GiB of memory and is killed for it, sooner or later, so the two logs differ there.
+  e4log: a turn of the file comes with a line of the log, so the number of files and lines differs between runs. Some 13 agents of e4output and
+  m14/f2rpc ran at once for a minute, by mistake; the load is in the logs.
 
 M14 (m14/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 241 (f1events), 242 (f1watch), 243 (f1exec),
 244 (f1acl), and 10 more for run 2. Each script removes what it made, with its volumes. Needs `hpack` from PyPI for the target of f1watch. Tokens: the

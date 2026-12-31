@@ -230,7 +230,7 @@ Observed on 2.1.1 (section 9.11): a restore with `AllowStale` is refused (`stale
 - Items that 9.16 and 9.17 leave open (coordinate updates for unregistered nodes, the delay before a coordinate update is readable, the order of `Coordinate.ListDatacenters`, a reply lost to the `Op` 2 reset, a `0x05` header naming another datacenter on a follower, the removed server's `Status.Leader`, extra Raft entries after large KV writes, which Raft index `LastIndex` follows, `ConsistencyLevel` values) and 9.18 leaves open (the client agent's `Subscribe` retries after the 10th refusal, when its streaming reads turn from 500 to an empty 200): section 9.9.
 - Negative integers and floats in Consul 2.1.1 (`time.Time` is settled: `snapshot.md` section 6).
 - The unsigned-forms difference to ronin: cause (codec fork or handle).
-- `Operator.FeatureGateGet`: struct names, and schemas beyond the fields of a fresh server's reply (section 9.13); the reply after a gate is changed (not tried: no gate was changed in any run; method: change a gate through the `feature` CLI or its HTTP route, then send `Operator.FeatureGateGet` and a blocking one with the old `Index`).
+- `Operator.FeatureGateGet`: struct names, and schemas beyond the fields of a fresh server's reply (section 9.13); the reply after a gate is changed: `agent-operations.md` 11.2, with `Operator.FeatureGateSet` and `Operator.Usage`.
 - Per-method schemas beyond those listed: see `schema/` (`schema/README.md`).
 
 ## 8. The server RPC port (M6)

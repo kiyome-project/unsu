@@ -11,8 +11,10 @@ extend-exclude = ["devenv/image.lock", "*.lock", "fixtures/snapshot/consul-2.1.1
 # A script in base64, the job of `consul exec`: fixtures/server/m14/logs/f1exec-{1,2}.txt.
 # Two of Consul's own words in its log: fixtures/server/m15/logs/g1-{1,2}.txt.
 # Fingerprints of certificates and a key cut inside "Batch": fixtures/server/m13/logs/e2order-{1,2}.txt, e2debug-{1,2}.txt.
+# The method that a server does not know, by unknown.py: fixtures/server/m13/logs/e4wire-{1,2}.txt. Log lines cut at 300 characters inside "version"
+# and "controller": e4log-{1,2}.txt beside them. A class of Unicode, `\p{Nd}`: fixtures/server/m14.
 [default]
-extend-ignore-re = ["(?:leader|read)Checksum=[0-9a-f]+", "\\b[0-9a-f]{15,16}\\b", "\"(?:Addres,|defaul')", "(?m)with nam$", "certificate [0-9a-f]{8}\\b", "(?m)UpdateBa$", "\"Script\":\"[A-Za-z0-9+/=]+", "NetworInterfaceId", "resouce_group"]
+extend-ignore-re = ["Operator\\.UsagX", "(?m)(?:virtual IP versio|(?:caches:|rewatching) controlle?)$", "p\\{Nd\\}", "(?:leader|read)Checksum=[0-9a-f]+", "\\b[0-9a-f]{15,16}\\b", "\"(?:Addres,|defaul')", "(?m)with nam$", "certificate [0-9a-f]{8}\\b", "(?m)UpdateBa$", "\"Script\":\"[A-Za-z0-9+/=]+", "NetworInterfaceId", "resouce_group"]
 
 [default.extend-words]
 transfering = "transfering"

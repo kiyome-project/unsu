@@ -1,0 +1,160 @@
+  30.259 load 27.31, a sleep of 100 ms late by up to 6 ms
+  37.889 === check_output_max_size None
+  37.955    registered over HTTP with OutputMaxSize 10: 200
+  37.981    registered over HTTP with OutputMaxSize 6000: 200
+  38.003    registered over HTTP with OutputMaxSize 0: 200
+  38.005    log none [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:60886 error="Invalid check: MaxOutputMaxSize must be positive"
+  38.007    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+  42.171    DebugConfig.CheckOutputMaxSize 4096
+  42.180    api0         passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  42.180    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  42.180    api6000      passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  42.180    http         passing: 2941 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+  42.180    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+  42.180    script       passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  42.180    script-0     passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  42.180    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  42.180    script-5000  passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  42.180    script-9000  passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  42.180    ttl          passing: 4131 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+  42.180    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+  42.480 === check_output_max_size 1
+  42.543    registered over HTTP with OutputMaxSize 10: 200
+  42.554    registered over HTTP with OutputMaxSize 6000: 200
+  42.577    registered over HTTP with OutputMaxSize 0: 200
+  42.578    log v1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:47670 error="Invalid check: MaxOutputMaxSize must be positive"
+  42.581    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+  46.750    DebugConfig.CheckOutputMaxSize 1
+  46.753    api0         passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    api10        passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    api6000      passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    http         passing: 65 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... '0 OK Output: }'
+  46.753    http-10      passing: 65 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... '0 OK Output: }'
+  46.753    script       passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    script-0     passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    script-10    passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    script-5000  passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    script-9000  passing: 31 bytes 'Captured 1 of 12500 bytes\n...\n\n' ... '00 bytes\n...\n\n'
+  46.753    ttl          passing: 33 bytes '0 ... (captured 1 of 12500 bytes)' ... 'f 12500 bytes)'
+  46.753    ttl-10       passing: 33 bytes '0 ... (captured 1 of 12500 bytes)' ... 'f 12500 bytes)'
+  50.090 === check_output_max_size 100
+  50.171    registered over HTTP with OutputMaxSize 10: 200
+  50.188    registered over HTTP with OutputMaxSize 6000: 200
+  50.204    registered over HTTP with OutputMaxSize 0: 200
+  50.205    log v100 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:35916 error="Invalid check: MaxOutputMaxSize must be positive"
+  50.207    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+  54.312    DebugConfig.CheckOutputMaxSize 100
+  54.322    api0         passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  54.322    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  54.322    api6000      passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  54.322    http         passing: 164 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+  54.322    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+  54.322    script       passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  54.322    script-0     passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  54.322    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  54.322    script-5000  passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  54.322    script-9000  passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  54.322    ttl          passing: 134 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+  54.322    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+  54.607 === check_output_max_size 4096
+  54.672    registered over HTTP with OutputMaxSize 10: 200
+  54.715    registered over HTTP with OutputMaxSize 6000: 200
+  54.737    registered over HTTP with OutputMaxSize 0: 200
+  54.739    log v4096 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:56836 error="Invalid check: MaxOutputMaxSize must be positive"
+  54.741    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+  58.867    DebugConfig.CheckOutputMaxSize 4096
+  58.872    api0         passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  58.872    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  58.872    api6000      passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  58.872    http         passing: 2754 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+  58.872    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+  58.872    script       passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  58.872    script-0     passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  58.872    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  58.872    script-5000  passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  58.872    script-9000  passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  58.872    ttl          passing: 4131 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+  58.872    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+  59.193 === check_output_max_size 5000
+  59.252    registered over HTTP with OutputMaxSize 10: 200
+  59.274    registered over HTTP with OutputMaxSize 6000: 200
+  59.295    registered over HTTP with OutputMaxSize 0: 200
+  59.301    log v5000 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:41176 error="Invalid check: MaxOutputMaxSize must be positive"
+  59.304    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+  60.322 load 27.87, a sleep of 100 ms late by up to 9 ms
+  64.073    DebugConfig.CheckOutputMaxSize 5000
+  64.082    api0         passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+  64.083    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  64.083    api6000      passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+  64.083    http         passing: 2043 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+  64.083    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+  64.083    script       passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  64.083    script-0     passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+  64.083    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  64.083    script-5000  passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+  64.083    script-9000  passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+  64.083    ttl          passing: 4131 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+  64.083    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+  64.637 === check_output_max_size 8000
+  64.716    registered over HTTP with OutputMaxSize 10: 200
+  64.736    registered over HTTP with OutputMaxSize 6000: 200
+  64.752    registered over HTTP with OutputMaxSize 0: 200
+  64.755    log v8000 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:51052 error="Invalid check: MaxOutputMaxSize must be positive"
+  64.765    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+  68.918    DebugConfig.CheckOutputMaxSize 8000
+  68.925    api0         passing: 8033 bytes 'Captured 8000 of 12500 bytes\n...\n0901\n0902\n0' ... '498\n2499\n2500\n'
+  68.925    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  68.925    api6000      passing: 6033 bytes 'Captured 6000 of 12500 bytes\n...\n1301\n1302\n1' ... '498\n2499\n2500\n'
+  68.925    http         passing: 3302 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+  68.925    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+  68.925    script       passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+  68.925    script-0     passing: 8033 bytes 'Captured 8000 of 12500 bytes\n...\n0901\n0902\n0' ... '498\n2499\n2500\n'
+  68.925    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  68.925    script-5000  passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+  68.925    script-9000  passing: 8033 bytes 'Captured 8000 of 12500 bytes\n...\n0901\n0902\n0' ... '498\n2499\n2500\n'
+  68.925    ttl          passing: 4131 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+  68.925    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+  69.067 === a reload of v100 with 50
+  69.423 v100: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  74.445    api0         passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  74.445    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  74.445    api6000      passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  74.445    http         passing: 164 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+  74.445    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+  74.445    script       passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  74.445    script-0     passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  74.445    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+  74.445    script-5000  passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  74.445    script-9000  passing: 132 bytes 'Captured 100 of 12500 bytes\n...\n2481\n2482\n24' ... '498\n2499\n2500\n'
+  74.445    ttl          passing: 134 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+  74.445    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+  74.445 === discard_check_output with it
+  74.804 v100: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  79.822    {'api0': 0, 'api10': 0, 'api6000': 0, 'http': 0, 'http-10': 0, 'script': 0, 'script-0': 0, 'script-10': 0, 'script-5000': 0, 'script-9000': 0, 'ttl': 134, 'ttl-10': 43}
+  90.389 load 31.11, a sleep of 100 ms late by up to 7 ms
+ 104.579 === check_output_max_size 0: ended, exit code 1, killed for its memory (1 GiB): false; ==> check_output_max_size must be positive, to discard check output use the discard_check_output flag
+ 104.868 === check_output_max_size -1: ended, exit code 1, killed for its memory (1 GiB): false; ==> check_output_max_size must be positive, to discard check output use the discard_check_output flag
+ 104.985 === check_output_max_size 1048576
+ 105.036    registered over HTTP with OutputMaxSize 10: 200
+ 105.045    registered over HTTP with OutputMaxSize 6000: 200
+ 105.061    registered over HTTP with OutputMaxSize 0: 200
+ 105.063    log mib [ERROR] agent.http: Request error: method=PUT url=/v1/agent/check/register from=10.92.165.1:38972 error="Invalid check: MaxOutputMaxSize must be positive"
+ 105.067    registered over HTTP with OutputMaxSize -1: 400 Invalid check: MaxOutputMaxSize must be positive
+ 111.495    DebugConfig.CheckOutputMaxSize 1048576
+ 111.499    api0         passing: 12500 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... '498\n2499\n2500\n'
+ 111.499    api10        passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+ 111.499    api6000      passing: 6033 bytes 'Captured 6000 of 12500 bytes\n...\n1301\n1302\n1' ... '498\n2499\n2500\n'
+ 111.499    http         passing: 4160 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ork":"lan"}}]}'
+ 111.499    http-10      passing: 74 bytes 'HTTP GET http://127.0.0.1:8500/v1/agent/metr' ... 'ut: :"lan"}}]}'
+ 111.499    script       passing: 4129 bytes 'Captured 4096 of 12500 bytes\n...\n\n1682\n1683\n' ... '498\n2499\n2500\n'
+ 111.499    script-0     passing: 12500 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... '498\n2499\n2500\n'
+ 111.499    script-10    passing: 41 bytes 'Captured 10 of 12500 bytes\n...\n2499\n2500\n' ... '...\n2499\n2500\n'
+ 111.499    script-5000  passing: 5033 bytes 'Captured 5000 of 12500 bytes\n...\n1501\n1502\n1' ... '498\n2499\n2500\n'
+ 111.499    script-9000  passing: 9033 bytes 'Captured 9000 of 12500 bytes\n...\n0701\n0702\n0' ... '498\n2499\n2500\n'
+ 111.499    ttl          passing: 4131 bytes '0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009' ... 'f 12500 bytes)'
+ 111.499    ttl-10       passing: 43 bytes '0001\n0002\n ... (captured 10 of 12500 bytes)' ... 'f 12500 bytes)'
+ 111.754 === check_output_max_size 2147483647: ended, exit code 137, killed for its memory (1 GiB): true; 2026-12-31T12:18:09.806Z [DEBUG] agent.client.memberlist.lan: memberlist: Failed UDP ping: v5000 (timeout reached)
+ 113.507 === a check in a file with a negative output_max_size, and the key with a text
+ 119.086    neg: running false: ==> check "x": MaxOutputMaxSize must be positive
+ 120.462 load 29.74, a sleep of 100 ms late by up to 15 ms
+ 124.350    text: running false: ==> failed to parse /consul/config/c.json: decoding failed due to the following error(s): | 'check_output_max_size' expected type 'int', got unconvertible type 'string'

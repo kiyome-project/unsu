@@ -476,7 +476,8 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `autopilot.server_stabilization_time` | duration | `10s` | not stated | |
 | `encrypt` | string (base64, 32 bytes per docs; 16, 24 or 32 observed) | none | not stated | Persisted after first start; later values ignored. Where and how: section 9.6. |
 | `encrypt_verify_incoming`, `encrypt_verify_outgoing` | bool | `true` | not stated | |
-| `log_file`, `log_rotate_duration` (`24h`), `log_rotate_bytes`, `log_rotate_max_files` (`0`), `log_json` (`false`), `enable_syslog`, `syslog_facility` (`LOCAL0`) | mixed | as noted | not stated | |
+| `log_file`, `log_rotate_duration` (`24h`), `log_rotate_bytes`, `log_rotate_max_files` (`0`), `log_json` (`false`), `enable_syslog`, `syslog_facility` (`LOCAL0`) | mixed | as noted | no, observed for `log_file`, `log_rotate_bytes`, `log_json` | names, turning over, faults: `agent-operations.md` 12 |
+| `check_output_max_size` | int | `4096` | no, observed; `discard_check_output` is | 0 and negative do not start: `agent-operations.md` 14 |
 | `disable_update_check` | bool | not stated | not stated | |
 | `enable_debug` | bool | `false` | no (docs: restart required) | |
 | `watches` | list of objects | none | yes (docs) | See section 6. |

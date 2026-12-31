@@ -14,7 +14,7 @@ def ask(lab, n, method, path, body=None, cut=400, **kw):
     """One request, noted with the headers and the body of its answer."""
     a = lab.get(n, path, method=method, body=body, **kw)
     text = a.text if len(a.text) <= cut else a.text[:cut] + f"… ({len(a.text)} bytes)"
-    lab.say(f"{n}: {method} {path}" + (f" {json.dumps(body)}" if body is not None else "") + f" -> {a.code} {json.dumps({k: v for k, v in a.head.items() if k not in SKIP})}; {a.took:.2f} s; {text!r}", a.at)
+    lab.say(f"{n}: {method} {path}" + (f" {json.dumps(body, default=repr)}" if body is not None else "") + f" -> {a.code} {json.dumps({k: v for k, v in a.head.items() if k not in SKIP})}; {a.took:.2f} s; {text!r}", a.at)
     return a
 
 
