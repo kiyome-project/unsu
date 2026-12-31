@@ -210,6 +210,8 @@ Observed on `conns/001`, a `consul snapshot save`:
 2. Server answers with one msgpack map: `Backend` 0, `ConsistencyLevel` "", `Error` "", `Index` 30, `KnownLeader` true, `LastContact` 0, `NotModified` false, `ResultsFilteredByACLs` false. Struct: `SnapshotResponse` (`Error` plus flattened `QueryMeta`), 104 bytes.
 3. Immediately after the header the server streams the snapshot archive (3651 bytes) until it closes the connection. The streamed bytes equal `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` byte for byte. The archive is gzip (`1f 8b 08`) holding a tar of `meta.json`, `state.bin` and `SHA256SUMS`; its layout is in `snapshot.md`.
 
+**`Datacenter` may not be empty here** (observed, M9 task 12: `SERVERS=go CLIENT=unsu fixtures/cli/compat.sh` with a header whose `Datacenter` was empty): a save is refused with `No path to datacenter`, though a msgpack-RPC call without one counts as for the own datacenter (section 9.16).
+
 Restore, observed on `rpc/consul-2.1.1-phase1/conns/002` (`PUT /v1/snapshot`): the client sends `0x05`, a header map with the same four keys and `Op` 1 (45 bytes in all), then the archive bytes at once (equal to the file `snapshot.snap` of that directory, which is the archive `conns/001` saved: both byte for byte). The server answers with one header of the same shape as in step 2 (104 bytes: `Error` empty, `Index` 0, `KnownLeader` false); nothing follows it. Whether the client half-closes after the archive is not visible in the recording (v1.16.1 below). The archive (57 records after the header) holds the cluster's throwaway Connect CA EC private key (type 14), as do the same bytes in `conns/001` and `conns/002`; see `secrets` in the PROVENANCE.
 
 Half-close, observed on 2.1.1 (section 9.7, `E-restore*`): with the client's write side half-closed after the archive the server restores and answers in 0.04 to 0.05 s; **without the half-close it never answers** (nothing in 150 s); a half-close after half the archive gets the `Error` `failed to read snapshot file: failed to read or write snapshot data: unexpected EOF` in 0.00 s.
@@ -639,6 +641,8 @@ Runs `M4c-g-1` to `M4c-n-2` (`m4c-probes.sh ITEM RUN`, each item run twice; netw
 | `KVS.Apply` `set` | answered `false`, and the value is written (a later `KVS.Get` returns it) | answered `false`, written |
 
 So an empty or missing `Datacenter` is treated as the server's own datacenter, for reads and writes alike, on the leader and on a follower. **No call got `No path to datacenter`.** The control `Status.Leader` with `Datacenter` `other` got `No path to datacenter` (9.2) in the same runs.
+
+**But it is stored as it comes** (observed, M9 task 12, `SERVERS=go CLIENT=unsu fixtures/api/compat.sh catalog txn` with an agent that sent none): a node that `Catalog.Register` or a node operation of `Txn.Apply` makes with an empty `Datacenter` has an empty one in every later answer, HTTP and RPC. In the recordings through an agent of Consul it is the agent's own, so that one fills it in.
 
 **(i) Size checks over RPC** (`M4c-i-*`). A one-server cluster (`bootstrap_expect` 1) was run twice per run: once with the default configuration, and once with `-hcl 'limits { kv_max_value_size = 1024, txn_max_req_len = 1024 }'`. Each `KVS.Apply` write was followed by a key list over RPC, the stored length over HTTP, and the Raft indexes from `consul info`. A `Txn.Apply` write was followed by the Raft indexes only: its evidence is the `Results` entry of its reply (the key with a new `CreateIndex`) and the index step.
 
