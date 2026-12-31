@@ -3,6 +3,7 @@
 //! check runs and whose it is, the caller knows, who has the clock (ruling M9-Q15).
 
 mod count;
+mod docker;
 mod grpc;
 mod h2ping;
 mod http;
@@ -10,6 +11,7 @@ mod net;
 mod out;
 mod plan;
 mod run;
+mod script;
 mod state;
 mod tcp;
 mod tls;

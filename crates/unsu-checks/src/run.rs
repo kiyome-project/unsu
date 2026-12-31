@@ -3,12 +3,14 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::time::Instant;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::time::{Instant, timeout};
 
+use crate::docker::Docker;
 use crate::tls::Connector;
-use crate::{Net, Plan, Probe, State, Status, TlsFiles, grpc, h2ping, http, tcp, udp};
+use crate::{Net, Plan, Probe, State, Status, TlsFiles, grpc, h2ping, http, script, tcp, udp};
 
 /// The most programs and Docker runs at once (ruling M11-Q13).
 const PROGRAMS: usize = 64;
@@ -26,19 +28,46 @@ pub trait Runs: Send + Sync {
 }
 
 /// Runs checks for real.
+///
+/// **It runs what it is given**: a [`Plan`] with a script starts that program with the rights and the whole
+/// environment of the agent. Whether scripts are allowed, and who may define them, is asked before (ruling
+/// M11-Q10).
 pub struct Runner {
     net: Arc<dyn Net>,
     tls: Connector,
+    docker: Docker,
+    /// Whether the agent stops. Each run of a program has a receiver until its group has ended.
+    stops: watch::Sender<bool>,
 }
 
 impl Runner {
-    /// Reads the certificates of the system, unless `tls` has others.
+    /// Reads the certificates of the system, unless `tls` has others, and `DOCKER_HOST` of the environment.
     ///
     /// # Errors
     /// A CA, a certificate or a key that is none.
     pub fn new(net: Arc<dyn Net>, tls: TlsFiles) -> io::Result<Self> {
         let tls = Connector::new(tls)?;
-        Ok(Self { net, tls })
+        let host = std::env::var("DOCKER_HOST").unwrap_or_default();
+        Ok(Self {
+            net,
+            tls,
+            docker: Docker::new(&host),
+            stops: watch::Sender::new(false),
+        })
+    }
+
+    /// With this instead of `DOCKER_HOST`.
+    #[must_use]
+    pub fn docker_host(mut self, host: &str) -> Self {
+        self.docker = Docker::new(host);
+        self
+    }
+
+    /// Kills the groups of all scripts that run, and waits at most 1 s for their end; none starts after it.
+    /// The runs have to go on meanwhile: it is they who do it. One that is dropped kills its group too.
+    pub async fn stop(&self) {
+        self.stops.send_replace(true);
+        let _ = timeout(Duration::from_secs(1), self.stops.closed()).await;
     }
 }
 
@@ -59,12 +88,22 @@ impl Runs for Runner {
             Probe::H2Ping { addr, tls: how } => {
                 Box::pin(h2ping::run(net, tls, addr, how.as_ref(), deadline))
             }
-            Probe::Script { .. } | Probe::Docker { .. } => Box::pin(async {
-                State {
-                    status: Status::Critical,
-                    output: "unsu does not run this check yet".to_owned(),
-                }
-            }),
+            Probe::Script { args } => {
+                Box::pin(script::run(args, plan, deadline, self.stops.subscribe()))
+            }
+            Probe::Docker { container, args } => {
+                let mut stops = self.stops.subscribe();
+                Box::pin(async move {
+                    tokio::select! {
+                        biased;
+                        _ = stops.wait_for(|stops| *stops) => State {
+                            status: Status::Critical,
+                            output: script::STOPS.to_owned(),
+                        },
+                        state = self.docker.run(net, container, args, plan, deadline) => state,
+                    }
+                })
+            }
         }
     }
 }

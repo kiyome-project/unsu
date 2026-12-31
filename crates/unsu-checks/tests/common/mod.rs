@@ -195,6 +195,16 @@ pub fn plan(definition: &Value) -> Plan {
             addr: text("GRPC"),
             tls: is("GRPCUseTLS").then(tls),
         }
+    } else if has("DockerContainerID") {
+        Probe::Docker {
+            container: text("DockerContainerID"),
+            args: texts(&definition["ScriptArgs"]),
+        }
+    } else if has("ScriptArgs") || has("Args") {
+        let key = if has("Args") { "Args" } else { "ScriptArgs" };
+        Probe::Script {
+            args: texts(&definition[key]),
+        }
     } else {
         Probe::H2Ping {
             addr: text("H2PING"),
@@ -203,7 +213,8 @@ pub fn plan(definition: &Value) -> Plan {
     };
     let time = |key: &str| {
         let time = text(key);
-        Duration::from_secs(time.trim_end_matches('s').parse().unwrap())
+        // Without one: zero
+        Duration::from_secs(time.trim_end_matches('s').parse().unwrap_or_default())
     };
     let max = definition["OutputMaxSize"].as_u64().unwrap_or_default();
     let max = usize::try_from(max).unwrap();
@@ -508,6 +519,12 @@ pub fn runner(net: &Arc<Fake>) -> Runner {
 
 pub fn runner_with(net: &Arc<Fake>, tls: TlsFiles) -> Runner {
     Runner::new(Arc::new(On(Arc::clone(net))), tls).unwrap()
+}
+
+/// For what needs no [`Fake`]: programs and Docker.
+pub fn local() -> Runner {
+    let net = Arc::new(unsu_checks::System::default());
+    Runner::new(net, TlsFiles::default()).unwrap()
 }
 
 /// Status and output of one run.

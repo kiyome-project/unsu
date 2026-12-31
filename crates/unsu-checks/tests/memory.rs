@@ -202,3 +202,38 @@ async fn a_server_that_floods_is_cut() {
         }
     }
 }
+
+// req: CHK-001 (checks.md §6.2; ruling M11-Q13)
+#[tokio::test]
+#[allow(clippy::await_holding_lock)] // one runtime for each test
+async fn a_flood_takes_no_memory() {
+    let _one = alone();
+    let plan = plan(&json!({"ScriptArgs": ["yes"], "Interval": "5s", "Timeout": "2s"}));
+    let runner = common::local();
+    // Others go on beside it, on the one thread of this test.
+    let longest = Arc::new(Mutex::new(std::time::Duration::ZERO));
+    let gaps = Arc::clone(&longest);
+    let others = tokio::spawn(async move {
+        let mut last = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(S / 200).await;
+            let mut longest = gaps.lock().unwrap();
+            *longest = longest.max(last.elapsed());
+            last = std::time::Instant::now();
+        }
+    });
+    let profiler = dhat::Profiler::builder().testing().build();
+    let (status, output) = run(&runner, &plan).await;
+    let peak = dhat::HeapStats::get().max_bytes;
+    drop(profiler);
+    others.abort();
+    assert_eq!(status, Status::Critical);
+    assert!(
+        output.starts_with("Timed out (2s) running check\n\nCaptured 4096 of "),
+        "{output:.99}"
+    );
+    assert!(output.len() < 4200);
+    assert!(peak < 256 << 10, "{peak} bytes");
+    let longest = *longest.lock().unwrap();
+    assert!(longest < S / 10, "{longest:?}");
+}

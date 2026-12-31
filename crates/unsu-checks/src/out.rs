@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::time::Duration;
 
 /// The most bytes of a text that a target chose, but for an output.
 const SHORT_MAX: usize = 512;
@@ -102,6 +103,40 @@ pub(crate) fn hides_a_password(url: &str) -> bool {
     !authority.contains('@') && port.contains(':') && path.contains('@')
 }
 
+/// The output of a program (`checks.md` §6.2): a long one behind a line that says so.
+pub(crate) fn captured(tail: Tail) -> String {
+    let (max, total) = (tail.max, tail.total);
+    let text = tail.finish();
+    if total > max as u64 {
+        format!("Captured {max} of {total} bytes\n...\n{text}")
+    } else {
+        text
+    }
+}
+
+/// What a check says at its timeout, and what the program had written until then (`checks.md` §6.3).
+pub(crate) fn timed_out(timeout: Duration, tail: Tail) -> String {
+    let head = format!("Timed out ({}) running check", time(timeout));
+    match captured(tail) {
+        output if output.is_empty() => head,
+        output => format!("{head}\n\n{output}"),
+    }
+}
+
+/// `1m30s`, `2s`, `500ms`: the times of the API.
+fn time(time: Duration) -> String {
+    if time < Duration::from_secs(1) {
+        return format!("{}ms", time.as_secs_f64() * 1000.0);
+    }
+    let (minutes, rest) = (time.as_secs() / 60, time.as_secs() % 60);
+    let seconds = Duration::new(rest, time.subsec_nanos()).as_secs_f64();
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => format!("{seconds}s"),
+        (0, minutes) => format!("{minutes}m{seconds}s"),
+        (hours, minutes) => format!("{hours}h{minutes}m{seconds}s"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -188,5 +223,34 @@ mod tests {
         let long = "\u{e4}".repeat(300);
         assert_eq!(short(&long), "\u{e4}".repeat(256));
         assert_eq!(short(&format!("a{long}")).len(), 511);
+    }
+
+    // req: CHK-001 (checks.md §6.2, §6.3)
+    #[test]
+    fn texts_of_programs() {
+        for (millis, text) in [
+            (500, "500ms"),
+            (2000, "2s"),
+            (2500, "2.5s"),
+            (60_000, "1m0s"),
+            (90_000, "1m30s"),
+            (3_600_000, "1h0m0s"),
+            (7_325_000, "2h2m5s"),
+        ] {
+            assert_eq!(time(Duration::from_millis(millis)), text);
+        }
+        let tail = |bytes: &[u8]| {
+            let mut tail = Tail::new(3);
+            tail.push(bytes);
+            tail
+        };
+        assert_eq!(captured(tail(b"abc")), "abc");
+        assert_eq!(captured(tail(b"abcd")), "Captured 3 of 4 bytes\n...\nbcd");
+        let s = Duration::from_secs(2);
+        assert_eq!(timed_out(s, tail(b"")), "Timed out (2s) running check");
+        assert_eq!(
+            timed_out(s, tail(b"a")),
+            "Timed out (2s) running check\n\na"
+        );
     }
 }
