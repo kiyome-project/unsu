@@ -1,0 +1,235 @@
+  14.870 load 25
+  14.870 === s1: nothing done yet
+  15.241    files of s1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw-r--r-- consul 394 /consul/data/checkpoint-signature
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/wal
+           | -rw-r--r-- consul 67108864 /consul/data/raft/wal/00000000000000000001-0000000000000000.wal
+           | -rw-r--r-- consul 32768 /consul/data/raft/wal/wal-meta.db
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 65 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  15.241 === b1: nothing done yet
+  15.604    files of b1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | -rw------- consul 65536 /consul/data/raft/raft.db
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 43 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  15.604 === a1: nothing done yet
+  15.968    files of a1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw-r--r-- consul 394 /consul/data/checkpoint-signature
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/wal
+           | -rw-r--r-- consul 67108864 /consul/data/raft/wal/00000000000000000001-0000000000000000.wal
+           | -rw-r--r-- consul 32768 /consul/data/raft/wal/wal-meta.db
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 80 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  15.968 === k1: nothing done yet
+  16.268    files of k1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/wal
+           | -rw-r--r-- consul 67108864 /consul/data/raft/wal/00000000000000000001-0000000000000000.wal
+           | -rw-r--r-- consul 32768 /consul/data/raft/wal/wal-meta.db
+           | drwx------ consul 4096 /consul/data/serf
+           | -rw------- consul 48 /consul/data/serf/local.keyring
+           | -rw-r--r-- consul 43 /consul/data/serf/local.snapshot
+           | -rw------- consul 48 /consul/data/serf/remote.keyring
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  16.268 === c1: nothing done yet
+  16.594    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 80 /consul/data/serf/local.snapshot
+  16.594 === c2: nothing done yet
+  16.896    files of c2:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 80 /consul/data/serf/local.snapshot
+  17.241    node-id of s1:    c   5   8   4   d   1   f   5   -   0   9   f   a   -   1   f   7   2   -   d   c   e   0   -   a   2   7   4   7   4   7   9   4   5   c   e
+c584d1f5-09fa-1f72-dce0-a274747945ce and the agent says c584d1f5-09fa-1f72-dce0-a274747945ce
+  17.570    node-id of b1:    0   3   9   4   7   2   f   0   -   0   0   5   2   -   3   a   e   d   -   8   5   1   3   -   d   4   3   e   7   c   2   f   d   c   6   3
+039472f0-0052-3aed-8513-d43e7c2fdc63 and the agent says 039472f0-0052-3aed-8513-d43e7c2fdc63
+  17.949    node-id of a1:    b   9   f   1   8   d   a   6   -   f   3   9   f   -   a   2   3   0   -   b   4   d   5   -   3   5   0   5   2   c   1   f   2   5   6   f
+b9f18da6-f39f-a230-b4d5-35052c1f256f and the agent says b9f18da6-f39f-a230-b4d5-35052c1f256f
+  18.271    node-id of k1:    4   c   1   8   3   8   2   b   -   2   c   b   4   -   3   9   a   b   -   0   1   b   3   -   7   e   1   d   4   1   6   7   a   d   c   f
+4c18382b-2cb4-39ab-01b3-7e1d4167adcf and the agent says 4c18382b-2cb4-39ab-01b3-7e1d4167adcf
+  18.586    node-id of c1:    0   c   6   1   7   a   a   f   -   c   2   7   1   -   e   6   0   7   -   3   2   0   a   -   2   3   f   c   2   e   e   a   4   2   d   d
+0c617aaf-c271-e607-320a-23fc2eea42dd and the agent says 0c617aaf-c271-e607-320a-23fc2eea42dd
+  18.958    node-id of c2:    d   a   0   2   5   f   4   d   -   f   2   a   a   -   6   2   0   f   -   e   4   0   2   -   6   d   b   6   f   e   b   b   3   a   a   2
+da025f4d-f2aa-620f-e402-6db6febb3aa2 and the agent says da025f4d-f2aa-620f-e402-6db6febb3aa2
+  18.984 a1: PUT /v1/agent/token/default -> 200
+  19.005 a1: PUT /v1/agent/token/agent -> 200
+  19.029 a1: PUT /v1/agent/token/agent_recovery -> 200
+  19.041 a1: PUT /v1/agent/token/replication -> 200
+  19.055 a1: PUT /v1/agent/token/config_file_service_registration -> 200
+  19.064 a1: PUT /v1/agent/token/dns -> 200
+  19.078 c2: PUT /v1/agent/token/default -> 200
+  19.091 c2: PUT /v1/agent/token/agent -> 200
+  19.110 c2: PUT /v1/agent/token/agent_recovery -> 200
+  19.123 c2: PUT /v1/agent/token/replication -> 200
+  19.137 c2: PUT /v1/agent/token/config_file_service_registration -> 200
+  19.147 c2: PUT /v1/agent/token/dns -> 200
+  19.666 s1: a snapshot of True is restored: 200
+  20.022 b1: a snapshot of True is restored: 200
+  20.025 c1: PUT /v1/agent/service/register {"Name": "web"} -> 200
+  20.056 s1: PUT /v1/agent/service/register {"Name": "web", "Check": {"TTL": "72h"}} -> 200
+  22.091 === s1: after tokens, a snapshot that was restored, a service
+  22.438    files of s1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw-r--r-- consul 394 /consul/data/checkpoint-signature
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 885 /consul/data/checks/8d8bbb52a41a3dabf72a1caa0ffec17ec9d532888a970c7d21fabf8322384478
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-41-1798741182361
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-41-1798741182361/meta.json
+           | -rw-r--r-- consul 9311 /consul/data/raft/snapshots/2-41-1798741182361/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-42-1798741182441
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-42-1798741182441/meta.json
+           | -rw-r--r-- consul 9311 /consul/data/raft/snapshots/2-42-1798741182441/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/raft/wal
+           | -rw-r--r-- consul 67108864 /consul/data/raft/wal/00000000000000000043-0000000000000002.wal
+           | -rw-r--r-- consul 32768 /consul/data/raft/wal/wal-meta.db
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 65 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 276 /consul/data/services/4b5e57f6eb2f42b9039b3d1e13929295f231749c510cbe341cd68036d9af97e2
+  22.438 === b1: after tokens, a snapshot that was restored, a service
+  22.770    files of b1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | -rw------- consul 65536 /consul/data/raft/raft.db
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-39-1798741182788
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-39-1798741182788/meta.json
+           | -rw-r--r-- consul 8085 /consul/data/raft/snapshots/2-39-1798741182788/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-40-1798741182854
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-40-1798741182854/meta.json
+           | -rw-r--r-- consul 8085 /consul/data/raft/snapshots/2-40-1798741182854/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 43 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  22.770 === a1: after tokens, a snapshot that was restored, a service
+  23.118    files of a1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 282 /consul/data/acl-tokens.json
+           | -rw-r--r-- consul 394 /consul/data/checkpoint-signature
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/wal
+           | -rw-r--r-- consul 67108864 /consul/data/raft/wal/00000000000000000001-0000000000000000.wal
+           | -rw-r--r-- consul 32768 /consul/data/raft/wal/wal-meta.db
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 80 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 32 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  23.118 === c1: after tokens, a snapshot that was restored, a service
+  23.457    files of c1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 80 /consul/data/serf/local.snapshot
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 276 /consul/data/services/4b5e57f6eb2f42b9039b3d1e13929295f231749c510cbe341cd68036d9af97e2
+  23.457 === c2: after tokens, a snapshot that was restored, a service
+  23.806    files of c2:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw------- consul 282 /consul/data/acl-tokens.json
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 80 /consul/data/serf/local.snapshot
+  24.108    its tokens: {"replication":"unsu-test-key-h2-replication","agent_recovery":"unsu-test-key-h2-agent_recovery","default":"unsu-test-key-h2-default","agent":"unsu-test-key-h2-root","config_file_service_registration":"unsu-test-key-h2-config_file_service_registration","dns":"unsu-test-key-h2-dns"}
+  24.412    its tokens: {"replication":"unsu-test-key-h2-replication","agent_recovery":"unsu-test-key-h2-agent_recovery","default":"unsu-test-key-h2-default","agent":"unsu-test-key-h2-root","config_file_service_registration":"unsu-test-key-h2-config_file_service_registration","dns":"unsu-test-key-h2-dns"}
+  24.801    the first bytes of the stores: wal/00000000000000000043-0000000000000002.wal 0d 6b eb 58 00 00 00 00 2b 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00
+wal/wal-meta.db 00 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 ed da 0c ed 02 00 00 00 00 10 00 00 00 00 00 00
+{"Version":1,"ID":"2-41-1798741182361","Index":41,"Term":2,"Peers":"kbExMC45Mi4xNjIuMTE6ODMwMA==","Configuration":{"Servers":[{"Suffrage":0,"ID":"c584d1f5-09fa-1f72-dce0-a274747945ce","Address":"10.92.162.11:8300"}]},"ConfigurationIndex":1,"Size":9311,"CRC":"G3l7SWgoGK4="}
+{"Version":1,"ID":"2-42-1798741182441","Index":42,"Term":2,"Peers":"kbExMC45Mi4xNjIuMTE6ODMwMA==","Configuration":{"Servers":[{"Suffrage":0,"ID":"c584d1f5-09fa-1f72-dce0-a274747945ce","Address":"10.92.162.11:8300"}]},"ConfigurationIndex":1,"Size":9311,"CRC":"G3l7SWgoGK4="}
+{"last_seen_unix":1798741163}
+  25.290    the same of b1: raft.db 00 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 ed da 0c ed 02 00 00 00 00 10 00 00 00 00 00 00
+  25.290 === b1 and s1 start again with the other store
+  25.304 === KILL to b1
+  28.117    b1 has ended, exit code 137
+  28.912 === b1 starts
+  44.246    b1: the keys are 200 ["k0","k1","k10","k11","k12","k13","k14","k15","k16","k17","k18","k19","k2","k3","k4","k5","k6","k7","k8","k9","late"], late: 200
+  44.422 === b1: with the other store
+  44.763    files of b1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw-r--r-- consul 394 /consul/data/checkpoint-signature
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | -rw------- consul 131072 /consul/data/raft/raft.db
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-39-1798741182788
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-39-1798741182788/meta.json
+           | -rw-r--r-- consul 8085 /consul/data/raft/snapshots/2-39-1798741182788/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-40-1798741182854
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-40-1798741182854/meta.json
+           | -rw-r--r-- consul 8085 /consul/data/raft/snapshots/2-40-1798741182854/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 86 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 64 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+  44.774 === KILL to s1
+  45.339    s1 has ended, exit code 137
+  46.117 === s1 starts
+  61.395    s1: the keys are 200 ["k0","k1","k10","k11","k12","k13","k14","k15","k16","k17","k18","k19","k2","k3","k4","k5","k6","k7","k8","k9"], late: 404
+  61.637 === s1: with the other store
+  61.889    files of s1:
+           | drwxr-xr-x consul 4096 /consul/data
+           | -rw-r--r-- consul 394 /consul/data/checkpoint-signature
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 885 /consul/data/checks/8d8bbb52a41a3dabf72a1caa0ffec17ec9d532888a970c7d21fabf8322384478
+           | -rw------- consul 36 /consul/data/node-id
+           | drwxr-xr-x consul 4096 /consul/data/raft
+           | -rwxr-xr-x consul 2352 /consul/data/raft/peers.info
+           | -rw------- consul 65536 /consul/data/raft/raft.db
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-41-1798741182361
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-41-1798741182361/meta.json
+           | -rw-r--r-- consul 9311 /consul/data/raft/snapshots/2-41-1798741182361/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/raft/snapshots/2-42-1798741182441
+           | -rw-r--r-- consul 274 /consul/data/raft/snapshots/2-42-1798741182441/meta.json
+           | -rw-r--r-- consul 9311 /consul/data/raft/snapshots/2-42-1798741182441/state.bin
+           | drwxr-xr-x consul 4096 /consul/data/raft/wal
+           | -rw-r--r-- consul 67108864 /consul/data/raft/wal/00000000000000000043-0000000000000002.wal
+           | -rw-r--r-- consul 32768 /consul/data/raft/wal/wal-meta.db
+           | drwxr-xr-x consul 4096 /consul/data/serf
+           | -rw-r--r-- consul 151 /consul/data/serf/local.snapshot
+           | -rw-r--r-- consul 64 /consul/data/serf/remote.snapshot
+           | -rw------- consul 29 /consul/data/server_metadata.json
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 276 /consul/data/services/4b5e57f6eb2f42b9039b3d1e13929295f231749c510cbe341cd68036d9af97e2

@@ -647,7 +647,7 @@ Rules:
 - Writes are buffered and flushed at most every 500 ms; the file is synced on leave and at shutdown (a 250 ms flush window).
 - **Compaction.** When the file exceeds `max(2 x 128 bytes x alive members, 128 KiB)` it is rewritten: one `alive:` line per alive member, then `clock:`, `event-clock:` and `query-clock:`, to `<path>.compact`, synced, then renamed over the original. A failed append triggers a compaction attempt, at most every 30 s.
 - **On `leave`**: the line is written and synced, and nothing more is recorded. Unless rejoin-after-leave is set, the alive list is cleared.
-- **Replay at start** reads every line: `alive`/`not-alive` build the alive set, the clock lines set the three last values, `leave` clears the alive set and the three clocks to 0 unless rejoin-after-leave is set (then it is ignored). After replay the three Serf clocks witness the restored values, the minimum accepted event and query times become `event-clock + 1` and `query-clock + 1`, and the alive set is the rejoin list of section 13.6.
+- **Replay at start** reads every line: `alive`/`not-alive` build the alive set, the clock lines set the three last values, `leave` clears the alive set and the three clocks to 0 unless rejoin-after-leave is set (then it is ignored; both seen with agents, `agent.md` 9.1). After replay the three Serf clocks witness the restored values, the minimum accepted event and query times become `event-clock + 1` and `query-clock + 1`, and the alive set is the rejoin list of section 13.6.
 
 ## 15. Coordinates
 

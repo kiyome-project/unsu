@@ -1,0 +1,1 @@
+{"Check":{"Node":"c1","CheckID":"_service_maintenance:from-file","Name":"Service Maintenance Mode","Status":"critical","Notes":"work","Output":"","ServiceID":"from-file","ServiceName":"from-file","ServiceTags":null,"Type":"maintenance","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":null,"Token":"","Source":"local"}

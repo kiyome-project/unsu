@@ -1,0 +1,213 @@
+  14.784 s2: PUT /v1/agent/join/10.92.173.11  -> 200
+  15.040 s3: PUT /v1/agent/join/10.92.173.11  -> 200
+  15.207 c1: PUT /v1/agent/join/10.92.173.11  -> 200
+  15.347 c2: PUT /v1/agent/join/10.92.173.11  -> 200
+  27.474 load 30
+  27.475 === c1: TERM
+  27.478 === c2: TERM
+  30.486    c1 lists the events ['before-1', 'before-2']
+  30.486 === TERM to c1
+  30.496    c2 lists the events ['before-1', 'before-2']
+  30.496 === TERM to c2
+  34.699    c1 has ended, exit code 0
+  34.808    c2 has ended, exit code 0
+  36.707    s1 has c1 as [3] (1 alive, 3 left, 4 failed)
+  36.813    s1 has c2 as [3] (1 alive, 3 left, 4 failed)
+  37.635    c1's local.snapshot: ['alive: s2 10.92.173.12:8301', 'alive: s1 10.92.173.11:8301', 'alive: c2 10.92.173.22:8301', 'clock: 3', 'event-clock: 2', 'event-clock: 3', 'leave', 'clock: 4']
+  37.696    c2's local.snapshot: ['alive: c1 10.92.173.21:8301', 'alive: s1 10.92.173.11:8301', 'alive: s2 10.92.173.12:8301', 'clock: 3', 'event-clock: 2', 'event-clock: 3', 'leave', 'clock: 4']
+  40.642 === c1 starts
+  40.704 === c2 starts
+  41.183    log c1 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+  41.185    log c1 [WARN]  agent.router.manager: No servers available
+  41.186    log c1 [INFO]  agent.client.serf.lan: serf: Attempting re-join to previously known node: s2: 10.92.173.12:8301
+  41.187    log c1 [WARN]  agent.router.manager: No servers available
+  41.190    log c1 [DEBUG] agent.client.serf.lan: serf: Refuting an older leave intent
+  41.191    log c1 [INFO]  agent.client.serf.lan: serf: Re-joined to previously known node: s2: 10.92.173.12:8301
+  41.229    log c2 [WARN]  agent.router.manager: No servers available
+  41.229    log c2 [WARN]  agent.router.manager: No servers available
+  41.235    log c2 [WARN]  agent.router.manager: No servers available
+  41.274    c2 sees alive: ['c2']
+  42.046    c1 sees alive: ['c1', 's1', 's2', 's3']
+  45.170    c1 lists the events ['away-1', 'away-2']
+  46.230    log c2 [WARN]  agent.router.manager: No servers available
+  48.170 === c1: consul leave
+  51.187    c1 lists the events ['away-1', 'away-2', 'before-3']
+  51.231    log c2 [WARN]  agent.router.manager: No servers available
+  55.874    the command says 'Graceful leave complete', exit code of the agent 0
+  56.232    log c2 [WARN]  agent.router.manager: No servers available
+  57.882    s1 has c1 as [3] (1 alive, 3 left, 4 failed)
+  58.531    c1's local.snapshot: ['alive: s3 10.92.173.13:8301', 'alive: s1 10.92.173.11:8301', 'event-clock: 4', 'event-clock: 5', 'clock: 7', 'event-clock: 6', 'leave', 'clock: 8']
+  61.235    log c2 [WARN]  agent.router.manager: No servers available
+  61.540 === c1 starts
+  61.821    log c2 [WARN]  agent.router.manager: No servers available
+  62.033    log c1 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+  62.034    log c1 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+  62.037    log c1 [INFO]  agent.client.serf.lan: serf: Attempting re-join to previously known node: s1: 10.92.173.11:8301
+  62.037    log c1 [WARN]  agent.router.manager: No servers available
+  62.039    log c1 [WARN]  agent.router.manager: No servers available
+  62.043    log c1 [DEBUG] agent.client.serf.lan: serf: Refuting an older leave intent
+  62.045    log c1 [INFO]  agent.client.serf.lan: serf: Re-joined to previously known node: s1: 10.92.173.11:8301
+  62.874    c1 sees alive: ['c1', 's1', 's2', 's3']
+  66.032    c1 lists the events ['away-3']
+  66.235    log c2 [WARN]  agent.router.manager: No servers available
+  69.032 === c1: KILL
+  71.235    log c2 [WARN]  agent.router.manager: No servers available
+  72.044    c1 lists the events ['away-3', 'before-4']
+  72.044 === KILL to c1
+  73.346    c1 has ended, exit code 137
+  75.356    s1 has c1 as [1] (1 alive, 3 left, 4 failed)
+  75.942    c1's local.snapshot: ['alive: c1 10.92.173.21:8301', 'alive: s1 10.92.173.11:8301', 'alive: s3 10.92.173.13:8301', 'alive: s2 10.92.173.12:8301', 'clock: 9', 'event-clock: 7', 'clock: 10', 'event-clock: 8']
+  76.237    log c2 [WARN]  agent.router.manager: No servers available
+  78.947 === c1 starts
+  79.377    log c1 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+  79.377    log c1 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+  79.378    log c1 [WARN]  agent.router.manager: No servers available
+  79.378    log c1 [INFO]  agent.client.serf.lan: serf: Attempting re-join to previously known node: s1: 10.92.173.11:8301
+  79.379    log c1 [WARN]  agent.router.manager: No servers available
+  79.388    log c1 [INFO]  agent.client.serf.lan: serf: Re-joined to previously known node: s1: 10.92.173.11:8301
+  80.283    c1 sees alive: ['c1', 's1', 's2', 's3']
+  81.238    log c2 [WARN]  agent.router.manager: No servers available
+  82.534    log c2 [WARN]  agent.router.manager: No servers available
+  83.412    c1 lists the events ['away-4']
+  86.113    c2: after 45 s still without s1
+  86.275 c2: PUT /v1/agent/join/10.92.173.11  -> 200
+  86.292    c2 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+  86.299    c2 lists the events []
+  86.412 === c1: TERM, and rejoin_after_leave is False at the next start
+  89.300 === c2: consul leave
+  89.428    c1 lists the events ['away-4', 'before-5', 'before-6']
+  89.428 === TERM to c1
+  92.313    c2 lists the events ['before-5', 'before-6']
+  95.081    c1 has ended, exit code 0
+  97.084    s1 has c1 as [3] (1 alive, 3 left, 4 failed)
+ 101.778    the command says 'Graceful leave complete', exit code of the agent 0
+ 103.786    s1 has c2 as [3] (1 alive, 3 left, 4 failed)
+ 108.017    c1's local.snapshot: ['alive: s3 10.92.173.13:8301', 'event-clock: 9', 'alive: c2 10.92.173.22:8301', 'event-clock: 10', 'clock: 11', 'event-clock: 11', 'leave', 'clock: 12']
+ 116.285    c2's local.snapshot: ['alive: s1 10.92.173.11:8301', 'event-clock: 10', 'clock: 11', 'event-clock: 11', 'clock: 12', 'not-alive: c1', 'leave', 'clock: 13']
+ 119.289 === c2 starts
+ 119.746    log c2 [WARN]  agent.router.manager: No servers available
+ 119.746    log c2 [WARN]  agent.router.manager: No servers available
+ 119.748    log c2 [WARN]  agent.router.manager: No servers available
+ 119.784 === c1 starts
+ 119.847    c2 sees alive: ['c2']
+ 120.230    log c1 [WARN]  agent.router.manager: No servers available
+ 120.230    log c1 [WARN]  agent.router.manager: No servers available
+ 120.243    log c1 [WARN]  agent.router.manager: No servers available
+ 120.309    c1 sees alive: ['c1']
+ 124.747    log c2 [WARN]  agent.router.manager: No servers available
+ 125.232    log c1 [WARN]  agent.router.manager: No servers available
+ 129.747    log c2 [WARN]  agent.router.manager: No servers available
+ 130.232    log c1 [WARN]  agent.router.manager: No servers available
+ 134.748    log c2 [WARN]  agent.router.manager: No servers available
+ 135.232    log c1 [WARN]  agent.router.manager: No servers available
+ 139.749    log c2 [WARN]  agent.router.manager: No servers available
+ 140.233    log c1 [WARN]  agent.router.manager: No servers available
+ 144.749    log c2 [WARN]  agent.router.manager: No servers available
+ 145.233    log c1 [WARN]  agent.router.manager: No servers available
+ 147.568    log c1 [WARN]  agent.router.manager: No servers available
+ 149.138    log c2 [WARN]  agent.router.manager: No servers available
+ 149.750    log c2 [WARN]  agent.router.manager: No servers available
+ 150.234    log c1 [WARN]  agent.router.manager: No servers available
+ 154.750    log c2 [WARN]  agent.router.manager: No servers available
+ 155.235    log c1 [WARN]  agent.router.manager: No servers available
+ 159.751    log c2 [WARN]  agent.router.manager: No servers available
+ 160.236    log c1 [WARN]  agent.router.manager: No servers available
+ 164.674    c2: after 45 s still without s1
+ 164.753    log c2 [WARN]  agent.router.manager: No servers available
+ 164.888 c2: PUT /v1/agent/join/10.92.173.11  -> 200
+ 164.907    c2 sees alive: ['c2', 's1', 's2', 's3']
+ 164.911    c2 lists the events []
+ 165.092    c1: after 45 s still without s1
+ 165.242 c1: PUT /v1/agent/join/10.92.173.11  -> 200
+ 165.254    c1 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 165.256    c1 lists the events []
+ 167.911 === c2: KILL
+ 170.921    c2 lists the events ['before-7']
+ 170.921 === KILL to c2
+ 172.219    c2 has ended, exit code 137
+ 174.224    s1 has c2 as [1] (1 alive, 3 left, 4 failed)
+ 174.725    c2's local.snapshot: ['alive: c2 10.92.173.22:8301', 'alive: s2 10.92.173.12:8301', 'clock: 22', 'alive: s3 10.92.173.13:8301', 'alive: s1 10.92.173.11:8301', 'alive: c1 10.92.173.21:8301', 'clock: 23', 'event-clock: 14']
+ 177.731 === c2 starts
+ 178.138    log c2 [INFO]  agent.client.serf.lan: serf: Attempting re-join to previously known node: s2: 10.92.173.12:8301
+ 178.138    log c2 [WARN]  agent.router.manager: No servers available
+ 178.141    log c2 [WARN]  agent.router.manager: No servers available
+ 178.148    log c2 [WARN]  agent.router.manager: No servers available
+ 178.155    log c2 [INFO]  agent.client.serf.lan: serf: Re-joined to previously known node: s2: 10.92.173.12:8301
+ 179.034    c2 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 182.193    c2 lists the events ['away-7']
+ 185.194 === c2: TERM, and rejoin_after_leave is True at the next start
+ 188.210    c2 lists the events ['away-7', 'before-8']
+ 188.210 === TERM to c2
+ 192.418    c2 has ended, exit code 0
+ 194.424    s1 has c2 as [3] (1 alive, 3 left, 4 failed)
+ 195.032    c2's local.snapshot: ['alive: s2 10.92.173.12:8301', 'alive: s1 10.92.173.11:8301', 'alive: c1 10.92.173.21:8301', 'alive: s3 10.92.173.13:8301', 'event-clock: 15', 'event-clock: 16', 'leave', 'clock: 24']
+ 198.679 === c2 starts
+ 199.142    log c2 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+ 199.142    log c2 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+ 199.142    log c2 [INFO]  agent.client.serf.lan: serf: Ignoring previous leave in snapshot
+ 199.144    log c2 [WARN]  agent.router.manager: No servers available
+ 199.144    log c2 [INFO]  agent.client.serf.lan: serf: Attempting re-join to previously known node: s3: 10.92.173.13:8301
+ 199.144    log c2 [WARN]  agent.router.manager: No servers available
+ 199.147    log c2 [DEBUG] agent.client.serf.lan: serf: Refuting an older leave intent
+ 199.147    log c2 [INFO]  agent.client.serf.lan: serf: Re-joined to previously known node: s3: 10.92.173.13:8301
+ 200.031    c2 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 203.242    c2 lists the events ['away-8']
+ 206.242 === s2: TERM
+ 209.252    s2 lists the events ['before-1', 'before-2', 'away-1', 'away-2', 'before-3', 'away-3', 'before-4', 'away-4', 'before-5', 'before-6', 'away-5', 'away-6', 'before-7', 'away-7', 'before-8', 'away-8', 'before-9']
+ 209.252 === TERM to s2
+ 209.886    s2 has ended, exit code 1
+ 211.895    s1 has s2 as [1] (1 alive, 3 left, 4 failed)
+ 212.507    s2's local.snapshot: ['alive: c2 10.92.173.22:8301', 'event-clock: 16', 'not-alive: c2', 'clock: 24', 'event-clock: 17', 'alive: c2 10.92.173.22:8301', 'clock: 27', 'event-clock: 18']
+ 215.512 === s2 starts
+ 216.028    log s2 [INFO]  agent.server.serf.wan: serf: Attempting re-join to previously known node: s3.dc1: 10.92.173.13:8302
+ 216.030    log s2 [INFO]  agent.server.serf.wan: serf: Re-joined to previously known node: s3.dc1: 10.92.173.13:8302
+ 216.031    log s2 [INFO]  agent.server.serf.lan: serf: Attempting re-join to previously known node: s1: 10.92.173.11:8301
+ 216.038    log s2 [INFO]  agent.server.serf.lan: serf: Re-joined to previously known node: s1: 10.92.173.11:8301
+ 216.699    log s2 [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+ 216.826    s2 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 219.930    s2 lists the events ['away-9']
+ 222.930 === s2: consul leave
+ 225.941    s2 lists the events ['away-9', 'before-10']
+ 240.053    the command says 'Graceful leave complete', exit code of the agent 0
+ 242.059    s1 has s2 as [3] (1 alive, 3 left, 4 failed)
+ 242.836    s2's local.snapshot: ['alive: s1 10.92.173.11:8301', 'alive: c1 10.92.173.21:8301', 'alive: s3 10.92.173.13:8301', 'alive: c2 10.92.173.22:8301', 'event-clock: 19', 'event-clock: 20', 'leave', 'clock: 28']
+ 245.845 === s2 starts
+ 246.275    log s2 [INFO]  agent.server.serf.wan: serf: Ignoring previous leave in snapshot
+ 246.276    log s2 [INFO]  agent.server.serf.wan: serf: Attempting re-join to previously known node: s1.dc1: 10.92.173.11:8302
+ 246.276    log s2 [INFO]  agent.server.serf.lan: serf: Ignoring previous leave in snapshot
+ 246.278    log s2 [INFO]  agent.server.serf.lan: serf: Attempting re-join to previously known node: s1: 10.92.173.11:8301
+ 246.288    log s2 [DEBUG] agent.server.serf.wan: serf: Refuting an older leave intent
+ 246.291    log s2 [INFO]  agent.server.serf.wan: serf: Re-joined to previously known node: s1.dc1: 10.92.173.11:8302
+ 246.293    log s2 [DEBUG] agent.server.serf.lan: serf: Refuting an older leave intent
+ 246.293    log s2 [INFO]  agent.server.serf.lan: serf: Re-joined to previously known node: s1: 10.92.173.11:8301
+ 246.520    log s2 [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+ 247.131    s2 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 250.253    s2 lists the events ['away-10']
+ 253.256    the servers of Raft: [('s1', True), ('s3', True), ('s2', False)]
+ 253.256 === s3: TERM
+ 256.267    s3 lists the events ['before-1', 'before-2', 'away-1', 'away-2', 'before-3', 'away-3', 'before-4', 'away-4', 'before-5', 'before-6', 'away-5', 'away-6', 'before-7', 'away-7', 'before-8', 'away-8', 'before-9', 'away-9', 'before-10', 'away-10', 'before-11']
+ 256.267 === TERM to s3
+ 256.546    s3 has ended, exit code 1
+ 258.552    s1 has s3 as [1] (1 alive, 3 left, 4 failed)
+ 259.330    s3's local.snapshot: ['event-clock: 20', 'not-alive: s2', 'clock: 28', 'clock: 29', 'event-clock: 21', 'alive: s2 10.92.173.12:8301', 'clock: 31', 'event-clock: 22']
+ 262.339 === s3 starts
+ 262.830    log s3 [INFO]  agent.server.serf.wan: serf: Attempting re-join to previously known node: s2.dc1: 10.92.173.12:8302
+ 262.833    log s3 [INFO]  agent.server.serf.wan: serf: Re-joined to previously known node: s2.dc1: 10.92.173.12:8302
+ 262.833    log s3 [INFO]  agent.server.serf.lan: serf: Attempting re-join to previously known node: c2: 10.92.173.22:8301
+ 262.840    log s3 [INFO]  agent.server.serf.lan: serf: Re-joined to previously known node: c2: 10.92.173.22:8301
+ 263.674    s3 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 263.711    log s3 [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+ 266.851    s3 lists the events ['away-11']
+ 269.852 === s3: consul leave
+ 272.863    s3 lists the events ['away-11', 'before-12']
+ 287.012    the command says 'Graceful leave complete', exit code of the agent 0
+ 289.020    s1 has s3 as [3] (1 alive, 3 left, 4 failed)
+ 289.748    s3's local.snapshot: ['alive: s2 10.92.173.12:8301', 'alive: s1 10.92.173.11:8301', 'alive: c1 10.92.173.21:8301', 'event-clock: 23', 'event-clock: 24', 'event-clock: 25', 'leave', 'clock: 32']
+ 292.752 === s3 starts
+ 316.827    s3 sees alive: ['s3']
+ 338.115    s3: after 45 s still without s1
+ 338.254 s3: PUT /v1/agent/join/10.92.173.11  -> 200
+ 338.276    s3 sees alive: ['c1', 'c2', 's1', 's2', 's3']
+ 338.280    s3 lists the events []
+ 341.288    the servers of Raft: [('s1', True), ('s2', True), ('s3', False)]
+ 341.288 load 31

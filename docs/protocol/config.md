@@ -732,7 +732,7 @@ No release notes or changelogs were read. Where docs and observation differ, bot
 | `raft_snapshot_threshold` | int | 16384 | `RaftSnapshotThreshold` 16384 | string: decode error `expected type 'int'` | yes, `consul reload` or SIGHUP (docs) |
 | `raft_snapshot_interval` | duration | `30s` | `RaftSnapshotInterval` `30s` | | yes (docs) |
 | `raft_trailing_logs` | int | 10000 | `RaftTrailingLogs` **10240** | | yes (docs) |
-| `raft_logstore.backend` | string `boltdb` or `wal` | `wal` | `RaftLogStoreConfig.Backend` `"default"`; a fresh server has `raft/wal/` (section 9.3) | `raft_logstore.backend must be one of 'boltdb' or 'wal'` | not stated |
+| `raft_logstore.backend` | string `boltdb` or `wal` | `wal` | `RaftLogStoreConfig.Backend` `"default"`; a fresh server has `raft/wal/` (section 9.3), one with a `raft/raft.db` goes on with that (`agent.md` 5.6) | `raft_logstore.backend must be one of 'boltdb' or 'wal'` | not stated |
 | `raft_logstore.disable_log_cache` | bool | not stated (docs: for performance tests) | `false` | | not stated |
 | `raft_logstore.verification.enabled`, `.interval` | bool, duration | no default for `interval`; docs: leader only, recommend 30s to 5m | `false`, `0s`; `enabled = true` without `interval` validates | | not stated |
 | `raft_logstore.boltdb.no_freelist_sync` | bool | not stated | `false` | | not stated |
@@ -750,7 +750,7 @@ No release notes or changelogs were read. Where docs and observation differ, bot
 | `performance.raft_multiplier` | int | 5 when omitted or 0 | election and heartbeat 5s (section 9.7) | 0, -1, 11: `performance.raft_multiplier cannot be N. Must be between 1 and 10`; 1 to 10 valid | not stated |
 | `performance.leave_drain_time` | duration | `5s` | `LeaveDrainTime` `5s` | | not stated |
 | `server_rejoin_age_max` | duration | `168h`, minimum `6h` | `ServerRejoinAgeMax` `168h0m0s` | not tested | not stated |
-| `rejoin_after_leave` (flag `-rejoin`) | bool | `false` | `false` | | not stated |
+| `rejoin_after_leave` (flag `-rejoin`) | bool | `false` | `false`; what it does: `agent.md` 9.1 | | not stated |
 | `retry_join`, `retry_interval`, `retry_max` and the `_wan` forms | list, duration, int | none, `30s`, `0` (infinite) | `RetryJoinLAN` `[]`, `30s`, 0 | `-retry-max=2` with an unreachable address: three joining attempts, then `Retry join failed: error="agent: max join LAN retry exhausted, exiting"`, exit code 1 (`fail-retry-max`) | not stated |
 | `bootstrap`, `bootstrap_expect` | bool, int | none | `false`, 0 | `bootstrap_expect cannot be -1. Must be greater than or equal to zero`; on a client: `'bootstrap_expect > 0' requires 'server = true'` and `'bootstrap = true' requires 'server = true'`; both: mutually exclusive (section 3); with `-dev`: `'bootstrap_expect > 0' not allowed in dev mode` | not stated |
 | `node_id` | string | generated and persisted | generated (see note) | `abc` validates (no format check by `validate`) | not stated |

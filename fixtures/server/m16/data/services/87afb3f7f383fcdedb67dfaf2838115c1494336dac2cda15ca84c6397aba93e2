@@ -1,0 +1,1 @@
+{"Token":"","Service":{"ID":"ports","Service":"ports","Tags":null,"Address":"","Meta":null,"Ports":[{"Name":"http","Port":8080,"Default":true},{"Name":"adm","Port":8081,"Default":false}],"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}

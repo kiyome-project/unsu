@@ -101,3 +101,13 @@ and thrown away. In the logs signatures, JWT and dates are masked. Known limits 
 - g2: here signatures and dates are not masked, vectors/ and logs/g2-?.txt hold them whole. The keys are `unsu-test-key-id` with `unsu-test-key-secret`,
   `unsu-test-key-env-id` with `unsu-test-key-env`, and the session token `unsu-test-key-session/+==`. vectors/aws.json is from two public pages of AWS, named
   in it; its secret is the example of those pages, written in two parts, and the id of the key is left out, as no signature depends on it.
+
+M16 (m16/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 161 (h2files), 162 (h2dir), 163 (h3rejoin), 164 (h1txn),
+and 10 more for run 2. Each script removes what it made, with its volumes. Tokens and headers are unsu-test-key-h2..., the gossip key is the base64 of
+unsu-test-key-not-a-secret-00001. Known limits of the runs:
+- data/ is the data directory of h2files run 1, copied while the agent ran. The file checkpoint-signature is left out (a UUID and a text for people), and git does not keep
+  the modes: files 0600, directories 0700, but serf/ 0755 and serf/local.snapshot 0644. The times in checks/state/ are of that day.
+- h2dir: raft/peers.info is a text for people and is not kept, only its size and mode. Node IDs are random and differ between the runs.
+- h3rejoin: c1 and c2 take their turns side by side, so the order of two events can differ. In run 1 c1 found c2 first, which was alone; in run 2 a server.
+- logs/h1autopilot.txt: lines of the logs of Consul's agents while the Go api module's test of a leader transfer ran (../sdk), in a container without a network; two runs.
+- load 25 to 31; in each log.
