@@ -1,0 +1,1337 @@
+  24.666 === as the CLI does it
+  26.381    session + {"ID": "8604c83d-8019-c96a-fce2-d31c34211cfa", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 25, "ModifyIndex": 25}
+  26.394    PUT _rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/job with acquire: 200 true
+  26.495    key _rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session 8604c83d-8019-c96a-fce2-d31c34211cfa, flags 0, LockIndex 1
+  28.222    the event {"Prefix": "_rexec", "Session": "8604c83d-8019-c96a-fce2-d31c34211cfa"}: 200
+  28.251    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  28.251    log c2 [DEBUG] agent.client: user event: name=_rexec
+  28.251    log c2 [DEBUG] agent: received remote exec event: id=4720c4a7-9ce2-87c1-3f07-63ebd4032790
+  28.272    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+  28.279    key _rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/c2/ack = b'', session 8604c83d-8019-c96a-fce2-d31c34211cfa, flags 0, LockIndex 1
+  28.417    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  28.443    key _rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/c2/exit = b'0', session 8604c83d-8019-c96a-fce2-d31c34211cfa, flags 0, LockIndex 1
+  28.443    key _rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/c2/out/00000 = b'out\n', session 8604c83d-8019-c96a-fce2-d31c34211cfa, flags 0, LockIndex 1
+  28.449    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  28.618    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  30.377 load 39.84, a sleep of 100 ms late by up to 7 ms
+  31.359    the command ran 1 times
+  31.379    keys left: ['_rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/c2/ack', '_rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/c2/exit', '_rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/c2/out/00000', '_rexec/8604c83d-8019-c96a-fce2-d31c34211cfa/job']
+  31.726 === a job without a lock
+  31.750    session + {"ID": "7378a256-2409-ee58-9c34-65acc75188c6", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 33, "ModifyIndex": 33}
+  31.752    PUT _rexec/7378a256-2409-ee58-9c34-65acc75188c6/job: 200 true
+  31.782    key _rexec/7378a256-2409-ee58-9c34-65acc75188c6/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session None, flags 0, LockIndex 0
+  32.177    the event {"Prefix": "_rexec", "Session": "7378a256-2409-ee58-9c34-65acc75188c6"}: 200
+  32.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  32.250    log c2 [DEBUG] agent.client: user event: name=_rexec
+  32.251    log c2 [DEBUG] agent: received remote exec event: id=af12cdb7-b58e-91a8-4282-33b194a24db0
+  32.267    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+  32.287    key _rexec/7378a256-2409-ee58-9c34-65acc75188c6/c2/ack = b'', session 7378a256-2409-ee58-9c34-65acc75188c6, flags 0, LockIndex 1
+  32.287    key _rexec/7378a256-2409-ee58-9c34-65acc75188c6/c2/out/00000 = b'out\n', session 7378a256-2409-ee58-9c34-65acc75188c6, flags 0, LockIndex 1
+  32.319    key _rexec/7378a256-2409-ee58-9c34-65acc75188c6/c2/exit = b'0', session 7378a256-2409-ee58-9c34-65acc75188c6, flags 0, LockIndex 1
+  32.417    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  32.450    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  32.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  35.336    the command ran 1 times
+  35.347    keys left: ['_rexec/7378a256-2409-ee58-9c34-65acc75188c6/c2/ack', '_rexec/7378a256-2409-ee58-9c34-65acc75188c6/c2/exit', '_rexec/7378a256-2409-ee58-9c34-65acc75188c6/c2/out/00000', '_rexec/7378a256-2409-ee58-9c34-65acc75188c6/job']
+  35.698 === a job locked by another session
+  35.738    PUT _rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/job with acquire: 200 true
+  35.739    session + {"ID": "8d7d45ef-74f2-c669-d11b-9434d54d930b", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 41, "ModifyIndex": 41}
+  35.739    session + {"ID": "eb65d2c3-fcda-1883-19de-2b71f4726f4e", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 42, "ModifyIndex": 42}
+  35.770    key _rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session eb65d2c3-fcda-1883-19de-2b71f4726f4e, flags 0, LockIndex 1
+  36.253    the event {"Prefix": "_rexec", "Session": "8d7d45ef-74f2-c669-d11b-9434d54d930b"}: 200
+  36.449    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  36.449    log c2 [DEBUG] agent.client: user event: name=_rexec
+  36.449    log c2 [DEBUG] agent: received remote exec event: id=5e2c3dd0-7f28-a8ca-f3c1-36699b900276
+  36.463    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+  36.495    key _rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/c2/ack = b'', session 8d7d45ef-74f2-c669-d11b-9434d54d930b, flags 0, LockIndex 1
+  36.495    key _rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/c2/out/00000 = b'out\n', session 8d7d45ef-74f2-c669-d11b-9434d54d930b, flags 0, LockIndex 1
+  36.529    key _rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/c2/exit = b'0', session 8d7d45ef-74f2-c669-d11b-9434d54d930b, flags 0, LockIndex 1
+  36.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  36.649    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  39.199    the command ran 1 times
+  39.214    keys left: ['_rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/c2/ack', '_rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/c2/exit', '_rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/c2/out/00000', '_rexec/8d7d45ef-74f2-c669-d11b-9434d54d930b/job']
+  39.575 === the same event twice
+  39.597    session + {"ID": "143cd566-90f9-7eb9-8667-a71d0137d0e9", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 50, "ModifyIndex": 50}
+  39.599    PUT _rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/job with acquire: 200 true
+  39.630    key _rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session 143cd566-90f9-7eb9-8667-a71d0137d0e9, flags 0, LockIndex 1
+  40.067    the event {"Prefix": "_rexec", "Session": "143cd566-90f9-7eb9-8667-a71d0137d0e9"}: 200
+  40.185    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  40.185    log c2 [DEBUG] agent.client: user event: name=_rexec
+  40.185    log c2 [DEBUG] agent: received remote exec event: id=e8beecae-7f54-dc2e-9e26-24df9a8c97d7
+  40.205    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+  40.226    key _rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/c2/ack = b'', session 143cd566-90f9-7eb9-8667-a71d0137d0e9, flags 0, LockIndex 1
+  40.226    key _rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/c2/out/00000 = b'out\n', session 143cd566-90f9-7eb9-8667-a71d0137d0e9, flags 0, LockIndex 1
+  40.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  40.257    key _rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/c2/exit = b'0', session 143cd566-90f9-7eb9-8667-a71d0137d0e9, flags 0, LockIndex 1
+  40.421    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  40.449    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  40.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  43.031    the command ran 1 times
+  43.390    the event {"Prefix": "_rexec", "Session": "143cd566-90f9-7eb9-8667-a71d0137d0e9"}: 200
+  43.450    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  43.450    log c2 [DEBUG] agent.client: user event: name=_rexec
+  43.450    log c2 [DEBUG] agent: received remote exec event: id=72ab644d-5b29-9078-168b-778b15ee749f
+  43.467    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+  43.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  43.650    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  43.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  46.491    the command ran 1 times
+  46.506    keys left: ['_rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/c2/ack', '_rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/c2/exit', '_rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/c2/out/00000', '_rexec/143cd566-90f9-7eb9-8667-a71d0137d0e9/job']
+  46.908 === a session that there is not, a key without a lock
+  46.911    PUT _rexec/00000000-0000-4000-8000-00000000abcd/job: 200 true
+  46.988    key _rexec/00000000-0000-4000-8000-00000000abcd/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session None, flags 0, LockIndex 0
+  47.360    the event {"Prefix": "_rexec", "Session": "00000000-0000-4000-8000-00000000abcd"}: 200
+  47.453    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  47.453    log c2 [DEBUG] agent.client: user event: name=_rexec
+  47.453    log c2 [DEBUG] agent: received remote exec event: id=f505ffa8-7e2d-c6f4-0d4b-79fc6a30fa4c
+  47.466    log c2 [ERROR] agent: failed to ack remote exec job: error="rpc error making call: raft apply failed: invalid session \"00000000-0000-4000-8000-00000000abcd\""
+  47.618    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  50.367    the command ran 0 times
+  50.395 === no job
+  50.399    gone: 1 keys, ['_rexec/00000000-0000-4000-8000-00000000abcd/job'] ...
+  50.438    session + {"ID": "82b86b24-2ff3-2329-2a10-bef5c0fbe8e1", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 64, "ModifyIndex": 64}
+  50.950    the event {"Prefix": "_rexec", "Session": "82b86b24-2ff3-2329-2a10-bef5c0fbe8e1"}: 200
+  51.050    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  51.050    log c2 [DEBUG] agent.client: user event: name=_rexec
+  51.051    log c2 [DEBUG] agent: received remote exec event: id=a1b65603-938c-a458-c80e-bd3f597e6e07
+  51.054    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+  51.058    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+  51.186    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  51.218    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  51.417    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  53.929    the command ran 0 times
+  53.940    keys left: []
+  54.296 === a Session that is no UUID, a path
+  54.297    PUT _rexec/a/b/job: 200 true
+  54.347    key _rexec/a/b/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session None, flags 0, LockIndex 0
+  54.728    the event {"Prefix": "_rexec", "Session": "a/b"}: 200
+  54.849    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  54.849    log c2 [DEBUG] agent.client: user event: name=_rexec
+  54.849    log c2 [DEBUG] agent: received remote exec event: id=46be95c3-6ade-9a64-310d-bca8f66ecfa2
+  54.863    log c2 [ERROR] agent: failed to ack remote exec job: error="rpc error making call: raft apply failed: invalid session \"a/b\""
+  55.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  55.185    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  58.070    the command ran 0 times
+  58.097 === Wait 0, the command is silent for 2 s
+  58.109    session + {"ID": "e69c5706-ee2c-5df4-c1ad-9248f9e12596", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 71, "ModifyIndex": 71}
+  58.109    gone: 1 keys, ['_rexec/a/b/job'] ...
+  58.125    PUT _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/job with acquire: 200 true
+  58.149    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/job = b'{"Command": "echo run >>/tmp/ran; sleep 2; echo out", "Wait": 0}', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  58.726    the event {"Prefix": "_rexec", "Session": "e69c5706-ee2c-5df4-c1ad-9248f9e12596"}: 200
+  58.851    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  58.851    log c2 [DEBUG] agent.client: user event: name=_rexec
+  58.851    log c2 [DEBUG] agent: received remote exec event: id=417d36fc-46e8-17b0-fcfb-85033570a82f
+  58.869    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; sleep 2; echo out"
+  58.902    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/ack = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  58.902    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00000 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  58.902    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00001 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  58.936    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00002 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  58.936    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00003 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  58.966    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00004 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  59.128    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00005 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.159    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00006 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.159    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00007 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.185    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  59.194    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00008 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.194    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00009 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.194    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000a = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.217    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  59.226    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000b = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.226    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000c = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.261    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000d = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.261    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000e = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.261    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000f = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.295    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00010 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.295    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00011 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.295    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00012 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.327    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00013 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.327    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00014 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.327    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00015 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.357    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00016 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.357    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00017 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.357    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00018 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.386    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00019 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.386    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001a = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.418    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001b = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.418    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001c = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.451    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001d = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.451    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001e = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.484    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001f = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.484    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00020 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.484    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00021 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.518    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00022 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.518    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00023 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.518    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00024 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.555    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00025 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.555    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00026 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.555    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00027 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.594    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00028 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.594    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00029 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.594    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002a = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.594    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002b = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.626    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002c = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.626    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002d = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.662    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002e = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.662    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002f = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.696    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00030 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.696    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00031 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.726    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00032 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.757    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00033 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.820    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00034 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.851    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00035 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.851    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00036 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.888    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00037 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.888    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00038 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.888    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00039 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.924    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003a = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.924    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003b = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.924    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003c = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.958    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003d = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.958    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003e = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.991    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003f = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  59.991    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00040 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.023    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00041 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.023    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00042 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.023    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00043 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.058    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00044 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.058    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00045 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.089    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00046 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.089    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00047 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.121    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00048 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.121    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00049 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.152    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004a = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.152    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004b = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.152    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004c = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.187    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004d = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.187    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004e = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.222    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004f = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.222    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00050 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.222    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00051 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.265    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00052 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.422 load 36.14, a sleep of 100 ms late by up to 3 ms
+  60.945    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00053 = b'', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.979    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/exit = b'0', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  60.979    key _rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00054 = b'out\n', session e69c5706-ee2c-5df4-c1ad-9248f9e12596, flags 0, LockIndex 1
+  63.250    the command ran 1 times
+  63.262    keys left: ['_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/ack', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/exit', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00000', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00001', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00002', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00003', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00004', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00005', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00006', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00007', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00008', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00009', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000a', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000b', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000c', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000d', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000e', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0000f', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00010', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00011', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00012', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00013', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00014', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00015', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00016', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00017', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00018', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00019', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001a', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001b', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001c', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001d', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001e', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0001f', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00020', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00021', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00022', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00023', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00024', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00025', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00026', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00027', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00028', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00029', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002a', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002b', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002c', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002d', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002e', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0002f', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00030', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00031', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00032', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00033', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00034', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00035', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00036', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00037', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00038', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00039', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003a', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003b', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003c', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003d', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003e', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0003f', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00040', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00041', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00042', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00043', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00044', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00045', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00046', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00047', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00048', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00049', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004a', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004b', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004c', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004d', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004e', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/0004f', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00050', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00051', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00052', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00053', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/c2/out/00054', '_rexec/e69c5706-ee2c-5df4-c1ad-9248f9e12596/job']
+  63.615 === Wait -1, the command is silent for 2 s
+  63.639    PUT _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/job with acquire: 200 true
+  63.660    session + {"ID": "fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 163, "ModifyIndex": 163}
+  63.660    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/job = b'{"Command": "echo run >>/tmp/ran; sleep 2; echo out", "Wait": -1}', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.023    the event {"Prefix": "_rexec", "Session": "fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1"}: 200
+  64.049    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  64.049    log c2 [DEBUG] agent.client: user event: name=_rexec
+  64.050    log c2 [DEBUG] agent: received remote exec event: id=4bf1ef1f-f60c-ffb3-4300-10f5e1d593c4
+  64.109    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; sleep 2; echo out"
+  64.115    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/ack = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.150    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00000 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.150    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00001 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.150    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00002 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.181    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00003 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.185    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  64.211    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00004 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.211    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00005 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.217    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  64.243    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00006 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.243    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00007 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.249    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  64.277    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00008 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.277    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00009 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.307    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.307    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.342    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.342    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.342    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.374    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.374    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00010 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.374    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00011 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.409    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00012 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.409    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00013 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.445    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00014 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.445    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00015 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.476    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00016 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.476    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00017 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.506    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00018 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.506    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00019 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.540    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.540    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.540    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.575    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.575    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.575    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.607    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00020 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.607    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00021 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.642    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00022 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.642    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00023 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.674    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00024 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.674    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00025 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.710    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00026 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.710    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00027 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.710    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00028 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.710    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00029 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.742    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.742    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.777    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.777    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.813    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.813    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.813    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00030 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.849    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00031 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.849    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00032 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.881    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00033 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.881    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00034 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.881    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00035 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.913    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00036 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.913    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00037 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.913    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00038 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.945    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00039 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.945    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.980    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.980    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  64.980    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.008    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.041    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.041    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00040 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.041    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00041 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.074    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00042 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.074    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00043 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.109    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00044 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.109    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00045 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.143    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00046 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.143    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00047 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.143    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00048 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.143    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00049 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.175    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.175    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.175    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.211    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.211    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.254    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.254    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00050 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.286    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00051 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.286    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00052 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.286    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00053 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.323    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00054 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.323    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00055 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.323    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00056 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.361    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00057 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.361    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00058 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.361    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00059 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.399    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.399    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.399    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.435    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.435    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.467    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.467    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00060 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.504    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00061 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.504    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00062 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.504    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00063 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.540    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00064 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.540    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00065 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.577    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00066 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.577    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00067 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.609    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00068 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.609    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00069 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.646    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.646    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.646    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.683    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.683    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.683    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.719    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00070 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.719    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00071 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.719    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00072 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.752    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00073 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.752    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00074 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.781    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00075 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.781    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00076 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.815    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00077 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.815    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00078 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.815    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00079 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.858    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007a = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.858    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007b = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.893    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007c = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  65.961    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007d = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.056    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007e = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.056    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007f = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.091    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00080 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.091    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00081 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.126    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00082 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.126    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00083 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.126    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00084 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.155    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00085 = b'out\n', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.155    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00086 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.189    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00087 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.189    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00088 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.189    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00089 = b'', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  66.221    key _rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/exit = b'0', session fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1, flags 0, LockIndex 1
+  69.990    the command ran 1 times
+  70.004    keys left: ['_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/ack', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/exit', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00000', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00001', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00002', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00003', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00004', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00005', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00006', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00007', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00008', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00009', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0000f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00010', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00011', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00012', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00013', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00014', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00015', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00016', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00017', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00018', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00019', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0001f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00020', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00021', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00022', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00023', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00024', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00025', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00026', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00027', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00028', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00029', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0002f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00030', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00031', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00032', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00033', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00034', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00035', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00036', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00037', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00038', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00039', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0003f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00040', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00041', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00042', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00043', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00044', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00045', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00046', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00047', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00048', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00049', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0004f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00050', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00051', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00052', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00053', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00054', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00055', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00056', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00057', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00058', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00059', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0005f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00060', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00061', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00062', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00063', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00064', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00065', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00066', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00067', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00068', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00069', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0006f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00070', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00071', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00072', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00073', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00074', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00075', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00076', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00077', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00078', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00079', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007a', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007b', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007c', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007d', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007e', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/0007f', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00080', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00081', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00082', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00083', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00084', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00085', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00086', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00087', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00088', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/c2/out/00089', '_rexec/fa5c1a63-04b7-fbe9-a85c-28b3d379a9d1/job']
+  70.361 === Wait absent, the command is silent for 2 s
+  70.383    PUT _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/job with acquire: 200 true
+  70.397    session + {"ID": "192e4f45-8db8-cc14-d1bf-dce512786135", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 307, "ModifyIndex": 307}
+  70.397    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/job = b'{"Command": "echo run >>/tmp/ran; sleep 2; echo out"}', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.720    the event {"Prefix": "_rexec", "Session": "192e4f45-8db8-cc14-d1bf-dce512786135"}: 200
+  70.851    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  70.851    log c2 [DEBUG] agent.client: user event: name=_rexec
+  70.851    log c2 [DEBUG] agent: received remote exec event: id=608473ca-5fe9-a899-9c72-c9b6d77adaf4
+  70.866    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; sleep 2; echo out"
+  70.885    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/ack = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.885    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00000 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.913    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00001 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.913    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00002 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.913    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00003 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.947    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00004 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.947    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00005 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.947    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00006 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.984    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00007 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.984    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00008 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  70.984    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00009 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.016    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.016    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.016    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  71.045    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.045    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.052    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  71.074    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.074    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00010 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.103    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00011 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.103    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00012 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.132    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00013 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.132    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00014 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.132    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00015 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.163    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00016 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.163    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00017 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.163    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00018 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.194    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00019 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.194    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.218    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  71.227    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.227    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.227    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.259    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.259    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.293    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00020 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.293    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00021 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.327    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00022 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.327    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00023 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.364    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00024 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.364    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00025 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.364    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00026 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.399    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00027 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.399    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00028 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.399    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00029 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.430    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.430    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.430    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.461    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.461    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.461    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.495    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00030 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.495    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00031 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.495    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00032 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.528    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00033 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.528    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00034 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.568    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00035 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.568    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00036 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.568    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00037 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.568    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00038 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.600    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00039 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.600    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.635    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.635    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.635    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.670    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.714    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.714    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00040 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.714    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00041 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.755    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00042 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.755    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00043 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.755    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00044 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.798    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00045 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.798    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00046 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.798    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00047 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.798    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00048 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.835    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00049 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.835    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.835    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.835    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.874    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.874    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.874    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.921    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00050 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.921    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00051 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.921    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00052 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  71.921    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00053 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.121    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00054 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.156    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00055 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.156    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00056 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.189    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00057 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.189    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00058 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.225    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00059 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.225    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.319    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.319    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.357    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.357    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.393    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.393    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00060 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.393    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00061 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.393    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00062 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.432    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00063 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.432    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00064 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.469    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00065 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.469    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00066 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.469    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00067 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.469    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00068 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.512    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00069 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.512    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.512    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.549    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.549    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.592    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.592    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.592    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00070 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.627    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00071 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.662    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00072 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.662    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00073 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.697    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00074 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.697    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00075 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.730    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00076 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.730    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00077 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.763    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00078 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.763    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00079 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.763    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007a = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.802    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007b = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.802    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007c = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.802    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007d = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.845    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007e = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.845    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007f = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.845    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00080 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.845    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00081 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.889    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00082 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.889    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00083 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.889    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00084 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.889    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00085 = b'', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.927    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/exit = b'0', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  72.927    key _rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00086 = b'out\n', session 192e4f45-8db8-cc14-d1bf-dce512786135, flags 0, LockIndex 1
+  75.406    the command ran 1 times
+  75.427    keys left: ['_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/ack', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/exit', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00000', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00001', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00002', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00003', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00004', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00005', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00006', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00007', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00008', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00009', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0000f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00010', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00011', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00012', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00013', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00014', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00015', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00016', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00017', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00018', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00019', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0001f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00020', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00021', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00022', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00023', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00024', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00025', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00026', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00027', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00028', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00029', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0002f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00030', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00031', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00032', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00033', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00034', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00035', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00036', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00037', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00038', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00039', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0003f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00040', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00041', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00042', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00043', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00044', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00045', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00046', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00047', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00048', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00049', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0004f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00050', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00051', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00052', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00053', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00054', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00055', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00056', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00057', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00058', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00059', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0005f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00060', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00061', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00062', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00063', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00064', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00065', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00066', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00067', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00068', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00069', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0006f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00070', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00071', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00072', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00073', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00074', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00075', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00076', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00077', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00078', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00079', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007a', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007b', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007c', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007d', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007e', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/0007f', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00080', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00081', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00082', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00083', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00084', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00085', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/c2/out/00086', '_rexec/192e4f45-8db8-cc14-d1bf-dce512786135/job']
+  75.779 === Wait a text, "2s", the command is silent for 2 s
+  75.799    session + {"ID": "dec9cd2f-e820-f39b-5655-b33840884475", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 451, "ModifyIndex": 451}
+  75.806    PUT _rexec/dec9cd2f-e820-f39b-5655-b33840884475/job with acquire: 200 true
+  75.832    key _rexec/dec9cd2f-e820-f39b-5655-b33840884475/job = b'{"Command": "echo run >>/tmp/ran; sleep 2; echo out", "Wait": "2s"}', session dec9cd2f-e820-f39b-5655-b33840884475, flags 0, LockIndex 1
+  76.210    the event {"Prefix": "_rexec", "Session": "dec9cd2f-e820-f39b-5655-b33840884475"}: 200
+  76.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  76.250    log c2 [DEBUG] agent.client: user event: name=_rexec
+  76.250    log c2 [DEBUG] agent: received remote exec event: id=ca37f675-e706-58bd-87b9-d3d5e9c1a270
+  76.251    log c2 [ERROR] agent: failed to decode remote exec spec: error="json: cannot unmarshal string into Go struct field remoteExecSpec.Wait of type time.Duration"
+  76.420    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  76.450    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  76.619    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  80.672    the command ran 0 times
+  80.689    keys left: ['_rexec/dec9cd2f-e820-f39b-5655-b33840884475/job']
+  81.035 === Wait 1 ns, the command is silent for 2 s
+  81.045    session + {"ID": "068f79d5-c4c7-fbaf-3279-6b536e6f7103", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 456, "ModifyIndex": 456}
+  81.054    PUT _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/job with acquire: 200 true
+  81.079    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/job = b'{"Command": "echo run >>/tmp/ran; sleep 2; echo out", "Wait": 1}', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.470    the event {"Prefix": "_rexec", "Session": "068f79d5-c4c7-fbaf-3279-6b536e6f7103"}: 200
+  81.653    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  81.653    log c2 [DEBUG] agent.client: user event: name=_rexec
+  81.653    log c2 [DEBUG] agent: received remote exec event: id=6b054b76-ab6d-c91b-96f0-9c5b57d880a9
+  81.675    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; sleep 2; echo out"
+  81.700    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/ack = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.700    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00000 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.731    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00001 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.731    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00002 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.768    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00003 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.768    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00004 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.768    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00005 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.768    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00006 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.801    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00007 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.801    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00008 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  81.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  81.833    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00009 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.833    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.863    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.863    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.898    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.898    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.929    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.929    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00010 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.961    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00011 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.961    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00012 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.990    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00013 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  81.990    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00014 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.020    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00015 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.020    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00016 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.049    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00017 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.049    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00018 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.080    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00019 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.080    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.080    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.112    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.112    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.112    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.143    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.178    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00020 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.178    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00021 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.178    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00022 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.209    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00023 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.209    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00024 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.255    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00025 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.255    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00026 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.255    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00027 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.289    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00028 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.289    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00029 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.289    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.322    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.358    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.358    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.358    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.391    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.391    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00030 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.425    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00031 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.425    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00032 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.463    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00033 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.463    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00034 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.500    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00035 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.500    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00036 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.500    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00037 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.500    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00038 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.534    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00039 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.534    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.565    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.565    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.597    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.597    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.597    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.628    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00040 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.628    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00041 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.628    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00042 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.661    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00043 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.661    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00044 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.694    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00045 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.694    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00046 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.729    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00047 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.729    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00048 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.766    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00049 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.766    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.766    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.803    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.803    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.803    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.841    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.841    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00050 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.879    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00051 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.879    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00052 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.879    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00053 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.911    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00054 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.911    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00055 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.946    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00056 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.946    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00057 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.946    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00058 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.979    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00059 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  82.979    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.011    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.011    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.049    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.049    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.049    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.087    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00060 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.087    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00061 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.087    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00062 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.122    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00063 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.122    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00064 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.122    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00065 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.159    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00066 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.159    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00067 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.159    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00068 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.197    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00069 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.197    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.234    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.234    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.234    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.270    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.270    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.270    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00070 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.305    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00071 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.305    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00072 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.345    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00073 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.345    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00074 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.345    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00075 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.384    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00076 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.384    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00077 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.384    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00078 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.422    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00079 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.422    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.464    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.464    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.464    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.464    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.503    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.503    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00080 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.503    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00081 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.538    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00082 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.538    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00083 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.538    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00084 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.578    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00085 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.578    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00086 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.578    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00087 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.625    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00088 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.625    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00089 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.625    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008a = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.660    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008b = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.660    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008c = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.660    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008d = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.695    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008e = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.695    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008f = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.695    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00090 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.731    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00091 = b'out\n', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.731    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00092 = b'', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  83.771    key _rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/exit = b'0', session 068f79d5-c4c7-fbaf-3279-6b536e6f7103, flags 0, LockIndex 1
+  85.967    the command ran 1 times
+  85.978    keys left: ['_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/ack', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/exit', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00000', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00001', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00002', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00003', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00004', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00005', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00006', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00007', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00008', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00009', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0000f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00010', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00011', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00012', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00013', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00014', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00015', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00016', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00017', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00018', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00019', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0001f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00020', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00021', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00022', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00023', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00024', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00025', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00026', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00027', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00028', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00029', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0002f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00030', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00031', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00032', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00033', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00034', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00035', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00036', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00037', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00038', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00039', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0003f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00040', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00041', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00042', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00043', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00044', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00045', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00046', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00047', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00048', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00049', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0004f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00050', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00051', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00052', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00053', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00054', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00055', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00056', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00057', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00058', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00059', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0005f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00060', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00061', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00062', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00063', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00064', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00065', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00066', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00067', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00068', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00069', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0006f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00070', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00071', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00072', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00073', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00074', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00075', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00076', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00077', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00078', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00079', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0007f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00080', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00081', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00082', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00083', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00084', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00085', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00086', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00087', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00088', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00089', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008a', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008b', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008c', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008d', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008e', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/0008f', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00090', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00091', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/c2/out/00092', '_rexec/068f79d5-c4c7-fbaf-3279-6b536e6f7103/job']
+  86.331 === Wait a fraction, 1.5e9, the command is silent for 2 s
+  86.345    session + {"ID": "84afba07-9ca2-201c-79f5-9e7ce039e1cd", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 609, "ModifyIndex": 609}
+  86.355    PUT _rexec/84afba07-9ca2-201c-79f5-9e7ce039e1cd/job with acquire: 200 true
+  86.377    key _rexec/84afba07-9ca2-201c-79f5-9e7ce039e1cd/job = b'{"Command": "echo run >>/tmp/ran; sleep 2; echo out", "Wait": 1500000000.0}', session 84afba07-9ca2-201c-79f5-9e7ce039e1cd, flags 0, LockIndex 1
+  86.744    the event {"Prefix": "_rexec", "Session": "84afba07-9ca2-201c-79f5-9e7ce039e1cd"}: 200
+  86.850    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  86.850    log c2 [DEBUG] agent.client: user event: name=_rexec
+  86.850    log c2 [DEBUG] agent: received remote exec event: id=30c9fc19-262f-8b75-dff4-127cdd6a71ad
+  86.851    log c2 [ERROR] agent: failed to decode remote exec spec: error="json: cannot unmarshal number 1500000000.0 into Go struct field remoteExecSpec.Wait of type time.Duration"
+  87.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  87.050    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  87.217    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  90.425 load 34.16, a sleep of 100 ms late by up to 20 ms
+  91.187    the command ran 0 times
+  91.209    keys left: ['_rexec/84afba07-9ca2-201c-79f5-9e7ce039e1cd/job']
+  91.563 === the job: no JSON
+  91.578    PUT _rexec/3901aaae-0b41-8c0a-f428-309317afdbde/job with acquire: 200 true
+  91.586    session + {"ID": "3901aaae-0b41-8c0a-f428-309317afdbde", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 613, "ModifyIndex": 613}
+  91.628    key _rexec/3901aaae-0b41-8c0a-f428-309317afdbde/job = b'hostname', session 3901aaae-0b41-8c0a-f428-309317afdbde, flags 0, LockIndex 1
+  91.908    the event {"Prefix": "_rexec", "Session": "3901aaae-0b41-8c0a-f428-309317afdbde"}: 200
+  92.051    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  92.051    log c2 [DEBUG] agent.client: user event: name=_rexec
+  92.051    log c2 [DEBUG] agent: received remote exec event: id=d4ebe73b-adcf-f320-6d66-6140eed2b7df
+  92.054    log c2 [ERROR] agent: failed to decode remote exec spec: error="invalid character 'h' looking for beginning of value"
+  92.218    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  92.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  92.417    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  94.951    the command ran 0 times
+  94.968    keys left: ['_rexec/3901aaae-0b41-8c0a-f428-309317afdbde/job']
+  95.315 === the job: empty
+  95.347    PUT _rexec/4c1bde5a-0810-b388-bb98-46e1b928fd82/job with acquire: 200 true
+  95.368    session + {"ID": "4c1bde5a-0810-b388-bb98-46e1b928fd82", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 618, "ModifyIndex": 618}
+  95.368    key _rexec/4c1bde5a-0810-b388-bb98-46e1b928fd82/job = b'', session 4c1bde5a-0810-b388-bb98-46e1b928fd82, flags 0, LockIndex 1
+  95.762    the event {"Prefix": "_rexec", "Session": "4c1bde5a-0810-b388-bb98-46e1b928fd82"}: 200
+  95.850    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  95.850    log c2 [DEBUG] agent.client: user event: name=_rexec
+  95.850    log c2 [DEBUG] agent: received remote exec event: id=4bd5eccc-43d4-18da-f401-662502f4a39b
+  95.852    log c2 [ERROR] agent: failed to decode remote exec spec: error="unexpected end of JSON input"
+  96.018    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  96.050    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  96.185    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  98.866    the command ran 0 times
+  98.886    keys left: ['_rexec/4c1bde5a-0810-b388-bb98-46e1b928fd82/job']
+  99.262 === the job: a list
+  99.293    PUT _rexec/85f38169-5cd8-82a7-ca6b-fb099464da74/job with acquire: 200 true
+  99.306    session + {"ID": "85f38169-5cd8-82a7-ca6b-fb099464da74", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 623, "ModifyIndex": 623}
+  99.354    key _rexec/85f38169-5cd8-82a7-ca6b-fb099464da74/job = b'[]', session 85f38169-5cd8-82a7-ca6b-fb099464da74, flags 0, LockIndex 1
+  99.831    the event {"Prefix": "_rexec", "Session": "85f38169-5cd8-82a7-ca6b-fb099464da74"}: 200
+  99.850    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+  99.850    log c2 [DEBUG] agent.client: user event: name=_rexec
+  99.850    log c2 [DEBUG] agent: received remote exec event: id=ebc4221c-8b9e-3c57-322c-0b2b83510254
+  99.854    log c2 [ERROR] agent: failed to decode remote exec spec: error="json: cannot unmarshal array into Go value of type agent.remoteExecSpec"
+ 100.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 100.049    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 100.218    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 110.674    the command ran 0 times
+ 110.690    keys left: ['_rexec/85f38169-5cd8-82a7-ca6b-fb099464da74/job']
+ 111.037 === the job: null
+ 111.052    session + {"ID": "e34467e5-0acc-f0be-7b5f-33dcfe3c30ef", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 627, "ModifyIndex": 627}
+ 111.059    PUT _rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/job with acquire: 200 true
+ 111.086    key _rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/job = b'null', session e34467e5-0acc-f0be-7b5f-33dcfe3c30ef, flags 0, LockIndex 1
+ 111.493    the event {"Prefix": "_rexec", "Session": "e34467e5-0acc-f0be-7b5f-33dcfe3c30ef"}: 200
+ 111.657    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 111.657    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 111.657    log c2 [DEBUG] agent: received remote exec event: id=01579323-f3ad-4ca7-470f-9bd1f97245a7
+ 111.667    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 111.674    log c2 [INFO]  agent: remote exec script: script=""
+ 111.699    key _rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/c2/ack = b'', session e34467e5-0acc-f0be-7b5f-33dcfe3c30ef, flags 0, LockIndex 1
+ 111.699    key _rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/c2/out/00000 = b'', session e34467e5-0acc-f0be-7b5f-33dcfe3c30ef, flags 0, LockIndex 1
+ 111.740    key _rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/c2/exit = b'0', session e34467e5-0acc-f0be-7b5f-33dcfe3c30ef, flags 0, LockIndex 1
+ 111.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 114.591    the command ran 0 times
+ 114.614    keys left: ['_rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/c2/ack', '_rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/c2/exit', '_rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/c2/out/00000', '_rexec/e34467e5-0acc-f0be-7b5f-33dcfe3c30ef/job']
+ 114.962 === the job: {}
+ 114.986    PUT _rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/job with acquire: 200 true
+ 114.997    session + {"ID": "b7c8ee47-cebb-c39d-2f0f-0f2ef212861b", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 635, "ModifyIndex": 635}
+ 115.026    key _rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/job = b'{}', session b7c8ee47-cebb-c39d-2f0f-0f2ef212861b, flags 0, LockIndex 1
+ 115.484    the event {"Prefix": "_rexec", "Session": "b7c8ee47-cebb-c39d-2f0f-0f2ef212861b"}: 200
+ 115.650    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 115.650    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 115.650    log c2 [DEBUG] agent: received remote exec event: id=a3c51686-41d5-b44a-8c9a-cf3cc4101fff
+ 115.654    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 115.666    log c2 [INFO]  agent: remote exec script: script=""
+ 115.733    key _rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/ack = b'', session b7c8ee47-cebb-c39d-2f0f-0f2ef212861b, flags 0, LockIndex 1
+ 115.733    key _rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/exit = b'0', session b7c8ee47-cebb-c39d-2f0f-0f2ef212861b, flags 0, LockIndex 1
+ 115.733    key _rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/out/00000 = b'', session b7c8ee47-cebb-c39d-2f0f-0f2ef212861b, flags 0, LockIndex 1
+ 115.733    key _rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/out/00001 = b'', session b7c8ee47-cebb-c39d-2f0f-0f2ef212861b, flags 0, LockIndex 1
+ 115.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 115.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 118.555    the command ran 0 times
+ 118.577    keys left: ['_rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/ack', '_rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/exit', '_rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/out/00000', '_rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/c2/out/00001', '_rexec/b7c8ee47-cebb-c39d-2f0f-0f2ef212861b/job']
+ 118.963 === the job: another key too
+ 118.995    PUT _rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/job with acquire: 200 true
+ 119.031    session + {"ID": "f98b82e3-95aa-474f-a7bd-18feee8b7bcd", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 644, "ModifyIndex": 644}
+ 119.031    key _rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000, "Bogus": 1}', session f98b82e3-95aa-474f-a7bd-18feee8b7bcd, flags 0, LockIndex 1
+ 119.431    the event {"Prefix": "_rexec", "Session": "f98b82e3-95aa-474f-a7bd-18feee8b7bcd"}: 200
+ 119.450    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 119.450    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 119.450    log c2 [DEBUG] agent: received remote exec event: id=f76f8d84-ef39-3e71-ec75-5d53884dcbc4
+ 119.472    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+ 119.485    key _rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/c2/ack = b'', session f98b82e3-95aa-474f-a7bd-18feee8b7bcd, flags 0, LockIndex 1
+ 119.519    key _rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/c2/exit = b'0', session f98b82e3-95aa-474f-a7bd-18feee8b7bcd, flags 0, LockIndex 1
+ 119.519    key _rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/c2/out/00000 = b'out\n', session f98b82e3-95aa-474f-a7bd-18feee8b7bcd, flags 0, LockIndex 1
+ 119.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 120.496 load 29.91, a sleep of 100 ms late by up to 3 ms
+ 122.371    the command ran 1 times
+ 122.386    keys left: ['_rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/c2/ack', '_rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/c2/exit', '_rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/c2/out/00000', '_rexec/f98b82e3-95aa-474f-a7bd-18feee8b7bcd/job']
+ 122.724 === the job: keys in small letters
+ 122.734    session + {"ID": "ef7c1ee6-2f6a-c59e-cb8f-85be07532356", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 651, "ModifyIndex": 651}
+ 122.740    PUT _rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/job with acquire: 200 true
+ 122.764    key _rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/job = b'{"command": "echo run >>/tmp/ran; echo out", "wait": 2000000000}', session ef7c1ee6-2f6a-c59e-cb8f-85be07532356, flags 0, LockIndex 1
+ 123.054    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 123.054    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 123.054    log c2 [DEBUG] agent: received remote exec event: id=55f7a357-ecd7-49af-0069-5478f2c760ce
+ 123.056    the event {"Prefix": "_rexec", "Session": "ef7c1ee6-2f6a-c59e-cb8f-85be07532356"}: 200
+ 123.064    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+ 123.089    key _rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/c2/ack = b'', session ef7c1ee6-2f6a-c59e-cb8f-85be07532356, flags 0, LockIndex 1
+ 123.089    key _rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/c2/out/00000 = b'out\n', session ef7c1ee6-2f6a-c59e-cb8f-85be07532356, flags 0, LockIndex 1
+ 123.122    key _rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/c2/exit = b'0', session ef7c1ee6-2f6a-c59e-cb8f-85be07532356, flags 0, LockIndex 1
+ 123.186    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 123.217    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 123.249    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 123.417    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 125.991    the command ran 1 times
+ 126.007    keys left: ['_rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/c2/ack', '_rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/c2/exit', '_rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/c2/out/00000', '_rexec/ef7c1ee6-2f6a-c59e-cb8f-85be07532356/job']
+ 126.351 === the job: Command is a number
+ 126.371    PUT _rexec/7433b969-9a77-77e2-5f6a-6e6d1255dffa/job with acquire: 200 true
+ 126.376    session + {"ID": "7433b969-9a77-77e2-5f6a-6e6d1255dffa", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 658, "ModifyIndex": 658}
+ 126.410    key _rexec/7433b969-9a77-77e2-5f6a-6e6d1255dffa/job = b'{"Command": 5, "Wait": 1}', session 7433b969-9a77-77e2-5f6a-6e6d1255dffa, flags 0, LockIndex 1
+ 126.809    the event {"Prefix": "_rexec", "Session": "7433b969-9a77-77e2-5f6a-6e6d1255dffa"}: 200
+ 126.850    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 126.850    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 126.851    log c2 [DEBUG] agent: received remote exec event: id=a3ff16b5-5e7f-8fc5-09a6-ec0b61c49e5c
+ 126.854    log c2 [ERROR] agent: failed to decode remote exec spec: error="json: cannot unmarshal number into Go struct field remoteExecSpec.Command of type string"
+ 127.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 127.050    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 127.217    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 129.769    the command ran 0 times
+ 129.784    keys left: ['_rexec/7433b969-9a77-77e2-5f6a-6e6d1255dffa/job']
+ 130.129 === the job: Command and Args
+ 130.155    PUT _rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/job with acquire: 200 true
+ 130.157    session + {"ID": "308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 662, "ModifyIndex": 662}
+ 130.190    key _rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000, "Args": ["sh", "-c", "echo args; echo run >>/tmp/ran"]}', session 308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c, flags 0, LockIndex 1
+ 130.535    the event {"Prefix": "_rexec", "Session": "308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c"}: 200
+ 130.651    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 130.651    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 130.651    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 130.651    log c2 [DEBUG] agent: received remote exec event: id=6f9f62ef-9a4e-3e96-7cba-f051db7b17ef
+ 130.663    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+ 130.675    key _rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/c2/ack = b'', session 308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c, flags 0, LockIndex 1
+ 130.709    key _rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/c2/exit = b'0', session 308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c, flags 0, LockIndex 1
+ 130.709    key _rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/c2/out/00000 = b'args\n', session 308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c, flags 0, LockIndex 1
+ 130.821    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 131.017    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 133.590    the command ran 1 times
+ 133.603    keys left: ['_rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/c2/ack', '_rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/c2/exit', '_rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/c2/out/00000', '_rexec/308b1e8f-d2a0-2a02-1b1e-5eff251c9d9c/job']
+ 133.953 === the job: Command and Script
+ 133.983    PUT _rexec/6beac756-60ca-f966-14f6-25a9c79b676b/job with acquire: 200 true
+ 133.992    session + {"ID": "6beac756-60ca-f966-14f6-25a9c79b676b", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 672, "ModifyIndex": 672}
+ 134.022    key _rexec/6beac756-60ca-f966-14f6-25a9c79b676b/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000, "Script": "ZWNobyBzY3JpcHQ7IGVjaG8gcnVuID4+L3RtcC9yYW4K"}', session 6beac756-60ca-f966-14f6-25a9c79b676b, flags 0, LockIndex 1
+ 134.364    the event {"Prefix": "_rexec", "Session": "6beac756-60ca-f966-14f6-25a9c79b676b"}: 200
+ 134.450    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 134.450    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 134.451    log c2 [DEBUG] agent: received remote exec event: id=89203887-e304-93ce-08f8-0a9ed6cbd01d
+ 134.474    log c2 [INFO]  agent: remote exec script: script=/tmp/rexec2452468360
+ 134.495    key _rexec/6beac756-60ca-f966-14f6-25a9c79b676b/c2/ack = b'', session 6beac756-60ca-f966-14f6-25a9c79b676b, flags 0, LockIndex 1
+ 134.495    key _rexec/6beac756-60ca-f966-14f6-25a9c79b676b/c2/out/00000 = b'script\n', session 6beac756-60ca-f966-14f6-25a9c79b676b, flags 0, LockIndex 1
+ 134.540    key _rexec/6beac756-60ca-f966-14f6-25a9c79b676b/c2/exit = b'0', session 6beac756-60ca-f966-14f6-25a9c79b676b, flags 0, LockIndex 1
+ 134.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 134.650    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 137.441    the command ran 1 times
+ 137.466    keys left: ['_rexec/6beac756-60ca-f966-14f6-25a9c79b676b/c2/ack', '_rexec/6beac756-60ca-f966-14f6-25a9c79b676b/c2/exit', '_rexec/6beac756-60ca-f966-14f6-25a9c79b676b/c2/out/00000', '_rexec/6beac756-60ca-f966-14f6-25a9c79b676b/job']
+ 137.830 === the job: Args and Script
+ 138.276    PUT _rexec/043678ff-9a9d-c4aa-708a-89dba087e500/job with acquire: 200 true
+ 138.313    session + {"ID": "043678ff-9a9d-c4aa-708a-89dba087e500", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 679, "ModifyIndex": 679}
+ 139.134    key _rexec/043678ff-9a9d-c4aa-708a-89dba087e500/job = b'{"Args": ["sh", "-c", "echo args; echo run >>/tmp/ran"], "Script": "ZWNobyBzY3JpcHQ7IGVjaG8gcnVuID4+L3RtcC9yYW4K", "Wait": 2000000000}', session 043678ff-9a9d-c4aa-708a-89dba087e500, flags 0, LockIndex 1
+ 139.748    the event {"Prefix": "_rexec", "Session": "043678ff-9a9d-c4aa-708a-89dba087e500"}: 200
+ 139.850    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 139.850    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 139.850    log c2 [DEBUG] agent: received remote exec event: id=4f14847d-4148-9ed7-30c9-5bd448f5e2c2
+ 139.872    log c2 [INFO]  agent: remote exec script: script=/tmp/rexec648962297
+ 139.883    key _rexec/043678ff-9a9d-c4aa-708a-89dba087e500/c2/ack = b'', session 043678ff-9a9d-c4aa-708a-89dba087e500, flags 0, LockIndex 1
+ 139.914    key _rexec/043678ff-9a9d-c4aa-708a-89dba087e500/c2/exit = b'0', session 043678ff-9a9d-c4aa-708a-89dba087e500, flags 0, LockIndex 1
+ 139.914    key _rexec/043678ff-9a9d-c4aa-708a-89dba087e500/c2/out/00000 = b'args\n', session 043678ff-9a9d-c4aa-708a-89dba087e500, flags 0, LockIndex 1
+ 140.018    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 140.049    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 140.184    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 142.660    the command ran 1 times
+ 142.674    keys left: ['_rexec/043678ff-9a9d-c4aa-708a-89dba087e500/c2/ack', '_rexec/043678ff-9a9d-c4aa-708a-89dba087e500/c2/exit', '_rexec/043678ff-9a9d-c4aa-708a-89dba087e500/c2/out/00000', '_rexec/043678ff-9a9d-c4aa-708a-89dba087e500/job']
+ 143.019 === the job: Args empty
+ 143.149    session + {"ID": "806a6471-6c3e-6398-2496-e2df9cc2749c", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 686, "ModifyIndex": 686}
+ 143.155    PUT _rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/job with acquire: 200 true
+ 143.181    key _rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/job = b'{"Args": [], "Wait": 2000000000}', session 806a6471-6c3e-6398-2496-e2df9cc2749c, flags 0, LockIndex 1
+ 143.602    the event {"Prefix": "_rexec", "Session": "806a6471-6c3e-6398-2496-e2df9cc2749c"}: 200
+ 143.649    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 143.649    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 143.649    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 143.650    log c2 [DEBUG] agent: received remote exec event: id=d6955b67-c0e8-0f50-3a6f-42354e9b7690
+ 143.666    log c2 [INFO]  agent: remote exec script: script=""
+ 143.670    key _rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/c2/ack = b'', session 806a6471-6c3e-6398-2496-e2df9cc2749c, flags 0, LockIndex 1
+ 143.708    key _rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/c2/exit = b'0', session 806a6471-6c3e-6398-2496-e2df9cc2749c, flags 0, LockIndex 1
+ 143.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 146.623    the command ran 0 times
+ 146.631    keys left: ['_rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/c2/ack', '_rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/c2/exit', '_rexec/806a6471-6c3e-6398-2496-e2df9cc2749c/job']
+ 146.990 === the job: Script that is no base64
+ 147.010    PUT _rexec/bd8139bc-97f6-6cf0-c97a-c04c3ddef251/job with acquire: 200 true
+ 147.025    session + {"ID": "bd8139bc-97f6-6cf0-c97a-c04c3ddef251", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 693, "ModifyIndex": 693}
+ 147.061    key _rexec/bd8139bc-97f6-6cf0-c97a-c04c3ddef251/job = b'{"Script": "%%", "Wait": 1}', session bd8139bc-97f6-6cf0-c97a-c04c3ddef251, flags 0, LockIndex 1
+ 147.463    the event {"Prefix": "_rexec", "Session": "bd8139bc-97f6-6cf0-c97a-c04c3ddef251"}: 200
+ 147.650    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 147.650    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 147.650    log c2 [DEBUG] agent: received remote exec event: id=d7b54b03-61b9-ccf0-726c-98c1c6114b3c
+ 147.652    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 147.653    log c2 [ERROR] agent: failed to decode remote exec spec: error="illegal base64 data at input byte 0"
+ 147.819    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 147.819    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 150.523    the command ran 0 times
+ 150.539    keys left: ['_rexec/bd8139bc-97f6-6cf0-c97a-c04c3ddef251/job']
+ 150.560 load 28.49, a sleep of 100 ms late by up to 3 ms
+ 150.915 === another prefix
+ 150.936    PUT other/place/82477a4b-0037-9cdc-0dac-21be17b39189/job with acquire: 200 true
+ 150.953    session + {"ID": "82477a4b-0037-9cdc-0dac-21be17b39189", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 697, "ModifyIndex": 697}
+ 150.953    key other/place/82477a4b-0037-9cdc-0dac-21be17b39189/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session 82477a4b-0037-9cdc-0dac-21be17b39189, flags 0, LockIndex 1
+ 151.464    the event {"Prefix": "other/place", "Session": "82477a4b-0037-9cdc-0dac-21be17b39189"}: 200
+ 151.650    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 151.651    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 151.651    log c2 [DEBUG] agent: received remote exec event: id=eb82d5d6-5d01-7868-acee-cd43f0ede578
+ 151.652    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 151.668    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+ 151.687    key other/place/82477a4b-0037-9cdc-0dac-21be17b39189/c2/ack = b'', session 82477a4b-0037-9cdc-0dac-21be17b39189, flags 0, LockIndex 1
+ 151.687    key other/place/82477a4b-0037-9cdc-0dac-21be17b39189/c2/out/00000 = b'out\n', session 82477a4b-0037-9cdc-0dac-21be17b39189, flags 0, LockIndex 1
+ 151.718    key other/place/82477a4b-0037-9cdc-0dac-21be17b39189/c2/exit = b'0', session 82477a4b-0037-9cdc-0dac-21be17b39189, flags 0, LockIndex 1
+ 151.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 151.822    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 154.460    the command ran 1 times
+ 154.475    keys left: ['other/place/82477a4b-0037-9cdc-0dac-21be17b39189/c2/ack', 'other/place/82477a4b-0037-9cdc-0dac-21be17b39189/c2/exit', 'other/place/82477a4b-0037-9cdc-0dac-21be17b39189/c2/out/00000', 'other/place/82477a4b-0037-9cdc-0dac-21be17b39189/job']
+ 154.826 === a prefix that ends in a slash
+ 154.849    PUT slash//58710b7b-bb5f-a506-5318-277667d6808d/job with acquire: 307
+ 154.866    session + {"ID": "58710b7b-bb5f-a506-5318-277667d6808d", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 705, "ModifyIndex": 705}
+ 155.218    the event {"Prefix": "slash/", "Session": "58710b7b-bb5f-a506-5318-277667d6808d"}: 200
+ 155.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 155.250    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 155.251    log c2 [DEBUG] agent: received remote exec event: id=fd559d5a-1d1e-bdb0-cbab-afebfec2a340
+ 155.252    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+ 155.254    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+ 155.418    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 155.450    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 155.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 158.157    the command ran 0 times
+ 158.171    keys left: []
+ 158.510 === the event: no Prefix
+ 158.530    session + {"ID": "f5901519-88dd-ab9a-6ab2-4f7951c4577d", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 708, "ModifyIndex": 708}
+ 158.542    PUT _rexec/f5901519-88dd-ab9a-6ab2-4f7951c4577d/job with acquire: 200 true
+ 158.566    key _rexec/f5901519-88dd-ab9a-6ab2-4f7951c4577d/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session f5901519-88dd-ab9a-6ab2-4f7951c4577d, flags 0, LockIndex 1
+ 158.958    the event {"Session": "f5901519-88dd-ab9a-6ab2-4f7951c4577d"}: 200
+ 159.054    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 159.055    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 159.055    log c2 [DEBUG] agent: received remote exec event: id=699e0c0b-436d-96de-579c-cfd5e3b69ea9
+ 159.057    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+ 159.059    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+ 159.186    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 159.219    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 159.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 162.036    the command ran 0 times
+ 162.068 === the event: empty Prefix
+ 162.078    session + {"ID": "3dc8117b-3767-2f94-da90-f6594eea9271", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 711, "ModifyIndex": 711}
+ 162.078    session - f5901519-88dd-ab9a-6ab2-4f7951c4577d
+ 162.078    gone: 1 keys, ['_rexec/f5901519-88dd-ab9a-6ab2-4f7951c4577d/job'] ...
+ 162.086    PUT _rexec/3dc8117b-3767-2f94-da90-f6594eea9271/job with acquire: 200 true
+ 162.117    key _rexec/3dc8117b-3767-2f94-da90-f6594eea9271/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session 3dc8117b-3767-2f94-da90-f6594eea9271, flags 0, LockIndex 1
+ 162.552    the event {"Prefix": "", "Session": "3dc8117b-3767-2f94-da90-f6594eea9271"}: 200
+ 162.649    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 162.649    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 162.650    log c2 [DEBUG] agent: received remote exec event: id=3be3d113-88b2-721f-ca7c-0c2617f30de7
+ 162.655    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 162.656    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+ 162.658    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+ 162.819    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 162.819    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 163.018    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 165.571    the command ran 0 times
+ 165.595 === the event: no Session
+ 165.611    PUT _rexec/08f20579-2dd0-229d-d6b2-891fe8e89013/job with acquire: 200 true
+ 165.615    session + {"ID": "08f20579-2dd0-229d-d6b2-891fe8e89013", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 715, "ModifyIndex": 715}
+ 165.615    session - 3dc8117b-3767-2f94-da90-f6594eea9271
+ 165.615    gone: 1 keys, ['_rexec/3dc8117b-3767-2f94-da90-f6594eea9271/job'] ...
+ 165.649    key _rexec/08f20579-2dd0-229d-d6b2-891fe8e89013/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session 08f20579-2dd0-229d-d6b2-891fe8e89013, flags 0, LockIndex 1
+ 166.066    the event {"Prefix": "_rexec"}: 200
+ 166.185    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 166.185    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 166.185    log c2 [DEBUG] agent: received remote exec event: id=c34d06c8-637b-3ba1-6ec9-a89c9d163eb7
+ 166.187    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+ 166.190    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+ 166.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 166.417    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 166.617    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 169.552    the command ran 0 times
+ 169.594 === the event: another key
+ 169.599    session - 08f20579-2dd0-229d-d6b2-891fe8e89013
+ 169.599    gone: 1 keys, ['_rexec/08f20579-2dd0-229d-d6b2-891fe8e89013/job'] ...
+ 169.611    PUT _rexec/15c62741-81ec-071b-779f-739506ecac2e/job with acquire: 200 true
+ 169.643    session + {"ID": "15c62741-81ec-071b-779f-739506ecac2e", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 718, "ModifyIndex": 718}
+ 169.643    key _rexec/15c62741-81ec-071b-779f-739506ecac2e/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session 15c62741-81ec-071b-779f-739506ecac2e, flags 0, LockIndex 1
+ 169.983    the event {"Prefix": "_rexec", "Session": "15c62741-81ec-071b-779f-739506ecac2e", "Bogus": 1}: 200
+ 170.050    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 170.050    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 170.050    log c2 [DEBUG] agent: received remote exec event: id=1abdb229-1600-5751-057f-8cabffd1fe02
+ 170.069    log c2 [INFO]  agent: remote exec script: script="echo run >>/tmp/ran; echo out"
+ 170.107    key _rexec/15c62741-81ec-071b-779f-739506ecac2e/c2/ack = b'', session 15c62741-81ec-071b-779f-739506ecac2e, flags 0, LockIndex 1
+ 170.107    key _rexec/15c62741-81ec-071b-779f-739506ecac2e/c2/exit = b'0', session 15c62741-81ec-071b-779f-739506ecac2e, flags 0, LockIndex 1
+ 170.107    key _rexec/15c62741-81ec-071b-779f-739506ecac2e/c2/out/00000 = b'out\n', session 15c62741-81ec-071b-779f-739506ecac2e, flags 0, LockIndex 1
+ 170.187    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 170.219    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 170.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 173.049    the command ran 1 times
+ 173.070 === the event: null
+ 173.076    session - 15c62741-81ec-071b-779f-739506ecac2e
+ 173.076    gone: 4 keys, ['_rexec/15c62741-81ec-071b-779f-739506ecac2e/c2/ack', '_rexec/15c62741-81ec-071b-779f-739506ecac2e/c2/exit'] ...
+ 173.096    PUT _rexec/cf5c2bde-147d-85ad-c6d0-135fdaa88105/job with acquire: 200 true
+ 173.106    session + {"ID": "cf5c2bde-147d-85ad-c6d0-135fdaa88105", "Name": "by hand", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "60s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 724, "ModifyIndex": 724}
+ 173.139    key _rexec/cf5c2bde-147d-85ad-c6d0-135fdaa88105/job = b'{"Command": "echo run >>/tmp/ran; echo out", "Wait": 2000000000}', session cf5c2bde-147d-85ad-c6d0-135fdaa88105, flags 0, LockIndex 1
+ 173.469    the event null: 200
+ 173.651    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 173.651    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 173.651    log c2 [DEBUG] agent: received remote exec event: id=f219467d-1b78-5ce1-f2bc-41a15d31d643
+ 173.651    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 173.655    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+ 173.660    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+ 173.817    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 173.818    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 173.850    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 176.592    the command ran 0 times
+ 176.621    session - cf5c2bde-147d-85ad-c6d0-135fdaa88105
+ 176.621    gone: 1 keys, ['_rexec/cf5c2bde-147d-85ad-c6d0-135fdaa88105/job'] ...
+ 176.975    the event : 200
+ 177.050    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 177.050    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 177.050    log c2 [DEBUG] agent: received remote exec event: id=3c17d01a-a8c0-d508-2da6-66493e107c4b
+ 177.050    log c2 [ERROR] agent: failed to decode remote exec event: error="unexpected end of JSON input"
+ 177.186    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 177.217    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 177.250    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 177.418    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 179.916    the command ran 0 times
+ 179.916 === the CLI: a node as it should be
+ 180.212    session + {"ID": "ba11a49a-0f62-6c69-25be-5c6cc81fe8ce", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 728, "ModifyIndex": 728}
+ 180.246    key _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/job = b'{"Command":"hostname","Wait":3000000000}', session ba11a49a-0f62-6c69-25be-5c6cc81fe8ce, flags 0, LockIndex 1
+ 180.639 load 27.23, a sleep of 100 ms late by up to 4 ms
+ 180.859    PUT _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/ack with acquire: 200 true
+ 180.881    key _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/ack = b'', session ba11a49a-0f62-6c69-25be-5c6cc81fe8ce, flags 0, LockIndex 1
+ 181.188    PUT _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/out/00000 with acquire: 200 true
+ 181.211    key _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/out/00000 = b'first\n', session ba11a49a-0f62-6c69-25be-5c6cc81fe8ce, flags 0, LockIndex 1
+ 181.211    CLI| '    f: first'
+ 181.211    CLI| '    f:'
+ 181.511    PUT _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/exit with acquire: 200 true
+ 181.536    CLI| '==> f: finished with exit code 0'
+ 181.537    key _rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/exit = b'0', session ba11a49a-0f62-6c69-25be-5c6cc81fe8ce, flags 0, LockIndex 1
+ 184.551    CLI| '1 / 1 node(s) completed / acknowledged'
+ 184.587    session - ba11a49a-0f62-6c69-25be-5c6cc81fe8ce
+ 184.587    gone: 4 keys, ['_rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/ack', '_rexec/ba11a49a-0f62-6c69-25be-5c6cc81fe8ce/f/exit'] ...
+ 184.727    exit code 0 after 4.8 s
+ 184.727 === the CLI: a text after the exit
+ 185.134    session + {"ID": "75f58514-2564-d2bf-b555-ec94f7d86a35", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 735, "ModifyIndex": 735}
+ 185.134    key _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/job = b'{"Command":"hostname","Wait":3000000000}', session 75f58514-2564-d2bf-b555-ec94f7d86a35, flags 0, LockIndex 1
+ 185.740    PUT _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/ack with acquire: 200 true
+ 185.763    key _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/ack = b'', session 75f58514-2564-d2bf-b555-ec94f7d86a35, flags 0, LockIndex 1
+ 186.066    PUT _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/out/00000 with acquire: 200 true
+ 186.097    CLI| '    f: first'
+ 186.097    CLI| '    f:'
+ 186.114    key _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/out/00000 = b'first\n', session 75f58514-2564-d2bf-b555-ec94f7d86a35, flags 0, LockIndex 1
+ 186.399    PUT _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/exit with acquire: 200 true
+ 186.421    CLI| '==> f: finished with exit code 0'
+ 186.430    key _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/exit = b'0', session 75f58514-2564-d2bf-b555-ec94f7d86a35, flags 0, LockIndex 1
+ 186.928    PUT _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/out/00001 with acquire: 200 true
+ 186.946    CLI| '    f: late'
+ 186.946    CLI| '    f:'
+ 186.957    key _rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/out/00001 = b'late\n', session 75f58514-2564-d2bf-b555-ec94f7d86a35, flags 0, LockIndex 1
+ 189.948    CLI| '1 / 1 node(s) completed / acknowledged'
+ 189.985    session - 75f58514-2564-d2bf-b555-ec94f7d86a35
+ 189.985    gone: 5 keys, ['_rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/ack', '_rexec/75f58514-2564-d2bf-b555-ec94f7d86a35/f/exit'] ...
+ 190.103    exit code 0 after 5.4 s
+ 190.103 === the CLI: a text after the exit, -verbose
+ 190.470    CLI| 'Created remote execution session: dd09d609-7d1b-addb-06b3-dfc70fa33f60'
+ 190.485    session + {"ID": "dd09d609-7d1b-addb-06b3-dfc70fa33f60", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 744, "ModifyIndex": 744}
+ 190.485    CLI| 'Uploaded remote execution spec'
+ 190.517    key _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/job = b'{"Command":"hostname","Wait":3000000000}', session dd09d609-7d1b-addb-06b3-dfc70fa33f60, flags 0, LockIndex 1
+ 190.689    CLI| 'Fired remote execution event: dd00a389-3779-5c35-9847-9351bc668c66'
+ 191.111    PUT _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/ack with acquire: 200 true
+ 191.126    CLI| '==> f: acknowledged'
+ 191.149    key _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/ack = b'', session dd09d609-7d1b-addb-06b3-dfc70fa33f60, flags 0, LockIndex 1
+ 191.429    PUT _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/out/00000 with acquire: 200 true
+ 191.458    CLI| '    f: first'
+ 191.459    CLI| '    f:'
+ 191.464    key _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/out/00000 = b'first\n', session dd09d609-7d1b-addb-06b3-dfc70fa33f60, flags 0, LockIndex 1
+ 191.760    PUT _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/exit with acquire: 200 true
+ 191.783    CLI| '==> f: finished with exit code 0'
+ 191.788    key _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/exit = b'0', session dd09d609-7d1b-addb-06b3-dfc70fa33f60, flags 0, LockIndex 1
+ 192.283    PUT _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/out/00001 with acquire: 200 true
+ 192.299    CLI| '    f: late'
+ 192.299    CLI| '    f:'
+ 192.314    key _rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/out/00001 = b'late\n', session dd09d609-7d1b-addb-06b3-dfc70fa33f60, flags 0, LockIndex 1
+ 195.313    CLI| '1 / 1 node(s) completed / acknowledged'
+ 195.313    CLI| 'Completed in 4.62 seconds'
+ 195.334    session - dd09d609-7d1b-addb-06b3-dfc70fa33f60
+ 195.334    gone: 5 keys, ['_rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/ack', '_rexec/dd09d609-7d1b-addb-06b3-dfc70fa33f60/f/exit'] ...
+ 195.484    exit code 0 after 5.4 s
+ 195.484 === the CLI: an ack and nothing more
+ 195.814    session + {"ID": "a4536e08-9cf8-925d-46ed-b9c1321a2109", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 755, "ModifyIndex": 755}
+ 195.848    key _rexec/a4536e08-9cf8-925d-46ed-b9c1321a2109/job = b'{"Command":"hostname","Wait":3000000000}', session a4536e08-9cf8-925d-46ed-b9c1321a2109, flags 0, LockIndex 1
+ 196.448    PUT _rexec/a4536e08-9cf8-925d-46ed-b9c1321a2109/f/ack with acquire: 200 true
+ 196.479    key _rexec/a4536e08-9cf8-925d-46ed-b9c1321a2109/f/ack = b'', session a4536e08-9cf8-925d-46ed-b9c1321a2109, flags 0, LockIndex 1
+ 202.475    CLI| '0 / 1 node(s) completed / acknowledged'
+ 202.496    session - a4536e08-9cf8-925d-46ed-b9c1321a2109
+ 202.496    gone: 2 keys, ['_rexec/a4536e08-9cf8-925d-46ed-b9c1321a2109/f/ack', '_rexec/a4536e08-9cf8-925d-46ed-b9c1321a2109/job'] ...
+ 202.639    exit code 2 after 7.2 s
+ 202.639 === the CLI: an ack and nothing more, -wait=1s
+ 202.923    session + {"ID": "ab8df2a0-bf1d-48d6-93ed-0af1055585f9", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 760, "ModifyIndex": 760}
+ 202.956    key _rexec/ab8df2a0-bf1d-48d6-93ed-0af1055585f9/job = b'{"Command":"hostname","Wait":1000000000}', session ab8df2a0-bf1d-48d6-93ed-0af1055585f9, flags 0, LockIndex 1
+ 203.573    PUT _rexec/ab8df2a0-bf1d-48d6-93ed-0af1055585f9/f/ack with acquire: 200 true
+ 203.663    key _rexec/ab8df2a0-bf1d-48d6-93ed-0af1055585f9/f/ack = b'', session ab8df2a0-bf1d-48d6-93ed-0af1055585f9, flags 0, LockIndex 1
+ 205.657    CLI| '0 / 1 node(s) completed / acknowledged'
+ 205.679    session - ab8df2a0-bf1d-48d6-93ed-0af1055585f9
+ 205.679    gone: 2 keys, ['_rexec/ab8df2a0-bf1d-48d6-93ed-0af1055585f9/f/ack', '_rexec/ab8df2a0-bf1d-48d6-93ed-0af1055585f9/job'] ...
+ 205.820    exit code 2 after 3.2 s
+ 205.821 === the CLI: an ack, and an empty piece 4 s later
+ 206.204    session + {"ID": "54870d51-4107-e538-29a6-d85af0931c6c", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 766, "ModifyIndex": 766}
+ 206.204    key _rexec/54870d51-4107-e538-29a6-d85af0931c6c/job = b'{"Command":"hostname","Wait":3000000000}', session 54870d51-4107-e538-29a6-d85af0931c6c, flags 0, LockIndex 1
+ 206.803    PUT _rexec/54870d51-4107-e538-29a6-d85af0931c6c/f/ack with acquire: 200 true
+ 206.854    key _rexec/54870d51-4107-e538-29a6-d85af0931c6c/f/ack = b'', session 54870d51-4107-e538-29a6-d85af0931c6c, flags 0, LockIndex 1
+ 210.704 load 28.31, a sleep of 100 ms late by up to 7 ms
+ 210.829    PUT _rexec/54870d51-4107-e538-29a6-d85af0931c6c/f/out/00000 with acquire: 200 true
+ 210.868    key _rexec/54870d51-4107-e538-29a6-d85af0931c6c/f/out/00000 = b'', session 54870d51-4107-e538-29a6-d85af0931c6c, flags 0, LockIndex 1
+ 216.862    CLI| '0 / 1 node(s) completed / acknowledged'
+ 217.171    session - 54870d51-4107-e538-29a6-d85af0931c6c
+ 217.171    gone: 3 keys, ['_rexec/54870d51-4107-e538-29a6-d85af0931c6c/f/ack', '_rexec/54870d51-4107-e538-29a6-d85af0931c6c/f/out/00000'] ...
+ 218.354    exit code 2 after 12.5 s
+ 218.355 === the CLI: a second exit, of another code
+ 218.678    session + {"ID": "ef00a2bd-b31b-45b2-017a-47ecc44b6c20", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 774, "ModifyIndex": 774}
+ 218.715    key _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/job = b'{"Command":"hostname","Wait":3000000000}', session ef00a2bd-b31b-45b2-017a-47ecc44b6c20, flags 0, LockIndex 1
+ 219.315    PUT _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/ack with acquire: 200 true
+ 219.340    key _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/ack = b'', session ef00a2bd-b31b-45b2-017a-47ecc44b6c20, flags 0, LockIndex 1
+ 219.636    PUT _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/out/00000 with acquire: 200 true
+ 219.652    CLI| '    f: first'
+ 219.652    CLI| '    f:'
+ 219.654    key _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/out/00000 = b'first\n', session ef00a2bd-b31b-45b2-017a-47ecc44b6c20, flags 0, LockIndex 1
+ 219.954    PUT _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/exit with acquire: 200 true
+ 219.969    CLI| '==> f: finished with exit code 0'
+ 220.000    key _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/exit = b'0', session ef00a2bd-b31b-45b2-017a-47ecc44b6c20, flags 0, LockIndex 1
+ 220.471    PUT _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/exit with acquire: 200 true
+ 220.495    key _rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/exit = b'7', session ef00a2bd-b31b-45b2-017a-47ecc44b6c20, flags 0, LockIndex 1
+ 222.980    CLI| '1 / 1 node(s) completed / acknowledged'
+ 223.021    session - ef00a2bd-b31b-45b2-017a-47ecc44b6c20
+ 223.021    gone: 4 keys, ['_rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/ack', '_rexec/ef00a2bd-b31b-45b2-017a-47ecc44b6c20/f/exit'] ...
+ 223.129    exit code 0 after 4.8 s
+ 223.130 === the CLI: an exit of a node without an ack
+ 223.527    session + {"ID": "c19d43de-95f1-bbac-9e75-f957630fe315", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 782, "ModifyIndex": 782}
+ 223.527    key _rexec/c19d43de-95f1-bbac-9e75-f957630fe315/job = b'{"Command":"hostname","Wait":3000000000}', session c19d43de-95f1-bbac-9e75-f957630fe315, flags 0, LockIndex 1
+ 224.143    PUT _rexec/c19d43de-95f1-bbac-9e75-f957630fe315/g/exit with acquire: 200 true
+ 224.162    CLI| '==> g: finished with exit code 0'
+ 224.168    key _rexec/c19d43de-95f1-bbac-9e75-f957630fe315/g/exit = b'0', session c19d43de-95f1-bbac-9e75-f957630fe315, flags 0, LockIndex 1
+ 227.160    CLI| '1 / 0 node(s) completed / acknowledged'
+ 227.180    session - c19d43de-95f1-bbac-9e75-f957630fe315
+ 227.211    gone: 2 keys, ['_rexec/c19d43de-95f1-bbac-9e75-f957630fe315/g/exit', '_rexec/c19d43de-95f1-bbac-9e75-f957630fe315/job'] ...
+ 227.317    exit code 0 after 4.2 s
+ 227.317 === the CLI: an exit of 0 from g without an ack, f acks and never ends
+ 227.971    session + {"ID": "395e3956-3f0e-93b0-a8e1-fc35efbb91a8", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 787, "ModifyIndex": 787}
+ 228.009    key _rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/job = b'{"Command":"hostname","Wait":3000000000}', session 395e3956-3f0e-93b0-a8e1-fc35efbb91a8, flags 0, LockIndex 1
+ 228.592    PUT _rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/f/ack with acquire: 200 true
+ 228.630    key _rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/f/ack = b'', session 395e3956-3f0e-93b0-a8e1-fc35efbb91a8, flags 0, LockIndex 1
+ 228.911    PUT _rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/g/exit with acquire: 200 true
+ 228.935    CLI| '==> g: finished with exit code 0'
+ 228.942    key _rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/g/exit = b'0', session 395e3956-3f0e-93b0-a8e1-fc35efbb91a8, flags 0, LockIndex 1
+ 231.951    CLI| '1 / 1 node(s) completed / acknowledged'
+ 231.990    session - 395e3956-3f0e-93b0-a8e1-fc35efbb91a8
+ 231.990    gone: 3 keys, ['_rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/f/ack', '_rexec/395e3956-3f0e-93b0-a8e1-fc35efbb91a8/g/exit'] ...
+ 232.113    exit code 0 after 4.8 s
+ 232.113 === the CLI: out before the ack
+ 232.522    session + {"ID": "16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 793, "ModifyIndex": 793}
+ 232.555    key _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/job = b'{"Command":"hostname","Wait":3000000000}', session 16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1, flags 0, LockIndex 1
+ 233.161    PUT _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/out/00000 with acquire: 200 true
+ 233.183    CLI| '    f: early'
+ 233.183    CLI| '    f:'
+ 233.206    key _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/out/00000 = b'early\n', session 16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1, flags 0, LockIndex 1
+ 233.490    PUT _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/ack with acquire: 200 true
+ 233.532    key _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/ack = b'', session 16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1, flags 0, LockIndex 1
+ 233.803    PUT _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/exit with acquire: 200 true
+ 233.826    CLI| '==> f: finished with exit code 0'
+ 233.845    key _rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/exit = b'0', session 16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1, flags 0, LockIndex 1
+ 236.839    CLI| '1 / 1 node(s) completed / acknowledged'
+ 236.854    session - 16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1
+ 236.887    gone: 4 keys, ['_rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/ack', '_rexec/16b25e4c-5ee4-74ab-5ae9-8f6d2a6706f1/f/exit'] ...
+ 237.016    exit code 0 after 4.9 s
+ 237.016 === the CLI: pieces out of order
+ 237.390    session + {"ID": "f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 800, "ModifyIndex": 800}
+ 237.390    key _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/job = b'{"Command":"hostname","Wait":3000000000}', session f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb, flags 0, LockIndex 1
+ 238.003    PUT _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/ack with acquire: 200 true
+ 238.053    key _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/ack = b'', session f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb, flags 0, LockIndex 1
+ 238.327    PUT _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/out/00005 with acquire: 200 true
+ 238.349    key _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/out/00005 = b'five\n', session f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb, flags 0, LockIndex 1
+ 238.350    CLI| '    f: five'
+ 238.350    CLI| '    f:'
+ 238.645    PUT _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/out/00001 with acquire: 200 true
+ 238.664    CLI| '    f: one'
+ 238.665    CLI| '    f:'
+ 238.693    key _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/out/00001 = b'one\n', session f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb, flags 0, LockIndex 1
+ 238.967    PUT _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/exit with acquire: 200 true
+ 238.992    CLI| '==> f: finished with exit code 0'
+ 239.000    key _rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/exit = b'0', session f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb, flags 0, LockIndex 1
+ 240.746 load 27.11, a sleep of 100 ms late by up to 3 ms
+ 242.005    CLI| '1 / 1 node(s) completed / acknowledged'
+ 242.051    session - f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb
+ 242.051    gone: 5 keys, ['_rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/ack', '_rexec/f4c0f521-0f1f-2df0-9c57-8bb9fdade4cb/f/exit'] ...
+ 242.173    exit code 0 after 5.2 s
+ 242.173 === the CLI: a piece that is written again
+ 242.539    session + {"ID": "05825d33-83f2-7387-9394-b393801d2d3b", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 809, "ModifyIndex": 809}
+ 242.573    key _rexec/05825d33-83f2-7387-9394-b393801d2d3b/job = b'{"Command":"hostname","Wait":3000000000}', session 05825d33-83f2-7387-9394-b393801d2d3b, flags 0, LockIndex 1
+ 243.191    PUT _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/ack with acquire: 200 true
+ 243.214    key _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/ack = b'', session 05825d33-83f2-7387-9394-b393801d2d3b, flags 0, LockIndex 1
+ 243.516    PUT _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/out/00000 with acquire: 200 true
+ 243.533    CLI| '    f: first'
+ 243.533    CLI| '    f:'
+ 243.553    key _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/out/00000 = b'first\n', session 05825d33-83f2-7387-9394-b393801d2d3b, flags 0, LockIndex 1
+ 243.938    PUT _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/out/00000 with acquire: 200 true
+ 243.984    key _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/out/00000 = b'changed\n', session 05825d33-83f2-7387-9394-b393801d2d3b, flags 0, LockIndex 1
+ 244.256    PUT _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/exit with acquire: 200 true
+ 244.282    key _rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/exit = b'0', session 05825d33-83f2-7387-9394-b393801d2d3b, flags 0, LockIndex 1
+ 244.285    CLI| '==> f: finished with exit code 0'
+ 247.302    CLI| '1 / 1 node(s) completed / acknowledged'
+ 247.346    session - 05825d33-83f2-7387-9394-b393801d2d3b
+ 247.346    gone: 4 keys, ['_rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/ack', '_rexec/05825d33-83f2-7387-9394-b393801d2d3b/f/exit'] ...
+ 247.425    exit code 0 after 5.3 s
+ 247.425 === the CLI: an exit that is no number
+ 247.757    session + {"ID": "c6474d50-e45e-cbe4-c0b6-6082078cfb1e", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 818, "ModifyIndex": 818}
+ 247.787    key _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/job = b'{"Command":"hostname","Wait":3000000000}', session c6474d50-e45e-cbe4-c0b6-6082078cfb1e, flags 0, LockIndex 1
+ 248.395    PUT _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/ack with acquire: 200 true
+ 248.426    key _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/ack = b'', session c6474d50-e45e-cbe4-c0b6-6082078cfb1e, flags 0, LockIndex 1
+ 248.714    PUT _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/out/00000 with acquire: 200 true
+ 248.728    CLI| '    f: first'
+ 248.728    CLI| '    f:'
+ 248.751    key _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/out/00000 = b'first\n', session c6474d50-e45e-cbe4-c0b6-6082078cfb1e, flags 0, LockIndex 1
+ 249.031    PUT _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/exit with acquire: 200 true
+ 249.054    CLI| 'Failed to parse exit code \'abc\': strconv.ParseInt: parsing "abc": invalid syntax'
+ 249.060    key _rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/exit = b'abc', session c6474d50-e45e-cbe4-c0b6-6082078cfb1e, flags 0, LockIndex 1
+ 254.737    CLI| '0 / 1 node(s) completed / acknowledged'
+ 254.769    session - c6474d50-e45e-cbe4-c0b6-6082078cfb1e
+ 254.769    gone: 4 keys, ['_rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/ack', '_rexec/c6474d50-e45e-cbe4-c0b6-6082078cfb1e/f/exit'] ...
+ 254.882    exit code 2 after 7.5 s
+ 254.882 === the CLI: an exit of -1 and one of 300
+ 255.182    session + {"ID": "21452ad5-7e11-e46a-82fa-3aab6ee1d25b", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 829, "ModifyIndex": 829}
+ 255.182    key _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/job = b'{"Command":"hostname","Wait":3000000000}', session 21452ad5-7e11-e46a-82fa-3aab6ee1d25b, flags 0, LockIndex 1
+ 255.798    PUT _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/f/ack with acquire: 200 true
+ 255.828    key _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/f/ack = b'', session 21452ad5-7e11-e46a-82fa-3aab6ee1d25b, flags 0, LockIndex 1
+ 256.024    PUT _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/f/exit with acquire: 200 true
+ 256.046    CLI| '==> f: finished with exit code -1'
+ 256.051    key _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/f/exit = b'-1', session 21452ad5-7e11-e46a-82fa-3aab6ee1d25b, flags 0, LockIndex 1
+ 256.246    PUT _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/g/ack with acquire: 200 true
+ 256.441    key _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/g/ack = b'', session 21452ad5-7e11-e46a-82fa-3aab6ee1d25b, flags 0, LockIndex 1
+ 256.634    PUT _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/g/exit with acquire: 200 true
+ 256.655    CLI| '==> g: finished with exit code 300'
+ 256.658    key _rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/g/exit = b'300', session 21452ad5-7e11-e46a-82fa-3aab6ee1d25b, flags 0, LockIndex 1
+ 259.671    CLI| '2 / 2 node(s) completed / acknowledged'
+ 259.704    session - 21452ad5-7e11-e46a-82fa-3aab6ee1d25b
+ 259.704    gone: 5 keys, ['_rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/f/ack', '_rexec/21452ad5-7e11-e46a-82fa-3aab6ee1d25b/f/exit'] ...
+ 259.831    exit code 2 after 4.9 s
+ 259.832 === the CLI: keys that mean nothing
+ 260.172    session + {"ID": "e70c156f-c44b-df6c-78f9-66142e2b7e7f", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 837, "ModifyIndex": 837}
+ 260.209    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/job = b'{"Command":"hostname","Wait":3000000000}', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 260.810    PUT _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/ack with acquire: 200 true
+ 260.846    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/ack = b'', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 261.028    PUT _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/bogus with acquire: 200 true
+ 261.049    CLI| "Unknown key 'f/bogus', ignoring."
+ 261.068    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/bogus = b'x', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 261.255    PUT _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/loose with acquire: 200 true
+ 261.265    CLI| "Unknown key 'loose', ignoring."
+ 261.273    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/loose = b'x', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 261.471    PUT _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/out/zz with acquire: 200 true
+ 261.498    CLI| '    f: zz'
+ 261.498    CLI| '    f:'
+ 261.518    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/out/zz = b'zz\n', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 261.696    PUT _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/out/00001/deep with acquire: 200 true
+ 261.714    CLI| '    f: deep'
+ 261.714    CLI| '    f:'
+ 261.731    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/out/00001/deep = b'deep\n', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 261.918    PUT _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/exit with acquire: 200 true
+ 261.936    CLI| '==> f: finished with exit code 0'
+ 261.953    key _rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/exit = b'0', session e70c156f-c44b-df6c-78f9-66142e2b7e7f, flags 0, LockIndex 1
+ 264.948    CLI| '1 / 1 node(s) completed / acknowledged'
+ 264.999    session - e70c156f-c44b-df6c-78f9-66142e2b7e7f
+ 264.999    gone: 7 keys, ['_rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/ack', '_rexec/e70c156f-c44b-df6c-78f9-66142e2b7e7f/f/bogus'] ...
+ 265.081    exit code 0 after 5.2 s
+ 265.081 === the CLI: a text without a line feed, bytes, escapes of a terminal
+ 265.375    session + {"ID": "4d0d98bd-66e8-82ca-2ebe-0769f8855982", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 847, "ModifyIndex": 847}
+ 265.418    key _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/job = b'{"Command":"hostname","Wait":3000000000}', session 4d0d98bd-66e8-82ca-2ebe-0769f8855982, flags 0, LockIndex 1
+ 266.018    PUT _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/ack with acquire: 200 true
+ 266.045    key _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/ack = b'', session 4d0d98bd-66e8-82ca-2ebe-0769f8855982, flags 0, LockIndex 1
+ 266.246    PUT _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/out/00000 with acquire: 200 true
+ 266.266    CLI| '    f: no end'
+ 266.270    key _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/out/00000 = b'no end', session 4d0d98bd-66e8-82ca-2ebe-0769f8855982, flags 0, LockIndex 1
+ 266.463    PUT _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/out/00001 with acquire: 200 true
+ 266.487    CLI| '    f: a\\xff\x00b'
+ 266.487    CLI| '    f:'
+ 266.490    key _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/out/00001 = b'a\xff\x00b\n', session 4d0d98bd-66e8-82ca-2ebe-0769f8855982, flags 0, LockIndex 1
+ 266.682    PUT _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/out/00002 with acquire: 200 true
+ 266.695    CLI| '    f: \x1b[31mred\x1b[0m'
+ 266.695    CLI| '    f:'
+ 266.706    key _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/out/00002 = b'\x1b[31mred\x1b[0m\n', session 4d0d98bd-66e8-82ca-2ebe-0769f8855982, flags 0, LockIndex 1
+ 266.896    PUT _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/exit with acquire: 200 true
+ 266.920    CLI| '==> f: finished with exit code 0'
+ 266.925    key _rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/exit = b'0', session 4d0d98bd-66e8-82ca-2ebe-0769f8855982, flags 0, LockIndex 1
+ 269.932    CLI| '1 / 1 node(s) completed / acknowledged'
+ 269.956    session - 4d0d98bd-66e8-82ca-2ebe-0769f8855982
+ 269.956    gone: 6 keys, ['_rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/ack', '_rexec/4d0d98bd-66e8-82ca-2ebe-0769f8855982/f/exit'] ...
+ 270.058    exit code 0 after 5.0 s
+ 270.058 === the CLI: names of nodes with a blank and with a slash
+ 270.348    session + {"ID": "8017a3fc-b9a9-6142-d3f3-3265bffef9c7", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 857, "ModifyIndex": 857}
+ 270.348    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/job = b'{"Command":"hostname","Wait":3000000000}', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 270.835 load 26.18, a sleep of 100 ms late by up to 48 ms
+ 270.958    PUT _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/x%20y/ack with acquire: 200 true
+ 270.977    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/x y/ack = b'', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 271.182    PUT _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/x%20y/out/00000 with acquire: 200 true
+ 271.208    CLI| '    x y: t'
+ 271.208    CLI| '    x y:'
+ 271.222    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/x y/out/00000 = b't\n', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 271.416    PUT _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/x%20y/exit with acquire: 200 true
+ 271.428    CLI| '==> x y: finished with exit code 0'
+ 271.449    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/x y/exit = b'0', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 271.631    PUT _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/ack with acquire: 200 true
+ 271.677    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/ack = b'', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 271.857    PUT _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/out/00000 with acquire: 200 true
+ 271.873    CLI| '    a/b: t'
+ 271.873    CLI| '    a/b:'
+ 271.874    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/out/00000 = b't\n', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 272.071    PUT _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/exit with acquire: 200 true
+ 272.094    CLI| '==> a/b: finished with exit code 0'
+ 272.131    key _rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/exit = b'0', session 8017a3fc-b9a9-6142-d3f3-3265bffef9c7, flags 0, LockIndex 1
+ 275.099    CLI| '2 / 2 node(s) completed / acknowledged'
+ 275.128    session - 8017a3fc-b9a9-6142-d3f3-3265bffef9c7
+ 275.128    gone: 7 keys, ['_rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/ack', '_rexec/8017a3fc-b9a9-6142-d3f3-3265bffef9c7/a/b/exit'] ...
+ 275.267    exit code 0 after 5.2 s

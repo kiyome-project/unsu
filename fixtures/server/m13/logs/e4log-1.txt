@@ -1,0 +1,305 @@
+   0.068 === plain: -log-file=/log/a.log
+   1.482 === noext: -log-file=/log/agent
+   2.788 === slash: -log-file=/log/d/  ; before: mkdir /log/d
+   6.274 === dir: -log-file=/log/d  ; before: mkdir /log/d
+   8.294 === missing: -log-file=/log/new/deep/a.log
+   9.728 === missingdir: -log-file=/log/new/
+  11.960 === there: -log-file=/log/a.log  ; before: echo an old line >/log/a.log; chmod 640 /log/a.log; echo older >/log/a-1700000000000000000.log
+  23.152    plain, 9 s after the start:
+           | 12:08:18.
+           | -rw-r----- root:root 11980 /log/a.log | 103 lines | first: 2026-12-31T12:07:56.532Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:08.990Z [DEBUG] agent: Node info in sync
+  23.301    plain, stdout and stderr: 123 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  24.108    in the file and not on stdout: 0; on stdout and not in the file: ['==> Starting Consul agent...', "               Version: '2.1.1'", "            Build Date: '2026-11-30 11:31:51 +0000 UTC'", "               Node ID: '00000000-0000-4000-8000-000000000901'", "             Node name: 'plain'", "            Datacenter: 'dc1' (Segment: '<all>')", '                Server: true (Bootstrap: true)', '           Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 85', '          Cluster Addr: 10.92.153.11 (LAN: 8301, WAN: 8302)', '     Gossip Encryption: false', '      Auto-Encrypt-TLS: false', '           ACL Enabled: false', '     Reporting Enabled: false', '    ACL Default Policy: allow', '             HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Vers', '              gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2', '      Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify H', '', '==> Log data will now stream in as it occurs:', '']
+  24.108 --- the file is moved away while it runs, then SIGHUP, then a reload with another log_file, then a restart
+  26.039    plain, the file moved, one request:
+           | 12:08:20.
+           | -rw-r----- root:root 12358 /log/old/a.log | 106 lines | first: 2026-12-31T12:07:56.532Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:19.622Z [DEBUG] agent: warning: response content-type header not explicit
+           | drwxr-xr-x root /log/old
+  26.039 === HUP to plain
+  27.791    plain, after SIGHUP and a request:
+           | 12:08:22.
+           | -rw-r----- root:root 13209 /log/old/a.log | 115 lines | first: 2026-12-31T12:07:56.532Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:21.524Z [DEBUG] agent: warning: response content-type header not explicit
+           | drwxr-xr-x root /log/old
+  28.455    noext, 9 s after the start:
+           | 12:08:23.
+           | -rw-r----- root:root 12372 /log/agent | 107 lines | first: 2026-12-31T12:07:57.973Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:09.809Z [DEBUG] agent: Node info in sync
+  28.722    noext, stdout and stderr: 127 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  30.218 load 25.31, a sleep of 100 ms late by up to 4 ms
+  30.250    slash, 9 s after the start:
+           | 12:08:25.
+           | -rw-r----- root:root 12871 /log/d/consul.log | 111 lines | first: 2026-12-31T12:08:01.513Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:19.001Z [DEBUG] agent: Node info in sync
+           | drwxr-xr-x root /log/d
+  30.418    slash, stdout and stderr: 131 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  30.700    dir has ended, exit code 1
+  30.818    dir, stdout and stderr: 1 lines; ==> Failed to setup logging: open /log/d: is a directory
+           log| ==> Failed to setup logging: open /log/d: is a directory
+  31.089    missing has ended, exit code 1
+  31.204    missing, stdout and stderr: 1 lines; ==> Failed to setup logging: open /log/new/deep/a.log: no such file or directory
+           log| ==> Failed to setup logging: open /log/new/deep/a.log: no such file or directory
+  31.481    missingdir has ended, exit code 1
+  31.623    missingdir, stdout and stderr: 1 lines; ==> Failed to setup logging: open /log/new/consul.log: no such file or directory
+           log| ==> Failed to setup logging: open /log/new/consul.log: no such file or directory
+  32.298    there, 9 s after the start:
+           | 12:08:27.
+           | -rw-r--r-- root:root 6 /log/a-1700000000000000000.log | 1 lines | first: older | last: older
+           | -rw-r----- root:root 11864 /log/a.log | 104 lines | first: an old line | last: 2026-12-31T12:08:20.381Z [DEBUG] agent: Node info in sync
+  32.458    there, stdout and stderr: 123 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  37.134 === therebig: -log-file=/log/a.log -log-rotate-bytes=9000  ; before: head -c 9500 /dev/zero | tr '\0' x >/log/a.log; echo >>/log/a.log
+  39.296 === thereold: -log-file=/log/a.log -log-rotate-duration=1h  ; before: echo an old line >/log/a.log; touch -d '2026-01-01 00:00' /log/a.log
+  40.618 === dirgone: -log-file=/log/d/a.log -log-rotate-bytes=9000  ; before: mkdir /log/d
+  42.302 === dots: -log-file=/log/a.b.log
+  43.976 === relative: -log-file=rel.log  ; before: cd /log
+  45.918 === json: -log-file=/log/a.log -log-json
+  47.277 === jsonkey:  {"log_file": "/log/a.log", "log_json": true}
+  58.533    therebig, 9 s after the start:
+           | 12:08:53.
+           | -rw-r--r-- root:root 18577 /log/a-1798718922251455028.log | 79 lines | first: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | last: 2026-12-31T12:08:42.222Z [DEBUG] connect.ca.consul: consul CA provider configured: id=fb:5
+           | -rw-r----- root:root 3513 /log/a.log | 30 lines | first: 2026-12-31T12:08:42.251Z [INFO]  connect.ca: updated root certificates from primary datacenter | last: 2026-12-31T12:08:46.005Z [DEBUG] agent: Node info in sync
+  58.700    therebig, stdout and stderr: 128 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  59.255    thereold, 9 s after the start:
+           | 12:08:54.
+           | -rw-r--r-- root:root 12432 /log/a.log | 108 lines | first: an old line | last: 2026-12-31T12:08:48.623Z [DEBUG] agent: Node info in sync
+  59.392    thereold, stdout and stderr: 127 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  59.974    dirgone, 9 s after the start:
+           | 12:08:54.
+           | -rw-r----- root:root 9067 /log/d/a-1798718926221912107.log | 79 lines | first: 2026-12-31T12:08:37.494Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:46.221Z [INFO]  agent.leader: started routine: routine="intermediate cert
+           | -rw-r----- root:root 2916 /log/d/a.log | 23 lines | first: 2026-12-31T12:08:46.221Z [INFO]  agent.leader: started routine: routine="CA root pruning" | last: 2026-12-31T12:08:49.026Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+           | drwxr-xr-x root /log/d
+  60.161    dirgone, stdout and stderr: 122 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  60.161 --- its directory goes, so it cannot turn over
+  60.306 load 33.71, a sleep of 100 ms late by up to 16 ms
+  60.939 dirgone: GET /v1/status/leader -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '"10.92.153.20:8300"'
+  61.256    dirgone, after 60 requests:
+           | 12:08:56.
+  61.396    dirgone, stdout and stderr: 305 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  62.607    dirgone, the directory is there again, 60 more:
+           | 12:08:57.
+           | drwxr-xr-x root /log/d
+  63.066    dots, 9 s after the start:
+           | 12:08:58.
+           | -rw-r----- root:root 12302 /log/a.b.log | 106 lines | first: 2026-12-31T12:08:39.228Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:50.047Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+  63.221    dots, stdout and stderr: 126 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  65.594    relative, 9 s after the start:
+           | 12:08:58.
+           | -rw-r----- root:root 12091 /log/rel.log | 104 lines | first: 2026-12-31T12:08:41.192Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:08:55.521Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+  65.811    relative, stdout and stderr: 124 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  66.365    json, 9 s after the start:
+           | 12:09:01.
+           | -rw-r----- root:root 17863 /log/a.log | 105 lines | first: {"@level":"warn","@message":"BootstrapExpect is set to 1; this is the same as Bootstrap mode.","@module":"agen | last: {"@level":"error","@message":"Failed to reconcile current state with the desired state","@
+  67.092    json, stdout and stderr: 105 lines; {"@level":"warn","@message":"BootstrapExpect is set to 1; this is the same as Bootstrap mode.","@module":"agent","@timestamp":"2026-12-31T12:08:42.554890Z"} || {"@level":"warn","@message":"bootstrap = true: do not enable unless necessary","@module":"agent","@timestamp":"2026-12-31T12:08:42.555120Z"} || {"@level":"debug","@message":"switching server","@module":"agent.grpc.balancer","@timestamp":"2026-12-31T12:08:42.569133Z","from":null,"target":"consul://dc1.00
+  67.843    jsonkey, 9 s after the start:
+           | 12:09:02.
+           | -rw-r----- root:root 17710 /log/a.log | 104 lines | first: {"@level":"warn","@message":"BootstrapExpect is set to 1; this is the same as Bootstrap mode.","@module":"agen | last: {"@level":"debug","@message":"Node info in sync","@module":"agent","@timestamp":"2026-12-3
+  68.039    jsonkey, stdout and stderr: 104 lines; {"@level":"warn","@message":"BootstrapExpect is set to 1; this is the same as Bootstrap mode.","@module":"agent","@timestamp":"2026-12-31T12:08:44.308373Z"} || {"@level":"warn","@message":"bootstrap = true: do not enable unless necessary","@module":"agent","@timestamp":"2026-12-31T12:08:44.308517Z"} || {"@level":"debug","@message":"switching server","@module":"agent.grpc.balancer","@timestamp":"2026-12-31T12:08:44.321775Z","from":null,"target":"consul://dc1.00
+  68.039 --- a reload with another log_file, log_json, sizes
+  68.459 jsonkey: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  69.402    jsonkey, after the reload:
+           | 12:09:04.
+           | -rw-r----- root:root 24417 /log/a.log | 141 lines | first: {"@level":"warn","@message":"BootstrapExpect is set to 1; this is the same as Bootstrap mode.","@module":"agen | last: {"@level":"debug","@message":"warning: response content-type header not explicitly set.","
+  73.826 === bytes: -log-file=/log/a.log -log-rotate-bytes=3000
+  75.655 === bytes0: -log-file=/log/a.log -log-rotate-bytes=3000 -log-rotate-max-files=0  ; before: echo older >/log/a-1700000000000000000.log
+  76.965 === bytes2: -log-file=/log/a.log -log-rotate-bytes=3000 -log-rotate-max-files=2  ; before: echo older >/log/a-1700000000000000000.log; echo other >/log/a-b.log; echo x >/log/a2.log
+  78.270 === bytes-1: -log-file=/log/a.log -log-rotate-bytes=3000 -log-rotate-max-files=-1  ; before: echo older >/log/a-1700000000000000000.log
+  79.583 === bytes1: -log-file=/log/a.log -log-rotate-bytes=1 -log-rotate-max-files=3
+  81.524 === bytesminus: -log-file=/log/a.log -log-rotate-bytes=-5
+  83.170 === time: -log-file=/log/a.log -log-rotate-duration=4s
+  90.358 load 38.24, a sleep of 100 ms late by up to 5 ms
+  94.246    bytes, 9 s after the start:
+           | 12:09:28.
+           | -rw-r----- root:root 3026 /log/a-1798718951102563669.log | 27 lines | first: 2026-12-31T12:09:10.980Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:09:11.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/d
+           | -rw-r----- root:root 3123 /log/a-1798718958519419232.log | 29 lines | first: 2026-12-31T12:09:11.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/expor | last: 2026-12-31T12:09:18.518Z [DEBUG] agent.server.controller-runtime: controller running: cont
+           | -rw-r----- root:root 3025 /log/a-1798718958624926690.log | 21 lines | first: 2026-12-31T12:09:18.519Z [DEBUG] agent.server.controller-runtime: priming caches: controller=consul.io/reaper- | last: 2026-12-31T12:09:18.624Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error
+           | -rw-r----- root:root 3071 /log/a-1798718958631897543.log | 18 lines | first: 2026-12-31T12:09:18.624Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA | last: 2026-12-31T12:09:18.631Z [DEBUG] agent.server.api_gateway_controller: rewatching controlle
+           | -rw-r----- root:root 2402 /log/a.log | 20 lines | first: 2026-12-31T12:09:18.631Z [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: cont | last: 2026-12-31T12:09:22.476Z [DEBUG] agent: Node info in sync
+  94.401    bytes, stdout and stderr: 135 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+           log| 2026-12-31T12:09:18.624Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=1 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate m
+           log| 2026-12-31T12:09:18.624Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=2 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate m
+           log| 2026-12-31T12:09:18.627Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=3 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate m
+           log| 2026-12-31T12:09:18.628Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=4 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate m
+  95.662    bytes, after 30 requests:
+           | 12:09:30.
+           | -rw-r----- root:root 3026 /log/a-1798718951102563669.log | 27 lines | first: 2026-12-31T12:09:10.980Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:09:11.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/d
+           | -rw-r----- root:root 3123 /log/a-1798718958519419232.log | 29 lines | first: 2026-12-31T12:09:11.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/expor | last: 2026-12-31T12:09:18.518Z [DEBUG] agent.server.controller-runtime: controller running: cont
+           | -rw-r----- root:root 3025 /log/a-1798718958624926690.log | 21 lines | first: 2026-12-31T12:09:18.519Z [DEBUG] agent.server.controller-runtime: priming caches: controller=consul.io/reaper- | last: 2026-12-31T12:09:18.624Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error
+           | -rw-r----- root:root 3071 /log/a-1798718958631897543.log | 18 lines | first: 2026-12-31T12:09:18.624Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA | last: 2026-12-31T12:09:18.631Z [DEBUG] agent.server.api_gateway_controller: rewatching controlle
+           | -rw-r----- root:root 3031 /log/a-1798718969515495037.log | 25 lines | first: 2026-12-31T12:09:18.631Z [DEBUG] agent.server.api_gateway_controller: rewatching controller subscription: cont | last: 2026-12-31T12:09:29.515Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 3022 /log/a-1798718969572168033.log | 24 lines | first: 2026-12-31T12:09:29.515Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:09:29.572Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 3027 /log/a-1798718969631624226.log | 24 lines | first: 2026-12-31T12:09:29.572Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:09:29.631Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 3029 /log/a-1798718969688254046.log | 24 lines | first: 2026-12-31T12:09:29.631Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:09:29.688Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 1642 /log/a.log | 13 lines | first: 2026-12-31T12:09:29.688Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:09:29.712Z [DEBUG] agent: warning: response content-type header not explicit
+  96.384    bytes0, 9 s after the start:
+           | 12:09:31.
+           | -rw-r--r-- root:root 6 /log/a-1700000000000000000.log | 1 lines | first: older | last: older
+           | -rw-r----- root:root 3020 /log/a-1798718952234473282.log | 27 lines | first: 2026-12-31T12:09:12.117Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:09:12.234Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/m
+           | -rw-r----- root:root 3133 /log/a-1798718957577274978.log | 29 lines | first: 2026-12-31T12:09:12.234Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/parti | last: 2026-12-31T12:09:17.577Z [DEBUG] agent.server.controller-runtime: controller running: cont
+           | -rw-r----- root:root 3022 /log/a-1798718957703196633.log | 24 lines | first: 2026-12-31T12:09:17.577Z [DEBUG] agent.server.controller-runtime: priming caches: controller=consul.io/exporte | last: 2026-12-31T12:09:17.703Z [INFO]  agent.leader: started routine: routine="virtual IP versio
+           | -rw-r----- root:root 2811 /log/a.log | 23 lines | first: 2026-12-31T12:09:17.703Z [INFO]  agent.leader: started routine: routine="config entry controllers" | last: 2026-12-31T12:09:25.481Z [DEBUG] agent: Node info in sync
+  96.652    bytes0, stdout and stderr: 123 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  97.274    bytes2, 9 s after the start:
+           | 12:09:32.
+           | -rw-r----- root:root 3006 /log/a-1798718959841163398.log | 24 lines | first: 2026-12-31T12:09:19.719Z [DEBUG] agent.server.controller-runtime: priming caches: controller=consul.io/reaper- | last: 2026-12-31T12:09:19.841Z [INFO]  agent.leader: started routine: routine="CA root expiratio
+           | -rw-r--r-- root:root 6 /log/a-b.log | 1 lines | first: other | last: other
+           | -rw-r----- root:root 3013 /log/a.log | 25 lines | first: 2026-12-31T12:09:19.841Z [INFO]  agent.leader: started routine: routine="CA signing expiration metric" | last: 2026-12-31T12:09:28.395Z [DEBUG] agent: Node info in sync
+           | -rw-r--r-- root:root 2 /log/a2.log | 1 lines | first: x | last: x
+  97.386    bytes2, stdout and stderr: 124 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+  98.466    bytes2, after 30 requests:
+           | 12:09:33.
+           | -rw-r----- root:root 3026 /log/a-1798718972648380548.log | 24 lines | first: 2026-12-31T12:09:32.603Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:09:32.640Z [DEBUG] agent: warning: response content-type header not explicit
+           | -rw-r--r-- root:root 6 /log/a-b.log | 1 lines | first: other | last: other
+           | -rw-r----- root:root 2274 /log/a.log | 18 lines | first: 2026-12-31T12:09:32.648Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:09:32.676Z [DEBUG] agent: warning: response content-type header not explicit
+           | -rw-r--r-- root:root 2 /log/a2.log | 1 lines | first: x | last: x
+  98.466 --- the process alone starts again, the files stay: a second consul in the container writes to the same name
+ 104.840    it ended with 0: 'otocol=http\n2026-12-31T12:09:39.788Z [INFO]  agent: Waiting for endpoints to shut down\n2026-12-31T12:09:39.788Z [INFO]  agent: Endpoints down\n2026-12-31T12:09:39.788Z [INFO]  agent: Exit code: code=0\n'
+ 105.239    bytes2, after it:
+           | 12:09:40.
+           | -rw-r----- root:root 3026 /log/a-1798718972648380548.log | 24 lines | first: 2026-12-31T12:09:32.603Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:09:32.640Z [DEBUG] agent: warning: response content-type header not explicit
+           | -rw-r--r-- root:root 6 /log/a-b.log | 1 lines | first: other | last: other
+           | -rw-r----- root:root 6219 /log/a.log | 61 lines | first: 2026-12-31T12:09:32.648Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:09:39.788Z [INFO]  agent: Exit code: code=0
+           | -rw-r--r-- root:root 2 /log/a2.log | 1 lines | first: x | last: x
+ 105.624    bytes-1, 9 s after the start:
+           | 12:09:40.
+           | -rw-r----- root:root 1012 /log/a.log | 9 lines | first: 2026-12-31T12:09:23.994Z [DEBUG] agent.server.cert-manager: CA config watch fired - updating auto TLS server n | last: 2026-12-31T12:09:29.719Z [DEBUG] agent: Node info in sync
+ 105.779    bytes-1, stdout and stderr: 133 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 106.793    bytes-1, after 30 requests:
+           | 12:09:41.
+           | -rw-r----- root:root 243 /log/a.log | 2 lines | first: 2026-12-31T12:09:41.072Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent | last: 2026-12-31T12:09:41.072Z [DEBUG] agent: warning: response content-type header not explicit
+ 107.295    bytes1, 9 s after the start:
+           | 12:09:42.
+           | -rw-r----- root:root 57 /log/a-1798718966930576181.log | 1 lines | first: 2026-12-31T12:09:26.930Z [INFO]  agent: Synced node info | last: 2026-12-31T12:09:26.930Z [INFO]  agent: Synced node info
+           | -rw-r----- root:root 58 /log/a-1798718969647361898.log | 1 lines | first: 2026-12-31T12:09:26.930Z [DEBUG] agent: Node info in sync | last: 2026-12-31T12:09:26.930Z [DEBUG] agent: Node info in sync
+           | -rw-r----- root:root 114 /log/a-1798718969647641439.log | 1 lines | first: 2026-12-31T12:09:29.647Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHea | last: 2026-12-31T12:09:29.647Z [DEBUG] agent: Skipping remote check since it is managed automati
+           | -rw-r----- root:root 58 /log/a.log | 1 lines | first: 2026-12-31T12:09:29.647Z [DEBUG] agent: Node info in sync | last: 2026-12-31T12:09:29.647Z [DEBUG] agent: Node info in sync
+ 107.476    bytes1, stdout and stderr: 123 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 108.549    bytes1, after 30 requests:
+           | 12:09:43.
+           | -rw-r----- root:root 127 /log/a-1798718982768163967.log | 1 lines | first: 2026-12-31T12:09:42.761Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:09:42.761Z [DEBUG] agent: warning: response content-type header not explicit
+           | -rw-r----- root:root 135 /log/a-1798718982768574675.log | 1 lines | first: 2026-12-31T12:09:42.767Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:09:42.767Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/se
+           | -rw-r----- root:root 116 /log/a-1798718982768792150.log | 1 lines | first: 2026-12-31T12:09:42.768Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent | last: 2026-12-31T12:09:42.768Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 127 /log/a.log | 1 lines | first: 2026-12-31T12:09:42.768Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:09:42.768Z [DEBUG] agent: warning: response content-type header not explicit
+ 109.179    bytesminus, 9 s after the start:
+           | 12:09:44.
+           | -rw-r----- root:root 12196 /log/a.log | 105 lines | first: 2026-12-31T12:09:18.467Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:09:29.309Z [DEBUG] agent: Node info in sync
+ 109.302    bytesminus, stdout and stderr: 125 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 109.838    time, 9 s after the start:
+           | 12:09:44.
+           | -rw-r----- root:root 4313 /log/a-1798718963978332505.log | 40 lines | first: 2026-12-31T12:09:19.837Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:09:22.977Z [DEBUG] agent.server.cert-manager: CA has not finished initializi
+           | -rw-r----- root:root 6946 /log/a-1798718970298977398.log | 56 lines | first: 2026-12-31T12:09:23.978Z [DEBUG] agent.server.cert-manager: CA has not finished initializing | last: 2026-12-31T12:09:26.149Z [INFO]  agent.server: federation state anti-entropy synced
+           | -rw-r----- root:root 715 /log/a.log | 7 lines | first: 2026-12-31T12:09:30.298Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHea | last: 2026-12-31T12:09:31.886Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+ 110.019    time, stdout and stderr: 123 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 115.991    time, after 30 requests:
+           | 12:09:50.
+           | -rw-r----- root:root 4313 /log/a-1798718963978332505.log | 40 lines | first: 2026-12-31T12:09:19.837Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:09:22.977Z [DEBUG] agent.server.cert-manager: CA has not finished initializi
+           | -rw-r----- root:root 6946 /log/a-1798718970298977398.log | 56 lines | first: 2026-12-31T12:09:23.978Z [DEBUG] agent.server.cert-manager: CA has not finished initializing | last: 2026-12-31T12:09:26.149Z [INFO]  agent.server: federation state anti-entropy synced
+           | -rw-r----- root:root 715 /log/a-1798718985127506724.log | 7 lines | first: 2026-12-31T12:09:30.298Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHea | last: 2026-12-31T12:09:31.886Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+           | -rw-r----- root:root 11351 /log/a.log | 90 lines | first: 2026-12-31T12:09:45.127Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:09:45.324Z [DEBUG] agent: warning: response content-type header not explicit
+ 120.430 load 32.87, a sleep of 100 ms late by up to 25 ms
+ 122.640 === time1ns: -log-file=/log/a.log -log-rotate-duration=1ns -log-rotate-max-files=3
+ 124.069 === time0: -log-file=/log/a.log -log-rotate-duration=0s
+ 125.442 === timeminus: -log-file=/log/a.log -log-rotate-duration=-1s
+ 126.845 === timebad: -log-file=/log/a.log {"log_rotate_duration": "x"}
+ 129.039 === keys:  {"log_file": "/log/k.log", "log_rotate_bytes": 3000, "log_rotate_max_files": 1, "log_rotate_duration": "1h"}
+ 130.522 === both: -log-file=/log/flag.log {"log_file": "/log/file.log", "log_rotate_bytes": 3000}
+ 132.453 === nofile: -log-rotate-bytes=3000 -log-rotate-duration=4s
+ 144.184    time1ns, 9 s after the start:
+           | 12:10:19.
+           | -rw-r----- root:root 57 /log/a-1798719013960398168.log | 1 lines | first: 2026-12-31T12:10:11.252Z [INFO]  agent: Synced node info | last: 2026-12-31T12:10:11.252Z [INFO]  agent: Synced node info
+           | -rw-r----- root:root 114 /log/a-1798719013960670569.log | 1 lines | first: 2026-12-31T12:10:13.958Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHea | last: 2026-12-31T12:10:13.958Z [DEBUG] agent: Skipping remote check since it is managed automati
+           | -rw-r----- root:root 58 /log/a-1798719013960764681.log | 1 lines | first: 2026-12-31T12:10:13.960Z [DEBUG] agent: Node info in sync | last: 2026-12-31T12:10:13.960Z [DEBUG] agent: Node info in sync
+           | -rw-r----- root:root 58 /log/a.log | 1 lines | first: 2026-12-31T12:10:13.960Z [DEBUG] agent: Node info in sync | last: 2026-12-31T12:10:13.960Z [DEBUG] agent: Node info in sync
+ 144.350    time1ns, stdout and stderr: 123 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 145.511    time1ns, after 30 requests:
+           | 12:10:20.
+           | -rw-r----- root:root 127 /log/a-1798719019703460623.log | 1 lines | first: 2026-12-31T12:10:19.693Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:10:19.693Z [DEBUG] agent: warning: response content-type header not explicit
+           | -rw-r----- root:root 135 /log/a-1798719019703811974.log | 1 lines | first: 2026-12-31T12:10:19.703Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/self from=10.92.153.1: | last: 2026-12-31T12:10:19.703Z [DEBUG] agent.http: Request finished: method=GET url=/v1/agent/se
+           | -rw-r----- root:root 116 /log/a-1798719019704022214.log | 1 lines | first: 2026-12-31T12:10:19.703Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/agent | last: 2026-12-31T12:10:19.703Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 127 /log/a.log | 1 lines | first: 2026-12-31T12:10:19.703Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:10:19.703Z [DEBUG] agent: warning: response content-type header not explicit
+ 146.019    time0, 9 s after the start:
+           | 12:10:20.
+           | -rw-r----- root:root 12073 /log/a.log | 104 lines | first: 2026-12-31T12:10:00.831Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:10:09.844Z [DEBUG] agent: Node info in sync
+ 146.193    time0, stdout and stderr: 124 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 146.793    timeminus, 9 s after the start:
+           | 12:10:21.
+           | 106 files, the last nine
+           | -rw-r----- root:root 183 /log/a-1798719010404987823.log | 1 lines | first: 2026-12-31T12:10:10.355Z [DEBUG] agent.server.cert-manager: CA config watch fired - updating auto TLS server n | last: 2026-12-31T12:10:10.355Z [DEBUG] agent.server.cert-manager: CA config watch fired - updati
+           | -rw-r----- root:root 84 /log/a-1798719012684080851.log | 1 lines | first: 2026-12-31T12:10:10.404Z [INFO]  agent.server: federation state anti-entropy synced | last: 2026-12-31T12:10:10.404Z [INFO]  agent.server: federation state anti-entropy synced
+           | -rw-r----- root:root 115 /log/a-1798719012684263661.log | 1 lines | first: 2026-12-31T12:10:12.683Z [DEBUG] agent.server.cert-manager: got cache update event: correlationID=leaf error=< | last: 2026-12-31T12:10:12.683Z [DEBUG] agent.server.cert-manager: got cache update event: correl
+           | -rw-r----- root:root 199 /log/a-1798719014480285242.log | 1 lines | first: 2026-12-31T12:10:12.684Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired - updating auto TLS c | last: 2026-12-31T12:10:12.684Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+           | -rw-r----- root:root 114 /log/a-1798719014493270331.log | 1 lines | first: 2026-12-31T12:10:14.480Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHea | last: 2026-12-31T12:10:14.480Z [DEBUG] agent: Skipping remote check since it is managed automati
+           | -rw-r----- root:root 57 /log/a-1798719014762563525.log | 1 lines | first: 2026-12-31T12:10:14.493Z [INFO]  agent: Synced node info | last: 2026-12-31T12:10:14.493Z [INFO]  agent: Synced node info
+           | -rw-r----- root:root 114 /log/a-1798719014762701367.log | 1 lines | first: 2026-12-31T12:10:14.762Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHea | last: 2026-12-31T12:10:14.762Z [DEBUG] agent: Skipping remote check since it is managed automati
+           | -rw-r----- root:root 58 /log/a-1798719014762753733.log | 1 lines | first: 2026-12-31T12:10:14.762Z [DEBUG] agent: Node info in sync | last: 2026-12-31T12:10:14.762Z [DEBUG] agent: Node info in sync
+           | -rw-r----- root:root 58 /log/a.log | 1 lines | first: 2026-12-31T12:10:14.762Z [DEBUG] agent: Node info in sync | last: 2026-12-31T12:10:14.762Z [DEBUG] agent: Node info in sync
+ 146.923    timeminus, stdout and stderr: 125 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 147.143    timebad has ended, exit code 1
+ 147.232    timebad, stdout and stderr: 4 lines; ==> 1 error occurred: || 	* log_rotate_duration: invalid duration: "x": time: invalid duration "x" || 
+           log| 	* log_rotate_duration: invalid duration: "x": time: invalid duration "x"
+ 147.681    keys, 9 s after the start:
+           | 12:10:22.
+           | -rw-r----- root:root 3024 /log/k-1798719022189944805.log | 26 lines | first: 2026-12-31T12:10:14.821Z [INFO]  agent.leader: started routine: routine="CA root expiration metric" | last: 2026-12-31T12:10:22.189Z [DEBUG] agent.server.cert-manager: got cache update event: correl
+           | -rw-r----- root:root 199 /log/k.log | 1 lines | first: 2026-12-31T12:10:22.189Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired - updating auto TLS c | last: 2026-12-31T12:10:22.189Z [DEBUG] agent.server.cert-manager: leaf certificate watch fired -
+ 147.845    keys, stdout and stderr: 127 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 148.830    keys, after 30 requests:
+           | 12:10:23.
+           | -rw-r----- root:root 3027 /log/k-1798719023076322248.log | 24 lines | first: 2026-12-31T12:10:23.035Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:10:23.076Z [DEBUG] agent: warning: request content-type is not supported: re
+           | -rw-r----- root:root 2399 /log/k.log | 19 lines | first: 2026-12-31T12:10:23.076Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-pat | last: 2026-12-31T12:10:23.114Z [DEBUG] agent: warning: response content-type header not explicit
+ 149.359    both, 9 s after the start:
+           | 12:10:24.
+           | -rw-r----- root:root 3054 /log/flag-1798719007892824385.log | 27 lines | first: 2026-12-31T12:10:07.731Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:10:07.892Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/d
+           | -rw-r----- root:root 3153 /log/flag-1798719014188656081.log | 30 lines | first: 2026-12-31T12:10:07.892Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist | last: 2026-12-31T12:10:14.188Z [DEBUG] agent.server.controller-runtime: controller running: cont
+           | -rw-r----- root:root 3051 /log/flag-1798719014264793419.log | 24 lines | first: 2026-12-31T12:10:14.188Z [DEBUG] agent.server.controller-runtime: priming caches: controller=consul.io/reaper- | last: 2026-12-31T12:10:14.264Z [INFO]  agent.leader: started routine: routine="virtual IP versio
+           | -rw-r----- root:root 2494 /log/flag.log | 21 lines | first: 2026-12-31T12:10:14.264Z [INFO]  agent.leader: started routine: routine="config entry controllers" | last: 2026-12-31T12:10:20.025Z [DEBUG] agent: Node info in sync
+ 149.542    both, stdout and stderr: 122 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 150.061    nofile, 9 s after the start:
+           | 12:10:24.
+ 150.205    nofile, stdout and stderr: 120 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 150.486 load 32.37, a sleep of 100 ms late by up to 3 ms
+ 157.275 === forbidden: -log-file=/other/a.log  ; before: mkdir /other; chmod 555 /other; set -- su-exec consul consul "$@"; chmod -R 777 /consul; exec "$@" -config-dir=/consul/config
+ 158.514 === full: -log-file=/log/a.log  ; before: head -c 1040000 /dev/zero >/log/zero
+ 160.076 === device: -log-file=/dev/null
+ 170.646    forbidden has ended, exit code 1
+ 170.755    forbidden, stdout and stderr: 1 lines; ==> Failed to setup logging: open /other/a.log: permission denied
+           log| ==> Failed to setup logging: open /other/a.log: permission denied
+ 172.467    full, 9 s after the start:
+           | 12:10:46.
+           | -rw-r----- root:root 8192 /log/a.log | 71 lines | first: 2026-12-31T12:10:35.339Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:10:42.972Z [DEBUG] agent.server: feature-gate cache updated from committed F
+           | -rw-r--r-- root:root 1040000 /log/zero | 0 lines | first:  | last:
+ 172.657    full, stdout and stderr: 125 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 173.916 full: GET /v1/status/leader -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '"10.92.153.40:8300"'
+ 175.831    full, after 200 requests on a full disk:
+           | 12:10:49.
+           | -rw-r----- root:root 8192 /log/a.log | 71 lines | first: 2026-12-31T12:10:35.339Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:10:42.972Z [DEBUG] agent.server: feature-gate cache updated from committed F
+           | -rw-r--r-- root:root 1040000 /log/zero | 0 lines | first:  | last:
+ 175.992    full, stdout and stderr: 728 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 177.471    full, there is room again:
+           | 12:10:52.
+           | -rw-r----- root:root 15760 /log/a.log | 131 lines | first: 2026-12-31T12:10:35.339Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode. | last: 2026-12-31T12:10:51.808Z [DEBUG] agent: warning: response content-type header not explicit
+ 178.002    device, 9 s after the start:
+           | 12:10:52.
+ 178.176    device, stdout and stderr: 125 lines; ==> Starting Consul agent... ||                Version: '2.1.1' ||             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+           log| ==> Log data will now stream in as it occurs:
+ 180.576 load 30.21, a sleep of 100 ms late by up to 13 ms

@@ -1,0 +1,221 @@
+  12.472    the texts: ['k', 'K', '\\u212a', 's', '\\u017f', '\\xe9', 'e\\u0301', '5', '\\u0665', '_', '-', '\\x20', '\\xa0', '\\xdf', '\\u1e9e', '\\u03c3', '\\u03c2', '\\u03a3', '\\U0001f600', 'k\\nb', 'kb', '(empty)', '\\u2028', 'x*60', '\\u0131', '\\u0130', 'i']; all are there as tags: True, as service IDs: True
+  12.534    '^[[:Alpha:]]$'            refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `[:Alpha:]`
+  12.540    '^[[:foo:]]$'              refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `[:foo:]`
+  12.578    '^\\p{Script=Greek}$'      refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\p{Script=Greek}`
+  12.586    '^\\p{sc=Greek}$'          refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\p{sc=Greek}`
+  12.589    '^\\p{Alphabetic}$'        refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\p{Alphabetic}`
+  12.614    '^\\p{Emoji}$'             refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\p{Emoji}`
+  12.718    'k\\Z'                     refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\Z`
+  12.765    '(?x)^ k $'                refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?x`
+  12.770    '(?u)k'                    refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?u`
+  12.774    '(?-u)k'                   refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?-u`
+  12.780    '(?R)k'                    refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?R`
+  12.805    '(?P<é>k)'                 refused, 500 Invalid node filter: error parsing regexp: invalid named capture: `(?P<é>`
+  12.818    '(?=k)'                    refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?=`
+  12.822    '(?!k)'                    refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?!`
+  12.829    '(?<=k)b'                  refused, 500 Invalid node filter: error parsing regexp: invalid named capture: `(?<=k)b`
+  12.833    '(?>k)'                    refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?>`
+  12.838    '(?#c)k'                   refused, 500 Invalid node filter: error parsing regexp: invalid or unsupported Perl syntax: `(?#`
+  12.887    'x{1001}'                  refused, 500 Invalid node filter: error parsing regexp: invalid repeat count: `{1001}`
+  12.897    '(x{100}){11}'             refused, 500 Invalid node filter: error parsing regexp: invalid repeat count: `{11}`
+  12.902    '((x{10}){10}){11}'        refused, 500 Invalid node filter: error parsing regexp: invalid repeat count: `{11}`
+  12.907    'x{2,1}'                   refused, 500 Invalid node filter: error parsing regexp: invalid repeat count: `{2,1}`
+  12.934    'x**'                      refused, 500 Invalid node filter: error parsing regexp: invalid nested repetition operator: `**`
+  12.938    'x*+'                      refused, 500 Invalid node filter: error parsing regexp: invalid nested repetition operator: `*+`
+  12.943    'x++'                      refused, 500 Invalid node filter: error parsing regexp: invalid nested repetition operator: `++`
+  12.948    'x{2}{3}'                  refused, 500 Invalid node filter: error parsing regexp: invalid nested repetition operator: `{2}{3}`
+  12.960    '*'                        refused, 500 Invalid node filter: error parsing regexp: missing argument to repetition operator: `*`
+  12.965    '+k'                       refused, 500 Invalid node filter: error parsing regexp: missing argument to repetition operator: `+`
+  12.982    '(k'                       refused, 500 Invalid node filter: error parsing regexp: missing closing ): `(k`
+  12.992    'k)'                       refused, 500 Invalid node filter: error parsing regexp: unexpected ): `k)`
+  12.999    '\\C'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\C`
+  13.022    '\\E'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\E`
+  13.046    '\\u004b'                  refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\u`
+  13.052    '\\u{4b}'                  refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\u`
+  13.055    '\\U0000004b'              refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\U`
+  13.078    '\\1'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\1`
+  13.085    '\\8'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\8`
+  13.090    '\\cK'                     refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\c`
+  13.097    '\\e'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\e`
+  13.108    '^\\h$'                    refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\h`
+  13.112    '\\H'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\H`
+  13.119    '\\R'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\R`
+  13.124    '\\X'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\X`
+  13.128    '\\K'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\K`
+  13.131    '\\N'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\N`
+  13.149    '\\é'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\é`
+  13.154    '\\k'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\k`
+  13.186    'k\\'                      refused, 500 Invalid node filter: error parsing regexp: trailing backslash at end of expression: ``
+  13.194    '\\G'                      refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\G`
+  13.200    '\\pX'                     refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\pX`
+  13.204    '\\p{Foo}'                 refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\p{Foo}`
+  13.207    '\\p'                      refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `\p`
+  13.213    '\\x{110000}'              refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\x{110000`
+  13.216    '\\x{}'                    refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\x{}`
+  13.218    '\\xg'                     refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\xg`
+  13.233    '^[k--k]$'                 refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `k--`
+  13.259    '[]'                       refused, 500 Invalid node filter: error parsing regexp: missing closing ]: `[]`
+  13.265    '[^]'                      refused, 500 Invalid node filter: error parsing regexp: missing closing ]: `[^]`
+  13.271    '[k'                       refused, 500 Invalid node filter: error parsing regexp: missing closing ]: `[k`
+  13.276    '[b-a]'                    refused, 500 Invalid node filter: error parsing regexp: invalid character class range: `b-a`
+  13.281    '[a-\\d]'                  refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\d`
+  13.314    '[\\b]'                    refused, 500 Invalid node filter: error parsing regexp: invalid escape sequence: `\b`
+  13.340 === 118 are taken; which tags each finds
+  30.274 load 32.11, a sleep of 100 ms late by up to 4 ms
+  60.334 load 31.34, a sleep of 100 ms late by up to 19 ms
+  71.409    '^\\d$'                    5
+  71.410    '^\\D$'                    k K \u212a s \u017f \xe9 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.410    '^\\w$'                    k K s 5 _ i
+  71.410    '^\\W$'                    \u212a \u017f \xe9 \u0665 - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130
+  71.410    '^\\s$'                    \x20
+  71.410    '^\\S$'                    k K \u212a s \u017f \xe9 5 \u0665 _ - \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.410    '^[[:alpha:]]$'            k K s i
+  71.410    '^[[:digit:]]$'            5
+  71.410    '^[[:word:]]$'             k K s 5 _ i
+  71.410    '^[[:space:]]$'            \x20
+  71.410    '^[[:^alpha:]]$'           \u212a \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130
+  71.410    '^\\pL$'                   k K \u212a s \u017f \xe9 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \u0131 \u0130 i
+  71.410    '^\\p{L}$'                 k K \u212a s \u017f \xe9 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \u0131 \u0130 i
+  71.410    '^\\PL$'                   5 \u0665 _ - \x20 \xa0 \U0001f600 \u2028
+  71.410    '^\\p{^L}$'                5 \u0665 _ - \x20 \xa0 \U0001f600 \u2028
+  71.410    '^\\p{Letter}$'            k K \u212a s \u017f \xe9 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \u0131 \u0130 i
+  71.410    '^\\p{Lu}$'                K \u212a \u1e9e \u03a3 \u0130
+  71.410    '^\\p{Greek}$'             \u03c3 \u03c2 \u03a3
+  71.410    '^\\p{greek}$'             \u03c3 \u03c2 \u03a3
+  71.410    '^\\pN$'                   5 \u0665
+  71.410    '^\\p{Nd}$'                5 \u0665
+  71.410    '^\\p{Any}$'               k K \u212a s \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.410    '^\\p{ASCII}$'             k K s 5 _ - \x20 i
+  71.410    '(?i)^k$'                  k K \u212a
+  71.410    '(?i)^K$'                  k K \u212a
+  71.410    '(?i)^K$'                  k K \u212a
+  71.410    '(?i)^s$'                  s \u017f
+  71.410    '(?i)^ß$'                  \xdf \u1e9e
+  71.410    '(?i)^σ$'                  \u03c3 \u03c2 \u03a3
+  71.410    '(?i)^i$'                  i
+  71.410    '(?i)^é$'                  \xe9
+  71.410    '(?i)^[a-z]$'              k K \u212a s \u017f i
+  71.410    '(?i)^\\p{Lu}$'            k K \u212a s \u017f \xe9 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \u0130 i
+  71.410    '(?i:k)'                   k K \u212a k\nb kb
+  71.410    '(?-i:k)'                  k k\nb kb
+  71.410    '^.$'                      k K \u212a s \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.410    '^..$'                     e\u0301 kb
+  71.410    '(?s)^.$'                  k K \u212a s \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.410    '^k.b$'
+  71.410    '(?s)^k.b$'                k\nb
+  71.410    'k$'                       k
+  71.410    '(?m)k$'                   k k\nb
+  71.410    '(?m)^b$'                  k\nb
+  71.410    'k\\z'                     k
+  71.410    '\\Ak'                     k k\nb kb
+  71.410    '\\bk\\b'                  k k\nb
+  71.410    '^\\bé\\b$'
+  71.410    'é\\b'
+  71.410    '\\Bk'
+  71.410    '\\<k'
+  71.410    '\\b{start}k'
+  71.410    '\\b{k}'
+  71.410    '(?U)^x+$'                 x*60
+  71.410    '(?)k'                     k k\nb kb
+  71.410    '(?i-s)k'                  k K \u212a k\nb kb
+  71.410    '(?P<n>k)'                 k k\nb kb
+  71.410    '(?<n>k)'                  k k\nb kb
+  71.410    '(?P<n>k)(?P<n>b)'         kb
+  71.410    '(?P<1>k)'                 k k\nb kb
+  71.410    '(?:k)'                    k k\nb kb
+  71.410    '()'                       k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '(|k)'                     k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    'k||b'                     k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '|'                        k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    ''                         k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    'x{60}'                    x*60
+  71.410    'x{1000}'
+  71.410    '(x{100}){10}'
+  71.410    'x{,2}'
+  71.410    'x{'
+  71.410    'k{b'
+  71.410    '{'
+  71.410    '}'
+  71.410    'x*?'                      k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '(?:x*)*'                  k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '^*'                       k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '$k'
+  71.410    '\\Qk.\\E'
+  71.410    '\\Qk'                     k k\nb kb
+  71.410    '\\x4b'                    K
+  71.410    '\\x{4b}'                  K
+  71.410    '\\x{212A}'                \u212a
+  71.410    '\\0'
+  71.410    '\\07'
+  71.410    '\\075'
+  71.410    '\\a'
+  71.410    '\\v'
+  71.410    '\\_'                      _
+  71.410    '\\-'                      -
+  71.410    '\\ '                      \x20
+  71.410    '\\/'
+  71.410    '\\&'
+  71.410    '\\~'
+  71.410    '\\#'
+  71.410    '\\@'
+  71.410    '\\%'
+  71.410    '\\z'                      k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '\\Q'                      k K \u212a s \u017f \xe9 e\u0301 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 k\nb kb (empty) \u2028 x*60 \u0131 \u0130 i
+  71.410    '[k&&k]'                   k k\nb kb
+  71.410    '^[k&&b]$'                 k
+  71.410    '^[k~~b]$'                 k
+  71.410    '^[[k]]$'
+  71.410    '^[[k]b]$'
+  71.410    '^[]k]$'                   k
+  71.410    '^[^]k]$'                  K \u212a s \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.410    '[\\d-a]'                  5 -
+  71.411    '^[\\w-]$'                 k K s 5 _ - i
+  71.411    '^[-k]$'                   k -
+  71.411    '^[k-]$'                   k -
+  71.411    '^[\\pL]$'                 k K \u212a s \u017f \xe9 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \u0131 \u0130 i
+  71.411    '^[^\\pL]$'                5 \u0665 _ - \x20 \xa0 \U0001f600 \u2028
+  71.411    '^[^k]$'                   K \u212a s \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.411    '^[\\p{L}&&\\p{Greek}]$'   k K \u212a s \u017f \xe9 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \u0131 \u0130 i
+  71.411    '^[\\x{41}-\\x{5a}]$'      K
+  71.411    '[[.k.]]'
+  71.411    '[[=k=]]'
+  71.411    '^[^\\n]$'                 k K \u212a s \u017f \xe9 5 \u0665 _ - \x20 \xa0 \xdf \u1e9e \u03c3 \u03c2 \u03a3 \U0001f600 \u2028 \u0131 \u0130 i
+  71.411    '^[k#]$'                   k
+  71.411    5648 events were sent
+  71.411 === the same in service IDs: `id` and the text
+  71.930    '^id\\d$'            taken by an ID: True
+  72.457    '^id\\w$'            taken by an ID: True
+  72.989    '(?i)^idk$'          taken by an ID: True
+  73.500    '^id\\pL$'           taken by an ID: True
+  74.011    '^id.$'              taken by an ID: True
+  74.526    '(?s)^idk.b$'        taken by an ID: True
+  75.037    '^id[[:alpha:]]$'    taken by an ID: True
+  75.551    '^id$'               taken by an ID: True
+  75.552 === the longest pattern, many groups
+  75.557    nested groups, 200: 200  after 4 ms
+  75.569    a set of 100 classes: 200  after 11 ms
+  75.572    (((k{10}){10}){10}: 200  after 2 ms
+  75.578    \pL{1000}: 200  after 5 ms
+  75.582    (\pL{500}|\pN{500}){2}: 200  after 2 ms
+  75.582 === names of nodes that hold them
+  90.386 load 33.93, a sleep of 100 ms late by up to 8 ms
+  92.401    members at s1: ["'n k'", "'n.k'", "'n\\u0665'", "'n\\u212a'", "'n\\xe9'", "'n_k'", "'s1'"]
+  92.518    -node='n\xe9': running True; 2026-12-31T12:31:26.883Z [WARN]  agent: Node name "né" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+  92.625    -node='n\u0665': running True; 2026-12-31T12:31:27.363Z [WARN]  agent: Node name "n٥" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+  92.716    -node='n\u212a': running True; 2026-12-31T12:31:27.892Z [WARN]  agent: Node name "nK" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+  92.821    -node='n k': running True; 2026-12-31T12:31:28.397Z [WARN]  agent: Node name "n k" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+  92.954    -node='n_k': running True; 2026-12-31T12:31:28.787Z [WARN]  agent: Node name "n_k" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+  93.086    -node='n.k': running True; 2026-12-31T12:31:29.584Z [WARN]  agent: Node name "n.k" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+  93.183    -node='n\nk': running False; 2026-12-31T12:31:30.389Z [WARN]  agent: Node name "n\nk" will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.
+ 120.427 load 37.44, a sleep of 100 ms late by up to 2 ms
+ 120.538    '^n\\d$'       finds []
+ 120.538    '^n\\w$'       finds []
+ 120.538    '(?i)^nk$'     finds ["'n\\u212a'"]
+ 120.538    '^n\\pL$'      finds ["'n\\u212a'", "'n\\xe9'"]
+ 120.538    '^n.$'         finds ["'n\\u0665'", "'n\\u212a'", "'n\\xe9'"]
+ 120.538    '^n.k$'        finds ["'n k'", "'n.k'", "'n_k'"]
+ 120.538    '^n\xe9$'      finds ["'n\\xe9'"]
+ 120.538    '^n\u0665$'    finds ["'n\\u0665'"]
+ 120.538    '^n\u212a$'    finds ["'n\\u212a'"]
+ 120.538    '^n k$'        finds ["'n k'"]
+ 120.538    '^n_k$'        finds ["'n_k'"]

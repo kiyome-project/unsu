@@ -441,7 +441,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `bootstrap_expect` | int | none | not stated | Requires server mode. Used: 3 (reference), 1 (capture). Mutually exclusive with `bootstrap` (observed). |
 | `bind_addr` | address or go-sockaddr template | `0.0.0.0` | not stated | Internal cluster traffic, TCP and UDP. Template must resolve to a single address. |
 | `client_addr` | address or template | `127.0.0.1` | not stated | HTTP and DNS (and gRPC) interfaces. Used: `0.0.0.0`. |
-| `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. |
+| `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. `provider=...` (cloud auto-join): `auto-join.md`. |
 | `log_level` | string | `info` | yes (docs, general page: reloadable by a config reload; paraphrase) | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value. At agent start the value is compared without case (`DEBUG`, `Warn`) and an unknown word refuses the start (section 9.8; that message also lists `ERR`, which was not tried as input). |
 | `enable_script_checks` | bool | `false` | not stated | Remote-execution risk. Used: `false`. |
 | `enable_local_script_checks` | bool | not stated | not stated | Allows script checks only from config files. Used: `false`. |
@@ -476,7 +476,8 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `autopilot.server_stabilization_time` | duration | `10s` | not stated | |
 | `encrypt` | string (base64, 32 bytes per docs; 16, 24 or 32 observed) | none | not stated | Persisted after first start; later values ignored. Where and how: section 9.6. |
 | `encrypt_verify_incoming`, `encrypt_verify_outgoing` | bool | `true` | not stated | |
-| `log_file`, `log_rotate_duration` (`24h`), `log_rotate_bytes`, `log_rotate_max_files` (`0`), `log_json` (`false`), `enable_syslog`, `syslog_facility` (`LOCAL0`) | mixed | as noted | not stated | |
+| `log_file`, `log_rotate_duration` (`24h`), `log_rotate_bytes`, `log_rotate_max_files` (`0`), `log_json` (`false`), `enable_syslog`, `syslog_facility` (`LOCAL0`) | mixed | as noted | no, observed for `log_file`, `log_rotate_bytes`, `log_json` | names, turning over, faults: `agent-operations.md` 12 |
+| `check_output_max_size` | int | `4096` | no, observed; `discard_check_output` is | 0 and negative do not start: `agent-operations.md` 14 |
 | `disable_update_check` | bool | not stated | not stated | |
 | `enable_debug` | bool | `false` | no (docs: restart required) | |
 | `watches` | list of objects | none | yes (docs) | See section 6. |
@@ -670,7 +671,7 @@ In unsu the first three keys have an effect (`docs/operating.md`); the others ar
 - `service { }` registers one service; `services [ ]` several (config files only, not the HTTP API). `check { }` is one check inside a service; `checks [ ]` several. Service and check definitions are reloadable (docs). Config-file registration needs `acl.tokens.config_file_service_registration` or the definition's `token` when ACLs are on.
 - Service fields (docs): `name` (required), `id` (default name), `address` (default node IP), `port`, `ports` (list of `name`/`port`/`default`), `tags`, `meta` (max 64 pairs, key 128, value 512 chars), `tagged_addresses`, `socket_path`, `enable_tag_override` (`false`), `checks`, `kind`, `proxy`, `connect` (`native` `false`, `sidecar_service`), `weights` (`passing 1`, `warning 1`), `token`, Enterprise `namespace`, `locality`. `ai` is documented as Enterprise and feature-gated.
 - Check fields (docs): `id`, `name`, `ttl`, `http`, `tcp`, `grpc`, `args` (needs script checks), `interval`, `timeout` (30s script; 10s HTTP/TCP/UDP/gRPC/H2ping), `status` (default `critical`), `notes`, `service_id`. `deregister_critical_service_after`, `success_before_passing`, `failures_before_critical`, `method`, `header`, `tls_skip_verify` and the remaining fields: *open* (formal page https://developer.hashicorp.com/consul/docs/reference/service/health-check not fetched).
-- `watches` (docs): list; each has `type` (`key`, `keyprefix`, `services`, `nodes`, `service`, `checks`, `event`), `args`, `handler_type` (`script`/`http`), `handler` (deprecated), `datacenter`, `token`, type fields (`key`; `prefix`; `service` plus `tag`, `passingonly`; `service` or `state`; `name`), `http_handler_config.{path,method(POST),header,timeout,tls_skip_verify}`. Reloadable (docs).
+- `watches` (docs): list; each has `type` (`key`, `keyprefix`, `services`, `nodes`, `service`, `checks`, `event`), `args`, `handler_type` (`script`/`http`), `handler` (deprecated), `datacenter`, `token`, type fields (`key`; `prefix`; `service` plus `tag`, `passingonly`; `service` or `state`; `name`), `http_handler_config.{path,method(POST),header,timeout,tls_skip_verify}`. Reloadable (docs). **Observed (F1):** what a handler gets, when it runs and which definitions are refused: `events.md` 3.
 
 ## 7. How to reproduce the observed rows
 

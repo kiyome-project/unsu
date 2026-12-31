@@ -1,0 +1,804 @@
+
+=== ec2: provider=aws tag_key=role tag_value=server region=eu-west-1 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.eu-west-1.amazonaws.com/
+      Host: ec2.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: 41051c81-6224-48b7-a5db-c9a770e92e0a
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=bbb44db1909cb3b04daf1495f3bc61d61c9ad357b457c66ddc777e01aeeb4703
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125034Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-us: provider=aws tag_key=role tag_value=server region=us-east-1 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=us-east-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is us-east-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.us-east-1.amazonaws.com/
+      Host: ec2.us-east-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: 77336cfc-f011-4fbd-a12e-da4a76fa0725
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/us-east-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=2f558edc491fadbf97cdbee2f600927e4765143ca7db4c1dcd542796ccf26c7f
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125038Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-text: provider=aws region=eu-west-1 tag_key="a b/c" tag_value="+%25 zü*~&=" access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=a b/c tag_value=+%25 zü*~&= addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with a b/c=+%25 zü*~&=: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.eu-west-1.amazonaws.com/
+      Host: ec2.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 174
+      Amz-Sdk-Invocation-Id: e19eab8f-1728-4ab1-86ec-65a224209616
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=8b33e5cbd1bfdee4ec1904fdfe42bb92c8f2171bde7f0c7de8247dd76a91592a
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125043Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Aa+b%2Fc&Filter.1.Value.1=%2B%2525+z%C3%BC%2A~%26%3D&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-port: provider=aws tag_key=role tag_value=server region=eu-west-1 endpoint=http://aws.test:8080 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Endpoint is http://aws.test:8080: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   http POST aws.test:8080/
+      Host: aws.test:8080
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: f95deaea-d2de-48fb-ac07-3923a74f94e0
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=72feee5acd4b68323e21d6671e48821b1edeaa5a20d42068709d4ee7e6fd69e3
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125047Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-path: provider=aws tag_key=role tag_value=server region=eu-west-1 endpoint=http://aws.test:8080/a%20b/c+d//e access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Endpoint is http://aws.test:8080/a%20b/c+d//e: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   http POST aws.test:8080/a%20b/c+d//e
+      Host: aws.test:8080
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: 6be8f2b5-31ae-4b0a-bd83-6aecf5b7c10e
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=f5eea5a9dcda5870168cd3188df94ae6d91ed7c22207eb140b9e0aad164646b6
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125051Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-cn: provider=aws tag_key=role tag_value=server region=cn-north-1 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=cn-north-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is cn-north-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.cn-north-1.amazonaws.com.cn/
+      Host: ec2.cn-north-1.amazonaws.com.cn
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: 4080b366-12f5-4b9b-9f20-08a89a10bdc1
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/cn-north-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=c4d663bfff38c0aac307bf52ece4cec5d596edc278565a95558f61d7f18d13b1
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125056Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-gov: provider=aws tag_key=role tag_value=server region=us-gov-west-1 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=us-gov-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is us-gov-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.us-gov-west-1.amazonaws.com/
+      Host: ec2.us-gov-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: eeebd08d-bde9-4d1a-a427-a872eb3fa35c
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/us-gov-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=8a47ac56979cfd11b354ed81bbaa7328ebdd6fdebc906d25df97cd6980aab84b
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125100Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-eusc: provider=aws tag_key=role tag_value=server region=eusc-de-east-1 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eusc-de-east-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eusc-de-east-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.eusc-de-east-1.amazonaws.eu/
+      Host: ec2.eusc-de-east-1.amazonaws.eu
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: cb8c8063-d1cd-4fda-a83c-ab76d0e8c783
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eusc-de-east-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=b02280782bf86016ed180ebaf65c984ca8478a552cfa0591e03112c6fcc22718
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125105Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ec2-unknown: provider=aws tag_key=role tag_value=server region=xx-nowhere-9 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=xx-nowhere-9 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is xx-nowhere-9: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.xx-nowhere-9.amazonaws.com/
+      Host: ec2.xx-nowhere-9.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,e
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: f5888158-7f9b-4ecd-bef4-9a6889a454be
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/xx-nowhere-9/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date, Signature=d0764fab06b50b5f37f97b28fbbc979c1a1037abdeaeec5d1ff297b4d61218d3
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125109Z
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== ecs: provider=aws tag_key=role tag_value=server region=eu-west-1 service=ecs access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Address Type  is not supported for ECS. Valid values are {private_v4}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.2.1.9 10.2.3.9 10.2.4.9 10.2.1.9 10.2.3.9 10.2.4.9"
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 2
+      Amz-Sdk-Invocation-Id: ac86d495-cdef-41c4-937a-284e95ddaa69
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=45be5616d4f4495c06aefae0eeeb9bc98ca67e15eabbe433fe5d1564bfa04ea4
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125113Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListClusters
+      Accept-Encoding: gzip
+      body '{}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 21
+      Amz-Sdk-Invocation-Id: 34b7af1b-4df2-4c13-907c-627a39f6219a
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=546a52b419920e6d7df6ecbb8803c0bab629aa97c776411764b946a99d5aaea0
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125113Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListClusters
+      Accept-Encoding: gzip
+      body '{"nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 85
+      Amz-Sdk-Invocation-Id: 2f6ca517-9ce6-487f-895e-f227a7932922
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=b2ae8cc68031f885bc32f198564822b8367d2c528fc86e9aa36196ff9c4a5052
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125113Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c1","desiredStatus":"RUNNING"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 105
+      Amz-Sdk-Invocation-Id: 237d170e-969a-4946-9bfc-c57c8fdecd62
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=fbd283e204806f3a6d184c92ced7bf6681fb80459b8924bf28e17f5ec5c1c45b
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125113Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c1","desiredStatus":"RUNNING","nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/E,e
+      Content-Length: 276
+      Amz-Sdk-Invocation-Id: a1dd29ea-ee06-4563-b67f-2ff64feccb3b
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=01a2819477a5eba70e33677df5767d327329ddff7996a918f4f0bffaba94f677
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125113Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c1","include":["TAGS"],"tasks":["arn:aws:ecs:eu-west-1:000000000000:task/c1/1","arn:aws:ecs:eu-west-1:000000000000:task/c1/2","arn:aws:ecs:eu-west-1:000000000000:task/c1/3","arn:aws:ecs:eu-west-1:000000000000:task/c1/4"]}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 85
+      Amz-Sdk-Invocation-Id: ab5a6516-c399-46a4-8b94-455ba5c602f3
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=2417084986c5291ca4bda0c73ca602e37476dd2f705438f694268b9ddbb4c681
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125114Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c2","desiredStatus":"RUNNING"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 105
+      Amz-Sdk-Invocation-Id: 18707cb7-8fec-4221-92c2-9b786f33207d
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=79d7866af062072b7acc4fc71b35521e7adb540e6cb9d34479dd0a6c39670922
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125114Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c2","desiredStatus":"RUNNING","nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/E,e
+      Content-Length: 276
+      Amz-Sdk-Invocation-Id: 948f04cf-d4f2-4493-9a1c-61a4b4ae175a
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=d4eaad027a6f1fb3b48a833624ade58398d3de9a05653cda2e81ecb4a7cbad55
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125114Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c2","include":["TAGS"],"tasks":["arn:aws:ecs:eu-west-1:000000000000:task/c1/1","arn:aws:ecs:eu-west-1:000000000000:task/c1/2","arn:aws:ecs:eu-west-1:000000000000:task/c1/3","arn:aws:ecs:eu-west-1:000000000000:task/c1/4"]}'
+
+=== ecs-text: provider=aws tag_key=role tag_value=server region=eu-west-1 service=ecs ecs_cluster="c ü" ecs_family="a<b>&c" access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Address Type  is not supported for ECS. Valid values are {private_v4}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.2.1.9 10.2.3.9 10.2.4.9"
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 62
+      Amz-Sdk-Invocation-Id: f3945724-9c5d-401b-8bfd-6f46bfa671ed
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=9f52f226d0137273cc2ff3b20cd158137b73e03df349b3f3c4cc5f3e6b5efc61
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125118Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"c ü","desiredStatus":"RUNNING","family":"a<b>&c"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 82
+      Amz-Sdk-Invocation-Id: 4d7e56db-a05f-4224-86f1-a65c709f1ed4
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=6215d4bf654a93dfb81d56b3490d42b003c5c73cee5de281dfaf43ec912b4832
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125118Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"c ü","desiredStatus":"RUNNING","family":"a<b>&c","nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/E,e
+      Content-Length: 235
+      Amz-Sdk-Invocation-Id: 65544829-d4b7-4778-aab8-6308fc942791
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=ed1f874de6ed311d77bdb70c8d0fff27eda6e57795d391553c38033689ab8f75
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125118Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"c ü","include":["TAGS"],"tasks":["arn:aws:ecs:eu-west-1:000000000000:task/c1/1","arn:aws:ecs:eu-west-1:000000000000:task/c1/2","arn:aws:ecs:eu-west-1:000000000000:task/c1/3","arn:aws:ecs:eu-west-1:000000000000:task/c1/4"]}'
+
+=== ecs-cn: provider=aws tag_key=role tag_value=server region=cn-north-1 service=ecs ecs_cluster=c1 access_key_id=unsu-test-key-id secret_access_key=unsu-test-key-secret 
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Address Type  is not supported for ECS. Valid values are {private_v4}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=cn-north-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Static credentials provided: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is cn-north-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using static credentials provider: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.2.1.9 10.2.3.9 10.2.4.9"
+   https POST ecs.cn-north-1.amazonaws.com.cn/
+      Host: ecs.cn-north-1.amazonaws.com.cn
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 42
+      Amz-Sdk-Invocation-Id: 4f44905b-0c04-4ed4-8547-7f923978f965
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/cn-north-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=6a2392ecc68cc551a52d837f00b112a05bef775ab4e708e5557131a0ec02c5c8
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125122Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"c1","desiredStatus":"RUNNING"}'
+   https POST ecs.cn-north-1.amazonaws.com.cn/
+      Host: ecs.cn-north-1.amazonaws.com.cn
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,e
+      Content-Length: 62
+      Amz-Sdk-Invocation-Id: d44535e3-d107-42f7-9bbc-d3b6bfac6e83
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/cn-north-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=c3b0d46121ed309d92dcd0c3c2a95f4dd5c4027d6adb8699f9efe74e30f6f36a
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125122Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"c1","desiredStatus":"RUNNING","nextToken":"page2"}'
+   https POST ecs.cn-north-1.amazonaws.com.cn/
+      Host: ecs.cn-north-1.amazonaws.com.cn
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/E,e
+      Content-Length: 233
+      Amz-Sdk-Invocation-Id: 232d4502-80ab-4f25-b229-0013e5a9a92f
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-id/20261231/cn-north-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-target, Signature=11beaa437b8776b1883bcbc25fbd946150b63067e9cf232557e9db685e9ffcf4
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125122Z
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"c1","include":["TAGS"],"tasks":["arn:aws:ecs:eu-west-1:000000000000:task/c1/1","arn:aws:ecs:eu-west-1:000000000000:task/c1/2","arn:aws:ecs:eu-west-1:000000000000:task/c1/3","arn:aws:ecs:eu-west-1:000000000000:task/c1/4"]}'
+
+=== session-ec2: provider=aws tag_key=role tag_value=server region=eu-west-1 {'AWS_ACCESS_KEY_ID': 'unsu-test-key-env-id', 'AWS_SECRET_ACCESS_KEY': 'unsu-test-key-env', 'AWS_SESSION_TOKEN': 'unsu-test-key-session/+=='}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: No static credentials: cluster=LAN
+   log [DEBUG] agent: discover-aws: Using environment variables, shared credentials or instance role: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using default credential chain: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.eu-west-1.amazonaws.com/
+      Host: ec2.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,g
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: d7b71f28-9e12-4188-8c9d-170b8b8409d1
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token, Signature=150e1e6a22b3c45ec03ac36edcf6423ef0dc6a65440c5df80019ff2b7414c57b
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125126Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== session-ec2-us: provider=aws tag_key=role tag_value=server region=us-east-1 {'AWS_ACCESS_KEY_ID': 'unsu-test-key-env-id', 'AWS_SECRET_ACCESS_KEY': 'unsu-test-key-env', 'AWS_SESSION_TOKEN': 'unsu-test-key-session/+=='}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Service type  is not supported. Valid values are {ec2,ecs}. Falling back to 'ec2': cluster=LAN
+   log [INFO]  agent: discover-aws: Address type  is not supported. Valid values are {private_v4,public_v4,public_v6}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=us-east-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: No static credentials: cluster=LAN
+   log [DEBUG] agent: discover-aws: Using environment variables, shared credentials or instance role: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is us-east-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using default credential chain: cluster=LAN
+   log [INFO]  agent: discover-aws: Filter instances with role=server: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found 4 reservations: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-1 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-1: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-1 has private ip 10.1.1.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-2 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-2: cluster=LAN
+   log [INFO]  agent: discover-aws: Instance i-2 has private ip 10.1.2.1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-3 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-3: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-3 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Reservation r-4 has 1 instances: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found instance i-4: cluster=LAN
+   log [DEBUG] agent: discover-aws: Instance i-4 has no private ip: cluster=LAN
+   log [DEBUG] agent: discover-aws: Found ip addresses: [10.1.1.1 10.1.2.1]: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.1.1.1 10.1.2.1"
+   https POST ec2.us-east-1.amazonaws.com/
+      Host: ec2.us-east-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ec2#1.304.2 m/E,g
+      Content-Length: 151
+      Amz-Sdk-Invocation-Id: af026063-a4ba-491a-a67d-5fe383ab704c
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/us-east-1/ec2/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token, Signature=0a2e1bd04bf1b9214f20daef95975308e2c02bd713637f24664c217ded7a887d
+      Content-Type: application/x-www-form-urlencoded
+      X-Amz-Date: 20261231T125131Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      Accept-Encoding: gzip
+      body 'Action=DescribeInstances&Filter.1.Name=tag%3Arole&Filter.1.Value.1=server&Filter.2.Name=instance-state-name&Filter.2.Value.1=running&Version=2016-11-15'
+
+=== session-ecs: provider=aws tag_key=role tag_value=server region=eu-west-1 service=ecs {'AWS_ACCESS_KEY_ID': 'unsu-test-key-env-id', 'AWS_SECRET_ACCESS_KEY': 'unsu-test-key-env', 'AWS_SESSION_TOKEN': 'unsu-test-key-session/+=='}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "aws": cluster=LAN
+   log [INFO]  agent: discover-aws: Address Type  is not supported for ECS. Valid values are {private_v4}. Falling back to 'private_v4': cluster=LAN
+   log [DEBUG] agent: discover-aws: Using region=eu-west-1 tag_key=role tag_value=server addr_type=private_v4: cluster=LAN
+   log [DEBUG] agent: discover-aws: No static credentials: cluster=LAN
+   log [DEBUG] agent: discover-aws: Using environment variables, shared credentials or instance role: cluster=LAN
+   log [INFO]  agent: discover-aws: Region is eu-west-1: cluster=LAN
+   log [DEBUG] agent: discover-aws: Creating session...: cluster=LAN
+   log [INFO]  agent: discover-aws: Using default credential chain: cluster=LAN
+   log [INFO]  agent: Discovered servers: cluster=LAN cluster=LAN servers="10.2.1.9 10.2.3.9 10.2.4.9 10.2.1.9 10.2.3.9 10.2.4.9"
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,g
+      Content-Length: 2
+      Amz-Sdk-Invocation-Id: d28237dd-5307-4c39-9d19-8b7ef72fa451
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=7c2ad97063158a9fee369c04f756884265bb804a3f2f77910d4bfad1c8dbb49f
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListClusters
+      Accept-Encoding: gzip
+      body '{}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,g
+      Content-Length: 21
+      Amz-Sdk-Invocation-Id: 8d3c9d64-6aa3-4cf5-8459-e8dae93d5864
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=ce6ac28ce64f6f853733f774a2632cdf70d6384e3a1dcd51d22b9aafd89e7c3e
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListClusters
+      Accept-Encoding: gzip
+      body '{"nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,g
+      Content-Length: 85
+      Amz-Sdk-Invocation-Id: a9d8e618-ed91-4848-925f-33bb6f55edd7
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=93581278502dac2e5608b707024fd709183ba7c577aa2134eca0e670be4d7918
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c1","desiredStatus":"RUNNING"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,g
+      Content-Length: 105
+      Amz-Sdk-Invocation-Id: 74145631-450b-414a-9886-94c31d628461
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=a3b4991da13a14a9fc689616be749b1ee29ea253218b557eff09b70c9d881830
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c1","desiredStatus":"RUNNING","nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/E,g
+      Content-Length: 276
+      Amz-Sdk-Invocation-Id: 1e820a05-c3be-42dc-b9af-3a117a94fcb5
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=cf79f79e9dad452147f93a3005a8a5e2f633b16b01deef947c4e8a372d10511b
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c1","include":["TAGS"],"tasks":["arn:aws:ecs:eu-west-1:000000000000:task/c1/1","arn:aws:ecs:eu-west-1:000000000000:task/c1/2","arn:aws:ecs:eu-west-1:000000000000:task/c1/3","arn:aws:ecs:eu-west-1:000000000000:task/c1/4"]}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,g
+      Content-Length: 85
+      Amz-Sdk-Invocation-Id: ab3d54c1-47f9-46dc-a518-e1d245535bac
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=74304120ab2e418a0e49dcfa78265471c0de671bde72a13da7ccaab1ad6d81b6
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c2","desiredStatus":"RUNNING"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/C,E,g
+      Content-Length: 105
+      Amz-Sdk-Invocation-Id: b4a2560b-19aa-4ee7-a4e3-c080194531a8
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=8cbc01cf02dfd1c8b1eaea8d5062ecfefc898ba47099c840054ab1de4e0a62a6
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125135Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.ListTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c2","desiredStatus":"RUNNING","nextToken":"page2"}'
+   https POST ecs.eu-west-1.amazonaws.com/
+      Host: ecs.eu-west-1.amazonaws.com
+      User-Agent: aws-sdk-go-v2/1.43.0 ua/2.1 os/linux lang/go#1.26.11 md/GOOS#linux md/GOARCH#amd64 api/ecs#1.82.0 m/E,g
+      Content-Length: 276
+      Amz-Sdk-Invocation-Id: d1cc31d8-fdf3-4bac-a194-9516a264681b
+      Amz-Sdk-Request: attempt=1; max=3
+      Authorization: AWS4-HMAC-SHA256 Credential=unsu-test-key-env-id/20261231/eu-west-1/ecs/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-date;x-amz-security-token;x-amz-target, Signature=08e4ddc17d03e16bf48c4ba9086a66c825fcabd4b5202192b4187bfefb72cd69
+      Content-Type: application/x-amz-json-1.1
+      X-Amz-Date: 20261231T125136Z
+      X-Amz-Security-Token: unsu-test-key-session/+==
+      X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTasks
+      Accept-Encoding: gzip
+      body '{"cluster":"arn:aws:ecs:eu-west-1:000000000000:cluster/c2","include":["TAGS"],"tasks":["arn:aws:ecs:eu-west-1:000000000000:task/c1/1","arn:aws:ecs:eu-west-1:000000000000:task/c1/2","arn:aws:ecs:eu-west-1:000000000000:task/c1/3","arn:aws:ecs:eu-west-1:000000000000:task/c1/4"]}'
+
+=== pod6: provider=k8s {'KUBERNETES_SERVICE_HOST': '2001:db8::1', 'KUBERNETES_SERVICE_PORT': '443'}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "k8s": cluster=LAN
+   log [ERROR] agent: Cannot discover address: cluster=LAN address=provider=k8s error="discover-k8s: error listing pods: Get \"https://[2001:db8::1]:443/api/v1/namespaces/default/pods\": dial tcp [2001:db8::1]:443: connect: network is unreachable"
+
+=== pod6-brackets: provider=k8s {'KUBERNETES_SERVICE_HOST': '[2001:db8::1]', 'KUBERNETES_SERVICE_PORT': '443'}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "k8s": cluster=LAN
+   log [ERROR] agent: Cannot discover address: cluster=LAN address=provider=k8s error="discover-k8s: error initializing k8s client: host must be a URL or a host:port pair: \"https://[[2001:db8::1]]:443\""
+
+=== pod-https: provider=k8s {'KUBERNETES_SERVICE_HOST': '2001:db8::1', 'KUBERNETES_SERVICE_PORT': '443', 'KUBERNETES_SERVICE_PORT_HTTPS': '6443'}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "k8s": cluster=LAN
+   log [ERROR] agent: Cannot discover address: cluster=LAN address=provider=k8s error="discover-k8s: error listing pods: Get \"https://[2001:db8::1]:443/api/v1/namespaces/default/pods\": dial tcp [2001:db8::1]:443: connect: network is unreachable"
+
+=== pod-https-only: provider=k8s {'KUBERNETES_SERVICE_HOST': '2001:db8::1', 'KUBERNETES_SERVICE_PORT_HTTPS': '6443'}
+   log [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+   log [DEBUG] agent: discover: Using provider "k8s": cluster=LAN
+   log [ERROR] agent: Cannot discover address: cluster=LAN address=provider=k8s
+   log   | \t* discover-k8s: error loading kubeconfig: stat /nohome/.kube/config: no such file or directory
+   log   | \t* discover-k8s: error loading in-cluster config: unable to load in-cluster configuration, KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT must be defined
+
+=== signed again
+aws.json glacier-put-vault: the same signature
+aws.json s3-get-object: the same signature
+aws.json s3-put-object: the same signature
+aws.json s3-get-lifecycle: the same signature
+aws.json s3-list-objects: the same signature
+consul-1.json ec2-1: the same signature
+consul-1.json ec2-us-1: the same signature
+consul-1.json ec2-text-1: the same signature
+consul-1.json ec2-port-1: the same signature
+consul-1.json ec2-path-1: the same signature
+consul-1.json ec2-cn-1: the same signature
+consul-1.json ec2-gov-1: the same signature
+consul-1.json ec2-eusc-1: the same signature
+consul-1.json ec2-unknown-1: the same signature
+consul-1.json ecs-1: the same signature
+consul-1.json ecs-2: the same signature
+consul-1.json ecs-3: the same signature
+consul-1.json ecs-4: the same signature
+consul-1.json ecs-5: the same signature
+consul-1.json ecs-6: the same signature
+consul-1.json ecs-7: the same signature
+consul-1.json ecs-8: the same signature
+consul-1.json ecs-text-1: the same signature
+consul-1.json ecs-text-2: the same signature
+consul-1.json ecs-text-3: the same signature
+consul-1.json ecs-cn-1: the same signature
+consul-1.json ecs-cn-2: the same signature
+consul-1.json ecs-cn-3: the same signature
+consul-1.json session-ec2-1: the same signature
+consul-1.json session-ec2-us-1: the same signature
+consul-1.json session-ecs-1: the same signature
+consul-1.json session-ecs-2: the same signature
+consul-1.json session-ecs-3: the same signature
+consul-1.json session-ecs-4: the same signature
+consul-1.json session-ecs-5: the same signature
+consul-1.json session-ecs-6: the same signature
+consul-1.json session-ecs-7: the same signature
+consul-1.json session-ecs-8: the same signature
+0 differ

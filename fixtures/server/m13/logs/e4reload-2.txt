@@ -1,0 +1,361 @@
+  12.784 c1: PUT /v1/agent/service/register {"Name": "byhand", "ID": "byhand", "Port": 5, "Check": {"CheckID": "hand", "TTL": "20m"}} -> 200
+  12.824 c1: PUT /v1/agent/service/register {"Name": "byhand2", "ID": "byhand2", "Port": 6, "Tags": ["hand"], "Meta": {"from": "hand"}, "Check": {"CheckID": "hand2", "TTL": "20m"}} -> 200
+  13.165    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54668 latency="456.08µs"
+  17.168    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54694 latency=1.597921ms
+  18.987    c1 itself answers: 4 services, checks: born warning 'said-born'; crit critical 'said-crit'; hand passing 'said-hand'; hand2 passing 'said-hand2'; http passing 'HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK'; node-ttl passing 'said-node-ttl'; service:noid warning 'said-service:noid'; short passing 'said-short'; ttl passing 'said-ttl'
+  20.063    -- before
+  20.063    born          warning   'said-born'                                        notes '', 0s ; catalog: warning 'said-born', 0s, 21/34
+  20.063    crit          critical  'said-crit'                                        notes '',  ttl; catalog: critical '', , 15/15
+  20.063    hand          passing   'said-hand'                                        notes '',  ttl; catalog: passing 'said-hand', , 27/32
+  20.063    hand2         passing   'said-hand2'                                       notes '',  ttl; catalog: passing 'said-hand2', , 28/33
+  20.063    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/15
+  20.063    node-ttl      passing   'said-node-ttl'                                    notes '', 0s ; catalog: passing 'said-node-ttl', 0s, 20/31
+  20.063    service:noid  warning   'said-service:noid'                                notes '',  ttl; catalog: warning 'said-service:noid', , 19/30
+  20.063    short         passing   'said-short'                                       notes '', 0s ; catalog: passing 'said-short', 0s, 22/35
+  20.063    ttl           passing   'said-ttl'                                         notes 'n1',  ttl; catalog: passing 'said-ttl', , 15/29
+  20.063    service byhand   port 5 tags [] meta {}; catalog: port 5, 27/27
+  20.063    service byhand2  port 6 tags ['hand'] meta {'from': 'hand'}; catalog: port 6, 28/28
+  20.063    service noid     port 3 tags [] meta {}; catalog: port 3, 19/19
+  20.063    service web      port 1 tags ['a'] meta {}; catalog: port 1, 15/15
+  20.063 === the same file
+  20.426 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.03 s; ''
+  20.453    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  20.460    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "crit", "Name": "crit", "Node": "c1", "Output": "said-crit", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  20.530    catalog of c1: check.crit.Output: null -> "said-crit"; check.http.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"\"" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\""
+  21.975    -- 1.5 s after
+  21.975    crit          critical  'said-crit'                                        notes '',  ttl; catalog: critical 'said-crit', , 15/37
+  21.975    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/36
+  23.408    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57224 latency=2.014225ms
+  27.419    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57246 latency=2.892472ms
+  29.632    the runs of `http` above; the reload was at 20.425
+  29.632 === the same file again
+  30.055 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+  30.186 load 17.74, a sleep of 100 ms late by up to 4 ms
+  31.603    -- 1.5 s after
+  32.323    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57256 latency=1.716897ms
+  36.328    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:34330 latency=2.442977ms
+  39.276    the runs of `http` above; the reload was at 30.052
+  39.276 === another notes
+  39.667 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.03 s; ''
+  39.701    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Notes": "n2", "Output": "said-ttl", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  39.711    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "crit", "Name": "crit", "Node": "c1", "Notes": "n2", "Output": "said-crit", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  39.719    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n2", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  39.725    catalog of c1: check.crit.Notes: null -> "n2"; check.ttl.Notes: "n1" -> "n2"
+  39.729    c1 itself: check.crit.Notes: null -> "n2"; check.http.Notes: "n1" -> "n2"; check.ttl.Notes: "n1" -> "n2"
+  39.836    catalog of c1: check.http.Notes: "n1" -> "n2"
+  41.215    -- 1.5 s after
+  41.215    crit          critical  'said-crit'                                        notes 'n2',  ttl; catalog: critical 'said-crit', , 15/41
+  41.215    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n2', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/42
+  41.215    ttl           passing   'said-ttl'                                         notes 'n2',  ttl; catalog: passing 'said-ttl', , 15/40
+  42.397    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:34376 latency="886.913µs"
+  46.400    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36916 latency=1.872636ms
+  48.970    the runs of `http` above; the reload was at 39.667
+  48.970 === another interval and TTL
+  49.332 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+  49.350    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Notes": "n1", "Output": "said-ttl", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  49.362    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "crit", "Name": "crit", "Node": "c1", "Output": "said-crit", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  49.368    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "http", "Interval": "3s", "Name": "http", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  49.378    c1 itself: check.crit.Notes: "n2" -> null; check.http.Interval: "4s" -> "3s"; check.http.Notes: "n2" -> "n1"; check.ttl.Notes: "n2" -> "n1"
+  49.380    catalog of c1: check.crit.Notes: "n2" -> null; check.ttl.Notes: "n2" -> "n1"
+  49.490    catalog of c1: check.http.Interval: "4s" -> "3s"; check.http.Notes: "n2" -> "n1"
+  50.878    -- 1.5 s after
+  50.878    crit          critical  'said-crit'                                        notes '',  ttl; catalog: critical 'said-crit', , 15/45
+  50.878    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 3s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 3s, 15/46
+  50.878    ttl           passing   'said-ttl'                                         notes 'n1',  ttl; catalog: passing 'said-ttl', , 15/44
+  50.936    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36944 latency=2.808885ms
+  53.947    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57342 latency=1.628526ms
+  56.950    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57356 latency=1.272944ms
+  58.529    the runs of `http` above; the reload was at 49.331
+  58.529 === the same file as at first
+  58.812 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  58.861    c1 itself: check.http.Interval: "3s" -> "4s"
+  60.235 load 24.16, a sleep of 100 ms late by up to 3 ms
+  60.351    -- 1.5 s after
+  60.351    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 3s, 15/46
+  61.550    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57374 latency=1.000072ms
+  65.554    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:57688 latency=2.080325ms
+  67.992    the runs of `http` above; the reload was at 58.811
+  67.992 === another URL
+  68.187 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  68.350    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/status/leader?http&2" from=127.0.0.1:57698 latency="677.796µs"
+  68.350    RPC c1 -> s1 Status.Leader {}
+  68.395    c1 itself: check.http.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http&2: 200 OK Output: \"10.92.164.11:8300\""
+  69.720    -- 1.5 s after
+  72.353    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/status/leader?http&2" from=127.0.0.1:57704 latency="661.035µs"
+  76.358    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/status/leader?http&2" from=127.0.0.1:46044 latency=3.323142ms
+  77.347    the runs of `http` above; the reload was at 68.187
+  77.347 === the ttl check becomes an HTTP check with the same ID
+  77.536 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  77.543    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http&2: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  77.555    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "ttl", "Interval": "5s", "Name": "ttl", "Node": "c1", "Output": "said-ttl", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  77.565    c1 itself: check.ttl.Interval: null -> "5s"; check.ttl.Notes: "n1" -> null; check.ttl.Type: "ttl" -> "http"
+  77.575    catalog of c1: check.http.Interval: "3s" -> "4s"; check.http.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http&2: 200 OK Output: \"10.92.164.11:8300\""; check.ttl.Interval: null -> "5s"; check.ttl.Notes: "n1" -> null; check.ttl.Type: "ttl" -> "http"
+  78.937    RPC c1 -> s1 Status.Leader {}
+  78.977    c1 itself: check.ttl.Output: "said-ttl" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?other: 200 OK Output: \"10.92.164.11:8300\""
+  79.060    -- 1.5 s after
+  79.060    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/51
+  79.060    ttl           passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes '', 5s http; catalog: passing 'said-ttl', 5s, 15/52
+  81.489    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:46088 latency="464.999µs"
+  81.523    c1 itself: check.http.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?http&2: 200 OK Output: \"10.92.164.11:8300\"" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\""
+  85.491    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36134 latency="661.014µs"
+  86.857    the runs of `http` above; the reload was at 77.536
+  86.857 === back
+  87.229 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+  87.232    c1 itself: -check.service:noid
+  87.247    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?other: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  87.259    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+  87.298    c1 itself: +check.service:noid; check.ttl.Interval: "5s" -> null; check.ttl.Notes: null -> "n1"; check.ttl.Type: "http" -> "ttl"
+  87.351    catalog of c1: check.http.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?http&2: 200 OK Output: \"10.92.164.11:8300\"" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\""; check.ttl.Interval: "5s" -> null; check.ttl.Notes: null -> "n1"; check.ttl.Output: "said-ttl" -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?other: 200 OK Output: \"10.92.164.11:8300\""; check.ttl.Type: "http" -> "ttl"
+  87.790    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36152 latency="660.254µs"
+  87.791    RPC c1 -> s1 Status.Leader {}
+  88.762    -- 1.5 s after
+  88.762    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/56
+  88.762    ttl           passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1',  ttl; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', , 15/55
+  90.291 load 22.96, a sleep of 100 ms late by up to 3 ms
+  91.794    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36184 latency=2.091401ms
+  95.798    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:51936 latency=1.985098ms
+  96.521    the runs of `http` above; the reload was at 87.228
+  96.523 c1: PUT /v1/agent/check/pass/ttl?note=said-ttl  -> 200
+  96.527 === the service has another port and tag, the checks are the same
+  96.528    c1 itself: check.ttl.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?other: 200 OK Output: \"10.92.164.11:8300\"" -> "said-ttl"
+  96.951 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  96.965    RPC c1 -> s1 Catalog.Register {"Checks": [{"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["b"], "Status": "passing", "Type": "http"}, {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Notes": "n1", "Output": "said-ttl", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["b"], "Status": "passing", "Type": "ttl"}, {"CheckID": "crit", "Name": "crit", "Node": "c1", "Output": "said-crit", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["b"], "Status": "critical", "Type": "ttl"}], "Service": {"ID": "web", "Port": 2, "Service": "web", "Tags": ["b"], "Weights": {"Passing": 1, "Warning": 1}}}
+  96.984    c1 itself: check.crit.ServiceTags: ["a"] -> ["b"]; check.http.ServiceTags: ["a"] -> ["b"]; check.ttl.ServiceTags: ["a"] -> ["b"]; service.web.Port: 1 -> 2; service.web.Tags: ["a"] -> ["b"]
+  97.017    catalog of c1: check.crit.ServiceTags: ["a"] -> ["b"]; check.http.ServiceTags: ["a"] -> ["b"]; check.ttl.Output: "HTTP GET http://127.0.0.1:8500/v1/status/leader?other: 200 OK Output: \"10.92.164.11:8300\"" -> "said-ttl"; check.ttl.ServiceTags: ["a"] -> ["b"]; service.web.Port: 1 -> 2; service.web.Tags: ["a"] -> ["b"]
+  98.476    -- 1.5 s after
+  98.476    crit          critical  'said-crit'                                        notes '',  ttl; catalog: critical 'said-crit', , 15/57
+  98.476    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/57
+  98.476    ttl           passing   'said-ttl'                                         notes 'n1',  ttl; catalog: passing 'said-ttl', , 15/57
+  98.476    service web      port 2 tags ['b'] meta {}; catalog: port 2, 15/57
+  99.605    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:51950 latency=1.549191ms
+ 103.607    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:33990 latency="508.617µs"
+ 106.268    the runs of `http` above; the reload was at 96.948
+ 106.268 === the check goes to another service
+ 106.703 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+ 106.720    c1 itself: check.crit.ServiceTags: ["b"] -> ["a"]; -check.hand; -check.hand2; check.http.ServiceTags: ["b"] -> ["a"]; -check.service:noid; check.ttl.Notes: "n1" -> null; check.ttl.ServiceID: "web" -> "noid"; check.ttl.ServiceName: "web" -> "noid"; check.ttl.ServiceTags: ["b"] -> null
+ 106.726    RPC c1 -> s1 Catalog.Register {"Checks": [{"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n1", "Output": "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\"", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "http"}, {"CheckID": "crit", "Name": "crit", "Node": "c1", "Output": "said-crit", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "ttl"}], "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+ 106.744    RPC c1 -> s1 Catalog.Deregister {"CheckID": "service:noid", "Node": "c1"}
+ 106.753    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Output": "said-ttl", "ServiceID": "noid", "ServiceName": "noid", "Status": "passing", "Type": "ttl"}, "Service": {"ID": "noid", "Port": 3, "Service": "noid", "Weights": {"Passing": 1, "Warning": 1}}}
+ 106.755    catalog of c1: check.crit.ServiceTags: ["b"] -> ["a"]; check.http.ServiceTags: ["b"] -> ["a"]; service.web.Port: 2 -> 1; service.web.Tags: ["b"] -> ["a"]
+ 106.786    c1 itself: +check.hand; +check.hand2; service.web.Port: 2 -> 1; service.web.Tags: ["b"] -> ["a"]
+ 106.868    catalog of c1: -check.service:noid; check.ttl.Notes: "n1" -> null; check.ttl.ServiceID: "web" -> "noid"; check.ttl.ServiceName: "web" -> "noid"; check.ttl.ServiceTags: ["b"] -> null
+ 108.253    -- 1.5 s after
+ 108.253    crit          critical  'said-crit'                                        notes '',  ttl; catalog: critical 'said-crit', , 15/59
+ 108.253    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 15/59
+ 108.253    ttl           passing   'said-ttl'                                         notes '',  ttl; catalog: passing 'said-ttl', , 15/61
+ 108.253    service web      port 1 tags ['a'] meta {}; catalog: port 1, 15/59
+ 110.684    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:34006 latency="736.94µs"
+ 114.687    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36012 latency="631.382µs"
+ 116.002    the runs of `http` above; the reload was at 106.702
+ 116.002 === a definition with `status` critical for a check that is passing
+ 116.231 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+ 116.253    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Notes": "n1", "Output": "said-ttl", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "passing", "Type": "ttl"}, "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+ 116.273    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:noid", "Name": "Service 'noid' check", "Node": "c1", "ServiceID": "noid", "ServiceName": "noid", "Status": "critical", "Type": "ttl"}, "Service": {"ID": "noid", "Port": 3, "Service": "noid", "Weights": {"Passing": 1, "Warning": 1}}}
+ 116.295    c1 itself: +check.service:noid; check.ttl.Notes: null -> "n1"; check.ttl.ServiceID: "noid" -> "web"; check.ttl.ServiceName: "noid" -> "web"; check.ttl.ServiceTags: null -> ["a"]
+ 116.318    catalog of c1: +check.service:noid; check.ttl.Notes: null -> "n1"; check.ttl.ServiceID: "noid" -> "web"; check.ttl.ServiceName: "noid" -> "web"; check.ttl.ServiceTags: null -> ["a"]
+ 117.777    -- 1.5 s after
+ 117.777    service:noid  critical  ''                                                 notes '',  ttl; catalog: critical '', , 64/64
+ 117.777    ttl           passing   'said-ttl'                                         notes 'n1',  ttl; catalog: passing 'said-ttl', , 15/63
+ 119.223    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:36024 latency="872.008µs"
+ 120.354 load 20.95, a sleep of 100 ms late by up to 9 ms
+ 123.225    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:40938 latency="787.773µs"
+ 125.447    the runs of `http` above; the reload was at 116.230
+ 125.447 === a check goes from the file
+ 125.631 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 125.638    RPC c1 -> s1 Catalog.Deregister {"CheckID": "node-ttl", "Node": "c1"}
+ 125.682    c1 itself: -check.node-ttl
+ 125.728    catalog of c1: -check.node-ttl
+ 126.055    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:40954 latency="377.076µs"
+ 126.055    RPC c1 -> s1 Status.Leader {}
+ 127.147    -- 1.5 s after
+ 127.797    the runs of `http` above; the reload was at 125.631
+ 127.797 === and comes back
+ 127.975 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 127.984    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "node-ttl", "Interval": "0s", "Name": "node-ttl", "Node": "c1", "Output": "said-node-ttl", "Status": "passing", "Timeout": "0s"}}
+ 128.032    c1 itself: +check.node-ttl
+ 128.037    catalog of c1: +check.node-ttl
+ 129.111    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:40968 latency="664.45µs"
+ 129.111    RPC c1 -> s1 Status.Leader {}
+ 129.495    -- 1.5 s after
+ 129.495    node-ttl      passing   'said-node-ttl'                                    notes '', 0s ; catalog: passing 'said-node-ttl', 0s, 69/69
+ 130.183    the runs of `http` above; the reload was at 127.975
+ 130.183 === how long does a TTL live that was passing before the reload: `short` has 15 s
+ 130.184 c1: PUT /v1/agent/check/pass/short?note=beat  -> 200
+ 130.189    c1 itself: check.short.Output: "said-short" -> "beat"
+ 133.128    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:53996 latency="505.362µs"
+ 137.131    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54022 latency="910.213µs"
+ 138.190 === the same file, 8 s after the beat
+ 138.353 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 138.365    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "short", "Interval": "0s", "Name": "short", "Node": "c1", "Output": "beat", "Status": "passing", "Timeout": "0s"}}
+ 138.461    catalog of c1: check.short.Output: "said-short" -> "beat"
+ 139.272    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54028 latency="684.5µs"
+ 139.272    RPC c1 -> s1 Status.Leader {}
+ 139.872    -- 1.5 s after
+ 139.872    short         passing   'beat'                                             notes '', 0s ; catalog: passing 'beat', 0s, 22/71
+ 140.549    the runs of `http` above; the reload was at 138.352
+ 143.277    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54572 latency="906.148µs"
+ 147.280    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54592 latency="711.717µs"
+ 150.407 load 19.16, a sleep of 100 ms late by up to 3 ms
+ 151.283    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:54612 latency="614.168µs"
+ 153.411    short is critical 23.2 s after its beat: 'TTL expired'
+ 153.411 === the same file, `short` is critical by expiry
+ 153.414    c1 itself: check.short.Output: "beat" -> "TTL expired"; check.short.Status: "passing" -> "critical"
+ 153.422    catalog of c1: check.short.Output: "beat" -> "TTL expired"; check.short.Status: "passing" -> "critical"
+ 153.673 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 154.698    RPC c1 -> s1 Status.Leader {}
+ 154.700    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:42212 latency=2.107567ms
+ 155.202    -- 1.5 s after
+ 155.202    short         critical  'TTL expired'                                      notes '', 0s ; catalog: critical 'TTL expired', 0s, 22/73
+ 155.966    the runs of `http` above; the reload was at 153.672
+ 155.966 === a service that was registered over HTTP and is now in the file too, with other fields
+ 155.966 === byhand2 in the file
+ 156.244 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+ 156.259    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "hand2", "Name": "of the file", "Node": "c1", "Output": "said-hand2", "ServiceID": "byhand2", "ServiceName": "byhand2", "ServiceTags": ["file"], "Status": "passing", "Type": "ttl"}, "Service": {"ID": "byhand2", "Port": 66, "Service": "byhand2", "Tags": ["file"], "Weights": {"Passing": 1, "Warning": 1}}}
+ 156.275    c1 itself: check.hand2.Name: "Service 'byhand2' check" -> "of the file"; check.hand2.ServiceTags: ["hand"] -> ["file"]; service.byhand2.Meta.from: "hand" -> null; service.byhand2.Port: 6 -> 66; service.byhand2.Tags: ["hand"] -> ["file"]
+ 156.350    catalog of c1: check.hand2.Name: "Service 'byhand2' check" -> "of the file"; check.hand2.ServiceTags: ["hand"] -> ["file"]; service.byhand2.Meta.from: "hand" -> null; service.byhand2.Port: 6 -> 66; service.byhand2.Tags: ["hand"] -> ["file"]
+ 156.427    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:42216 latency="528.979µs"
+ 156.427    RPC c1 -> s1 Status.Leader {}
+ 157.785    -- 1.5 s after
+ 157.785    hand2         passing   'said-hand2'                                       notes '',  ttl; catalog: passing 'said-hand2', , 28/74
+ 157.785    service byhand2  port 66 tags ['file'] meta {}; catalog: port 66, 28/74
+ 159.633    the runs of `http` above; the reload was at 156.242
+ 160.034    files of c1:
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 889 /consul/data/checks/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 95 /consul/data/checks/state/028d820bb1523e6a728ba796aafbc423bd69d591951421d63a12c1e86eafec12
+           | -rw------- consul 79 /consul/data/checks/state/0822963756ce70ec17b89df33f24e1199bb7199a2e41819fc35b475a3509762e
+           | -rw------- consul 79 /consul/data/checks/state/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | -rw------- consul 81 /consul/data/checks/state/4abf2b0622e3ff2684f979a9d99de5158a5bc26dc770e4150c2209e74ab58e38
+           | -rw------- consul 87 /consul/data/checks/state/ce8f8e6f660f5a58bddba18480cbb637056b650f4a6a2b13d941d8c21415e36a
+           | -rw------- consul 77 /consul/data/checks/state/d557c112e0f271127883f18b8f6be62db59d5fbdcbe7f546a1256e5bcdd6aafb
+           | -rw------- consul 80 /consul/data/checks/state/d5963d22f572ba25cba01c061d285e66badfd38a055231b0fab162f17215d808
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 291 /consul/data/services/b60848c95c39662ca58a8e96dd90e3ec6b74e0d9de8928c52dfa5ead4c1a83e3
+ 160.034 === byhand2 in the file, once more
+ 160.432    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:42238 latency=1.853143ms
+ 160.504 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 160.511    c1 itself: -check.hand; -service.byhand
+ 160.569    c1 itself: +check.hand; +service.byhand
+ 162.045    -- 1.5 s after
+ 162.196    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:42254 latency=1.380446ms
+ 163.022    the runs of `http` above; the reload was at 160.503
+ 163.022 === byhand2 gone from the file
+ 163.408 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 163.418    RPC c1 -> s1 Catalog.Deregister {"Node": "c1", "ServiceID": "byhand2"}
+ 163.461    c1 itself: -check.hand2; -service.byhand2
+ 163.488    catalog of c1: -check.hand2; -service.byhand2
+ 164.943    -- 1.5 s after
+ 165.911    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:49682 latency=2.346326ms
+ 166.804    the runs of `http` above; the reload was at 163.405
+ 167.110    files of c1:
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 889 /consul/data/checks/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 95 /consul/data/checks/state/028d820bb1523e6a728ba796aafbc423bd69d591951421d63a12c1e86eafec12
+           | -rw------- consul 79 /consul/data/checks/state/0822963756ce70ec17b89df33f24e1199bb7199a2e41819fc35b475a3509762e
+           | -rw------- consul 79 /consul/data/checks/state/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | -rw------- consul 81 /consul/data/checks/state/4abf2b0622e3ff2684f979a9d99de5158a5bc26dc770e4150c2209e74ab58e38
+           | -rw------- consul 87 /consul/data/checks/state/ce8f8e6f660f5a58bddba18480cbb637056b650f4a6a2b13d941d8c21415e36a
+           | -rw------- consul 77 /consul/data/checks/state/d557c112e0f271127883f18b8f6be62db59d5fbdcbe7f546a1256e5bcdd6aafb
+           | -rw------- consul 80 /consul/data/checks/state/d5963d22f572ba25cba01c061d285e66badfd38a055231b0fab162f17215d808
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 291 /consul/data/services/b60848c95c39662ca58a8e96dd90e3ec6b74e0d9de8928c52dfa5ead4c1a83e3
+ 167.110 === a service of the file is registered over HTTP, then a reload
+ 167.112 c1: PUT /v1/agent/service/register {"Name": "web", "ID": "web", "Port": 99, "Tags": ["http"]} -> 200
+ 167.159    c1 itself: service.web.Port: 1 -> 99; service.web.Tags: ["a"] -> ["http"]
+ 167.243    catalog of c1: service.web.Port: 1 -> 99; service.web.Tags: ["a"] -> ["http"]
+ 168.190    -- after the registration
+ 168.190    service web      port 99 tags ['http'] meta {}; catalog: port 99, 15/77
+ 168.190 === the same file
+ 168.590 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 168.603    RPC c1 -> s1 Catalog.Register {"Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+ 168.622    c1 itself: service.web.Port: 99 -> 1; service.web.Tags: ["http"] -> ["a"]
+ 168.724    catalog of c1: service.web.Port: 99 -> 1; service.web.Tags: ["http"] -> ["a"]
+ 170.134    -- 1.5 s after
+ 170.134    service web      port 1 tags ['a'] meta {}; catalog: port 1, 15/78
+ 170.787    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:49704 latency="814.781µs"
+ 172.184    the runs of `http` above; the reload was at 168.589
+ 172.600    files of c1:
+           | drwx------ consul 4096 /consul/data/checks
+           | -rw------- consul 889 /consul/data/checks/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | drwx------ consul 4096 /consul/data/checks/state
+           | -rw------- consul 95 /consul/data/checks/state/028d820bb1523e6a728ba796aafbc423bd69d591951421d63a12c1e86eafec12
+           | -rw------- consul 79 /consul/data/checks/state/0822963756ce70ec17b89df33f24e1199bb7199a2e41819fc35b475a3509762e
+           | -rw------- consul 79 /consul/data/checks/state/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | -rw------- consul 81 /consul/data/checks/state/4abf2b0622e3ff2684f979a9d99de5158a5bc26dc770e4150c2209e74ab58e38
+           | -rw------- consul 87 /consul/data/checks/state/ce8f8e6f660f5a58bddba18480cbb637056b650f4a6a2b13d941d8c21415e36a
+           | -rw------- consul 77 /consul/data/checks/state/d557c112e0f271127883f18b8f6be62db59d5fbdcbe7f546a1256e5bcdd6aafb
+           | -rw------- consul 80 /consul/data/checks/state/d5963d22f572ba25cba01c061d285e66badfd38a055231b0fab162f17215d808
+           | drwx------ consul 4096 /consul/data/services
+           | -rw------- consul 291 /consul/data/services/b60848c95c39662ca58a8e96dd90e3ec6b74e0d9de8928c52dfa5ead4c1a83e3
+           | ## /consul/data/checks/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | {"Check":{"Node":"c1","CheckID":"hand","Name":"Service 'byhand' check","Status":"critical","Notes":"","Output":"","ServiceID":"byhand","ServiceName":"byhand","ServiceTags":null,"Type":"ttl","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":0,"ModifyIndex":0},"ChkType":{"CheckID":"hand","Name":"","Status":"","Notes":"","ScriptArgs":null,"HTTP":"","H2PING":"","H2PingUseTLS":false,"Header":null,"Method":"","Body":"","DisableRedirects":false,"TCP":"","TCPUseTLS":false,"UDP":"","Interval":0,"AliasNode":"","AliasService":"","DockerContainerID":"","Shell":"","GRPC":"","GRPCUseTLS":false,"OSService":"","TLSServerName":"","TLSSkipVerify":false,"Timeout":0,"TTL":1200000000000,"SuccessBeforePassing":0,"FailuresBeforeWarning":0,"FailuresBeforeCritical":0,"ProxyHTTP":"","ProxyGRPC":"","DeregisterCriticalServiceAfter":0,"OutputMaxSize":0},"Token":"","Source":"remote"}
+           | ## /consul/data/checks/state/028d820bb1523e6a728ba796aafbc423bd69d591951421d63a12c1e86eafec12
+           | {"CheckID":"service:noid","Output":"said-service:noid","Status":"warning","Expires":1798719892}
+           | ## /consul/data/checks/state/0822963756ce70ec17b89df33f24e1199bb7199a2e41819fc35b475a3509762e
+           | {"CheckID":"born","Output":"said-born","Status":"warning","Expires":1798719892}
+           | ## /consul/data/checks/state/1b001706a418bdfca35361355c643b7918572b8f9b7503f3043a6e23b45dce52
+           | {"CheckID":"hand","Output":"said-hand","Status":"passing","Expires":1798719892}
+           | ## /consul/data/checks/state/4abf2b0622e3ff2684f979a9d99de5158a5bc26dc770e4150c2209e74ab58e38
+           | {"CheckID":"hand2","Output":"said-hand2","Status":"passing","Expires":1798719892}
+           | ## /consul/data/checks/state/ce8f8e6f660f5a58bddba18480cbb637056b650f4a6a2b13d941d8c21415e36a
+           | {"CheckID":"node-ttl","Output":"said-node-ttl","Status":"passing","Expires":1798719892}
+           | ## /consul/data/checks/state/d557c112e0f271127883f18b8f6be62db59d5fbdcbe7f546a1256e5bcdd6aafb
+           | {"CheckID":"ttl","Output":"said-ttl","Status":"passing","Expires":1798719975}
+           | ## /consul/data/checks/state/d5963d22f572ba25cba01c061d285e66badfd38a055231b0fab162f17215d808
+           | {"CheckID":"crit","Output":"said-crit","Status":"critical","Expires":1798719892}
+           | ## /consul/data/services/b60848c95c39662ca58a8e96dd90e3ec6b74e0d9de8928c52dfa5ead4c1a83e3
+           | {"Token":"","Service":{"ID":"byhand","Service":"byhand","Tags":null,"Address":"","Meta":null,"Port":5,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":0,"ModifyIndex":0},"Source":"remote"}
+ 172.600 === web gone from the file
+ 173.119 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 173.126    c1 itself: -check.born; -check.crit; -check.hand; -check.http; -check.node-ttl; -check.short; -check.ttl
+ 173.132    RPC c1 -> s1 Catalog.Deregister {"Node": "c1", "ServiceID": "web"}
+ 173.757    c1 itself: +check.born; +check.hand; +check.node-ttl; +check.short; -service.web
+ 173.843    catalog of c1: -check.crit; -check.http; -check.ttl; -service.web
+ 174.655    -- 1.5 s after
+ 176.685    the runs of `http` above; the reload was at 173.116
+ 176.685 === a service of the file is taken away over HTTP, then a reload
+ 176.685 === the same file
+ 177.080 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 177.093    RPC c1 -> s1 Catalog.Register {"Checks": [{"CheckID": "http", "Interval": "4s", "Name": "http", "Node": "c1", "Notes": "n1", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "http"}, {"CheckID": "ttl", "Name": "ttl", "Node": "c1", "Notes": "n1", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "ttl"}, {"CheckID": "crit", "Name": "crit", "Node": "c1", "ServiceID": "web", "ServiceName": "web", "ServiceTags": ["a"], "Status": "critical", "Type": "ttl"}], "Service": {"ID": "web", "Port": 1, "Service": "web", "Tags": ["a"], "Weights": {"Passing": 1, "Warning": 1}}}
+ 177.143    c1 itself: +check.crit; +check.http; +check.ttl; +service.web
+ 177.184    catalog of c1: +check.crit; +check.http; +check.ttl; +service.web
+ 178.612    -- 1.5 s after
+ 178.612    crit          critical  ''                                                 notes '',  ttl; catalog: critical '', , 81/81
+ 178.612    http          critical  ''                                                 notes 'n1', 4s http; catalog: critical '', 4s, 81/81
+ 178.612    ttl           critical  ''                                                 notes 'n1',  ttl; catalog: critical '', , 81/81
+ 178.612    service web      port 1 tags ['a'] meta {}; catalog: port 1, 81/81
+ 179.702    the runs of `http` above; the reload was at 177.076
+ 179.702 c1: PUT /v1/agent/service/deregister/noid  -> 200
+ 179.734    c1 itself: -check.service:noid; -service.noid
+ 179.829    catalog of c1: -check.service:noid; -service.noid
+ 180.189    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:48658 latency=1.266776ms
+ 180.209    c1 itself: check.http.Output: null -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\""; check.http.Status: "critical" -> "passing"
+ 180.258    catalog of c1: check.http.Output: null -> "HTTP GET http://127.0.0.1:8500/v1/status/leader?http: 200 OK Output: \"10.92.164.11:8300\""; check.http.Status: "critical" -> "passing"
+ 180.410 load 19.93, a sleep of 100 ms late by up to 18 ms
+ 180.717 === the same file
+ 181.103 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+ 181.117    RPC c1 -> s1 Catalog.Register {"Check": {"CheckID": "service:noid", "Name": "Service 'noid' check", "Node": "c1", "ServiceID": "noid", "ServiceName": "noid", "Status": "critical", "Type": "ttl"}, "Service": {"ID": "noid", "Port": 3, "Service": "noid", "Weights": {"Passing": 1, "Warning": 1}}}
+ 181.132    c1 itself: +check.service:noid; +service.noid
+ 181.148    catalog of c1: +check.service:noid; +service.noid
+ 182.634    -- 1.5 s after
+ 182.634    http          passing   'HTTP GET http://127.0.0.1:8500/v1/status/leade'   notes 'n1', 4s http; catalog: passing 'HTTP GET http://127.0.0.1:8500/v1/status/leade', 4s, 81/83
+ 182.634    service:noid  critical  ''                                                 notes '',  ttl; catalog: critical '', , 84/84
+ 182.634    service noid     port 3 tags [] meta {}; catalog: port 3, 84/84
+ 183.656    the runs of `http` above; the reload was at 181.103
+ 183.656 === maintenance of a service and of the node over a reload
+ 183.658 c1: PUT /v1/agent/service/maintenance/web?enable=true&reason=why  -> 200
+ 183.683 c1: PUT /v1/agent/maintenance?enable=true&reason=whynode  -> 200
+ 183.705    c1 itself: +check._node_maintenance; +check._service_maintenance:web
+ 183.708 === the same file
+ 183.768    catalog of c1: +check._node_maintenance; +check._service_maintenance:web
+ 183.776    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:49684 latency=1.258514ms
+ 184.201 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.02 s; ''
+ 185.714    RPC c1 -> s1 Status.Leader {}
+ 185.716    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:49696 latency=2.78603ms
+ 185.746    -- 1.5 s after
+ 185.747    _node_maintenance critical  ''                                                 notes 'whynode',  maintenance; catalog: critical '', , 86/86
+ 185.747    _service_maintenance:web critical  ''                                                 notes 'why',  maintenance; catalog: critical '', , 85/85
+ 189.718    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/status/leader?http from=127.0.0.1:49700 latency="471.674µs"
+ 192.821    the runs of `http` above; the reload was at 184.201

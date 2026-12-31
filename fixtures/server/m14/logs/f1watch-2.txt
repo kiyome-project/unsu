@@ -1,0 +1,460 @@
+  17.717    http event runs, index X-Consul-Index: 1: '[]\n'
+  17.717       its request: ["POST /event HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 3", "Content-Type: application/json", "X-Consul-Index: 1", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[]\n'
+  17.744    script event-all runs, index 1: '[]\n'
+  17.775 === at the start: no key, no service, no event
+  17.834    script event runs, index 1: '[]\n'
+  17.834       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "1", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[]\n'
+  22.084 === k/a = 1
+  22.722    http keyprefix runs, index X-Consul-Index: 22: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}]\n'
+  22.722       its request: ["POST /keyprefix HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 102", "Content-Type: application/json", "X-Consul-Index: 22", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}]\n'
+  22.731    http key runs, index X-Consul-Index: 22: '{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\n'
+  22.731       its request: ["POST /key HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 100", "Content-Type: application/json", "X-Consul-Index: 22", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\n'
+  22.733    http service runs, index X-Consul-Index: 21: '[]\n'
+  22.733       its request: ["POST /service HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 3", "Content-Type: application/json", "X-Consul-Index: 21", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[]\n'
+  22.740    script key runs, index 22: '{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\n'
+  22.740       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "22", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\n'
+  22.740    script service-tags runs, index 21: '[]\n'
+  22.745    http nodes runs, index X-Consul-Index: 21: '[{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta":{"consu'… (626 bytes)
+  22.745       its request: ["POST /nodes HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 626", "Content-Type: application/json", "X-Consul-Index: 21", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":20,"ModifyIndex":21},{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"10.92.252.11","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.11","lan_ipv4":"10.92.252.11","wan":"10.92.252.11","wan_ipv4":"10.92.252.11"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":14,"ModifyIndex":17}]\n'
+  22.747    http services runs, index X-Consul-Index: 14: '{"consul":[]}\n'
+  22.747       its request: ["POST /services HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 14", "Content-Type: application/json", "X-Consul-Index: 14", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '{"consul":[]}\n'
+  22.750    script nodes runs, index 21: '[{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta":{"consu'… (626 bytes)
+  22.750       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "21", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":20,"ModifyIndex":21},{"ID":"00000000-0000-4000-8000-000000000901","Node":"s1","Address":"10.92.252.11","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.11","lan_ipv4":"10.92.252.11","wan":"10.92.252.11","wan_ipv4":"10.92.252.11"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":14,"ModifyIndex":17}]\n'
+  22.755    http checks runs, index X-Consul-Index: 20: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (986 bytes)
+  22.755       its request: ["POST /checks HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 986", "Content-Type: application/json", "X-Consul-Index: 20", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":20,"ModifyIndex":20},{"Node":"s1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":14,"ModifyIndex":14}]\n'
+  22.760    script checks-service runs, index 20: '[]\n'
+  22.760    script checks runs, index 20: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (986 bytes)
+  22.760       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "20", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":20,"ModifyIndex":20},{"Node":"s1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":14,"ModifyIndex":14}]\n'
+  22.760    script key-dc2 runs, index 1: 'null\n'
+  22.760    script keyprefix runs, index 22: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}]\n'
+  22.760       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "22", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":22,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}]\n'
+  22.760    script service-tag runs, index 21: '[]\n'
+  22.760    script service runs, index 21: '[]\n'
+  22.760       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "21", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[]\n'
+  22.760    script services runs, index 14: '{"consul":[]}\n'
+  22.760       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "14", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '{"consul":[]}\n'
+  22.770    script checks-state runs, index 20: '[]\n'
+  22.770    script service-passing runs, index 21: '[]\n'
+  25.011 === k/a = 1 again: the same value
+  25.598 load 18.55, a sleep of 100 ms late by up to 4 ms
+  27.874    no handler runs
+  27.874 === k/a = 1 with flags 5
+  27.910    http keyprefix runs, index X-Consul-Index: 24: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":24,"LockIndex":0,"Flags":5,"Value":"MQ==","Session":""}]\n'
+  27.911    http key runs, index X-Consul-Index: 24: '{"Key":"k/a","CreateIndex":22,"ModifyIndex":24,"LockIndex":0,"Flags":5,"Value":"MQ==","Session":""}\n'
+  27.921    script key runs, index 24: '{"Key":"k/a","CreateIndex":22,"ModifyIndex":24,"LockIndex":0,"Flags":5,"Value":"MQ==","Session":""}\n'
+  27.921    script keyprefix runs, index 24: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":24,"LockIndex":0,"Flags":5,"Value":"MQ==","Session":""}]\n'
+  30.841 === k/b, which only the prefix has
+  30.867    http keyprefix runs, index X-Consul-Index: 26: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":24,"LockIndex":0,"Flags":5,"Value":"MQ==","Session":""},{"Key":"k/b","CreateIndex":26,"ModifyIndex":26,"LockIndex":0,"Flags":0,"Value":"Mg==","Session":""}]\n'
+  30.881    script keyprefix runs, index 26: '[{"Key":"k/a","CreateIndex":22,"ModifyIndex":24,"LockIndex":0,"Flags":5,"Value":"MQ==","Session":""},{"Key":"k/b","CreateIndex":26,"ModifyIndex":26,"LockIndex":0,"Flags":0,"Value":"Mg==","Session":""}]\n'
+  33.691 === other/x, which nobody watches
+  35.613 load 18.58, a sleep of 100 ms late by up to 1 ms
+  36.494    no handler runs
+  36.494 === k/a in dc2
+  36.511    script key-dc2 runs, index 21: '{"Key":"k/a","CreateIndex":21,"ModifyIndex":21,"LockIndex":0,"Flags":0,"Value":"ZmFy","Session":""}\n'
+  39.242 === k/a is deleted
+  39.254    http key runs, index X-Consul-Index: 29: 'null\n'
+  39.254       its request: ["POST /key HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 5", "Content-Type: application/json", "X-Consul-Index: 29", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: 'null\n'
+  39.255    http keyprefix runs, index X-Consul-Index: 29: '[{"Key":"k/b","CreateIndex":26,"ModifyIndex":26,"LockIndex":0,"Flags":0,"Value":"Mg==","Session":""}]\n'
+  39.255    script key runs, index 29: 'null\n'
+  39.255       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "29", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: 'null\n'
+  39.255    script keyprefix runs, index 29: '[{"Key":"k/b","CreateIndex":26,"ModifyIndex":26,"LockIndex":0,"Flags":0,"Value":"Mg==","Session":""}]\n'
+  41.926 === k/ is deleted
+  41.937    http keyprefix runs, index X-Consul-Index: 30: 'null\n'
+  41.937       its request: ["POST /keyprefix HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 5", "Content-Type: application/json", "X-Consul-Index: 30", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: 'null\n'
+  41.941    script keyprefix runs, index 30: 'null\n'
+  41.941       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "30", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: 'null\n'
+  44.632 === the service web comes, critical
+  44.657    script services runs, index 31: '{"consul":[],"web":["v1"]}\n'
+  44.659    http services runs, index X-Consul-Index: 31: '{"consul":[],"web":["v1"]}\n'
+  44.661    http checks runs, index X-Consul-Index: 31: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (1461 bytes)
+  44.663    http service runs, index X-Consul-Index: 31: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1537 bytes)
+  44.663       its request: ["POST /service HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 1537", "Content-Type: application/json", "X-Consul-Index: 31", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":20,"ModifyIndex":21},"Service":{"ID":"web","Service":"web","Tags":["v1"],"Meta":null,"Port":80,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"CreateIndex":31,"ModifyIndex":31,"Proxy":{"MeshGateway":{},"Expose":{}},"Connect":{}},"Checks":[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":20,"ModifyIndex":20},{"Node":"c1","CheckID":"web","Name":"Service \'web\' check","Status":"critical","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":["v1"],"Type":"ttl","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":31,"ModifyIndex":31}]}]\n'
+  44.667    script checks-service runs, index 31: '[{"Node":"c1","CheckID":"web","Name":"Service \'web\' check","Status":"critical","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":["v1"],"Type":"ttl","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":'… (477 bytes)
+  44.667    script checks-state runs, index 31: '[{"Node":"c1","CheckID":"web","Name":"Service \'web\' check","Status":"critical","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":["v1"],"Type":"ttl","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":'… (477 bytes)
+  44.667    script checks runs, index 31: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (1461 bytes)
+  44.667    script service-tag runs, index 31: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1537 bytes)
+  44.667    script service runs, index 31: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1537 bytes)
+  44.667       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "31", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"CreateIndex":20,"ModifyIndex":21},"Service":{"ID":"web","Service":"web","Tags":["v1"],"Meta":null,"Port":80,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"CreateIndex":31,"ModifyIndex":31,"Proxy":{"MeshGateway":{},"Expose":{}},"Connect":{}},"Checks":[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":20,"ModifyIndex":20},{"Node":"c1","CheckID":"web","Name":"Service \'web\' check","Status":"critical","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":["v1"],"Type":"ttl","ExposedPort":0,"Definition":{"Interval":"0s","Timeout":"0s","DeregisterCriticalServiceAfter":"0s","HTTP":"","Header":null,"Method":"","Body":"","TLSServerName":"","TLSSkipVerify":false,"TCP":"","TCPUseTLS":false,"UDP":"","GRPC":"","OSService":"","GRPCUseTLS":false},"CreateIndex":31,"ModifyIndex":31}]}]\n'
+  45.627 load 16.96, a sleep of 100 ms late by up to 1 ms
+  47.438 === its check passes
+  47.456    script checks-service runs, index 32: '[{"Node":"c1","CheckID":"web","Name":"Service \'web\' check","Status":"passing","Notes":"","Output":"fine","ServiceID":"web","ServiceName":"web","ServiceTags":["v1"],"Type":"ttl","ExposedPort":0,"Definition":{"Interval":"0s","Timeou'… (480 bytes)
+  47.456    script checks-state runs, index 32: '[]\n'
+  47.456    script service-tag runs, index 32: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1540 bytes)
+  47.458    http service runs, index X-Consul-Index: 32: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1540 bytes)
+  47.466    script service-passing runs, index 32: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1540 bytes)
+  47.466    script service runs, index 32: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1540 bytes)
+  47.469    http checks runs, index X-Consul-Index: 32: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (1464 bytes)
+  47.476    script checks runs, index 32: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (1464 bytes)
+  50.146 === the same check passes with another output
+  52.798    no handler runs
+  52.798 === a tag more
+  52.814    http service runs, index X-Consul-Index: 34: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1547 bytes)
+  52.814    http services runs, index X-Consul-Index: 34: '{"consul":[],"web":["v1","blue"]}\n'
+  52.815    script service-passing runs, index 34: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1547 bytes)
+  52.815    script service-tag runs, index 34: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1547 bytes)
+  52.815    script service-tags runs, index 34: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1547 bytes)
+  52.815    script service runs, index 34: '[{"Node":{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","Address":"10.92.252.31","Datacenter":"dc1","TaggedAddresses":{"lan":"10.92.252.31","lan_ipv4":"10.92.252.31","wan":"10.92.252.31","wan_ipv4":"10.92.252.31"},"Meta"'… (1547 bytes)
+  52.815    script services runs, index 34: '{"consul":[],"web":["v1","blue"]}\n'
+  55.641 load 15.42, a sleep of 100 ms late by up to 2 ms
+  55.985 === another service
+  56.001    http services runs, index X-Consul-Index: 35: '{"consul":[],"db":[],"web":["v1","blue"]}\n'
+  56.004    script services runs, index 35: '{"consul":[],"db":[],"web":["v1","blue"]}\n'
+  58.654 === web goes
+  58.664    script checks runs, index 36: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (986 bytes)
+  58.664    script service-passing runs, index 36: '[]\n'
+  58.664    script service-tag runs, index 36: '[]\n'
+  58.664    script service-tags runs, index 36: '[]\n'
+  58.664    script service runs, index 36: '[]\n'
+  58.664    script services runs, index 36: '{"consul":[],"db":[]}\n'
+  58.668    http services runs, index X-Consul-Index: 36: '{"consul":[],"db":[]}\n'
+  58.669    http checks runs, index X-Consul-Index: 36: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","ExposedPort":0,"Definition":{"Interval'… (986 bytes)
+  58.669    http service runs, index X-Consul-Index: 36: '[]\n'
+  58.674    script checks-service runs, index 36: '[]\n'
+  61.354 === event ev
+  61.500    http event runs, index X-Consul-Index: 15325925014319835543: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","Payload":"b25l","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":2}]\n'
+  61.500       its request: ["POST /event HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 149", "Content-Type: application/json", "X-Consul-Index: 15325925014319835543", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","Payload":"b25l","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":2}]\n'
+  61.501    script event runs, index 15325925014319835543: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","Payload":"b25l","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":2}]\n'
+  61.501       its environment: {"BIN_NAME": "consul", "CONSUL_INDEX": "15325925014319835543", "HOME": "/home/consul", "HOSTNAME": "c1", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PRODUCT_NAME": "consul", "PRODUCT_VERSION": "2.1.1", "PWD": "/", "SHLVL": "2", "container": "podman"}
+      whole body: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","Payload":"b25l","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":2}]\n'
+  61.511    script event-all runs, index 15325925014319835543: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","Payload":"b25l","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":2}]\n'
+  64.021 === event other
+  64.101    script event-all runs, index 9794596647670025957: '[{"ID":"1da07f45-1f8d-86c5-9a4d-1a84d1170820","Name":"other","Payload":"dHdv","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":3}]\n'
+  65.654 load 13.96, a sleep of 100 ms late by up to 1 ms
+  66.681 === events ev, three at once
+  66.698    http event runs, index X-Consul-Index: 13708573683833825331: '[{"ID":"47e2bffa-b473-2913-2aa1-5ac7075ff275","Name":"ev","Payload":"MA==","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":4},{"ID":"80d30532-9a41-e891-8afd-83f5e954f911","Name":"ev","Payload":"MQ==","NodeFil'… (443 bytes)
+  66.700    script event-all runs, index 13708573683833825331: '[{"ID":"47e2bffa-b473-2913-2aa1-5ac7075ff275","Name":"ev","Payload":"MA==","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":4},{"ID":"80d30532-9a41-e891-8afd-83f5e954f911","Name":"ev","Payload":"MQ==","NodeFil'… (443 bytes)
+  66.700    script event runs, index 13708573683833825331: '[{"ID":"47e2bffa-b473-2913-2aa1-5ac7075ff275","Name":"ev","Payload":"MA==","NodeFilter":"","ServiceFilter":"","TagFilter":"","Version":1,"LTime":4},{"ID":"80d30532-9a41-e891-8afd-83f5e954f911","Name":"ev","Payload":"MQ==","NodeFil'… (443 bytes)
+  69.400 === an event ev for no node here
+  72.075    no handler runs
+  72.075 === a reload with the same file, then one with a changed key watch and without the others
+  72.075 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  72.083    http event runs, index X-Consul-Index: 13708573683833825331: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","P'… (590 bytes)
+  72.085    script checks-service runs, index 36: '[]\n'
+  72.085    script checks-state runs, index 36: '[]\n'
+  72.085    script checks runs, index 36: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Sta'… (986 bytes)
+  72.085    script event-all runs, index 13708573683833825331: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","P'… (740 bytes)
+  72.085    script event runs, index 13708573683833825331: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","P'… (590 bytes)
+  72.085    script key-dc2 runs, index 21: '{"Key":"k/a","CreateIndex":21,"ModifyIndex":21,"LockIndex":0'… (100 bytes)
+  72.085    script key runs, index 30: 'null\n'
+  72.085    script keyprefix runs, index 30: 'null\n'
+  72.085    script nodes runs, index 36: '[{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","A'… (626 bytes)
+  72.085    script service-passing runs, index 36: '[]\n'
+  72.085    script service-tag runs, index 36: '[]\n'
+  72.085    script service-tags runs, index 36: '[]\n'
+  72.085    script service runs, index 36: '[]\n'
+  72.085    script services runs, index 36: '{"consul":[],"db":[]}\n'
+  72.085    http checks runs, index X-Consul-Index: 36: '[{"Node":"c1","CheckID":"serfHealth","Name":"Serf Health Sta'… (986 bytes)
+  72.086    http nodes runs, index X-Consul-Index: 36: '[{"ID":"00000000-0000-4000-8000-000000000903","Node":"c1","A'… (626 bytes)
+  72.086    http services runs, index X-Consul-Index: 36: '{"consul":[],"db":[]}\n'
+  72.087    http key runs, index X-Consul-Index: 30: 'null\n'
+  72.088    http keyprefix runs, index X-Consul-Index: 30: 'null\n'
+  72.088    http service runs, index X-Consul-Index: 36: '[]\n'
+  75.265 === slow, failing and hanging handlers on the key z; z changes each second, five times
+  75.404 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+  75.409    log c1 [WARN]  agent: The 'handler' field in watches has been deprecated and replaced with the 'args' field. See https://developer.hashicorp.com/docs/agent/watches
+  75.412    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8009/x error="Post \"http://10.92.252.1:8009/x\": dial tcp 10.92.252.1:8009: connect: connection refused"
+  75.413    http e302 runs, index X-Consul-Index: 30: 'null\n'
+  75.414    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["nosuchprogram"] error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  75.414    log c1 [DEBUG] agent: watch handler output: watch_handler=["nosuchprogram"] output=""
+  75.415    http e500 runs, index X-Consul-Index: 30: 'null\n'
+  75.416    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e500 status="500 Internal Server Error"
+  75.416    log c1 [DEBUG] agent: watch handler output: watch_handler="echo to-stdout; echo to-stderr >&2; echo $0 | sed s/^/shell:/"
+  75.416    script big runs, index 30: 'null\n'
+  75.416    script cwd runs, index 30: 'null\n'
+  75.416    script fails runs, index 30: 'null\n'
+  75.416    script slow runs, index 30: 'null\n'
+  75.416    http slow runs, index X-Consul-Index: 30: 'null\n'
+  75.416    http hang runs, index X-Consul-Index: 30: 'null\n'
+  75.418    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e302 status="404 Not Found" output=""
+  75.418    http e302b runs, index X-Consul-Index: 30: ''
+  75.418       its request: ["GET /e302b HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Referer: http://10.92.252.1:8001/e302", "X-Consul-Index: 30", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: ''
+  75.420    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; pwd; id", "cwd"]
+  75.420    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"] error="exit status 3"
+  75.420    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"]
+  75.422    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; head -c 9000 /dev/zero | tr '\\0' x", "big"]
+  75.422    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e404 status="404 Not Found"
+  75.422    http hang-default runs, index X-Consul-Index: 30: 'null\n'
+  75.422    http big runs, index X-Consul-Index: 30: 'null\n'
+  75.422    http e404 runs, index X-Consul-Index: 30: 'null\n'
+  75.422    http put runs, index X-Consul-Index: 30: 'null\n'
+  75.422       its request: ["PUT /put HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 5", "Content-Type: application/json", "Content-Type: text/x", "X-Consul-Index: 30", "X-One: a", "X-One: b", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: 'null\n'
+  75.424    http put runs, index X-Consul-Index: 30: 'null\n'
+  75.451    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=https://10.92.252.1:8002/put error="Post \"https://10.92.252.1:8002/put\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  75.667 load 12.66, a sleep of 100 ms late by up to 2 ms
+  77.412 c1: PUT /v1/kv/z "v0" -> 200 true
+  77.414    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8001/hang error="Post \"http://10.92.252.1:8001/hang\": context deadline exceeded"
+  77.426    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8009/x error="Post \"http://10.92.252.1:8009/x\": dial tcp 10.92.252.1:8009: connect: connection refused"
+  77.426    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["nosuchprogram"] error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  77.426    log c1 [DEBUG] agent: watch handler output: watch_handler=["nosuchprogram"] output=""
+  77.426    script big runs, index 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.426    script cwd runs, index 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.426    script fails runs, index 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.426    http e302 runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.427    http e404 runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.428    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e404 status="404 Not Found"
+  77.429    log c1 [DEBUG] agent: watch handler output: watch_handler="echo to-stdout; echo to-stderr >&2; echo $0 | sed s/^/shell:/"
+  77.431    http put runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.431       its request: ["PUT /put HTTP/1.1", "Host: 10.92.252.1:8001", "User-Agent: Go-http-client/1.1", "Content-Length: 98", "Content-Type: application/json", "Content-Type: text/x", "X-Consul-Index: 40", "X-One: a", "X-One: b", "Accept-Encoding: gzip", "Connection: close"]
+      whole body: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"Flags":0,"Value":"djA=","Session":""}\n'
+  77.431    http big runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.432    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e500 status="500 Internal Server Error"
+  77.432    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e302 status="404 Not Found" output=""
+  77.432    http hang runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.432    http e500 runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.432    http e302b runs, index X-Consul-Index: 40: ''
+  77.432    http put runs, index X-Consul-Index: 40: '{"Key":"z","CreateIndex":40,"ModifyIndex":40,"LockIndex":0,"'… (98 bytes)
+  77.433    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=https://10.92.252.1:8002/put error="Post \"https://10.92.252.1:8002/put\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  77.434    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"] error="exit status 3"
+  77.434    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"]
+  77.434    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; pwd; id", "cwd"]
+  77.435    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; head -c 9000 /dev/zero | tr '\\0' x", "big"]
+  78.428 c1: PUT /v1/kv/z "v1" -> 200 true
+  78.446    script big runs, index 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.446    script cwd runs, index 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.447    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["nosuchprogram"] error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  78.447    log c1 [DEBUG] agent: watch handler output: watch_handler=["nosuchprogram"] output=""
+  78.447    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8009/x error="Post \"http://10.92.252.1:8009/x\": dial tcp 10.92.252.1:8009: connect: connection refused"
+  78.447    http big runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.448    log c1 [DEBUG] agent: watch handler output: watch_handler="echo to-stdout; echo to-stderr >&2; echo $0 | sed s/^/shell:/"
+  78.450    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e404 status="404 Not Found"
+  78.450    http e404 runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.450    http e302 runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.450    http e500 runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.451    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e500 status="500 Internal Server Error"
+  78.451    http put runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.453    http e302b runs, index X-Consul-Index: 41: ''
+  78.454    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e302 status="404 Not Found" output=""
+  78.455    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=https://10.92.252.1:8002/put error="Post \"https://10.92.252.1:8002/put\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  78.456    script fails runs, index 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.456    http put runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  78.457    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; head -c 9000 /dev/zero | tr '\\0' x", "big"]
+  78.457    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; pwd; id", "cwd"]
+  78.458    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"] error="exit status 3"
+  78.458    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"]
+  79.419    http slow runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  79.421    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; sleep 4", "slow"] output=""
+  79.426    script slow runs, index 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  79.427    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8001/hang error="Post \"http://10.92.252.1:8001/hang\": context deadline exceeded"
+  79.429    http hang runs, index X-Consul-Index: 41: '{"Key":"z","CreateIndex":40,"ModifyIndex":41,"LockIndex":0,"'… (98 bytes)
+  79.451 c1: PUT /v1/kv/z "v2" -> 200 true
+  79.465    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["nosuchprogram"] error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  79.466    http e500 runs, index X-Consul-Index: 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.466    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e500 status="500 Internal Server Error"
+  79.466    log c1 [DEBUG] agent: watch handler output: watch_handler=["nosuchprogram"] output=""
+  79.466    http big runs, index X-Consul-Index: 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.466    script big runs, index 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.466    script cwd runs, index 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.466    script fails runs, index 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.467    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e404 status="404 Not Found"
+  79.467    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8009/x error="Post \"http://10.92.252.1:8009/x\": dial tcp 10.92.252.1:8009: connect: connection refused"
+  79.467    http e404 runs, index X-Consul-Index: 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.467    http e302 runs, index X-Consul-Index: 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.468    log c1 [DEBUG] agent: watch handler output: watch_handler="echo to-stdout; echo to-stderr >&2; echo $0 | sed s/^/shell:/"
+  79.469    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e302 status="404 Not Found" output=""
+  79.469    http e302b runs, index X-Consul-Index: 42: ''
+  79.469    http put runs, index X-Consul-Index: 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  79.471    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"] error="exit status 3"
+  79.472    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; pwd; id", "cwd"]
+  79.472    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=https://10.92.252.1:8002/put error="Post \"https://10.92.252.1:8002/put\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  79.474    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"]
+  79.474    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; head -c 9000 /dev/zero | tr '\\0' x", "big"]
+  79.474    http put runs, index X-Consul-Index: 42: '{"Key":"z","CreateIndex":40,"ModifyIndex":42,"LockIndex":0,"'… (98 bytes)
+  80.468 c1: PUT /v1/kv/z "v3" -> 200 true
+  80.476    script big runs, index 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.476    script cwd runs, index 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.476    script fails runs, index 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.477    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8009/x error="Post \"http://10.92.252.1:8009/x\": dial tcp 10.92.252.1:8009: connect: connection refused"
+  80.477    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e500 status="500 Internal Server Error"
+  80.477    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e404 status="404 Not Found"
+  80.477    http e500 runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.477    http e404 runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.477    http put runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.478    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["nosuchprogram"] error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  80.478    log c1 [DEBUG] agent: watch handler output: watch_handler=["nosuchprogram"] output=""
+  80.478    http e302 runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.479    log c1 [DEBUG] agent: watch handler output: watch_handler="echo to-stdout; echo to-stderr >&2; echo $0 | sed s/^/shell:/"
+  80.480    http big runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.481    http e302b runs, index X-Consul-Index: 43: ''
+  80.481    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e302 status="404 Not Found" output=""
+  80.483    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=https://10.92.252.1:8002/put error="Post \"https://10.92.252.1:8002/put\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  80.483    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"] error="exit status 3"
+  80.483    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"]
+  80.483    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; pwd; id", "cwd"]
+  80.483    http put runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  80.484    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; head -c 9000 /dev/zero | tr '\\0' x", "big"]
+  81.429    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8001/hang error="Post \"http://10.92.252.1:8001/hang\": context deadline exceeded"
+  81.431    http hang runs, index X-Consul-Index: 43: '{"Key":"z","CreateIndex":40,"ModifyIndex":43,"LockIndex":0,"'… (98 bytes)
+  81.486 c1: PUT /v1/kv/z "v4" -> 200 true
+  81.495    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["nosuchprogram"] error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  81.495    log c1 [DEBUG] agent: watch handler output: watch_handler=["nosuchprogram"] output=""
+  81.496    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8009/x error="Post \"http://10.92.252.1:8009/x\": dial tcp 10.92.252.1:8009: connect: connection refused"
+  81.496    script big runs, index 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.496    script cwd runs, index 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.496    script fails runs, index 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.497    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e404 status="404 Not Found"
+  81.497    http e404 runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.497    http e302 runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.498    log c1 [DEBUG] agent: watch handler output: watch_handler="echo to-stdout; echo to-stderr >&2; echo $0 | sed s/^/shell:/"
+  81.501    http big runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.502    http e500 runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.502    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e302 status="404 Not Found" output=""
+  81.502    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; pwd; id", "cwd"]
+  81.502    log c1 [ERROR] agent: http watch handler failed with output: watch=http://10.92.252.1:8001/e500 status="500 Internal Server Error"
+  81.502    http e302b runs, index X-Consul-Index: 45: ''
+  81.502    http put runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.504    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; head -c 9000 /dev/zero | tr '\\0' x", "big"]
+  81.504    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=https://10.92.252.1:8002/put error="Post \"https://10.92.252.1:8002/put\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+  81.505    http put runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  81.505    log c1 [ERROR] agent: Failed to run watch handler: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"] error="exit status 3"
+  81.505    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; echo to-stdout; echo to-stderr >&2; exit 3", "fails"]
+  83.421    http slow runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  83.429    log c1 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f; sleep 4", "slow"] output=""
+  83.431    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8001/hang error="Post \"http://10.92.252.1:8001/hang\": context deadline exceeded"
+  83.432    http hang runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  83.436    script slow runs, index 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  85.415    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8001/hang-default error="Post \"http://10.92.252.1:8001/hang-default\": context deadline exceeded"
+  85.417    http hang-default runs, index X-Consul-Index: 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+  85.433    log c1 [ERROR] agent: Failed to invoke http watch handler: watch=http://10.92.252.1:8001/hang error="Post \"http://10.92.252.1:8001/hang\": context deadline exceeded"
+  85.678 load 11.48, a sleep of 100 ms late by up to 0 ms
+  95.690 load 10.41, a sleep of 100 ms late by up to 0 ms
+ 105.701 load 10.46, a sleep of 100 ms late by up to 1 ms
+ 111.263    processes of hanging handlers: 1
+ 111.263 === the watches go with a reload: the hanging handlers
+ 111.483 c1: PUT /v1/agent/reload -> 200 {"Content-Type": "application/json; charset=utf-8", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; ''
+ 111.493    script event runs, index 13708573683833825331: '[{"ID":"b6cbce02-d79d-c18f-627b-519b7b536818","Name":"ev","P'… (740 bytes)
+ 111.493    script key runs, index 45: '{"Key":"z","CreateIndex":40,"ModifyIndex":45,"LockIndex":0,"'… (98 bytes)
+ 111.493    script services runs, index 36: '{"consul":[],"db":[]}\n'
+ 114.778    processes of hanging handlers: 1
+ 115.203 === no server for 100 s, then again
+ 115.203 === KILL to s1
+ 115.720 load 12.24, a sleep of 100 ms late by up to 2 ms
+ 116.153    s1 has ended, exit code 137
+ 125.414    log c1 [ERROR] agent.watch.watch: Watch errored: type=services error="Unexpected response code: 500 (rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection)" retry=5s
+ 125.415    log c1 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection)" retry=5s
+ 125.735 load 12.01, a sleep of 100 ms late by up to 2 ms
+ 130.414    log c1 [ERROR] agent.watch.watch: Watch errored: type=services error="Unexpected response code: 500 (No known Consul servers)" retry=20s
+ 130.416    log c1 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=20s
+ 135.747 load 10.76, a sleep of 100 ms late by up to 0 ms
+ 145.758 load 9.64, a sleep of 100 ms late by up to 0 ms
+ 150.415    log c1 [ERROR] agent.watch.watch: Watch errored: type=services error="Unexpected response code: 500 (No known Consul servers)" retry=45s
+ 150.415    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services from=127.0.0.1:60046 latency="126.667µs"
+ 150.417    log c1 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=45s
+ 150.417    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/z from=127.0.0.1:60054 latency="77.061µs"
+ 155.770 load 10.46, a sleep of 100 ms late by up to 1 ms
+ 165.788 load 10.92, a sleep of 100 ms late by up to 1 ms
+ 175.813 load 11.96, a sleep of 100 ms late by up to 3 ms
+ 185.831 load 12.42, a sleep of 100 ms late by up to 2 ms
+ 195.417    log c1 [ERROR] agent.watch.watch: Watch errored: type=services error="Unexpected response code: 500 (No known Consul servers)" retry=1m20s
+ 195.417    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services from=127.0.0.1:60046 latency="308.088µs"
+ 195.418    log c1 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=1m20s
+ 195.418    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/z from=127.0.0.1:60054 latency="111.921µs"
+ 195.849 load 13.22, a sleep of 100 ms late by up to 1 ms
+ 205.870 load 16.85, a sleep of 100 ms late by up to 3 ms
+ 215.888 load 18.78, a sleep of 100 ms late by up to 2 ms
+ 216.153 === s1 starts
+ 225.903 load 17.98, a sleep of 100 ms late by up to 4 ms
+ 228.480    s1 is ready
+ 228.480 s1: PUT /v1/kv/z "after" -> 200 true
+ 235.917 load 21.56, a sleep of 100 ms late by up to 3 ms
+ 245.940 load 20.55, a sleep of 100 ms late by up to 3 ms
+ 255.966 load 19.85, a sleep of 100 ms late by up to 4 ms
+ 265.980 load 20.84, a sleep of 100 ms late by up to 1 ms
+ 275.421    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/catalog/services from=127.0.0.1:60046 latency=2.362818ms
+ 275.423    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/z from=127.0.0.1:60054 latency=4.331234ms
+ 275.435    script key runs, index 53: '{"Key":"z","CreateIndex":40,"ModifyIndex":53,"LockIndex":0,"'… (102 bytes)
+ 275.435    script services runs, index 36: '{"consul":[],"db":[]}\n'
+ 275.999 load 20.51, a sleep of 100 ms late by up to 2 ms
+ 286.025 load 20.13, a sleep of 100 ms late by up to 3 ms
+ 296.050 load 18.95, a sleep of 100 ms late by up to 2 ms
+ 306.063 load 17.89, a sleep of 100 ms late by up to 1 ms
+ 316.078 load 15.83, a sleep of 100 ms late by up to 1 ms
+ 326.089 load 14.85, a sleep of 100 ms late by up to 1 ms
+ 328.770 === c1 is asked over which way: the requests of its watches in its own log
+ 328.825 === definitions one by one: `consul validate` and a reload of c2
+ 329.454    log c2 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=5s
+ 334.460    log c2 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "mkdir -p /tmp/w; f=/tmp/w/$0.$(cut -d\" \" -f1 /proc/uptime).$$; { env | sort; echo ---; cat; } >$f.new; mv $f.new $f", "key"] output=""
+ 336.100 load 13.25, a sleep of 100 ms late by up to 0 ms
+ 338.660    c2 listens on its address alone; its watch has run: '{"Key":"z","CreateIndex":40,"ModifyIndex":53,"LockIndex":0,"Flags":0,"Value":"YWZ0ZXI=","Session":""}\n'
+ 338.983    {}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"handler_type":"script"}): Watch type must be specified'
+ 339.239    {"type": "key"}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{}): Must specify a single key to watch'
+ 339.538    {"args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true", "handler_type":"script"}): Watch type must be specified'
+ 339.811    {"type": "key", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Must specify a single key to watch'
+ 340.125    {"type": "bogus", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Unsupported watch type: bogus'
+ 340.458    {"type": "key", "key": "z"}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Must define a watch handler'
+ 340.785    {"type": "key", "key": "z", "args": []}: validate 0 'Configuration is valid!'; reload 200 ''
+ 341.079    {"type": "key", "key": "z", "args": "true"}: validate 0 'Configuration is valid!'; reload 200 ''
+ 341.379    {"type": "key", "key": 5, "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true", "key":5}): Expecting key to be a string'
+ 341.695    {"type": "keyprefix", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Must specify a single prefix to watch'
+ 342.051    {"type": "service", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Must specify a single service to watch'
+ 342.401    {"type": "checks", "service": "a", "state": "critical", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true"}): Cannot specify service and state'
+ 342.744    {"type": "checks", "state": "odd", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 343.149    {"type": "nodes", "key": "z", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"key":"z"}): Invalid parameters: [key]'
+ 343.558    {"type": "nodes", "bogus": 1, "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"bogus":1}): Invalid parameters: [bogus]'
+ 343.899    {"type": "nodes", "handler": "true", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Only one watch handler allowed'
+ 344.262    {"type": "nodes", "handler_type": "odd", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 "Failed reloading watches: Handler type 'odd' not recognized"
+ 344.798    {"type": "nodes", "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 500 "Failed reloading watches: Failed to parse watch (map[string]interface {}{}): Handler type 'http' requires 'http_handler_config' to be set"
+ 345.449    {"type": "nodes", "http_handler_config": {}, "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"http_handler_config":map[string]interface {}{}}): Failed to parse \'http_handler_config\': Requires \'path\' to be set'
+ 346.116 load 14.28, a sleep of 100 ms late by up to 1 ms
+ 346.227    {"type": "nodes", "http_handler_config": {"path": ""}, "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"http_handler_config":map[string]interface {}{"path":""}}): Failed to parse \'http_handler_config\': Requires \'path\' to be set'
+ 347.104    {"type": "nodes", "http_handler_config": {"path": "x"}, "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 200 ''
+ 347.897    {"type": "nodes", "http_handler_config": {"path": "http://x", "timeout": "x"}, "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"http_handler_config":map[string]interface {}{"path":"http://x", "timeout":"x"}}): Failed to parse \'http_handler_config\': Failed to parse timeout: time: invalid duration "x"'
+ 348.662    {"type": "nodes", "http_handler_config": {"path": "http://x", "method": "ODD", "bogus": 1}, "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 200 ''
+ 349.203    {"type": "nodes", "http_handler_config": {"path": "http://x", "header": {"a": "b"}}, "handler_type": "http"}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"http_handler_config":map[string]interface {}{"header":map[string]interface {}{"a":"b"}, "path":"http://x"}}): Failed to parse \'http_handler_config\': decoding failed due to the following error(s):\n\n\'header[a]\' source data must be an array or slice, got string'
+ 350.251    {"type": "nodes", "token": "x", "stale": true, "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 351.263    {"type": "nodes", "filter": "Node == x", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 352.034    {"type": "nodes", "filter": "==", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 352.759    {"type": "service", "service": "a", "passingonly": "yes", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true", "passingonly":"yes"}): Expecting passingonly to be a boolean'
+ 353.199    {"type": "service", "service": ["a"], "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 353.570    {"type": "connect_roots", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Watch type connect_roots is not allowed in agent config'
+ 354.372    {"type": "connect_leaf", "service": "a", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Watch type connect_leaf is not allowed in agent config'
+ 355.230    {"type": "agent_service", "service_id": "a", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 356.109    {"type": "event", "name": "x", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 200 ''
+ 356.144 load 16.35, a sleep of 100 ms late by up to 4 ms
+ 357.003    {"type": "Key", "key": "z", "args": ["true"]}: validate 0 'Configuration is valid!'; reload 500 'Failed reloading watches: Failed to parse watch (map[string]interface {}{"args":"true", "key":"z"}): Unsupported watch type: Key'
+ 357.003 === the same watch at the start of an agent: a type that is not known; without a port for HTTP
+ 362.371    c3: ['2026-12-31T11:06:11.757Z [ERROR] agent: Error starting agent: error="Failed to parse watch (map[string]interface {}{\\"args\\":\\"true\\"}): Unsupported watch type: bogus"']
+ 366.168 load 18.32, a sleep of 100 ms late by up to 5 ms
+ 371.655    c4: ['2026-12-31T11:06:16.989Z [ERROR] agent: Error starting agent: error="watch plans require an HTTP or HTTPS endpoint"'], its handler: ''
+ 371.655 === consul watch with a program that takes 3 s, z changes each second
+ 372.656 s1: PUT /v1/kv/z "cli0" -> 200 true
+ 373.666 s1: PUT /v1/kv/z "cli1" -> 200 true
+ 374.680 s1: PUT /v1/kv/z "cli2" -> 200 true
+ 375.692 s1: PUT /v1/kv/z "cli3" -> 200 true
+ 376.182 load 17.61, a sleep of 100 ms late by up to 1 ms
+ 383.775    exit code 0
+           | 
+           | {"Key":"z","CreateIndex":40,"ModifyIndex":53,"LockIndex":0,"Flags":0,"Value":"YWZ0ZXI=","Session":""}
+           | 
+           | CONSUL_INDEX=53
+           | 
+           | {"Key":"z","CreateIndex":40,"ModifyIndex":76,"LockIndex":0,"Flags":0,"Value":"Y2xpMg==","Session":""}
+           | 
+           | CONSUL_INDEX=76
+           | 
+           | {"Key":"z","CreateIndex":40,"ModifyIndex":77,"LockIndex":0,"Flags":0,"Value":"Y2xpMw==","Session":""}
+           | 
+           | CONSUL_INDEX=77
+ 386.207 load 17.77, a sleep of 100 ms late by up to 5 ms

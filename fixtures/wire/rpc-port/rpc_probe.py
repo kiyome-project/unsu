@@ -10,6 +10,7 @@ Scenarios (each prints one line per observation, times in seconds from the start
   restore SNAPSHOT MODE   snapshot restore: MODE halfclose | nohalfclose | truncated
 """
 import json
+import os
 import queue
 import socket
 import struct
@@ -18,6 +19,7 @@ import threading
 import time
 
 DC = "unsu-ref"
+ERRORS = os.environ.get("RPC_PROBE_ERRORS", "replace")  # surrogateescape keeps the bytes of a text that is none
 
 
 # ---- minimal msgpack (old spec: raw strings, unsigned forms for non-negative ints) -------------
@@ -40,7 +42,7 @@ def enc(v):
     if isinstance(v, float):
         return b"\xcb" + struct.pack(">d", v)
     if isinstance(v, (str, bytes)):
-        b = v.encode() if isinstance(v, str) else v
+        b = v.encode("utf-8", "surrogateescape") if isinstance(v, str) else v
         if len(b) < 32:
             return bytes([0xA0 | len(b)]) + b
         if len(b) < 65536:
@@ -76,7 +78,7 @@ def dec(b, i=0):
     if 0xA0 <= c <= 0xBF:
         n = c & 0x1F
         need(n)
-        return bytes(b[i:i + n]).decode("utf-8", "replace"), i + n
+        return bytes(b[i:i + n]).decode("utf-8", ERRORS), i + n
     if 0x90 <= c <= 0x9F or c == 0xDC:
         if c == 0xDC:
             need(2)
@@ -118,7 +120,7 @@ def dec(b, i=0):
         n = int.from_bytes(b[i:i + w], "big")
         i += w
         need(n)
-        return bytes(b[i:i + n]).decode("utf-8", "replace"), i + n
+        return bytes(b[i:i + n]).decode("utf-8", ERRORS), i + n
     raise ValueError(f"unsupported msgpack byte {c:#x}")
 
 

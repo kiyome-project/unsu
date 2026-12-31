@@ -1,0 +1,561 @@
+  10.432 === one command everywhere
+  10.583    RPC c1 -> s1 Session.Apply {"Datacenter": "dc1", "Op": "create", "Session": {"Behavior": "delete", "LockDelay": 15000000000, "Name": "Remote Exec", "Node": "c1", "NodeChecks": ["serfHealth"], "TTL": "15s"}}
+  10.587    RPC c1 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/job", "Session": "446c5cec-3ab3-082c-ea64-183729347c30", "Value": "{\"Command\":\"hostname\",\"Wait\":2000000000}"}, "Op": "lock"}
+  10.587    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/job?acquire=446c5cec-3ab3-082c-ea64-183729347c30 from=[::1]:60278 latency=1.252777ms
+  10.599    session + {"ID": "446c5cec-3ab3-082c-ea64-183729347c30", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 27, "ModifyIndex": 27}
+  10.599    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/job = b'{"Command":"hostname","Wait":2000000000}', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.789    log s1 [DEBUG] agent.server: User event: event=_rexec
+  10.790    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/_rexec from=[::1]:60278 latency=1.538842ms
+  10.790    log s1 [DEBUG] agent: received remote exec event: id=df94930f-00ae-2f64-c161-56c8677c4ade
+  10.795    log s1 [INFO]  agent: remote exec script: script=hostname
+  10.802    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.803    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?keys=&wait=2000ms" from=[::1]:60278 latency=1.514914ms
+  10.804    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?index=29&keys=&wait=2000ms" from=[::1]:60278 latency="390.151µs"
+  10.804    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "MinQueryIndex": 29, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.805    RPC c1 -> s1 KVS.Get {"Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/out/00000"}
+  10.807    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/out/00000 from=[::1]:60278 latency=2.772881ms
+  10.809    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?index=30&keys=&wait=2000ms" from=[::1]:60278 latency="406.926µs"
+  10.809    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "MinQueryIndex": 30, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.810    RPC c1 -> s1 KVS.Get {"Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/exit"}
+  10.810    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/exit from=[::1]:60278 latency="443.489µs"
+  10.811    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "MinQueryIndex": 31, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.825    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/ack = b'', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.825    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/exit = b'0', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.825    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/s1/out/00000 = b's1\n', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.883    event on the wire: b'consul:event:_rexec', LTime 2, CC False, payload {'ID': 'df94930f-00ae-2f64-c161-56c8677c4ade', 'n': '_rexec', 'p': '{"Prefix":"_rexec","Session":"446c5cec-3ab3-082c-ea64-183729347c30"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6502a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da007e84a24944d92464663934393330662d303061652d326636342d633136312d353663383637376334616465a16ea65f7265786563a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2234343663356365632d336162332d303832632d656136342d313833373239333437633330227da17601
+  10.883    log c3 [DEBUG] agent.client: user event: name=_rexec
+  10.883    log c3 [INFO]  agent: ignoring remote exec event, disabled.: event_name=_rexec event_id=df94930f-00ae-2f64-c161-56c8677c4ade
+  10.884    log c1 [DEBUG] agent.client: user event: name=_rexec
+  10.884    log c1 [DEBUG] agent: received remote exec event: id=df94930f-00ae-2f64-c161-56c8677c4ade
+  10.884    log c2 [DEBUG] agent.client: user event: name=_rexec
+  10.885    log c2 [DEBUG] agent: received remote exec event: id=df94930f-00ae-2f64-c161-56c8677c4ade
+  10.886    RPC c1 -> s1 KVS.Get {"AllowStale": true, "Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/job"}
+  10.887    RPC c2 -> s1 KVS.Get {"AllowStale": true, "Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/job"}
+  10.889    RPC c1 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/ack", "Session": "446c5cec-3ab3-082c-ea64-183729347c30"}, "Op": "lock"}
+  10.890    RPC c2 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/ack", "Session": "446c5cec-3ab3-082c-ea64-183729347c30"}, "Op": "lock"}
+  10.891    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?index=31&keys=&wait=2000ms" from=[::1]:60278 latency=80.674193ms
+  10.891    log c1 [INFO]  agent: remote exec script: script=hostname
+  10.891    log c2 [INFO]  agent: remote exec script: script=hostname
+  10.894    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "MinQueryIndex": 33, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.894    RPC c2 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/out/00000", "Session": "446c5cec-3ab3-082c-ea64-183729347c30", "Value": "c2\n"}, "Op": "lock"}
+  10.898    RPC c1 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/out/00000", "Session": "446c5cec-3ab3-082c-ea64-183729347c30", "Value": "c1\n"}, "Op": "lock"}
+  10.902    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?index=33&keys=&wait=2000ms" from=[::1]:60278 latency=10.385764ms
+  10.903    RPC c1 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/exit", "Session": "446c5cec-3ab3-082c-ea64-183729347c30", "Value": "0"}, "Op": "lock"}
+  10.904    RPC c2 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/exit", "Session": "446c5cec-3ab3-082c-ea64-183729347c30", "Value": "0"}, "Op": "lock"}
+  10.905    RPC c1 -> s1 KVS.Get {"Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/out/00000"}
+  10.905    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/out/00000 from=[::1]:60278 latency=1.16399ms
+  10.906    RPC c1 -> s1 KVS.Get {"Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/out/00000"}
+  10.907    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/out/00000 from=[::1]:60278 latency=2.064006ms
+  10.909    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?index=35&keys=&wait=2000ms" from=[::1]:60278 latency=1.154055ms
+  10.909    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "MinQueryIndex": 35, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.911    RPC c1 -> s1 KVS.Get {"Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/exit"}
+  10.911    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/exit from=[::1]:60278 latency=1.162406ms
+  10.912    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/exit from=[::1]:60278 latency="824.624µs"
+  10.912    RPC c1 -> s1 KVS.Get {"Datacenter": "dc1", "Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/exit"}
+  10.915    RPC c1 -> s1 KVS.ListKeys {"Datacenter": "dc1", "MaxQueryTime": 2000000000, "MinQueryIndex": 37, "Prefix": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30/"}
+  10.923    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/ack = b'', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.923    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/exit = b'0', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.923    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/out/00000 = b'c1\n', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.923    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/ack = b'', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.923    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/exit = b'0', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  10.923    key _rexec/446c5cec-3ab3-082c-ea64-183729347c30/c2/out/00000 = b'c2\n', session 446c5cec-3ab3-082c-ea64-183729347c30, flags 0, LockIndex 1
+  12.924    RPC c1 -> s1 Session.Apply {"Datacenter": "dc1", "Op": "destroy", "Session": {"ID": "446c5cec-3ab3-082c-ea64-183729347c30"}}
+  12.932    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30/?index=37&keys=&wait=2000ms" from=[::1]:60278 latency=2.018226725s
+  12.938    session - 446c5cec-3ab3-082c-ea64-183729347c30
+  12.938    gone: 10 keys, ['_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/ack', '_rexec/446c5cec-3ab3-082c-ea64-183729347c30/c1/exit'] ...
+  12.941    RPC c1 -> s1 KVS.Apply {"Datacenter": "dc1", "DirEnt": {"Key": "_rexec/446c5cec-3ab3-082c-ea64-183729347c30"}, "Op": "delete-tree"}
+  12.943    log c1 [DEBUG] agent.http: Request finished: method=DELETE url=/v1/kv/_rexec/446c5cec-3ab3-082c-ea64-183729347c30?recurse= from=[::1]:55894 latency=3.395651ms
+  12.945    RPC c1 -> s1 Session.Apply {"Datacenter": "dc1", "Op": "destroy", "Session": {"ID": "446c5cec-3ab3-082c-ea64-183729347c30"}}
+  13.056 c1$ consul exec -verbose hostname => 0, 2.62 s
+           o| Created remote execution session: 446c5cec-3ab3-082c-ea64-183729347c30
+           o| Uploaded remote execution spec
+           o| Fired remote execution event: df94930f-00ae-2f64-c161-56c8677c4ade
+           o| ==> s1: acknowledged
+           o|     s1: s1
+           o|     s1:
+           o| ==> s1: finished with exit code 0
+           o| ==> c1: acknowledged
+           o| ==> c2: acknowledged
+           o|     c1: c1
+           o|     c1:
+           o|     c2: c2
+           o|     c2:
+           o| ==> c1: finished with exit code 0
+           o| ==> c2: finished with exit code 0
+           o| 3 / 3 node(s) completed / acknowledged
+           o| Completed in 2.12 seconds
+  14.924 c1: GET /v1/event/list -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "X-Consul-Index": "1", "Connection": "close"}; 0.00 s; '[]'
+  14.929 === where a command runs, and as whom
+  15.256    session + {"ID": "54a6187d-f98c-6c6d-c809-ede4f9a5ebb9", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 41, "ModifyIndex": 41}
+  15.256    key _rexec/54a6187d-f98c-6c6d-c809-ede4f9a5ebb9/job = b'{"Command":"pwd; id; env | sort; ps -o pid,ppid,pgid,args | grep -v ps","Wait":2000000000}', session 54a6187d-f98c-6c6d-c809-ede4f9a5ebb9, flags 0, LockIndex 1
+  15.482    event on the wire: b'consul:event:_rexec', LTime 3, CC False, payload {'ID': 'bd102009-8841-dbd9-d9ef-0283c0762c65', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"54a6187d-f98c-6c6d-c809-ede4f9a5ebb9"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6503a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92462643130323030392d383834312d646264392d643965662d303238336330373632633635a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2235346136313837642d663938632d366336642d633830392d656465346639613565626239227da17601
+  15.499    key _rexec/54a6187d-f98c-6c6d-c809-ede4f9a5ebb9/c2/ack = b'', session 54a6187d-f98c-6c6d-c809-ede4f9a5ebb9, flags 0, LockIndex 1
+  15.533    key _rexec/54a6187d-f98c-6c6d-c809-ede4f9a5ebb9/c2/out/00000 = b'/\nuid=100(consul) gid=1000(consul) groups=1000(consul)\nBIN_NAME=consul\nHOME=/home/consul\nHOSTNAME=c2\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nPRODUCT_NAME=consul\nPRODUCT_VERSION=2.1.1\nPWD=/\nSHLVL=2\ncontainer=podman\nPID   PPID  PGID  COMMAND\n    1     0     1 {docker-entrypoi} /usr/bin/dumb-init /bin/sh /usr/local/bin/docker-entrypoint.sh agent -node=c2 -node-id=00000000-0000-4000-8000-000000000904 -data-dir=/consul/data -bind=10.92.243.32 -client=0.0.0.0 -log-level=debug -retry-join=10.92.243.11 -hcl=disable_remote_exec = false\n    2     1     2 consul agent -data-dir=/consul/data -config-dir=/consul/config -node=c2 -node-id=00000000-0000-4000-8000-000000000904 -data-dir=/consul/data -bind=10.92.243.32 -client=0.0.0.0 -log-level=debug -retry-join=10.92.243.11 -hcl=disable_remote_exec = false\n', session 54a6187d-f98c-6c6d-c809-ede4f9a5ebb9, flags 0, LockIndex 1
+  15.564    key _rexec/54a6187d-f98c-6c6d-c809-ede4f9a5ebb9/c2/exit = b'0', session 54a6187d-f98c-6c6d-c809-ede4f9a5ebb9, flags 0, LockIndex 1
+  17.555    session - 54a6187d-f98c-6c6d-c809-ede4f9a5ebb9
+  17.555    gone: 4 keys, ['_rexec/54a6187d-f98c-6c6d-c809-ede4f9a5ebb9/c2/ack', '_rexec/54a6187d-f98c-6c6d-c809-ede4f9a5ebb9/c2/exit'] ...
+  17.656 c1$ consul exec -node=^c2$ pwd; id; env | sort; ps -o pid,ppid,pgid,args | grep -v ps => 0, 2.73 s
+           o|     c2: /
+           o|     c2: uid=100(consul) gid=1000(consul) groups=1000(consul)
+           o|     c2: BIN_NAME=consul
+           o|     c2: HOME=/home/consul
+           o|     c2: HOSTNAME=c2
+           o|     c2: PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+           o|     c2: PRODUCT_NAME=consul
+           o|     c2: PRODUCT_VERSION=2.1.1
+           o|     c2: PWD=/
+           o|     c2: SHLVL=2
+           o|     c2: container=podman
+           o|     c2: PID   PPID  PGID  COMMAND
+           o|     c2:     1     0     1 {docker-entrypoi} /usr/bin/dumb-init /bin/sh /usr/local/bin/docker-entrypoint.sh agent -node=c2 -node-id=00000000-0000-4000-8000-000000000904 -data-dir=/consul/data -bind=10.
+           o|     c2:     2     1     2 consul agent -data-dir=/consul/data -config-dir=/consul/config -node=c2 -node-id=00000000-0000-4000-8000-000000000904 -data-dir=/consul/data -bind=10.92.243.32 -client=0.0.0.
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  18.657 === stdout and stderr, an exit code
+  18.921    session + {"ID": "5c7e0eac-7b7a-6b03-0a11-bdc22d5def98", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 48, "ModifyIndex": 48}
+  18.957    key _rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/job = b'{"Command":"echo out; sleep 0.5; echo err \\u003e\\u00262; printf no-newline; exit 3","Wait":2000000000}', session 5c7e0eac-7b7a-6b03-0a11-bdc22d5def98, flags 0, LockIndex 1
+  19.282    event on the wire: b'consul:event:_rexec', LTime 4, CC False, payload {'ID': '506fdcd4-5c93-6368-904e-3f1df68ca5ca', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"5c7e0eac-7b7a-6b03-0a11-bdc22d5def98"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6504a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92435303666646364342d356339332d363336382d393034652d336631646636386361356361a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2235633765306561632d376237612d366230332d306131312d626463323264356465663938227da17601
+  19.300    key _rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/c2/ack = b'', session 5c7e0eac-7b7a-6b03-0a11-bdc22d5def98, flags 0, LockIndex 1
+  19.838    key _rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/c2/out/00000 = b'out\n', session 5c7e0eac-7b7a-6b03-0a11-bdc22d5def98, flags 0, LockIndex 1
+  19.838    key _rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/c2/out/00001 = b'err\nno-newline', session 5c7e0eac-7b7a-6b03-0a11-bdc22d5def98, flags 0, LockIndex 1
+  19.873    key _rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/c2/exit = b'3', session 5c7e0eac-7b7a-6b03-0a11-bdc22d5def98, flags 0, LockIndex 1
+  21.883    session - 5c7e0eac-7b7a-6b03-0a11-bdc22d5def98
+  21.883    gone: 5 keys, ['_rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/c2/ack', '_rexec/5c7e0eac-7b7a-6b03-0a11-bdc22d5def98/c2/exit'] ...
+  21.978 c1$ consul exec -node=^c2$ echo out; sleep 0.5; echo err >&2; printf no-newline; exit 3 => 2, 3.32 s
+           o|     c2: out
+           o|     c2:
+           o|     c2: err
+           o|     c2: no-newline
+           o| ==> c2: finished with exit code 3
+           o| 1 / 1 node(s) completed / acknowledged
+  22.979 === without a shell
+  23.381    session + {"ID": "3e652bfa-13c6-01f4-ec44-e4d197b955d0", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 56, "ModifyIndex": 56}
+  23.381    key _rexec/3e652bfa-13c6-01f4-ec44-e4d197b955d0/job = b'{"Args":["echo","$HOME","a  b"],"Wait":2000000000}', session 3e652bfa-13c6-01f4-ec44-e4d197b955d0, flags 0, LockIndex 1
+  23.681    event on the wire: b'consul:event:_rexec', LTime 5, CC False, payload {'ID': '852f1b4b-c81e-8427-99c0-172b617c6519', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"3e652bfa-13c6-01f4-ec44-e4d197b955d0"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6505a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92438353266316234622d633831652d383432372d393963302d313732623631376336353139a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2233653635326266612d313363362d303166342d656334342d653464313937623935356430227da17601
+  23.711    key _rexec/3e652bfa-13c6-01f4-ec44-e4d197b955d0/c2/ack = b'', session 3e652bfa-13c6-01f4-ec44-e4d197b955d0, flags 0, LockIndex 1
+  23.711    key _rexec/3e652bfa-13c6-01f4-ec44-e4d197b955d0/c2/exit = b'0', session 3e652bfa-13c6-01f4-ec44-e4d197b955d0, flags 0, LockIndex 1
+  23.711    key _rexec/3e652bfa-13c6-01f4-ec44-e4d197b955d0/c2/out/00000 = b'$HOME a  b\n', session 3e652bfa-13c6-01f4-ec44-e4d197b955d0, flags 0, LockIndex 1
+  25.736    session - 3e652bfa-13c6-01f4-ec44-e4d197b955d0
+  25.736    gone: 4 keys, ['_rexec/3e652bfa-13c6-01f4-ec44-e4d197b955d0/c2/ack', '_rexec/3e652bfa-13c6-01f4-ec44-e4d197b955d0/c2/exit'] ...
+  25.848 c1$ consul exec -node=^c2$ -shell=false echo $HOME a  b => 0, 2.87 s
+           o|     c2: $HOME a  b
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  26.849 === a program that is not there, without a shell
+  27.106    session + {"ID": "e8810d0b-b25d-6b01-c998-6da311d25dac", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 64, "ModifyIndex": 64}
+  27.106    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/job?acquire=e8810d0b-b25d-6b01-c998-6da311d25dac from=[::1]:36802 latency=4.567713ms
+  27.138    key _rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/job = b'{"Args":["nosuchprogram"],"Wait":2000000000}', session e8810d0b-b25d-6b01-c998-6da311d25dac, flags 0, LockIndex 1
+  27.309    log s1 [DEBUG] agent.server: User event: event=_rexec
+  27.311    log c1 [DEBUG] agent.http: Request finished: method=PUT url="/v1/event/fire/_rexec?node=%5Ec2%24" from=[::1]:36802 latency=3.565696ms
+  27.314    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/?keys=&wait=2000ms" from=[::1]:36802 latency=1.558478ms
+  27.482    log c1 [DEBUG] agent.client: user event: name=_rexec
+  27.482    log c3 [DEBUG] agent.client: user event: name=_rexec
+  27.482    event on the wire: b'consul:event:_rexec', LTime 6, CC False, payload {'ID': '9a8dc30f-73b0-05d2-81a9-bf93e7caecdf', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"e8810d0b-b25d-6b01-c998-6da311d25dac"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6506a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92439613864633330662d373362302d303564322d383161392d626639336537636165636466a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2265383831306430622d623235642d366230312d633939382d366461333131643235646163227da17601
+  27.483    log c2 [DEBUG] agent.client: user event: name=_rexec
+  27.483    log c2 [DEBUG] agent: received remote exec event: id=9a8dc30f-73b0-05d2-81a9-bf93e7caecdf
+  27.495    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/?index=65&keys=&wait=2000ms" from=[::1]:36802 latency=180.052035ms
+  27.495    log c2 [INFO]  agent: remote exec script: script=""
+  27.495    log c2 [DEBUG] agent: failed to start remote exec: error="exec: \"nosuchprogram\": executable file not found in $PATH"
+  27.500    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/?index=66&keys=&wait=2000ms" from=[::1]:36802 latency=4.781142ms
+  27.503    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/c2/exit from=[::1]:36802 latency=1.528537ms
+  27.504    key _rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/c2/ack = b'', session e8810d0b-b25d-6b01-c998-6da311d25dac, flags 0, LockIndex 1
+  27.532    key _rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/c2/exit = b'255', session e8810d0b-b25d-6b01-c998-6da311d25dac, flags 0, LockIndex 1
+  29.528    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/?index=67&keys=&wait=2000ms" from=[::1]:36802 latency=2.022704873s
+  29.534    log c1 [DEBUG] agent.http: Request finished: method=DELETE url=/v1/kv/_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac?recurse= from=[::1]:36808 latency=7.713798ms
+  29.541    session - e8810d0b-b25d-6b01-c998-6da311d25dac
+  29.541    gone: 3 keys, ['_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/c2/ack', '_rexec/e8810d0b-b25d-6b01-c998-6da311d25dac/c2/exit'] ...
+  29.650 c1$ consul exec -node=^c2$ -shell=false nosuchprogram => 2, 2.80 s
+           o| ==> c2: finished with exit code 255
+           o| 1 / 1 node(s) completed / acknowledged
+  30.257 load 22.20, a sleep of 100 ms late by up to 5 ms
+  31.494 === a script by stdin
+  31.892    session + {"ID": "00bc9038-884a-d131-245a-ab94b63ac7d3", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 71, "ModifyIndex": 71}
+  31.892    key _rexec/00bc9038-884a-d131-245a-ab94b63ac7d3/job = b'{"Script":"IyEvYmluL3NoCmVjaG8gc2NyaXB0ICQwICQjOyBjYXQgJDAgfCBoZWFkIC1uIDMK","Wait":2000000000}', session 00bc9038-884a-d131-245a-ab94b63ac7d3, flags 0, LockIndex 1
+  32.082    event on the wire: b'consul:event:_rexec', LTime 7, CC False, payload {'ID': 'bc561a1f-ca21-1832-bfc2-4d92a7cb78a4', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"00bc9038-884a-d131-245a-ab94b63ac7d3"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6507a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92462633536316131662d636132312d313833322d626663322d346439326137636237386134a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2230306263393033382d383834612d643133312d323435612d616239346236336163376433227da17601
+  32.122    key _rexec/00bc9038-884a-d131-245a-ab94b63ac7d3/c2/ack = b'', session 00bc9038-884a-d131-245a-ab94b63ac7d3, flags 0, LockIndex 1
+  32.122    key _rexec/00bc9038-884a-d131-245a-ab94b63ac7d3/c2/exit = b'0', session 00bc9038-884a-d131-245a-ab94b63ac7d3, flags 0, LockIndex 1
+  32.122    key _rexec/00bc9038-884a-d131-245a-ab94b63ac7d3/c2/out/00000 = b'script /tmp/rexec573069562 0\n#!/bin/sh\necho script $0 $#; cat $0 | head -n 3\n', session 00bc9038-884a-d131-245a-ab94b63ac7d3, flags 0, LockIndex 1
+  34.136    session - 00bc9038-884a-d131-245a-ab94b63ac7d3
+  34.136    gone: 4 keys, ['_rexec/00bc9038-884a-d131-245a-ab94b63ac7d3/c2/ack', '_rexec/00bc9038-884a-d131-245a-ab94b63ac7d3/c2/exit'] ...
+  34.265 c1$ consul exec -node=^c2$ - => 0, 2.77 s
+           o|     c2: script /tmp/rexec573069562 0
+           o|     c2: #!/bin/sh
+           o|     c2: echo script $0 $#; cat $0 | head -n 3
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  35.266 === the filters: -service=web
+  35.532    session + {"ID": "a34bc90f-84f4-04cf-fb7c-8e24f4ea5485", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 78, "ModifyIndex": 78}
+  35.562    key _rexec/a34bc90f-84f4-04cf-fb7c-8e24f4ea5485/job = b'{"Command":"hostname","Wait":2000000000}', session a34bc90f-84f4-04cf-fb7c-8e24f4ea5485, flags 0, LockIndex 1
+  35.817    event on the wire: b'consul:event:_rexec', LTime 8, CC False, payload {'ID': '5bb4959d-3d0f-39f8-6dfc-dfef39892916', 'n': '_rexec', 'p': '{"Prefix":"_rexec","Session":"a34bc90f-84f4-04cf-fb7c-8e24f4ea5485"}', 'sf': 'web', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6508a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008585a24944d92435626234393539642d336430662d333966382d366466632d646665663339383932393136a16ea65f7265786563a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2261333462633930662d383466342d303463662d666237632d386532346634656135343835227da27366a3776562a17601
+  35.903    key _rexec/a34bc90f-84f4-04cf-fb7c-8e24f4ea5485/c1/ack = b'', session a34bc90f-84f4-04cf-fb7c-8e24f4ea5485, flags 0, LockIndex 1
+  35.931    key _rexec/a34bc90f-84f4-04cf-fb7c-8e24f4ea5485/c1/exit = b'0', session a34bc90f-84f4-04cf-fb7c-8e24f4ea5485, flags 0, LockIndex 1
+  35.931    key _rexec/a34bc90f-84f4-04cf-fb7c-8e24f4ea5485/c1/out/00000 = b'c1\n', session a34bc90f-84f4-04cf-fb7c-8e24f4ea5485, flags 0, LockIndex 1
+  37.938    session - a34bc90f-84f4-04cf-fb7c-8e24f4ea5485
+  37.938    gone: 4 keys, ['_rexec/a34bc90f-84f4-04cf-fb7c-8e24f4ea5485/c1/ack', '_rexec/a34bc90f-84f4-04cf-fb7c-8e24f4ea5485/c1/exit'] ...
+  38.023 c1$ consul exec -service=web hostname => 0, 2.76 s
+           o|     c1: c1
+           o|     c1:
+           o| ==> c1: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  39.024 === the filters: -service=web -tag=v2
+  39.356    session + {"ID": "5cf29798-a8c5-55bc-e00b-60bd8667a657", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 86, "ModifyIndex": 86}
+  39.356    key _rexec/5cf29798-a8c5-55bc-e00b-60bd8667a657/job = b'{"Command":"hostname","Wait":2000000000}', session 5cf29798-a8c5-55bc-e00b-60bd8667a657, flags 0, LockIndex 1
+  39.684    event on the wire: b'consul:event:_rexec', LTime 9, CC False, payload {'ID': '6cbc3b2b-0dfa-675b-eef1-a717ecb9f328', 'n': '_rexec', 'p': '{"Prefix":"_rexec","Session":"5cf29798-a8c5-55bc-e00b-60bd8667a657"}', 'sf': 'web', 'tf': 'v2', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6509a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008b86a24944d92436636263336232622d306466612d363735622d656566312d613731376563623966333238a16ea65f7265786563a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2235636632393739382d613863352d353562632d653030622d363062643836363761363537227da27366a3776562a27466a27632a17601
+  41.583    session - 5cf29798-a8c5-55bc-e00b-60bd8667a657
+  41.583    gone: 1 keys, ['_rexec/5cf29798-a8c5-55bc-e00b-60bd8667a657/job'] ...
+  41.657 c1$ consul exec -service=web -tag=v2 hostname => 0, 2.63 s
+           o| 0 / 0 node(s) completed / acknowledged
+  42.658 === the filters: a node that has it off
+  42.995    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/kv/_rexec/e1655433-8a67-16ee-daaa-272f944211b2/job?acquire=e1655433-8a67-16ee-daaa-272f944211b2 from=[::1]:50372 latency=7.733544ms
+  42.999    session + {"ID": "e1655433-8a67-16ee-daaa-272f944211b2", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 90, "ModifyIndex": 90}
+  42.999    key _rexec/e1655433-8a67-16ee-daaa-272f944211b2/job = b'{"Command":"hostname","Wait":2000000000}', session e1655433-8a67-16ee-daaa-272f944211b2, flags 0, LockIndex 1
+  43.199    log s1 [DEBUG] agent.server: User event: event=_rexec
+  43.200    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/_rexec?node=c3 from=[::1]:50372 latency=2.889569ms
+  43.203    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/e1655433-8a67-16ee-daaa-272f944211b2/?keys=&wait=2000ms" from=[::1]:50372 latency=1.659585ms
+  43.282    event on the wire: b'consul:event:_rexec', LTime 10, CC False, payload {'ID': '1721d4ef-32cf-ecee-ac53-410fefc2a5ac', 'n': '_rexec', 'nf': 'c3', 'p': '{"Prefix":"_rexec","Session":"e1655433-8a67-16ee-daaa-272f944211b2"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d650aa44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008485a24944d92431373231643465662d333263662d656365652d616335332d343130666566633261356163a16ea65f7265786563a26e66a26333a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2265313635353433332d386136372d313665652d646161612d323732663934343231316232227da17601
+  43.282    log c1 [DEBUG] agent.client: user event: name=_rexec
+  43.282    log c3 [DEBUG] agent.client: user event: name=_rexec
+  43.282    log c3 [INFO]  agent: ignoring remote exec event, disabled.: event_name=_rexec event_id=1721d4ef-32cf-ecee-ac53-410fefc2a5ac
+  43.283    log c2 [DEBUG] agent.client: user event: name=_rexec
+  45.227    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/e1655433-8a67-16ee-daaa-272f944211b2/?index=91&keys=&wait=2000ms" from=[::1]:50372 latency=2.023674734s
+  45.232    log c1 [DEBUG] agent.http: Request finished: method=DELETE url=/v1/kv/_rexec/e1655433-8a67-16ee-daaa-272f944211b2?recurse= from=[::1]:50384 latency=6.276959ms
+  45.240    session - e1655433-8a67-16ee-daaa-272f944211b2
+  45.240    gone: 1 keys, ['_rexec/e1655433-8a67-16ee-daaa-272f944211b2/job'] ...
+  45.364 c1$ consul exec -node=c3 hostname => 0, 2.71 s
+           o| 0 / 0 node(s) completed / acknowledged
+  47.415 === options: -prefix, -wait-repl
+  47.754    session + {"ID": "a1a0d95d-7fac-ad79-ea0f-0632d408ce33", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 95, "ModifyIndex": 95}
+  47.792    key my/exec/a1a0d95d-7fac-ad79-ea0f-0632d408ce33/job = b'{"Command":"hostname","Wait":2000000000}', session a1a0d95d-7fac-ad79-ea0f-0632d408ce33, flags 0, LockIndex 1
+  48.882    event on the wire: b'consul:event:_rexec', LTime 11, CC False, payload {'ID': '32b45280-48f5-15df-83a9-ca6ffe0d1566', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"my/exec","Session":"a1a0d95d-7fac-ad79-ea0f-0632d408ce33"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d650ba44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008785a24944d92433326234353238302d343866352d313564662d383361392d636136666665306431353636a16ea65f7265786563a26e66a45e633224a170c4457b22507265666978223a226d792f65786563222c2253657373696f6e223a2261316130643935642d376661632d616437392d656130662d303633326434303863653333227da17601
+  48.913    key my/exec/a1a0d95d-7fac-ad79-ea0f-0632d408ce33/c2/ack = b'', session a1a0d95d-7fac-ad79-ea0f-0632d408ce33, flags 0, LockIndex 1
+  48.913    key my/exec/a1a0d95d-7fac-ad79-ea0f-0632d408ce33/c2/exit = b'0', session a1a0d95d-7fac-ad79-ea0f-0632d408ce33, flags 0, LockIndex 1
+  48.913    key my/exec/a1a0d95d-7fac-ad79-ea0f-0632d408ce33/c2/out/00000 = b'c2\n', session a1a0d95d-7fac-ad79-ea0f-0632d408ce33, flags 0, LockIndex 1
+  50.954    session - a1a0d95d-7fac-ad79-ea0f-0632d408ce33
+  50.954    gone: 4 keys, ['my/exec/a1a0d95d-7fac-ad79-ea0f-0632d408ce33/c2/ack', 'my/exec/a1a0d95d-7fac-ad79-ea0f-0632d408ce33/c2/exit'] ...
+  51.048 c1$ consul exec -node=^c2$ -prefix=my/exec -wait-repl=1s hostname => 0, 3.63 s
+           o|     c2: c2
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  52.051 === 100 KB of output
+  52.391    session + {"ID": "a8531a39-d0af-ea71-9abc-5a8d88d65a39", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 103, "ModifyIndex": 103}
+  52.391    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/job = b'{"Command":"head -c 100000 /dev/zero | tr \'\\\\0\' x","Wait":2000000000}', session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.682    event on the wire: b'consul:event:_rexec', LTime 12, CC False, payload {'ID': '28897ef6-1084-50fb-9ca3-047fc8951dbc', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"a8531a39-d0af-ea71-9abc-5a8d88d65a39"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d650ca44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92432383839376566362d313038342d353066622d396361332d303437666338393531646263a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2261383533316133392d643061662d656137312d396162632d356138643838643635613339227da17601
+  52.695    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/ack = b'', session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.724    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00000 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.724    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00001 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.724    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00002 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.724    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00003 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.763    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00004 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.763    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00005 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.763    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00006 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.763    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00007 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.806    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00008 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.806    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00009 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.806    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/0000a = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/0000b = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/0000c = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/0000d = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/0000e = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/0000f = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00010 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00011 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00012 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00013 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.858    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00014 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.901    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/exit = b'0', session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.901    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00015 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.901    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00016 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.901    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00017 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (4096 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  52.901    key _rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/out/00018 = b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'... (1696 bytes), session a8531a39-d0af-ea71-9abc-5a8d88d65a39, flags 0, LockIndex 1
+  54.931    session - a8531a39-d0af-ea71-9abc-5a8d88d65a39
+  54.931    gone: 28 keys, ['_rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/ack', '_rexec/a8531a39-d0af-ea71-9abc-5a8d88d65a39/c2/exit'] ...
+  55.028 c1$ consul exec -node=^c2$ head -c 100000 /dev/zero | tr '\0' x => 0, 2.98 s
+           o|     c2: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           (100298 bytes on stdout)
+  56.029 === a line each second for 6 s, -wait default 2 s
+  56.346    session + {"ID": "64a98266-c5fc-1e6f-4f16-e2a74be2c80c", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 134, "ModifyIndex": 134}
+  56.376    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/job = b'{"Command":"for i in 1 2 3 4 5 6; do echo $i; sleep 1; done","Wait":2000000000}', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  56.681    event on the wire: b'consul:event:_rexec', LTime 13, CC False, payload {'ID': '301546b6-e571-92d5-3070-686e8eb0dada', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"64a98266-c5fc-1e6f-4f16-e2a74be2c80c"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d650da44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92433303135343662362d653537312d393264352d333037302d363836653865623064616461a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2236346139383236362d633566632d316536662d346631362d653261373462653263383063227da17601
+  56.705    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/ack = b'', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  57.212    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/out/00000 = b'1\n', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  58.221    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/out/00001 = b'2\n', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  59.231    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/out/00002 = b'3\n', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  60.240    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/out/00003 = b'4\n', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  60.331 load 27.39, a sleep of 100 ms late by up to 5 ms
+  61.236    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/out/00004 = b'5\n', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  62.226    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/out/00005 = b'6\n', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  62.730    key _rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/exit = b'0', session 64a98266-c5fc-1e6f-4f16-e2a74be2c80c, flags 0, LockIndex 1
+  64.750    session - 64a98266-c5fc-1e6f-4f16-e2a74be2c80c
+  64.750    gone: 9 keys, ['_rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/ack', '_rexec/64a98266-c5fc-1e6f-4f16-e2a74be2c80c/c2/exit'] ...
+  64.836 c1$ consul exec -node=^c2$ for i in 1 2 3 4 5 6; do echo $i; sleep 1; done => 0, 8.81 s
+           o|     c2: 1
+           o|     c2:
+           o|     c2: 2
+           o|     c2:
+           o|     c2: 3
+           o|     c2:
+           o|     c2: 4
+           o|     c2:
+           o|     c2: 5
+           o|     c2:
+           o|     c2: 6
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  65.838 === silent for 9 s, -wait=2s
+  66.096    session + {"ID": "d539334d-7441-c991-8846-417ff765946f", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 148, "ModifyIndex": 148}
+  66.097    log c1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/job?acquire=d539334d-7441-c991-8846-417ff765946f from=[::1]:50126 latency=3.488513ms
+  66.125    key _rexec/d539334d-7441-c991-8846-417ff765946f/job = b'{"Command":"sleep 9; echo done","Wait":2000000000}', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  66.298    log s1 [DEBUG] agent.server: User event: event=_rexec
+  66.299    log c1 [DEBUG] agent.http: Request finished: method=PUT url="/v1/event/fire/_rexec?node=%5Ec2%24" from=[::1]:50126 latency="746.287µs"
+  66.301    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?keys=&wait=2000ms" from=[::1]:50126 latency="518.277µs"
+  66.369    log c2 [DEBUG] agent.client: user event: name=_rexec
+  66.369    log c2 [DEBUG] agent: received remote exec event: id=55e9fe08-a3f4-ae01-2824-c3861baa890c
+  66.369    event on the wire: b'consul:event:_rexec', LTime 14, CC False, payload {'ID': '55e9fe08-a3f4-ae01-2824-c3861baa890c', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"d539334d-7441-c991-8846-417ff765946f"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d650ea44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92435356539666530382d613366342d616530312d323832342d633338363162616138393063a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2264353339333334642d373434312d633939312d383834362d343137666637363539343666227da17601
+  66.378    log c2 [INFO]  agent: remote exec script: script="sleep 9; echo done"
+  66.379    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=149&keys=&wait=2000ms" from=[::1]:50126 latency=77.606384ms
+  66.392    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/ack = b'', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  66.481    log c1 [DEBUG] agent.client: user event: name=_rexec
+  66.481    log c3 [DEBUG] agent.client: user event: name=_rexec
+  68.391    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=150&keys=&wait=2000ms" from=[::1]:50126 latency=2.011615921s
+  68.392    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00000 from=[::1]:50126 latency="503.453µs"
+  68.419    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00000 = b'', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  70.409    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=151&keys=&wait=2000ms" from=[::1]:50126 latency=2.016226828s
+  70.410    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00001 from=[::1]:50126 latency="549.319µs"
+  70.439    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00001 = b'', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  72.415    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=154&keys=&wait=2000ms" from=[::1]:50126 latency=2.003968718s
+  72.419    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00002 from=[::1]:50126 latency=2.504106ms
+  72.426    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00002 = b'', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  74.421    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=156&keys=&wait=2000ms" from=[::1]:50126 latency=2.001476593s
+  74.422    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00003 from=[::1]:50126 latency="600.86µs"
+  74.431    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00003 = b'', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  75.397    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=157&keys=&wait=2000ms" from=[::1]:50126 latency=974.189985ms
+  75.398    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00004 from=[::1]:50126 latency="396.025µs"
+  75.401    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=158&keys=&wait=2000ms" from=[::1]:50126 latency=2.63493ms
+  75.402    log c1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/c2/exit from=[::1]:50126 latency="365.609µs"
+  75.416    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/exit = b'0', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  75.416    key _rexec/d539334d-7441-c991-8846-417ff765946f/c2/out/00004 = b'done\n', session d539334d-7441-c991-8846-417ff765946f, flags 0, LockIndex 1
+  77.419    log c1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f/?index=159&keys=&wait=2000ms" from=[::1]:50126 latency=2.016357676s
+  77.425    log c1 [DEBUG] agent.http: Request finished: method=DELETE url=/v1/kv/_rexec/d539334d-7441-c991-8846-417ff765946f?recurse= from=[::1]:50140 latency=5.025811ms
+  77.433    session - d539334d-7441-c991-8846-417ff765946f
+  77.433    gone: 8 keys, ['_rexec/d539334d-7441-c991-8846-417ff765946f/c2/ack', '_rexec/d539334d-7441-c991-8846-417ff765946f/c2/exit'] ...
+  77.552 c1$ consul exec -node=^c2$ -wait=2s sleep 9; echo done => 0, 11.71 s
+           o|     c2: done
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+  79.646 === silent for 40 s, -wait=2s, the heartbeats
+  79.859    RPC c1 -> s1 Session.Apply {"Datacenter": "dc1", "Op": "create", "Session": {"Behavior": "delete", "LockDelay": 15000000000, "Name": "Remote Exec", "Node": "c1", "NodeChecks": ["serfHealth"], "TTL": "15s"}}
+  79.882    session + {"ID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 163, "ModifyIndex": 163}
+  79.882    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/job = b'{"Command":"sleep 40; echo done","Wait":2000000000}', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  80.081    event on the wire: b'consul:event:_rexec', LTime 15, CC False, payload {'ID': '3cef3518-69a0-d3b9-349c-4ee8b760cdb2', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d650fa44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92433636566333531382d363961302d643362392d333439632d346565386237363063646232a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2237623739623365302d666637342d323361652d623063642d656631653335383331336331227da17601
+  80.118    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/ack = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  82.103    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00000 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  84.145    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00001 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  84.879    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+  86.125    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00002 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  88.177    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00003 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  89.888    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+  90.166    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00004 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  90.397 load 27.04, a sleep of 100 ms late by up to 7 ms
+  92.150    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00005 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  94.181    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00006 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  94.897    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+  96.199    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00007 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  98.198    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00008 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+  99.911    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+ 100.202    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00009 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 102.243    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/0000a = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 104.256    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/0000b = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 104.914    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+ 106.258    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/0000c = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 108.246    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/0000d = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 109.923    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+ 110.267    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/0000e = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 112.289    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/0000f = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 114.309    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00010 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 114.927    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+ 116.309    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00011 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 118.321    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00012 = b'', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 119.937    RPC c1 -> s1 Session.Renew {"Datacenter": "dc1", "Session": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1", "SessionID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}
+ 120.110    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/exit = b'0', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 120.110    key _rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/out/00013 = b'done\n', session 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1, flags 0, LockIndex 1
+ 120.466 load 27.50, a sleep of 100 ms late by up to 4 ms
+ 122.121    RPC c1 -> s1 Session.Apply {"Datacenter": "dc1", "Op": "destroy", "Session": {"ID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}}
+ 122.133    session - 7b79b3e0-ff74-23ae-b0cd-ef1e358313c1
+ 122.133    gone: 23 keys, ['_rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/ack', '_rexec/7b79b3e0-ff74-23ae-b0cd-ef1e358313c1/c2/exit'] ...
+ 122.140    RPC c1 -> s1 Session.Apply {"Datacenter": "dc1", "Op": "destroy", "Session": {"ID": "7b79b3e0-ff74-23ae-b0cd-ef1e358313c1"}}
+ 122.218 c1$ consul exec -node=^c2$ -wait=2s sleep 40; echo done => 0, 42.57 s
+           o|     c2: done
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+ 123.223 === the CLI gets SIGINT while the command runs
+ 123.581    session + {"ID": "e2a5c828-1923-f0f6-3378-01ed79d229c8", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 195, "ModifyIndex": 195}
+ 123.615    key _rexec/e2a5c828-1923-f0f6-3378-01ed79d229c8/job = b'{"Command":"sleep 31; touch /tmp/was-not-killed","Wait":2000000000}', session e2a5c828-1923-f0f6-3378-01ed79d229c8, flags 0, LockIndex 1
+ 123.882    log c2 [DEBUG] agent: received remote exec event: id=17357fb5-c1dc-373a-87d6-7c03cf6e0e54
+ 123.895    log c2 [INFO]  agent: remote exec script: script="sleep 31; touch /tmp/was-not-killed"
+ 123.921    key _rexec/e2a5c828-1923-f0f6-3378-01ed79d229c8/c2/ack = b'', session e2a5c828-1923-f0f6-3378-01ed79d229c8, flags 0, LockIndex 1
+ 125.947    key _rexec/e2a5c828-1923-f0f6-3378-01ed79d229c8/c2/out/00000 = b'', session e2a5c828-1923-f0f6-3378-01ed79d229c8, flags 0, LockIndex 1
+ 126.429    session - e2a5c828-1923-f0f6-3378-01ed79d229c8
+ 126.459    gone: 3 keys, ['_rexec/e2a5c828-1923-f0f6-3378-01ed79d229c8/c2/ack', '_rexec/e2a5c828-1923-f0f6-3378-01ed79d229c8/c2/out/00000'] ...
+ 126.516    exit code 1, 3.3 s: ''
+ 127.770    on c2: '   50 /bin/sh -c sleep 31; touch /tmp/was-not-killed\n   51 sleep 31\nls: /tmp/was-not-killed: No such file or directory\n'
+ 127.922    log c2 [ERROR] agent: failed to write output for remote exec job: error="rpc error making call: raft apply failed: invalid session \"e2a5c828-1923-f0f6-3378-01ed79d229c8\""
+ 127.929    log c2 [ERROR] agent: failed to write exit code for remote exec job: error="rpc error making call: raft apply failed: invalid session \"e2a5c828-1923-f0f6-3378-01ed79d229c8\""
+ 138.143    on c2: '   50 /bin/sh -c sleep 31; touch /tmp/was-not-killed\n   51 sleep 31\nls: /tmp/was-not-killed: No such file or directory\n'
+ 150.505 load 27.64, a sleep of 100 ms late by up to 2 ms
+ 163.352    on c2: '/tmp/was-not-killed\n'
+ 163.503 === the agent of the command is killed while it runs
+ 163.749    session + {"ID": "c3b766e4-de3a-7b27-e693-5a05f735615d", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 212, "ModifyIndex": 212}
+ 163.781    key _rexec/c3b766e4-de3a-7b27-e693-5a05f735615d/job = b'{"Command":"echo begin; sleep 30","Wait":4000000000}', session c3b766e4-de3a-7b27-e693-5a05f735615d, flags 0, LockIndex 1
+ 164.122    key _rexec/c3b766e4-de3a-7b27-e693-5a05f735615d/c2/ack = b'', session c3b766e4-de3a-7b27-e693-5a05f735615d, flags 0, LockIndex 1
+ 164.642    key _rexec/c3b766e4-de3a-7b27-e693-5a05f735615d/c2/out/00000 = b'begin\n', session c3b766e4-de3a-7b27-e693-5a05f735615d, flags 0, LockIndex 1
+ 166.509 === KILL to c2
+ 167.425    c2 has ended, exit code 137
+ 172.667    session - c3b766e4-de3a-7b27-e693-5a05f735615d
+ 172.667    gone: 3 keys, ['_rexec/c3b766e4-de3a-7b27-e693-5a05f735615d/c2/ack', '_rexec/c3b766e4-de3a-7b27-e693-5a05f735615d/c2/out/00000'] ...
+ 172.729    the CLI: exit code 2, 9.2 s: 'Created remote execution session: c3b766e4-de3a-7b27-e693-5a05f735615d\nUploaded remote execution spec\nFired remote execution event: 8bf9c59f-648b-c113-745b-9a3e322cf7c2\n==> c2: acknowledged\n    c2: begin\n    c2:\n0 / 1 node(s) completed / acknowledged\nCompleted in 8.68 seconds\n'
+ 174.731 === c2 starts
+ 180.557 load 28.66, a sleep of 100 ms late by up to 5 ms
+ 189.289 === a script of 1000 bytes
+ 189.652    session + {"ID": "38094721-2fc2-5104-c86a-0b1c1ae26acf", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 226, "ModifyIndex": 226}
+ 189.652    key _rexec/38094721-2fc2-5104-c86a-0b1c1ae26acf/job = b'{"Script":"ZWNobyBiaWcgJCh3YyA'... (1363 bytes), session 38094721-2fc2-5104-c86a-0b1c1ae26acf, flags 0, LockIndex 1
+ 189.882    event on the wire: b'consul:event:_rexec', LTime 18, CC False, payload {'ID': 'b8907075-4f0b-04f7-af5e-0e03125a17e1', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"38094721-2fc2-5104-c86a-0b1c1ae26acf"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6512a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92462383930373037352d346630622d303466372d616635652d306530333132356131376531a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2233383039343732312d326663322d353130342d633836612d306231633161653236616366227da17601
+ 189.897    key _rexec/38094721-2fc2-5104-c86a-0b1c1ae26acf/c2/ack = b'', session 38094721-2fc2-5104-c86a-0b1c1ae26acf, flags 0, LockIndex 1
+ 189.932    key _rexec/38094721-2fc2-5104-c86a-0b1c1ae26acf/c2/exit = b'0', session 38094721-2fc2-5104-c86a-0b1c1ae26acf, flags 0, LockIndex 1
+ 189.932    key _rexec/38094721-2fc2-5104-c86a-0b1c1ae26acf/c2/out/00000 = b'big 998\n', session 38094721-2fc2-5104-c86a-0b1c1ae26acf, flags 0, LockIndex 1
+ 191.944    session - 38094721-2fc2-5104-c86a-0b1c1ae26acf
+ 191.944    gone: 4 keys, ['_rexec/38094721-2fc2-5104-c86a-0b1c1ae26acf/c2/ack', '_rexec/38094721-2fc2-5104-c86a-0b1c1ae26acf/c2/exit'] ...
+ 192.047 c1$ consul exec -node=^c2$ - => 0, 2.76 s
+           o|     c2: big 998
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+ 192.349 === a script of 100000 bytes
+ 192.882    event on the wire: b'consul:event:_rexec', LTime 19, CC False, payload {'ID': 'ea25ea33-ac7f-db00-2771-3c6d57bd49d3', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"80aa6f27-d4b6-365c-4985-0d772de3878c"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6513a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92465613235656133332d616337662d646230302d323737312d336336643537626434396433a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2238306161366632372d643462362d333635632d343938352d306437373264653338373863227da17601
+ 195.051 c1$ consul exec -node=^c2$ - => 0, 2.70 s
+           o|     c2: big 99998
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+ 195.353 === a script of 370000 bytes
+ 195.882    event on the wire: b'consul:event:_rexec', LTime 20, CC False, payload {'ID': 'b0359502-792d-3a7b-476e-d5190d95d2b2', 'n': '_rexec', 'nf': '^c2$', 'p': '{"Prefix":"_rexec","Session":"ce8f4adc-0994-cb2b-70e8-9133eaa720ae"}', 'v': 1}
+           | bytes: 0384a24343c2a54c54696d6514a44e616d65b3636f6e73756c3a6576656e743a5f7265786563a75061796c6f6164da008685a24944d92462303335393530322d373932642d336137622d343736652d643531393064393564326232a16ea65f7265786563a26e66a45e633224a170c4447b22507265666978223a225f7265786563222c2253657373696f6e223a2263653866346164632d303939342d636232622d373065382d393133336561613732306165227da17601
+ 198.061 c1$ consul exec -node=^c2$ - => 0, 2.71 s
+           o|     c2: big 369998
+           o|     c2:
+           o| ==> c2: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+ 198.363 === a script of 400000 bytes
+ 198.760 c1$ consul exec -node=^c2$ - => 1, 0.40 s
+           e| Failed to create job file: Unexpected response code: 413 (Request body(533363 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_
+ 199.062 === a script of 600000 bytes
+ 199.285 c1$ consul exec -node=^c2$ - => 1, 0.22 s
+           e| Failed to create job file: Unexpected response code: 413 (Request body(800031 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_
+ 199.586 === two at once
+ 199.906    session + {"ID": "08b290a7-5f5f-16db-d4b3-d67ad79d41f1", "Name": "Remote Exec", "Node": "s1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 253, "ModifyIndex": 253}
+ 199.906    key _rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/job = b'{"Command":"echo from s1; sleep 1; echo end s1","Wait":2000000000}', session 08b290a7-5f5f-16db-d4b3-d67ad79d41f1, flags 0, LockIndex 1
+ 199.937    session + {"ID": "c94bf685-05fa-6e5f-7582-ce3b995356ad", "Name": "Remote Exec", "Node": "c1", "LockDelay": 15000000000, "Behavior": "delete", "TTL": "15s", "NodeChecks": ["serfHealth"], "ServiceChecks": null, "CreateIndex": 255, "ModifyIndex": 255}
+ 199.937    key _rexec/c94bf685-05fa-6e5f-7582-ce3b995356ad/job = b'{"Command":"echo from c1; sleep 1; echo end c1","Wait":2000000000}', session c94bf685-05fa-6e5f-7582-ce3b995356ad, flags 0, LockIndex 1
+ 200.313    key _rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/c2/ack = b'', session 08b290a7-5f5f-16db-d4b3-d67ad79d41f1, flags 0, LockIndex 1
+ 200.313    key _rexec/c94bf685-05fa-6e5f-7582-ce3b995356ad/c2/ack = b'', session c94bf685-05fa-6e5f-7582-ce3b995356ad, flags 0, LockIndex 1
+ 200.826    key _rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/c2/out/00000 = b'from s1\n', session 08b290a7-5f5f-16db-d4b3-d67ad79d41f1, flags 0, LockIndex 1
+ 200.826    key _rexec/c94bf685-05fa-6e5f-7582-ce3b995356ad/c2/out/00000 = b'from c1\n', session c94bf685-05fa-6e5f-7582-ce3b995356ad, flags 0, LockIndex 1
+ 201.318    key _rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/c2/exit = b'0', session 08b290a7-5f5f-16db-d4b3-d67ad79d41f1, flags 0, LockIndex 1
+ 201.318    key _rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/c2/out/00001 = b'end s1\n', session 08b290a7-5f5f-16db-d4b3-d67ad79d41f1, flags 0, LockIndex 1
+ 201.318    key _rexec/c94bf685-05fa-6e5f-7582-ce3b995356ad/c2/exit = b'0', session c94bf685-05fa-6e5f-7582-ce3b995356ad, flags 0, LockIndex 1
+ 201.318    key _rexec/c94bf685-05fa-6e5f-7582-ce3b995356ad/c2/out/00001 = b'end c1\n', session c94bf685-05fa-6e5f-7582-ce3b995356ad, flags 0, LockIndex 1
+ 203.352    session - 08b290a7-5f5f-16db-d4b3-d67ad79d41f1
+ 203.352    session - c94bf685-05fa-6e5f-7582-ce3b995356ad
+ 203.352    gone: 10 keys, ['_rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/c2/ack', '_rexec/08b290a7-5f5f-16db-d4b3-d67ad79d41f1/c2/exit'] ...
+ 203.410    0 '    c2: from c1\n    c2:\n    c2: end c1\n    c2:\n==> c2: finished with exit code 0\n1 / 1 node(s) completed / acknowledged\n'
+ 203.447    0 '    c2: from s1\n    c2:\n    c2: end s1\n    c2:\n==> c2: finished with exit code 0\n1 / 1 node(s) completed / acknowledged\n'
+ 204.447 === in the other datacenter
+ 204.748 c1$ consul exec -datacenter=dc2 -verbose hostname => 1, 0.30 s
+           o| Remote exec in foreign datacenter, using Session TTL
+           o| Binding session to remote node t1@dc2
+           e| Failed to create session: Unexpected response code: 500 (cross datacenter lock must be created at server agent)
+ 207.520 === in the other datacenter, asked of a server
+ 207.799    RPC s1 -> t1 Session.Apply {"Datacenter": "dc2", "Op": "create", "Session": {"Behavior": "delete", "LockDelay": 15000000000, "Name": "Remote Exec via s1@dc1", "Node": "t1", "TTL": "15s"}}
+ 207.808    RPC s1 -> t1 KVS.Apply {"Datacenter": "dc2", "DirEnt": {"Key": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/job", "Session": "48ced826-1ff4-7630-1bdd-30de02a45127", "Value": "{\"Command\":\"hostname\",\"Wait\":2000000000}"}, "Op": "lock"}
+ 207.813    log s1 [DEBUG] agent.http: Request finished: method=PUT url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/job?acquire=48ced826-1ff4-7630-1bdd-30de02a45127&dc=dc2" from=[::1]:57174 latency=6.416447ms
+ 208.015    log t1 [DEBUG] agent.server: User event: event=_rexec
+ 208.016    log t1 [DEBUG] agent: received remote exec event: id=064cf458-0cf6-b767-79ff-f89218944561
+ 208.017    log s1 [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/_rexec?dc=dc2 from=[::1]:57174 latency=3.113386ms
+ 208.020    log s1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/?dc=dc2&keys=&wait=2000ms" from=[::1]:57174 latency="640.576µs"
+ 208.021    RPC s1 -> t1 KVS.ListKeys {"Datacenter": "dc2", "MaxQueryTime": 2000000000, "Prefix": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/"}
+ 208.022    log t1 [INFO]  agent: remote exec script: script=hostname
+ 208.025    RPC s1 -> t1 KVS.ListKeys {"Datacenter": "dc2", "MaxQueryTime": 2000000000, "MinQueryIndex": 36, "Prefix": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/"}
+ 208.025    log s1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/?dc=dc2&index=36&keys=&wait=2000ms" from=[::1]:57174 latency=4.570664ms
+ 208.027    RPC s1 -> t1 KVS.ListKeys {"Datacenter": "dc2", "MaxQueryTime": 2000000000, "MinQueryIndex": 37, "Prefix": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/"}
+ 208.031    log s1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/?dc=dc2&index=37&keys=&wait=2000ms" from=[::1]:57174 latency=4.832359ms
+ 208.032    log s1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/t1/out/00000?dc=dc2 from=[::1]:57174 latency="975.845µs"
+ 208.033    RPC s1 -> t1 KVS.Get {"Datacenter": "dc2", "Key": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/t1/out/00000"}
+ 208.034    RPC s1 -> t1 KVS.ListKeys {"Datacenter": "dc2", "MaxQueryTime": 2000000000, "MinQueryIndex": 38, "Prefix": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/"}
+ 208.034    log s1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/?dc=dc2&index=38&keys=&wait=2000ms" from=[::1]:57174 latency=1.363905ms
+ 208.036    RPC s1 -> t1 KVS.Get {"Datacenter": "dc2", "Key": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/t1/exit"}
+ 208.036    log s1 [DEBUG] agent.http: Request finished: method=GET url=/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/t1/exit?dc=dc2 from=[::1]:57174 latency=1.511746ms
+ 208.038    RPC s1 -> t1 KVS.ListKeys {"Datacenter": "dc2", "MaxQueryTime": 2000000000, "MinQueryIndex": 39, "Prefix": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/"}
+ 210.048    RPC s1 -> t1 Session.Apply {"Datacenter": "dc2", "Op": "destroy", "Session": {"ID": "48ced826-1ff4-7630-1bdd-30de02a45127"}}
+ 210.058    log s1 [DEBUG] agent.http: Request finished: method=GET url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127/?dc=dc2&index=39&keys=&wait=2000ms" from=[::1]:57174 latency=2.021405583s
+ 210.061    RPC s1 -> t1 KVS.Apply {"Datacenter": "dc2", "DirEnt": {"Key": "_rexec/48ced826-1ff4-7630-1bdd-30de02a45127"}, "Op": "delete-tree"}
+ 210.069    log s1 [DEBUG] agent.http: Request finished: method=DELETE url="/v1/kv/_rexec/48ced826-1ff4-7630-1bdd-30de02a45127?dc=dc2&recurse=" from=[::1]:57176 latency=9.320031ms
+ 210.073    RPC s1 -> t1 Session.Apply {"Datacenter": "dc2", "Op": "destroy", "Session": {"ID": "48ced826-1ff4-7630-1bdd-30de02a45127"}}
+ 210.203 s1$ consul exec -datacenter=dc2 -verbose hostname => 0, 2.68 s
+           o| Remote exec in foreign datacenter, using Session TTL
+           o| Binding session to remote node t1@dc2
+           o| Created remote execution session: 48ced826-1ff4-7630-1bdd-30de02a45127
+           o| Uploaded remote execution spec
+           o| Fired remote execution event: 064cf458-0cf6-b767-79ff-f89218944561
+           o| ==> t1: acknowledged
+           o|     t1: t1
+           o|     t1:
+           o| ==> t1: finished with exit code 0
+           o| 1 / 1 node(s) completed / acknowledged
+           o| Completed in 2.03 seconds
+ 210.643 load 26.18, a sleep of 100 ms late by up to 10 ms
+ 213.089    the keys of dc2 now: 404 ; its sessions 200 []
+ 213.089 === in one that is not known
+ 213.424 c1$ consul exec -datacenter=nope hostname => 1, 0.33 s
+           e| Failed to create session: Failed to find Consul server in remote datacenter: Unexpected response code: 500 (rpc error making call: No path to datacenter)
+ 214.425 === the event by hand
+ 214.425 c1: PUT /v1/event/fire/_rexec?node=^c2$ "x" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.00 s; '{"ID":"9e63332f-3bc1-1003-b6a1-fbe23a801f8b","Name":"_rexec","Payload":"eA==","NodeFilter":"^c2$","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+ 214.481    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 214.481    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 214.482    log c2 [DEBUG] agent: received remote exec event: id=9e63332f-3bc1-1003-b6a1-fbe23a801f8b
+ 214.482    log c2 [ERROR] agent: failed to decode remote exec event: error="invalid character 'x' looking for beginning of value"
+ 214.489    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 214.615    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 214.689    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 217.627    c2 lists []
+ 217.628 c1: PUT /v1/event/fire/_rexec?node=^c2$ "{\"Prefix\":\"_rexec\",\"Session\":\"nope\"}" -> 200 {"Content-Type": "application/json", "X-Consul-Default-Acl-Policy": "allow", "Connection": "close"}; 0.01 s; '{"ID":"b1487aff-d380-eae8-2a5c-27897308dacb","Name":"_rexec","Payload":"eyJQcmVmaXgiOiJfcmV4ZWMiLCJTZXNzaW9uIjoibm9wZSJ9","NodeFilter":"^c2$","ServiceFilter":"","TagFilter":"","Version":1,"LTime":0}'
+ 217.684    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 217.685    log c2 [DEBUG] agent.client: user event: name=_rexec
+ 217.685    log c2 [DEBUG] agent: received remote exec event: id=b1487aff-d380-eae8-2a5c-27897308dacb
+ 217.686    log c2 [DEBUG] agent: trying consistent fetch of remote exec job spec
+ 217.687    log c2 [DEBUG] agent: remote exec aborted, job spec missing
+ 217.687    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 217.690    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 217.819    log c2 [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:_rexec
+ 220.730    c2 lists []

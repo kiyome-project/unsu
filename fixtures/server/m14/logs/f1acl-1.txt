@@ -1,0 +1,67 @@
+  11.264 token <nothing>: 'key "none" { policy = "read" }'
+  11.291 token <read-a>: 'event "a" { policy = "read" }'
+  11.315 token <write-a>: 'event "a" { policy = "write" }'
+  11.353 token <write-prefix-a>: 'event_prefix "a" { policy = "write" }'
+  11.377 token <deny-ab>: 'event_prefix "a" { policy = "read" }\nevent "ab" { policy = "deny" }'
+  11.410 token <exec-key>: 'key_prefix "_rexec" { policy = "write" }'
+  11.437 token <exec-session>: 'key_prefix "_rexec" { policy = "write" }\nsession_prefix "" { policy = "write" }'
+  11.473 token <exec-node>: 'key_prefix "_rexec" { policy = "write" }\nsession_prefix "" { policy = "write" }\nagent_prefix "" { policy = "read" }'
+  11.508 token <exec-event>: 'key_prefix "_rexec" { policy = "write" }\nsession_prefix "" { policy = "write" }\nagent_prefix "" { policy = "read" }\nevent "_rexec" { policy = "write" }'
+  11.545 token <agent-off>: 'node_prefix "" { policy = "write" }\nservice_prefix "" { policy = "read" }\n'
+  11.580 token <agent-on>: 'node_prefix "" { policy = "write" }\nservice_prefix "" { policy = "read" }\nkey_prefix "_rexec" { policy = "write" }'
+  11.613 token <watch>: 'key_prefix "" { policy = "read" }\nevent_prefix "" { policy = "read" }'
+  17.544    log c2 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=5s
+  17.549    log c2 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=5s
+  17.549    log c2 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 500 (No known Consul servers)" retry=5s
+  21.711 === who may fire a, ab and x
+  21.725    <> a: 403 'Permission denied'
+  21.735    <> ab: 403 'Permission denied'
+  21.747    <> x: 403 'Permission denied'
+  21.755    <nothing> a: 403 'Permission denied'
+  21.765    <nothing> ab: 403 'Permission denied'
+  21.771    <nothing> x: 403 'Permission denied'
+  21.783    <read-a> a: 403 'Permission denied'
+  21.791    <read-a> ab: 403 'Permission denied'
+  21.796    <read-a> x: 403 'Permission denied'
+  21.806    <write-a> a: 200 ''
+  21.815    <write-a> ab: 403 'Permission denied'
+  21.825    <write-a> x: 403 'Permission denied'
+  21.833    <write-prefix-a> a: 200 ''
+  21.842    <write-prefix-a> ab: 200 ''
+  21.848    <write-prefix-a> x: 403 'Permission denied'
+  21.857    <root> a: 200 ''
+  21.865    <root> ab: 200 ''
+  21.871    <root> x: 200 ''
+  22.550    log c2 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 403 (rpc error making call: Permission denied: anonymous token lacks permission 'key:read' on \"z\". The anonymous token is used implicitly when a request does not specify a token.)" retry=20s
+  22.556    log c2 [ERROR] agent.watch.watch: Watch errored: type=key error="Unexpected response code: 403 (rpc error making call: Permission denied: token with AccessorID '58ea5057-e796-557a-a066-75de2335d314' lacks permission 'key:read' on \"z\")" retry=20s
+  22.563    log c2 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "cat >>/tmp/$0; echo >>/tmp/$0", "good"] output=""
+  23.871 === who sees which
+  23.880    <> : 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1'}
+  23.884    <> ?name=x: 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1'}
+  23.895    <nothing> : 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.901    <nothing> ?name=x: 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.909    <read-a> : 200 ['a', 'a', 'a'], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '15156134511041597337', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.914    <read-a> ?name=x: 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.922    <write-a> : 200 ['a', 'a', 'a'], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '15156134511041597337', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.925    <write-a> ?name=x: 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.933    <write-prefix-a> : 200 ['a', 'a', 'a', 'ab', 'ab'], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '18340502237785130724', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.937    <write-prefix-a> ?name=x: 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.943    <deny-ab> : 200 ['a', 'a', 'a'], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '15156134511041597337', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.948    <deny-ab> ?name=x: 200 [], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '1', 'X-Consul-Results-Filtered-By-Acls': 'true'}
+  23.966    <root> : 200 ['a', 'a', 'a', 'x', 'ab', 'ab'], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '18340502237785130724'}
+  23.970    <root> ?name=x: 200 ['x'], headers {'X-Consul-Default-Acl-Policy': 'deny', 'X-Consul-Index': '3681596285046936603'}
+  23.970 === exec, by the token of the CLI; c1's agent has no right to _rexec, c2's has it
+  24.354    <nothing> => 1 '' 'Error querying Consul agent: Unexpected response code: 403 (Permission denied: token with AccessorID \'58ea5057-e796-557a-a066-75de2335d314\' lacks permission \'agent:read\' on "c1")\n'
+  24.834    <exec-key> => 1 '' 'Error querying Consul agent: Unexpected response code: 403 (Permission denied: token with AccessorID \'40469f1d-ad7b-41d8-d14b-640eb57d7465\' lacks permission \'agent:read\' on "c1")\n'
+  25.233    <exec-session> => 1 '' 'Error querying Consul agent: Unexpected response code: 403 (Permission denied: token with AccessorID \'2a08c6ec-3854-7550-fe8a-47c74c2b2e8d\' lacks permission \'agent:read\' on "c1")\n'
+  25.894    <exec-node> => 1 'Created remote execution session: 601fc502-52a3-ae50-2ec3-adf399bf0d59\nUploaded remote execution spec\n' 'Failed to fire event: Unexpected response code: 403 (Permission denied)\n'
+  26.622    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.244.11:8300 error="rpc error making call: Permission denied: token with AccessorID 'b7d3c1d2-097b-cd09-2096-1d78b681d7d2' lacks permission 'key:read' on \"_rexec/7800a538-53d6-29a9-637c-c0579f815cb9/job\""
+  26.622    log c1 [ERROR] agent: failed to get remote exec job: error="rpc error making call: Permission denied: token with AccessorID 'b7d3c1d2-097b-cd09-2096-1d78b681d7d2' lacks permission 'key:read' on \"_rexec/7800a538-53d6-29a9-637c-c0579f815cb9/job\""
+  28.836    <exec-event> => 0 'Created remote execution session: 7800a538-53d6-29a9-637c-c0579f815cb9\nUploaded remote execution spec\nFired remote execution event: ff16f3e3-f0ee-0131-1997-9553440ca04c\n==> c2: acknowledged\n    c2: c2\n    c2:\n==> c2: finished with exit code 0\n1 / 1 node(s) completed / acknowledged\nCompleted in 2.21 seconds\n' ''
+  29.824    log c1 [ERROR] agent.client: RPC failed to server: method=KVS.Get server=10.92.244.11:8300 error="rpc error making call: Permission denied: token with AccessorID 'b7d3c1d2-097b-cd09-2096-1d78b681d7d2' lacks permission 'key:read' on \"_rexec/69979cee-45dc-2da1-2998-ca3ee486d1d4/job\""
+  29.824    log c1 [ERROR] agent: failed to get remote exec job: error="rpc error making call: Permission denied: token with AccessorID 'b7d3c1d2-097b-cd09-2096-1d78b681d7d2' lacks permission 'key:read' on \"_rexec/69979cee-45dc-2da1-2998-ca3ee486d1d4/job\""
+  30.937 load 22.82, a sleep of 100 ms late by up to 5 ms
+  32.025    <root> => 0 'Created remote execution session: 69979cee-45dc-2da1-2998-ca3ee486d1d4\nUploaded remote execution spec\nFired remote execution event: 944c7a06-a61e-e33e-eea7-701faa0a90ac\n==> c2: acknowledged\n    c2: c2\n    c2:\n==> c2: finished with exit code 0\n1 / 1 node(s) completed / acknowledged\nCompleted in 2.18 seconds\n' ''
+  32.464 === the watches: without a token (the agent's own is not taken?), with a right one, with one without the right
+  32.496    log c2 [DEBUG] agent: watch handler output: watch_handler=["sh", "-c", "cat >>/tmp/$0; echo >>/tmp/$0", "good"] output=""
+  35.799    'none:\ngood: null {"Key":"z","CreateIndex":72,"ModifyIndex":72,"LockIndex":0,"Flags":0,"Value":"MQ==","Session":""}\nbad:\n'

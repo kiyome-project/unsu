@@ -76,3 +76,28 @@ each run and thrown away. Known limits of the runs:
 - e2debug: the values of host.json and agent.json are those of the machine and are not kept, only their keys and types.
 - e2monitor: in run 1 one stream (?logjson) began too late for the lines of its step; run 2 and the other JSON steps have them.
 - e3: in run 1 the killed server stayed outside both pools, in run 2 it came back in the WAN pool.
+- e4 (n = 152 e4wire, 153 e4log, 154 e4reload, 155 e4output, and 10 more for run 2): an old server is not a real one, unknown.py changes the last letter
+  of the method on its way. e4output: the agent `huge` has 1 GiB of memory and is killed for it, sooner or later, so the two logs differ there.
+  e4log: a turn of the file comes with a line of the log, so the number of files and lines differs between runs. Some 13 agents of e4output and
+  m14/f2rpc ran at once for a minute, by mistake; the load is in the logs.
+
+M14 (m14/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 241 (f1events), 242 (f1watch), 243 (f1exec),
+244 (f1acl), and 10 more for run 2. Each script removes what it made, with its volumes. Needs `hpack` from PyPI for the target of f1watch. Tokens: the
+initial one is unsu-test-key-root, the others are 00000000-0000-4000-8000-0000000014NN and are written by name. Known limits of the runs:
+- While the scripts were written up to 10 agents ran at once; the runs that are kept had 9 at most. The load is in the logs.
+- f1events: in one earlier run, which is not kept, c2 never listed two of the events with filters that it had in all others (`node=.*`, `service=e`).
+- f1exec: keys are asked for every 20 ms, so the order of keys that came between two looks is not shown.
+- f2 (n = 156 f2rpc, 157 f2pattern, 158 f2job, and 10 more for run 2): the server that does not know the method is a real one behind m13/unknown.py.
+  f2pattern: each event was fired once more if it did not come, as one can be lost. Nodes that had just joined listed new events only some seconds later, after the thousands
+  before; the script waits 20 s. Two earlier runs that did not wait found too little and are not kept.
+
+M15 (m15/, 2026-12-31): same image, one container for each run, --network none: no request can leave it. The names of the clouds stand in its /etc/hosts as
+127.0.0.1; the metadata addresses 169.254.169.254 and 169.254.170.2 are on its own lo. No cloud account and no cloud answer was used: clouds.py answers in the
+shape of the public API references (docs/protocol/auto-join.md 9). Every credential is made up (unsu-test-key-...); certificate and RSA key are made for each run
+and thrown away. In the logs signatures, JWT and dates are masked. Known limits of the runs:
+- clouds.py does not filter: it gives all its machines whatever tag, state or zone is asked for. What the agent asks for is in its request.
+- In a few cases, not the same ones in both runs, the first request to AWS came again after a second, though it had been answered. Why was not found.
+- Times under one second say nothing. The load is in the logs.
+- g2: here signatures and dates are not masked, vectors/ and logs/g2-?.txt hold them whole. The keys are `unsu-test-key-id` with `unsu-test-key-secret`,
+  `unsu-test-key-env-id` with `unsu-test-key-env`, and the session token `unsu-test-key-session/+==`. vectors/aws.json is from two public pages of AWS, named
+  in it; its secret is the example of those pages, written in two parts, and the id of the key is left out, as no signature depends on it.
