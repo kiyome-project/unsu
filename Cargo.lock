@@ -3479,6 +3479,7 @@ dependencies = [
  "unsu-state",
  "unsu-structs",
  "unsu-sys",
+ "unsu-testkit",
  "uuid",
  "yamux",
 ]

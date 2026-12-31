@@ -365,7 +365,7 @@ impl Inner {
             return self.look_up(lookup, client, stale).await;
         }
         // dns.md §5
-        let servers = self.service("consul", false, client, stale).await;
+        let servers = self.service("consul", None, false, client, stale).await;
         servers.map(|(nodes, permit)| (Found::Servers(Some(nodes)), permit))
     }
 
@@ -421,15 +421,9 @@ impl Inner {
             Lookup::Service { name, .. } if name.is_empty() => Found::Failed,
             Lookup::Service { name, tag } => {
                 let only_passing = self.config.dns.only_passing;
-                let (mut nodes, permit) = self.service(name, only_passing, client, stale).await?;
-                if let Some(tag) = tag {
-                    // dns.md §21
-                    let has_tag = |n: &CheckServiceNode| {
-                        let mut tags = n.service.iter().flat_map(|s| s.tags.iter().flatten());
-                        tags.any(|t| t.eq_ignore_ascii_case(tag))
-                    };
-                    permit.run(|| nodes.retain(has_tag));
-                }
+                let tag = tag.as_deref();
+                let found = self.service(name, tag, only_passing, client, stale);
+                let (nodes, permit) = found.await?;
                 let found = Found::Instances {
                     service: name.clone(),
                     ttl: None,
@@ -487,27 +481,53 @@ impl Inner {
         Ok((Found::Node(node), permit))
     }
 
-    /// The instances of a service that are not critical, or that pass all their checks.
+    /// The instances of a service with `tag` that are not critical, or that pass all their checks.
     async fn service(
         &self,
         name: &str,
+        tag: Option<&str>,
         only_passing: bool,
         client: SocketAddr,
         stale: bool,
     ) -> Result<(Vec<CheckServiceNode>, Permit), String> {
-        let request = |allow_stale| {
-            Request::HealthServiceNodes(Box::new(ServiceSpecificRequest {
-                datacenter: self.config.datacenter.clone(),
-                service_name: name.to_owned(),
-                // ruling: M4c-Q127
-                health_filter_type: if only_passing { 2 } else { 1 },
-                allow_stale,
-                ..ServiceSpecificRequest::default()
-            }))
+        let of = |allow_stale| ServiceSpecificRequest {
+            datacenter: self.config.datacenter.clone(),
+            service_name: name.to_owned(),
+            // ruling: M4c-Q127
+            health_filter_type: if only_passing { 2 } else { 1 },
+            allow_stale,
+            ..ServiceSpecificRequest::default()
         };
+        let with_tag = |mut nodes: Vec<CheckServiceNode>, permit: &Permit| {
+            if let Some(tag) = tag {
+                // dns.md §21
+                let has_tag = |n: &CheckServiceNode| {
+                    let mut tags = n.service.iter().flat_map(|s| s.tags.iter().flatten());
+                    tags.any(|t| t.eq_ignore_ascii_case(tag))
+                };
+                permit.run(|| nodes.retain(has_tag));
+            }
+            nodes
+        };
+        let cache = self.cache(stale);
+        if let Some(cache) = cache {
+            // Apart, as few tasks need its room.
+            let seen = Box::pin(cache.viewed(&of(true), self.config.dns.max_stale)).await;
+            if let Some(seen) = seen {
+                let nodes = with_tag(seen.nodes, &seen.permit);
+                if !nodes.is_empty() {
+                    return Ok((nodes, seen.permit));
+                }
+            }
+        }
+        let request = |allow_stale| Request::HealthServiceNodes(Box::new(of(allow_stale)));
         let age = |r: &IndexedCheckServiceNodes| (r.known_leader, r.last_contact);
         let (reply, permit) = self.read(client, stale, request, age).await?;
-        Ok((reply.nodes.unwrap_or_default(), permit))
+        let nodes = with_tag(reply.nodes.unwrap_or_default(), &permit);
+        if let Some(cache) = cache.filter(|_| !nodes.is_empty()) {
+            cache.watch(&of(true));
+        }
+        Ok((nodes, permit))
     }
 
     /// The cache, where it is asked: with `use_cache`, and not for what it denied, which goes to any

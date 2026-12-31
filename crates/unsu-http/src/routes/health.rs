@@ -6,14 +6,14 @@ use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
 use unsu_rpc::Request;
-use unsu_structs::{HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks};
+use unsu_structs::{HealthCheck, IndexedHealthChecks};
 
 use super::{Args, GET, service_request, source};
 use crate::Api;
 use crate::budget::Charge;
 use crate::conventions::{json, param, route_below};
 use crate::params::ReadParams;
-use crate::read::{Kind, query_options, read};
+use crate::read::{Kind, query_options, read, read_service};
 
 const NODE: &str = "/v1/health/node/";
 const CHECKS: &str = "/v1/health/checks/";
@@ -79,10 +79,10 @@ async fn service(
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     // rpc.md §9.17 t: 2 keeps the instances whose checks all pass.
     let health_filter_type = if query.passing()? { 2 } else { 0 };
-    let read = read::<IndexedCheckServiceNodes>(&api, conn, &p, Kind::Service, |p| {
+    let read = read_service(&api, conn, &p, |p| {
         let mut request = service_request(&api.config, conn, &query, p, &name);
         request.health_filter_type = health_filter_type;
-        Request::HealthServiceNodes(Box::new(request))
+        request
     });
     let (headers, reply, charge) = read.await?;
     let mut nodes = reply.nodes.unwrap_or_default();

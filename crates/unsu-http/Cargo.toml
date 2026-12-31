@@ -58,6 +58,7 @@ tokio = { workspace = true, features = ["test-util"] }
 turmoil.workspace = true
 unsu-fsm.workspace = true
 unsu-state.workspace = true
+unsu-testkit.workspace = true
 uuid.workspace = true
 yamux.workspace = true
 

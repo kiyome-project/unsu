@@ -27,59 +27,16 @@ use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{
     CheckServiceNode, IndexedCheckServiceNodes, RegisterRequest, ServiceSpecificRequest,
 };
-use unsu_testkit::recorded_values;
-
-/// What Consul's catalog had of each field of a service and of a check, registered one at a time, in one
-/// service and one check.
-fn recorded() -> [Json; 2] {
-    let log = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/server/m10/logs/b4-1.txt");
-    let log = std::fs::read_to_string(log).unwrap();
-    let mut both = json!({});
-    let fields = log.split("=== ");
-    let fields = fields.filter(|part| part.starts_with("every field of a "));
-    for line in fields.flat_map(str::lines) {
-        let Some((_, catalog)) = line.split_once("; in the catalog: ") else {
-            continue;
-        };
-        // Refused, or not kept.
-        if catalog.starts_with("no") {
-            continue;
-        }
-        for (path, value) in recorded_values(catalog, "=").unwrap() {
-            let whole = path
-                .rsplit('.')
-                .fold(value, |value, key| json!({key: value}));
-            add(&mut both, whole);
-        }
-    }
-    ["Service", "Check"].map(|part| both[part].take())
-}
-
-/// Puts into `to` what it lacks of `more`. A list of structures has one.
-fn add(to: &mut Json, more: Json) {
-    match (to, more) {
-        (Json::Object(to), Json::Object(more)) => {
-            for (key, value) in more {
-                match to.get_mut(&key) {
-                    Some(to) => add(to, value),
-                    None => drop(to.insert(key, value)),
-                }
-            }
-        }
-        (Json::Array(to), Json::Array(mut more)) if to[0].is_object() => {
-            add(&mut to[0], more[0].take());
-        }
-        (to, more) if [json!(null), json!(""), json!(false)].contains(to) => *to = more,
-        _ => {}
-    }
-}
+use unsu_testkit::recorded_instance;
 
 /// A registration with every field that a stream can carry: the recorded ones, and those that were
 /// refused alone. Not in it, as no stream has it (`agent.md` §11.1): `Connect.SidecarService`,
 /// `Proxy.MutualTLSMode`, `IngressHosts` of an upstream, `LocallyRegisteredAsSidecar`; and what a server
 /// refuses: `AI`, `PeerName`, `Partition`.
 fn whole() -> Json {
-    let [mut service, mut check] = recorded();
+    let log = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/server/m10/logs/b4-1.txt");
+    let log = std::fs::read_to_string(log).unwrap();
+    let [mut service, mut check] = recorded_instance(&log).unwrap();
     for (path, value) in [
         ("ID", json!("web")),
         ("Service", json!("web")),
@@ -162,7 +119,11 @@ fn prune(rng: &SeededRng, value: &mut Json) {
 fn told(value: Json) -> Json {
     match value {
         Json::Object(members) => {
-            let members = members.into_iter().map(|(k, v)| (k, told(v)));
+            let of = |(k, v): (String, Json)| match k.as_str() {
+                "Config" | "Arguments" => (k, floating(told(v))),
+                _ => (k, told(v)),
+            };
+            let members = members.into_iter().map(of);
             // An empty value within a list or a `Config` stays there.
             let mut members: serde_json::Map<_, _> = members.collect();
             // Absent ones are not in the answer at all.
@@ -177,7 +138,18 @@ fn told(value: Json) -> Json {
             members.into()
         }
         Json::Array(all) => all.into_iter().map(told).collect(),
-        // Those of a `Config` are all floating in a stream.
+        other => other,
+    }
+}
+
+/// The numbers of a `Config` are all floating in a stream.
+fn floating(value: Json) -> Json {
+    match value {
+        Json::Object(members) => {
+            let members = members.into_iter().map(|(k, v)| (k, floating(v)));
+            Json::Object(members.collect())
+        }
+        Json::Array(all) => all.into_iter().map(floating).collect(),
         Json::Number(n) => n.as_f64().into(),
         other => other,
     }

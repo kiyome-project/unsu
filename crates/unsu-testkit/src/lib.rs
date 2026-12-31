@@ -1,6 +1,6 @@
 //! Test-only fixtures and cluster harness; see `docs/spec/03-architecture.md` section 2.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The bytes of a protobuf message that `docs/protocol/agent.md` §11 and its logs write as
 /// `{1: 20, 10: {2: "text"}}`, the fields in their order; `None` when `text` is not one.
@@ -24,6 +24,49 @@ pub fn recorded_values(mut text: &str, between: &str) -> Option<Vec<(String, Val
         }
     }
     Some(out)
+}
+
+/// What Consul's catalog had of each field of a service and of a check, in one of each: the log of
+/// `fixtures/server/m10/b4.py` has them registered one at a time.
+#[must_use]
+pub fn recorded_instance(log: &str) -> Option<[Value; 2]> {
+    let mut both = Value::Null;
+    let fields = log.split("=== ");
+    let fields = fields.filter(|part| part.starts_with("every field of a "));
+    for line in fields.flat_map(str::lines) {
+        let Some((_, catalog)) = line.split_once("; in the catalog: ") else {
+            continue;
+        };
+        // Refused, or not kept.
+        if catalog.starts_with("no") {
+            continue;
+        }
+        for (path, value) in recorded_values(catalog, "=")? {
+            let nested = |value, key: &str| json!({key: value});
+            add(&mut both, path.rsplit('.').fold(value, nested));
+        }
+    }
+    Some([both.get("Service")?.clone(), both.get("Check")?.clone()])
+}
+
+/// Puts into `to` what it lacks of `more`. A list of structures has one.
+fn add(to: &mut Value, more: Value) {
+    match (to, more) {
+        (Value::Object(to), Value::Object(more)) => {
+            for (key, value) in more {
+                add(to.entry(key).or_insert(Value::Null), value);
+            }
+        }
+        (Value::Array(to), Value::Array(more)) => {
+            if let (Some(to @ Value::Object(_)), Some(more)) =
+                (to.first_mut(), more.into_iter().next())
+            {
+                add(to, more);
+            }
+        }
+        (to, more) if [json!(null), json!(""), json!(false)].contains(to) => *to = more,
+        _ => {}
+    }
 }
 
 fn message(text: &str) -> Option<(Vec<u8>, &str)> {
@@ -66,7 +109,7 @@ fn varint(mut n: u64, out: &mut Vec<u8>) {
 mod tests {
     use serde_json::json;
 
-    use super::{recorded_message, recorded_values};
+    use super::{recorded_instance, recorded_message, recorded_values};
 
     #[test]
     fn recorded_values_are_read() {
@@ -80,6 +123,22 @@ mod tests {
             ]
         );
         assert_eq!(recorded_values("a=b", "="), None);
+    }
+
+    #[test]
+    fn a_recorded_instance_has_all_fields() {
+        // req: WIRE-001
+        let log = "=== every field of a service\n A -> 1; in the catalog: Service.A.b=[{\"c\": \"\"}]\n \
+            B -> no event; in the catalog: no instance; error \"x=1\"\n \
+            C -> 2; in the catalog: Service.A.b=[{\"c\": 1, \"d\": null}], Service.e=[\"x\"]\n\
+            === every field of a check\n F -> 3; in the catalog: Check.f=2\n \
+            F -> 3; in the catalog: Check.f=3\n=== odd\n G -> 3; in the catalog: Check.g=3";
+        let want = [
+            json!({"A": {"b": [{"c": 1, "d": null}]}, "e": ["x"]}),
+            json!({"f": 2}),
+        ];
+        assert_eq!(recorded_instance(log), Some(want));
+        assert_eq!(recorded_instance(""), None);
     }
 
     #[test]

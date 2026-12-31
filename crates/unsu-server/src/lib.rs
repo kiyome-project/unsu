@@ -848,8 +848,8 @@ pub use call::{REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES, request_body};
 pub use conns::{Conn, Conns, Full};
 pub use coordinates::send_own;
 pub use endpoints::{
-    NAME_MAX, TEXT_MAX, autopilot_defaults, check_service, chosen, fill_service, least_wait,
-    longest_wait, short, wait_time,
+    EVALUATOR, NAME_MAX, TEXT_MAX, autopilot_defaults, check_service, chosen, fill_service,
+    least_wait, longest_wait, short, wait_time,
 };
 pub use forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 pub use gossip::{

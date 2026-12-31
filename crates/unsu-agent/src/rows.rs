@@ -56,6 +56,21 @@ impl Rows {
         self.map.is_empty()
     }
 
+    /// About what `nodes`, which are some of these, take in memory.
+    pub fn size_of(&self, nodes: &[CheckServiceNode]) -> usize {
+        if nodes.len() == self.map.len() {
+            return self.size;
+        }
+        let of = |of: &CheckServiceNode| {
+            let key = (
+                node_key(&of.node.as_ref()?.node),
+                fold(&of.service.as_ref()?.id),
+            );
+            Some(self.map.get(&key)?.size)
+        };
+        nodes.iter().filter_map(of).sum()
+    }
+
     pub fn instances(&self) -> impl Iterator<Item = Arc<CheckServiceNode>> + Send {
         self.map.values().map(|row| Arc::clone(&row.instance))
     }
@@ -388,6 +403,23 @@ mod tests {
             read += 1;
         }
         assert!(read > 5, "{read}");
+    }
+
+    // req: ARC-6
+    #[test]
+    fn some_rows_have_their_part_of_the_size() {
+        let mut staged = staged();
+        for (node, id) in [("A", "Web"), ("b", "web"), ("c", "web")] {
+            staged.take(event(9, Payload::Health(health(node, id, 80, &[]).into())));
+        }
+        assert_eq!(staged.take(end(9)), Took::Whole);
+        let rows = staged.rows();
+        let mut nodes: Vec<_> = rows.instances().map(|row| (*row).clone()).collect();
+        assert_eq!(rows.size_of(&nodes), rows.size);
+        let last = rows.size_of(&nodes.split_off(2));
+        assert!(last > 0);
+        assert_eq!(rows.size_of(&nodes) + last, rows.size);
+        assert_eq!(rows.size_of(&[]), 0);
     }
 
     // req: CACHE-002 (ruling M12-Q12)

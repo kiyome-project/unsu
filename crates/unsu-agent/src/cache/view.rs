@@ -90,6 +90,8 @@ impl Views {
 pub struct Seen {
     /// In the order of a server.
     pub nodes: Vec<CheckServiceNode>,
+    /// About what they take in memory.
+    pub size: usize,
     /// For work with them.
     pub permit: Permit,
     /// `X-Consul-Index`.
@@ -578,6 +580,10 @@ impl Cache {
             let reply = self.past(waiting(request, ask.index, ask.wait), client);
             return Ok((Health::Server(reply.await.map_err(|e| e.text)?), Hit::Miss));
         };
+        if !request.filter.is_empty() {
+            // A bad one is an error at once, and opens no view.
+            chosen(&request, std::iter::empty()).await?;
+        }
         let ends = Instant::now() + wait_time(ask.wait, &**inner.env.rng());
         let found = inner.view(&Arc::new(key), ask, aged, ends).await;
         let (state, hit) = match found {
@@ -600,15 +606,18 @@ impl Cache {
                 (old, hit)
             }
         };
-        let State { body, index, .. } = state;
-        let (nodes, permit) = chosen(&request, body.rows.instances()).await?;
-        let seen = Seen {
-            nodes,
-            permit,
-            index,
-            streamed: body.streamed,
-        };
-        Ok((Health::View(seen), hit))
+        Ok((Health::View(seen(&request, state).await?), hit))
+    }
+
+    /// The instances that the view for `request` has, if there is one, it has any that fit, and they are at
+    /// most `oldest` old; nobody is asked.
+    pub async fn viewed(&self, request: &ServiceSpecificRequest, oldest: Duration) -> Option<Seen> {
+        let key = view_key(request, &self.0.config.datacenter)?;
+        let told = self.0.find::<Viewed>(&key)?;
+        let state = told.borrow().state.clone();
+        let state = state.filter(|state| state.age() <= oldest)?;
+        let seen = seen(request, state).await.ok()?;
+        (!seen.nodes.is_empty()).then_some(seen)
     }
 
     /// Opens the view that can answer `request` later, if there is room, and does not wait for it (ruling
@@ -621,6 +630,19 @@ impl Cache {
             drop(self.0.enter::<Viewed>(&Arc::new(key), true));
         }
     }
+}
+
+/// What `request` asks for of `state`.
+async fn seen(request: &ServiceSpecificRequest, state: State<Viewed>) -> Result<Seen, String> {
+    let State { body, index, .. } = state;
+    let (nodes, permit) = chosen(request, body.rows.instances()).await?;
+    Ok(Seen {
+        size: permit.run(|| body.rows.size_of(&nodes)),
+        nodes,
+        permit,
+        index,
+        streamed: body.streamed,
+    })
 }
 
 /// What a view has for a reader.
@@ -1519,6 +1541,29 @@ mod tests {
             let counts = servers.with(|w| w.open.clone());
             assert!(counts.values().all(|(_, most)| *most <= 4), "{counts:?}");
         }
+    }
+
+    // req: BQ-1, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn calls_of_a_broken_connection_go_on_over_one() {
+        let servers = Servers::new(|_, respond| refuse(respond, "14"));
+        tell(&servers, "db", 9, 80);
+        let cache = cache_of(servers.client(&["a"]), "");
+        for _ in 0..200 {
+            let cache = cache.clone();
+            tokio::spawn(async move {
+                let request = Request::HealthServiceNodes(Box::new(of("db")));
+                cache.past(waiting(request, 9, 0), ME).await
+            });
+        }
+        sleep(S * 5).await;
+        servers.with(|w| w.cuts += 1);
+        sleep(S * 5).await;
+        // Each has asked again.
+        let now = servers.with(|w| (w.asked.len(), w.waiting));
+        assert_eq!(now, (400, 200));
+        let open = servers.with(|w| w.open["a"].0);
+        assert!(open <= 4, "{open}");
     }
 
     // req: CACHE-002, ARC-6 (rulings M12-Q11, Q14)

@@ -28,7 +28,7 @@ use unsu_rpc::{Request, decode_request, parse_method};
 use unsu_server::{Permit, Server};
 use unsu_structs::{
     IndexedCheckServiceNodes, IndexedNodeServices, IndexedNodes, IndexedServiceNodes,
-    RegisterRequest,
+    RegisterRequest, ServiceSpecificRequest,
 };
 
 use RecordType::{A, AAAA, NS, PTR, SOA, SRV};
@@ -125,8 +125,10 @@ impl Fresh {
                 let (mut io, peer) = listener.accept().await.unwrap();
                 let router = self.clone();
                 tokio::spawn(async move {
-                    // rpc.md §1
-                    assert_eq!(io.read_u8().await.unwrap(), 0x04);
+                    // rpc.md §1. It has no subscriptions.
+                    if io.read_u8().await.unwrap() != 0x04 {
+                        return;
+                    }
                     let session = SessionConfig::default();
                     let _ = serve_session(Box::new(io), peer, router, session).await;
                 });
@@ -984,6 +986,9 @@ fn packets() {
 /// What asks for the cache.
 const CACHED: &str = "dns_config { use_cache = true }";
 
+/// Views come from calls too, as [`Fresh`] has no subscriptions.
+const CALLS: &str = "use_streaming_backend = false\n";
+
 /// A server in front of `leader`, and the DNS of a client agent of it with the settings `hcl`.
 struct Cached {
     dns: Dns,
@@ -1030,6 +1035,7 @@ impl Cached {
 }
 
 const Q: &str = "q.query.consul";
+const WEB: &str = "web.service.consul";
 const N1: &str = "n1.node.consul";
 
 /// Moves `n1`, and so what `q` finds.
@@ -1095,10 +1101,11 @@ fn without_a_server_the_last_answer_goes_on() {
     on_server(async |server| {
         with_web(&server).await;
         for (port, more) in [(9001, ""), (9002, "allow_stale = false")] {
-            let hcl = format!("dns_config {{ use_cache = true max_stale = \"20s\" {more} }}");
+            let hcl =
+                format!("{CALLS}dns_config {{ use_cache = true max_stale = \"20s\" {more} }}");
             let c = Cached::start(&server, port, &hcl).await;
             move_to(&server, "10.0.0.1").await;
-            for name in [Q, N1, "web.service.consul"] {
+            for name in [Q, N1, WEB] {
                 c.finds(name, "10.0.0.1").await;
             }
             sleep(Duration::from_secs(5)).await;
@@ -1109,13 +1116,15 @@ fn without_a_server_the_last_answer_goes_on() {
             sleep(Duration::from_secs(10)).await;
             c.finds(Q, "10.0.0.1").await;
             c.finds(N1, "10.0.0.2").await;
-            c.fails("web.service.consul").await;
+            c.finds(WEB, "10.0.0.2").await;
             sleep(Duration::from_secs(15)).await;
-            c.fails(Q).await;
-            c.fails(N1).await;
+            for name in [Q, N1, WEB] {
+                c.fails(name).await;
+            }
             *c.says.lock().unwrap() = None;
-            c.finds(Q, "10.0.0.2").await;
-            c.finds(N1, "10.0.0.2").await;
+            for name in [Q, N1, WEB] {
+                c.finds(name, "10.0.0.2").await;
+            }
         }
     });
 }
@@ -1125,9 +1134,10 @@ fn without_a_server_the_last_answer_goes_on() {
 fn a_refusal_is_no_reason_for_an_old_answer() {
     on_server(async |server| {
         with_web(&server).await;
-        let c = Cached::start(&server, 9001, CACHED).await;
-        c.finds(Q, "10.0.0.1").await;
-        c.finds(N1, "10.0.0.1").await;
+        let c = Cached::start(&server, 9001, &format!("{CALLS}{CACHED}")).await;
+        for name in [Q, N1, WEB] {
+            c.finds(name, "10.0.0.1").await;
+        }
         let (address, name) = (FOUND[3].0, FOUND[3].2);
         assert_eq!(data(&c.dns, address, PTR).await.1, [name]);
         sleep(Duration::from_secs(2)).await;
@@ -1135,15 +1145,17 @@ fn a_refusal_is_no_reason_for_an_old_answer() {
         assert_eq!(data(&c.dns, address, PTR).await.1, [name]);
         *c.says.lock().unwrap() = None;
         sleep(Duration::from_secs(2)).await;
-        assert_eq!(c.cache.figures().following, 1);
+        let there = c.cache.figures();
+        assert_eq!((there.following, there.views), (1, 1));
         *c.says.lock().unwrap() = Some("ACL not found");
         move_to(&server, "10.0.0.2").await;
         sleep(Duration::from_secs(2)).await;
-        c.fails(N1).await;
-        c.fails(Q).await;
+        for name in [Q, N1, WEB] {
+            c.fails(name).await;
+        }
         assert_failed(&c.dns, address, PTR).await;
         let left = c.cache.figures();
-        assert_eq!((left.following, left.kept), (0, 0));
+        assert_eq!((left.following, left.kept, left.views), (0, 0, 0));
     });
 }
 
@@ -1231,6 +1243,173 @@ fn a_name_that_is_not_there_is_asked_for() {
         register(&server, instance("none-1", "10.0.0.7", "db", &[])).await;
         sleep(Duration::from_secs(2)).await;
         c.finds("none-1.node.consul", "10.0.0.7").await;
+    });
+}
+
+/// An instance of `web` on `node` whose check is `status`.
+fn checked(node: &str, address: &str, tag: &str, status: &str) -> Value {
+    let mut body = instance(node, address, "web", &[tag]);
+    body["Check"] = json!({"Node": node, "CheckID": "c", "ServiceID": "web", "Status": status});
+    body
+}
+
+/// How many subscriptions `server` has.
+fn streams(server: &Server) -> usize {
+    server.subscriptions().streams
+}
+
+// req: DNS-003, DNSS-002, CACHE-002 (ruling: M12-Q17)
+#[test]
+fn use_cache_takes_the_view() {
+    on_server(async |server| {
+        with_web(&server).await;
+        // As a leader has it, which here is without gossip.
+        register(&server, instance("s1", "10.0.0.8", "consul", &[])).await;
+        register(&server, checked("n2", "10.0.0.2", "V2", "warning")).await;
+        register(&server, checked("n3", "10.0.0.3", "v1", "critical")).await;
+        for (only_passing, all) in [
+            ("", &["10.0.0.1", "10.0.0.2"][..]),
+            ("only_passing = true", &["10.0.0.1"]),
+        ] {
+            let v2 = all.get(1..).unwrap();
+            let hcl =
+                format!("dns_config {{ use_cache = true max_stale = \"20s\" {only_passing} }}");
+            let (dns, cache) = dns_and_cache(support::addr(1), &hcl);
+            let plain = common::dns(&server, "");
+            let (_, servers) = data(&plain, "consul.service.consul", A).await;
+            assert_eq!(servers.len(), 1);
+            let names = [
+                (WEB, all),
+                ("v1.web.service.consul", &["10.0.0.1"]),
+                ("v2.web.service.consul", v2),
+            ];
+            let finds = async || {
+                for (name, want) in names {
+                    let want = want.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+                    let code = if want.is_empty() { NXDomain } else { NoError };
+                    assert_eq!(data(&dns, name, A).await, (code, want), "{name}");
+                }
+                let of = data(&dns, "consul.service.consul", A).await;
+                assert_eq!(of, (NoError, servers.clone()));
+            };
+            finds().await;
+            sleep(Duration::from_secs(1)).await;
+            let there = cache.figures();
+            assert_eq!(
+                (there.views, there.fed_by_calls, streams(&server)),
+                (2, 0, 2)
+            );
+
+            // Its view alone can say this: a server is not there.
+            turmoil::partition("test", support::host(1));
+            sleep(Duration::from_secs(1)).await;
+            for (name, want) in names.iter().filter(|(_, want)| !want.is_empty()) {
+                let start = Instant::now();
+                assert_eq!(data(&dns, name, A).await.1, *want, "{name}");
+                assert_eq!(start.elapsed(), Duration::ZERO, "{name}");
+            }
+            assert_eq!(data(&dns, "consul.service.consul", A).await.1, servers);
+            if !only_passing.is_empty() {
+                continue;
+            }
+            // It says so until it is too old; what it does not have, it does not deny.
+            assert_failed(&dns, "v3.web.service.consul", A).await;
+            sleep(Duration::from_secs(70)).await;
+            assert_failed(&dns, WEB, A).await;
+            turmoil::repair("test", support::host(1));
+            sleep(Duration::from_secs(10)).await;
+            finds().await;
+            drop((dns, cache));
+            wait_until("no subscriptions", || streams(&server) == 0)
+                .await
+                .unwrap();
+        }
+    });
+}
+
+// req: DNS-001, DNSS-002, CACHE-002 (ruling: M12-Q17)
+#[test]
+fn dns_denies_nothing_from_the_cache() {
+    on_server(async |server| {
+        for more in ["", "allow_stale = false"] {
+            let hcl = format!("dns_config {{ use_cache = true {more} }}");
+            register(&server, checked("n1", "10.0.0.1", "v1", "passing")).await;
+            let (dns, cache) = dns_and_cache(support::addr(1), &hcl);
+            let finds = async |name: &str, want: &[&str]| {
+                let want = want.iter().map(|s| (*s).to_owned()).collect();
+                assert_eq!(data(&dns, name, A).await, (NoError, want), "{name}");
+            };
+            let request = ServiceSpecificRequest {
+                datacenter: "unsu-ref".into(),
+                service_name: "web".into(),
+                health_filter_type: 1,
+                allow_stale: true,
+                ..ServiceSpecificRequest::default()
+            };
+            let has = async || {
+                let seen = cache.viewed(&request, Duration::MAX).await;
+                seen.map_or(0, |seen| seen.nodes.len())
+            };
+            finds(WEB, &["10.0.0.1"]).await;
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(has().await, 1);
+            // The view lacks what was registered just now.
+            register(&server, checked("n2", "10.0.0.2", "v2", "passing")).await;
+            assert_eq!(has().await, 1);
+            finds("v2.web.service.consul", &["10.0.0.2"]).await;
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(has().await, 2);
+
+            // All are critical, and then none is there.
+            for (node, address, tag) in [("n1", "10.0.0.1", "v1"), ("n2", "10.0.0.2", "v2")] {
+                register(&server, checked(node, address, tag, "critical")).await;
+            }
+            sleep(Duration::from_secs(1)).await;
+            for gone in [false, true] {
+                if gone {
+                    for node in ["n1", "n2"] {
+                        let request = deregistration(node);
+                        server.call(request, client()).await.unwrap();
+                    }
+                    sleep(Duration::from_secs(1)).await;
+                }
+                assert_eq!(data(&dns, WEB, A).await.0, NXDomain);
+                assert_eq!((has().await, cache.figures().views), (0, 1));
+                register(&server, checked("n1", "10.0.0.7", "v1", "passing")).await;
+                assert_eq!(has().await, 0);
+                finds(WEB, &["10.0.0.7"]).await;
+                sleep(Duration::from_secs(1)).await;
+                assert_eq!(has().await, 1);
+            }
+            assert_eq!(streams(&server), 1);
+            drop((dns, cache));
+            wait_until("no subscriptions", || streams(&server) == 0)
+                .await
+                .unwrap();
+        }
+    });
+}
+
+// req: DNSS-002, SEC-007, CACHE-002 (ruling: M12-Q17)
+#[test]
+fn random_names_open_no_stream() {
+    on_server(async |server| {
+        with_web(&server).await;
+        let (dns, cache) = dns_and_cache(support::addr(1), CACHED);
+        for of in 0..100 {
+            let name = |i: u32| match i % 2 {
+                0 => format!("none-{of}-{i}.service.consul"),
+                _ => format!("none-{of}-{i}.web.service.consul"),
+            };
+            let codes = codes(&dns, of, (0..100).map(|i| (name(i), A))).await;
+            assert_eq!(count(&codes, NoError), 0);
+            assert_eq!((streams(&server), cache.figures().views), (0, 0));
+        }
+        // One that is there has one, under any tag.
+        assert_eq!(data(&dns, "v1.web.service.consul", A).await.0, NoError);
+        sleep(Duration::from_secs(1)).await;
+        codes(&dns, 1, (0..100).map(|i| (format!("t{i}.{WEB}"), A))).await;
+        assert_eq!((streams(&server), cache.figures().views), (1, 1));
     });
 }
 
