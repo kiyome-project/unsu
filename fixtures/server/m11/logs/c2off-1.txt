@@ -1,0 +1,183 @@
+  13.485 ## none:  {}
+  13.819    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  13.821    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  13.826    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  13.830    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  13.836    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  13.856    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  13.858    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  13.860    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  13.870    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  13.874    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  13.878    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  13.891    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  17.896    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  17.901    services:
+  20.614 ## local: -enable-local-script-checks {'c.json': '{"check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}'}
+  20.746    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  20.749    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  20.751    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  20.755    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  20.761    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  20.783    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  20.798    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  20.803    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  20.811    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  20.818    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  20.821    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  20.884    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  24.890    check f1: passing 'from a file\n' type ''
+  24.890    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  24.900    services:
+  25.043    | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons
+  27.682 ## all: -enable-script-checks {'c.json': '{"check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}'}
+  27.856    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 200
+  27.878    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 200
+  27.898    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 200
+  27.902    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  27.945    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 200
+  27.983    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 200
+  27.987    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  27.990    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  27.994    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  27.999    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  28.004    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  28.031    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  32.035    check f1: passing 'from a file\n' type ''
+  32.035    check h1: passing '' type 'script'
+  32.035    check h2: passing '' type 'script'
+  32.035    check h3: critical 'create exec failed for container x: Post "http://%2Fvar%2Frun%2Fdocker.sock/containers/x/exec": dial unix /var/run/docker.sock: connect: no such file or directory' type 'docker'
+  32.035    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  32.035    check service:s1: passing '' type 'script'
+  32.035    check service:s2:1: critical '' type 'ttl'
+  32.035    check service:s2:2: passing '' type 'script'
+  32.041    services: s1 s2
+  32.129    | [WARN]  agent: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  32.129    | [WARN]  agent.auto_config: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  32.129    | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons
+  32.129    | [WARN]  agent: Scripts are enabled on this agent from remote calls without ACLs; this is not recommended for security reasons
+  34.182 ## key-all:  {'on.json': '{"enable_script_checks": true}', 'c.json': '{"check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}'}
+  34.333    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 200
+  34.359    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 200
+  34.380    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 200
+  34.383    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  34.412    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 200
+  34.447    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 200
+  34.451    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  34.453    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  34.455    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  34.458    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  34.463    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  34.491    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  38.495    check f1: passing 'from a file\n' type ''
+  38.495    check h1: passing '' type 'script'
+  38.495    check h2: passing '' type 'script'
+  38.495    check h3: critical 'create exec failed for container x: Post "http://%2Fvar%2Frun%2Fdocker.sock/containers/x/exec": dial unix /var/run/docker.sock: connect: no such file or directory' type 'docker'
+  38.495    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  38.495    check service:s1: passing '' type 'script'
+  38.495    check service:s2:1: critical '' type 'ttl'
+  38.495    check service:s2:2: passing '' type 'script'
+  38.498    services: s1 s2
+  38.618    | [WARN]  agent: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  38.618    | [WARN]  agent.auto_config: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  38.618    | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons
+  38.618    | [WARN]  agent: Scripts are enabled on this agent from remote calls without ACLs; this is not recommended for security reasons
+  41.200 ## key-local:  {'on.json': '{"enable_local_script_checks": true}', 'c.json': '{"service": {"name": "web", "check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}}'}
+  41.324    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  41.327    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  41.329    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  41.334    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  41.338    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  41.357    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  41.360    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  41.362    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  41.366    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  41.370    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  41.373    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  41.421    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  45.425    check f1: passing 'from a file\n' type 'script'
+  45.425    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  45.434    services: web
+  45.557    | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons
+  47.253 ## both: -enable-script-checks -enable-local-script-checks {'c.json': '{"check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}'}
+  47.433    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 200
+  47.461    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 200
+  47.485    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 200
+  47.490    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  47.518    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 200
+  47.549    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 200
+  47.554    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  47.560    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  47.565    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  47.570    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  47.579    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  47.602    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  51.605    check f1: passing 'from a file\n' type ''
+  51.605    check h1: passing '' type 'script'
+  51.605    check h2: passing '' type 'script'
+  51.605    check h3: critical 'create exec failed for container x: Post "http://%2Fvar%2Frun%2Fdocker.sock/containers/x/exec": dial unix /var/run/docker.sock: connect: no such file or directory' type 'docker'
+  51.605    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  51.605    check service:s1: passing '' type 'script'
+  51.605    check service:s2:1: critical '' type 'ttl'
+  51.605    check service:s2:2: passing '' type 'script'
+  51.609    services: s1 s2
+  51.716    | [WARN]  agent: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  51.716    | [WARN]  agent.auto_config: using enable-script-checks without ACLs and without allow_write_http_from is DANGEROUS, use enable-local-script-checks instead, see https://www.hashicorp.com/blog/protecting-consul-from-rce-risk-in-specific-configurations/
+  51.716    | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons
+  51.716    | [WARN]  agent: Scripts are enabled on this agent from remote calls without ACLs; this is not recommended for security reasons
+  52.708 ## off: -enable-script-checks=false {}
+  52.847    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  52.853    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  52.858    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  52.862    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  52.869    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  52.879    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  52.884    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  52.888    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  52.892    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  52.898    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  52.902    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  52.948    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  56.952    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  56.954    services:
+  59.335 ## file-only:  {'c.json': '{"check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}'}
+  60.274    it ends with code 1
+  60.408    | 2026-12-31T08:11:45.395Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: file-only 10.92.139.28
+  60.408    | 2026-12-31T08:11:45.395Z [INFO]  agent.router: Initializing LAN area manager
+  60.408    | 2026-12-31T08:11:45.395Z [ERROR] agent: Error starting agent: error="Failed to register check 'f1': Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or 'enable_local_script_checks' to true &{f1 f1     [sh -c echo from a file]   false map[]   false  false  2s    false
+  60.408    | 2026-12-31T08:11:45.395Z [INFO]  agent: Exit code: code=1
+  61.588 ## file-svc:  {'c.json': '{"service": {"name": "web", "check": {"id": "f1", "name": "f1", "args": ["sh", "-c", "echo from a file"], "interval": "2s"}}}'}
+  62.077    it ends with code 1
+  62.214    | 2026-12-31T08:11:47.686Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: file-svc 10.92.139.29
+  62.215    | 2026-12-31T08:11:47.686Z [INFO]  agent.router: Initializing LAN area manager
+  62.215    | 2026-12-31T08:11:47.686Z [ERROR] agent: Error starting agent: error="Failed to register service \"web\": Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or 'enable_local_script_checks' to true"
+  62.215    | 2026-12-31T08:11:47.686Z [INFO]  agent: Exit code: code=1
+  63.318 ## file-docker:  {'c.json': '{"check": {"id": "d1", "name": "d1", "docker_container_id": "abc", "args": ["true"], "interval": "2s"}}'}
+  63.805    it ends with code 1
+  63.915    | 2026-12-31T08:11:49.426Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: file-docker 10.92.139.30
+  63.915    | 2026-12-31T08:11:49.426Z [INFO]  agent.router: Initializing LAN area manager
+  63.915    | 2026-12-31T08:11:49.427Z [ERROR] agent: Error starting agent: error="Failed to register check 'd1': Scripts are disabled on this agent; to enable, configure 'enable_script_checks' or 'enable_local_script_checks' to true &{d1 d1     [true]   false map[]   false  false  2s abc   false   false   0s 0s
+  63.915    | 2026-12-31T08:11:49.427Z [INFO]  agent: Exit code: code=1
+  65.294 ## os-file:  {'c.json': '{"check": {"id": "os1", "name": "os1", "os_service": "sshd", "interval": "2s"}}'}
+  65.801    it ends with code 1
+  65.921    | 2026-12-31T08:11:51.397Z [INFO]  agent.router: Initializing LAN area manager
+  65.921    | 2026-12-31T08:11:51.397Z [ERROR] agent: error creating OS Service client: error="not implemented"
+  65.921    | 2026-12-31T08:11:51.397Z [ERROR] agent: Error starting agent: error="Failed to register check 'os1': not implemented &{os1 os1     []   false map[]   false  false  2s    false sshd  false   0s 0s 0 0 0 0s 4096 {}}"
+  65.921    | 2026-12-31T08:11:51.397Z [INFO]  agent: Exit code: code=1
+  67.707 ## local-docker: -enable-local-script-checks {'c.json': '{"check": {"id": "d1", "name": "d1", "docker_container_id": "abc", "args": ["true"], "interval": "2s"}}'}
+  67.864    script: {"Name": "h1", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  67.868    args: {"Name": "h2", "Args": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  67.874    docker: {"Name": "h3", "DockerContainerID": "x", "ScriptArgs": ["true"], "Interval": "2s"} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  67.880    docker, no script: {"Name": "h3b", "DockerContainerID": "x", "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  67.885    service: {"Name": "s1", "Check": {"ScriptArgs": ["true"], "Interval": "2s"}} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  67.900    service, second check: {"Name": "s2", "Checks": [{"TTL": "10s"}, {"ScriptArgs": ["true"], "Interval": "2s"}]} -> 500 Scripts are disabled on this agent from remote calls; to enable, configure 'enable_script_checks' to true
+  67.904    no interval: {"Name": "h4", "ScriptArgs": ["true"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  67.908    script and TTL: {"Name": "h5", "ScriptArgs": ["true"], "TTL": "10s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  67.912    unknown service: {"Name": "h6", "ServiceID": "nope", "ScriptArgs": ["true"], "Interval": "2s"} -> 404 ServiceID "nope" does not exist
+  67.917    os service: {"Name": "h7", "OSService": "x", "Interval": "2s"} -> 500 not implemented
+  67.923    empty args: {"Name": "h8", "ScriptArgs": [], "Interval": "2s"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  67.976    http: {"Name": "h9", "HTTP": "http://x", "Interval": "2s"} -> 200
+  71.979    check d1: critical 'create exec failed for container abc: Post "http://%2Fvar%2Frun%2Fdocker.sock/containers/abc/exec": dial unix /var/run/docker.sock: connect: no such file or directory' type ''
+  71.979    check h9: critical 'Get "http://x": dial tcp: lookup x on 10.92.139.1:53: no such host' type 'http'
+  71.981    services:
+  72.075    | [WARN]  agent: Scripts are enabled on this agent without ACLs; this is not recommended for security reasons

@@ -1,0 +1,174 @@
+  10.647    log s1 [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  11.757    log s1 [WARN]  agent: check has interval below minimum: check=every-1ns minimum_interval=1s
+  11.770    log s1 [WARN]  agent: check has interval below minimum: check=every-1ms minimum_interval=1s
+  11.777    log s1 [WARN]  agent: check has interval below minimum: check=every-100ms minimum_interval=1s
+  11.783    log s1 [WARN]  agent: check has interval below minimum: check=every-500ms minimum_interval=1s
+  11.791    log s1 [WARN]  agent: check has interval below minimum: check=every-999ms minimum_interval=1s
+  11.853    log s1 [WARN]  agent: check has interval below minimum: check=udp-100ms minimum_interval=1s
+  11.862    log s1 [WARN]  agent: check has interval below minimum: check=tcp-100ms minimum_interval=1s
+  11.874    log s1 [WARN]  agent: check has interval below minimum: check=g-100ms minimum_interval=1s
+  11.895    log s1 [WARN]  agent: check has interval below minimum: check=h2-100ms minimum_interval=1s
+  15.566    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  20.567    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  21.541 load 16.93, a sleep of 100 ms late by up to 3 ms
+  23.367    log s1 [WARN]  agent: Check TCP connection failed: check=tcp-dropped error="dial tcp 10.92.132.1:8099: i/o timeout"
+  25.568    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  30.570    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  31.558 load 16.01, a sleep of 100 ms late by up to 1 ms
+  35.571    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  38.369    log s1 [WARN]  agent: Check TCP connection failed: check=tcp-dropped error="dial tcp 10.92.132.1:8099: i/o timeout"
+  40.571    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  41.576 load 15.15, a sleep of 100 ms late by up to 2 ms
+  45.572    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  50.573    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  51.599 load 14.59, a sleep of 100 ms late by up to 2 ms
+  53.370    log s1 [WARN]  agent: Check TCP connection failed: check=tcp-dropped error="dial tcp 10.92.132.1:8099: i/o timeout"
+  55.574    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  60.575    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  61.614 load 13.95, a sleep of 100 ms late by up to 2 ms
+  65.576    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  68.371    log s1 [WARN]  agent: Check TCP connection failed: check=tcp-dropped error="dial tcp 10.92.132.1:8099: i/o timeout"
+  70.577    log s1 [WARN]  agent: Check TCP connection failed: check=t-tcp-1ns error="dial tcp 10.92.132.1:8003: i/o timeout"
+  71.629 load 13.17, a sleep of 100 ms late by up to 2 ms
+  75.000 ## every-1ns {"HTTP": "http://10.92.132.1:8001/every-1ns", "Interval": "1ns"} -> 200
+  75.000      +0.047 critical, '' (http, 1ns, 0s)
+  75.000      +0.610 passing, 'HTTP GET http://10.92.132.1:8001/every-1ns: 200 OK Output: x'
+  75.001       63 requests at 0.59 1.59 2.60 3.61 4.61 5.61 6.62 7.62 8.63 9.63 10.63 11.66
+  75.001 ## every-1ms {"HTTP": "http://10.92.132.1:8001/every-1ms", "Interval": "1ms"} -> 200
+  75.001      +0.040 critical, '' (http, 1ms, 0s)
+  75.001      +0.412 passing, 'HTTP GET http://10.92.132.1:8001/every-1ms: 200 OK Output: x'
+  75.002       63 requests at 0.38 1.40 2.40 3.40 4.41 5.41 6.41 7.42 8.42 9.42 10.43 11.66
+  75.002 ## every-100ms {"HTTP": "http://10.92.132.1:8001/every-100ms", "Interval": "100ms"} -> 200
+  75.002      +0.033 critical, '' (http, 100ms, 0s)
+  75.002      +0.596 passing, 'HTTP GET http://10.92.132.1:8001/every-100ms: 200 OK Output: x'
+  75.002       63 requests at 0.56 1.57 2.57 3.57 4.57 5.58 6.58 7.58 8.59 9.59 10.59 11.65
+  75.002 ## every-500ms {"HTTP": "http://10.92.132.1:8001/every-500ms", "Interval": "500ms"} -> 200
+  75.002      +0.026 critical, '' (http, 500ms, 0s)
+  75.002      +0.397 passing, 'HTTP GET http://10.92.132.1:8001/every-500ms: 200 OK Output: x'
+  75.003       63 requests at 0.36 1.36 2.37 3.37 4.37 5.37 6.38 7.38 8.38 9.38 10.39 11.64
+  75.003 ## every-999ms {"HTTP": "http://10.92.132.1:8001/every-999ms", "Interval": "999ms"} -> 200
+  75.003      +0.013 critical, '' (http, 999ms, 0s)
+  75.003      +0.632 passing, 'HTTP GET http://10.92.132.1:8001/every-999ms: 200 OK Output: x'
+  75.003       63 requests at 0.61 1.61 2.63 3.63 4.63 5.64 6.64 7.64 8.65 9.65 10.65 11.66
+  75.003 ## every-1s {"HTTP": "http://10.92.132.1:8001/every-1s", "Interval": "1s"} -> 200
+  75.003      +0.002 critical, '' (http, 1s, 0s)
+  75.003      +0.119 passing, 'HTTP GET http://10.92.132.1:8001/every-1s: 200 OK Output: x'
+  75.004       63 requests at 0.10 1.10 2.11 3.11 4.11 5.12 6.12 7.12 8.13 9.13 10.13 11.13
+  75.004 ## every-1001ms {"HTTP": "http://10.92.132.1:8001/every-1001ms", "Interval": "1001ms"} -> 200
+  75.004      +0.052 critical, '' (http, 1.001s, 0s)
+  75.004      +0.108 passing, 'HTTP GET http://10.92.132.1:8001/every-1001ms: 200 OK Output: x'
+  75.004       63 requests at 0.05 1.06 2.07 3.07 4.07 5.08 6.08 7.08 8.09 9.09 10.10 11.10
+  75.004 ## every-1500ms {"HTTP": "http://10.92.132.1:8001/every-1500ms", "Interval": "1500ms"} -> 200
+  75.004      +0.045 critical, '' (http, 1.5s, 0s)
+  75.004      +0.546 passing, 'HTTP GET http://10.92.132.1:8001/every-1500ms: 200 OK Output: x'
+  75.004       42 requests at 0.52 2.03 3.53 5.04 6.54 8.05 9.55 11.05 12.56 14.06 15.56 17.06
+  75.004 ## every-2500ms {"HTTP": "http://10.92.132.1:8001/every-2500ms", "Interval": "2500ms"} -> 200
+  75.004      +0.036 critical, '' (http, 2.5s, 0s)
+  75.004      +0.538 passing, 'HTTP GET http://10.92.132.1:8001/every-2500ms: 200 OK Output: x'
+  75.005       26 requests at 0.51 3.01 5.52 8.02 10.53 13.09 15.59 18.10 20.60 23.10 25.61 28.11
+  75.005 ## every-minus {"HTTP": "http://10.92.132.1:8001/every-minus", "Interval": "-1s"} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  75.005 ## every-number {"HTTP": "http://10.92.132.1:8001/every-number", "Interval": 2000000000} -> 200
+  75.005      +0.025 critical, '' (http, 2s, 0s)
+  75.005      +0.395 passing, 'HTTP GET http://10.92.132.1:8001/every-number: 200 OK Output: x'
+  75.006       32 requests at 0.34 2.34 4.34 6.35 8.35 10.35 12.58 14.58 16.59 18.59 20.59 22.59
+  75.006 ## udp-100ms {"UDP": "10.92.132.1:8021", "Interval": "100ms"} -> 200
+  75.006      +0.016 critical, '' (udp, 100ms, 0s)
+  75.006      +0.193 passing, 'UDP connect 10.92.132.1:8021: Success'
+  75.006       63 requests at 0.14 1.15 2.15 3.16 4.16 5.16 6.16 7.17 8.17 9.17 10.18 11.18
+  75.006 ## tcp-100ms {"TCP": "10.92.132.1:8004", "Interval": "100ms"} -> 200
+  75.006      +0.006 critical, '' (tcp, 100ms, 0s)
+  75.006      +0.732 passing, 'TCP connect 10.92.132.1:8004: Success'
+  75.007       63 requests at 0.72 1.72 2.73 3.73 4.73 5.73 6.73 7.73 8.74 9.74 10.74 11.74
+  75.007 ## g-100ms {"GRPC": "10.92.132.1:8010/g-100ms", "Interval": "100ms"} -> 200
+  75.007      -0.016 critical, '' (grpc, 100ms, 0s)
+  75.007      +0.600 passing, 'gRPC check 10.92.132.1:8010/g-100ms: success'
+  75.007       60 requests at 0.54 1.59 2.64 3.69 4.74 5.79 6.84 7.89 8.94 9.99 11.04 12.29
+  75.007 ## h2-100ms {"H2PING": "10.92.132.1:8012", "H2PingUseTLS": false, "Interval": "100ms"} -> 200
+  75.007      +0.031 critical, '' (h2ping, 100ms, 0s)
+  75.007     +10.584 critical, 'HTTP2 ping failed: context deadline exceeded'
+  75.008       6 requests at 0.33 11.53 22.53 33.53 44.53 55.54
+  75.008 ## http-silent {"HTTP": "http://10.92.132.1:8001/http-silent", "Interval": "5s"} -> 200
+  75.008      +0.024 critical, '' (http, 5s, 0s)
+  75.008     +15.013 critical, 'Get "http://10.92.132.1:8001/http-silent": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.008       4 requests at 4.96 19.97 34.97 49.97
+  75.008 ## http-silent-20s {"HTTP": "http://10.92.132.1:8001/http-silent-20s", "Interval": "20s"} -> 200
+  75.008      +0.016 critical, '' (http, 20s, 0s)
+  75.008     +26.075 critical, 'Get "http://10.92.132.1:8001/http-silent-20s": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.009       2 requests at 16.07 46.07
+  75.009 ## http-dropped {"HTTP": "http://10.92.132.1:8099/", "Interval": "5s"} -> 200
+  75.009      +0.005 critical, '' (http, 5s, 0s)
+  75.009     +14.055 critical, 'Get "http://10.92.132.1:8099/": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.009 ## tcp-dropped {"TCP": "10.92.132.1:8099", "Interval": "5s"} -> 200
+  75.009      +0.056 critical, '' (tcp, 5s, 0s)
+  75.009     +11.459 critical, 'dial tcp 10.92.132.1:8099: i/o timeout'
+  75.009 ## tls-hangs {"TCP": "10.92.132.1:8003", "TCPUseTLS": true, "Interval": "5s"} -> 200
+  75.009      +0.048 critical, '' (tcp, 5s, 0s)
+  75.009     +12.551 critical, 'context deadline exceeded'
+  75.010 ## g-silent {"GRPC": "10.92.132.1:8010/g-silent", "Interval": "5s"} -> 200
+  75.010      +0.039 critical, '' (grpc, 5s, 0s)
+  75.010     +13.973 critical, 'rpc error: code = DeadlineExceeded desc = context deadline exceeded'
+  75.010       4 requests at 3.93 18.93 33.93 48.93
+  75.010 ## g-hangs {"GRPC": "10.92.132.1:8003/x", "Interval": "5s"} -> 200
+  75.010      +0.031 critical, '' (grpc, 5s, 0s)
+  75.010     +13.516 critical, 'rpc error: code = DeadlineExceeded desc = context deadline exceeded while waiting for connections to become ready'
+  75.010 ## h2-hangs {"H2PING": "10.92.132.1:8003", "H2PingUseTLS": false, "Interval": "5s"} -> 200
+  75.010      +0.019 critical, '' (h2ping, 5s, 0s)
+  75.010     +13.124 critical, 'HTTP2 ping failed: context deadline exceeded'
+  75.011 ## udp-silent {"UDP": "10.92.132.1:8022", "Interval": "5s"} -> 200
+  75.011      +0.008 critical, '' (udp, 5s, 0s)
+  75.011       1 requests at 2.14
+  75.011 ## t-0 {"HTTP": "http://10.92.132.1:8001/t-0", "Interval": "5s", "Timeout": "0s"} -> 200
+  75.011      -0.003 critical, '' (http, 5s, 0s)
+  75.011     +10.490 critical, 'Get "http://10.92.132.1:8001/t-0": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.011       5 requests at 0.38 15.43 30.44 45.44 60.44
+  75.011 ## t-minus {"HTTP": "http://10.92.132.1:8001/t-minus", "Interval": "5s", "Timeout": "-1s"} -> 200
+  75.011      +0.044 critical, '' (http, 5s, -1s)
+  75.011     +14.028 critical, 'Get "http://10.92.132.1:8001/t-minus": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.012       4 requests at 4.02 19.03 34.03 49.03
+  75.012 ## t-1ms {"HTTP": "http://10.92.132.1:8001/t-1ms", "Interval": "5s", "Timeout": "1ms"} -> 200
+  75.012      +0.031 critical, '' (http, 5s, 1ms)
+  75.012      +4.944 critical, 'Get "http://10.92.132.1:8001/t-1ms": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.012       9 requests at 4.89 19.90 24.90 29.90 39.91 44.91 49.91 54.92 59.92
+  75.012 ## t-30 {"HTTP": "http://10.92.132.1:8001/t-30", "Interval": "5s", "Timeout": "30s"} -> 200
+  75.012      +0.023 critical, '' (http, 5s, 30s)
+  75.012     +34.086 critical, 'Get "http://10.92.132.1:8001/t-30": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.012       2 requests at 4.04 39.04
+  75.012 ## t-tcp-1ns {"TCP": "10.92.132.1:8003", "Interval": "5s", "Timeout": "1ns"} -> 200
+  75.012      +0.013 critical, '' (tcp, 5s, 1ns)
+  75.012      +3.541 critical, 'dial tcp 10.92.132.1:8003: i/o timeout'
+  75.013 ## t-udp-silent-7 {"UDP": "10.92.132.1:8023", "Interval": "5s", "Timeout": "7s"} -> 200
+  75.013      +0.003 critical, '' (udp, 5s, 7s)
+  75.013       1 requests at 0.02
+  75.013 ## takes-1.5-every-2 {"HTTP": "http://10.92.132.1:8001/takes-1.5-every-2", "Interval": "2s"} -> 200
+  75.013      +0.048 critical, '' (http, 2s, 0s)
+  75.013      +2.966 passing, 'HTTP GET http://10.92.132.1:8001/takes-1.5-every-2: 200 OK Output: x'
+  75.013       18 requests at 1.42 4.92 8.42 11.93 15.43 18.93 22.44 25.94 29.44 32.94 36.45 39.95
+  75.013 ## takes-3-every-1 {"HTTP": "http://10.92.132.1:8001/takes-3-every-1", "Interval": "1s"} -> 200
+  75.013      +0.037 critical, '' (http, 1s, 0s)
+  75.013      +3.506 passing, 'HTTP GET http://10.92.132.1:8001/takes-3-every-1: 200 OK Output: x'
+  75.013       16 requests at 0.48 4.49 8.49 12.49 16.50 20.50 24.50 28.50 32.51 36.51 40.51 44.51
+  75.013 ## first-passing {"HTTP": "http://10.92.132.1:8001/first-silent", "Interval": "10s", "Status": "passing"} -> 200
+  75.013      +0.027 passing, '' (http, 10s, 0s)
+  75.013     +15.812 critical, 'Get "http://10.92.132.1:8001/first-silent": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.014 ## first-warning {"HTTP": "http://10.92.132.1:8001/first-silent", "Interval": "10s", "Status": "warning"} -> 200
+  75.014      +0.016 warning, '' (http, 10s, 0s)
+  75.014     +11.078 critical, 'Get "http://10.92.132.1:8001/first-silent": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.014 ## first-empty {"HTTP": "http://10.92.132.1:8001/first-silent", "Interval": "10s", "Status": ""} -> 200
+  75.014      +0.004 critical, '' (http, 10s, 0s)
+  75.014     +15.245 critical, 'Get "http://10.92.132.1:8001/first-silent": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.014 ## first-ttl {"TTL": "10s"} -> 200
+  75.014      +0.065 critical, '' (ttl, 0s, 0s)
+  75.014     +10.309 critical, 'TTL expired'
+  75.014 ## first-ttl-passing {"TTL": "10s", "Status": "passing"} -> 200
+  75.014      +0.051 passing, '' (ttl, 0s, 0s)
+  75.014     +10.295 critical, 'TTL expired'
+  75.015 ## svc-first {"HTTP": "http://10.92.132.1:8001/first-silent", "Interval": "10s"} -> 200
+  75.015      +0.017 critical, '' (http, 10s)
+  75.015     +19.994 critical, 'Get "http://10.92.132.1:8001/first-silent": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.015 ## svc-first-passing {"HTTP": "http://10.92.132.1:8001/first-silent", "Interval": "10s", "Status": "passing"} -> 200
+  75.015      +0.039 passing, '' (http, 10s)
+  75.015     +18.500 critical, 'Get "http://10.92.132.1:8001/first-silent": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  75.036 ## 40 checks with an interval of 20 s, the first run after s: 15.8 16.5 19.2 15.9 8.4 10.5 8.5 14.0 15.7 8.9 10.4 8.7 4.9 8.4 5.7 13.8 2.0 8.8 2.4 19.2 7.8 18.0 13.0 12.4 15.3 13.6 12.4 7.2 2.9 9.3 17.4 18.6 15.7 2.7 3.8 10.5 9.8 2.6 8.5 12.3
+  75.036    sorted: 2.0 2.4 2.6 2.7 2.9 3.8 4.9 5.7 7.2 7.8 8.4 8.4 8.5 8.5 8.7 8.8 8.9 9.3 9.8 10.4 10.5 10.5 12.3 12.4 12.4 13.0 13.6 13.8 14.0 15.3 15.7 15.7 15.8 15.9 16.5 17.4 18.0 18.6 19.2 19.2
+  75.063    second run after the first: 20.00 20.00 20.00 20.00 20.00 20.29 20.22 20.25 20.00 20.00 20.00 20.18 20.00 20.15 20.00 20.00 20.00 20.27 20.00 20.00 20.00 20.00 20.23 20.00 20.00 20.00 20.08 20.00 20.00 20.00 20.00 20.01 20.00 20.00 20.00 20.08 20.00 20.00 20.27 20.26
+  75.063 ## one check with 8 s, eight times registered and taken away, the first run after s: 6.20 6.92 4.63 2.47 6.30 4.46 7.59 7.43

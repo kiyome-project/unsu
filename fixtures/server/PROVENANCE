@@ -49,3 +49,12 @@ The scripts need `hpack` from PyPI. Known limits of the runs:
 - b5: the lines of agent.client and router.manager that this gives (about 4000 a run) were taken out of logs/b5-?.txt; b5.py no longer notes them.
 - b5: close-60, s8-60, s14-60 and o-close-60 were asked for with ?passing at the end, which counts tries of the same key; their last tries mix two streams.
 - b4: node fields are from m9/b1.py; the order of maps differs between runs.
+
+M11 (m11/, 2026-12-31): same image. Networks unsu_m9<case>r<run>, podman --internal, 10.92.<n>.0/24 with n = 131 (c1), 132 (c1time), 133 (c1alias),
+134 (c1tls), 135 (c1docker), 136 (c2count), 137 (c2gone), 138 (c2script), 139 (c2off), 140 (c3again), 151 (c3restart), and 10 more for run 2.
+Each script removes its containers with their volumes and its network when it ends. target.py needs `hpack` from PyPI; its certificates are made
+for each run and thrown away. Port 8099 is dropped by an nft rule in the agent's network namespace. Known limits of the runs:
+- Up to six scripts ran side by side on a machine with other work; the load is in each log.
+- c1docker: fakedocker.py was written from Docker's public API documentation, no Docker was asked.
+- c1: gRPC's own warnings ([core]) and requests after the third of a check are not in the logs.
+- The first, shorter versions of the scripts were run once each while they were written; those logs are not kept.

@@ -1,0 +1,71 @@
+  23.026 load 12.24, a sleep of 100 ms late by up to 2 ms
+  33.049 load 12.84, a sleep of 100 ms late by up to 3 ms
+  34.894    in k1: cd /consul/data; ls services | wc -l; ls checks | grep -v state | wc -l; for f in checks/state/*; do cat $f; echo; done
+           | 21
+           | 21
+           | {"CheckID":"ttl-ok","Output":"beat","Status":"passing","Expires":1798704291}
+           | {"CheckID":"ttl-short","Output":"beat","Status":"passing","Expires":1798704241}
+  34.894 === KILL to k1
+  35.711    k1 has ended, exit code 137
+  35.806    in t1: cd /consul/data; ls services | wc -l; ls checks | grep -v state | wc -l; for f in checks/state/*; do cat $f; echo; done
+           | 21
+           | 21
+           | {"CheckID":"ttl-ok","Output":"beat","Status":"passing","Expires":1798704291}
+           | {"CheckID":"ttl-short","Output":"beat","Status":"passing","Expires":1798704241}
+  35.806 === TERM to t1
+  38.711 === k1 starts
+  40.100    t1 has ended, exit code 0
+  43.070 load 13.47, a sleep of 100 ms late by up to 1 ms
+  43.101 === t1 starts
+  53.093 load 13.49, a sleep of 100 ms late by up to 5 ms
+  63.119 load 13.04, a sleep of 100 ms late by up to 3 ms
+  68.461 ## k1; +0 is its end
+  68.462    alias-bad: before critical 'Aliased check "Service \'http-bad\' check" failing: '; after: +4.38 critical 'Aliased check "Service \'http-bad\' check" failing: '
+  68.462    alias-ok: before passing 'All checks passing.'; after: +4.38 critical 'Aliased check "Service \'http-svc\' check" failing: '; +7.07 passing 'All checks passing.'
+  68.462    changed: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +4.38 critical ''; +8.61 critical 'dial tcp 10.92.151.1:8009: connect: connection refused'
+  68.462    count: before passing 'HTTP GET http://10.92.151.1:8001/k1-count: 200 OK Output: ok'; after: +4.38 critical ''; +4.55 critical 'HTTP GET http://10.92.151.1:8001/k1-count: 500 Internal Server Error O'
+  68.462    file-http: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +4.38 critical ''; +5.98 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.462    grpc-ok: before passing 'gRPC check 10.92.151.1:8010/g: success'; after: +4.38 critical ''; +7.58 passing 'gRPC check 10.92.151.1:8010/g: success'
+  68.462    h2-ok: before passing 'HTTP2 ping was successful'; after: +4.38 critical ''; +7.58 passing 'HTTP2 ping was successful'
+  68.462    http-60s: before passing ''; after: +4.38 critical ''
+  68.462    http-bad: before critical 'HTTP GET http://10.92.151.1:8001/bad: 500 Internal Server Error Output'; after: +4.38 critical ''; +8.09 critical 'HTTP GET http://10.92.151.1:8001/bad: 500 Internal Server Error Output'
+  68.462    http-ok: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +4.38 critical ''; +7.30 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.462    http-status: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +4.38 critical ''; +5.87 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.462    http-svc: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +4.38 critical ''; +7.07 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.462    http-warn: before warning 'HTTP GET http://10.92.151.1:8001/warn: 429 Too Many Requests Output: w'; after: +4.38 critical ''; +8.55 warning 'HTTP GET http://10.92.151.1:8001/warn: 429 Too Many Requests Output: w'
+  68.462    s3: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +4.38 critical ''; +5.81 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.462    script-ok: before passing 'from a script\n'; after: +4.38 critical ''; +8.15 passing 'from a script\n'
+  68.462    script-warn: before warning 'w\n'; after: +4.38 critical ''; +8.83 warning 'w\n'
+  68.462    slow: before critical 'Get "http://10.92.151.1:8001/slow": context deadline exceeded (Client.'; after: +4.38 critical ''; +16.05 critical 'Get "http://10.92.151.1:8001/slow": context deadline exceeded (Client.'
+  68.462    tcp-ok: before passing 'TCP connect 10.92.151.1:8003: Success'; after: +4.38 critical ''; +5.47 passing 'TCP connect 10.92.151.1:8003: Success'
+  68.462    ttl-ok: before passing 'beat'; after: +4.38 passing 'beat'
+  68.462    ttl-short: before passing 'beat'; after: +4.38 critical ''; +14.23 critical 'TTL expired'
+  68.462    ttl-unbeaten: before critical ''; after: +4.38 critical ''
+  68.462    udp-ok: before passing 'UDP connect 10.92.151.1:8021: Success'; after: +4.38 critical ''; +8.61 passing 'UDP connect 10.92.151.1:8021: Success'
+  68.462    the first answer of /v1/agent/checks: +4.38
+  68.463    requests for count: -4.78 -2.78 -0.77 +4.51 +6.52 +8.52 +10.53 +12.53 +14.54 +16.54 +18.54 +20.55
+  68.463 ## t1; +0 is its end
+  68.463    alias-bad: before critical 'Aliased check "Service \'http-bad\' check" failing: '; after: +8.13 critical 'Aliased check "Service \'http-bad\' check" failing: '
+  68.463    alias-ok: before passing 'All checks passing.'; after: +8.13 passing 'All checks passing.'
+  68.463    changed: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +8.13 critical ''; +10.21 critical 'dial tcp 10.92.151.1:8009: connect: connection refused'
+  68.463    count: before passing 'HTTP GET http://10.92.151.1:8001/t1-count: 200 OK Output: ok'; after: +8.13 critical 'HTTP GET http://10.92.151.1:8001/t1-count: 500 Internal Server Error O'
+  68.463    file-http: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +8.13 critical ''; +8.75 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.463    grpc-ok: before passing 'gRPC check 10.92.151.1:8010/g: success'; after: +8.13 passing 'gRPC check 10.92.151.1:8010/g: success'
+  68.463    h2-ok: before passing 'HTTP2 ping was successful'; after: +8.13 critical ''; +11.09 passing 'HTTP2 ping was successful'
+  68.463    http-60s: before passing ''; after: +8.13 critical ''
+  68.463    http-bad: before critical 'HTTP GET http://10.92.151.1:8001/bad: 500 Internal Server Error Output'; after: +8.13 critical 'HTTP GET http://10.92.151.1:8001/bad: 500 Internal Server Error Output'
+  68.463    http-ok: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +8.13 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.463    http-status: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +8.13 critical ''; +11.26 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.463    http-svc: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +8.13 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.463    http-warn: before warning 'HTTP GET http://10.92.151.1:8001/warn: 429 Too Many Requests Output: w'; after: +8.13 critical ''; +9.03 warning 'HTTP GET http://10.92.151.1:8001/warn: 429 Too Many Requests Output: w'
+  68.463    s3: before passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'; after: +8.13 passing 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'
+  68.463    script-ok: before passing 'from a script\n'; after: +8.13 critical ''; +12.07 passing 'from a script\n'
+  68.463    script-warn: before warning 'w\n'; after: +8.13 critical ''; +9.03 warning 'w\n'
+  68.463    slow: before critical 'Get "http://10.92.151.1:8001/slow": context deadline exceeded (Client.'; after: +8.13 critical ''; +17.95 critical 'Get "http://10.92.151.1:8001/slow": context deadline exceeded (Client.'
+  68.463    tcp-ok: before passing 'TCP connect 10.92.151.1:8003: Success'; after: +8.13 critical ''; +12.45 passing 'TCP connect 10.92.151.1:8003: Success'
+  68.463    ttl-ok: before passing 'beat'; after: +8.13 passing 'beat'
+  68.463    ttl-short: before passing 'beat'; after: +8.13 critical ''; +17.78 critical 'TTL expired'
+  68.463    ttl-unbeaten: before critical ''; after: +8.13 critical ''
+  68.463    udp-ok: before passing 'UDP connect 10.92.151.1:8021: Success'; after: +8.13 critical ''; +12.18 passing 'UDP connect 10.92.151.1:8021: Success'
+  68.463    the first answer of /v1/agent/checks: +8.13
+  68.464    requests for count: -5.14 -3.13 -1.13 +0.87 +2.88 +8.03 +10.03 +12.03 +14.03 +16.04 +18.04 +20.05

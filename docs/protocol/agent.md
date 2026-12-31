@@ -142,6 +142,8 @@ Nothing is stored on a refusal. The order for a service: JSON, name, address, we
 
 ### 4.3 Beats, expiry, critical for too long
 
+The other types of checks, thresholds and what a restart does to a check: `checks.md`.
+
 - `update`: the status is looked at before the check: 400 `Invalid check status: 'good'`, also for an empty one and `maintenance`; then 404 for an unknown check. The keys may have any case.
 - `Output` and `?note=` are cut to 4096 bytes and end in ` ... (captured 4096 of 5000 bytes)`. A beat without a note empties `Output`. The body of `pass`, `warn` and `fail` is ignored.
 - A beat on a check that is not a TTL check: **500** `CheckID "t" does not have associated TTL`.

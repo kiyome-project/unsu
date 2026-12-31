@@ -1,0 +1,283 @@
+  11.657    in a1: echo 'echo plain' >/tmp/plain; chmod 755 /tmp/plain; ls -l /tmp/plain; ps -o pid,ppid,pgid,sid,user,args
+           | -rwxr-xr-x    1 root     root            11 Dec 31 08:05 /tmp/plain
+           | PID   PPID  PGID  SID   USER     COMMAND
+           |     1     0     1     1 root     {docker-entrypoi} /usr/bin/dumb-init /bin/sh /usr/local/bin/docker-entrypoint.sh agent -node=a1 -node-id=00000000-0000-4000-8000-000000000902 -data-dir=/consul/data -bind=10.92.148.21 -client=0.0.0.0 -log-level=debug -retry-join=10.92.148.11 -enable-script-checks
+           |     2     1     2     2 consul   consul agent -data-dir=/consul/data -config-dir=/consul/config -node=a1 -node-id=00000000-0000-4000-8000-000000000902 -data-dir=/consul/data -bind=10.92.148.21 -client=0.0.0.0 -log-level=debug -retry-join=10.92.148.11 -enable-script-checks
+           |    18     0    18    18 root     ps -o pid,ppid,pgid,sid,user,args
+  12.235    log a1 [WARN]  agent: Check is now critical: check=exit-3
+  12.907    log a1 [WARN]  agent: Check is now critical: check=exit-2
+  13.042    log a1 [WARN]  agent: Check is now critical: check=kills-itself
+  13.154    log a1 [WARN]  agent: Check is now critical: check=terms-itself
+  13.155    log a1 [WARN]  agent: Check is now critical: check=nothing-exit-2
+  13.383    log a1 [WARN]  agent: Check is now critical: check=exit-126
+  14.099    log a1 [ERROR] agent: Check failed to invoke: check=directory error="fork/exec /tmp: permission denied"
+  14.252    log a1 [WARN]  agent: Check is now critical: check=exit-127
+  14.292    log a1 [ERROR] agent: Check failed to invoke: check=no-interpreter error="fork/exec /tmp/plain: exec format error"
+  14.450    log a1 [WARN]  agent: Check is now critical: check=with-http
+  14.910    log a1 [WARN]  agent: Check is now critical: check=exit-255
+  14.947    log a1 [ERROR] agent: Check failed to invoke: check=not-executable error="fork/exec /etc/passwd: permission denied"
+  14.972    log a1 [ERROR] agent: Check failed to invoke: check=missing-in-path error="exec: \"nope\": executable file not found in $PATH"
+  15.375    log a1 [ERROR] agent: Check failed to invoke: check=empty-word error="exec: no command"
+  15.683    log a1 [ERROR] agent: Check failed to invoke: check=missing error="fork/exec /nope: no such file or directory"
+  16.237    log a1 [WARN]  agent: Check is now critical: check=exit-3
+  16.909    log a1 [WARN]  agent: Check is now critical: check=exit-2
+  17.044    log a1 [WARN]  agent: Check is now critical: check=kills-itself
+  17.155    log a1 [WARN]  agent: Check is now critical: check=terms-itself
+  17.156    log a1 [WARN]  agent: Check is now critical: check=nothing-exit-2
+  17.386    log a1 [WARN]  agent: Check is now critical: check=exit-126
+  18.100    log a1 [ERROR] agent: Check failed to invoke: check=directory error="fork/exec /tmp: permission denied"
+  18.255    log a1 [WARN]  agent: Check is now critical: check=exit-127
+  18.293    log a1 [ERROR] agent: Check failed to invoke: check=no-interpreter error="fork/exec /tmp/plain: exec format error"
+  18.451    log a1 [WARN]  agent: Check is now critical: check=with-http
+  18.912    log a1 [WARN]  agent: Check is now critical: check=exit-255
+  18.948    log a1 [ERROR] agent: Check failed to invoke: check=not-executable error="fork/exec /etc/passwd: permission denied"
+  18.973    log a1 [ERROR] agent: Check failed to invoke: check=missing-in-path error="exec: \"nope\": executable file not found in $PATH"
+  19.376    log a1 [ERROR] agent: Check failed to invoke: check=empty-word error="exec: no command"
+  19.684    log a1 [ERROR] agent: Check failed to invoke: check=missing error="fork/exec /nope: no such file or directory"
+  20.239    log a1 [WARN]  agent: Check is now critical: check=exit-3
+  20.911    log a1 [WARN]  agent: Check is now critical: check=exit-2
+  21.047    log a1 [WARN]  agent: Check is now critical: check=kills-itself
+  21.157    log a1 [WARN]  agent: Check is now critical: check=terms-itself
+  21.157    log a1 [WARN]  agent: Check is now critical: check=nothing-exit-2
+  21.388    log a1 [WARN]  agent: Check is now critical: check=exit-126
+  21.389 ## exit-0 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 0; exit 0"]} -> 200
+  21.389      +0.032 critical, '' (script, 4s, 2s)
+  21.389      +1.161 passing, 'out 0\n'
+  21.389 ## exit-1 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 1; exit 1"]} -> 200
+  21.389      +0.013 critical, '' (script, 4s, 2s)
+  21.389      +1.684 warning, 'out 1\n'
+  21.389 ## exit-2 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 2; exit 2"]} -> 200
+  21.389      -0.015 critical, '' (script, 4s, 2s)
+  21.389      +1.221 critical, 'out 2\n'
+  21.389 ## exit-3 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 3; exit 3"]} -> 200
+  21.389      +0.029 critical, '' (script, 4s, 2s)
+  21.389      +0.517 critical, 'out 3\n'
+  21.389 ## exit-126 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 126; exit 126"]} -> 200
+  21.389      -0.001 critical, '' (script, 4s, 2s)
+  21.389      +1.659 critical, 'out 126\n'
+  21.389 ## exit-127 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 127; exit 127"]} -> 200
+  21.389      +0.040 critical, '' (script, 4s, 2s)
+  21.389      +2.449 critical, 'out 127\n'
+  21.389 ## exit-255 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo out 255; exit 255"]} -> 200
+  21.389      +0.020 critical, '' (script, 4s, 2s)
+  21.389      +3.142 critical, 'out 255\n'
+  21.389 ## kills-itself {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo before; kill -9 $$"]} -> 200
+  21.389      +0.001 critical, '' (script, 4s, 2s)
+  21.389      +1.214 critical, 'before\n'
+  21.389 ## terms-itself {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo before; kill -15 $$"]} -> 200
+  21.389      +0.037 critical, '' (script, 4s, 2s)
+  21.389      +1.303 critical, 'before\n'
+  21.389 ## both-streams {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo o1; echo e1 >&2; echo o2; echo e2 >&2"]} -> 200
+  21.389      +0.020 critical, '' (script, 4s, 2s)
+  21.389      +1.669 passing, 'o1\ne1\no2\ne2\n'
+  21.389 ## says-nothing {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "true"]} -> 200
+  21.389      +0.001 critical, '' (script, 4s, 2s)
+  21.389      +2.247 passing, ''
+  21.389 ## nothing-exit-2 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "exit 2"]} -> 200
+  21.389      +0.049 critical, '' (script, 4s, 2s)
+  21.389 ## long {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "seq -w 1 2000"]} -> 200
+  21.389      +0.028 critical, '' (script, 4s, 2s)
+  21.389      +0.570 passing, 4129 bytes: 'Captured 4096 of 10000 bytes\n...\n\n1182\n1183\n1184\n1185\n1186\n1187\n1188\n1189\n1190\n1191\n1192\n1193\n1194\n1195\n1196\n1197\n1198\n1199\n1200\n1201\n1202\n1203\n1204\n1205\n1206\n1207\n1208\n1209\n1210\n1211\n1212\n1213\n1214\n1215\n1216\n1217\n1218\n1219\n1220\n1221\n1222\n1223\n1224\n1' ... '1951\n1952\n1953\n1954\n1955\n1956\n1957\n1958\n1959\n1960\n1961\n1962\n1963\n1964\n1965\n1966\n1967\n1968\n1969\n1970\n1971\n1972\n1973\n1974\n1975\n1976\n1977\n1978\n1979\n1980\n1981\n1982\n1983\n1984\n1985\n1986\n1987\n1988\n1989\n1990\n1991\n1992\n1993\n1994\n1995\n1996\n1997\n1998\n1999\n2000\n'
+  21.389 ## long-exit-1 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "seq -w 1 2000; exit 1"]} -> 200
+  21.389      -0.001 critical, '' (script, 4s, 2s)
+  21.389      +1.037 warning, 4129 bytes: 'Captured 4096 of 10000 bytes\n...\n\n1182\n1183\n1184\n1185\n1186\n1187\n1188\n1189\n1190\n1191\n1192\n1193\n1194\n1195\n1196\n1197\n1198\n1199\n1200\n1201\n1202\n1203\n1204\n1205\n1206\n1207\n1208\n1209\n1210\n1211\n1212\n1213\n1214\n1215\n1216\n1217\n1218\n1219\n1220\n1221\n1222\n1223\n1224\n1' ... '1951\n1952\n1953\n1954\n1955\n1956\n1957\n1958\n1959\n1960\n1961\n1962\n1963\n1964\n1965\n1966\n1967\n1968\n1969\n1970\n1971\n1972\n1973\n1974\n1975\n1976\n1977\n1978\n1979\n1980\n1981\n1982\n1983\n1984\n1985\n1986\n1987\n1988\n1989\n1990\n1991\n1992\n1993\n1994\n1995\n1996\n1997\n1998\n1999\n2000\n'
+  21.389 ## max-10 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "seq -w 1 2000"], "OutputMaxSize": 10} -> 200
+  21.389      +0.045 critical, '' (script, 4s, 2s)
+  21.389      +2.538 passing, 'Captured 10 of 10000 bytes\n...\n1999\n2000\n'
+  21.389 ## max-9000 {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "seq -w 1 4000"], "OutputMaxSize": 9000} -> 200
+  21.389      +0.022 critical, '' (script, 4s, 2s)
+  21.389      +2.298 passing, 4129 bytes: 'Captured 4096 of 20000 bytes\n...\n\n3182\n3183\n3184\n3185\n3186\n3187\n3188\n3189\n3190\n3191\n3192\n3193\n3194\n3195\n3196\n3197\n3198\n3199\n3200\n3201\n3202\n3203\n3204\n3205\n3206\n3207\n3208\n3209\n3210\n3211\n3212\n3213\n3214\n3215\n3216\n3217\n3218\n3219\n3220\n3221\n3222\n3223\n3224\n3' ... '3951\n3952\n3953\n3954\n3955\n3956\n3957\n3958\n3959\n3960\n3961\n3962\n3963\n3964\n3965\n3966\n3967\n3968\n3969\n3970\n3971\n3972\n3973\n3974\n3975\n3976\n3977\n3978\n3979\n3980\n3981\n3982\n3983\n3984\n3985\n3986\n3987\n3988\n3989\n3990\n3991\n3992\n3993\n3994\n3995\n3996\n3997\n3998\n3999\n4000\n'
+  21.389 ## bytes {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "printf 'a\\377\\000\\376b\\n\\n'"]} -> 200
+  21.389      +0.001 critical, '' (script, 4s, 2s)
+  21.389      +3.994 passing, 'a�\x00�b\n\n'
+  21.389 ## spaces {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "printf '  a  \\n\\n'"]} -> 200
+  21.389      +0.047 critical, '' (script, 4s, 2s)
+  21.389      +1.222 passing, '  a  \n\n'
+  21.389 ## missing {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["/nope", "x"]} -> 200
+  21.389      +0.026 critical, '' (script, 4s, 2s)
+  21.389      +3.621 critical, 'fork/exec /nope: no such file or directory'
+  21.389 ## missing-in-path {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["nope"]} -> 200
+  21.389      +0.001 critical, '' (script, 4s, 2s)
+  21.389      +2.925 critical, 'exec: "nope": executable file not found in $PATH'
+  21.389 ## not-executable {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["/etc/passwd"]} -> 200
+  21.389      +0.031 critical, '' (script, 4s, 2s)
+  21.389      +2.845 critical, 'fork/exec /etc/passwd: permission denied'
+  21.389 ## directory {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["/tmp"]} -> 200
+  21.389      +0.008 critical, '' (script, 4s, 2s)
+  21.389      +1.999 critical, 'fork/exec /tmp: permission denied'
+  21.389 ## no-interpreter {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["/tmp/plain"]} -> 200
+  21.389      -0.013 critical, '' (script, 4s, 2s)
+  21.389      +2.140 critical, 'fork/exec /tmp/plain: exec format error'
+  21.389 ## empty-word {"Interval": "4s", "Timeout": "2s", "ScriptArgs": [""]} -> 200
+  21.389      +0.026 critical, '' (script, 4s, 2s)
+  21.389      +3.229 critical, 'exec: no command'
+  21.390 ## no-shell {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["echo", "$HOME * ; exit 1"]} -> 200
+  21.390      +0.005 critical, '' (script, 4s, 2s)
+  21.390      +2.154 passing, '$HOME * ; exit 1\n'
+  21.390 ## env {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "env | sort"]} -> 200
+  21.390      +0.034 critical, '' (script, 4s, 2s)
+  21.390      +2.182 passing, 'BIN_NAME=consul\nHOME=/home/consul\nHOSTNAME=a1\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nPRODUCT_NAME=consul\nPRODUCT_VERSION=2.1.1\nPWD=/\nSHLVL=2\nUNSU_OWN=from the agent\ncontainer=podman\n'
+  21.390 ## who {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "id; pwd; umask; readlink /proc/self/fd/0; ls -l /proc/self/fd | sed 's/.* \\([0-9]* ->\\)/\\1/'"]} -> 200
+  21.390      +0.009 critical, '' (script, 4s, 2s)
+  21.390      +0.308 passing, 'uid=100(consul) gid=1000(consul) groups=1000(consul)\n/\n0022\n/dev/null\ntotal 0\nls: /proc/self/fd/3: cannot read link: No such file or directory\n0 -> /dev/null\n1 -> pipe:[167732031]\n2 -> pipe:[167732026]\nlr-x------    1 consul   consul          64 Dec 31 08:05 3\n'
+  21.390      +4.302 passing, 'uid=100(consul) gid=1000(consul) groups=1000(consul)\n/\n0022\n/dev/null\nls: /proc/self/fd/3: cannot read link: No such file or directory\ntotal 0\n0 -> /dev/null\n1 -> pipe:[167726789]\n2 -> pipe:[167645087]\nlr-x------    1 consul   consul          64 Dec 31 08:05 3\n'
+  21.390      +8.288 passing, 'uid=100(consul) gid=1000(consul) groups=1000(consul)\n/\n0022\n/dev/null\nls: /proc/self/fd/3: cannot read link: No such file or directory\ntotal 0\n0 -> /dev/null\n1 -> pipe:[167735337]\n2 -> pipe:[167729591]\nlr-x------    1 consul   consul          64 Dec 31 08:05 3\n'
+  21.390 ## group {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "cut -d' ' -f1-7,19 /proc/$$/stat; echo parent $PPID; cut -d' ' -f1-7,19 /proc/$PPID/stat; ulimit -a | head -12"]} -> 200
+  21.390      -0.010 critical, '' (script, 4s, 2s)
+  21.390      +3.362 passing, 574 bytes: '54 (sh) S 2 54 2 0 5\nparent 2\n2 (consul) S 1 2 2 0 5\ncore file size (blocks)         (-c) 0\ndata seg size (kb)              (-d) unlimited\nscheduling priority             (-e) 0\nfile size (blocks)              (-f) unlimited\npending signals          ' ... 'ze (kb)            (-m) unlimited\nopen files                      (-n) 524288\nPOSIX message queues (bytes)    (-q) 819200\nreal-time priority              (-r) 0\nstack size (kb)                 (-s) 8192\ncpu time (seconds)              (-t) unlimited\n'
+  21.390      +7.358 passing, 574 bytes: '99 (sh) S 2 99 2 0 5\nparent 2\n2 (consul) S 1 2 2 0 5\ncore file size (blocks)         (-c) 0\ndata seg size (kb)              (-d) unlimited\nscheduling priority             (-e) 0\nfile size (blocks)              (-f) unlimited\npending signals          ' ... 'ze (kb)            (-m) unlimited\nopen files                      (-n) 524288\nPOSIX message queues (bytes)    (-q) 819200\nreal-time priority              (-r) 0\nstack size (kb)                 (-s) 8192\ncpu time (seconds)              (-t) unlimited\n'
+  21.390 ## args-key {"Interval": "4s", "Timeout": "2s", "Args": ["sh", "-c", "echo by Args"]} -> 200
+  21.390      +0.030 critical, '' (script, 4s, 2s)
+  21.390      +2.119 passing, 'by Args\n'
+  21.390 ## script-key {"Interval": "4s", "Timeout": "2s", "Script": "echo by Script"} -> 400 Request decode failed: json: unknown field "Script"
+  21.390 ## with-shell {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo x"], "Shell": "/bin/sh"} -> 200
+  21.390      +0.008 critical, '' (script, 4s, 2s)
+  21.390      +2.537 passing, 'x\n'
+  21.390 ## no-interval {"Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo x"]} -> 400 Invalid check: Interval must be > 0 for Script, HTTP, H2PING, TCP, UDP or OSService checks
+  21.390 ## with-http {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo by script"], "HTTP": "http://10.92.148.1:8009/"} -> 200
+  21.390      +0.043 critical, '' (http, 4s, 2s)
+  21.390      +2.121 critical, 'Get "http://10.92.148.1:8009/": dial tcp 10.92.148.1:8009: connect: connection refused'
+  21.390 ## ttl-too {"Interval": "4s", "Timeout": "2s", "ScriptArgs": ["sh", "-c", "echo x"], "TTL": "10s"} -> 400 Invalid check: Interval and TTL cannot both be specified
+  21.390 ## in-service {"ScriptArgs": ["sh", "-c", "env | grep -i -E 'consul|serv|check'; echo that was all"], "Interval": "4s"} -> 200
+  21.390      +0.002 critical, '' (script, 4s)
+  21.390      +3.906 passing, 'HOME=/home/consul\nBIN_NAME=consul\nPRODUCT_NAME=consul\nthat was all\n'
+  21.398 load 11.29, a sleep of 100 ms late by up to 2 ms
+  21.683 === the slow ones
+  21.774    log a1 [WARN]  agent: check has interval below minimum: check=every-10ms minimum_interval=1s
+  25.350    log a1 [WARN]  agent: Timed out running check: check=child-holds-longer timeout=3s
+  26.925    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   135     2   135     2  0:04   SN   sleep 1007
+  31.407 load 10.63, a sleep of 100 ms late by up to 0 ms
+  32.077    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   135     2   135     2  0:09   SN   sleep 1007
+           |   157     1   156     2  0:04   SN   sleep 1006
+  33.501    log a1 [WARN]  agent: Timed out running check: check=late-output timeout=2s
+  37.252    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   135     2   135     2  0:14   SN   sleep 1007
+           |   157     1   156     2  0:09   SN   sleep 1006
+           |   185     2   185     2  0:02   SN   sh -c for s in TERM INT HUP QUIT; do trap "echo $s >>/tmp/signals" $s; done; echo first; while :; do sleep 0.2; done
+  37.621    log a1 [WARN]  agent: Timed out running check: check=notes-signals timeout=2s
+  41.420 load 10.22, a sleep of 100 ms late by up to 1 ms
+  42.324    log a1 [WARN]  agent: Timed out running check: check=ignores-term timeout=2s
+  42.401    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   135     2   135     2  0:20   SN   sleep 1007
+           |   157     1   156     2  0:15   SN   sleep 1006
+           |   225     1   225   225  0:03   SN   sleep 1004
+  43.180    log a1 [WARN]  agent: Check failed to kill after timeout: check=own-session error="no such process"
+  43.180    log a1 [WARN]  agent: Timed out running check: check=own-session timeout=2s
+  47.547    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   135     2   135     2  0:25   SN   sleep 1007
+           |   157     1   156     2  0:20   SN   sleep 1006
+           |   225     1   225   225  0:08   SN   sleep 1004
+           |   258     2   258     2  0:02   SN   sleep 1001
+  48.652    log a1 [WARN]  agent: Timed out running check: check=sleeps timeout=2s
+  51.430 load 10.37, a sleep of 100 ms late by up to 0 ms
+  52.684    log a1 [WARN]  agent: Timed out running check: check=with-child timeout=2s
+  52.708    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   135     2   135     2  0:30   SN   sleep 1007
+           |   157     1   156     2  0:25   SN   sleep 1006
+           |   225     1   225   225  0:13   SN   sleep 1004
+           |   274     2   274     2  0:03   SN   sleep 1003
+           |   275   274   274     2  0:03   SN   sleep 1002
+  53.509    log a1 [WARN]  agent: Timed out running check: check=no-timeout timeout=30s
+  57.865    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   157     1   156     2  0:30   SN   sleep 1006
+           |   225     1   225   225  0:18   SN   sleep 1004
+           |   292     1   291     2  0:03   SN   sleep 1005
+  58.352    log a1 [WARN]  agent: Timed out running check: check=child-holds-longer timeout=3s
+  61.453 load 10.79, a sleep of 100 ms late by up to 5 ms
+  63.101    in a1: ps -o pid,ppid,pgid,sid,etime,stat,args | grep -E 'sleep 100|trap|defunct|Z ' | grep -v grep
+           |   157     1   156     2  0:35   SN   sleep 1006
+           |   225     1   225   225  0:23   SN   sleep 1004
+           |   308     2   308     2  0:05   SN   sleep 1007
+           |   311     1   310     2  0:05   SN   sleep 1006
+  63.300    in a1: echo signals:; cat /tmp/signals; echo ignores, last three:; tail -3 /tmp/ignores;cut -d' ' -f1 /proc/uptime; echo no-timeout:; cat /tmp/no-timeout; echo longer than the interval:; head -8 /tmp/longer; echo every 10 ms:; head -5 /tmp/every; wc -l </tmp/every
+           | signals:
+           | ignores, last three:
+           | alive 674185.45
+           | alive 674185.66
+           | alive 674185.86
+           | 674206.94
+           | no-timeout:
+           | 674167.22 start
+           | 674202.23 start
+           | longer than the interval:
+           | 674165.50
+           | 674169.51
+           | 674173.51
+           | 674177.52
+           | 674181.52
+           | 674185.52
+           | 674189.53
+           | 674193.53
+           | every 10 ms:
+           | 674166.00
+           | 674167.01
+           | 674168.01
+           | 674169.01
+           | 674170.01
+           | 41
+  63.300 ## sleeps {"ScriptArgs": ["sh", "-c", "echo first; echo $$ >/tmp/sleeps; exec sleep 1001"], "Timeout": "2s", "Interval": "30s"} -> 200
+  63.300      +0.011 critical, '' (script, 30s, 2s)
+  63.300     +26.975 critical, 'Timed out (2s) running check\n\nfirst\n'
+  63.300 ## with-child {"ScriptArgs": ["sh", "-c", "echo first; sleep 1002 & sleep 1003"], "Timeout": "2s", "Interval": "30s"} -> 200
+  63.300      +0.003 critical, '' (script, 30s, 2s)
+  63.300     +30.994 critical, 'Timed out (2s) running check\n\nfirst\n'
+  63.300 ## own-session {"ScriptArgs": ["sh", "-c", "echo first; setsid sleep 1004"], "Timeout": "2s", "Interval": "30s"} -> 200
+  63.300      -0.006 critical, '' (script, 30s, 2s)
+  63.300     +21.478 critical, 'Timed out (2s) running check\n\nfirst\n'
+  63.300 ## ignores-term {"ScriptArgs": ["sh", "-c", "trap '' TERM INT HUP; echo first; while :; do echo alive $(cut -d' ' -f1 /proc/uptime) >>/tmp/ignores; sleep 0.2; done"], "Timeout": "2s", "Interval": "30s"} -> 200
+  63.300      +0.041 critical, '' (script, 30s, 2s)
+  63.300     +20.627 critical, 'Timed out (2s) running check\n\nfirst\n'
+  63.300 ## notes-signals {"ScriptArgs": ["sh", "-c", "for s in TERM INT HUP QUIT; do trap \"echo $s >>/tmp/signals\" $s; done; echo first; while :; do sleep 0.2; done"], "Timeout": "2s", "Interval": "30s"} -> 200
+  63.300      +0.033 critical, '' (script, 30s, 2s)
+  63.300     +15.923 critical, 'Timed out (2s) running check\n\nfirst\n'
+  63.300 ## late-output {"ScriptArgs": ["sh", "-c", "echo first; sleep 1; echo second; sleep 5; echo third"], "Timeout": "2s", "Interval": "30s"} -> 200
+  63.300      +0.025 critical, '' (script, 30s, 2s)
+  63.300     +11.776 critical, 'Timed out (2s) running check\n\nfirst\nsecond\n'
+  63.300 ## child-holds-output {"ScriptArgs": ["sh", "-c", "sleep 6 & echo done"], "Timeout": "20s", "Interval": "30s"} -> 200
+  63.300      +0.017 critical, '' (script, 30s, 20s)
+  63.300      +9.446 passing, 'done\n'
+  63.300 ## child-holds-longer {"ScriptArgs": ["sh", "-c", "sleep 1005 & echo done"], "Timeout": "3s", "Interval": "30s"} -> 200
+  63.301      +0.009 critical, '' (script, 30s, 3s)
+  63.301      +3.645 critical, 'Timed out (3s) running check\n\ndone\n'
+  63.301 ## child-without-output {"ScriptArgs": ["sh", "-c", "sleep 1006 >/dev/null 2>&1 & echo done"], "Timeout": "3s", "Interval": "30s"} -> 200
+  63.301      +0.000 critical, '' (script, 30s, 3s)
+  63.301      +7.010 passing, 'done\n'
+  63.301 ## no-timeout {"ScriptArgs": ["sh", "-c", "echo $(cut -d' ' -f1 /proc/uptime) start >>/tmp/no-timeout; exec sleep 1007"], "Interval": "5s"} -> 200
+  63.301      +0.045 critical, '' (script, 5s, 0s)
+  63.301     +31.769 critical, 'Timed out (30s) running check'
+  63.301 ## longer-than-interval {"ScriptArgs": ["sh", "-c", "cut -d' ' -f1 /proc/uptime >>/tmp/longer; sleep 3; echo x"], "Interval": "1s", "Timeout": "10s"} -> 200
+  63.301      +0.037 critical, '' (script, 1s, 10s)
+  63.301      +3.042 passing, 'x\n'
+  63.301 ## every-10ms {"ScriptArgs": ["sh", "-c", "cut -d' ' -f1 /proc/uptime >>/tmp/every; echo x"], "Interval": "10ms", "Timeout": "2s"} -> 200
+  63.301      +0.029 critical, '' (script, 10ms, 2s)
+  63.301      +0.558 passing, 'x\n'
+  63.301 === a check that is taken away while its script runs
+  63.563    in a1: cat /tmp/goes 2>/dev/null
+  63.993    in a1: cat /tmp/goes 2>/dev/null
+           | start
+  63.994 a1: PUT /v1/agent/check/deregister/goes  -> 200
+  65.264    in a1: ps -o pid,ppid,pgid,args | grep goes | grep -v grep | cut -c1-90; cat /tmp/goes
+           |   341     2   341 sh -c trap 'echo TERM >>/tmp/goes' TERM; echo start >>/tmp/goes; for i i
+           | start
+  65.505    log a1 [WARN]  agent: Timed out running check: check=late-output timeout=2s
+  69.625    log a1 [WARN]  agent: Timed out running check: check=notes-signals timeout=2s
+  71.480 load 12.72, a sleep of 100 ms late by up to 2 ms
+  77.518    in a1: echo 13 s later; ps -o pid,args | grep goes | grep -v grep | cut -c1-90; cat /tmp/goes
+           | 13 s later
+           | start
+           | end
+  77.518 === the agent is stopped with SIGTERM while a script runs
+  77.851    in a1: head -1 /tmp/stays 2>/dev/null
+  78.306    in a1: head -1 /tmp/stays 2>/dev/null
+           | start
+  78.306 === TERM to a1
+  78.408    log a1 [INFO]  agent: Gracefully shutting down agent...
+  80.655    log a1 [WARN]  agent: Timed out running check: check=sleeps timeout=2s
+  81.512 load 12.77, a sleep of 100 ms late by up to 4 ms
+  82.737    log a1 [INFO]  agent: Graceful exit completed
+  82.737    log a1 [INFO]  agent: Requesting shutdown
+  82.746    log a1 [INFO]  agent: shutdown complete
+  83.068    a1 has ended, exit code 0
+  83.556    the script's file ends in ['674226.18', '674226.28', '674226.39'], signals in it: ['start']

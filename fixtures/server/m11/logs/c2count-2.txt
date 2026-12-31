@@ -1,0 +1,238 @@
+  11.134    log s1 [DEBUG] agent: Check status updated: check=c3 status=passing
+  11.341    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  11.682    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  11.846    log s1 [DEBUG] agent: Check status updated: check=ttl status=passing
+  11.928    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=passing
+  12.137    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=c3 status=critical failure_count=1 warning_threshold=3 failure_threshold=3
+  12.153    log s1 [DEBUG] agent: Check status updated: check=w2-c4 status=passing
+  12.259    log s1 [DEBUG] agent: Check status updated: check=ttl status=passing
+  12.348    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  12.663    log s1 [DEBUG] agent: Check status updated: check=ttl status=critical
+  12.684    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  12.932    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=warning
+  13.073    log s1 [DEBUG] agent: Check status updated: check=ttl status=critical
+  13.145    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=c3 status=critical failure_count=2 warning_threshold=3 failure_threshold=3
+  13.156    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=w2-c4 status=critical failure_count=1 warning_threshold=2 failure_threshold=4
+  13.352    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  13.478    log s1 [DEBUG] agent: Check status updated: check=ttl status=passing
+  13.687    log s1 [WARN]  agent: Check is now critical: check=s3-broken
+  13.934    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=warning
+  14.151    log s1 [WARN]  agent: Check is now critical: check=c3
+  14.159    log s1 [WARN]  agent: Check is now warning: check=w2-c4
+  14.360    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  14.689    log s1 [WARN]  agent: Check passed but has not reached success threshold: check=s3-broken status=passing success_count=1 success_threshold=3
+  14.935    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=warning
+  15.155    log s1 [WARN]  agent: Check is now critical: check=c3
+  15.161    log s1 [WARN]  agent: Check is now warning: check=w2-c4
+  15.363    log s1 [WARN]  agent: Check is now critical: check=s3
+  15.691    log s1 [WARN]  agent: Check passed but has not reached success threshold: check=s3-broken status=passing success_count=2 success_threshold=3
+  16.378    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  16.381    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=warning
+  16.401    log s1 [DEBUG] agent: Check status updated: check=c3 status=passing
+  16.403    log s1 [WARN]  agent: Check passed but has not reached success threshold: check=s3 status=passing success_count=1 success_threshold=3
+  16.694    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=warning
+  17.409    log s1 [WARN]  agent: Check passed but has not reached success threshold: check=s3 status=passing success_count=2 success_threshold=3
+  18.412    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  18.997    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=warning
+  19.012    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  19.037    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  19.039    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=c3 status=critical failure_count=1 warning_threshold=3 failure_threshold=3
+  19.531    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  20.002    log s1 [DEBUG] agent: Check status updated: check=w2-c4-warn status=warning
+  20.031    log s1 [DEBUG] agent: Check status updated: check=w2-c4 status=passing
+  20.047    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=c3 status=critical failure_count=2 warning_threshold=3 failure_threshold=3
+  20.050    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  20.538    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  20.992 load 13.69, a sleep of 100 ms late by up to 2 ms
+  21.007    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=w2-c4-warn status=critical failure_count=1 warning_threshold=2 failure_threshold=4
+  21.033    log s1 [WARN]  agent: Check failed but has not reached warning/failure threshold: check=w2-c4 status=critical failure_count=1 warning_threshold=2 failure_threshold=4
+  21.071    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  21.071    log s1 [WARN]  agent: Check is now critical: check=c3
+  21.545    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  22.011    log s1 [WARN]  agent: Check is now warning: check=w2-c4-warn
+  22.036    log s1 [WARN]  agent: Check is now warning: check=w2-c4
+  22.075    log s1 [WARN]  agent: Check is now critical: check=c3
+  22.082    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  22.549    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  23.014    log s1 [WARN]  agent: Check is now warning: check=w2-c4-warn
+  23.045    log s1 [WARN]  agent: Check is now warning: check=w2-c4
+  23.078    log s1 [WARN]  agent: Check is now critical: check=c3
+  23.085    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  23.552    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  24.018    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  24.057    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  24.081    log s1 [WARN]  agent: Check is now critical: check=c3
+  24.091    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  24.557    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  25.020    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  25.059    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  25.086    log s1 [WARN]  agent: Check is now critical: check=c3
+  25.095    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  25.560    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  26.023    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  26.061    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  26.094    log s1 [WARN]  agent: Check is now critical: check=c3
+  26.099    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  26.565    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  27.028    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  27.066    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  27.110    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  27.110    log s1 [WARN]  agent: Check is now critical: check=c3
+  27.575    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  28.029    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  28.068    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  28.117    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  28.120    log s1 [WARN]  agent: Check is now critical: check=c3
+  28.578    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  29.031    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  29.081    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  29.121    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  29.123    log s1 [WARN]  agent: Check is now critical: check=c3
+  29.580    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  30.033    log s1 [WARN]  agent: Check is now critical: check=w2-c4-warn
+  30.083    log s1 [WARN]  agent: Check is now critical: check=w2-c4
+  30.124    log s1 [DEBUG] agent: Check status updated: check=s3-broken status=passing
+  30.125    log s1 [WARN]  agent: Check is now critical: check=c3
+  30.492 ## none {} answers P C P W C -> 200
+  30.493    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], critical C2, [P3], passing P3, [W4], [C5], warning W4, critical C5
+  30.493 ## s0 {'SuccessBeforePassing': 0} answers P C P -> 200
+  30.494    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], critical C2, [P3], passing P3
+  30.494 ## s1 {'SuccessBeforePassing': 1} answers P C P -> 200
+  30.494    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], critical C2, [P3], passing P3
+  30.494 ## s2 {'SuccessBeforePassing': 2} answers P P P C P P -> 200
+  30.494    [answer] and what the agent said then: critical '', [P1], passing P1, [P2], passing P2, [P3], passing P3, [C4], critical C4, [P5], [P6], passing P6, [P7]
+  30.494 ## s3 {'SuccessBeforePassing': 3} answers P P P P C P P P -> 200
+  30.495    [answer] and what the agent said then: critical '', [P1], passing P1, passing P2, [P2], [P3], passing P3, [P4], passing P4, [C5], [P6], [P7], critical C5, [P8], passing P8, [P9], [P10]
+  30.495 ## s3 {"HTTP": "http://10.92.146.1:8001/s3", "Interval": "1s", "Timeout": "1s", "SuccessBeforePassing": 3} -> 200
+  30.495      +0.001 critical, '' (http, 1s, 1s)
+  30.495      +0.342 passing, 'HTTP GET http://10.92.146.1:8001/s3: 200 OK Output: P1'
+  30.495      +1.334 passing, 'HTTP GET http://10.92.146.1:8001/s3: 200 OK Output: P2'
+  30.495      +2.345 passing, 'HTTP GET http://10.92.146.1:8001/s3: 200 OK Output: P3'
+  30.495      +3.373 passing, 'HTTP GET http://10.92.146.1:8001/s3: 200 OK Output: P4'
+  30.495      +6.967 critical, 'HTTP GET http://10.92.146.1:8001/s3: 500 Internal Server Error Output: C5'
+  30.495      +7.562 passing, 'HTTP GET http://10.92.146.1:8001/s3: 200 OK Output: P8'
+  30.495 ## s3-broken {'SuccessBeforePassing': 3} answers P P C P P W P P P -> 200
+  30.495    [answer] and what the agent said then: critical '', [P1], passing P1, [P2], passing P2, [C3], critical C3, [P4], [P5], [W6], warning W6, [P7], passing P7, [P8], passing P8, [P9], passing P9, [P10], [P11]
+  30.495 ## s3-warn {'SuccessBeforePassing': 3} answers W P P C W P P P -> 200
+  30.495    [answer] and what the agent said then: critical '', [W1], warning W1, [P2], passing P2, [P3], passing P3, [C4], [W5], [P6], critical C4, [P7], passing P7, [P8], passing P8, [P9], [P10]
+  30.495 ## c1 {'FailuresBeforeCritical': 1} answers P C P -> 200
+  30.495    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], critical C2, passing P3, [P3]
+  30.495 ## c2 {'FailuresBeforeCritical': 2} answers P C C P C P C C -> 200
+  30.496    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], [C3], critical C3, [P4], passing P4, [C5], [P6], passing P6, [C7], [C8], critical C8, [C9], [C10], [C11]
+  30.496 ## c3 {'FailuresBeforeCritical': 3} answers P C C C C P C C C -> 200
+  30.496    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], [C3], [C4], critical C4, [C5], [P6], critical C5, passing P6, [C7], [C8], [C9], critical C9, [C10], [C11], [C12], [C13]
+  30.496 ## c3 {"HTTP": "http://10.92.146.1:8001/c3", "Interval": "1s", "Timeout": "1s", "FailuresBeforeCritical": 3} -> 200
+  30.496      +0.018 critical, '' (http, 1s, 1s)
+  30.496      +0.090 passing, 'HTTP GET http://10.92.146.1:8001/c3: 200 OK Output: P1'
+  30.496      +3.088 critical, 'HTTP GET http://10.92.146.1:8001/c3: 500 Internal Server Error Output: C4'
+  30.496      +6.908 critical, 'HTTP GET http://10.92.146.1:8001/c3: 500 Internal Server Error Output: C5'
+  30.496      +7.443 passing, 'HTTP GET http://10.92.146.1:8001/c3: 200 OK Output: P6'
+  30.496     +10.004 critical, 'HTTP GET http://10.92.146.1:8001/c3: 500 Internal Server Error Output: C9'
+  30.496 ## c3-broken {'FailuresBeforeCritical': 3} answers P C C P C C W C C C -> 200
+  30.496    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], [C3], [P4], passing P4, [C5], [C6], [W7], warning W7, [C8], [C9], [C10], critical C10, [C11], [C12], [C13], [C14], [C15], [C16]
+  30.496 ## c3-warn {'FailuresBeforeCritical': 3} answers P W C C C W W C C C -> 200
+  30.496    [answer] and what the agent said then: critical '', [P1], passing P1, [W2], warning W2, [C3], [C4], [C5], critical C5, [W6], warning W6, warning W7, [W7], [C8], [C9], [C10], critical C10, [C11], [C12], [C13], [C14]
+  30.496 ## c3-first {'FailuresBeforeCritical': 3} answers C C C C -> 200
+  30.496    [answer] and what the agent said then: critical '', [C1], critical C1, [C2], critical C2, critical C3, [C3], [C4], [C5]
+  30.496 ## c3-first {"HTTP": "http://10.92.146.1:8001/c3-first", "Interval": "1s", "Timeout": "1s", "FailuresBeforeCritical": 3} -> 200
+  30.496      +0.016 critical, '' (http, 1s, 1s)
+  30.496      +0.523 critical, 'HTTP GET http://10.92.146.1:8001/c3-first: 500 Internal Server Error Output: C1'
+  30.496      +1.517 critical, 'HTTP GET http://10.92.146.1:8001/c3-first: 500 Internal Server Error Output: C2'
+  30.496      +2.521 critical, 'HTTP GET http://10.92.146.1:8001/c3-first: 500 Internal Server Error Output: C3'
+  30.496      +6.872 critical, 'HTTP GET http://10.92.146.1:8001/c3-first: 500 Internal Server Error Output: C4'
+  30.496 ## c3-first-warn {'FailuresBeforeCritical': 3} answers W W W W C C C -> 200
+  30.497    [answer] and what the agent said then: critical '', [W1], warning W1, [W2], warning W2, [W3], warning W3, [W4], [C5], [C6], warning W4, [C7], critical C7, [C8], [C9]
+  30.497 ## w1 {'FailuresBeforeWarning': 1} answers P C C P -> 400 Invalid check: FailuresBeforeWarning can't be higher than FailuresBeforeCritical
+  30.497 ## w2 {'FailuresBeforeWarning': 2} answers P C C C C -> 400 Invalid check: FailuresBeforeWarning can't be higher than FailuresBeforeCritical
+  30.497 ## w2-warn {'FailuresBeforeWarning': 2} answers P W W W W -> 400 Invalid check: FailuresBeforeWarning can't be higher than FailuresBeforeCritical
+  30.497 ## w0-c3 {'FailuresBeforeWarning': 0, 'FailuresBeforeCritical': 3} answers P C C C C -> 200
+  30.497    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], [C3], [C4], [C5], critical C4, critical C5, [C6], [C7]
+  30.497 ## w1-c3 {'FailuresBeforeWarning': 1, 'FailuresBeforeCritical': 3} answers P C C C C P -> 200
+  30.497    [answer] and what the agent said then: critical '', [P1], passing P1, warning C2, [C2], [C3], warning C3, [C4], critical C4, [C5], critical C5, [P6], passing P6
+  30.497 ## w2-c4 {'FailuresBeforeWarning': 2, 'FailuresBeforeCritical': 4} answers P C C C C C P C C C C -> 200
+  30.497    [answer] and what the agent said then: critical '', passing P1, [P1], [C2], [C3], warning C3, [C4], [C5], warning C4, critical C5, [C6], critical C6, [P7], passing P7, [C8], [C9], warning C9, [C10], warning C10, [C11], critical C11, [C12], [C13]
+  30.497 ## w2-c4 {"HTTP": "http://10.92.146.1:8001/w2-c4", "Interval": "1s", "Timeout": "1s", "FailuresBeforeWarning": 2, "FailuresBeforeCritical": 4} -> 200
+  30.497      +0.022 critical, '' (http, 1s, 1s)
+  30.497      +0.975 passing, 'HTTP GET http://10.92.146.1:8001/w2-c4: 200 OK Output: P1'
+  30.497      +2.985 warning, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C3'
+  30.497      +6.806 warning, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C4'
+  30.497      +7.340 critical, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C5'
+  30.497      +7.886 critical, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C6'
+  30.497      +8.886 passing, 'HTTP GET http://10.92.146.1:8001/w2-c4: 200 OK Output: P7'
+  30.497     +10.899 warning, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C9'
+  30.497     +11.882 warning, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C10'
+  30.497     +12.894 critical, 'HTTP GET http://10.92.146.1:8001/w2-c4: 500 Internal Server Error Output: C11'
+  30.497 ## w2-c4-warn {'FailuresBeforeWarning': 2, 'FailuresBeforeCritical': 4} answers P W W W W W W C C C C C -> 200
+  30.498    [answer] and what the agent said then: critical '', [P1], passing P1, [W2], warning W2, [W3], warning W3, [W4], [W5], warning W4, warning W5, [W6], warning W6, [W7], warning W7, [C8], [C9], warning C9, [C10], warning C10, [C11], critical C11, [C12], critical C12, [C13]
+  30.498 ## w2-c4-mixed {'FailuresBeforeWarning': 2, 'FailuresBeforeCritical': 4} answers P C W C W C W C C -> 200
+  30.498    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], [W3], warning W3, [C4], [W5], [C6], [W7], warning W5, warning W7, [C8], [C9], warning C9, [C10], [C11], critical C9, [C12]
+  30.498 ## w3-c3 {'FailuresBeforeWarning': 3, 'FailuresBeforeCritical': 3} answers P C C C C -> 200
+  30.498    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], [C3], [C4], [C5], critical C4, critical C5, [C6], [C7]
+  30.498 ## w3-c1 {'FailuresBeforeWarning': 3, 'FailuresBeforeCritical': 1} answers P C C C C -> 400 Invalid check: FailuresBeforeWarning can't be higher than FailuresBeforeCritical
+  30.498 ## w4-c2 {'FailuresBeforeWarning': 4, 'FailuresBeforeCritical': 2} answers P C C C C C -> 400 Invalid check: FailuresBeforeWarning can't be higher than FailuresBeforeCritical
+  30.498 ## all {'SuccessBeforePassing': 2, 'FailuresBeforeWarning': 2, 'FailuresBeforeCritical': 3} answers P P C C C C P P P C P C P -> 200
+  30.498    [answer] and what the agent said then: critical '', [P1], passing P1, [P2], passing P2, [C3], [C4], [C5], warning C4, critical C5, [C6], critical C6, [P7], [P8], passing P8, [P9], passing P9, [C10], [P11], [C12], [P13], [P14], passing P13, [P15], [P16], [P17]
+  30.498 ## minus {'SuccessBeforePassing': -1} answers P C P -> 200
+  30.499    [answer] and what the agent said then: critical '', passing P1, [P1], critical C2, [C2], [P3], passing P3
+  30.499 ## c-minus {'FailuresBeforeCritical': -1} answers P C P -> 400 Invalid check: FailuresBeforeWarning can't be higher than FailuresBeforeCritical
+  30.499 ## w-minus {'FailuresBeforeWarning': -1, 'FailuresBeforeCritical': 2} answers P C C C -> 200
+  30.499    [answer] and what the agent said then: critical '', [P1], passing P1, [C2], warning C2, [C3], critical C3, critical C4, [C4]
+  30.499 ## from-passing {'FailuresBeforeCritical': 3, 'Status': 'passing'} answers C C C C -> 200
+  30.499    [answer] and what the agent said then: passing '', [C1], critical C1, [C2], critical C2, [C3], critical C3, [C4], [C5]
+  30.499 ## from-warning {'FailuresBeforeCritical': 3, 'Status': 'warning'} answers C C C C -> 200
+  30.499    [answer] and what the agent said then: warning '', [C1], critical C1, [C2], critical C2, [C3], critical C3, [C4], [C5]
+  30.499 ## from-passing-s {'SuccessBeforePassing': 3, 'Status': 'passing'} answers P C P P P P -> 200
+  30.499    [answer] and what the agent said then: passing '', [P1], passing P1, [C2], critical C2, [P3], [P4], [P5], passing P5, [P6], passing P6, [P7], [P8]
+  30.499 ## from-passing-w {'FailuresBeforeWarning': 2, 'FailuresBeforeCritical': 4, 'Status': 'passing'} answers C C C C C -> 200
+  30.500    [answer] and what the agent said then: passing '', [C1], critical C1, [C2], critical C2, [C3], critical C3, [C4], critical C4, [C5], critical C5
+  30.500 ## bodies {'FailuresBeforeCritical': 3} answers P P C C C P P -> 200
+  30.500    [answer] and what the agent said then: critical '', [P1], passing P1, [P2], passing P2, [C3], [C4], [C5], critical C5, [P6], passing P6, [P7], passing P7, [P8], [P9]
+  30.500 ## bodies {"HTTP": "http://10.92.146.1:8001/bodies", "Interval": "1s", "Timeout": "1s", "FailuresBeforeCritical": 3} -> 200
+  30.500      -0.007 critical, '' (http, 1s, 1s)
+  30.500      +0.396 passing, 'HTTP GET http://10.92.146.1:8001/bodies: 200 OK Output: P1'
+  30.500      +1.418 passing, 'HTTP GET http://10.92.146.1:8001/bodies: 200 OK Output: P2'
+  30.500      +7.192 critical, 'HTTP GET http://10.92.146.1:8001/bodies: 500 Internal Server Error Output: C5'
+  30.500      +7.738 passing, 'HTTP GET http://10.92.146.1:8001/bodies: 200 OK Output: P6'
+  30.500      +8.739 passing, 'HTTP GET http://10.92.146.1:8001/bodies: 200 OK Output: P7'
+  30.500 ## g-c3 {"GRPC": "10.92.146.1:8010/g-c3", "Interval": "1s", "FailuresBeforeCritical": 3} -> 200
+  30.500      +0.014 critical, '' (grpc, 1s, 0s)
+  30.500      +0.526 passing, 'gRPC check 10.92.146.1:8010/g-c3: success'
+  30.500      +6.639 critical, 'gRPC 10.92.146.1:8010/g-c3 serving status: NOT_SERVING'
+  30.500 ## g-s3 {"GRPC": "10.92.146.1:8010/g-s3", "Interval": "1s", "SuccessBeforePassing": 3} -> 200
+  30.500      +0.003 critical, '' (grpc, 1s, 0s)
+  30.500      +0.549 passing, 'gRPC check 10.92.146.1:8010/g-s3: success'
+  30.500 ## tcp-s3 {"Interval": "1s", "Timeout": "1s", "TCP": "10.92.146.1:8003", "SuccessBeforePassing": 3} -> 200
+  30.500      +0.030 critical, '' (tcp, 1s, 1s)
+  30.500      +0.074 passing, 'TCP connect 10.92.146.1:8003: Success'
+  30.500 ## tcp-c3 {"Interval": "1s", "Timeout": "1s", "TCP": "10.92.146.1:8009", "FailuresBeforeCritical": 3, "Status": "passing"} -> 200
+  30.500      +0.015 passing, '' (tcp, 1s, 1s)
+  30.500      +0.702 critical, 'dial tcp 10.92.146.1:8009: connect: connection refused'
+  30.500 ## udp-c3 {"Interval": "1s", "Timeout": "1s", "UDP": "10.92.146.1:8009", "FailuresBeforeCritical": 3, "Status": "passing"} -> 200
+  30.500      -0.001 passing, '' (udp, 1s, 1s)
+  30.500      +0.800 critical, 'read udp 10.92.146.11:42686->10.92.146.1:8009: read: connection refused'
+  30.500      +1.815 critical, 'read udp 10.92.146.11:53211->10.92.146.1:8009: read: connection refused'
+  30.500      +2.808 critical, 'read udp 10.92.146.11:36580->10.92.146.1:8009: read: connection refused'
+  30.500      +6.590 critical, 'read udp 10.92.146.11:55973->10.92.146.1:8009: read: connection refused'
+  30.500      +7.124 critical, 'read udp 10.92.146.11:53346->10.92.146.1:8009: read: connection refused'
+  30.500      +7.624 critical, 'read udp 10.92.146.11:43322->10.92.146.1:8009: read: connection refused'
+  30.500      +8.633 critical, 'read udp 10.92.146.11:46139->10.92.146.1:8009: read: connection refused'
+  30.500      +9.609 critical, 'read udp 10.92.146.11:56361->10.92.146.1:8009: read: connection refused'
+  30.500     +10.635 critical, 'read udp 10.92.146.11:34726->10.92.146.1:8009: read: connection refused'
+  30.500     +11.628 critical, 'read udp 10.92.146.11:46678->10.92.146.1:8009: read: connection refused'
+  30.500     +12.641 critical, 'read udp 10.92.146.11:55021->10.92.146.1:8009: read: connection refused'
+  30.500     +13.630 critical, 'read udp 10.92.146.11:34264->10.92.146.1:8009: read: connection refused'
+  30.500     +14.630 critical, 'read udp 10.92.146.11:48221->10.92.146.1:8009: read: connection refused'
+  30.500     +15.634 critical, 'read udp 10.92.146.11:33144->10.92.146.1:8009: read: connection refused'
+  30.500     +16.618 critical, 'read udp 10.92.146.11:58187->10.92.146.1:8009: read: connection refused'
+  30.500     +17.636 critical, 'read udp 10.92.146.11:38450->10.92.146.1:8009: read: connection refused'
+  30.500 ## h2-c3 {"Interval": "1s", "Timeout": "1s", "H2PING": "10.92.146.1:8009", "FailuresBeforeCritical": 3, "Status": "passing"} -> 200
+  30.500      +0.028 passing, '' (h2ping, 1s, 1s)
+  30.500      +0.103 critical, 'Failed to dial to 10.92.146.1:8009: dial tcp 10.92.146.1:8009: connect: connection refused'
+  30.500 ## ttl {"TTL": "60s", "SuccessBeforePassing": 2, "FailuresBeforeCritical": 2} -> 200
+  30.500      +0.013 critical, '' (ttl, 0s, 0s)
+  30.500      +0.445 passing, 'pass'
+  30.500      +1.243 critical, 'fail'
+  30.500      +2.088 passing, 'pass'
+  30.500 ## refused-text {"HTTP": "http://10.92.146.1:8009/", "Interval": "1s", "SuccessBeforePassing": "3"} -> 400 Request decode failed: json: cannot unmarshal string into Go struct field .Alias.SuccessBeforePassing of type int
+  30.582    log s1 [DEBUG] agent: Check status updated: check=s3 status=passing
+  31.011 load 13.79, a sleep of 100 ms late by up to 2 ms

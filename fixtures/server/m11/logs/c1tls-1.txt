@@ -1,0 +1,191 @@
+  20.026 load 12.16, a sleep of 100 ms late by up to 3 ms
+  20.186 == agent on
+  24.719 ## http {"HTTP": "https://10.92.134.1:8002/http", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      -0.002 critical, '' (http, 2s, 2s)
+  24.719      +0.423 passing, 'HTTP GET https://10.92.134.1:8002/http: 200 OK Output: x'
+  24.719       target: None TLSv1.3 ALPN http/1.1, shows a certificate target.test
+  24.719 ## http-name {"HTTP": "https://10.92.134.1:8002/http-name", "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.040 critical, '' (http, 2s, 2s)
+  24.719      +1.967 passing, 'HTTP GET https://10.92.134.1:8002/http-name: 200 OK Output: x'
+  24.719       target: target.test TLSv1.3 ALPN http/1.1, shows a certificate target.test
+  24.719 ## http-wrong {"HTTP": "https://10.92.134.1:8002/http-wrong", "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.022 critical, '' (http, 2s, 2s)
+  24.719      +0.873 critical, 'Get "https://10.92.134.1:8002/http-wrong": tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  24.719 ## http-skip {"HTTP": "https://10.92.134.1:8002/http-skip", "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.001 critical, '' (http, 2s, 2s)
+  24.719      +1.440 passing, 'HTTP GET https://10.92.134.1:8002/http-skip: 200 OK Output: x'
+  24.719       target: None TLSv1.3 ALPN http/1.1, shows a certificate target.test
+  24.719 ## grpc {"GRPC": "10.92.134.1:8011/grpc", "GRPCUseTLS": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.045 critical, '' (grpc, 2s, 2s)
+  24.719      +1.690 passing, 'gRPC check 10.92.134.1:8011/grpc: success'
+  24.719       target: None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.719 ## grpc-name {"GRPC": "10.92.134.1:8011/grpc-name", "GRPCUseTLS": true, "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.028 critical, '' (grpc, 2s, 2s)
+  24.719      +0.657 passing, 'gRPC check 10.92.134.1:8011/grpc-name: success'
+  24.719       target: target.test TLSv1.3 ALPN h2, shows a certificate target.test
+  24.719 ## grpc-wrong {"GRPC": "10.92.134.1:8011/grpc-wrong", "GRPCUseTLS": true, "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      -0.001 critical, '' (grpc, 2s, 2s)
+  24.719      +1.376 critical, 'rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test"'
+  24.719 ## grpc-skip {"GRPC": "10.92.134.1:8011/grpc-skip", "GRPCUseTLS": true, "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.055 critical, '' (grpc, 2s, 2s)
+  24.719      +1.361 passing, 'gRPC check 10.92.134.1:8011/grpc-skip: success'
+  24.719       target: None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.719 ## h2 {"H2PING": "10.92.134.1:8011", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.045 critical, '' (h2ping, 2s, 2s)
+  24.719      +2.058 passing, 'HTTP2 ping was successful'
+  24.719 ## h2-name {"H2PING": "10.92.134.1:8011", "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      -0.001 critical, '' (h2ping, 2s, 2s)
+  24.719      +0.663 passing, 'HTTP2 ping was successful'
+  24.719 ## h2-wrong {"H2PING": "10.92.134.1:8011", "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.007 critical, '' (h2ping, 2s, 2s)
+  24.719      +0.933 critical, 'Failed to dial to 10.92.134.1:8011: tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  24.719 ## h2-skip {"H2PING": "10.92.134.1:8011", "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      -0.053 critical, '' (h2ping, 2s, 2s)
+  24.719      +0.978 passing, 'HTTP2 ping was successful'
+  24.719 ## tcp {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      -0.002 critical, '' (tcp, 2s, 2s)
+  24.719      +1.898 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  24.719 ## tcp-name {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.719      +0.019 critical, '' (tcp, 2s, 2s)
+  24.719      +1.689 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  24.720 ## tcp-wrong {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  24.720      +0.042 critical, '' (tcp, 2s, 2s)
+  24.720      +1.494 critical, 'tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  24.720 ## tcp-skip {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  24.720      +0.030 critical, '' (tcp, 2s, 2s)
+  24.720      +1.048 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  24.720       port 8011: preface, target.test TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, target.test TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, target.test TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, target.test TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  24.720       port 8011: preface, None TLSv1.3 ALPN h2, shows a certificate target.test
+  25.460 == agent off
+  29.718 ## http {"HTTP": "https://10.92.134.1:8002/http", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.049 critical, '' (http, 2s, 2s)
+  29.718      +1.447 critical, 'Get "https://10.92.134.1:8002/http": tls: failed to verify certificate: x509: certificate signed by unknown authority'
+  29.718 ## http-name {"HTTP": "https://10.92.134.1:8002/http-name", "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.037 critical, '' (http, 2s, 2s)
+  29.718      +1.079 critical, 'Get "https://10.92.134.1:8002/http-name": tls: failed to verify certificate: x509: certificate signed by unknown authority'
+  29.718 ## http-wrong {"HTTP": "https://10.92.134.1:8002/http-wrong", "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.022 critical, '' (http, 2s, 2s)
+  29.718      +1.230 critical, 'Get "https://10.92.134.1:8002/http-wrong": tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  29.718 ## http-skip {"HTTP": "https://10.92.134.1:8002/http-skip", "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      -0.001 critical, '' (http, 2s, 2s)
+  29.718      +1.595 passing, 'HTTP GET https://10.92.134.1:8002/http-skip: 200 OK Output: x'
+  29.718       target: None TLSv1.3 ALPN http/1.1
+  29.718 ## grpc {"GRPC": "10.92.134.1:8011/grpc", "GRPCUseTLS": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.045 critical, '' (grpc, 2s, 2s)
+  29.718      +0.426 critical, 'rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority"'
+  29.718 ## grpc-name {"GRPC": "10.92.134.1:8011/grpc-name", "GRPCUseTLS": true, "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.029 critical, '' (grpc, 2s, 2s)
+  29.718      +0.791 critical, 'rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority"'
+  29.718 ## grpc-wrong {"GRPC": "10.92.134.1:8011/grpc-wrong", "GRPCUseTLS": true, "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.019 critical, '' (grpc, 2s, 2s)
+  29.718      +1.432 critical, 'rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test"'
+  29.718 ## grpc-skip {"GRPC": "10.92.134.1:8011/grpc-skip", "GRPCUseTLS": true, "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      -0.002 critical, '' (grpc, 2s, 2s)
+  29.718      +1.334 passing, 'gRPC check 10.92.134.1:8011/grpc-skip: success'
+  29.718       target: None TLSv1.3 ALPN h2
+  29.718 ## h2 {"H2PING": "10.92.134.1:8011", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.040 critical, '' (h2ping, 2s, 2s)
+  29.718      +0.363 critical, 'Failed to dial to 10.92.134.1:8011: tls: failed to verify certificate: x509: certificate signed by unknown authority'
+  29.718 ## h2-name {"H2PING": "10.92.134.1:8011", "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.027 critical, '' (h2ping, 2s, 2s)
+  29.718      +0.190 critical, 'Failed to dial to 10.92.134.1:8011: tls: failed to verify certificate: x509: certificate signed by unknown authority'
+  29.718 ## h2-wrong {"H2PING": "10.92.134.1:8011", "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.014 critical, '' (h2ping, 2s, 2s)
+  29.718      +1.668 critical, 'Failed to dial to 10.92.134.1:8011: tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  29.718 ## h2-skip {"H2PING": "10.92.134.1:8011", "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.002 critical, '' (h2ping, 2s, 2s)
+  29.718      +0.219 passing, 'HTTP2 ping was successful'
+  29.718 ## tcp {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.039 critical, '' (tcp, 2s, 2s)
+  29.718      +1.578 critical, 'tls: failed to verify certificate: x509: certificate signed by unknown authority'
+  29.718 ## tcp-name {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.020 critical, '' (tcp, 2s, 2s)
+  29.718      +1.674 critical, 'tls: failed to verify certificate: x509: certificate signed by unknown authority'
+  29.718 ## tcp-wrong {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      -0.000 critical, '' (tcp, 2s, 2s)
+  29.718      +1.221 critical, 'tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  29.718 ## tcp-skip {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  29.718      +0.036 critical, '' (tcp, 2s, 2s)
+  29.718      +1.345 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  29.718       port 8011: preface, None TLSv1.3 ALPN h2
+  29.718       port 8011: preface, None TLSv1.3 ALPN h2
+  29.718       port 8011: preface, None TLSv1.3 ALPN h2
+  29.718       port 8011: preface, None TLSv1.3 ALPN h2
+  30.072 load 15.15, a sleep of 100 ms late by up to 7 ms
+  30.440 == agent ca
+  34.700 ## http {"HTTP": "https://10.92.134.1:8002/http", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.031 critical, '' (http, 2s, 2s)
+  34.700      +0.387 passing, 'HTTP GET https://10.92.134.1:8002/http: 200 OK Output: x'
+  34.700       target: None TLSv1.3 ALPN http/1.1
+  34.700 ## http-name {"HTTP": "https://10.92.134.1:8002/http-name", "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.013 critical, '' (http, 2s, 2s)
+  34.700      +0.600 passing, 'HTTP GET https://10.92.134.1:8002/http-name: 200 OK Output: x'
+  34.700       target: target.test TLSv1.3 ALPN http/1.1
+  34.700 ## http-wrong {"HTTP": "https://10.92.134.1:8002/http-wrong", "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.002 critical, '' (http, 2s, 2s)
+  34.700      +0.358 critical, 'Get "https://10.92.134.1:8002/http-wrong": tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  34.700 ## http-skip {"HTTP": "https://10.92.134.1:8002/http-skip", "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.046 critical, '' (http, 2s, 2s)
+  34.700      +0.337 passing, 'HTTP GET https://10.92.134.1:8002/http-skip: 200 OK Output: x'
+  34.700       target: None TLSv1.3 ALPN http/1.1
+  34.700 ## grpc {"GRPC": "10.92.134.1:8011/grpc", "GRPCUseTLS": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.031 critical, '' (grpc, 2s, 2s)
+  34.700      +2.040 passing, 'gRPC check 10.92.134.1:8011/grpc: success'
+  34.700       target: None TLSv1.3 ALPN h2
+  34.700 ## grpc-name {"GRPC": "10.92.134.1:8011/grpc-name", "GRPCUseTLS": true, "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.018 critical, '' (grpc, 2s, 2s)
+  34.700      +1.651 passing, 'gRPC check 10.92.134.1:8011/grpc-name: success'
+  34.700       target: target.test TLSv1.3 ALPN h2
+  34.700 ## grpc-wrong {"GRPC": "10.92.134.1:8011/grpc-wrong", "GRPCUseTLS": true, "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      -0.001 critical, '' (grpc, 2s, 2s)
+  34.700      +1.357 critical, 'rpc error: code = Unavailable desc = connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test"'
+  34.700 ## grpc-skip {"GRPC": "10.92.134.1:8011/grpc-skip", "GRPCUseTLS": true, "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.050 critical, '' (grpc, 2s, 2s)
+  34.700      +1.291 passing, 'gRPC check 10.92.134.1:8011/grpc-skip: success'
+  34.700       target: None TLSv1.3 ALPN h2
+  34.700 ## h2 {"H2PING": "10.92.134.1:8011", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.029 critical, '' (h2ping, 2s, 2s)
+  34.700      +0.759 passing, 'HTTP2 ping was successful'
+  34.700 ## h2-name {"H2PING": "10.92.134.1:8011", "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.017 critical, '' (h2ping, 2s, 2s)
+  34.700      +0.640 passing, 'HTTP2 ping was successful'
+  34.700 ## h2-wrong {"H2PING": "10.92.134.1:8011", "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.000 critical, '' (h2ping, 2s, 2s)
+  34.700      +1.625 critical, 'Failed to dial to 10.92.134.1:8011: tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  34.700 ## h2-skip {"H2PING": "10.92.134.1:8011", "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.051 critical, '' (h2ping, 2s, 2s)
+  34.700      +0.770 passing, 'HTTP2 ping was successful'
+  34.700 ## tcp {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.036 critical, '' (tcp, 2s, 2s)
+  34.700      +0.541 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  34.700 ## tcp-name {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSServerName": "target.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.021 critical, '' (tcp, 2s, 2s)
+  34.700      +1.423 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  34.700 ## tcp-wrong {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSServerName": "wrong.test", "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.001 critical, '' (tcp, 2s, 2s)
+  34.700      +0.506 critical, 'tls: failed to verify certificate: x509: certificate is valid for target.test, not wrong.test'
+  34.700 ## tcp-skip {"TCP": "10.92.134.1:8011", "TCPUseTLS": true, "TLSSkipVerify": true, "Interval": "2s", "Timeout": "2s"} -> 200
+  34.700      +0.042 critical, '' (tcp, 2s, 2s)
+  34.700      +1.276 passing, 'TCP+TLS connect 10.92.134.1:8011: Success'
+  34.701       port 8011: preface, target.test TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, target.test TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, target.test TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2
+  34.701       port 8011: preface, target.test TLSv1.3 ALPN h2
+  34.701       port 8011: preface, None TLSv1.3 ALPN h2

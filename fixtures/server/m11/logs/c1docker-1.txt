@@ -1,0 +1,114 @@
+  13.777 == d1, DOCKER_HOST answers
+  13.785    log d1 [DEBUG] agent: created docker client: host=tcp://10.92.135.1:8030
+  15.555    log d1 [DEBUG] agent: Check failed: check=exit-127 exit_code=127
+  15.626    log d1 [DEBUG] agent: Check failed: check=stopped error="create exec failed since container stopped is paused or stopped"
+  15.683    log d1 [DEBUG] agent: Check failed: check=exit-2 exit_code=2
+  15.878    log d1 [DEBUG] agent: Check failed: check=exit-1 exit_code=1
+  16.605    log d1 [DEBUG] agent: Check failed: check=missing error="create exec failed for unknown container missing"
+  18.629    log d1 [DEBUG] agent: Check failed: check=stopped error="create exec failed since container stopped is paused or stopped"
+  18.650    log d1 [DEBUG] agent: Check failed: check=exit-127 exit_code=127
+  18.822    log d1 [DEBUG] agent: Check failed: check=exit-2 exit_code=2
+  18.971    log d1 [DEBUG] agent: Check failed: check=exit-1 exit_code=1
+  19.609    log d1 [DEBUG] agent: Check failed: check=missing error="create exec failed for unknown container missing"
+  21.632    log d1 [DEBUG] agent: Check failed: check=stopped error="create exec failed since container stopped is paused or stopped"
+  22.074 load 16.93, a sleep of 100 ms late by up to 2 ms
+  32.090 load 16.01, a sleep of 100 ms late by up to 1 ms
+  42.106 load 15.15, a sleep of 100 ms late by up to 1 ms
+  48.979 ## exit-0 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-0", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.043 critical, '' (docker, 3s, 2s)
+  48.979      +2.409 passing, '\x01\x00\x00\x00\x00\x00\x00\x0eout of exit-0\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## exit-1 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-1", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.028 critical, '' (docker, 3s, 2s)
+  48.979      +2.120 warning, '\x01\x00\x00\x00\x00\x00\x00\x0eout of exit-1\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## exit-2 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-2", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.014 critical, '' (docker, 3s, 2s)
+  48.979      +1.888 critical, '\x01\x00\x00\x00\x00\x00\x00\x0eout of exit-2\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## exit-127 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-127", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.001 critical, '' (docker, 3s, 2s)
+  48.979      +1.765 critical, '\x01\x00\x00\x00\x00\x00\x00\x10out of exit-127\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## late-1 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "late-1", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.046 critical, '' (docker, 3s, 2s)
+  48.979      +2.634 passing, '\x01\x00\x00\x00\x00\x00\x00\x0eout of late-1\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## late-4 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "late-4", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.035 critical, '' (docker, 3s, 2s)
+  48.979      +6.734 passing, '\x01\x00\x00\x00\x00\x00\x00\x0eout of late-4\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## missing {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "missing", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.020 critical, '' (docker, 3s, 2s)
+  48.979      +2.769 critical, 'create exec failed for unknown container missing'
+  48.979 ## stopped {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "stopped", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.005 critical, '' (docker, 3s, 2s)
+  48.979      +1.764 critical, 'create exec failed since container stopped is paused or stopped'
+  48.979 ## big {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "big", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.047 critical, '' (docker, 3s, 2s)
+  48.979      +1.968 passing, 4128 bytes: 'Captured 4096 of 8020 bytes\n...\n489\n0000490\n0000491\n0000492\n0000493\n0000494\n0000495\n0000496\n0000497\n0000498\n0000499\n0000500\n0000501\n0000502\n0000503\n0000504\n0000505\n0000506\n0000507\n0000508\n0000509\n0000510\n0000511\n0000512\n0000513\n0000514\n0000515\n000051' ... '00970\n0000971\n0000972\n0000973\n0000974\n0000975\n0000976\n0000977\n0000978\n0000979\n0000980\n0000981\n0000982\n0000983\n0000984\n0000985\n0000986\n0000987\n0000988\n0000989\n0000990\n0000991\n0000992\n0000993\n0000994\n0000995\n0000996\n0000997\n0000998\n0000999\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## running {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "running", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      +0.036 critical, '' (docker, 3s, 2s)
+  48.979      +3.006 passing, '\x01\x00\x00\x00\x00\x00\x00\x0fout of running\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## shell {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-0", "ScriptArgs": ["check", "it now"], "Shell": "/bin/bash"} -> 200
+  48.979      +0.024 critical, '' (docker, 3s, 2s)
+  48.979      +2.770 passing, '\x01\x00\x00\x00\x00\x00\x00\x0eout of exit-0\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## no-args {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-0"} -> 400 Invalid check: TTL must be > 0 for TTL checks
+  48.979 ## max-10 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "big", "ScriptArgs": ["check", "it now"], "OutputMaxSize": 10} -> 200
+  48.979      +0.008 critical, '' (docker, 3s, 2s)
+  48.979      +0.978 passing, 4128 bytes: 'Captured 4096 of 8020 bytes\n...\n489\n0000490\n0000491\n0000492\n0000493\n0000494\n0000495\n0000496\n0000497\n0000498\n0000499\n0000500\n0000501\n0000502\n0000503\n0000504\n0000505\n0000506\n0000507\n0000508\n0000509\n0000510\n0000511\n0000512\n0000513\n0000514\n0000515\n000051' ... '00970\n0000971\n0000972\n0000973\n0000974\n0000975\n0000976\n0000977\n0000978\n0000979\n0000980\n0000981\n0000982\n0000983\n0000984\n0000985\n0000986\n0000987\n0000988\n0000989\n0000990\n0000991\n0000992\n0000993\n0000994\n0000995\n0000996\n0000997\n0000998\n0000999\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## no-timeout {"Interval": "3s", "DockerContainerID": "late-15", "ScriptArgs": ["check", "it now"]} -> 200
+  48.979      -0.007 critical, '' (docker, 3s, 0s)
+  48.979     +15.635 passing, '\x01\x00\x00\x00\x00\x00\x00\x0fout of late-15\n\x02\x00\x00\x00\x00\x00\x00\x04err\n'
+  48.979 ## with-http {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-1", "ScriptArgs": ["check", "it now"], "HTTP": "http://10.92.135.1:8009/"} -> 200
+  48.979      +0.031 critical, '' (http, 3s, 2s)
+  48.979      +1.004 critical, 'Get "http://10.92.135.1:8009/": dial tcp 10.92.135.1:8009: connect: connection refused'
+  48.980       docker: ["POST /containers/big/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-big/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-big/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["POST /containers/late-15/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-late-15/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["POST /containers/late-1/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-late-1/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["POST /containers/exit-127/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-exit-127/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-exit-127/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["POST /containers/stopped/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /containers/exit-2/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-exit-2/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-exit-2/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["POST /containers/exit-1/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-exit-1/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-exit-1/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["POST /containers/exit-0/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-exit-0/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-exit-0/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["POST /containers/late-4/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-late-4/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-late-1/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["POST /containers/missing/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /containers/running/exec", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"AttachStdin":false,"AttachStdout":true,"AttachStderr":true,"Tty":false,"Cmd":["check","it now"]}
+  48.980       docker: ["POST /exec/id-running/start", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Transfer-Encoding: chunked", "Content-Type: application/json", "Accept-Encoding: gzip"] {"Detach":false,"Tty":true}
+  48.980       docker: ["GET /exec/id-running/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["GET /exec/id-late-4/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  48.980       docker: ["GET /exec/id-late-15/json", "Host: 10.92.135.1:8030", "User-Agent: Go-http-client/1.1", "Accept-Encoding: gzip"]
+  49.100 == d2, DOCKER_HOST not set, no socket
+  49.103    log d2 [DEBUG] agent: created docker client: host=unix:///var/run/docker.sock
+  49.700    log d2 [DEBUG] agent: Check failed: check=exit-0 error="create exec failed for container exit-0: Post \"http://%2Fvar%2Frun%2Fdocker.sock/containers/exit-0/exec\": dial unix /var/run/docker.sock: connect: no such file or directory"
+  52.124 load 14.59, a sleep of 100 ms late by up to 2 ms
+  52.701    log d2 [DEBUG] agent: Check failed: check=exit-0 error="create exec failed for container exit-0: Post \"http://%2Fvar%2Frun%2Fdocker.sock/containers/exit-0/exec\": dial unix /var/run/docker.sock: connect: no such file or directory"
+  55.702    log d2 [DEBUG] agent: Check failed: check=exit-0 error="create exec failed for container exit-0: Post \"http://%2Fvar%2Frun%2Fdocker.sock/containers/exit-0/exec\": dial unix /var/run/docker.sock: connect: no such file or directory"
+  57.115 ## exit-0 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-0", "ScriptArgs": ["check", "it now"]} -> 200
+  57.115      +0.033 critical, '' (docker, 3s, 2s)
+  57.115      +0.619 critical, 'create exec failed for container exit-0: Post "http://%2Fvar%2Frun%2Fdocker.sock/containers/exit-0/exec": dial unix /var/run/docker.sock: connect: no such file or directory'
+  57.193 == d3, DOCKER_HOST refuses
+  57.195    log d3 [DEBUG] agent: created docker client: host=tcp://10.92.135.1:8009
+  58.101    log d3 [DEBUG] agent: Check failed: check=exit-0 error="create exec failed for container exit-0: Post \"http://10.92.135.1:8009/containers/exit-0/exec\": dial tcp 10.92.135.1:8009: connect: connection refused"
+  61.102    log d3 [DEBUG] agent: Check failed: check=exit-0 error="create exec failed for container exit-0: Post \"http://10.92.135.1:8009/containers/exit-0/exec\": dial tcp 10.92.135.1:8009: connect: connection refused"
+  62.135 load 13.95, a sleep of 100 ms late by up to 0 ms
+  64.103    log d3 [DEBUG] agent: Check failed: check=exit-0 error="create exec failed for container exit-0: Post \"http://10.92.135.1:8009/containers/exit-0/exec\": dial tcp 10.92.135.1:8009: connect: connection refused"
+  65.203 ## exit-0 {"Interval": "3s", "Timeout": "2s", "DockerContainerID": "exit-0", "ScriptArgs": ["check", "it now"]} -> 200
+  65.203      +0.002 critical, '' (docker, 3s, 2s)
+  65.203      +0.901 critical, 'create exec failed for container exit-0: Post "http://10.92.135.1:8009/containers/exit-0/exec": dial tcp 10.92.135.1:8009: connect: connection refused'
+  65.366 == OS services over HTTP and in a file
+  65.369 ## os-http {"OSService": "sshd", "Interval": "3s", "Timeout": "2s"} -> 500 not implemented
+  72.154 load 13.17, a sleep of 100 ms late by up to 5 ms
+  76.225    o1 says: 2026-12-31T08:15:17.373Z [INFO]  agent.router: Initializing LAN area manager
+  76.225    o1 says: 2026-12-31T08:15:17.373Z [ERROR] agent: error creating OS Service client: error="not implemented"
+  76.225    o1 says: 2026-12-31T08:15:17.374Z [ERROR] agent: Error starting agent: error="Failed to register check 'os1': not implemented &{os1 os1     []   false map[]   false  false  2s    false sshd  false   0s 0s 0 0 0 0s 4096 {}}"
+  76.225    o1 says: 2026-12-31T08:15:17.374Z [INFO]  agent: Exit code: code=1
+  79.299    checks of o1: 0 no answer: [Errno 113] No route to host
