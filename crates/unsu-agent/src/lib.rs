@@ -1,6 +1,7 @@
 //! The agent: its way to the servers, its local state and anti-entropy; see
 //! `docs/spec/03-architecture.md` section 2.
 
+mod cache;
 mod client;
 mod dial;
 mod files;
@@ -12,7 +13,8 @@ mod store;
 mod sync;
 mod upstream;
 
-pub use client::{Client, NO_ADDRESSES};
+pub use cache::{Ask, Cache, Control, Figures, Hit};
+pub use client::{Client, Failed, NO_ADDRESSES};
 pub use files::check_files;
 pub use local::{Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Service, Source, Target};
 pub use node::{ClientNode, ClientOptions};

@@ -136,6 +136,27 @@ struct Order {
 #[derive(Debug, Default)]
 pub(crate) struct Servers(watch::Sender<Order>);
 
+/// Whether the servers to ask are others than at the last look.
+pub(crate) struct News(watch::Receiver<Order>);
+
+impl News {
+    /// Takes the present ones as seen.
+    pub(crate) fn seen(&mut self) {
+        self.0.borrow_and_update();
+    }
+
+    /// Ends once there are others and there is one.
+    pub(crate) async fn next(&mut self) {
+        while self.0.changed().await.is_ok() {
+            if !self.0.borrow_and_update().servers.is_empty() {
+                return;
+            }
+        }
+        // The agent stops.
+        std::future::pending::<()>().await;
+    }
+}
+
 impl Servers {
     /// `servers` in this order.
     pub(crate) fn fixed(servers: Vec<String>) -> Self {
@@ -167,6 +188,11 @@ impl Servers {
         let mut order = self.0.subscribe();
         // The sender lives as long as `self`.
         let _ = order.wait_for(|order| !order.servers.is_empty()).await;
+    }
+
+    /// A look at whether they change from now on.
+    pub(crate) fn news(&self) -> News {
+        News(self.0.subscribe())
     }
 
     /// Goes on to the next server if `addr` is the one asked now: whoever failed there before

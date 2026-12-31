@@ -194,6 +194,10 @@ pub struct Dns {
     pub recursor_strategy: RecursorStrategy,
     /// `recursor_timeout`, 2 s, for each of them.
     pub recursor_timeout: Duration,
+    /// `use_cache`, false: whether answers come from what the agent keeps.
+    pub use_cache: bool,
+    /// `cache_max_age`, 0: how old that of a prepared query may be (ruling M12-Q4).
+    pub cache_max_age: Duration,
 }
 
 /// `dns_config.recursor_strategy` (config.md §5.5): with which of `recursors` a search begins.
@@ -243,6 +247,8 @@ pub struct HttpConfig {
     /// transaction, or a path that is cleaned to the same key (`/v1/kv/x%2F..%2Fa`), still reaches
     /// it (http-api.md §9.12; ruling M5-Q57).
     pub block_endpoints: Vec<String>,
+    /// `use_cache`, true: whether `?cached` has an effect.
+    pub use_cache: bool,
 }
 
 /// The addresses that begin with the same bits. IPv4 and IPv6 hold nothing of each other, but an
@@ -838,6 +844,8 @@ fn dns(t: &Tree, warnings: &mut Vec<String>) -> Result<Dns, ConfigError> {
         recursors,
         recursor_strategy,
         recursor_timeout,
+        use_cache: on("dns_config.use_cache", false),
+        cache_max_age: t.dur_or("dns_config.cache_max_age", Duration::ZERO)?,
     })
 }
 
@@ -1269,6 +1277,7 @@ pub(crate) fn build(
                 .map(|s| cidr("allow_write_http_from", s))
                 .collect::<Result<_, _>>()?,
             block_endpoints: t.strings("http_config.block_endpoints"),
+            use_cache: t.bool("http_config.use_cache").unwrap_or(true),
         },
         disable_http_unprintable_char_filter: t
             .bool("disable_http_unprintable_char_filter")

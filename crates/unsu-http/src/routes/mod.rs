@@ -15,7 +15,7 @@ pub(crate) mod txn;
 
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
+use axum::http::{HeaderMap, Method, Uri};
 use axum::{Extension, Router};
 use unsu_config::Config;
 use unsu_structs::{QuerySource, ServiceSpecificRequest};
@@ -68,15 +68,6 @@ pub(crate) fn router() -> Router<Api> {
 fn overrule(field: &mut String, given: String) {
     if !given.is_empty() {
         *field = given;
-    }
-}
-
-/// `X-Cache` for `?cached`, on the routes that send it; an error has none (http-api.md §9.5).
-fn add_cache_header(headers: &mut HeaderMap, p: &ReadParams) {
-    if p.cached {
-        // ruling: M5-Q8: there is no cache, so each read is a miss.
-        let name = HeaderName::from_static("x-cache");
-        headers.insert(name, HeaderValue::from_static("MISS"));
     }
 }
 

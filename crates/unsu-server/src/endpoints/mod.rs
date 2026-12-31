@@ -30,7 +30,8 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
-    Class, FORWARDED, LEAVING, Method, NO_LEADER, NO_PATH, ReadOptions, Request, encode_reply,
+    Class, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, LEADER_LOST, LEAVING, Method,
+    NO_LEADER, NO_PATH, NO_ROOM, ReadOptions, Request, TIMED_OUT, encode_reply,
     status_leader_reply, status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
@@ -48,8 +49,8 @@ pub(crate) use health::{Instance, many_checked, with_checks};
 pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
 pub(crate) use read::{LONG_RUN, pause};
-use read::{WithMeta, block, query_meta, wait_time};
-pub use read::{least_wait, longest_wait};
+use read::{WithMeta, block, query_meta};
+pub use read::{least_wait, longest_wait, wait_time};
 
 /// How often a follower sends a call again that the leader puts off (unsu value).
 // ruling: M8-Q20
@@ -474,12 +475,8 @@ impl Server {
             )));
         }
         // ruling: M4c-Q81, Q85: refused, not queued.
-        IpSlot::take(&self.0.blocking_ips, ip, BLOCKING_PER_IP).ok_or_else(|| {
-            // unsu text
-            ErrorReply::from(format!(
-                "more than {BLOCKING_PER_IP} blocking queries forwarded for this address"
-            ))
-        })
+        IpSlot::take(&self.0.blocking_ips, ip, BLOCKING_PER_IP)
+            .ok_or_else(|| ErrorReply::from(FULL_FOR_ADDRESS))
     }
 
     /// Waits until `until` for a write slot of client IP `ip` (rulings M4c-Q110 (amended),
@@ -528,10 +525,7 @@ impl Server {
         until: Instant,
     ) -> Result<impl Future<Output = Option<Forwarded>> + use<>, ErrorReply> {
         let Ok(permit) = Arc::clone(&self.0.detached).try_acquire_owned() else {
-            // unsu text
-            return Err(ErrorReply::from(format!(
-                "more than {DETACHED_MAX} blocking queries forwarded by this server"
-            )));
+            return Err(ErrorReply::from(FULL));
         };
         // The body is at most DETACHED_BODY_MAX, so it fits a u32.
         let bytes = u32::try_from(body.len()).ok().and_then(|n| {
@@ -540,10 +534,7 @@ impl Server {
                 .ok()
         });
         let Some(bytes) = bytes else {
-            // unsu text
-            return Err(ErrorReply::from(format!(
-                "more than {DETACHED_BYTES} bytes of blocking queries forwarded by this server"
-            )));
+            return Err(ErrorReply::from(FULL_OF_BYTES));
         };
         let (server, leader, body) = (self.clone(), leader.clone(), body.to_vec());
         let detached = AbortOnDropHandle::new(tokio::spawn(async move {
@@ -1147,10 +1138,16 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
 
 /// A forwarding failure with Consul's prefix once (`rpc.md` §9.4, ruling M4c-Q60): the
 /// leader's text, which carries it already when the leader answered [`leader_changed`], or
-/// the error's own.
+/// the error's own. One that only says that the leader did not answer has a text that a client agent
+/// knows (ruling M12-Q20).
 fn prefixed(e: CallError) -> ErrorReply {
     let text = match e {
         CallError::Remote(text) => text,
+        CallError::Timeout => TIMED_OUT.to_owned(),
+        CallError::Read(ReadError::OverBudget) => NO_ROOM.to_owned(),
+        CallError::Io(_) | CallError::Read(ReadError::Truncated | ReadError::Io(_)) => {
+            format!("{LEADER_LOST}{e}")
+        }
         other => other.to_string(),
     };
     if text.starts_with(FORWARDED) {
@@ -1191,6 +1188,34 @@ mod tests {
             text(CallError::Timeout),
             "rpc error making call: RPC call timed out"
         );
+        let io = || std::io::Error::other("stream closed before the reply");
+        assert_eq!(
+            text(CallError::Io(io())),
+            "rpc error making call: the way to the leader broke: stream closed before the reply"
+        );
+        for (e, broke) in [
+            (ReadError::Io(io()), true),
+            (ReadError::Truncated, true),
+            (ReadError::OverBudget, false),
+            (ReadError::TooLarge { limit: 1 }, false),
+        ] {
+            assert_eq!(text(CallError::Read(e)).contains(LEADER_LOST), broke);
+        }
+    }
+
+    // req: WIRE-004 (ruling M12-Q20)
+    #[test]
+    fn the_known_texts_say_what_is() {
+        assert_eq!(TIMED_OUT, CallError::Timeout.to_string());
+        let no_room = CallError::Read(ReadError::OverBudget);
+        assert_eq!(NO_ROOM, no_room.to_string());
+        for (text, n) in [
+            (FULL_FOR_ADDRESS, BLOCKING_PER_IP),
+            (FULL, DETACHED_MAX),
+            (FULL_OF_BYTES, DETACHED_BYTES),
+        ] {
+            assert!(text.starts_with(&format!("more than {n} ")), "{text}");
+        }
     }
 
     // req: ARC-6

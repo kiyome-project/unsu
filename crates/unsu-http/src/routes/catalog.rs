@@ -12,13 +12,13 @@ use unsu_structs::{
     IndexedNodeServices, IndexedNodes, IndexedServiceNodes, IndexedServices, RegisterRequest,
 };
 
-use super::{Args, GET, PUT, WriteArgs, add_cache_header, overrule, service_request, source};
-use crate::Api;
+use super::{Args, GET, PUT, WriteArgs, overrule, service_request, source};
 use crate::body::{Cap, bytes};
 use crate::conventions::{json, param, route, route_below};
 use crate::decode::{Shape, decode};
 use crate::params::{ReadParams, token};
-use crate::read::{Kind, query_options, read};
+use crate::read::{Kind, add_cache_headers, query_options, read};
+use crate::{Api, refused};
 
 const SERVICE: &str = "/v1/catalog/service/";
 const NODE: &str = "/v1/catalog/node/";
@@ -113,9 +113,10 @@ async fn datacenters(
         token: p.token.clone(),
         ..DatacentersRequest::default()
     }));
-    let (names, charge) = api.call::<Vec<String>>(request, conn).await?;
+    let read = api.read::<Vec<String>>(request, p.cached(), conn, refused);
+    let (names, charge, hit) = read.await?;
     let mut res = json(names, charge);
-    add_cache_header(res.headers_mut(), &p);
+    add_cache_headers(res.headers_mut(), hit);
     Ok(res)
 }
 
@@ -137,14 +138,12 @@ async fn services(
     (State(api), Extension(conn), Extension(query), headers, _): Args,
 ) -> Result<Response, Response> {
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    let (mut headers, reply, charge) =
-        read::<IndexedServices>(&api, conn, &p, Kind::Catalog, |p| {
-            Request::CatalogListServices(Box::new(query_options!(DCSpecificRequest, p, {
-                node_meta_filters: p.node_meta.clone(),
-            })))
-        })
-        .await?;
-    add_cache_header(&mut headers, &p);
+    let (headers, reply, charge) = read::<IndexedServices>(&api, conn, &p, Kind::Catalog, |p| {
+        Request::CatalogListServices(Box::new(query_options!(DCSpecificRequest, p, {
+            node_meta_filters: p.node_meta.clone(),
+        })))
+    })
+    .await?;
     Ok((headers, json(reply.services.unwrap_or_default(), charge)).into_response())
 }
 
@@ -153,13 +152,12 @@ async fn service(
 ) -> Result<Response, Response> {
     let name = param(&uri, SERVICE, "Missing service name")?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    let (mut headers, reply, charge) =
+    let (headers, reply, charge) =
         read::<IndexedServiceNodes>(&api, conn, &p, Kind::Catalog, |p| {
             let request = service_request(&api.config, conn, &query, p, &name);
             Request::CatalogServiceNodes(Box::new(request))
         })
         .await?;
-    add_cache_header(&mut headers, &p);
     let nodes = reply.service_nodes.unwrap_or_default();
     Ok((headers, json(nodes, charge)).into_response())
 }

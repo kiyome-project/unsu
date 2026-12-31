@@ -1,11 +1,14 @@
 //! The query string, and what a read takes from it (http-api.md §3.2 to §3.4, §9.5, §9.10).
 
+use std::time::Duration;
+
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use indexmap::IndexMap;
 use kiyome_gotypes::duration::parse_go_signed;
 use kiyome_gotypes::quote;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use unsu_agent::{Ask, Control};
 
 use crate::conventions::text;
 
@@ -111,6 +114,8 @@ pub(crate) struct ReadParams {
     pub stale: bool,
     pub consistent: bool,
     pub cached: bool,
+    /// `Cache-Control`, which counts with `cached` only.
+    pub control: Control,
     /// Nanoseconds, above 0 only; `Some` implies `stale`.
     pub max_stale: Option<i64>,
     pub index: u64,
@@ -128,9 +133,8 @@ impl ReadParams {
     /// The 400 of http-api.md §3.2, §3.4, §9.5 and §9.10.
     pub(crate) fn parse(q: &Query, headers: &HeaderMap, node_name: &str) -> Result<Self, Response> {
         let own = |key: &str| q.get(key).unwrap_or_default().to_owned();
-        if !cache_control_is_readable(headers) {
-            return Err(bad_request("Invalid Cache-Control header."));
-        }
+        let control =
+            control(headers).ok_or_else(|| bad_request("Invalid Cache-Control header."))?;
         let index = match q.get("index") {
             None | Some("") => 0,
             // `u64::from_str` alone takes a plus.
@@ -175,11 +179,23 @@ impl ReadParams {
             stale,
             consistent,
             cached,
+            control,
             max_stale,
             index,
             wait,
             near,
             node_meta: Some(node_meta).filter(|m| !m.is_empty()),
+        })
+    }
+}
+
+impl ReadParams {
+    /// How it asks the cache; `None` without `?cached`.
+    pub(crate) fn cached(&self) -> Option<Ask> {
+        self.cached.then_some(Ask {
+            index: self.index,
+            wait: self.wait,
+            control: self.control,
         })
     }
 }
@@ -199,23 +215,36 @@ pub(crate) fn token(q: &Query, headers: &HeaderMap) -> String {
     given.next().unwrap_or_default().to_owned()
 }
 
-/// Whether each `max-age=` and `stale-if-error=` has a whole number (http-api.md §9.5). That only
-/// the first line counts is unsu's choice.
-fn cache_control_is_readable(headers: &HeaderMap) -> bool {
-    let Some(value) = headers.get(header::CACHE_CONTROL) else {
-        return true;
-    };
-    let value = String::from_utf8_lossy(value.as_bytes()).to_ascii_lowercase();
-    value.split(',').all(|directive| {
-        let directive = directive.trim();
-        let seconds = directive
-            .strip_prefix("max-age=")
-            .or_else(|| directive.strip_prefix("stale-if-error="));
-        seconds.is_none_or(|n| {
+/// `Cache-Control`; `None` if a `max-age=` or `stale-if-error=` has no whole number (http-api.md §9.5).
+/// The last of two counts, and what is below 0 has no effect (cache.md §3). `must-revalidate` is
+/// `max-age=0` (ruling M12-Q3).
+fn control(headers: &HeaderMap) -> Option<Control> {
+    let mut control = Control::default();
+    let mut always = false;
+    for line in headers.get_all(header::CACHE_CONTROL) {
+        let line = String::from_utf8_lossy(line.as_bytes()).to_ascii_lowercase();
+        for directive in line.split(',').map(str::trim) {
+            always |= directive == "must-revalidate";
+            let (field, n) = if let Some(n) = directive.strip_prefix("max-age=") {
+                (&mut control.max_age, n)
+            } else if let Some(n) = directive.strip_prefix("stale-if-error=") {
+                (&mut control.stale_if_error, n)
+            } else {
+                continue;
+            };
             let digits = n.strip_prefix('-').unwrap_or(n);
-            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-        })
-    })
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            if digits == n {
+                *field = Some(Duration::from_secs(n.parse().unwrap_or(u64::MAX)));
+            }
+        }
+    }
+    if always {
+        control.max_age = Some(Duration::ZERO);
+    }
+    Some(control)
 }
 
 #[cfg(test)]
@@ -395,6 +424,43 @@ mod tests {
             "é",
         ] {
             assert!(read(v).is_ok(), "{v}");
+        }
+        let two = ["max-age=1", "max-age=x"].map(|v| {
+            let value = HeaderValue::from_static(v);
+            (header::CACHE_CONTROL, value)
+        });
+        let two = two.into_iter().collect();
+        assert!(ReadParams::parse(&query(""), &two, "node-1").is_err());
+    }
+
+    // req: API-006, CACHE-001
+    #[test]
+    fn control_is_read() {
+        let read = |lines: &[&'static str]| {
+            let lines = lines.iter().map(|v| {
+                let value = HeaderValue::from_static(v);
+                (header::CACHE_CONTROL, value)
+            });
+            let p = ReadParams::parse(&query("cached"), &lines.collect(), "node-1");
+            let secs = |d: Option<Duration>| d.map(|d| d.as_secs());
+            let c = p.unwrap().control;
+            (secs(c.max_age), secs(c.stale_if_error))
+        };
+        // cache.md §3; ruling: M12-Q3.
+        for (lines, want) in [
+            (&[][..], (None, None)),
+            (&["max-age=60"], (Some(60), None)),
+            (&["MAX-Age=60,Stale-If-Error=7"], (Some(60), Some(7))),
+            (&["max-age=60, max-age=5"], (Some(5), None)),
+            (&["max-age=5", "max-age=60"], (Some(60), None)),
+            (&["stale-if-error=9", "max-age=1"], (Some(1), Some(9))),
+            (&["max-age=60, must-revalidate"], (Some(0), None)),
+            (&["Must-Revalidate , max-age=60"], (Some(0), None)),
+            (&["max-age=60, max-age=-1"], (Some(60), None)),
+            (&["max-age, no-cache, no-store, s-maxage=3"], (None, None)),
+            (&["max-age=99999999999999999999"], (Some(u64::MAX), None)),
+        ] {
+            assert_eq!(read(lines), want, "{lines:?}");
         }
     }
 

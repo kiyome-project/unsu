@@ -68,12 +68,15 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
                 recursors,
                 recursor_strategy,
                 recursor_timeout,
+                use_cache: dns_use_cache,
+                cache_max_age,
             },
         http_config:
             HttpConfig {
                 response_headers,
                 allow_write_http_from,
                 block_endpoints,
+                use_cache,
             },
         disable_http_unprintable_char_filter,
         discovery_max_stale,
@@ -213,6 +216,8 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("DNSPort", json!(dns_port)),
         ("DNSRecursorStrategy", json!(recursor_strategy.as_str())),
         ("DNSRecursorTimeout", duration(*recursor_timeout)),
+        ("DNSUseCache", json!(dns_use_cache)),
+        ("DNSCacheMaxAge", duration(*cache_max_age)),
         ("DNSRecursors", recursors.iter().map(recursor).collect()),
         (
             "DNSSOA",
@@ -241,6 +246,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("HTTPMaxRequestBodySize", json!(http_max_request_body_size)),
         ("HTTPPort", json!(http_port)),
         ("HTTPResponseHeaders", json!(response_headers)),
+        ("HTTPUseCache", json!(use_cache)),
         ("HTTPSAddrs", json!(urls("tcp", https, https_port))),
         ("HTTPSHandshakeTimeout", duration(*https_handshake_timeout)),
         ("HTTPSPort", json!(https_port)),
@@ -436,6 +442,7 @@ mod tests {
             http_config {
                 allow_write_http_from = ["10.1.2.3/8"]
                 block_endpoints = ["/v1/txn"]
+                use_cache = false
                 response_headers { "X-Own" = "1" }
             }
             dns_config {
@@ -448,6 +455,8 @@ mod tests {
                 disable_compression = true
                 udp_answer_limit = 5
                 a_record_limit = 4
+                use_cache = true
+                cache_max_age = "4s"
                 enable_additional_node_meta_txt = false
                 soa { expire = 333 refresh = 111 retry = 222 min_ttl = 30 }
             }
@@ -491,6 +500,8 @@ mod tests {
             ("/DNSDisableCompression", json!(true)),
             ("/DNSUDPAnswerLimit", json!(5)),
             ("/DNSARecordLimit", json!(4)),
+            ("/DNSUseCache", json!(true)),
+            ("/DNSCacheMaxAge", json!("4s")),
             ("/DNSNodeMetaTXT", json!(false)),
             (
                 "/DNSSOA",
@@ -499,6 +510,7 @@ mod tests {
             // `fixtures/api/server-agent/logs/w21-2.txt`
             ("/AllowWriteHTTPFrom", json!(["10.0.0.0/8"])),
             ("/HTTPBlockEndpoints", json!(["/v1/txn"])),
+            ("/HTTPUseCache", json!(false)),
             ("/HTTPResponseHeaders/X-Own", json!("1")),
             ("/TLS/InternalRPC/CAFile", json!("/ca.pem")),
             ("/TLS/InternalRPC/VerifyIncoming", json!(true)),

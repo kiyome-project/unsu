@@ -9,6 +9,7 @@ use unsu_server::{Archive, RawReply, Server};
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::Client;
+use crate::client::Failed;
 
 /// What answers the requests of this agent's interfaces. Clones share it.
 #[derive(Clone)]
@@ -40,6 +41,17 @@ impl Upstream {
         match self {
             Self::Server(server) => server.call(request, client).await,
             Self::Client(servers) => servers.call(request).await,
+        }
+    }
+
+    /// As [`Self::call`], for who has an earlier answer.
+    ///
+    /// # Errors
+    /// The error text of a server, and whether that earlier answer may still count.
+    pub async fn ask(&self, request: Request, client: SocketAddr) -> Result<RawReply, Failed> {
+        match self {
+            Self::Server(server) => Ok(server.call(request, client).await?),
+            Self::Client(servers) => servers.ask(request).await,
         }
     }
 

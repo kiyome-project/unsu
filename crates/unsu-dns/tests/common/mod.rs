@@ -20,7 +20,7 @@ use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
-use unsu_agent::Client;
+use unsu_agent::{Cache, Client};
 use unsu_dns::Dns;
 use unsu_rpc::Request;
 use unsu_server::{Bootstrap, Server, ServerOptions};
@@ -48,6 +48,15 @@ pub fn dns_of_client(addr: String, hcl: &str) -> Dns {
     let config = support::config(Path::new("/unused"), "", &format!("{DC}{hcl}"));
     let client = Client::of(TurmoilNet, Arc::clone(&config), vec![addr]);
     Dns::new(client, config, support::env(1)).unwrap()
+}
+
+/// As [`dns_of_client`], with the cache of the agent.
+pub fn dns_and_cache(addr: String, hcl: &str) -> (Dns, Cache) {
+    let config = support::config(Path::new("/unused"), "", &format!("{DC}{hcl}"));
+    let client = Client::of(TurmoilNet, Arc::clone(&config), vec![addr]);
+    let cache = Cache::new(client.clone(), Arc::clone(&config), support::env(2));
+    let dns = Dns::new(client, config, support::env(1)).unwrap();
+    (dns.with_cache(cache.clone()), cache)
 }
 
 fn dns_with(server: &Server, hcl: &str) -> Dns {
@@ -209,12 +218,20 @@ pub async fn coordinate(server: &Server, body: Value) {
 
 /// Creates the prepared query of a `POST /v1/query`.
 pub async fn create_query(server: &Server, body: Value) {
+    apply_query(server, "create", body).await;
+}
+
+/// Its ID.
+pub async fn apply_query(server: &Server, op: &str, body: Value) -> String {
     let r = PreparedQueryRequest {
-        op: "create".into(),
+        op: op.into(),
         query: Some(serde_json::from_value(body).unwrap()),
         ..PreparedQueryRequest::default()
     };
-    call(server, Request::PreparedQueryApply(Box::new(r))).await;
+    let request = Request::PreparedQueryApply(Box::new(r));
+    let reply = server.call(request, client()).await.unwrap();
+    let permit = reply.permit().await;
+    reply.decode(&permit).unwrap()
 }
 
 /// What the recordings were made with (dns.md §4): `fixtures/dns/setup.sh`, and the client agent.

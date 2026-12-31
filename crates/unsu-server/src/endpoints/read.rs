@@ -40,7 +40,8 @@ pub(crate) fn pause(took: Duration) -> Duration {
 /// wait clamped to 600 s, or 300 s when it is 0 or negative, plus a jitter of up to 1/16 of
 /// that (`rpc.md` §9.5).
 // ruling: M4c-Q58: the jitter's base is the clamped wait.
-pub(crate) fn wait_time(max_query_time: i64, rng: &dyn Rng) -> Duration {
+#[must_use]
+pub fn wait_time(max_query_time: i64, rng: &dyn Rng) -> Duration {
     let wait = clamped(max_query_time);
     let jitter = kiyome_core::rng::below(rng, wait / 16 + 1).unwrap_or(0);
     Duration::from_nanos(wait + jitter)

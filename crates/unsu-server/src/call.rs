@@ -1,6 +1,7 @@
 //! The in-process way to the endpoints, for the HTTP API (rulings M5-Q2, Q3).
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use kiyome_codec::Options;
 use kiyome_rpc::Body;
@@ -24,7 +25,12 @@ pub const TOO_MANY_VALUES: &str = "codec.decoder: input exceeds the decode budge
 /// An answer of [`Server::call`] as the RPC port would send it.
 pub struct RawReply {
     method: Method,
-    body: Body,
+    body: Bytes,
+}
+
+enum Bytes {
+    Own(Body),
+    Kept(Arc<dyn AsRef<[u8]> + Send + Sync>),
 }
 
 /// The body of `request` within what the RPC port takes, and the request as the port decodes it.
@@ -50,21 +56,40 @@ impl RawReply {
     /// The reply `body` of `method`.
     #[must_use]
     pub fn new(method: Method, body: Body) -> Self {
+        let body = Bytes::Own(body);
         Self { method, body }
     }
 
-    /// Test hook: it as it came.
-    #[doc(hidden)]
+    /// The reply `body` of `method`, which others have as well.
+    #[must_use]
+    pub fn kept(method: Method, body: Arc<dyn AsRef<[u8]> + Send + Sync>) -> Self {
+        let body = Bytes::Kept(body);
+        Self { method, body }
+    }
+
+    /// It as it came.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
-        &self.body
+        match &self.body {
+            Bytes::Own(body) => body,
+            Bytes::Kept(body) => (**body).as_ref(),
+        }
+    }
+
+    /// Its bytes, without what they hold of a budget.
+    #[must_use]
+    pub fn into_vec(self) -> Vec<u8> {
+        match self.body {
+            Bytes::Own(body) => body.into_vec(),
+            Bytes::Kept(body) => (*body).as_ref().to_vec(),
+        }
     }
 
     /// Its size in bytes.
     #[expect(clippy::len_without_is_empty, reason = "it never is")]
     #[must_use]
     pub fn len(&self) -> usize {
-        self.body.len()
+        self.bytes().len()
     }
 
     /// Whether this reply of `Txn.Apply` says that nothing was applied. Read from its first bytes,
@@ -72,7 +97,7 @@ impl RawReply {
     /// entries only after a transaction that was refused (rpc.md §4, §5).
     #[must_use]
     pub fn is_failed_txn(&self) -> bool {
-        let errors = self.body.strip_prefix(b"\x82\xa6Errors");
+        let errors = self.bytes().strip_prefix(b"\x82\xa6Errors");
         let first = errors.and_then(<[u8]>::first);
         // msgpack: a list of 1 to 15 entries, or with its length in 16 or 32 bits.
         matches!(first, Some(0x91..=0x9f | 0xdc | 0xdd))
@@ -93,8 +118,8 @@ impl RawReply {
     /// # Errors
     /// A text for a reply that is no `T`.
     pub fn decode<T: DeserializeOwned>(self, permit: &Permit) -> Result<T, String> {
-        let Self { method, body } = self;
-        let decode = move || kiyome_codec::from_slice_with(&body, Options::consul());
+        let method = self.method;
+        let decode = move || kiyome_codec::from_slice_with(self.bytes(), Options::consul());
         permit.run(decode).map_err(|_| {
             // unsu text; without the decode error, which can quote the reply.
             let text = format!("unsu: cannot decode the {} reply", method.name());
@@ -128,13 +153,12 @@ impl Server {
         let (request, body) = request_body(request)?;
         let reply = self.handle(request, Body::new(body), client, false).await;
         let body = reply.map_err(|e| e.text)?;
-        Ok(RawReply { method, body })
+        Ok(RawReply::new(method, body))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::time::Duration;
 
     use tokio::sync::Semaphore;
@@ -155,7 +179,7 @@ mod tests {
     fn the_first_bytes_tell_a_failed_txn() {
         let is_failed = |body| {
             let method = Method::TxnApply;
-            RawReply { method, body }.is_failed_txn()
+            RawReply::new(method, body).is_failed_txn()
         };
         // rpc.md §5: what Consul's leader sent after one that was applied.
         let sent = include_bytes!(concat!(
@@ -187,10 +211,7 @@ mod tests {
         let reply = |len| {
             let mut body = kiyome_codec::to_vec(&vec![0_u8; len]).unwrap();
             body.truncate(len);
-            RawReply {
-                method: Method::KvsList,
-                body: Body::new(body),
-            }
+            RawReply::new(Method::KvsList, Body::new(body))
         };
         let held = all_permits().await;
         for (len, waits) in [(LARGE - 1, false), (LARGE, true)] {

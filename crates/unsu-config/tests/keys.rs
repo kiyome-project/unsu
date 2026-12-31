@@ -107,10 +107,10 @@ fn a_key_counts_in_any_case() {
 #[test]
 fn known_unused_keys_are_listed() {
     let loaded = load(&server_hcl(
-        "dns_config {\n  use_cache = true\n}\nacl {\n  tokens {\n    default = \"t\"\n  }\n}",
+        "dns_config {\n  prefer_namespace = true\n}\nacl {\n  tokens {\n    default = \"t\"\n  }\n}",
     ))
     .unwrap();
-    for key in ["dns_config.use_cache", "acl.tokens.default"] {
+    for key in ["dns_config.prefer_namespace", "acl.tokens.default"] {
         assert!(
             loaded.ignored.iter().any(|k| k == key),
             "{key}: {:?}",
@@ -221,10 +221,11 @@ fn http_config_takes_the_keys_of_consul() {
             "http_config.max_header_bytes",
             "http_config.read_header_timeout",
             "http_config.read_timeout",
-            "http_config.use_cache",
             "http_config.write_timeout"
         ]
     );
+    assert!(!loaded.config.http_config.use_cache);
+    assert!(load(&block("")).unwrap().config.http_config.use_cache);
     // Both close the API to someone, so neither is accepted without an effect.
     for (key, entry) in [
         ("allow_write_http_from", "127.0.0.0/8"),

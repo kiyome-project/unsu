@@ -22,8 +22,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
     Endpoints, GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
-    GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Request, Route, RpcRouter, Target, authorize_server_conn,
-    group_hex, session_config,
+    GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Request, Route, RpcRouter, STOPPED, Target,
+    authorize_server_conn, group_hex, session_config,
 };
 
 use crate::Server;
@@ -681,8 +681,7 @@ impl Endpoints for Endpoint {
         async move {
             match server {
                 Some(inner) => Server(inner).handle(request, body, peer, forwarded).await,
-                // unsu text
-                None => Err(ErrorReply::from("server stopped")),
+                None => Err(ErrorReply::from(STOPPED)),
             }
         }
     }

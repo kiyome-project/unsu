@@ -32,9 +32,9 @@ use kiyome_http::gojson::ERR_VALUES;
 use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
-use unsu_agent::Upstream;
+use unsu_agent::{Ask, Cache, Hit, Upstream};
 use unsu_config::Config;
-use unsu_server::{Gossip, REQUEST_TOO_LARGE, TOO_MANY_VALUES};
+use unsu_server::{Gossip, REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 
 use crate::budget::Charge;
 
@@ -43,6 +43,7 @@ use crate::budget::Charge;
 pub struct Api {
     agent: Upstream,
     own: Option<unsu_agent::Agent>,
+    cache: Option<Cache>,
     config: Arc<Config>,
     gossip: Gossip,
     stopping: CancellationToken,
@@ -55,6 +56,7 @@ impl Api {
         Self {
             agent: agent.into(),
             own: None,
+            cache: None,
             config,
             gossip,
             stopping: CancellationToken::new(),
@@ -70,6 +72,16 @@ impl Api {
         }
     }
 
+    /// With what the agent keeps of its servers' answers, for `?cached`; without it each such read asks
+    /// a server.
+    #[must_use]
+    pub fn with_cache(self, cache: Cache) -> Self {
+        Self {
+            cache: Some(cache),
+            ..self
+        }
+    }
+
     /// Asks a server; gives its answer and what that holds of the budget for large ones, or a 503
     /// (ruling M5-Q43). A large one holds a permit for long work, so its caller makes the answer
     /// without a wait, or drops both first. `failed` makes the answer to a text of the server's.
@@ -80,7 +92,50 @@ impl Api {
         failed: impl Fn(String) -> Response,
     ) -> Result<(T, Charge), Response> {
         let reply = self.agent.call(request, conn.client()).await;
-        let reply = reply.map_err(&failed)?;
+        Self::taken(reply.map_err(&failed)?, failed).await
+    }
+
+    /// As [`Api::ask`]. With `cached` for `?cached`, on the routes that have it (cache.md §2), the answer can come
+    /// from the cache; `Some` says so for `X-Cache`.
+    async fn read<T: DeserializeOwned>(
+        &self,
+        request: unsu_rpc::Request,
+        cached: Option<Ask>,
+        conn: ConnInfo,
+        failed: impl Fn(String) -> Response,
+    ) -> Result<(T, Charge, Option<Hit>), Response> {
+        use unsu_rpc::Request as R;
+        let has_cache = matches!(
+            request,
+            R::CatalogListDatacenters(_)
+                | R::CatalogListServices(_)
+                | R::CatalogServiceNodes(_)
+                | R::HealthServiceNodes(_)
+                | R::PreparedQueryExecute(_)
+        );
+        let cached = cached.filter(|_| has_cache && self.config.http_config.use_cache);
+        let Some(cache) = self.cache.as_ref().filter(|_| has_cache) else {
+            let (reply, charge) = self.ask(request, conn, failed).await?;
+            return Ok((reply, charge, cached.map(|_| Hit::Miss)));
+        };
+        let Some(ask) = cached else {
+            // A refusal counts for what is kept too (ruling M12-Q19).
+            let reply = cache.past(request, conn.client()).await;
+            let reply = reply.map_err(|e| failed(e.into()))?;
+            let (reply, charge) = Self::taken(reply, failed).await?;
+            return Ok((reply, charge, None));
+        };
+        // Boxed: most reads do not come here, and all would have its size.
+        let answer = Box::pin(cache.read(request, ask, conn.client())).await;
+        let (reply, hit) = answer.map_err(&failed)?;
+        let (reply, charge) = Self::taken(reply, failed).await?;
+        Ok((reply, charge, Some(hit)))
+    }
+
+    async fn taken<T: DeserializeOwned>(
+        reply: RawReply,
+        failed: impl Fn(String) -> Response,
+    ) -> Result<(T, Charge), Response> {
         // Before it waits for its permit: replies that wait are held too.
         let mut charge = Charge::new(reply.len())?;
         charge.permit = reply.permit().await;

@@ -12,6 +12,7 @@ use common::support::{
 };
 use common::{
     Answer, DC, Host, Three, blocked, get, on_host, on_three, put, register, request, send,
+    send_body,
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -131,7 +132,7 @@ fn on_restarted<T: Future<Output = ()> + 'static>(
         wait_until("the start", || t.cluster.server(behind).is_some())
             .await
             .unwrap();
-        test(Host::new(&t.cluster, behind, &format!("{DC}{hcl}"))).await;
+        test(Host::with_cache(&t.cluster, behind, &format!("{DC}{hcl}"))).await;
     });
 }
 
@@ -726,6 +727,358 @@ fn stopping_answers_blocked_reads() {
                 assert_eq!((a.status.as_u16(), a.index()), (200, now.index()));
                 assert_eq!(a.body, now.body);
                 assert_eq!(backend(&a), says);
+            }
+        }
+    });
+}
+
+const SERVICES: &str = "/v1/catalog/services";
+const WEB_OF_CATALOG: &str = "/v1/catalog/service/web";
+const DATACENTERS: &str = "/v1/catalog/datacenters";
+const QUERY: &str = "/v1/query/q/execute";
+
+/// `X-Cache` and `Age`.
+fn cache(a: &Answer) -> (Option<&str>, Option<&str>) {
+    (a.header("x-cache"), a.header("age"))
+}
+
+const MISS: (Option<&str>, Option<&str>) = (Some("MISS"), None);
+const NOW: (Option<&str>, Option<&str>) = (Some("HIT"), Some("0"));
+
+/// `path?cached` with a `Cache-Control` for each of `lines`.
+async fn controlled(host: &Host, path: &str, lines: &[&str]) -> Answer {
+    let mut r = request("GET", &with_query(path, "cached"));
+    for line in lines {
+        let value = HeaderValue::from_str(line).unwrap();
+        r.headers_mut().append(header::CACHE_CONTROL, value);
+    }
+    send(&host.app, r).await
+}
+
+/// The leader and the follower with caches, and a client agent of both; `web` is on `ext-1`, and the
+/// query `q` is for it.
+async fn caching(t: &Three, hcl: &str) -> [Host; 3] {
+    with_web(t).await;
+    let query = json!({ "Name": "q", "Service": { "Service": "web" } });
+    let made = send_body(&t.leader.app, "POST", "/v1/query", query.to_string()).await;
+    assert_eq!(made.status, 200, "{}", made.text());
+    t.converged().await;
+    let hcl = format!("{DC}{hcl}");
+    let [leader, follower, _] = t.numbers;
+    [
+        Host::with_cache(&t.cluster, leader, &hcl),
+        Host::with_cache(&t.cluster, follower, &hcl),
+        Host::client(&t.cluster, leader, &[leader, follower], &hcl),
+    ]
+}
+
+// req: API-004, API-006, CACHE-001
+#[test]
+fn cached_headers_are_the_recorded_ones() {
+    on_three("", async |t| {
+        let hosts = caching(&t, "").await;
+        for (i, host) in hosts.iter().enumerate() {
+            // http-api.md §9.5, cache.md §2.
+            for path in [DATACENTERS, SERVICES, WEB_OF_CATALOG, WEB, QUERY] {
+                let plain = ok(host, path).await;
+                assert_eq!(cache(&plain), (None, None), "{path}");
+                // shortcut: a client agent asks for `health/service` each time, until it has views.
+                let again = if path == WEB && i == 2 { MISS } else { NOW };
+                for (query, want) in [("cached", MISS), ("cached", again), ("cached&stale", again)]
+                {
+                    let what = format!("{i} {path}?{query}");
+                    let a = ok(host, &format!("{path}?{query}")).await;
+                    assert_eq!(cache(&a), want, "{what}");
+                    assert_eq!(a.header("cache-control"), None);
+                    if path == QUERY {
+                        let level = if query == "cached" { "leader" } else { "stale" };
+                        assert_eq!(a.json()["ConsistencyLevel"], level, "{what}");
+                        assert_eq!(a.json()["Nodes"], plain.json()["Nodes"], "{what}");
+                    } else {
+                        assert_eq!(a.body, plain.body, "{what}");
+                    }
+                    if path == DATACENTERS {
+                        assert_eq!(a.header("x-consul-index"), None);
+                        continue;
+                    }
+                    assert_eq!(a.index(), plain.index(), "{what}");
+                    let is_stale = query == "cached&stale";
+                    assert_eq!(consistency(&a), if is_stale { "stale" } else { "leader" });
+                    let want = if path == WEB {
+                        ("streaming", "false")
+                    } else {
+                        ("blocking-query", "true")
+                    };
+                    assert_eq!(backend(&a), want, "{what}");
+                }
+            }
+            // A filter makes an answer of its own, and an error has neither header, before and after
+            // a hit.
+            for path in [SERVICES, WEB_OF_CATALOG] {
+                let field = if path == SERVICES {
+                    "ServiceName"
+                } else {
+                    "Node"
+                };
+                let good = format!("{path}?cached&filter={field}+!%3D+x");
+                assert_eq!(cache(&ok(host, &good).await), MISS, "{good}");
+                assert_eq!(cache(&ok(host, &good).await), NOW, "{good}");
+                for _ in 0..2 {
+                    let a = get(&host.app, &format!("{path}?cached&filter=Nope==1")).await;
+                    assert_eq!((a.status.as_u16(), cache(&a)), (500, (None, None)));
+                }
+            }
+            let a = get(&host.app, "/v1/query/none/execute?cached").await;
+            assert_eq!((a.status.as_u16(), cache(&a)), (404, (None, None)));
+            for path in [
+                NODES,
+                "/v1/catalog/node/ext-1",
+                "/v1/catalog/node-services/ext-1",
+                "/v1/health/node/ext-1",
+                "/v1/health/checks/web",
+                "/v1/health/state/any",
+                "/v1/query",
+                "/v1/query/q/explain",
+            ] {
+                for _ in 0..2 {
+                    let a = ok(host, &format!("{path}?cached")).await;
+                    assert_eq!(cache(&a), (None, None), "{path}");
+                }
+            }
+            // What is only kept grows old.
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            for (path, age) in [
+                (DATACENTERS, "3"),
+                (QUERY, "3"),
+                (SERVICES, "0"),
+                (WEB_OF_CATALOG, "0"),
+            ] {
+                let a = ok(host, &format!("{path}?cached")).await;
+                assert_eq!(cache(&a), (Some("HIT"), Some(age)), "{i} {path}");
+            }
+        }
+    });
+}
+
+// req: API-004, API-006, CACHE-001, BQ-1
+#[test]
+fn a_cached_read_waits_and_wakes() {
+    on_three("", async |t| {
+        for host in caching(&t, "").await {
+            let index = ok(&host, &format!("{WEB_OF_CATALOG}?cached")).await.index();
+            let before = ok(&host, &format!("{WEB_OF_CATALOG}?cached&index=1&wait=30s")).await;
+            assert_eq!((cache(&before), before.index()), (NOW, index));
+            let path = format!("{WEB_OF_CATALOG}?cached&index={index}&wait=30s");
+            let read = |path: String| {
+                let app = host.app.clone();
+                tokio::spawn(async move { get(&app, &path).await })
+            };
+            let waits = read(path);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(!waits.is_finished());
+            let node = format!("ext-{index}");
+            register(&t.leader.server, web(&node)).await;
+            let a = tokio::time::timeout(AT_ONCE, waits).await.unwrap().unwrap();
+            assert!(
+                a.index() > index && a.text().contains(&node),
+                "{}",
+                a.text()
+            );
+            // ruling: M5-Q15
+            let path = format!("{WEB_OF_CATALOG}?cached&index={}&wait=30s", a.index());
+            let waits = read(path);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            host.api.stopping().cancel();
+            let last = tokio::time::timeout(AT_ONCE, waits).await.unwrap().unwrap();
+            assert_eq!(last.body, a.body);
+        }
+    });
+}
+
+// req: API-006, CACHE-001 (rulings M12-Q2, Q3)
+#[test]
+fn control_is_read() {
+    on_three("", async |t| {
+        let [_, follower, client] = caching(&t, "").await;
+        for host in [follower, client] {
+            for path in [QUERY, DATACENTERS] {
+                ok(&host, &format!("{path}?cached")).await;
+                // cache.md §3
+                for (lines, is_hit) in [
+                    (&["max-age=60"][..], true),
+                    (&["max-age=1"], false),
+                    (&["Max-Age=60"], true),
+                    (&["max-age=60, max-age=0"], false),
+                    (&["max-age=0, max-age=60"], true),
+                    (&["max-age=60", "max-age=0"], false),
+                    (&["max-age=60, must-revalidate"], false),
+                    (&["no-cache"], true),
+                    (&["max-age=-1"], true),
+                ] {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    let a = controlled(&host, path, lines).await;
+                    let want = if is_hit {
+                        (Some("HIT"), Some("2"))
+                    } else {
+                        MISS
+                    };
+                    assert_eq!((a.status.as_u16(), cache(&a)), (200, want), "{lines:?}");
+                    controlled(&host, path, &["max-age=0"]).await;
+                }
+                let a = controlled(&host, path, &["max-age=1s"]).await;
+                assert_eq!(a.status, 400);
+            }
+            // What follows is not older for it.
+            ok(&host, &format!("{SERVICES}?cached")).await;
+            let a = controlled(&host, SERVICES, &["max-age=0"]).await;
+            assert_eq!(cache(&a), NOW);
+        }
+    });
+}
+
+// req: API-006, CACHE-001 (ruling M12-Q2)
+#[test]
+fn without_a_server_the_control_decides() {
+    on_three("", async |t| {
+        let [_, _, client] = caching(&t, "").await;
+        for path in [SERVICES, QUERY] {
+            ok(&client, &format!("{path}?cached")).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        for i in t.cluster.all() {
+            t.cluster.crash(i);
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let [services, query] = [SERVICES, QUERY].map(|path| format!("{path}?cached"));
+        let (services, query) = (ok(&client, &services).await, ok(&client, &query).await);
+        for (path, old) in [(SERVICES, services), (QUERY, query)] {
+            let age = |a: &Answer| {
+                assert_eq!(a.header("x-cache"), Some("HIT"), "{path}");
+                a.header("age").unwrap().parse::<u64>().unwrap()
+            };
+            assert!((4..=6).contains(&age(&old)), "{path}: {}", age(&old));
+            // No word of an old answer without an error.
+            for control in [
+                "max-age=0",
+                "max-age=1",
+                "must-revalidate",
+                "max-age=0, stale-if-error=1",
+            ] {
+                let a = controlled(&client, path, &[control]).await;
+                assert_eq!(
+                    (a.status.as_u16(), cache(&a)),
+                    (500, (None, None)),
+                    "{control}"
+                );
+            }
+            let a = controlled(&client, path, &["max-age=0, stale-if-error=600"]).await;
+            assert_eq!((a.status.as_u16(), &a.body), (200, &old.body));
+            assert!(age(&a) > age(&old));
+        }
+        let a = get(&client.app, &format!("{WEB_OF_CATALOG}?cached")).await;
+        assert_eq!((a.status.as_u16(), cache(&a)), (500, (None, None)));
+    });
+}
+
+// req: API-006, CACHE-001 (ruling M12-Q6)
+#[test]
+fn near_is_sorted() {
+    on_three("", async |t| {
+        let hosts = caching(&t, "").await;
+        register(&t.leader.server, web("ext-2")).await;
+        let at = |x| CoordinateCoordinate {
+            vec: Some(vec![x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            ..CoordinateCoordinate::default()
+        };
+        let all = t.cluster.all();
+        let set = coordinate_batch(&[("ext-1", at(0.0)), ("ext-2", at(1.0))]);
+        t.cluster.propose(&all, set).await.unwrap();
+        t.converged().await;
+        for host in &hosts {
+            for path in [WEB_OF_CATALOG, WEB, QUERY] {
+                for want in [MISS, NOW] {
+                    for (near, order) in
+                        [("ext-1", ["ext-1", "ext-2"]), ("ext-2", ["ext-2", "ext-1"])]
+                    {
+                        let a = ok(host, &format!("{path}?cached&near={near}")).await;
+                        let body = a.json();
+                        let list = if path == QUERY { &body["Nodes"] } else { &body };
+                        let of = |entry: &Value| {
+                            let node = entry["Node"].as_str().or(entry["Node"]["Node"].as_str());
+                            node.unwrap().to_owned()
+                        };
+                        let got: Vec<_> = list.as_array().unwrap().iter().map(of).collect();
+                        assert_eq!(
+                            (&got[..], cache(&a)),
+                            (&order.map(String::from)[..], want),
+                            "{path} {near}"
+                        );
+                    }
+                }
+            }
+        }
+    });
+}
+
+// req: API-006, CACHE-001 (ruling M12-Q16)
+#[test]
+fn use_cache_false() {
+    let hcl = "http_config { use_cache = false }\ndiscovery_max_stale = \"10s\"\n";
+    on_three(hcl, async move |t| {
+        for host in caching(&t, hcl).await {
+            // http-api.md §9.12
+            for path in [DATACENTERS, SERVICES, WEB_OF_CATALOG, WEB, QUERY] {
+                for _ in 0..2 {
+                    let a = ok(&host, &format!("{path}?cached")).await;
+                    assert_eq!(cache(&a), (None, None), "{path}");
+                }
+            }
+            let a = ok(&host, &format!("{WEB}?cached")).await;
+            assert_eq!(backend(&a), ("blocking-query", "true"));
+            assert_eq!(consistency(&a), "stale");
+            let a = ok(&host, &format!("{WEB}?index=1")).await;
+            assert_eq!(backend(&a), ("streaming", "false"));
+        }
+    });
+}
+
+// req: API-006, CACHE-001 (ruling M12-Q15)
+#[test]
+fn a_server_answers_from_its_own_state() {
+    on_three("", async |t| {
+        let [_, follower, _] = caching(&t, "").await;
+        let path = format!("{SERVICES}?cached");
+        assert_eq!(cache(&ok(&follower, &path).await), MISS);
+        let [leader, me, third] = t.numbers;
+        isolate(me, &[leader, third]);
+        turmoil::partition("test", host(leader));
+        turmoil::partition("test", host(third));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let a = ok(&follower, &path).await;
+        let age: u64 = a.header("age").unwrap().parse().unwrap();
+        assert_eq!(a.header("x-cache"), Some("HIT"));
+        assert!((4..=5).contains(&age), "{age}");
+        assert!(a.text().contains("web"));
+        let a = controlled(&follower, SERVICES, &["max-age=0"]).await;
+        assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+        let a = controlled(&follower, SERVICES, &["max-age=0, stale-if-error=60"]).await;
+        assert_eq!(
+            (a.status, a.header("x-cache")),
+            (200.try_into().unwrap(), Some("HIT"))
+        );
+    });
+}
+
+// req: API-006, CACHE-001 (ruling M12-Q15)
+#[test]
+fn a_server_that_never_had_a_leader_answers_as_without_cached() {
+    on_restarted("", async |host| {
+        no_leader(&host).await;
+        for _ in 0..2 {
+            for (query, want) in [("cached", 500), ("cached&stale", 200)] {
+                let a = get(&host.app, &format!("{SERVICES}?{query}")).await;
+                let seen = if want == 200 { MISS } else { (None, None) };
+                assert_eq!((a.status.as_u16(), cache(&a)), (want, seen), "{query}");
             }
         }
     });

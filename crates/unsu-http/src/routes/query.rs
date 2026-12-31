@@ -14,7 +14,7 @@ use unsu_structs::{
     PreparedQueryExecuteResponse, PreparedQueryExplainResponse, PreparedQueryRequest, QuerySource,
 };
 
-use super::{Args, GET, WriteArgs, add_cache_header, source};
+use super::{Args, GET, WriteArgs, source};
 use crate::body::{Cap, bytes};
 use crate::budget::Charge;
 use crate::conventions::{json, no_content, rest, route, route_by, text};
@@ -144,9 +144,8 @@ async fn execute(
         };
         Request::PreparedQueryExecute(Box::new(request))
     });
-    let (mut headers, mut reply, charge) = read.await?;
+    let (headers, mut reply, charge) = read.await?;
     reply.consistency_level = consistency_level(&headers);
-    add_cache_header(&mut headers, p);
     for node in reply.nodes.get_or_insert_default() {
         // As on the other reads (http-api.md §9.4), but absent checks stay `null` (§7.2).
         if let Some(service) = &mut node.service {

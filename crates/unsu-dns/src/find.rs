@@ -1,10 +1,10 @@
 //! Answers a packet with what the servers know. All goes through [`Upstream::call`], but for the names
-//! of addresses at a server (ruling: M6-Q3).
+//! of addresses at a server (ruling: M6-Q3), and for what the cache has (ruling: M12-Q17).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, OnceLock, PoisonError};
 use std::time::Duration;
 
 use hickory_proto::op::{Message, Query, ResponseCode};
@@ -15,10 +15,10 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
-use unsu_agent::Upstream;
+use unsu_agent::{Ask, Cache, Control, Failed, Hit, Upstream};
 use unsu_config::Config;
 use unsu_rpc::{FORWARDED, Request};
-use unsu_server::{Permit, Rare, Server, with_places};
+use unsu_server::{Permit, Rare, RawReply, Server, with_places};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::{
     CheckServiceNode, DCSpecificRequest, IndexedCheckServiceNodes, IndexedNodeServices,
@@ -58,6 +58,7 @@ pub struct Dns(Arc<Inner>);
 
 struct Inner {
     agent: Upstream,
+    cache: OnceLock<Cache>,
     config: Arc<Config>,
     zone: Zone,
     env: Env,
@@ -94,6 +95,7 @@ impl Dns {
     ) -> Result<Self, BadDomain> {
         Ok(Self(Arc::new(Inner {
             agent: agent.into(),
+            cache: OnceLock::new(),
             zone: zone(&config)?,
             recursion: Recursion::new(&config, env.clone()).map(Arc::new),
             config,
@@ -106,6 +108,14 @@ impl Dns {
             failed: Rare::default(),
             long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
         })))
+    }
+
+    /// With what the agent keeps, which `dns_config.use_cache` asks for; without it all goes to the servers.
+    #[must_use]
+    pub fn with_cache(self, cache: Cache) -> Self {
+        // The first counts; nobody gives two.
+        let _ = self.0.cache.set(cache);
+        self
     }
 
     /// Whether [`Dns::new`] takes `config`, before there is a server.
@@ -135,10 +145,8 @@ impl Dns {
         let recursion = recursion.filter(|r| r.serves(client.ip()));
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
-            Read::Refuse(mut m) => {
-                m.metadata.recursion_available = recursion.is_some();
-                return (encode(&m, true), false);
-            }
+            // dns.md §19: without RA, whatever there is to ask.
+            Read::Refuse(m) => return (encode(&m, true), false),
             Read::Ignore => return (None, false),
         };
         // A name of unsu's own goes to nobody else, there or not (dns.md §19), nor for DS, which
@@ -156,7 +164,7 @@ impl Dns {
         // dns.md §19: a CNAME is followed for all other types that have one in their answer.
         let follows = recursion.filter(|_| asked.query.query_type != RecordType::CNAME);
         let bytes = |mut m: Message| {
-            // dns.md §19: in every reply.
+            // dns.md §19: in every reply but those to bad packets.
             m.metadata.recursion_available = recursion.is_some();
             encode(&m, !dns.disable_compression)
         };
@@ -454,10 +462,29 @@ impl Inner {
             }))
         };
         let age = |r: &IndexedNodeServices| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, stale, request, age).await?;
         // The services are freed.
-        let node = permit.run(|| reply.node_services.and_then(|n| n.node));
-        Ok((node.map_or(Found::Nothing, Found::Node), permit))
+        let node = |reply: IndexedNodeServices, permit: &Permit| {
+            permit.run(|| reply.node_services.and_then(|n| n.node))
+        };
+        // At a server nothing follows (ruling: M12-Q15).
+        let cache = self.cache(stale).filter(|_| self.agent.server().is_none());
+        let kept = cache.and_then(|c| c.followed(request(true), self.config.dns.max_stale));
+        if let Some(kept) = kept {
+            let (reply, permit) = decoded(kept).await?;
+            if !self.is_old(age(&reply))
+                && let Some(node) = node(reply, &permit)
+            {
+                return Ok((Found::Node(node), permit));
+            }
+        }
+        let (reply, permit) = self.read(client, stale, request, age).await?;
+        let Some(node) = node(reply, &permit) else {
+            return Ok((Found::Nothing, permit));
+        };
+        if let Some(cache) = cache {
+            cache.follow(request(true));
+        }
+        Ok((Found::Node(node), permit))
     }
 
     /// The instances of a service that are not critical, or that pass all their checks.
@@ -483,15 +510,69 @@ impl Inner {
         Ok((reply.nodes.unwrap_or_default(), permit))
     }
 
+    /// The cache, where it is asked: with `use_cache`, and not for what it denied, which goes to any
+    /// server and then to the leader as without it, so that it denies nothing itself (ruling: M12-Q17).
+    fn cache(&self, stale: bool) -> Option<&Cache> {
+        let dns = &self.config.dns;
+        let cache = self.cache.get().filter(|_| dns.use_cache);
+        // The second look is at the leader.
+        cache.filter(|_| stale == dns.allow_stale)
+    }
+
+    /// The answer to `request` for a prepared query, with `AllowStale`, from the cache; `None` if that
+    /// is no answer to rely on.
+    async fn query_kept(
+        &self,
+        cache: &Cache,
+        request: Request,
+        client: SocketAddr,
+        stale: bool,
+    ) -> Result<Option<(PreparedQueryExecuteResponse, Permit)>, String> {
+        let dns = &self.config.dns;
+        let control = Control {
+            // With 0 each would ask on its own, and those at the same time are to share a call (ruling:
+            // M12-Q4).
+            max_age: Some(dns.cache_max_age.max(Duration::from_nanos(1))),
+            stale_if_error: Some(dns.max_stale),
+        };
+        let ask = Ask {
+            control,
+            ..Ask::default()
+        };
+        let (reply, hit) = match cache.read(request, ask, client).await {
+            Err(e) if !stale && is_no_query(&e) => return Ok(None),
+            answer => answer?,
+        };
+        let (reply, permit) = decoded::<PreparedQueryExecuteResponse>(reply).await?;
+        let is_denial = reply.nodes.as_ref().is_none_or(Vec::is_empty);
+        // A server that was asked just now is the first of the two looks.
+        let is_first_look = stale && hit == Hit::Miss;
+        let is_good = !self.is_old((reply.known_leader, reply.last_contact));
+        Ok((is_good && (!is_denial || is_first_look)).then_some((reply, permit)))
+    }
+
     async fn query(&self, name: &str, client: SocketAddr, stale: bool) -> Looked {
         let request = |allow_stale| {
             let request = execute(&self.config, name, client, allow_stale);
             Request::PreparedQueryExecute(Box::new(request))
         };
         let age = |r: &PreparedQueryExecuteResponse| (r.known_leader, r.last_contact);
-        let (reply, permit) = match self.read(client, stale, request, age).await {
-            // http-api.md §7.2; ruling: M6-Q10
-            Err(e) if e.trim_start_matches(FORWARDED) == "Query not found" => {
+        let kept = match self.cache(stale) {
+            // Apart, as few tasks need its room.
+            Some(cache) => Box::pin(self.query_kept(cache, request(true), client, stale)).await,
+            None => Ok(None),
+        };
+        let looked = match kept {
+            Ok(None) => {
+                let read = self.read(client, stale, request, age).await;
+                read.map_err(String::from)
+            }
+            Ok(Some(reply)) => Ok(reply),
+            Err(e) => Err(e),
+        };
+        let (reply, permit) = match looked {
+            // ruling: M6-Q10
+            Err(e) if is_no_query(&e) => {
                 return Ok((Found::Nothing, Permit::default()));
             }
             reply => reply?,
@@ -544,7 +625,7 @@ impl Inner {
         Ok(name.await?.map_or(Found::Nothing, Found::Name))
     }
 
-    /// The name of the first node with this address. A read that fails leaves those of the last one
+    /// The name of the first node with this address. A read that no server answers leaves those of the last one
     /// from any server, for `max_stale`; what the leader is asked for is never old.
     async fn node_at(
         self: &Arc<Self>,
@@ -598,7 +679,17 @@ impl Inner {
             }))
         };
         let age = |r: &IndexedNodes| (r.known_leader, r.last_contact);
-        let (reply, permit) = self.read(client, stale, request, age).await?;
+        let (reply, permit) = match self.read(client, stale, request, age).await {
+            Ok(read) => read,
+            Err(e) => {
+                if !e.lost {
+                    // A server refuses the list now, so that of before is none (ruling: M12-Q18).
+                    let last = self.last_nodes.lock();
+                    *last.unwrap_or_else(PoisonError::into_inner) = None;
+                }
+                return Err(e.text);
+            }
+        };
         Ok(permit.run(|| {
             let mut names = HashMap::new();
             for node in reply.nodes.into_iter().flatten() {
@@ -644,15 +735,9 @@ impl Inner {
         stale: bool,
         request: impl Fn(bool) -> Request,
         age: impl Fn(&T) -> (bool, i64),
-    ) -> Result<(T, Permit), String> {
-        let dns = &self.config.dns;
+    ) -> Result<(T, Permit), Failed> {
         let (reply, permit) = self.ask(client, request(stale)).await?;
-        let (known_leader, contact) = age(&reply);
-        let contact = Duration::from_nanos(u64::try_from(contact).unwrap_or_default());
-        // Without a leader since its start, a server does not know the age.
-        let is_unknown = !known_leader && contact.is_zero();
-        let is_old = contact > dns.max_stale || (is_unknown && dns.max_stale < MAX_STALE);
-        if !(stale && is_old) {
+        if !(stale && self.is_old(age(&reply))) {
             return Ok((reply, permit));
         }
         // Whoever has a permit waits for nothing.
@@ -665,11 +750,35 @@ impl Inner {
         &self,
         client: SocketAddr,
         request: Request,
-    ) -> Result<(T, Permit), String> {
-        let reply = self.agent.call(request, client).await?;
-        let permit = reply.permit().await;
-        Ok((reply.decode(&permit)?, permit))
+    ) -> Result<(T, Permit), Failed> {
+        // Its type is left out, as that of the work of a query above.
+        let reply: Pin<Box<dyn Future<Output = Result<RawReply, Failed>> + Send + '_>> =
+            match self.cache.get() {
+                // A refusal counts for what is kept too (ruling: M12-Q19).
+                Some(cache) => Box::pin(cache.past(request, client)),
+                None => Box::pin(self.agent.ask(request, client)),
+            };
+        Ok(decoded(reply.await?).await?)
     }
+
+    /// Whether an answer with these `KnownLeader` and `LastContact` is above `max_stale`.
+    fn is_old(&self, (known_leader, contact): (bool, i64)) -> bool {
+        let max_stale = self.config.dns.max_stale;
+        let contact = Duration::from_nanos(u64::try_from(contact).unwrap_or_default());
+        // Without a leader since its start, a server does not know the age.
+        let is_unknown = !known_leader && contact.is_zero();
+        contact > max_stale || (is_unknown && max_stale < MAX_STALE)
+    }
+}
+
+async fn decoded<T: DeserializeOwned>(reply: RawReply) -> Result<(T, Permit), String> {
+    let permit = reply.permit().await;
+    Ok((reply.decode(&permit)?, permit))
+}
+
+/// Whether a server says that there is no such prepared query (http-api.md §7.2).
+fn is_no_query(e: &str) -> bool {
+    e.trim_start_matches(FORWARDED) == "Query not found"
 }
 
 /// The nodes of a client agent.

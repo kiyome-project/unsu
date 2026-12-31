@@ -423,6 +423,8 @@ fn fields(c: &Config, tree: &Map, definitions: &[InFile]) -> BTreeMap<String, Va
         recursors,
         recursor_strategy,
         recursor_timeout,
+        use_cache,
+        cache_max_age,
     } = &c.dns;
     // As written: no recorded case has a port.
     set(
@@ -431,6 +433,8 @@ fn fields(c: &Config, tree: &Map, definitions: &[InFile]) -> BTreeMap<String, Va
     );
     set("DNSRecursorStrategy", json!(recursor_strategy.as_str()));
     set("DNSRecursorTimeout", json!(format_go(*recursor_timeout)));
+    set("DNSUseCache", json!(use_cache));
+    set("DNSCacheMaxAge", json!(format_go(*cache_max_age)));
     set("DNSAllowStale", json!(allow_stale));
     set("DNSMaxStale", json!(format_go(*max_stale)));
     set("DNSNodeTTL", json!(format_go(*node_ttl)));

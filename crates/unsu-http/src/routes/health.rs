@@ -8,7 +8,7 @@ use axum::{Extension, Router};
 use unsu_rpc::Request;
 use unsu_structs::{HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks};
 
-use super::{Args, GET, add_cache_header, service_request, source};
+use super::{Args, GET, service_request, source};
 use crate::Api;
 use crate::budget::Charge;
 use crate::conventions::{json, param, route_below};
@@ -84,8 +84,7 @@ async fn service(
         request.health_filter_type = health_filter_type;
         Request::HealthServiceNodes(Box::new(request))
     });
-    let (mut headers, reply, charge) = read.await?;
-    add_cache_header(&mut headers, &p);
+    let (headers, reply, charge) = read.await?;
     let mut nodes = reply.nodes.unwrap_or_default();
     for node in &mut nodes {
         if let Some(service) = &mut node.service {

@@ -27,6 +27,27 @@ pub const NO_SERVERS: &str = "No known Consul servers";
 /// still apply.
 // unsu text
 pub const LEAVING: &str = "No cluster leader: the server asked hands over";
+/// What a server that stops answers a call that is under way.
+// unsu text
+pub const STOPPED: &str = "server stopped";
+/// What a follower puts before why the connection to its leader broke under a call: nothing that the
+/// leader said (ruling M12-Q20).
+// unsu text
+pub const LEADER_LOST: &str = "the way to the leader broke: ";
+/// The leader gave no answer in time.
+// unsu text
+pub const TIMED_OUT: &str = "RPC call timed out";
+/// What a follower answers a read that it has no room for at the moment (ruling M12-Q20): the reply of
+/// the leader does not fit beside the others.
+// unsu text, as the next three
+pub const NO_ROOM: &str = "RPC reply: buffer budget exhausted";
+/// As [`NO_ROOM`]: the blocking queries of this address are too many.
+pub const FULL_FOR_ADDRESS: &str = "more than 512 blocking queries forwarded for this address";
+/// As [`NO_ROOM`]: those of all addresses are.
+pub const FULL: &str = "more than 4096 blocking queries forwarded by this server";
+/// As [`NO_ROOM`]: they take too many bytes.
+pub const FULL_OF_BYTES: &str =
+    "more than 67108864 bytes of blocking queries forwarded by this server";
 /// `rpc.md` §9.4: the prefix a follower puts on the leader's error, once.
 pub const FORWARDED: &str = "rpc error making call: ";
 /// The largest `0x05` request header read: Consul answered headers up to exactly 4 MiB
@@ -335,11 +356,11 @@ impl Request {
         }
     }
 
-    /// Sets the `MinQueryIndex` of a request that can block to 0, so that it does not; others stay
+    /// Sets the `MinQueryIndex` of a request that can block, with 0 so that it does not; others stay
     /// as they are.
-    pub fn answer_at_once(&mut self) {
+    pub fn set_min_query_index(&mut self, index: u64) {
         if let Some((min, _)) = self.waits() {
-            *min = 0;
+            *min = index;
         }
     }
 
@@ -572,9 +593,12 @@ mod tests {
             let got = request.read_options().filter(|o| o.min_query_index > 0);
             assert_eq!(got, want, "{}", method.name());
             assert_eq!(request == before, blocks.is_none(), "{}", method.name());
-            request.answer_at_once();
-            let index = request.read_options().map_or(0, |o| o.min_query_index);
-            assert_eq!(index, 0, "{}", method.name());
+            for index in [6, 0] {
+                request.set_min_query_index(index);
+                let got = request.read_options().map_or(0, |o| o.min_query_index);
+                let want = if blocks.is_some() { index } else { 0 };
+                assert_eq!(got, want, "{}", method.name());
+            }
         }
     }
 }

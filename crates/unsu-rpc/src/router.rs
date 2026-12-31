@@ -13,7 +13,7 @@ use crate::request::{NO_LEADER, Request, decode_request};
 use crate::target::Target;
 
 /// A method unsu serves (`rpc.md` §5.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Method {
     /// `Status.Leader`.
     StatusLeader,

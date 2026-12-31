@@ -7,13 +7,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kiyome_rpc::{BoxIo, CallError, HeldReply, Net};
+use kiyome_rpc::{BoxIo, CallError, HeldReply, Net, ReadError};
 use tokio::io::AsyncRead;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, RpcTls};
-use unsu_rpc::{Class, FORWARDED, NO_SERVERS, Request};
+use unsu_rpc::{
+    Class, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, LEADER_LOST, NO_LEADER, NO_PATH,
+    NO_ROOM, NO_SERVERS, Request, STOPPED, TIMED_OUT,
+};
 use unsu_server::{
     Archive, BLOCKING_REPLY_BUDGET, Forward, RPC_GRPC, RawReply, SNAPSHOT_BYTE, Snapshots,
     forwarder, least_wait, longest_wait, request_body, transfer_over,
@@ -21,7 +24,7 @@ use unsu_server::{
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::dial::Dialler;
-use crate::servers::{Group, Servers};
+use crate::servers::{Group, News, Servers};
 
 /// `agent.md` §7.1: what a client agent that knows no server answers to a leadership transfer.
 pub const NO_ADDRESSES: &str = "resolver error: resolver produced no addresses";
@@ -34,6 +37,12 @@ const GONE: &str = "the server is gone from the pool";
 // unsu text
 const MAYBE_DONE: &str = "; the write may have been done";
 
+/// The bytes that the replies to what the cache follows may hold together while they are read, which
+/// takes twice their size. They can all change at once, and are not to take the room of the replies that
+/// programs wait for (unsu value).
+// ruling: M12-Q19
+const FOLLOWED_REPLY_BUDGET: usize = 64 << 20;
+
 /// How long the search waits once it has tried every server (unsu value).
 const ROUND: Duration = Duration::from_millis(250);
 
@@ -45,6 +54,8 @@ struct Inner {
     cfg: Arc<Config>,
     servers: Arc<Servers>,
     forward: Arc<dyn Forward>,
+    /// For the blocking calls of [`Client::call_once`].
+    follow: Arc<dyn Forward>,
     snapshots: Snapshots,
 }
 
@@ -65,7 +76,7 @@ impl Drop for Asked<'_> {
             .is_some_and(|at| at.elapsed() > self.client.hold())
         {
             self.client.0.servers.failed(self.addr);
-            self.client.0.forward.forget(self.addr);
+            self.client.forget(self.addr);
         }
     }
 }
@@ -78,6 +89,82 @@ enum Lost {
     Sent(String),
 }
 
+/// What a server says that could not answer: it found no leader or lost it, or it was full (rulings
+/// M12-Q18, Q20). Those of Consul are recorded.
+const NO_ANSWER: [&str; 10] = [
+    NO_PATH,
+    NO_SERVERS,
+    STOPPED,
+    TIMED_OUT,
+    NO_ROOM,
+    FULL_FOR_ADDRESS,
+    FULL,
+    FULL_OF_BYTES,
+    // agent.md §7.2
+    "EOF",
+    // rpc.md §9.3
+    "Raft leader not found in server lookup mapping",
+];
+const NO_ANSWER_BEFORE: [&str; 3] = [
+    // `LEAVING` too
+    NO_LEADER,
+    LEADER_LOST,
+    // agent.md §7.2, rpc.md §9.3
+    "rpc error getting client: ",
+];
+
+/// Why a request has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed {
+    /// For the client.
+    pub text: String,
+    /// No server answered it, or none that could: an earlier answer may still be right. Whatever else
+    /// a server says is its answer now, and an earlier one is no longer (ruling M12-Q18).
+    pub lost: bool,
+    /// The server answered, but this agent had no room for that beside other replies.
+    pub(crate) no_room: bool,
+}
+
+impl Failed {
+    fn lost(text: String) -> Self {
+        Self {
+            text,
+            lost: true,
+            no_room: false,
+        }
+    }
+}
+
+impl Failed {
+    /// Whether whoever asked may not read, which counts for every read of the same (ruling M12-Q20).
+    pub(crate) fn denied(&self) -> bool {
+        // Consul puts more before the second one (`snapshot.md`).
+        ["Permission denied", "ACL not found"]
+            .iter()
+            .any(|denied| self.text.contains(denied))
+    }
+}
+
+impl From<Failed> for String {
+    fn from(e: Failed) -> Self {
+        e.text
+    }
+}
+
+/// For the text of a server.
+impl From<String> for Failed {
+    fn from(text: String) -> Self {
+        let bare = text.trim_start_matches(FORWARDED);
+        let lost =
+            NO_ANSWER.contains(&bare) || NO_ANSWER_BEFORE.iter().any(|b| bare.starts_with(b));
+        Self {
+            text,
+            lost,
+            no_room: false,
+        }
+    }
+}
+
 impl Client {
     pub(crate) fn new<N: Net>(
         net: N,
@@ -88,13 +175,20 @@ impl Client {
         // Below the bound of the pools, so that an error is always the dialler's.
         let within = cfg.limits.rpc_handshake_timeout.mul_f64(0.9);
         let dialler = Dialler::new(net, tls, within);
-        let replies = Arc::new(Semaphore::new(BLOCKING_REPLY_BUDGET));
         // The dialler does the TLS.
-        let forward = forwarder(dialler, &cfg, None, replies);
+        let forwarder = |budget| {
+            let replies = Arc::new(Semaphore::new(budget));
+            Arc::new(forwarder(dialler.clone(), &cfg, None, replies))
+        };
+        let (forward, follow) = (
+            forwarder(BLOCKING_REPLY_BUDGET),
+            forwarder(FOLLOWED_REPLY_BUDGET),
+        );
         Self(Arc::new(Inner {
             cfg,
             servers,
-            forward: Arc::new(forward),
+            forward,
+            follow,
             snapshots: Snapshots::default(),
         }))
     }
@@ -113,6 +207,20 @@ impl Client {
         self.0.servers.current()
     }
 
+    /// Only `servers` are there from now on.
+    #[cfg(test)]
+    pub(crate) fn known(&self, servers: &[&str]) {
+        let servers = servers.iter().map(|&s| s.to_owned()).collect();
+        let rng = kiyome_testkit::SeededRng::new(1);
+        self.0.servers.set(servers, None, &rng);
+    }
+
+    /// Closes the connections to `addr`.
+    fn forget(&self, addr: &str) {
+        self.0.forward.forget(addr);
+        self.0.follow.forget(addr);
+    }
+
     fn hold(&self) -> Duration {
         self.0.cfg.performance.rpc_hold_timeout
     }
@@ -129,6 +237,42 @@ impl Client {
     /// [`NO_SERVERS`] at once if there is none; [`unsu_server::REQUEST_TOO_LARGE`] and
     /// [`unsu_server::TOO_MANY_VALUES`].
     pub async fn call(&self, request: Request) -> Result<RawReply, String> {
+        self.ask(request).await.map_err(|e| e.text)
+    }
+
+    /// As [`Client::call`].
+    ///
+    /// # Errors
+    /// As [`Client::call`].
+    pub(crate) async fn ask(&self, request: Request) -> Result<RawReply, Failed> {
+        self.search_call(request, &mut None, false).await
+    }
+
+    /// As [`Client::call`] at one server only, so an error comes when it is lost. `group` is that of
+    /// the server asked before, and then that of this one.
+    ///
+    /// # Errors
+    /// As [`Client::call`].
+    pub(crate) async fn call_once(
+        &self,
+        request: Request,
+        group: &mut Option<Group>,
+    ) -> Result<RawReply, Failed> {
+        self.search_call(request, group, true).await
+    }
+
+    /// A look at whether there are other servers to ask.
+    pub(crate) fn news(&self) -> News {
+        self.0.servers.news()
+    }
+
+    /// `before` is the group of the server asked before, if it was known.
+    async fn search_call(
+        &self,
+        request: Request,
+        before: &mut Option<Group>,
+        once: bool,
+    ) -> Result<RawReply, Failed> {
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let write = method.class() == Class::Write;
@@ -136,21 +280,25 @@ impl Client {
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
         let mut search = self.search();
-        // That of the server asked before, if it was known.
-        let mut before: Option<Group> = None;
         loop {
-            let (addr, group) = search.next().await?;
-            if blocking.is_some() && group.is_some() && before.is_some() && group != before {
+            let (addr, group) = search.next().await.map_err(Failed::lost)?;
+            if blocking.is_some() && group.is_some() && before.is_some() && group != *before {
                 // Another cluster counts its own indexes (ruling M9-Q3).
                 blocking = None;
-                request.answer_at_once();
+                request.set_min_query_index(0);
                 body = request.encode().map_err(|e| e.text)?;
             }
-            before = group.or(before);
+            *before = group.or(before.take());
             // The hold of the server, that of a leader it asks (ruling M4c-Q82), and the wait.
             let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
             let until = Instant::now() + self.hold() * 2 + wait;
-            let (forward, name) = (&self.0.forward, method.name());
+            let follows = once && blocking.is_some();
+            let forward = if follows {
+                &self.0.follow
+            } else {
+                &self.0.forward
+            };
+            let name = method.name();
             let sent = AtomicBool::new(false);
             let call = forward.call(&addr, name, &body, blocking.is_some(), &sent);
             let answer = async {
@@ -179,13 +327,16 @@ impl Client {
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
                 Err(lost) => lost,
             };
-            forward.forget(&addr);
+            self.forget(&addr);
             if waited && !sent && !search.waited {
                 // The wait took the time of the search. Once, so that the call has an end.
                 search.waited = true;
                 search.until = Instant::now() + self.hold();
             }
-            search.lost(&addr, lost, write)?;
+            search.lost(&addr, lost, write).map_err(Failed::lost)?;
+            if let Some(lost) = search.last.take_if(|_| once) {
+                return Err(Failed::lost(lost));
+            }
             if let (Some(ends), Some(options)) = (ends, &mut blocking) {
                 // As a follower that finds another leader (ruling M5-Q41): only the rest of the wait,
                 // at least 1, as 0 would be the default (rpc.md §9.5).
@@ -300,7 +451,7 @@ impl Client {
     /// Closes the connection to each server that is gone from the pool, also one without a call under
     /// way: if the server comes back it could be dead, and a write on it lost.
     pub(crate) async fn close_gone(self, stop: CancellationToken) {
-        let close = |addr: &str| self.0.forward.forget(addr);
+        let close = |addr: &str| self.forget(addr);
         stop.run_until_cancelled(self.0.servers.each_gone(close))
             .await;
     }
@@ -325,7 +476,7 @@ fn sorted(
     answer: Result<HeldReply, CallError>,
     sent: bool,
     write: bool,
-) -> Result<Result<HeldReply, Lost>, String> {
+) -> Result<Result<HeldReply, Lost>, Failed> {
     match answer {
         Ok(reply) => Ok(Ok(reply)),
         Err(e @ (CallError::Io(_) | CallError::Timeout)) => {
@@ -337,12 +488,19 @@ fn sorted(
             }))
         }
         // rpc.md §9.4: once more than the server.
-        Err(e @ CallError::Remote(_)) => Err(format!("{FORWARDED}{e}")),
-        // A reply that cannot be read.
-        Err(e) => Err(format!(
-            "{FORWARDED}{e}{}",
-            if write && sent { MAYBE_DONE } else { "" }
-        )),
+        Err(e @ CallError::Remote(_)) => Err(format!("{FORWARDED}{e}").into()),
+        // A reply that cannot be read. One that broke off, or that this agent had no room for, says
+        // nothing about an earlier one (ruling M12-Q19).
+        Err(e) => {
+            let no_room = matches!(e, CallError::Read(ReadError::OverBudget));
+            let broke_off = matches!(e, CallError::Read(ReadError::Truncated | ReadError::Io(_)));
+            let done = if write && sent { MAYBE_DONE } else { "" };
+            Err(Failed {
+                text: format!("{FORWARDED}{e}{done}"),
+                lost: no_room || broke_off,
+                no_room,
+            })
+        }
     }
 }
 
@@ -513,16 +671,73 @@ mod tests {
         (client, net, servers)
     }
 
+    // req: CACHE-001 (rulings M12-Q18, Q20)
+    #[test]
+    fn a_text_is_a_refusal_unless_it_says_that_nobody_could_answer() {
+        for (text, lost, denied) in [
+            (NO_LEADER, true, false),
+            (unsu_rpc::LEAVING, true, false),
+            (NO_PATH, true, false),
+            (NO_SERVERS, true, false),
+            (STOPPED, true, false),
+            (TIMED_OUT, true, false),
+            (NO_ROOM, true, false),
+            (FULL_FOR_ADDRESS, true, false),
+            (FULL, true, false),
+            (FULL_OF_BYTES, true, false),
+            (
+                "the way to the leader broke: RPC session closed",
+                true,
+                false,
+            ),
+            // of Consul
+            ("EOF", true, false),
+            (
+                "rpc error getting client: failed to get conn: x",
+                true,
+                false,
+            ),
+            (
+                "Raft leader not found in server lookup mapping",
+                true,
+                false,
+            ),
+            ("Permission denied: token lacks permission", false, true),
+            ("token does not exist: ACL not found", false, true),
+            ("Query not found", false, false),
+            ("x: No cluster leader", false, false),
+            ("RPC reply: malformed msgpack: x", false, false),
+        ] {
+            for text in [
+                text.to_owned(),
+                format!("{FORWARDED}{text}"),
+                format!("{FORWARDED}{FORWARDED}{text}"),
+            ] {
+                let failed = Failed::from(text.clone());
+                assert_eq!((failed.lost, failed.denied()), (lost, denied), "{text}");
+            }
+        }
+    }
+
     // req: WIRE-002 (ruling M9-Q5)
     #[test]
     fn a_reply_that_cannot_be_read_leaves_a_write_open() {
         let seq = || CallError::Seq { sent: 1, got: 2 };
-        let text = |e, write| sorted(Err(e), true, write).err().unwrap();
+        let text = |e, write| sorted(Err(e), true, write).err().unwrap().text;
         let read = "rpc error making call: reply Seq 2 to call Seq 1";
         assert_eq!(text(seq(), false), read);
         assert_eq!(text(seq(), true), format!("{read}{MAYBE_DONE}"));
         let refused = || CallError::Remote("x".to_owned());
         assert_eq!(text(refused(), true), "rpc error making call: x");
+        // ruling: M12-Q19: what the agent has no room for is no refusal; what is too large ends an entry.
+        for (e, lost, no_room) in [
+            (ReadError::OverBudget, true, true),
+            (ReadError::Truncated, true, false),
+            (ReadError::TooLarge { limit: 1 }, false, false),
+        ] {
+            let e = sorted(Err(CallError::Read(e)), true, false).err().unwrap();
+            assert_eq!((e.lost, e.no_room), (lost, no_room), "{e:?}");
+        }
     }
 
     // req: WIRE-002 (ruling M9-Q5)
