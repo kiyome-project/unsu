@@ -52,6 +52,17 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   | WIRE-002, WIRE-003 | only gossip is tested: Phase 2 and Phase 4 |
   | WIRE-006 | auto-encrypt: Phase 3 |
   | WIRE-007 | the types of this phase |
+- **Status: exit criteria met (2026-12-30).** Evidence, all but the trial on `main` 540705b: `ci` run 52815085144 and `nightly` run 52815091314 (one mutants shard ran again, as its first machine was too slow for the time limit).
+  - `compat-api`: 16 of 20 scenarios pass (80 %). The other four are listed with their reasons: the agent's own services, its cache, the WAN pool, and unsu's own version.
+  - `compat-dns`: 427 of 431 recorded queries agree (99 %). `compat-cli`: 158 of 166 cases agree (95 %); 23 more wait for later phases.
+  - SNAP-001: a Consul snapshot restores into unsu, and its tests pass. `compat-snapshot` takes two recorded archives from Consul to unsu and back to a real Consul: 883 of 889 answers agree (SNAP-004).
+  - Tests: 2128 of 2128 pass, 14 are skipped: they need a running Consul, or they measure. Pools with Consul 2.1.1 are green: `gossip-interop` and `mixed-interop`.
+  - Coverage: every crate with code passes its gate. `unsu-server`, the largest, has 97.8 % of the lines and 87.8 % of the branches (gate 90/80); `unsu-state`, `unsu-fsm` and `unsu-dns` have at least 98.1 and 92.3 % (gate 95/90). The mutation score is 97.1 % (gate 85 %).
+  - A fresh clone with an empty target volume runs `./dev test` green, 2128 of 2128 in 22 minutes.
+  - Traceability: `cargo xtask trace` reports 221 requirements, 71 covered by tests; the table above says what is left of those of this phase.
+  - Trial, on 0724c02: it was operated from [operating.md](../operating.md) alone: three servers, Consul client agents, each server stopped, killed and frozen in turn, a backup, a restore and the way back to Consul. No acknowledged write of 2752 was lost. The one severe fault it found (a leader that restarted removed client agents) is fixed in 540705b.
+  - Known limits: no ACLs before Phase 3, so whoever reaches a port can read and change everything. After the loss of a leader there are 17 to 20 s without writes (Consul: 10 to 14.5 s). Not for production.
+  - Open questions: OQ-03, OQ-06 and OQ-09 are resolved.
 
 ## Phase 2 — Agents + mixed clusters
 - Client agent: local state, anti-entropy, all check types, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring.
