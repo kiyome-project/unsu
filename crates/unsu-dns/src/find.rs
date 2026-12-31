@@ -145,10 +145,8 @@ impl Dns {
         let recursion = recursion.filter(|r| r.serves(client.ip()));
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
-            Read::Refuse(mut m) => {
-                m.metadata.recursion_available = recursion.is_some();
-                return (encode(&m, true), false);
-            }
+            // dns.md §19: without RA, whatever there is to ask.
+            Read::Refuse(m) => return (encode(&m, true), false),
             Read::Ignore => return (None, false),
         };
         // A name of unsu's own goes to nobody else, there or not (dns.md §19), nor for DS, which
@@ -166,7 +164,7 @@ impl Dns {
         // dns.md §19: a CNAME is followed for all other types that have one in their answer.
         let follows = recursion.filter(|_| asked.query.query_type != RecordType::CNAME);
         let bytes = |mut m: Message| {
-            // dns.md §19: in every reply.
+            // dns.md §19: in every reply but those to bad packets.
             m.metadata.recursion_available = recursion.is_some();
             encode(&m, !dns.disable_compression)
         };

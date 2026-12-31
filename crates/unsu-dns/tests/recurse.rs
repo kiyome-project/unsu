@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use common::recording::{canon, load_m6};
 use common::recursor::{self, Recursor, SHORT, open_files, recursors};
-use common::{dns, on_loopback, query, register, support};
+use common::{client, dns, on_loopback, query, register, support};
 use hickory_proto::op::{Edns, Message, ResponseCode};
 use hickory_proto::rr::rdata::opt::EdnsOption;
 use hickory_proto::rr::{DNSClass, Record, RecordType};
@@ -219,17 +219,10 @@ async fn what_unsu_knows_goes_to_nobody() {
         let before = one.got().len();
         let m = common::ask(&dns, name, kind).await;
         assert_eq!(m.metadata.response_code, code, "{name}");
-        // dns.md §19: in every reply
+        // dns.md §19: in every reply but those to bad packets
         assert!(m.metadata.recursion_available, "{name}");
         assert_eq!(one.got().len() - before, usize::from(goes_out), "{name}");
     }
-    let mut bad = a("ok.test");
-    // Opcode 5.
-    bad[2] = 0x28;
-    let m = dns.answer(&bad, common::client(), false).await.unwrap();
-    let m = Message::from_vec(&m).unwrap();
-    assert_eq!(m.metadata.response_code, ResponseCode::NotImp);
-    assert!(m.metadata.recursion_available);
 }
 
 // req: DNSS-003, DNS-006
@@ -584,6 +577,36 @@ async fn strangers_get_no_recursion() {
             assert_eq!(one.got().is_empty(), !may, "{name}");
         }
     }
+}
+
+// req: DNSS-003, DNS-004
+#[tokio::test]
+async fn bad_packets_have_no_ra() {
+    let (server, _dir) = on_loopback(true).await;
+    let one = Recursor::start(1).await;
+    let dns = dns(&server, &recursors(&[one.addr], ""));
+    let header = |flags, questions| [0x12, 0x34, flags, 0, 0, questions, 0, 0, 0, 0, 0, 0];
+    // dns.md §19
+    for tcp in [false, true] {
+        for (packet, code) in [
+            (header(1, 0).to_vec(), ResponseCode::FormErr),
+            (
+                [&header(1, 1)[..], b"\x03web"].concat(),
+                ResponseCode::FormErr,
+            ),
+            (header(0x29, 1).to_vec(), ResponseCode::NotImp),
+            (header(1, 1).to_vec(), ResponseCode::Refused),
+        ] {
+            let reply = dns.answer(&packet, client(), tcp).await.unwrap();
+            let m = Message::from_vec(&reply).unwrap();
+            let got = (m.metadata.response_code, m.metadata.recursion_available);
+            assert_eq!(got, (code, false));
+        }
+    }
+    // Every other answer has it, also one that finds nothing.
+    let nothing = dns.answer(&a("none.node.consul"), client(), false).await;
+    let m = Message::from_vec(&nothing.unwrap()).unwrap();
+    assert!(m.metadata.recursion_available);
 }
 
 // req: DNSS-003, SEC-007
