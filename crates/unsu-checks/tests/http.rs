@@ -407,6 +407,14 @@ async fn what_a_definition_can_ask() {
             }
         }
     }
+    // A name in two spellings
+    net.requests.lock().unwrap().clear();
+    let two = json!({"Header": {"X-Two": ["a"], "x-two": ["b"]}});
+    run(&runner, &definition("http://h/", &two)).await;
+    let head = &net.seen()[0].head;
+    for line in ["X-Two: a", "X-Two: b"] {
+        assert!(head.iter().any(|l| l == line), "{head:?}");
+    }
     // Without the brackets, and the port of the scheme.
     let hosts = net.hosts.lock().unwrap();
     assert!(hosts.contains(&"::1".to_owned()), "{hosts:?}");
@@ -843,12 +851,18 @@ async fn no_output_has_the_password() {
         "http://me:8009#geheim@h/",
         "http://me:8009/geheim@h/",
         "http://me:80/geheim@h/",
+        // No TLS there: the output has this URL, and that without its port.
+        "https://me:443/geheim@h/",
         "http://geheim@h:8009/",
     ] {
         let url = definition("http://h/start", &json!({}));
         let (_, output) = run(&common::runner(&once_to(to)), &url).await;
         assert!(!output.contains("geheim"), "{to}: {output}");
     }
+    // One without a secret stays whole.
+    let url = definition("http://h/start", &json!({}));
+    let (_, output) = run(&common::runner(&once_to("https://h/x@y")), &url).await;
+    assert!(output.starts_with("Get \"https://h/x@y\": "), "{output}");
     // As often as it goes: the eleventh says where it would have led.
     let net = Fake::always(vec![answer(
         "302 Found",

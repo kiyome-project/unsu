@@ -307,9 +307,14 @@ async fn an_exec_that_still_runs_is_not_doubled() {
     assert_eq!(run(&runner, &check("exit-0")).await.0, Status::Passing);
     fake.requests();
     sleep(S + S / 2).await;
+    let mut long = check("late-2");
+    long.timeout = 9 * S;
+    assert_eq!(run(&runner, &long).await.0, Status::Passing);
+    let ask = "GET /exec/id-late-2/json";
+    assert_eq!(fake.requests(), [ask, first[0], first[1], ask]);
+    // Nothing is left of the old one.
     assert_eq!(run(&runner, &check("late-2")).await, late);
-    let again = ["GET /exec/id-late-2/json", first[0], first[1]];
-    assert_eq!(fake.requests(), again);
+    assert_eq!(fake.requests(), first);
 }
 
 // req: CHK-001 (ruling M11-Q12)
@@ -328,7 +333,9 @@ async fn stop_ends_docker_checks() {
     let runner = Arc::new(runner);
     let running = Arc::clone(&runner);
     let running = tokio::spawn(async move { run(&running, &check("late-9")).await });
+    let start = Instant::now();
     while fake.seen.lock().unwrap().len() < 2 {
+        assert!(start.elapsed() < 5 * S);
         sleep(Duration::from_millis(5)).await;
     }
     let start = Instant::now();
