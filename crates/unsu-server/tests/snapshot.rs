@@ -1052,6 +1052,9 @@ fn relayed_restore_carries_the_leaders_refusal() {
             c.server(l).unwrap().leader_addr().is_none()
         })
         .await?;
+        // By its own clock it can lead for some 20 ms longer than seen from here. What it takes then
+        // ends with the propose timeout.
+        tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(c.server(f).unwrap().leader_addr(), Some(addr(l)));
         let (reply, ..) = snapshot_raw(&addr(f), &header, Some(&archive), true).await?;
         refused(&reply, "No cluster leader");
