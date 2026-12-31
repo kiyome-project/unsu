@@ -3,15 +3,21 @@
 //! check runs and whose it is, the caller knows, who has the clock (ruling M9-Q15).
 
 mod count;
+mod http;
+mod net;
+mod out;
 mod plan;
 mod run;
 mod state;
+mod tls;
 mod ttl;
 
 pub use count::{Counter, Critical};
+pub use net::{DialError, Dialed, Net, Stream, System, Tcp};
 pub use plan::{OUTPUT_MAX, Plan, Probe, Tls};
-pub use run::Runs;
 #[cfg(any(test, feature = "test"))]
 pub use run::{Answer, End, Fixed, Ran};
+pub use run::{Place, Places, Runner, Runs};
 pub use state::{State, Status, Update};
+pub use tls::TlsFiles;
 pub use ttl::{Event, Ttl};

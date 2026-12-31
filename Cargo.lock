@@ -3283,9 +3283,23 @@ version = "0.1.0"
 name = "unsu-checks"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "dhat",
+ "flate2",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "kiyome-core",
+ "percent-encoding",
  "proptest",
+ "rcgen",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
  "tokio",
+ "tokio-rustls",
+ "tracing",
+ "url",
 ]
 
 [[package]]

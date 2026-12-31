@@ -1,8 +1,17 @@
 //! The border between what runs a check and who wants to know.
 
+use std::io;
 use std::pin::Pin;
+use std::sync::Arc;
 
-use crate::{Plan, State};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
+
+use crate::tls::Connector;
+use crate::{Net, Plan, Probe, State, Status, TlsFiles, http};
+
+/// The most programs and Docker runs at once (ruling M11-Q13).
+const PROGRAMS: usize = 64;
 
 /// Runs a plan once and always comes back, within its timeout: with what the target said, or why it
 /// could not be asked.
@@ -14,6 +23,77 @@ use crate::{Plan, State};
 pub trait Runs: Send + Sync {
     /// One run of `plan`.
     fn run<'a>(&'a self, plan: &'a Plan) -> Pin<Box<dyn Future<Output = State> + Send + 'a>>;
+}
+
+/// Runs checks for real.
+pub struct Runner {
+    net: Arc<dyn Net>,
+    tls: Connector,
+}
+
+impl Runner {
+    /// Reads the certificates of the system, unless `tls` has others.
+    ///
+    /// # Errors
+    /// A CA, a certificate or a key that is none.
+    pub fn new(net: Arc<dyn Net>, tls: TlsFiles) -> io::Result<Self> {
+        let tls = Connector::new(tls)?;
+        Ok(Self { net, tls })
+    }
+}
+
+impl Runs for Runner {
+    fn run<'a>(&'a self, plan: &'a Plan) -> Pin<Box<dyn Future<Output = State> + Send + 'a>> {
+        let net = &*self.net;
+        let deadline = Instant::now() + plan.timeout;
+        let tls = &self.tls;
+        match &plan.probe {
+            Probe::Http { .. } => Box::pin(http::run(net, tls, plan, deadline)),
+            _ => Box::pin(async {
+                State {
+                    status: Status::Critical,
+                    output: "unsu does not run this check yet".to_owned(),
+                }
+            }),
+        }
+    }
+}
+
+/// How many runs there may be at once (ruling M11-Q13). [`Runner`] does not ask: who starts a run takes a
+/// place before, as the timeout counts from its start, and keeps it until the end.
+#[derive(Clone)]
+pub struct Places {
+    network: Arc<Semaphore>,
+    programs: Arc<Semaphore>,
+}
+
+/// The place of one run, free again when it is dropped.
+pub struct Place {
+    _permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Places {
+    /// `network` places for probes of the network, and 64 for programs.
+    #[must_use]
+    pub fn new(network: usize) -> Self {
+        Self {
+            network: Arc::new(Semaphore::new(network)),
+            programs: Arc::new(Semaphore::new(PROGRAMS)),
+        }
+    }
+
+    /// Waits for a place for a run of `plan`; who came first gets it first.
+    pub async fn take(&self, plan: &Plan) -> Place {
+        let places = if plan.is_script() {
+            &self.programs
+        } else {
+            &self.network
+        };
+        // It is never closed.
+        Place {
+            _permit: Arc::clone(places).acquire_owned().await.ok(),
+        }
+    }
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -205,6 +285,34 @@ mod tests {
         );
         assert_eq!(began.elapsed(), 3 * S);
         assert!(fixed.runs()[2].plan == plan("late"));
+    }
+
+    // req: CHK-001 (ruling M11-Q13)
+    #[tokio::test(start_paused = true)]
+    async fn programs_and_the_network_have_places_of_their_own() {
+        let places = Places::new(2);
+        let (script, udp) = (
+            plan("x"),
+            Probe::Udp {
+                addr: String::new(),
+            },
+        );
+        let udp = Plan::new(udp, S, S, 0);
+        let full = async |plan| {
+            let wait = tokio::time::timeout(S, places.take(plan));
+            wait.await.is_err()
+        };
+        let one = places.take(&udp).await;
+        let _two = places.take(&udp).await;
+        assert!(full(&udp).await);
+        let mut programs = Vec::new();
+        for _ in 0..64 {
+            assert!(!full(&script).await);
+            programs.push(places.take(&script).await);
+        }
+        assert!(full(&script).await);
+        drop(one);
+        assert!(!full(&udp).await && full(&script).await);
     }
 
     // req: CHK-001 (ruling M11-Q5)
