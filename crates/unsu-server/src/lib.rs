@@ -150,9 +150,9 @@
 //!   only the reported figures speak for the new address; and a host that proxies port 8300 to
 //!   a real server passes both checks if it also rewrites the target node each frame names
 //!   (M4d-Q70), so one server can hold two votes.
-//!   Autopilot's first tick comes 10 s after an establishment, and the stabilisation time
-//!   counts as 0 while autopilot is younger than it (`server.md` §9.5): with the default of
-//!   10 s that never applies, with a longer one such a learner is promoted at the first tick.
+//!   Autopilot ticks every 10 s from the start of the server, so its first tick comes within 10 s
+//!   of an establishment, and the stabilisation time counts as 0 while autopilot is younger than
+//!   it (`server.md` §9.5): such a learner is promoted at the first tick of a new leader.
 //!   Several such members, at distinct addresses, can take a voter majority, the more easily
 //!   after forged leaves have removed real voters. The defence is `encrypt` with
 //!   `encrypt_verify_incoming`, and TLS with `verify_server_hostname`: the health poll and the
