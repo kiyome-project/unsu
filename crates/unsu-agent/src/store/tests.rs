@@ -314,6 +314,12 @@ fn a_store_of_m9_is_read() {
     drop(RedbStore::open(dir.path()).unwrap());
     fs::write(path(&dir), old).unwrap();
     let mut l = load(&dir, at(5)).unwrap();
+    // From now on an older unsu refuses it, and this one does not (ruling M11-Q17).
+    let db = Database::open(path(&dir)).unwrap();
+    let version = db.begin_read().unwrap().open_table(META).unwrap();
+    assert_eq!(version.get("version").unwrap().unwrap().value(), 2);
+    drop((version, db));
+    assert_eq!(all(&load(&dir, at(5)).unwrap()), all(&l));
 
     let dir = TempDir::new().unwrap();
     let new = filled(&RedbStore::open(dir.path()).unwrap());
@@ -371,7 +377,7 @@ fn a_damaged_store_refuses_the_start() {
     drop(db);
     let newer = refusal(&dir);
     assert!(
-        matches!(newer, StoreError::Newer { version: 2, .. }),
+        matches!(newer, StoreError::Newer { version: 3, .. }),
         "{newer}"
     );
     texts.push(newer.to_string());

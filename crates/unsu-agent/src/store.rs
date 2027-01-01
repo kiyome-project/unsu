@@ -22,8 +22,9 @@ use unsu_structs::{CheckType, NodeService};
 use crate::local::{Kind, Last};
 use crate::{Change, Check, Local, Now, Refusal, Saved, Service, Source};
 
-/// Of the tables and rows below. A newer one is refused.
-const VERSION: u64 = 1;
+/// Of the tables and rows below. A newer one is refused. Version 1 has no definitions but of TTL checks, and an
+/// unsu that knows only that would take the others for maintenance modes (ruling M11-Q17).
+const VERSION: u64 = 2;
 
 type Rows = TableDefinition<'static, &'static str, &'static [u8]>;
 type Written = Result<(), redb::Error>;
@@ -332,6 +333,15 @@ impl RedbStore {
         };
         match version().map_err(|e| self.failed(e))? {
             Some(VERSION) => Ok(db),
+            Some(1) => {
+                let write = || -> Written {
+                    let tx = db.begin_write()?;
+                    tx.open_table(META)?.insert("version", VERSION)?;
+                    Ok(tx.commit()?)
+                };
+                write().map_err(|e| self.failed(e))?;
+                Ok(db)
+            }
             Some(version) if version > VERSION => Err(StoreError::Newer {
                 file: self.file.clone(),
                 version,

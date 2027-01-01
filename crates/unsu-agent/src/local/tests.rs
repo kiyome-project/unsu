@@ -13,6 +13,11 @@ thread_local! {
     pub(crate) static HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+thread_local! {
+    /// How many checks were looked at for their time or their result.
+    pub(crate) static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// How often `work` counts the tags of a service.
 pub(crate) fn copies(work: impl FnOnce()) -> usize {
     let before = COPIES.get();
@@ -1253,13 +1258,13 @@ fn all_of_it_has_a_limit() {
         service.len() + check.len()
     };
     assert!(l.size.abs_diff(real) < 4_000, "{} {real}", l.size);
-    // By hand: 700 for the keys, the ID and name of the check, those of the service, its tags.
+    // By hand: 1100 for itself, the ID and name of the check, those of the service, its tags.
     let mut c = Check::clone(l.check("c").unwrap());
     "note".clone_into(&mut c.notes);
     let own = "c".len() + c.name.len() + "note".len();
     // Each of the three texts of the service is one more in memory (ruling M9-Q20).
     let copies = 2 * "big".len() + (SIZE_MAX / 2 - 3_500) + 3 * 48;
-    assert_eq!(l.check_size(&c), 700 + own + copies);
+    assert_eq!(l.check_size(&c), 1100 + own + copies);
     // A beat counts all the same.
     let output = "o".repeat(4_000);
     l.set_status("c", Status::Passing, &output, at(0)).unwrap();
@@ -1270,7 +1275,7 @@ fn all_of_it_has_a_limit() {
     c = Check::clone(l.check("c").unwrap());
     assert_eq!(
         l.check_size(&c),
-        700 + own - "note".len() + "o".len() + copies
+        1100 + own - "note".len() + "o".len() + copies
     );
     l.deregister("big").unwrap();
     assert_eq!(l.size, 0);
@@ -1307,7 +1312,7 @@ fn a_registration_stops_at_the_limit_not_behind_it() {
     assert!((1..600).contains(&built(&empty, token, false)));
     // More than can fit, whatever they are.
     let mut count = service("", "web", &[]);
-    count.checks = Some(many(SIZE_MAX / 700 + 1));
+    count.checks = Some(many(SIZE_MAX / 1100 + 1));
     assert_eq!(built(&empty, count, false), 0);
 
     // The tags come to checks that are there.
@@ -1873,4 +1878,152 @@ fn what_comes_and_goes_is_urgent() {
     urgent.push(l.deregister_check("c"));
     urgent.push(l.deregister("web"));
     assert!(urgent.into_iter().all(|c| c.unwrap().urgent));
+}
+
+/// The check `id` of `l` after a result of the runner `generation`, and what came of it.
+fn after(l: &mut Local, generation: u64, status: Status, output: &str) -> (Change, Change) {
+    let state = State {
+        status,
+        output: output.to_owned(),
+    };
+    let ended = Ended {
+        key: "c".to_owned(),
+        generation,
+        state,
+    };
+    l.apply(vec![ended], at(1))
+}
+
+type Next = fn(&mut Local, Value);
+
+// req: CHK-001 (ruling M11-Q5)
+#[test]
+fn a_late_result_belongs_to_nobody() {
+    let udp = |to: &str| json!({"UDP": to, "Interval": "5s"});
+    let again = |l: &mut Local, def| {
+        l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+    };
+    let cases: [(&str, Next); 6] = [
+        ("the same type", |l, _| {
+            let def = own("c", "", json!({"UDP": "other", "Interval": "5s"}));
+            l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+        }),
+        ("another type", |l, _| {
+            let def = own("c", "", json!({"TCP": "x", "Interval": "5s"}));
+            l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+        }),
+        ("a TTL", |l, _| {
+            put(l, check("c", "")).unwrap();
+        }),
+        ("gone", |l, _| {
+            l.deregister_check("c").unwrap();
+        }),
+        ("gone and back", |l, same| {
+            l.deregister_check("c").unwrap();
+            let def = own("c", "", same);
+            l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+        }),
+        ("another service", |l, same| {
+            let def = own("c", "web", same);
+            l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+        }),
+    ];
+    for (name, next) in cases {
+        for is_late in [false, true] {
+            let mut l = Local::default();
+            put(&mut l, service("", "web", &[])).unwrap();
+            again(&mut l, own("c", "", udp("x")));
+            let old = run(&l, "c").generation;
+            if is_late {
+                next(&mut l, udp("x"));
+            }
+            let before = l.check("c").map(|c| (c.status(), c.output().to_owned()));
+            let (statuses, outputs) = after(&mut l, old, Status::Passing, "late");
+            assert!(outputs.is_empty());
+            assert_eq!(statuses.is_empty(), is_late, "{name}");
+            let now = l.check("c").map(|c| (c.status(), c.output().to_owned()));
+            assert_eq!(now == before, is_late, "{name}");
+        }
+    }
+}
+
+// req: CHK-001 (checks.md §9, §10)
+#[test]
+fn a_result_goes_through_the_thresholds() {
+    let mut l = Local::default();
+    let def = json!({"UDP": "x", "Interval": "5s", "FailuresBeforeCritical": 2});
+    l.register(own("c", "", def), false, Source::Api, ALL, at(0))
+        .unwrap();
+    let id = run(&l, "c").generation;
+    let is_over = |l: &Local| {
+        let since = l.check("c").unwrap().critical;
+        since.is_over(Duration::ZERO, at(1).monotonic)
+    };
+    let (statuses, outputs) = after(&mut l, id, Status::Passing, "a");
+    assert!(statuses.urgent && statuses.checks.len() == 1 && outputs.is_empty());
+    let (statuses, outputs) = after(&mut l, id, Status::Passing, "b");
+    assert!(statuses.is_empty() && outputs.checks.len() == 1 && !outputs.urgent);
+    // The first failure is held back, but it counts.
+    let (statuses, outputs) = after(&mut l, id, Status::Critical, "x");
+    assert!(statuses.is_empty() && outputs.is_empty() && !is_over(&l));
+    assert_eq!(state(&l, "c"), (Status::Passing, "b"));
+    let (statuses, _) = after(&mut l, id, Status::Critical, "x");
+    assert!(statuses.urgent && is_over(&l));
+    assert_eq!(state(&l, "c"), (Status::Critical, "x"));
+    // Of one batch: an output and then a status are a new status.
+    let ended = |status, output: &str| Ended {
+        key: "c".to_owned(),
+        generation: id,
+        state: State {
+            status,
+            output: output.to_owned(),
+        },
+    };
+    let batch = vec![
+        ended(Status::Critical, "y"),
+        ended(Status::Passing, "z"),
+        ended(Status::Passing, "z"),
+    ];
+    let (statuses, outputs) = l.apply(batch, at(2));
+    assert_eq!((statuses.checks.len(), outputs.checks.len()), (1, 0));
+    assert!(!is_over(&l));
+    // Without room the status counts all the same.
+    l.size = SIZE_MAX;
+    after(&mut l, id, Status::Critical, "x");
+    after(&mut l, id, Status::Critical, "x");
+    // It is as long as the one before.
+    assert_eq!(state(&l, "c"), (Status::Critical, "x"));
+    after(&mut l, id, Status::Critical, "long");
+    assert_eq!(state(&l, "c"), (Status::Critical, ""));
+    assert_eq!(l.size, SIZE_MAX - 1);
+}
+
+// req: CHK-001
+#[test]
+fn steps_do_not_grow_with_the_checks() {
+    let mut l = Local::default();
+    for i in 0..1_000 {
+        put(&mut l, check(&format!("t{i}"), "")).unwrap();
+    }
+    let def = own("c", "", json!({"UDP": "x", "Interval": "5s"}));
+    l.register(def, false, Source::Api, ALL, at(0)).unwrap();
+    l.set_status("t7", Status::Passing, "", at(5)).unwrap();
+    let looks = LOOKS.get();
+    let id = run(&l, "c").generation;
+    let counted = copies(|| {
+        after(&mut l, id, Status::Passing, "");
+        assert!(l.expire(at(29)).is_empty());
+    });
+    assert_eq!((LOOKS.get() - looks, counted), (1, 0));
+    assert_eq!(l.next_expiry(), Some(at(30).monotonic));
+    assert_eq!(l.expire(at(30)).checks.len(), 999);
+    assert_eq!(l.next_expiry(), Some(at(35).monotonic));
+    assert_eq!(l.expire(at(35)).checks.len(), 1);
+    assert_eq!((l.next_expiry(), LOOKS.get() - looks), (None, 1_001));
+    // One that looks the same afterwards is over too, or the agent would look again and again.
+    put(&mut l, check("t0", "")).unwrap();
+    assert_eq!(l.next_expiry(), Some(at(30).monotonic));
+    assert!(l.expire(at(30)).is_empty());
+    assert_eq!(l.next_expiry(), None);
+    l.deregister_check("t1").unwrap();
 }

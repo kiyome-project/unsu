@@ -19,6 +19,7 @@ tokio = { workspace = true, features = ["signal"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 unsu-agent.workspace = true
+unsu-checks.workspace = true
 unsu-cli.workspace = true
 unsu-config.workspace = true
 unsu-dns.workspace = true

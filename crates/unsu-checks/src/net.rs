@@ -13,6 +13,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout, timeout_at};
+use tracing::warn;
 
 use crate::Tls;
 use crate::out::system;
@@ -21,6 +22,9 @@ use crate::tls::Connector;
 /// The most names that are looked up at once: the system's call cannot be ended, and takes a thread until
 /// it returns (ruling M11-Q13).
 const LOOKUPS: usize = 64;
+
+/// How often the log has it that they are all under way (unsu value).
+const TELL_EVERY: Duration = Duration::from_secs(60);
 
 /// The most addresses of a name that are tried.
 const ADDRESSES: usize = 8;
@@ -75,6 +79,8 @@ type Resolve = dyn Fn(&str) -> io::Result<Vec<SocketAddr>> + Send + Sync;
 pub struct System {
     lookups: Arc<Semaphore>,
     resolve: Arc<Resolve>,
+    /// When the log had it last that a run waits for a lookup.
+    told: Mutex<Option<Instant>>,
 }
 
 impl Default for System {
@@ -92,6 +98,7 @@ impl System {
     ) -> Self {
         Self {
             lookups: Arc::new(Semaphore::new(LOOKUPS)),
+            told: Mutex::default(),
             resolve: Arc::new(resolve),
         }
     }
@@ -100,6 +107,18 @@ impl System {
         let error = |why: &str| DialError::Lookup(format!("lookup {host}: {why}"));
         if let Ok(ip) = host.parse::<IpAddr>() {
             return Ok(vec![SocketAddr::new(ip, port)]);
+        }
+        if self.lookups.available_permits() == 0 {
+            let now = Instant::now();
+            let told = &mut *(self.told.lock()).unwrap_or_else(PoisonError::into_inner);
+            if told.is_none_or(|at| now - at >= TELL_EVERY) {
+                *told = Some(now);
+                // unsu text
+                warn!(
+                    "checks wait for the lookup of their names, and can fail for it: {LOOKUPS} others have no \
+                     answer yet, as from a DNS server that is gone"
+                );
+            }
         }
         let place = Arc::clone(&self.lookups).acquire_owned().await;
         let place = place.map_err(|_| error("the agent stops"))?;
@@ -447,6 +466,9 @@ mod tests {
             }
             Ok(vec![at([127, 0, 0, 1])])
         }));
+        let told = || *net.told.lock().unwrap();
+        assert!(net.tcp("other", 0).await.is_err());
+        assert_eq!(told(), None);
         let mut runs = JoinSet::new();
         for _ in 0..1000 {
             let net = Arc::clone(&net);
@@ -459,6 +481,8 @@ mod tests {
             assert!(run.unwrap().is_err());
         }
         // The runs are over, their threads are not.
+        let first = told();
+        assert!(first.is_some());
         assert_eq!(net.lookups.available_permits(), 0);
         let other = tokio::task::spawn_blocking(|| 7);
         assert_eq!(
@@ -474,6 +498,8 @@ mod tests {
         drop(end);
         let later = tokio::time::timeout(Duration::from_secs(10), net.tcp("other", 0)).await;
         assert!(matches!(later, Ok(Err(DialError::Connect(..)))));
+        // The log does not have it again so soon.
+        assert_eq!(told(), first);
     }
 
     // req: CHK-002

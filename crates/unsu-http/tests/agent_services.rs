@@ -132,12 +132,6 @@ fn other(call: &Call) -> Option<(u16, &'static str)> {
         Some((400, "Request decode failed: "))
     } else if has("\"consul\"") {
         Some((400, "the service ID \"consul\" is that of the servers"))
-    } else if call.status == 200 && (has("\"HTTP\": ") || has("\"TCP\": ")) {
-        // Until the scheduler is there (M11, Task 6).
-        Some((400, "check \""))
-    } else if ["/v1/agent/check/pass/t", "/v1/agent/check/update/t"].contains(&&*call.path) {
-        // This check was one of them.
-        Some((404, "Unknown check ID \"t\""))
     } else {
         None
     }
@@ -196,8 +190,7 @@ fn what_the_command_registers_is_shown_as_recorded() {
         // Those of a deregistration begin with services that the log does not name.
         for case in log.split(": requests\n").skip(1) {
             let sent: Vec<_> = put_line.captures_iter(case).collect();
-            // Its check is one of TCP. ruling: M9-Q11
-            if sent.is_empty() || case.contains("\"TCP\"") {
+            if sent.is_empty() {
                 continue;
             }
             for call in &sent {
@@ -222,7 +215,7 @@ fn what_the_command_registers_is_shown_as_recorded() {
             seen += 1;
             clear(&app).await;
         }
-        assert_eq!(seen, 17);
+        assert_eq!(seen, 18);
     });
 }
 
@@ -439,13 +432,15 @@ async fn alone_with(dir: &Path, node: &str, store: Arc<dyn Store>) -> (Router, A
     let cfg = support::config(dir, "", &hcl);
     let client = Client::of(TokioNet, Arc::clone(&cfg), Vec::new());
     let with = (Arc::clone(&cfg), Own::new(&cfg, 7));
+    let env = support::env(1);
     let started = Agent::start(
         client.clone().into(),
         store,
         Vec::new(),
         with,
         Gossip::default(),
-        support::env(1),
+        common::endless(&env),
+        env,
     );
     let agent = started.await.unwrap();
     let api = Api::new(client, cfg, Gossip::default()).with_own(agent.clone());
@@ -758,9 +753,11 @@ fn self_counts_the_services_and_checks() {
         .await;
         done(&app, SERVICE, json!({"Name": "b"})).await;
         done(&app, "/v1/agent/maintenance?enable=true", "").await;
+        let check = json!({"Name": "c", "TCP": "h:1", "Interval": "1h"});
+        done(&app, CHECK, check).await;
         let own = json_of(&app, "/v1/agent/self").await;
         let want =
-            json!({"check_monitors": "0", "check_ttls": "2", "checks": "3", "services": "2"});
+            json!({"check_monitors": "1", "check_ttls": "2", "checks": "4", "services": "2"});
         assert_eq!(own["Stats"]["agent"], want);
     });
 }
@@ -844,15 +841,7 @@ fn scripts_over_http_are_answered_as_recorded() {
                 let path = if of_service { SERVICE } else { CHECK };
                 let (code, text) = put(&app, path, body).await;
                 let got = format!("{code} {text}");
-                if answer.starts_with("200") {
-                    // Until the scheduler is there (M11, Task 6).
-                    assert!(
-                        got.contains("comes with a later version of unsu"),
-                        "{row}: {got}"
-                    );
-                } else {
-                    assert_eq!(got.trim_end(), answer.trim_end(), "{row}");
-                }
+                assert_eq!(got.trim_end(), answer.trim_end(), "{row}");
                 seen += 1;
             }
             assert_eq!(seen, 12);

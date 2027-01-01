@@ -2,7 +2,7 @@
 
 use indexmap::IndexMap;
 use unsu_agent::{Definition, Own, RedbStore, StopsAt, Store, StoreError};
-use unsu_checks::Status;
+use unsu_checks::{Answer, Fixed, Places, Status};
 use unsu_state::Snapshot;
 use unsu_structs::{CheckType, Node, NodeService, RegisterRequest, ServiceDefinition};
 
@@ -25,12 +25,14 @@ async fn owner(
         Arc::new(SeqIdGen::default()),
     );
     let own = Own::new(&cfg, id);
+    let runs = Fixed::new(env.clone(), |_| Answer::Never);
     let started = unsu_agent::Agent::start(
         upstream,
         Arc::new(store),
         Vec::new(),
         (cfg, own),
         gossip,
+        (Arc::new(runs), Places::new(1)),
         env,
     );
     Ok(started.await?)
