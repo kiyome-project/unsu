@@ -405,7 +405,7 @@ mod tests {
         }
     }
 
-    // req: DNS-006
+    // req: SEC-002
     #[test]
     fn an_address_of_this_host_is_known() {
         assert!(is_own(Ipv4Addr::LOCALHOST.into()));
@@ -418,6 +418,7 @@ mod tests {
         }
     }
 
+    // req: DNS-006
     #[test]
     fn a_link_local_sender_keeps_its_interface() {
         let any = |i: &InterfaceAddress| {

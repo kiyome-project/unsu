@@ -263,7 +263,6 @@ fn the_ninth_that_waits_gets_429() {
     });
 }
 
-/// `r` with these for its `Host`, `Origin` and `Sec-Fetch-Site`.
 /// Also through a client agent, whose server has one more word in front.
 // req: SEC-002
 #[test]
@@ -288,6 +287,7 @@ fn a_client_agent_passes_the_429_on() {
     });
 }
 
+/// `r` with these for its `Host`, `Origin` and `Sec-Fetch-Site`.
 fn with(mut r: Request<Body>, headers: &[(header::HeaderName, &'static str)]) -> Request<Body> {
     for (name, value) in headers {
         r.headers_mut()

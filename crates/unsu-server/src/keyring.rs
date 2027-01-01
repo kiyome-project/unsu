@@ -98,9 +98,10 @@ impl Server {
     }
 }
 
-/// Whether a member with this state and the address `member` has not left and is at `ip`, a canonical one.
+/// Whether a member with this state and the address `member` is in the pool and at `ip`, a canonical one. Who has
+/// failed is not: somebody else can have his address by now.
 fn is_at(status: MemberStatus, member: IpAddr, ip: IpAddr) -> bool {
-    !matches!(status, MemberStatus::None | MemberStatus::Left) && member.to_canonical() == ip
+    matches!(status, MemberStatus::Alive | MemberStatus::Leaving) && member.to_canonical() == ip
 }
 
 /// What the pools said, or why one was not asked.
@@ -396,7 +397,7 @@ mod tests {
             (MemberStatus::Alive, "192.0.2.1", "192.0.2.2", false),
             (MemberStatus::Alive, "::ffff:192.0.2.1", "192.0.2.1", true),
             (MemberStatus::Alive, "2001:db8::1", "2001:db8::1", true),
-            (MemberStatus::Failed, "192.0.2.1", "192.0.2.1", true),
+            (MemberStatus::Failed, "192.0.2.1", "192.0.2.1", false),
             (MemberStatus::Leaving, "192.0.2.1", "192.0.2.1", true),
             (MemberStatus::Left, "192.0.2.1", "192.0.2.1", false),
             (MemberStatus::None, "192.0.2.1", "192.0.2.1", false),

@@ -426,12 +426,12 @@ A key on the command line is seen by every user of the machine and stays in the 
 **Over port 8300**, where a client agent and `unsu keyring` beside it ask their server, a server gives the keys and changes them only for:
 
 - who has shown a certificate of your CA, with `verify_incoming = true` in `tls.internal_rpc`. That of any client agent is enough;
-- without it, its own machine, and the address of a member of its LAN or WAN pool that has not left;
+- without it, its own machine, and the address of a member of its LAN or WAN pool that has neither left nor failed;
 - everybody, with `compat_mode = true`, as Consul does.
 
 All others get an error that names `tls.internal_rpc.verify_incoming`, and the log has a line, at most one a minute. An agent behind NAT, or one with several addresses that dials from another one than it advertises, is refused too. Only its keyring command fails: run it on a server, or set `verify_incoming`.
 
-Without TLS this stays open: every process on the machine of a member can have the keys, and who can listen in on the way between a client agent and its server reads them. Run `unsu keyring` on a server then.
+Without TLS this stays open: every process on the machine of a member can have the keys, and who can listen in on the way between a client agent and its server reads them. Run `unsu keyring` on a server then. A member is known by its address alone: if datacenters use the same private addresses, a machine here with the address of a server there is let in too.
 
 No key is in an error text or in the log.
 
