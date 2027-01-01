@@ -383,7 +383,9 @@ fn no_secret_leaves() {
         let body = match path {
             "/v1/operator/raft/configuration" => return client_agent(path, 0),
             "/v1/agent/monitor" => {
-                format!("x [DEBUG] agent.server.rpc: failed: token={MARK} err=\"no\"\nkept\n")
+                format!(
+                    "2026-12-31T10:33:04Z [DEBUG] agent.server.rpc: failed: token={MARK} err=\"no\"\n2026-12-31T10:33:04Z [INFO] kept\n"
+                )
             }
             _ => secret.to_string(),
         };
@@ -407,7 +409,9 @@ fn no_secret_leaves() {
     assert!(!all.contains(MARK));
     // Of the agent, its host, its members and its metrics.
     assert_eq!(all.matches("\"KVMaxValueSize\": 7").count(), 4);
-    assert!(all.contains("x [DEBUG] agent.server.rpc: failed: token=hidden\nkept\n"));
+    assert!(all.contains(
+        " [DEBUG] agent.server.rpc: failed: token=hidden\n2026-12-31T10:33:04Z [INFO] kept\n"
+    ));
 }
 
 // req: SEC-004 (ruling M13-Q4)
@@ -430,6 +434,67 @@ fn a_line_of_the_log_ends_at_a_secret() {
         ("-----BEGIN PRIVATE KEY-----", Some("hidden")),
     ] {
         assert_eq!(without_secrets(line), want.unwrap_or(line));
+    }
+}
+
+/// What is written of a log that comes in these pieces.
+fn written(pieces: &[&str]) -> String {
+    let (mut lines, mut text) = (Lines::default(), String::new());
+    for piece in pieces {
+        text.push_str(&lines.shown(piece.as_bytes()));
+    }
+    text
+}
+
+// req: SEC-004 (ruling M13-Q4)
+#[test]
+fn a_secret_over_several_lines_is_hidden_to_the_next_record() {
+    const NEXT: &str = "2026-12-31T10:33:04.054Z [DEBUG] agent: kept\n";
+    for (what, secret, want) in [
+        (
+            "a whole key",
+            "x:\n-----BEGIN PRIVATE KEY-----\ntest-s3cr3t\n-----END PRIVATE KEY-----\nmore\n",
+            "x:\nhidden\nhidden\nhidden\nhidden\n",
+        ),
+        (
+            "a key without an end",
+            "-----BEGIN RSA PRIVATE KEY-----\ntest-s3cr3t\n\ntest-s3cr3t\n",
+            "hidden\nhidden\nhidden\nhidden\n",
+        ),
+        (
+            "a value on the next line",
+            "x: token=\ntest-s3cr3t\n",
+            "x: token=\nhidden\n",
+        ),
+        (
+            "a name alone",
+            "x: the token\ntest-s3cr3t\n",
+            "x: the token\nhidden\n",
+        ),
+        (
+            "a value that goes on",
+            "x: {\"Token\": \"a\ntest-s3cr3t\"}\n",
+            "x: {\"Token\":hidden\nhidden\n",
+        ),
+        (
+            "what only looks like a record",
+            "token=\n{\"a\": \"test-s3cr3t\"}\n2026-12-31T10:33:04Z test-s3cr3t\n",
+            "token=\nhidden\nhidden\n",
+        ),
+    ] {
+        for next in [
+            NEXT,
+            "2027-01-01T13:22:54.011398Z  INFO unsu_http::serve: kept\n",
+            "2026-12-31T10:33:04.054+0100 [ERROR] agent: kept\n",
+            "{\"@level\":\"info\",\"@message\":\"kept\",\"@timestamp\":\"2026-12-31T10:33:04.054Z\"}\n",
+        ] {
+            let log = format!("{NEXT}{secret}{next}plain\n");
+            let want = format!("{NEXT}{want}{next}plain\n");
+            for cut in 0..=log.len() {
+                let (one, two) = log.split_at(cut);
+                assert_eq!(written(&[one, two]), want, "{what}, cut at {cut}");
+            }
+        }
     }
 }
 

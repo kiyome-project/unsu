@@ -36,7 +36,7 @@ use crate::snapshot::signalled;
                   is there then is in the archive. It ends before its time if the agent ends, if the \
                   files reach 512 MiB, or if the disk is nearly full.\n\n\
                   Tokens, keys and passwords are written as `hidden` where their name says what they \
-                  are, as `snapshot decode` does it, and a line of the log only up to there. An agent of \
+                  are, as `snapshot decode` does it, and the log only up to there, until its next line with a time. An agent of \
                   Consul can log a token without such a name, and names, addresses and the metadata of \
                   nodes are not hidden: look into the archive before you pass it on. There are no \
                   profiles of an unsu agent, and unsu takes none of a Consul agent."
@@ -399,22 +399,72 @@ async fn log(client: &Client, work: &Work) -> Result<Infallible, String> {
     let mut file = work.create("consul.log")?;
     let stream = client.agent_monitor("TRACE", false).await;
     let mut stream = stream.map_err(|e| e.to_string())?;
-    let mut rest = Vec::new();
+    let mut lines = Lines::default();
     loop {
-        rest.extend(piece(&mut stream, "log").await?);
-        if rest.len() > LINE && !rest.contains(&b'\n') {
+        let piece = piece(&mut stream, "log").await?;
+        work.append(&mut file, lines.shown(&piece).as_bytes())?;
+        if lines.rest.len() > LINE {
             // unsu text
             return Err("the log is not one of lines".to_owned());
         }
-        let whole = rest.iter().rposition(|b| *b == b'\n');
-        let whole: Vec<u8> = rest.drain(..whole.map_or(0, |at| at + 1)).collect();
+    }
+}
+
+/// The log as it comes, in pieces that can end anywhere.
+#[derive(Default)]
+struct Lines {
+    /// The begin of a line.
+    rest: Vec<u8>,
+    /// What follows can belong to a secret, until the next record.
+    hides: bool,
+}
+
+impl Lines {
+    /// The lines that are whole with `piece`, without their secrets.
+    fn shown(&mut self, piece: &[u8]) -> String {
+        self.rest.extend_from_slice(piece);
+        let whole = self.rest.iter().rposition(|b| *b == b'\n');
+        let whole: Vec<u8> = self.rest.drain(..whole.map_or(0, |at| at + 1)).collect();
         let mut text = String::new();
         for line in String::from_utf8_lossy(&whole).lines() {
-            text.push_str(&without_secrets(line));
+            self.hides &= !is_record(line);
+            if self.hides {
+                text.push_str(HIDDEN);
+            } else {
+                let shown = without_secrets(line);
+                self.hides = shown != line || ends_in_a_name(line);
+                text.push_str(&shown);
+            }
             text.push('\n');
         }
-        work.append(&mut file, text.as_bytes())?;
+        text
     }
+}
+
+/// Whether a record of the log begins with `line`, and not only one more line of its text: with the time and
+/// the level, or as the JSON of `log_json`.
+fn is_record(line: &str) -> bool {
+    if line.starts_with('{') {
+        let json = serde_json::from_str::<Value>(line);
+        return json.is_ok_and(|json| json.get("@timestamp").is_some());
+    }
+    let mut words = line.split_whitespace();
+    let time = words.next().unwrap_or_default();
+    // All times begin alike, whatever their fraction and zone: `2026-12-31T10:33:01`.
+    let form = "0000-00-00T00:00:00".chars();
+    let digits = time
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c });
+    let level = words.next().unwrap_or_default();
+    digits.take(19).eq(form)
+        && ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"].contains(&level.trim_matches(['[', ']']))
+}
+
+/// Whether `line` ends in the name of a secret, whose value can be on the next one.
+fn ends_in_a_name(line: &str) -> bool {
+    let line = line.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let name = line.rsplit(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+    name.take(1).any(is_secret)
 }
 
 /// A line of the log, up to the first thing in it that can be a secret: an agent of Consul logs
