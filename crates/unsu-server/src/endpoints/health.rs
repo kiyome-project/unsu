@@ -21,8 +21,8 @@ use super::catalog::{
 };
 use super::filter::{compile, evaluation_ends};
 use super::{
-    Asked, Room, WAY_OUT, WithMeta as _, are_large, copied, encode_instances, encode_of_node,
-    encode_rows, many, too_large, whole, within_limit,
+    Asked, INSTANCES_MAX, Room, WAY_OUT, WithMeta as _, are_large, copied, encode_instances,
+    encode_of_node, encode_rows, many, too_large, whole,
 };
 use crate::Server;
 use crate::offload::{Kind, LARGE, Permit, needs_place, offload, offload_on};
@@ -201,7 +201,9 @@ pub async fn chosen(
     });
     let kept = kept.await.map_err(|e: ErrorReply| e.text)?;
     let (nodes, permit) = offload_on(are_large(Some(&kept)), || {
-        if within_limit(|mut room| room.takes_all(Some(&kept), whole)) {
+        // The bytes between servers need no count, which would take most of the time here: what an agent
+        // keeps of a service is far below the limit, but as JSON a text can grow sixfold.
+        if Room::json(INSTANCES_MAX).takes_all(Some(&kept), whole) {
             Ok(kept.iter().map(copied).collect())
         } else {
             Err(too_large(Some(&kept), whole, WAY_OUT).text)
