@@ -55,9 +55,11 @@ case $do in
         "$profdata" merge --sparse --input-files="$out/profiles" --output="$out/$name-part-${1%/*}.profraw"
         rm "$out/profiles"
         [ "${1%/*}" = 1 ] || exit 0
-        # The report needs the binaries, but not what is in them for a debugger.
+        # Of the binaries the report needs what the compiler wrote for it.
         (cd "$target" && find debug -type f -perm -u+x ! -name 'build[-_]script*' ! -name '*.so') >"$out/binaries"
-        (cd "$target" && xargs strip --strip-debug) <"$out/binaries"
+        while read -r file; do
+            objcopy -j '__llvm_cov*' -j __llvm_prf_names "$target/$file"
+        done <"$out/binaries"
         # Empty: `report` tells by them where the nightly's cargo puts binaries.
         (cd "$target" && find debug/build -type d -name fingerprint) >>"$out/binaries"
         tar -C "$target" --zstd --no-recursion -cf "$out/binaries.tar.zst" -T "$out/binaries"
