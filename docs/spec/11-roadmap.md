@@ -30,14 +30,14 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   | AGT-002 | `rejoin_after_leave` and the leave of a client agent: Phase 2 |
   | AGT-004 | `node_id`, `bind_addr`, `advertise_addr`, `advertise_addr_wan` and `client_addr` are built. `node_meta` reaches the catalog with anti-entropy (`crates/unsu-agent/src/sync.rs`). Not built: go-sockaddr templates (refused), the node ID of the host, `translate_wan_addrs` |
   | API-001 | the routes of later phases answer 404 |
-  | API-004 | `Age` and `X-Consul-ContentHash`: Phase 2; tokens and what ACLs add: Phase 3 |
-  | API-006 | the agent cache behind `cached`: Phase 2 |
+  | API-004 | `Age` and `X-Consul-ContentHash` came with Phase 2 (M9, M12); tokens and what ACLs add: Phase 3 |
+  | API-006 | nothing any more: the agent cache behind `cached` came with Phase 2 (M12) |
   | API-009 | `/v1/agent/metrics`: 404, Phase 2 with the other routes of the agent |
   | CAT-001 | anti-entropy: Phase 2. Registrations of Go agents over RPC are taken |
   | CLI-001 | the other commands say what they wait for |
   | CLI-002, CLI-003 | for the commands that are there |
   | DNS-001 | `connect`, `ingress`, `virtual` and the names of peers: Phase 4 |
-  | DNS-003, DNSS-002 | `use_cache` and `cache_max_age`: Phase 2, with the agent cache |
+  | DNS-003, DNSS-002 | nothing any more: `use_cache` and `cache_max_age` came with Phase 2 (M12) |
   | DNS-006 | what depends on ACLs: Phase 3, as DNS-005 |
   | FSM-1 | the entries of ACLs, config entries, the CA and peering come with their phases; their records are kept (FSM-3) |
   | PQ-001 | ACLs: Phase 3; failover to other datacenters and to peers: Phase 4 |
@@ -65,7 +65,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   - Open questions: OQ-03, OQ-06 and OQ-09 are resolved.
 
 ## Phase 2 — Agents + mixed clusters
-- Client agent: local state, anti-entropy, all check types, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring.
+- Client agent: local state, anti-entropy, all check types, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring. The agent cache serves the HTTP API and DNS; its entries for proxies (CA roots, leaf certificates, discovery chains, intentions) are Phase 4, what a token may see of it is Phase 3.
 - Wire compatibility: Go agents → unsu servers and unsu agents → Go servers (WIRE-001/002).
 - **Exit:** mixed-cluster suite green. Crash-restart suite green. Go `api` SDK suite ≥ 70 % pass. consul-template and envconsul suites green for KV and catalog.
 
@@ -82,6 +82,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 
 ## Phase 5 — Hardening & GA
 - Performance NFRs, chaos/linearizability suites, security review/pentest, fuzzing campaign, docs site, packaging. Windows and macOS client agents (no transparent proxy).
+- Load spread evenly: subscriptions of agents after a rolling restart (the server that came back last has none), and the reads of all agents at the same moment after a restore.
 - A rate for new subscriptions of one address, and refusals of them that end no connection when the message of the call comes late ([operating](../operating.md): `its client asked too much`).
 - **Exit (1.0 GA):** 100 % of MUST requirements traced to passing tests. NFR-1…8 met. No open P0/P1 issues. External security audit closed.
 

@@ -167,7 +167,7 @@ The answers of a prepared query with `Near` have the order of the distance, all 
 
 ### Let your resolver ask unsu
 
-**This is the best way.** Let the resolver of the machine or of the network send unsu only the names under `consul.`. It has a cache, which unsu has not, and all other names go on when unsu does not run. Leave DNS on 127.0.0.1 where that resolver runs on the same machine. Without `recursors` a name outside of its domain is `REFUSED`, so do not put unsu into `/etc/resolv.conf` then. The line for dnsmasq was tried with dnsmasq 2.91. Those for unbound were not tried with unsu yet, so compare them with its manual:
+**This is the best way.** Let the resolver of the machine or of the network send unsu only the names under `consul.`. It has a cache, which unsu has only as a client agent with [`use_cache`](#dns-with-use_cache), and all other names go on when unsu does not run. Leave DNS on 127.0.0.1 where that resolver runs on the same machine. Without `recursors` a name outside of its domain is `REFUSED`, so do not put unsu into `/etc/resolv.conf` then. The line for dnsmasq was tried with dnsmasq 2.91. Those for unbound were not tried with unsu yet, so compare them with its manual:
 
 ```
 # dnsmasq
@@ -763,30 +763,113 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
 - **DNS asks twice for a name that is not there.** With `dns_config.allow_stale = true`, the default, any server answers what it finds. A server that has just started can lack a name that exists, so before the agent says that there is none, it asks the leader; without a leader it is SERVFAIL. It asks the leader once a second for the same name, and **for at most 64 names a second for one client and 512 for all**, together with the addresses of the next point: more names that are not there are SERVFAIL. Names that are there are still answered then. All programs on the machine that ask 127.0.0.1 are one client, and so are all addresses of an IPv6 /64.
 - **The names of addresses (PTR) are up to 2 seconds old.** The agent reads the list of all nodes at most once a second from any server, and at most once from the leader, which it asks about an address that nobody has. If any server cannot be asked, the last list stays, for `dns_config.max_stale`. For an address that is no node's a server looks at all instances, so the agent asks for the same address once a second, and such addresses count to the 64 and 512 above. With `recursors` the addresses outside your network count too, since the agent first asks whether they are its own; it does not send them on unasked, as they can be inner ones. A machine that resolves many of them needs a resolver with a cache that sends only your own reverse zones here.
 - **Servers of unsu and of Consul in one pool** are two clusters with data of their own. A client agent stays with the one it asked first, as long as the pool lists a server of it, a failed one too, and warns each minute. So after a cut of the network it does not go over to the other cluster, and as long as only that one is alive it answers `No known Consul servers`. If its own cluster is gone for good, because you built it anew under other node names, there are three ways: `consul force-leave <node>` for its old servers, from any Consul agent of the pool; waiting until the pool forgets them, after `reconnect_timeout`, 72 h; or a restart of the client agent, after which it takes the cluster with the most servers.
-- **What it keeps of the servers' answers**, for `?cached`, for blocking reads of `/v1/health/service/<name>` and, with `dns_config.use_cache`, for DNS:
-  - **DNS never says from it that a name is not there**: then it asks the servers as without it. A name takes a place only after a server has found it, so random names take none. When no server can be reached, names that are kept are answered for `dns_config.max_stale` more, 10 years by default, and then are SERVFAIL.
-  - Lists of services and of instances follow the servers: for each an open request waits at a server for the next change, for up to 5 minutes. At most 256 of them follow. Prepared queries and the list of datacenters are only kept, at most 1024, and are asked for again when they are too old for a reader. All together have at most 128 MiB, and one answer 8 MiB. Something that was not read for 20 minutes goes.
-  - **So a client agent has at most 256 waiting and 1024 short requests of its cache open at the servers**, and those of the programs that ask past it. Requests of programs that gave up still run to their end and count here.
-  - What was read within the last minute makes no place for others. Who asks for more gets right answers, but from a server each time: `X-Cache` is then always `MISS`. So somebody who may send requests can keep others from having the cache, but not from their answers; `client_addr` limits who that is.
-  - When little of the 128 MiB is free, a change of a large answer can end it although programs read it, as the old and the new one count together for a moment. The next read is a `MISS` and right.
-  - Large answers that all change at the same moment are read with at most 64 MiB of memory at a time. The rest follows within seconds, and until then goes out with its `Age`. Requests without an index, as all entries make them after a restore or when their server was lost, do not count here: then the answers take up to twice what is kept for a moment, some 256 MiB at most (calculated).
-  - **A token that is deleted, or that loses a permission, can still read what is kept for it until the open request returns, for up to 5 minutes**, or until a request with it is refused.
-  - **The instances of a service are one view for all who read it**, whatever their tags and filters, but each token has its own. A view follows the servers by a subscription, all of them on one connection. There are at most 2048, 256 of them for services without an instance, and one takes at most 32 MiB of the 128 MiB, which are some 5500 to 6500 ordinary instances with two checks each (calculated). A larger service has no view: each read of it asks a server, and every 2 to 3 minutes a read tries whether there is room now. If a server refuses the subscription, the agent asks the next one. After three failures in a row an open request as above feeds the view, which counts to the 256, and the subscription is tried again every 2 to 3 minutes. `use_streaming_backend = false` has all views fed by open requests.
-  - **An answer from a subscription can differ from the server's own in two points**, as the messages have no other form; all else is the same to the byte. What was registered empty is absent: `Meta` and `TaggedAddresses` are then `null` instead of `{}`, and `Ports` is missing instead of `[]`. In the `Config` of a proxy and of an upstream and in `Arguments` all numbers are doubles: a whole number above 2^53 is rounded, the others look the same.
-  - Beside the 128 MiB the subscriptions take up to 16 MiB for messages that have begun, and up to 48 MiB for each server they are open at if the agent does not keep up (calculated).
-  - When the connection of the subscriptions is lost, the views stay and say their `Age` until they follow again. A connection counts as lost if nothing at all came for 10 seconds after the agent asked for a sign of life, which it does every 30 seconds. **If the server is there but has lost its leader, an old answer can say `Age: 0` for a while:** up to 80 seconds in a view, and up to 5 minutes and 19 seconds in what a waiting request keeps up to date. Those are the answers of the catalog, and a view after three subscriptions that failed in a row.
-  - **What views cost, measured** in the release build with one worker thread for each agent, all on one machine of 14 cores with other work, and the servers' data in memory. So a real disk and network come on top of the times:
-    - 2047 services with 5 instances each and one with 10,000 take some 78 MiB in the agent. Without changes it needs 0.2 % of a core, with 100 changes a second and a program that waits for each 7 %.
-    - From the begin of a write to the woken program: 4 to 6 ms in the middle and 8 to 11 ms at the 99th percentile, at 100 changes a second. While other programs took the processors it was 80 to 145 ms. At the service with 10,000 instances it is 33 to 45 ms in the middle, as the whole list is gone through.
-    - Reads of a service with 5 instances, on one core: 15,000 to 21,000 a second from a view, and 5,000 to 8,600 if a server is asked each time, which costs that one time too. Of the service with 10,000 instances 70 to 80 whole answers a second against 10 to 12, both on some four cores (large answers are made beside the worker thread); the agent then takes up to 400 MiB and keeps most of that.
-  - **After a rolling restart the server that came back last has no subscriptions.** They stay where they are: of 30 agents 10, 10 and 0 were at the three servers a minute later. If the servers follow each other within seconds, an agent can lose its server three times in a row, and about a third of them then used open requests for the 2 to 3 minutes. Both are right, only the load is not even. It evens out as agents start, or lose their server.
-  - A single change with more than 65,536 values ends a subscription, for example a new address of a node with some 3000 instances of one service (estimated). The view then begins anew with single instances. If that comes again and again, open requests feed it.
-  - After a restore of a snapshot the old state is seen for up to 5 seconds as a rule. In a rare case, when an agent has only one such list and the restore comes between two of its requests, it can take 5 minutes.
+- **It keeps answers of the servers** for `?cached`, for blocking reads of a service and, if you want it, for DNS: see [What an agent keeps](#what-an-agent-keeps).
 - **It leaves the cluster on SIGTERM and SIGINT** and ends with exit code 0: its node goes from the catalog with all that was registered on it. A server stays by default. Set `leave_on_terminate = false` and `skip_leave_on_interrupt = true` if the node should turn critical instead.
 - **A second agent with its name** ends with an error, once the pool has settled which of the two stays.
 - **After a crash, an agent that comes back with another address is such a second agent**, as when a container gets a new IP. In the first seconds after the crash it ends with exit code 1, some 3 s after its start. So let the supervisor start it again (`Restart=always`, or the restart policy of the container); its services and checks are kept in `data_dir`. **After that it runs, but its services are not in the catalog until some 35 to 60 s after the crash**, and its log says nothing of it: the others hold on to the old address for so long, at servers of unsu as at those of Consul. This was measured in a small cluster; a large one takes longer to find that the old agent has failed. After an ordinary stop it left, and any address is right. A Consul agent does not end in this case but stays out of the cluster until somebody restarts it.
 
 Not there yet: `reload` and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
+
+## What an agent keeps
+
+A client agent keeps answers of its servers and gives them to the next one who asks. With `?cached` the answer says so in `X-Cache`: `HIT` is what the agent had, `MISS` came from a server, or came while the read waited for it. It counts for:
+
+- reads over HTTP with `?cached`, and blocking reads (`?index=`) of `/v1/health/service/<name>` without it too. `http_config.use_cache = false` turns `?cached` off, not the second. Reads with `consistent`, `near` or another `dc` and without `?cached` always go to a server;
+- DNS, with `dns_config.use_cache = true`. The default is `false`: then each lookup asks a server.
+
+All other reads go to a server. **There are three kinds:**
+
+| Kind | What | How it stays right | `Age` |
+|---|---|---|---|
+| a view | the instances of a service with their checks: `/v1/health/service/<name>`, service names over DNS | a subscription at a server, which sends each change | 0 |
+| what follows | `/v1/catalog/services`, `/v1/catalog/service/<name>`, `/v1/health/service/<name>` with `near`, names of nodes over DNS | an open request at a server, which comes back with the next change or after 5 minutes, and goes out again | 0 |
+| what is kept | `/v1/catalog/datacenters`, `/v1/query/<id>/execute`, prepared queries over DNS | not at all: it is asked for again when it is too old for a reader | counts from the question |
+
+What nobody has read for 20 minutes goes. **A prepared query with `?cached` alone has no oldest age**: as long as somebody asks at least every 20 minutes, the answer stays as it was. So send `Cache-Control: max-age=<seconds>` with it.
+
+**On a server** nothing is kept but the third kind. `?cached` answers from the server's own data there, a follower's too, without asking the leader. The headers are there all the same; for the first two kinds `Age` is the time since the server last heard from its leader. Without a leader since its start it answers as without `?cached`.
+
+### `Age` and `Cache-Control`
+
+- **`Age: 0` says that the agent is in contact**: its subscription or its request is open at a server, so a change would come. When that breaks, `Age` counts the seconds since, and is 0 again once the agent follows. An answer without `X-Cache`, or a `MISS`, has no `Age`.
+- **For up to 40 seconds after a failure `Age: 0` can be wrong.** Every 30 seconds the agent sends a small request to each server that its subscriptions or open requests are at, and waits 10 seconds for the answer:
+  - When a connection breaks, or gossip calls the server failed or left, the agent knows it at once.
+  - When a server falls silent without that, or is there but has lost its leader, the agent knows it with the next of these requests. `Age` then jumps to the time since the last sign of life, or since that server last heard from a leader, also if that was before the agent came to it.
+  - In both cases the agent goes to a server that has a leader, if there is one: after some 5 to 15 seconds more, when a second request says the same, or at once if it is new at that server. `Age` can count for 5 seconds more there.
+  - When the server is well again, `Age` goes back to 0 with the second good answer in a row, 5 seconds after the first: a server knows its leader before it has what it missed. So it is with a server that the agent comes to after more than 10 seconds without a good one. One that needs longer for that, as with a large snapshot, says that it is well, and then `Age: 0` is wrong until it is done.
+  - One case takes longer, 5 minutes and 19 seconds at most: with all 256 open requests in use an agent can have two connections to a server, and these small requests go over one of them. If a firewall forgets only the other one, what follows over that says `Age: 0` until its request is over.
+- **`Age` can be too high, by up to 30 seconds and more**, as it counts from the last good answer where nobody knows the moment of the failure. An election that falls together with one of the requests shows as an `Age` for some 10 seconds, or up to 40 if it is not over after the first 5. So do not take a single `Age` above 0 for an alarm.
+- **What is newer stays.** If the only server that answers has no leader and an older state than the agent, the agent keeps its own, with its `Age`, until a leader is back. If the agent comes to another server that has a leader and an older state, that server gets 5 seconds to catch up, as it may have been cut off until then. After that the older state counts: it was restored. What the agent asks for the first time has nothing to compare with, and can be old with `Age: 0` for those seconds.
+- **`Cache-Control` counts with `?cached` only.** `max-age=<seconds>` asks a server if the answer is older, and `must-revalidate` is the same as `max-age=0`. As long as `Age` is 0 both take the first two kinds as they are. All other words, such as `no-cache`, have no effect.
+- **If no server answers, what was asked for and cannot be had is an error:** a 500, for example `No known Consul servers`, with `max-age=0` too. Add `stale-if-error=<seconds>` to get the old answer then, a `HIT` with its `Age`, if it is no older than that. A `?cached` without `Cache-Control` gets the old answer without that.
+- **A blocking read without `?cached` has no `Age` that could warn its program.** If the view has lost its contact, it waits for 10 seconds at most and then asks a server.
+- **Only the lack of a server brings an old answer.** What a server refuses is an error for everybody who reads the same with the same token.
+
+### DNS with `use_cache`
+
+- Names of services come from a view and names of nodes from an open request, from the second lookup on. Prepared queries ask each time, and lookups at the same moment share one question, unless you set `dns_config.cache_max_age`: then an answer is used for so long. That key counts for nothing else.
+- **DNS never says from it that a name is not there**: then it asks the servers as without it. A name takes a place only after a server has found it, so random names take none. When no server can be reached, names that are kept are answered for `dns_config.max_stale` more, 10 years by default, and then are SERVFAIL.
+- Addresses (PTR) never come from there: see "The names of addresses" under [A client agent](#a-client-agent).
+- On a server it counts for prepared queries alone; everything else is in the server's own data.
+
+### How much there is room for
+
+| What | At most |
+|---|---|
+| views, each with a subscription | 2048, 256 of them for services without an instance, which go 1 to 2 minutes after their last reader |
+| what follows by an open request, and the views that need one | 256 |
+| what is only kept | 1024 |
+| all together | 128 MiB of memory |
+| the instances of one service; any other answer | 32 MiB; 8 MiB |
+
+- **So a client agent has at most 256 waiting and 1024 short requests of its cache open at the servers**, and those of the programs that ask past it. On top comes one small request every 30 seconds for each server in use, and for every server while the one in use is silent or has no leader: a stale read of the key `unsu`, which nobody has to make. While a server has no leader it gets up to one a second from an agent whose programs ask for new services all the time. So 1000 agents are some 33 requests a second. Requests of programs that gave up still run to their end and count here.
+- **When something is full, what was unread for longest makes place, but nothing that was read within the last minute.** Who asks for more gets right answers, but from a server each time: `X-Cache` is then always `MISS`. So somebody who may send requests can keep others from having the cache, but not from their answers; `client_addr` limits who that is. The log does not say that all places are taken.
+- **32 MiB are some 5500 to 6500 ordinary instances** with two checks each (calculated). A larger service has no view: each read of it asks a server, and every 2 to 3 minutes a read tries whether there is room now.
+- When little of the 128 MiB is free, a change of a large answer can end it although programs read it, as the old and the new one count together for a moment. The next read is a `MISS` and right.
+- Large answers that all change at the same moment are read with at most 64 MiB of memory at a time. The rest follows within seconds, and until then goes out with its `Age`. Requests without an index, as all entries make them after a restore or when their server was lost, do not count here: then the answers take up to twice what is kept for a moment, some 256 MiB at most (calculated).
+- Beside the 128 MiB the subscriptions take up to 16 MiB for messages that have begun, and up to 48 MiB for each server they are open at if the agent does not keep up (calculated).
+
+**What views cost, measured** in the release build with one worker thread for each agent, all on one machine of 14 cores with other work, and the servers' data in memory. So a real disk and network come on top of the times:
+
+- 2047 services with 5 instances each and one with 10,000 take some 78 MiB in the agent. Without changes it needs 0.2 % of a core, with 100 changes a second and a program that waits for each 7 %.
+- From the begin of a write to the woken program: 4 to 6 ms in the middle and 8 to 11 ms at the 99th percentile, at 100 changes a second. While other programs took the processors it was 80 to 145 ms. At the service with 10,000 instances it is 33 to 45 ms in the middle, as the whole list is gone through.
+- Reads of a service with 5 instances, on one core: 15,000 to 21,000 a second from a view, and 5,000 to 8,600 if a server is asked each time, which costs that one time too. Of the service with 10,000 instances 70 to 80 whole answers a second against 10 to 12, both on some four cores (large answers are made beside the worker thread); the agent then takes up to 400 MiB and keeps most of that.
+
+### Subscriptions and open requests
+
+- **The instances of a service are one view for all who read it**, whatever their tags and filters, but each token has its own. All subscriptions of an agent are on one connection, as long as its server takes them.
+- **If a server refuses a subscription or goes away, the agent asks the next one.** After three failures in a row an open request feeds the view, which counts to the 256, and the subscription is tried again every 2 to 3 minutes. Both are right. `X-Consul-Query-Backend` says which it is: `streaming` or `blocking-query`. `use_streaming_backend = false` has all views fed by open requests, so at most 256.
+- **Servers with an unsu from before subscriptions** refuse them, and client agents of unsu then use open requests by themselves. Nothing has to be set, other than for [client agents of Consul](#consul-client-agents-beside-unsu-servers).
+- **After a rolling restart the server that came back last has no subscriptions.** They stay where they are: of 30 agents 10, 10 and 0 were at the three servers a minute later. If the servers follow each other within seconds, an agent can lose its server three times in a row, and about a third of them then used open requests for the 2 to 3 minutes. Both are right, only the load is not even. It evens out as agents start, or lose their server.
+- A single change with more than 65,536 values ends a subscription, for example a new address of a node with some 3000 instances of one service (estimated). The view then begins anew with single instances. If that comes again and again, open requests feed it.
+- After a restore of a snapshot the old state is seen for up to 5 seconds as a rule, and for some 5 more, with its `Age`, where the agent changes its server at that moment. In a rare case, when an agent has only one such list and the restore comes between two of its requests, it can take 5 minutes.
+- **A token that is deleted, or that loses a permission, can still read what is kept for it until a request with it is refused.** For what follows by an open request that is after 5 minutes and 19 seconds at most, for a prepared query when it is asked for again.
+- **An answer from a subscription can differ from the server's own in two points**, as the messages have no other form. At servers of unsu all else is the same to the byte. What was registered empty is absent: `Meta` and `TaggedAddresses` are then `null` instead of `{}`, and `Ports` is missing instead of `[]`. In the `Config` of a proxy and of an upstream and in `Arguments` all numbers are doubles: a whole number above 2^53 is rounded, the others look the same.
+
+### In the log
+
+- `the cache has no room for an answer, so each read of it asks a server`, and `the cache has no room for the instances of a service, so each read of it asks a server`: a warning with the request and the name in `answer`. Either one answer is above its limit, or the 128 MiB are full of what is in use. One of the two comes at most once a minute, and `left_out` counts the others. The answers stay right, but each costs a request. If an open request feeds the view of a service that is too large, there is no such line.
+- `a subscription ended` and `the connection of the streams ended`, at `debug`: the reason why the agent goes to another server or to an open request.
+
+### What differs from Consul
+
+Recorded with agents of Consul 2.1.1; `docs/protocol/cache.md` has the cases.
+
+- **Lists of the catalog follow every change.** An agent of Consul stops to follow at some point, for `/v1/catalog/services` at the first change, and goes on with the old list as a `HIT` with `Age: 0`.
+- **`Age` counts without a server for `/v1/health/service/<name>` too**, where Consul's agent goes on to say 0. At a server that has lost its leader Consul's agent says 0 for that kind as long as it lasts (10 minutes seen), and for lists of the catalog for minutes; unsu says it after 40 seconds at most.
+- **`max-age=0` and `must-revalidate` without a server are an error.** Consul's agent sends the old answer as a 200 with `MISS`, and no word of the error.
+- **`stale-if-error` works.** In Consul it has no effect.
+- **`Cache-Control` counts for all three kinds** when there is no contact, in Consul for the third only.
+- **A prepared query over DNS asks each time** unless `cache_max_age` is set, and without a server its last answer goes on for `max_stale`. In Consul `use_cache` alone keeps the first answer and does not ask again, and with `cache_max_age` the query is `SERVFAIL` after that time without a server.
+- **`near` counts with `?cached`.** Consul's agent leaves it out for `/v1/catalog/service/<name>` and prepared queries, and answers as without it.
+- **The first read of a service with another tag or filter is a `HIT`** if anybody has read the service before, as it is the same view. In Consul it is a `MISS`.
+- **A service whose subscription does not come is never an empty list.** The read goes to a server after 5 seconds at most, and has its answer or its error. Consul's agent answers a blocking read with a short `wait` with 200 and `[]`.
+- **After three failed subscriptions an open request takes over.** Consul's agent goes on to try the subscription, with pauses of up to 2 minutes.
+- **What nobody reads goes after 20 minutes, of each kind.** Consul keeps lists and prepared queries for longer; no end was found in 78 minutes.
+- **DNS does not say `NXDOMAIN` without a server**, neither for a name that it denied before nor for an address. It is `SERVFAIL`.
+- **`?cached` at a server is the server's own data**, always as new as the server is. A server of Consul has a cache like that of an agent, which can stop to follow.
+- **At servers of Consul the keys of an object can come in another order each time**, for example in `Meta`, as the servers send them so, unless a subscription feeds the answer. Consul's agent sorts them. Compare such answers as JSON, not as text.
+- **The `ContentHash` and `?hash=`** of `/v1/agent/service/<id>`: see [The services and checks of an agent](#the-services-and-checks-of-an-agent).
 
 ## The services and checks of an agent
 
