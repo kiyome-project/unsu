@@ -81,12 +81,22 @@ def facts(path):
         newest = newest or max(v.values())
         server = {"at the server": "the newest" if v.pop("server") == newest else "an old one"} if "server" in v else {}
         return {"right": f"{sum(x == newest for x in v.values())} of {len(v)}"} | server
+    late = ""
     for line in open(path):
+        if m := re.match(r" *(?:sl |\d+: [0-9A-F]{8}:([0-9A-F]{4}) \S+ \w\w ([0-9A-F]{8}):)", line):
+            # The sockets of c1 (d2.py): bytes of port 8500 without an ACK are an answer that the agent gave and the network lost.
+            if m[1] == "2134" and int(m[2], 16):
+                late = "the network lost the answer"
+            continue
         text = line.rstrip("\n")[9:]
         if NOISE.match(text) or HEADS_NOISE.match(text):
             continue
         if text.startswith("=== "):
             part, sub = text[4:], ""
+        elif m := re.match(r"   KVS\.Get : at minute ([\d. ]+)$", text):
+            # unsu's look at its server (M12-Q25).
+            at = [float(x) for x in m[1].split()]
+            add("KVS.Get", {"line": "every 30 s" if len(at) > 1 and all(0.35 < b - a < 0.65 for a, b in zip(at, at[1:])) else m[1]})
         elif text.startswith("--- "):
             sub = text[4:]
         elif m := re.match(r"(?:change|port) (\d+), \d s later(?:, of \d+)?: (.*)", text):
@@ -118,6 +128,10 @@ def facts(path):
             add(m[1], {"status": m[2], "hash": "none" if m[3] == "None" else "there", "wrong": m[5], "own": m[7], "took wrong": m[4], "took": m[6]})
         elif m := re.match(r"(.*?): (\d+) (.*?) ?hash \S+ -> \S+ (the same|ANOTHER); the waiter came after ([\d.]+) s", text):
             add(m[1], {"answer": f"{m[2]} {m[3]}".strip(), "hash": m[4], "took": m[5]})
+        elif text.startswith("no answer after 30 s"):
+            late = "the agent gave no answer"
+        elif late and (m := re.match(r"the waiter meanwhile: (.*)", text)) and float((a := answer(m[1]))["took"]) > 30:
+            add("the waiter meanwhile", a | {"took": late})
         elif m := re.match(r"(.*?): before \S+; the waiter: (.*)", text) or re.match(r"(the waiter(?: meanwhile)?|a waiter for .*?|HEAD|no wait|&?wait=\S*): (.*)", text):
             add(m[1].lstrip("&"), answer(m[2]))
         elif ", with another ID " in text:
@@ -136,7 +150,11 @@ def facts(path):
             # d1stall cuts the line before the body ends, and has the port after it.
             a = answer(re.sub(r"(\d+\.\d\d s; ).*, port (\S*); sent", r"\1port \2; sent", m[3]))
             assert a, text
-            add(re.sub(r"index=\d{2,7}&", "index=N&", re.sub(r"hash=[0-9a-f]{12,16}", "hash=OWN", m[1])) + (f" [{m[2]}]" if m[2] and m[2] != "None" else ""), a)
+            name = re.sub(r"(hash|HASH)=(%20)?[0-9a-f]{16}", r"\1=\2OWN", m[1])
+            # The case takes 1 for the index of a route that has none, as health/connect at unsu.
+            name = re.sub(r"index=\d+" if "health/connect" in name else r"index=(?![01]\b)\d+", "index=N", name)
+            name = re.sub(r"hash=[0-9a-f]{8}\b", "hash=HALF", re.sub(r"hash=[0-9A-F]{16}", "hash=UPPER", name))
+            add(name + (f" [{m[2]}]" if m[2] and m[2] != "None" else ""), a)
         else:
             raise SystemExit(f"{path}: what is this? {text!r}")
     return out
@@ -146,7 +164,8 @@ def fits(age, gone, last, ago, noleader):
     """Whether an `Age` is right `gone` seconds after the end of a server, `ago` seconds after the last event."""
     if last == "back":
         # It tries again after 30 s at most, and a server is looked at as often, and again 5 s later.
-        return age == 0 or near(age, gone) and ago < 40
+        # A call to one that starts is held for up to 10 s, and its answer says "no contact" of its begin: until the next one, that is the time (M12-Q25).
+        return age == 0 or near(age, gone) and ago < 40 or ago < 11 and ago <= age + 1 <= ago + 12
     if noleader:
         # The server that is left is looked at every 30 s, with 10 s for its answer, whatever feeds the entry (M12-Q25).
         return near(age, gone) or age <= gone < 45
@@ -206,17 +225,19 @@ def main(server, cases):
         broken += ages(f"{logs}/{case}-1.txt") if case in ("d1gone", "d1noleader") else []
         ours, theirs = facts(f"{logs}/{case}-1.txt"), [facts(f"{HERE}/logs/{case}-{i}.txt") for i in (1, 2)]
         for key in [k for k in dict.fromkeys([*theirs[0], *ours]) if k in ours or k in theirs[1]]:
-            got = ours.get(key) or {"line": "none"}
-            want = [t[key] for t in theirs if key in t] or [{"line": "none"}]
+            # A fact that only one side has is a difference too.
+            there = {"line": "there"}
+            want = [t[key] if key in ours else there | t[key] for t in theirs if key in t] or [{"line": "none"}]
+            got = {"line": "none"} if key not in ours else ours[key] if any(key in t for t in theirs) else there | ours[key]
             total += 1
             for f in ["line"] if "line" in got or "line" in want[0] else dict.fromkeys([*got, *want[0]]):
                 a, bs = got.get(f, "none"), [w.get(f, "none") for w in want]
                 # An error has another body and no headers, and who did not have to ask has an age and not the time of a call.
                 ok = lambda of: of.get("answer", "").startswith("200")  # noqa: E731
-                if f != "answer" and all(w.get("answer") != got.get("answer") for w in want) and (not ok(got) or not any(map(ok, want)) or f in ("Age", "took")):
+                if f not in ("answer", "line") and all(w.get("answer") != got.get("answer") for w in want) and (not ok(got) or not any(map(ok, want)) or f in ("Age", "took")):
                     continue
                 same = near if f.startswith("took") or "while the address changes" in key else age if f == "Age" else None
-                if a in bs or BY_CHANCE.fullmatch(f"{case}: {key}: {f}") or same and any("none" not in (a, b) and same(a, b) for b in bs):
+                if a in bs or BY_CHANCE.fullmatch(f"{case}: {key}: {f}") or same and a[0].isdigit() and any(b != "none" and same(a, b) for b in bs):
                     continue
                 hit = next((e for e in entries if re.fullmatch(e["case"], case) and re.search(e["key"], key) and re.fullmatch(e["field"], f) and re.fullmatch(e["unsu"], a) and any(re.fullmatch(e["consul"], b) for b in bs)), None)
                 if hit:
