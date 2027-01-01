@@ -4,12 +4,20 @@
 mod common;
 
 use std::path::Path;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use axum::Router;
+use common::support;
 use common::{Answer, assert_answer, get, on_agent, on_server, recorded, request, send, send_body};
+use kiyome_rpc::TokioNet;
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
 use serde_json::{Value, json};
+use tokio::time::Instant;
+use unsu_agent::{Agent, Change, Client, Now, Own, RedbStore, Saved, Service, Store, StoreError};
+use unsu_http::{Api, router};
+use unsu_server::Gossip;
 
 const SERVICE: &str = "/v1/agent/service/register";
 const CHECK: &str = "/v1/agent/check/register";
@@ -388,31 +396,315 @@ fn an_id_may_have_any_character() {
     });
 }
 
-// ruling: M9-Q10
-// req: API-001
-#[test]
-fn the_content_hash_is_that_of_the_service() {
-    on_agent("", async |app, _| {
-        let hash = async || {
-            // It answers at once, whatever the hash asked for.
-            let a = get(&app, "/v1/agent/service/a?hash=0000000000000000&wait=5m").await;
-            let hash = a.json()["ContentHash"].as_str().unwrap().to_owned();
-            assert_eq!(a.header("x-consul-contenthash"), Some(&*hash));
-            assert!(
-                hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
-                "{hash}"
-            );
-            hash
+/// What `fixtures/server/m12/d2.py` saw of `?hash=` (cache.md §7).
+fn seen_of_hash() -> String {
+    std::fs::read_to_string(file("fixtures/server/m12/logs/d2-1.txt")).unwrap()
+}
+
+/// The service of `d2.py`, with `more`.
+fn web(more: &Value) -> Value {
+    let mut body = json!({"ID": "web", "Name": "web", "Port": 80, "Tags": ["a", "b"],
+        "Meta": {"k": "v", "l": "w"}, "Address": "192.0.2.1"});
+    let more = more.as_object().unwrap().clone();
+    body.as_object_mut().unwrap().extend(more);
+    body
+}
+
+const WEB: &str = "/v1/agent/service/web";
+
+async fn hash(app: &Router) -> String {
+    let a = get(app, WEB).await;
+    let hash = a.json()["ContentHash"].as_str().unwrap().to_owned();
+    assert_eq!(a.header("x-consul-contenthash"), Some(&*hash));
+    // ruling: M9-Q10
+    let is_one = hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(is_one && hash == hash.to_lowercase(), "{hash}");
+    hash
+}
+
+/// A client agent `node` without a server, whose services are in `dir`.
+async fn alone(dir: &Path, node: &str) -> (Router, Agent, Api) {
+    alone_with(dir, node, Arc::new(RedbStore::open(dir).unwrap())).await
+}
+
+async fn alone_with(dir: &Path, node: &str, store: Arc<dyn Store>) -> (Router, Agent, Api) {
+    let hcl = format!("datacenter = \"{node}-dc\"\nnode_name = \"{node}\"\n");
+    let cfg = support::config(dir, "", &hcl);
+    let client = Client::of(TokioNet, Arc::clone(&cfg), Vec::new());
+    let with = (Arc::clone(&cfg), Own::new(&cfg, 7));
+    let env = support::env(1);
+    let started = Agent::start(
+        client.clone().into(),
+        store,
+        Vec::new(),
+        with,
+        Gossip::default(),
+        common::endless(&env),
+        env,
+    );
+    let agent = started.await.unwrap();
+    let api = Api::new(client, cfg, Gossip::default()).with_own(agent.clone());
+    (router(api.clone()), agent, api)
+}
+
+fn proxy(more: &Value) -> Value {
+    let mut proxy = json!({"DestinationServiceName": "x"});
+    let more = more.as_object().unwrap().clone();
+    proxy.as_object_mut().unwrap().extend(more);
+    json!({"Kind": "connect-proxy", "Proxy": proxy})
+}
+
+/// The registrations of `d2.py`: how it calls them, and what each has instead of [`web`].
+fn changes() -> Vec<(&'static str, Value)> {
+    let beat = json!({"CheckID": "w1", "TTL": "300s"});
+    let mut passing = beat.clone();
+    passing["Status"] = "passing".into();
+    vec![
+        ("the same again", json!({})),
+        ("tags in another order", json!({"Tags": ["b", "a"]})),
+        ("a tag twice", json!({"Tags": ["a", "b", "b"]})),
+        ("another tag", json!({"Tags": ["a", "c"]})),
+        ("no tags", json!({"Tags": null})),
+        ("tags []", json!({"Tags": []})),
+        (
+            "meta in another order",
+            json!({"Meta": {"l": "w", "k": "v"}}),
+        ),
+        ("another meta", json!({"Meta": {"k": "v"}})),
+        ("no meta", json!({"Meta": null})),
+        ("meta {}", json!({"Meta": {}})),
+        ("port", json!({"Port": 81})),
+        ("no port", json!({"Port": 0})),
+        ("address", json!({"Address": "192.0.2.2"})),
+        ("no address", json!({"Address": ""})),
+        ("EnableTagOverride", json!({"EnableTagOverride": true})),
+        (
+            "weights 1 1, the default",
+            json!({"Weights": {"Passing": 1, "Warning": 1}}),
+        ),
+        ("weights", json!({"Weights": {"Passing": 2, "Warning": 1}})),
+        (
+            "tagged address",
+            json!({"TaggedAddresses": {"lan": {"Address": "192.0.2.9", "Port": 1}}}),
+        ),
+        ("another name", json!({"Name": "web2"})),
+        ("token", json!({"Token": "of the body"})),
+        ("a check", json!({"Check": beat})),
+        ("a check, passing", json!({"Check": passing})),
+        ("Connect.Native", json!({"Connect": {"Native": true}})),
+        ("Kind typical by name", json!({"Kind": ""})),
+        ("a proxy", proxy(&json!({}))),
+        ("a proxy with config", proxy(&json!({"Config": {"a": 1}}))),
+        (
+            "a proxy with an upstream",
+            proxy(&json!({"Upstreams": [{"DestinationName": "y", "LocalBindPort": 9}]})),
+        ),
+        (
+            "locality",
+            json!({"Locality": {"Region": "r", "Zone": "z"}}),
+        ),
+        ("ns default", json!({"Namespace": "default"})),
+        (
+            "socket",
+            json!({"Port": 0, "SocketPath": "/tmp/s", "Address": ""}),
+        ),
+        ("sidecar", json!({"Connect": {"SidecarService": {}}})),
+    ]
+}
+
+// req: BQ-3, API-001 (ruling: M12-Q7)
+#[tokio::test(start_paused = true)]
+async fn the_hash_is_of_what_is_recorded() {
+    let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    let (app, agent, _) = alone(dirs[0].path(), "n1").await;
+    let changes = changes();
+    let line = Regex::new(r"(?m)^ *[\d.]+ (.+?): (\d+) .*hash (\w+) -> (\w+) (the same|ANOTHER); ")
+        .unwrap();
+    let log = seen_of_hash();
+    let rows: Vec<_> = line
+        .captures_iter(&log)
+        .map(|c| c.extract::<5>().1)
+        .collect();
+    assert_eq!(rows.len(), changes.len());
+    done(&app, SERVICE, web(&json!({}))).await;
+    let base = hash(&app).await;
+    let mut hashes = vec![(rows[0][2], base.clone())];
+    for ([what, code, before, after, _], (name, more)) in rows.iter().zip(&changes) {
+        assert_eq!(what, name);
+        done(&app, SERVICE, web(&json!({}))).await;
+        assert_eq!(
+            (hash(&app).await, *before),
+            (base.clone(), rows[0][2]),
+            "{what}"
+        );
+        let (got, text) = put(&app, SERVICE, web(more)).await;
+        // unsu has no sidecars yet, so its hash stays too.
+        let code = if *what == "sidecar" { "400" } else { code };
+        assert_eq!(got.to_string(), code, "{what}: {text}");
+        hashes.push((*after, hash(&app).await));
+    }
+    // Two are alike where Consul's are.
+    for (i, (theirs, ours)) in hashes.iter().enumerate() {
+        for (j, (other, own)) in hashes.iter().enumerate() {
+            assert_eq!(theirs == other, ours == own, "{i} {j}: {theirs} {other}");
+        }
+    }
+    assert!(log.contains("c1 29395f8e28ef3018, c2 29395f8e28ef3018, the server 29395f8e28ef3018"));
+    // On another node of another datacenter, and after a restart.
+    let full = web(&proxy(&json!({"Config": {"a": 1, "b": [null, 1.5]}})));
+    done(&app, SERVICE, &full).await;
+    let of_one = hash(&app).await;
+    let (other, ..) = alone(dirs[1].path(), "n2").await;
+    done(&other, SERVICE, &full).await;
+    assert_eq!(hash(&other).await, of_one);
+    agent.shutdown().await;
+    drop((app, agent));
+    let (app, ..) = alone(dirs[0].path(), "n1").await;
+    assert_eq!(hash(&app).await, of_one);
+}
+
+/// The status and the text of `path`, and how long that took.
+async fn timed(app: &Router, path: &str) -> (Duration, Answer) {
+    let start = Instant::now();
+    let answer = get(app, path).await;
+    (start.elapsed(), answer)
+}
+
+// req: BQ-3, API-004 (ruling: M12-Q7)
+#[tokio::test(start_paused = true)]
+async fn waits_as_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _agent, api) = alone(dir.path(), "n1").await;
+    let base = web(&json!({}));
+    done(&app, SERVICE, &base).await;
+    let own = hash(&app).await;
+    // Else its upper case would be the same.
+    assert!(own.bytes().any(|b| b.is_ascii_lowercase()), "{own}");
+    let theirs = "29395f8e28ef3018";
+    let line = Regex::new(r"(?m)c1 agent/(\S+wait=\S+) -> (\d+) .*?; ([\d.]+) s; (.*)$").unwrap();
+    let mut seen = 0;
+    for [path, code, took, text] in line.captures_iter(&seen_of_hash()).map(|c| c.extract().1) {
+        let path = path
+            .replace(&theirs.to_uppercase(), &own.to_uppercase())
+            .replace(theirs, &own)
+            .replace("hash=29395f8e&", &format!("hash={}&", &own[..8]));
+        let (ours, a) = timed(&app, &format!("/v1/agent/{path}")).await;
+        let took: f64 = took.parse().unwrap();
+        // The recorder gave up after 30 s.
+        let (code, least) = if code == "0" {
+            ("200", 300.)
+        } else {
+            (code, took.floor())
         };
-        let of = json!({"Name": "a", "Port": 1, "Check": {"TTL": "1h"}});
-        done(&app, SERVICE, &of).await;
-        let first = hash().await;
-        done(&app, "/v1/agent/check/pass/service:a", "").await;
-        done(&app, SERVICE, &of).await;
-        assert_eq!(hash().await, first);
-        done(&app, SERVICE, json!({"Name": "a", "Port": 2})).await;
-        assert_ne!(hash().await, first);
-    });
+        assert_eq!(a.status.as_str(), code, "{path}");
+        let ours = ours.as_secs_f64();
+        assert!(
+            (least..=least * 17. / 16. + 0.01).contains(&ours),
+            "{path}: {ours} {took}"
+        );
+        match code {
+            "200" => assert_eq!(a.header("x-consul-contenthash"), Some(&*own)),
+            _ => assert_eq!(a.text(), text, "{path}"),
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 23);
+    let waits = format!("{WEB}?hash={own}");
+    for (wait, least) in [("", 300.), ("&wait=", 300.), ("&wait=20m", 600.)] {
+        let (took, a) = timed(&app, &format!("{waits}{wait}")).await;
+        assert_eq!(a.status, 200);
+        assert!(
+            (least..=least * 17. / 16.).contains(&took.as_secs_f64()),
+            "{wait}"
+        );
+    }
+    let head = send(&app, request("HEAD", &waits)).await;
+    assert_eq!(head.status, 405);
+
+    // What happens after a second, and when the waiter gets which answer.
+    let check = json!({"ID": "x1", "Name": "x1", "ServiceID": "web", "TTL": "300s"}).to_string();
+    let same = base.to_string();
+    let changed = web(&json!({"Port": 5})).to_string();
+    for (method_path, body, wakes) in [
+        (SERVICE, &*same, false),
+        (CHECK, &*check, false),
+        ("/v1/agent/check/pass/x1", "", false),
+        ("/v1/agent/check/deregister/x1", "", false),
+        ("/v1/agent/service/maintenance/web?enable=true", "", false),
+        ("/v1/agent/service/maintenance/web?enable=false", "", false),
+        (SERVICE, r#"{"Name": "other"}"#, false),
+        (SERVICE, &*changed, true),
+        (SERVICE, &*same, true),
+        ("/v1/agent/service/deregister/web", "", true),
+    ] {
+        let path = format!("{WEB}?wait=3s&hash={}", hash(&app).await);
+        let job = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            done(&app, method_path, body).await;
+        };
+        let ((took, a), ()) = tokio::join!(timed(&app, &path), job);
+        let took = took.as_secs_f64();
+        let range = if wakes { 1.0..1.1 } else { 3.0..3.2 };
+        assert!(range.contains(&took), "{method_path} {body}: {took}");
+        if method_path.contains("deregister/web") {
+            assert_eq!(shown(&a), (404, "unknown service ID: web".to_owned()));
+        } else {
+            assert_eq!(a.json()["Port"], if body == changed { 5 } else { 80 });
+        }
+    }
+    let (took, a) = timed(&app, &waits).await;
+    assert_eq!((took, a.status.as_u16()), (Duration::ZERO, 404));
+    // The agent stops: at once, with what is there.
+    done(&app, SERVICE, &base).await;
+    let stops = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        api.stopping().cancel();
+    };
+    let ((took, a), ()) = tokio::join!(timed(&app, &waits), stops);
+    assert!((1.0..1.1).contains(&took.as_secs_f64()), "{took:?}");
+    assert_eq!(a.header("x-consul-contenthash"), Some(&*own));
+}
+
+/// Knows whether the services that it was given are still in memory.
+#[derive(Default)]
+struct Watching(Mutex<Vec<Weak<Service>>>);
+
+impl Store for Watching {
+    fn load(&self, _: Now) -> Result<Saved, StoreError> {
+        Ok(Saved::default())
+    }
+
+    fn commit(&self, change: &Change, _: bool) -> Result<(), StoreError> {
+        let services = change.services.values().flatten().map(Arc::downgrade);
+        self.0.lock().unwrap().extend(services);
+        Ok(())
+    }
+}
+
+// Else each waiter can keep another whole state, up to the longest wait.
+// req: BQ-3
+#[tokio::test(start_paused = true)]
+async fn a_waiter_keeps_no_old_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Watching::default());
+    let (app, _agent, _) = alone_with(dir.path(), "n1", store.clone()).await;
+    let there = || {
+        let services = store.0.lock().unwrap();
+        let there = services.iter().map(|s| s.strong_count() > 0);
+        there.collect::<Vec<_>>()
+    };
+    done(&app, SERVICE, web(&json!({}))).await;
+    done(&app, SERVICE, r#"{"Name": "other"}"#).await;
+    let path = format!("{WEB}?wait=1m&hash={}", hash(&app).await);
+    let job = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(there(), [true, true]);
+        done(&app, SERVICE, r#"{"Name": "other", "Port": 5}"#).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(there(), [true, false, true]);
+    };
+    let ((took, _), ()) = tokio::join!(timed(&app, &path), job);
+    assert!(took >= Duration::from_secs(60), "{took:?}");
 }
 
 // ruling: M9-Q14

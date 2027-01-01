@@ -289,6 +289,7 @@ async fn answer(State(front): State<Front>, mut request: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
+    use kiyome_rpc::TurmoilNet;
     use serde_json::{Value, json};
     use unsu_state::KvRead as _;
     use unsu_structs::go::Bytes;
@@ -296,7 +297,7 @@ mod tests {
 
     use super::*;
     use crate::budget::{ALL, body_room, room};
-    use crate::support::{Cluster, Opts, config, sim};
+    use crate::support::{Cluster, Opts, addr, config, env, sim};
 
     // req: API-003, WIRE-004
     #[tokio::test]
@@ -312,6 +313,63 @@ mod tests {
             let body = axum::body::to_bytes(res.into_body(), 1_024).await.unwrap();
             assert_eq!(body, problem);
         }
+    }
+
+    // req: ARC-6, CACHE-002
+    #[test]
+    fn what_a_view_gives_is_charged_before_it_is_encoded() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            for (node, kib) in [("large", 100), ("small", 1)] {
+                let body = json!({ "Node": node, "Address": "192.0.2.1",
+                    "Service": { "Service": "web", "Tags": [node] },
+                    "Check": { "Node": node, "CheckID": "c", "Output": "x".repeat(kib << 10) } });
+                let set = unsu_rpc::Request::CatalogRegister(serde_json::from_value(body)?);
+                let server = c.server(1).unwrap();
+                server.call(set, "127.0.0.1:40000".parse()?).await?;
+            }
+            let config = config(&c.dir(1), "", "");
+            let servers = vec![addr(1)];
+            let client = unsu_agent::Client::of(TurmoilNet, Arc::clone(&config), servers);
+            let cache = Cache::new(client.clone(), Arc::clone(&config), env(1));
+            let api = Api::new(client, config, Gossip::default()).with_cache(cache);
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            // The answer is charged once more when it is encoded, so not over HTTP.
+            let get = async |tag: &str| {
+                let request = ServiceSpecificRequest {
+                    service_name: "web".into(),
+                    tag_filter: !tag.is_empty(),
+                    service_tags: Some(vec![tag.into()]),
+                    ..ServiceSpecificRequest::default()
+                };
+                api.health(request, Ask::default(), true, conn, refused)
+                    .await
+            };
+            for (free, has_room) in [(ALL, true), (90, false), (150, true)] {
+                let held = budget::Charge::new((ALL - free) << 10).unwrap_or_else(|_| panic!());
+                let all = get("").await;
+                match &all {
+                    Ok((reply, .., is_streamed)) => {
+                        assert_eq!((has_room, *is_streamed), (true, true));
+                        assert_eq!(reply.nodes.as_ref().unwrap().len(), 2);
+                        assert!((100..110).contains(&(free - room())), "{}", room());
+                    }
+                    Err(e) => assert_eq!((has_room, e.status().as_u16()), (false, 503)),
+                }
+                // Only what goes out counts.
+                let left = room();
+                let small = get("small").await;
+                assert_eq!(small.unwrap_or_else(|_| panic!()).0.nodes.unwrap().len(), 1);
+                assert_eq!(room(), left);
+                drop((all, held));
+                assert_eq!(room(), ALL);
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: ARC-6

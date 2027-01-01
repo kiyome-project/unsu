@@ -139,6 +139,12 @@ fn env() -> Env {
     )
 }
 
+/// Checks whose runs never end.
+pub fn endless(env: &Env) -> (Arc<dyn Runs>, Places) {
+    let runs = Fixed::new(env.clone(), |_| unsu_checks::Answer::Never);
+    (Arc::new(runs), Places::new(1))
+}
+
 /// The services and checks of host `i` of `c`, a server which runs with `hcl`.
 pub async fn own(c: &support::Cluster, i: usize, hcl: &str) -> Agent {
     let dir = c.dir(i);
@@ -148,9 +154,7 @@ pub async fn own(c: &support::Cluster, i: usize, hcl: &str) -> Agent {
     let gossip = c.node(i).map(|node| node.gossip()).unwrap_or_default();
     let store = Arc::new(RedbStore::open(&dir).unwrap());
     let server = c.server(i).unwrap().into();
-    // Its checks run for ever.
-    let runs = Fixed::new(env.clone(), |_| unsu_checks::Answer::Never);
-    let checks = (Arc::new(runs) as Arc<dyn Runs>, Places::new(1));
+    let checks = endless(&env);
     let started = Agent::start(server, store, Vec::new(), (cfg, own), gossip, checks, env);
     started.await.unwrap()
 }

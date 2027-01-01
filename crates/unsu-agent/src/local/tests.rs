@@ -9,6 +9,8 @@ thread_local! {
     pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often all checks were gone through to count those of a service.
     pub(crate) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often the hash of a service was made.
+    pub(crate) static HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 thread_local! {

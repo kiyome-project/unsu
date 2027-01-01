@@ -8,6 +8,7 @@ use std::time::Duration;
 use imbl::{OrdMap, OrdSet};
 use indexmap::IndexMap;
 use kiyome_core::Clock;
+use sha2::{Digest as _, Sha256};
 use unsu_checks::{Counter, Critical, Event, Plan, Probe, State, Status, Tls, Ttl, Update};
 use unsu_config::{CheckDefinition, Config, Definition, Secret};
 use unsu_rpc::BODY_MAX_ELEMENTS;
@@ -395,6 +396,8 @@ pub struct Local {
     checks: OrdMap<String, Arc<Check>>,
     /// When the TTL checks run out, the next first.
     ends: OrdSet<(Duration, String)>,
+    /// See [`Local::content_hash`].
+    hashes: OrdMap<String, u64>,
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
     pub(crate) size: usize,
@@ -1257,6 +1260,7 @@ impl Local {
             Some(new) => self.services.insert(key.clone(), Arc::clone(new)),
             None => self.services.remove(&key),
         };
+        self.hash_service(&key);
         self.size = (self.size + weigh(self)).saturating_sub(before);
         self.no_room.clear();
         change.services.insert(key, new);
@@ -1332,6 +1336,32 @@ impl Local {
             let names = [&s.service.id, &s.service.service].map(|t| text_size(t) + COPY);
             names.iter().sum::<usize>() + tags.sum::<usize>()
         })
+    }
+
+    /// The `ContentHash` of the service `id` as a number, made when it was registered: what of its
+    /// registration is in it stands in `cache.md` §7.2. Consul's is another one.
+    // ruling: M9-Q10, M12-Q7
+    #[must_use]
+    pub fn content_hash(&self, id: &str) -> Option<u64> {
+        self.hashes.get(&fold(id)).copied()
+    }
+
+    /// Makes the hash of the service with the [`fold`]ed ID `key`, or removes it with its service.
+    fn hash_service(&mut self, key: &str) {
+        // The node is not in it.
+        let Some(mut shown) = self.shown_service(key, "") else {
+            self.hashes.remove(key);
+            return;
+        };
+        #[cfg(test)]
+        tests::HASHES.set(tests::HASHES.get() + 1);
+        shown.locality = None;
+        // A `Value` sorts the keys.
+        let sorted = serde_json::to_value(shown).unwrap_or_default();
+        let sum = Sha256::digest(sorted.to_string());
+        let first = sum.first_chunk().copied().unwrap_or_default();
+        self.hashes
+            .insert(key.to_owned(), u64::from_be_bytes(first));
     }
 
     /// The service `key` as `GET /v1/agent/service/:id` shows it, without `ContentHash`.
