@@ -305,6 +305,7 @@ class Lab:
             self.child.wait()
         for a in self.agents:
             podman("rm", "-f", "-v", "-t", "0", self.pre + a, check=False)
+            self.forget(a)
         podman("network", "rm", self.net, check=False)
         logs = os.environ.get("LOGS") or os.path.dirname(os.path.abspath(sys.argv[0])) + "/logs"
         with open(f"{logs}/{self.name}-{self.run}.txt", "w") as f:
@@ -316,15 +317,23 @@ class Lab:
             self.lines.append((at, f"{at - self.t0:8.3f} {text}"))
 
     def agent(self, n, ip, *args, server=False, join=(), files=None, mem="1g", create=(), level="debug", unsu=None):
-        """Starts an agent; unsu: the path of the binary, for one of unsu instead of Consul, as UNSU_ALL in the environment says for all; files: name to text, in /consul/config if the name is not a path; create: more flags for podman; level: None for no flag, as a flag wins over a file."""
+        """Starts an agent; unsu: the path of the binary, for one of unsu instead of Consul, as UNSU_ALL in the environment says for all, its data and /tmp under the directory STATE, if that is there too; files: name to text, in /consul/config if the name is not a path; create: more flags for podman; level: None for no flag, as a flag wins over a file."""
         self.agents[n] = self.p + str(ip)
         i = list(self.agents).index(n) + 1
         unsu = unsu or os.environ.get("UNSU_ALL")
         if unsu:
             self.unsu.add(n)
             args += tuple(f"-config-file=/consul/{name}" for name in files or {} if name[0] != "/")
+        where = ["-v", "/consul"]
+        if unsu and os.environ.get("STATE"):
+            self.forget(n)
+            where = []
+            for path in ("/consul", "/tmp"):
+                os.makedirs(own := f"{os.environ['STATE']}/{self.pre}{n}{path}")
+                os.chmod(own, 0o1777 if path == "/tmp" else 0o755)
+                where += ["-v", f"{own}:{path}:z"]
         podman("create", "--name", self.pre + n, "--hostname", n, "--network", self.net, "--ip", self.agents[n], "--memory", mem, "--log-driver", "k8s-file", *create,
-               *(["-v", "/consul", "-v", f"{os.path.realpath(unsu)}:/unsu:ro,z", self.dev_image, "/unsu"] if unsu else [self.image]),
+               *([*where, "-v", f"{os.path.realpath(unsu)}:/unsu:ro,z", self.dev_image, "/unsu"] if unsu else [self.image]),
                "agent", f"-node={n}", f"-node-id=00000000-0000-4000-8000-0000000009{i:02}", "-data-dir=/consul/data", f"-bind={self.agents[n]}", "-client=0.0.0.0", *([f"-log-level={level}"] if level else []),
                *(["-server"] if server else []), *[f"-retry-join={self.p}{j}" for j in join], *args)
         for name, text in (files or {}).items():
@@ -350,6 +359,10 @@ class Lab:
         """The container with its data; agent() with the same name makes it anew."""
         self.say(f"=== {n} goes with its data")
         podman("rm", "-f", "-v", "-t", "0", self.pre + n)
+
+    def forget(self, n):
+        if os.environ.get("STATE"):
+            podman("unshare", "rm", "-rf", f"{os.environ['STATE']}/{self.pre}{n}")
 
     def start(self, n):
         self.say(f"=== {n} starts")

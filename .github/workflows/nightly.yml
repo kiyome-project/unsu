@@ -379,7 +379,8 @@ jobs:
           podman system service --time 0 "unix://$PWD/target/checks/podman.sock" &
           NETWORK=none ./dev cargo nextest run -p unsu --run-ignored only --offline --no-fail-fast -E 'binary(checks)'
       - uses: actions/upload-artifact@v7.0.2
-        if: failure()
+        # Also of a green run: what unsu-known.txt covers is to be read.
+        if: always()
         with:
           name: checks
           path: target/checks/logs/
