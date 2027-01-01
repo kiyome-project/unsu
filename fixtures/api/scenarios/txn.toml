@@ -103,8 +103,8 @@ body = '''
 '''
 expect_status = 200
 
-# A check that names a service registered earlier in the same transaction is refused: the
-# service is not visible yet.
+# A check that has the ID alone of a service registered earlier in the same transaction is refused:
+# the service is looked up in the state before the transaction.
 [[step]]
 name = "check-needs-committed-service"
 method = "PUT"
@@ -148,6 +148,43 @@ body = '''
  {"Node": {"Verb": "delete", "Node": {"Node": "txn-node"}}}]
 '''
 expect_status = 200
+
+# With a ServiceName the service is looked up as the operation is applied, so one registered earlier
+# in the same transaction counts (docs/protocol/http-api.md 9.21).
+[[step]]
+name = "check-names-its-service"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Node": {"Verb": "set", "Node": {"Node": "txn-named", "Address": "192.0.2.71"}}},
+ {"Service": {"Verb": "set", "Node": "txn-named", "Service": {"ID": "svc1", "Service": "txn-svc", "Port": 80}}},
+ {"Check": {"Verb": "set", "Check": {"Node": "txn-named", "CheckID": "chk1", "Name": "c", "Status": "passing", "ServiceID": "svc1", "ServiceName": "txn-svc"}}}]
+'''
+expect_status = 200
+
+# Any name will do: the stored one is that of the service.
+[[step]]
+name = "check-with-another-service-name"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Node": {"Verb": "set", "Node": {"Node": "txn-other", "Address": "192.0.2.71"}}},
+ {"Service": {"Verb": "set", "Node": "txn-other", "Service": {"ID": "svc1", "Service": "txn-svc", "Port": 80}}},
+ {"Check": {"Verb": "set", "Check": {"Node": "txn-other", "CheckID": "chk1", "Name": "c", "Status": "passing", "ServiceID": "svc1", "ServiceName": "other"}}}]
+'''
+expect_status = 200
+
+# Not there yet as the operation is applied: another text than with the ID alone.
+[[step]]
+name = "check-before-its-service"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Node": {"Verb": "set", "Node": {"Node": "txn-early", "Address": "192.0.2.71"}}},
+ {"Check": {"Verb": "set", "Check": {"Node": "txn-early", "CheckID": "chk1", "Name": "c", "Status": "passing", "ServiceID": "svc1", "ServiceName": "txn-svc"}}},
+ {"Service": {"Verb": "set", "Node": "txn-early", "Service": {"ID": "svc1", "Service": "txn-svc", "Port": 80}}}]
+'''
+expect_status = 409
 
 [[step]]
 name = "empty"
