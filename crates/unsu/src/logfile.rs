@@ -2,7 +2,8 @@
 
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -50,10 +51,13 @@ pub(crate) struct LogFile {
     told: bool,
 }
 
-fn open(path: &str) -> io::Result<File> {
+/// The mode of a file that is made where there was none (ruling M13-Q15).
+const MODE: u32 = 0o640;
+
+fn open(path: &str, mode: u32) -> io::Result<File> {
     // To append, so that a tool can cut the file off while it is written (`copytruncate`).
     let mut how = OpenOptions::new();
-    how.append(true).create(true).mode(0o640).open(path)
+    how.append(true).create(true).mode(mode).open(path)
 }
 
 /// What stands before and after the number in the path of a full file of the log `path`: the part from
@@ -82,8 +86,19 @@ impl LogFile {
         if path.ends_with('/') {
             path.push_str("consul.log");
         }
-        let file = open(&path)
-            .map_err(|e| format!("Failed to setup logging: open {path}: {}", os_text(&e)))?;
+        let failed =
+            |e: io::Error| format!("Failed to setup logging: open {path}: {}", os_text(&e));
+        let file = open(&path, MODE).map_err(failed)?;
+        // A turn would else take the link away and go on beside it, on another disk perhaps.
+        let is_link = fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink());
+        if is_link && file.metadata().is_ok_and(|m| m.is_file()) {
+            let to = fs::canonicalize(&path).map_err(failed)?;
+            path = to.into_os_string().into_string().map_err(|to| {
+                // unsu text
+                let to = to.display();
+                format!("Failed to setup logging: open {path}: {to} is no UTF-8")
+            })?;
+        }
         let limits = Limits {
             bytes: (log.rotate_bytes > 0)
                 .then(|| log.rotate_bytes.max(LOG_FILE_MIN).unsigned_abs()),
@@ -220,8 +235,15 @@ impl LogFile {
                 at += 1;
             };
             fs::rename(&self.path, free)?;
+            if let Some(mode) = own.map(|m| m.mode() & 0o7777) {
+                // Who made the file chose who reads it.
+                let file = open(&self.path, mode)?;
+                // The umask took some of it. Without them it is no less safe.
+                let _ = file.set_permissions(fs::Permissions::from_mode(mode));
+                return Ok(file);
+            }
         }
-        open(&self.path)
+        open(&self.path, MODE)
     }
 
     /// Removes the oldest full files beyond those that stay.
@@ -261,15 +283,21 @@ impl LogFile {
         }
         full.sort_unstable();
         full.truncate(full.len().saturating_sub(keep));
-        full.iter().try_for_each(fs::remove_file)
+        remove(&full)
     }
+}
+
+/// Removes all `files`: one that cannot go keeps none of the others. The error is the first one.
+fn remove(files: &[PathBuf]) -> io::Result<()> {
+    let failed = files.iter().filter_map(|path| fs::remove_file(path).err());
+    let failed: Vec<_> = failed.collect();
+    failed.into_iter().next().map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Read as _;
     use std::os::fd::{AsFd as _, OwnedFd};
-    use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
 
     use kiyome_testkit::FakeClock;
@@ -390,8 +418,17 @@ mod tests {
         assert_eq!(mode("a.log"), 0o640);
         // Who made it chose its mode.
         fs::set_permissions(f.path("a.log"), fs::Permissions::from_mode(0o600)).unwrap();
-        drop(f.log("a.log", |_| {}));
+        let mut log = f.log("a.log", |k| k.rotate_bytes = 1);
         assert_eq!(mode("a.log"), 0o600);
+        // For the files after it too, also a wider one than the umask lets through.
+        for want in [0o600, 0o666] {
+            fs::set_permissions(f.path("a.log"), fs::Permissions::from_mode(want)).unwrap();
+            log.write(0, &of(70_000));
+            log.write(0, LINE);
+            let names = f.names();
+            assert_eq!(f.read("a.log").as_bytes(), LINE);
+            assert!(names.len() > 1 && mode("a.log") == want, "{names:?}");
+        }
     }
 
     // req: AGT-001
@@ -477,6 +514,47 @@ mod tests {
         f.clock.advance(PRUNE);
         log.write(0, LINE);
         assert_eq!(f.names().len(), 1 + 1);
+    }
+
+    // req: AGT-001
+    #[test]
+    fn one_that_cannot_go_keeps_no_other() {
+        let f = Fixture::new();
+        let mut log = f.log("a.log", |_| {});
+        let full = |n: u64| f.path(&format!("a-{}.log", 1_700_000_000_000_000_000 + n));
+        // The immutable flag needs root, so a directory stands for it: `remove_file` refuses it.
+        for n in 1..=4 {
+            fs::write(full(n), LINE).unwrap();
+        }
+        fs::create_dir(full(0)).unwrap();
+        let paths: Vec<_> = (0..3).map(|n| full(n).into()).collect();
+        assert!(remove(&paths).is_err());
+        assert_eq!(f.names().len(), 1 + 1 + 2, "{:?}", f.names());
+        log.limits.keep = Some(1);
+        f.clock.advance(PRUNE);
+        log.prune(f.clock.monotonic());
+        assert!(Path::new(&full(4)).exists() && !Path::new(&full(3)).exists());
+    }
+
+    // req: AGT-001
+    #[test]
+    fn a_link_stays_and_its_target_turns_over() {
+        let f = Fixture::new();
+        fs::create_dir(f.path("big")).unwrap();
+        // Its target need not be there.
+        std::os::unix::fs::symlink("big/real.log", f.path("a.log")).unwrap();
+        let mut log = f.log("a.log", |k| (k.rotate_bytes, k.rotate_max_files) = (1, 1));
+        for _ in 0..3 {
+            f.clock.advance(PRUNE);
+            log.write(0, &of(70_000));
+        }
+        log.write(0, LINE);
+        assert_eq!(f.names(), ["a.log", "big"]);
+        assert!(fs::symlink_metadata(f.path("a.log")).unwrap().is_symlink());
+        assert_eq!(f.read("a.log").as_bytes(), LINE);
+        let big = fs::read_dir(f.path("big")).unwrap().count();
+        // The last turn came in the second of the one before.
+        assert!((2..=3).contains(&big), "{big}");
     }
 
     // req: AGT-001 (ruling M13-Q15)
@@ -582,7 +660,7 @@ mod tests {
             said.contains("/dev/full: no space left on device"),
             "{said}"
         );
-        log.open = Some(open(&f.path("a.log")).unwrap());
+        log.open = Some(open(&f.path("a.log"), MODE).unwrap());
         log.write(0, LINE);
         let text = f.read("a.log");
         assert!(text.contains("lost=3\na line\n"), "{text}");

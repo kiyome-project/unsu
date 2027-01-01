@@ -64,6 +64,7 @@ fn no_secret_leaves() {
             &log_file,
             "-encrypt",
             &encrypt,
+            "-enable-script-checks",
         ];
         let mut agent = Agent::start(&args, tmp.path());
         let addr = agent.http_addr();
@@ -124,6 +125,33 @@ fn no_secret_leaves() {
                 assert_eq!(status, want.to_string(), "{method} {path}: {answer}");
             }
         }
+        // Checks, which are as often a place for a secret as the KV.
+        let url = format!("http://u:{TOKEN}@127.0.0.1:1/{TOKEN}?token={TOKEN}");
+        let answers = format!("http://{addr}/v1/kv/{TOKEN}?token={TOKEN}");
+        let header = json!({"Authorization": [format!("Bearer {TOKEN}")]});
+        let script = format!("echo {TOKEN} {VALUE}; exit 1");
+        let checks = [
+            json!({"HTTP": url, "Header": header, "Body": VALUE, "Method": "POST"}),
+            json!({"HTTP": answers, "Header": header, "Body": VALUE}),
+            json!({"Args": ["/bin/sh", "-c", script, TOKEN]}),
+            json!({"Args": [format!("/nothing/{TOKEN}"), VALUE]}),
+            json!({"Args": ["/bin/sleep", "60", TOKEN], "Timeout": "1s"}),
+        ];
+        let ids: Vec<_> = (0..checks.len()).map(|i| format!("c{i}")).collect();
+        for (id, mut check) in ids.iter().zip(checks) {
+            check["Name"] = json!(id);
+            check["Interval"] = json!("1s");
+            let path = "/v1/agent/check/register";
+            let answer = send(&addr, "PUT", path, &headers[0], &check.to_string());
+            assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+        }
+        wait_until("a run of each check", BOUND, || {
+            let all = send(&addr, "GET", "/v1/agent/checks", "", "");
+            let all = all.split_once("\r\n\r\n").map(|(_, body)| body.to_owned());
+            let all: Value = serde_json::from_str(&all.unwrap_or_default()).unwrap_or_default();
+            ids.iter()
+                .all(|id| all[id]["Output"] != "" && all[id]["Output"].is_string())
+        });
         // No HTTP at all, on each port.
         for port in [
             agent.ports[0],
