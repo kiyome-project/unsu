@@ -1,6 +1,6 @@
-//! `/v1/catalog` (`http-api.md` §4.3).
+//! `/v1/catalog` and `/v1/coordinate` (`http-api.md` §4.3 and §7.1).
 
-use unsu_structs::{Node, NodeServices, ServiceNode, Services};
+use unsu_structs::{Coordinate, DatacenterMap, Node, NodeServices, ServiceNode, Services};
 
 use crate::client::segment;
 use crate::{Client, Error, Query};
@@ -60,5 +60,27 @@ impl Client {
     ) -> Result<Option<NodeServices>, Error> {
         let path = format!("/v1/catalog/node/{}", segment(node)?);
         self.get(&path, Vec::new(), query).await?.json().await
+    }
+
+    /// The coordinates of the nodes in the LAN pool.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn coordinate_nodes(&self, query: &Query) -> Result<Vec<Coordinate>, Error> {
+        let path = "/v1/coordinate/nodes";
+        let all: Option<_> = self.get(path, Vec::new(), query).await?.json().await?;
+        Ok(all.unwrap_or_default())
+    }
+
+    /// The coordinates of the servers in the WAN pool, by datacenter.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn coordinate_datacenters(&self) -> Result<Vec<DatacenterMap>, Error> {
+        let path = "/v1/coordinate/datacenters";
+        let query = Query::default();
+        let answer = self.get(path, Vec::new(), &query);
+        let all: Option<_> = answer.await?.json().await?;
+        Ok(all.unwrap_or_default())
     }
 }

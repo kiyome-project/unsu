@@ -1010,8 +1010,8 @@ impl Local {
         self.ends.get_min().map(|(ends, _)| *ends)
     }
 
-    /// Turns the maintenance mode of `of` on, for `reason`, or off. Doing it twice is no error. A
-    /// reason for which there is no room left is cut.
+    /// Turns the maintenance mode of `of` on, for `reason`, or off. Doing it twice is no error: a new
+    /// reason replaces the old one, none keeps it. A reason for which there is no room left is cut.
     ///
     /// # Errors
     /// There is no such service.
@@ -1039,7 +1039,8 @@ impl Local {
         let token = token.map_or_else(|| Secret::new(""), |s| s.token.clone());
         let mut change = Change::default();
         let key = fold(&id);
-        let notes = reason.filter(|r| !r.is_empty()).map_or_else(
+        let reason = reason.filter(|r| !r.is_empty());
+        let notes = reason.map_or_else(
             // Recorded for the node.
             || {
                 format!(
@@ -1049,10 +1050,13 @@ impl Local {
             },
             ToOwned::to_owned,
         );
-        // agent.md §4.4: the first reason stays.
-        if on == self.checks.contains_key(&key) {
+        // ruling: M13-Q12. In Consul the first reason stays (agent.md §4.4).
+        let old = self.checks.get(&key);
+        if on == old.is_some() && (!on || reason.is_none_or(|r| old.is_some_and(|c| c.notes == r)))
+        {
             return Ok(change);
         }
+        let freed = old.map_or(0, |c| self.check_size(c));
         let mut check = Check {
             id,
             name: name.to_owned(),
@@ -1066,8 +1070,8 @@ impl Local {
             def: Arc::default(),
             critical: Critical::default(),
         };
-        let room = SIZE_MAX.saturating_sub(self.size + self.check_size(&check));
-        let mut left = room;
+        let used = (self.size + self.check_size(&check)).saturating_sub(freed);
+        let mut left = SIZE_MAX.saturating_sub(used);
         let fits = |c: &char| {
             let rest = left.checked_sub(text_size(c.encode_utf8(&mut [0; 4])));
             rest.inspect(|rest| left = *rest).is_some()

@@ -7,8 +7,10 @@ use std::fmt::Write as _;
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
+use crate::agent_ops::{Keygen, Maint};
 use crate::catalog;
 use crate::child::Guard;
+use crate::decode::Decode;
 use crate::flags::{flag_error_text, go_flags, value_flags};
 use crate::global::Env;
 use crate::info::Info;
@@ -18,6 +20,7 @@ use crate::kv;
 use crate::lock::Lock;
 use crate::members::Members;
 use crate::operator;
+use crate::rtt::Rtt;
 use crate::services;
 use crate::snapshot;
 use crate::table::columns;
@@ -42,6 +45,8 @@ enum Node {
     Leaf(fn(clap::Command) -> clap::Command, Start),
     /// A command of Consul that unsu does not have yet, and what it needs (ruling M7-Q6).
     Waits(&'static str),
+    /// A command that Consul has only for Enterprise, and says so itself.
+    Enterprise,
     /// `agent`, which the binary runs.
     Agent,
 }
@@ -91,7 +96,7 @@ const TREE: &[Entry] = &[
     ("info", "Show the figures of an agent", leaf::<Info>()),
     waits("intention", CONNECT),
     waits("join", CLIENTS),
-    waits("keygen", CLIENTS),
+    ("keygen", "Make a key for the gossip", leaf::<Keygen>()),
     waits("keyring", CLIENTS),
     (
         "kv",
@@ -126,7 +131,11 @@ const TREE: &[Entry] = &[
     ("lock-guard", "", leaf::<Guard>()),
     waits("login", ACLS),
     waits("logout", ACLS),
-    waits("maint", CLIENTS),
+    (
+        "maint",
+        "Take a node or a service out of service for a while",
+        leaf::<Maint>(),
+    ),
     (
         "members",
         "Show the agents that an agent knows by gossip",
@@ -181,13 +190,17 @@ const TREE: &[Entry] = &[
                 ]),
             ),
             waits("usage", RECORDING),
-            waits("utilization", RECORDING),
+            ("utilization", "Only in Consul Enterprise", Node::Enterprise),
         ]),
     ),
     waits("peering", PEERING),
     waits("reload", CLIENTS),
     waits("resource", RECORDING),
-    waits("rtt", CLIENTS),
+    (
+        "rtt",
+        "Estimate the round trip time between two nodes",
+        leaf::<Rtt>(),
+    ),
     (
         "services",
         "Work with the services of an agent",
@@ -211,7 +224,11 @@ const TREE: &[Entry] = &[
         "snapshot",
         "Save, restore and look into the state of the servers",
         Node::Group(&[
-            waits("decode", RECORDING),
+            (
+                "decode",
+                "Print what a saved state holds, a JSON object a line",
+                leaf::<Decode>(),
+            ),
             (
                 "inspect",
                 "Show what a saved state holds, and how much of it",
@@ -308,6 +325,12 @@ fn run_in(
             Node::Waits(needs) => {
                 // unsu text
                 io.err(&format!("{path} is not supported yet: it needs {needs}"));
+                break Exit::Error;
+            }
+            Node::Enterprise => {
+                // agent-operations.md §2: with any arguments.
+                let words = path.strip_prefix("unsu ").unwrap_or(&path);
+                io.err(&format!("{words} requires Consul Enterprise"));
                 break Exit::Error;
             }
             Node::Agent => return None,

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use unsu_structs::AgentMember;
+use unsu_structs::{AgentMember, HealthCheck};
 
 use crate::client::{Body, dc, or_empty, segment};
 use crate::{Client, Error, Query};
@@ -26,6 +26,8 @@ pub struct AgentSelf {
 pub struct AgentConfig {
     /// Its datacenter.
     pub datacenter: String,
+    /// Its name.
+    pub node_name: String,
     /// The version of the agent.
     pub version: String,
 }
@@ -96,5 +98,35 @@ impl Client {
         let path = format!("/v1/agent/service/deregister/{}", segment(id)?);
         let answer = self.put(&path, dc(datacenter), Body::None);
         answer.await?.empty().await
+    }
+
+    /// The checks that are registered with the agent, by ID.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn agent_checks(&self) -> Result<BTreeMap<String, HealthCheck>, Error> {
+        let query = Query::default();
+        let answer = self.get("/v1/agent/checks", Vec::new(), &query);
+        let all: Option<_> = answer.await?.json().await?;
+        Ok(all.unwrap_or_default())
+    }
+
+    /// Begins the maintenance of the agent's node, or of its `service` by ID, for `reason`; ends it
+    /// without one.
+    ///
+    /// # Errors
+    /// Any of [`Error`]; look at [`Error::may_have_been_done`].
+    pub async fn agent_maintenance(
+        &self,
+        service: Option<&str>,
+        reason: Option<&str>,
+    ) -> Result<(), Error> {
+        let path = match service {
+            Some(id) => format!("/v1/agent/service/maintenance/{}", segment(id)?),
+            None => "/v1/agent/maintenance".to_owned(),
+        };
+        let mut query = vec![("enable", reason.is_some().to_string())];
+        query.extend(reason.map(|why| ("reason", why.to_owned())));
+        self.put(&path, query, Body::None).await?.empty().await
     }
 }

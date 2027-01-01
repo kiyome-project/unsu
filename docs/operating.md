@@ -290,11 +290,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked, and one of unsu refuses a service with an alias check for now |
-| all other commands of Consul, such as `acl`, `join` or `keygen` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keygen is not supported yet: it needs client agents and their routes`. Use the HTTP API |
-
-`unsu` cannot make a gossip key yet: `openssl rand -base64 32` does.
+| all other commands of Consul, such as `acl` or `join` | not there yet: they end with exit code 1 and what they wait for, as in `unsu join is not supported yet: it needs client agents and their routes`. Use the HTTP API |
 
 ### Address, TLS and token
 
@@ -343,6 +341,13 @@ A flag counts over its variable, and an empty one counts as not given.
 **`cannot write to standard output`** does not mean that nothing has changed: a full disk under the output stops the text, not the write. If it was done, the next line is `The write was done.` or, for `kv import`, the number of entries.
 
 More is under "Writes that fail" below.
+
+### Snapshots, maintenance and keys
+
+`unsu snapshot decode`, `maint`, `rtt` and `keygen` do what those of `consul` do, but for this:
+
+- **`snapshot decode` prints `hidden` in place of secrets**, and Consul prints them: private keys (also that of the Connect CA), tokens and passwords, the headers and the body of a check, and the user, the query and the fragment of a URL. In free maps, such as the metadata or the config of a proxy or a CA, only what has the name of a secret is hidden, and the arguments of a script (`ScriptArgs`) are shown as they are: look at the output before you hand it on. Of records of a type that unsu does not know it prints the size only. Nothing is printed of a file that is cut or damaged.
+- `maint -enable -reason=...` while the maintenance is on replaces the reason; the same holds for the HTTP API of an unsu agent. In Consul the first reason stays, though it says `Node maintenance is now enabled`.
 
 ### Services and operator
 

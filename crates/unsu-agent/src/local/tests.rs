@@ -1189,8 +1189,9 @@ fn maintenance_goes_on_and_off_twice() {
         (Target::Service("web"), "_service_maintenance:Web"),
     ] {
         assert!(l.maintenance(of, Some("first"), true).unwrap().urgent);
-        // agent.md §4.4: the first reason stays.
-        assert!(l.maintenance(of, Some("second"), true).unwrap().is_empty());
+        for same in [None, Some(""), Some("first")] {
+            assert!(l.maintenance(of, same, true).unwrap().is_empty());
+        }
         let c = l.sent_check(id, "n").unwrap();
         assert_eq!((&*c.notes, &*c.status), ("first", "critical"));
         // It has no TTL.
@@ -1201,6 +1202,39 @@ fn maintenance_goes_on_and_off_twice() {
         assert!(!l.maintenance(of, None, false).unwrap().is_empty());
         assert!(l.maintenance(of, None, false).unwrap().is_empty());
         assert!(l.check(id).is_none());
+    }
+}
+
+// req: AE-002 (ruling M13-Q12)
+#[test]
+fn a_second_reason_replaces_the_first() {
+    let mut l = Local::default();
+    put(&mut l, service("Web", "web", &[])).unwrap();
+    let empty = l.size;
+    for (of, id) in [
+        (Target::Node, "_node_maintenance"),
+        (Target::Service("web"), "_service_maintenance:Web"),
+    ] {
+        l.maintenance(of, None, true).unwrap();
+        for reason in ["first", "a much longer one", "x"] {
+            let change = l.maintenance(of, Some(reason), true).unwrap();
+            assert!(change.urgent && change.checks.len() == 1);
+            let c = l.sent_check(id, "n").unwrap();
+            assert_eq!((&*c.notes, &*c.status), (reason, "critical"));
+        }
+        // One that does not fit is cut, as the first one is: the room of the old one counts.
+        let long = "x".repeat(SIZE_MAX);
+        for _ in 0..2 {
+            l.maintenance(of, Some(&long), true).unwrap();
+            let c = l.sent_check(id, "n").unwrap();
+            assert!(
+                c.notes.len() > SIZE_MAX / 2 && l.size <= SIZE_MAX,
+                "{}",
+                c.notes.len()
+            );
+        }
+        l.maintenance(of, None, false).unwrap();
+        assert_eq!(l.size, empty);
     }
 }
 

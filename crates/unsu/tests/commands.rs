@@ -141,6 +141,72 @@ fn kv_as_recorded() {
     assert_eq!(err.lines().count(), 1, "{err}");
 }
 
+// req: CLI-001, CLI-003 (agent-operations.md §2): the cases of `fixtures/cli/record-agent.sh` that need
+// one agent and no more, in its order.
+#[test]
+fn maint_and_rtt_as_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = Agent::start(&["-dev"], tmp.path());
+    let addr = agent.http_addr();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/agent");
+    let golden = |name: &str| fs::read_to_string(format!("{dir}/{name}")).unwrap();
+    wait_until("the coordinate of the node", BOUND, || {
+        unsu(&addr, &["rtt", "n1"]).0 == Some(0)
+    });
+    let register = ["services", "register", "-name=web", "-id=web-1"];
+    assert_eq!(unsu(&addr, &register).0, Some(0));
+    for case in [
+        "maint-status-none",
+        "maint-enable",
+        "maint-status",
+        "maint-enable-again-reason",
+        "maint-status-again",
+        "maint-disable",
+        "maint-disable-again",
+        "maint-enable-reason",
+        "maint-status-reason",
+        "maint-service-enable",
+        "maint-status-both",
+        "maint-service-disable",
+        "maint-disable",
+        "maint-service-unknown",
+        "maint-service-unknown-disable",
+        "maint-status-none",
+        "rtt-same",
+        "rtt-one",
+        "rtt-unknown",
+        "rtt-wan",
+        "rtt-wan-unknown",
+    ] {
+        // This agent is the only node, and a server.
+        let here = |text: &str| {
+            let text = text.replace("server-1", "n1").replace("server-2", "n1");
+            text.replace("client-1", "n1").replace("unsu-ref", "dc1")
+        };
+        let args = words(&here(&golden(&format!("{case}.cmd"))));
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        let (code, mut out, err) = unsu(&addr, &args);
+        if let Some((start, rest)) = out.split_once(" rtt: ") {
+            let (number, end) = rest.split_once(" ms").unwrap();
+            assert!(number.parse::<f64>().unwrap() < 10.0, "{out}");
+            out = format!("{start} rtt: <n> ms{end}");
+        }
+        let mut want = here(&golden(&format!("{case}.stdout")));
+        if case == "maint-status-again" {
+            // ruling: M13-Q12: the new reason replaces the old one.
+            want = "Node:\n  Name:   n1\n  Reason: second\n\n".to_owned();
+        }
+        let got = (code.unwrap().to_string(), out, err);
+        let code = golden(&format!("{case}.code")).trim().to_owned();
+        let mut told = here(&golden(&format!("{case}.stderr")));
+        if case == "maint-status-both" {
+            // `normalise.py` sorted its blocks, and left a newline of an empty text.
+            told.clear();
+        }
+        assert_eq!(got, (code, want, told), "{case}");
+    }
+}
+
 /// Registers `body` in the catalog.
 fn register(addr: &str, body: &str) {
     let url = format!("http://{addr}/v1/catalog/register");

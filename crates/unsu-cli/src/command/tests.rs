@@ -193,6 +193,55 @@ pub(crate) fn asked(args: &[&str], status: u16, body: &str) -> ((Exit, String, S
     ((exit.expect("not `agent`"), out, err), line.to_owned())
 }
 
+/// What a command gives: its exit code, standard output and standard error.
+type Given = (Exit, String, String);
+
+/// What the command line of a case in `fixtures/cli/agent` gives when `answer` has the status and the
+/// body for each path, and what was recorded. Of a `gone-` case nobody answers.
+pub(crate) fn agent_case(
+    case: &str,
+    answer: impl Fn(&str) -> (u16, String) + Send + 'static,
+) -> (Given, Given) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/cli/agent");
+    let want = |what: &str| fs::read_to_string(format!("{dir}/{case}.{what}")).expect(case);
+    let line = want("cmd");
+    // The only thing that the shell of the recorder wrote another way is a space.
+    let words = line.trim_end().replace("\\ ", "\0");
+    let words: Vec<_> = words
+        .split(' ')
+        .skip(1)
+        .map(|w| w.replace('\0', " "))
+        .collect();
+    let (address, _requests) = server(move |head| {
+        let path = head.split(' ').nth(1).expect("a path");
+        let (status, body) = answer(path);
+        let len = body.len();
+        format!("HTTP/1.1 {status} X\r\nContent-Length: {len}\r\n\r\n{body}")
+    });
+    let gone = case.starts_with("gone-");
+    let address = if gone { "127.0.0.1:1" } else { &address };
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let (exit, out, err) = run_with(TREE, &words, &[("CONSUL_HTTP_ADDR", address)]);
+    let code = if want("code").trim() == "0" {
+        Exit::Ok
+    } else {
+        Exit::Error
+    };
+    let given = (exit.expect("not `agent`"), out, err);
+    (given, (code, want("stdout"), want("stderr")))
+}
+
+// req: CLI-001, CLI-002, CLI-003 (agent-operations.md §2)
+#[test]
+fn a_command_of_enterprise_says_so() {
+    for case in ["utilization", "utilization-argument", "utilization-today"] {
+        let (got, want) = agent_case(case, |_| (200, String::new()));
+        assert_eq!(got, want, "{case}");
+    }
+    let (_, help, _) = run_with(TREE, &["operator", "-h"], &[]);
+    assert!(help.contains("  utilization  Only in"), "{help}");
+}
+
 const FOUND: &str = "[{\"Key\":\"k\",\"Value\":\"dg==\",\"Flags\":0,\"LockIndex\":0,\
                      \"CreateIndex\":7,\"ModifyIndex\":7}]";
 
@@ -326,7 +375,7 @@ fn commands_that_wait_say_so() {
             match node {
                 Node::Waits(_) => all.push(words),
                 Node::Group(tree) => waiting(tree, &words, all),
-                Node::Leaf(..) | Node::Agent => {}
+                Node::Leaf(..) | Node::Enterprise | Node::Agent => {}
             }
         }
     }
@@ -337,8 +386,8 @@ fn commands_that_wait_say_so() {
     // itself: each goes away with its command.
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
-        event,exec,watch,maint,reload,join,leave,force-leave,keyring,keygen,monitor,rtt,debug,\
-        resource,operator feature,operator usage,operator utilization,snapshot decode"
+        event,exec,watch,reload,join,leave,force-leave,keyring,monitor,debug,resource,\
+        operator feature,operator usage"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -379,14 +428,15 @@ fn an_empty_argument_has_no_words_of_the_parser() {
             match node {
                 Node::Leaf(..) => all.push(words),
                 Node::Group(tree) => leaves(tree, &words, all),
-                Node::Waits(_) | Node::Agent => {}
+                Node::Waits(_) | Node::Enterprise | Node::Agent => {}
             }
         }
     }
     let mut all = Vec::new();
     leaves(TREE, &[], &mut all);
     assert!(all.len() > 6, "{all:?}");
-    for words in all {
+    // `keygen` takes any arguments and asks nobody.
+    for words in all.into_iter().filter(|w| w[..] != ["keygen"]) {
         // Nothing is asked.
         let vars = [("CONSUL_HTTP_ADDR", "ftp://x")];
         let (exit, _, err) = run_with(TREE, &[&*words, &[""]].concat(), &vars);
