@@ -37,14 +37,15 @@ const LOOK: Duration = Duration::from_millis(50);
 /// as the whole host stood still. The price: a program that hangs in the kernel, and so never stops, delays
 /// the end by this much.
 const STOP: Duration = Duration::from_secs(5);
-/// For so many looks one that blocks SIGTERM counts as one that has not stopped, or until [`STOP`] is over,
-/// but then for [`LEAST`] at least: a host can stand still for longer. It goes on in every second look, so it
+/// For so many looks one that blocks SIGTERM counts as one that has not stopped, or for [`EARLY_MOST`], but
+/// then for [`LEAST`] at least: a host can stand still for longer. The others lose this time of [`GRACE`]. It goes on in every second look, so it
 /// has some 0.25 s, and less if it waits for a processor. Only the first thread is asked. Many programs block
 /// SIGTERM in all their workers for good, and some in all threads and wait for it: these cost all the looks.
 /// If another thread than the first starts a program, a free one takes the SIGTERM at once. shortcut: who
 /// blocks SIGTERM for longer, and then starts a program in a group of its own, leaves it behind; if that
 /// matters, put the child into a cgroup.
 const EARLY: u32 = 100;
+const EARLY_MOST: Duration = Duration::from_secs(1);
 const LEAST: u32 = 20;
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
@@ -136,7 +137,8 @@ impl Step {
         if !found.iter().all(is_held) {
             return Self::Stop;
         }
-        // One that waits in the kernel for its new program stops only when that goes on.
+        // One that waits in the kernel for its new program stops only when that goes on. A worker that runs
+        // no program of its own looks the same, and goes on in slices if its parent hangs in the kernel.
         let is_awaited =
             |p: &Process| p.is_new && found.iter().any(|o| o.is_waiting && o.id == p.parent);
         let needs = |p: &&Process| p.is_stopped && (blocks_sigterm(p.id) || is_awaited(p));
@@ -228,7 +230,13 @@ impl Tree {
             self.look();
             looks += 1;
             let is_over = began.elapsed() >= limit;
-            let is_early = is_term && looks <= if is_over { LEAST } else { EARLY };
+            let is_early = is_term
+                && looks
+                    <= if began.elapsed() >= EARLY_MOST {
+                        LEAST
+                    } else {
+                        EARLY
+                    };
             let step = Step::of(&self.found, is_of_another_user, |id| {
                 is_early && blocks_sigterm(id)
             });
