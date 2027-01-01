@@ -8,7 +8,13 @@
 set -eu
 BASE=${1:-http://127.0.0.1:8500}
 
-reg() { curl -sf -X PUT --data "$1" "$BASE/v1/catalog/register" >/dev/null || { echo "setup: register failed: $1" >&2; exit 1; }; }
+# Sends $3 with the method $1 to $2. Anything but a 200 ends the script, with the status and the body.
+send() {
+    got=$(curl -s -w '\n%{http_code}' -X "$1" --data "$3" "$BASE$2") || got="$got (curl: $?)"
+    [ "${got##*
+}" = 200 ] || { echo "setup: $1 $2 failed: $3: $got" >&2; exit 1; }
+}
+reg() { send PUT /v1/catalog/register "$1"; }
 
 reg '{"Node":"web-1","Address":"10.9.0.1","NodeMeta":{"rack":"r1","zone":"a"},
  "Service":{"ID":"web-1","Service":"web","Tags":["primary","v1"],"Port":8080}}'
@@ -46,7 +52,7 @@ reg '{"Node":"allcrit-1","Address":"10.9.3.5","Service":{"ID":"allcrit","Service
 reg '{"Node":"v6-2","Address":"10.9.0.6",
  "Service":{"ID":"v6addr","Service":"v6addr","Port":9100,"Address":"fd00::6"}}'
 
-pq() { curl -sf -X POST --data "$1" "$BASE/v1/query" >/dev/null || { echo "setup: query create failed: $1" >&2; exit 1; }; }
+pq() { send POST /v1/query "$1"; }
 pq '{"Name":"web-pq","Service":{"Service":"web","Tags":["v1"]}}'
 # the same query with a DNS TTL of its own
 pq '{"Name":"ttl-pq","Service":{"Service":"web"},"DNS":{"TTL":"7s"}}'
