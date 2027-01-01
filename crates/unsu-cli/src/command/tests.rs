@@ -386,7 +386,7 @@ fn commands_that_wait_say_so() {
     // itself: each goes away with its command.
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
-        event,exec,watch,reload,join,leave,force-leave,keyring,monitor,debug,resource,\
+        event,exec,watch,reload,keyring,debug,resource,\
         operator feature,operator usage"
         .split(',')
         .collect();
@@ -598,7 +598,9 @@ fn every_flag_is_there() {
                     let Some(ours) = ours else { return false };
                     let takes = values.iter().any(|v| v == flag);
                     assert_eq!(takes, line.contains("=<"), "{words:?} {line}");
-                    if ENTERPRISE.contains(&flag) {
+                    // The agent refuses it, in its own words (`join-partition`, `force-leave-partition`).
+                    let sent = matches!(words, ["join" | "force-leave"]);
+                    if ENTERPRISE.contains(&flag) && !sent {
                         assert!(ours.is_hide_set(), "{words:?} {line}");
                         let given = format!("-{flag}=true");
                         let (_, _, err) = unsu(&[words, &[&given]].concat());

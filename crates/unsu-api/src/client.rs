@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio::time::timeout;
 
-use crate::error::{BODY, chain, escape, why};
+use crate::error::{BODY, chain, escape, printable, why};
 use crate::proxy::proxy;
 use crate::settings::Address;
 use crate::{Error, Secret, Settings};
@@ -77,7 +77,7 @@ impl Query {
         all
     }
 
-    fn limit(&self) -> Duration {
+    pub(crate) fn limit(&self) -> Duration {
         // The server adds up to a sixteenth of the wait (`http-api.md` §3.4.1).
         let wait = |wait: Duration| wait.saturating_add(wait / 16 + BEYOND_WAIT);
         self.wait.map_or(ANSWER, |(_, time)| wait(time))
@@ -432,7 +432,7 @@ impl Client {
             text = text.replace(secret.expose(), "<redacted>");
         }
         let text = text.trim_end();
-        escape(
+        printable(
             text.get(..text.floor_char_boundary(BODY))
                 .unwrap_or_default(),
         )

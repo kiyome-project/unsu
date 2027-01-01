@@ -15,9 +15,9 @@ mod session;
 mod settings;
 mod snapshot;
 
-pub use agent::{AgentConfig, AgentSelf, check_service_id};
+pub use agent::{AgentConfig, AgentSelf, Monitor, check_service_id};
 pub use client::{Client, Query};
-pub use error::{Error, escape, os_text};
+pub use error::{Error, escape, os_text, printable};
 pub use kv::{KvDelete, KvPut, check_key};
 pub use lock::{Held, LockError, LockFailure, LockOptions, Lost, acquire};
 pub use operator::{AutopilotConfig, AutopilotServer, AutopilotState, RaftPeer};

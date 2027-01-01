@@ -122,3 +122,83 @@ fn the_requests_of_maint() {
     let (got, _) = asked(&["maint"], 200, &odd.to_string());
     assert!(got.1.ends_with("  Reason: a\\x1b[2J\\nb\n\n"), "{}", got.1);
 }
+
+// req: CLI-001, CLI-002, CLI-003
+#[test]
+fn join_and_leave_as_recorded() {
+    let refused = "1 error occurred:\n\t* failed to join <net>.11:1: dial tcp <net>.11:1: connect: \
+                   connection refused\n\n";
+    let enterprise =
+        "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature";
+    for case in [
+        "force-leave-failed",
+        "force-leave-left",
+        "force-leave-partition",
+        "force-leave-prune",
+        "force-leave-unknown",
+        "force-leave-unknown-prune",
+        "force-leave-wan-client",
+        "gone-force-leave-x",
+        "gone-join-1.2.3.4",
+        "gone-leave",
+        "join-one",
+        "join-partition",
+        "join-refused",
+        "join-refused-one-of-two",
+        "join-self",
+        "join-two",
+        "join-wan-client",
+        "leave",
+    ] {
+        let (got, want) = agent_case(case, move |path| {
+            let (route, query) = path.split_once('?').unwrap_or((path, ""));
+            let why = if query.contains("partition=default") {
+                return (400, enterprise.to_owned());
+            } else if route == "/v1/agent/force-leave/nope" && query.contains("wan=1") {
+                "Must be a server to force-leave a node from the WAN cluster"
+            } else if route == "/v1/agent/force-leave/nope" {
+                "agent: No node found with name 'nope'"
+            } else if query.contains("wan=1") {
+                "Must be a server to join WAN cluster"
+            } else if route.ends_with("11%3A1") {
+                refused
+            } else {
+                return (200, String::new());
+            };
+            (500, why.to_owned())
+        });
+        assert_eq!(got, want, "{case}");
+    }
+    // The first line is the recorded one, what follows is the usage.
+    for case in [
+        "force-leave-none",
+        "force-leave-two",
+        "join-none",
+        "leave-argument",
+    ] {
+        let (got, want) = agent_case(case, |path| panic!("{path}"));
+        assert_eq!(got.0, want.0, "{case}");
+        let first = |text: &str| {
+            let line = text.lines().next().unwrap_or_default();
+            line.replace("consul", "unsu")
+        };
+        assert_eq!(first(&got.1), first(&want.1), "{case}");
+        assert_eq!(first(&got.2), first(&want.2), "{case}");
+    }
+}
+
+// req: CLI-001 (agent-operations.md §3)
+#[test]
+fn the_requests_of_join_and_force_leave() {
+    for (args, want) in [
+        (&["join", "-wan", "a/b"][..], "join/a%2Fb?wan=1"),
+        (
+            &["force-leave", "-prune", "-wan", "n.dc2"],
+            "force-leave/n.dc2?prune=1&wan=1",
+        ),
+        (&["leave"], "leave"),
+    ] {
+        let (_, line) = asked(args, 200, "");
+        assert_eq!(line, format!("PUT /v1/agent/{want} HTTP/1.1"));
+    }
+}

@@ -332,6 +332,13 @@ pub(crate) fn route_below(
     route(prefix, methods, handler).merge(below)
 }
 
+/// The 307 from `prefix` without its slash (http-api.md §9.3; agent-operations.md §3), bare as recorded.
+pub(crate) fn slash_missing(prefix: &'static str) -> Router<Api> {
+    let to = any(async move |req: Request| redirect(&req, prefix.to_owned()));
+    #[expect(clippy::disallowed_methods, reason = "no route, only the way to one")]
+    Router::new().route(prefix.trim_end_matches('/'), to)
+}
+
 async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
     let gzip = accepts_gzip(req.headers());
     let (res, pretty) = match admit(methods, &req) {

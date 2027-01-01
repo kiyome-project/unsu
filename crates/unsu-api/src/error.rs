@@ -147,6 +147,21 @@ pub fn escape(text: &str) -> String {
     out
 }
 
+/// `text` for a terminal: with the escapes of [`escape`], but newlines and tabs stay. Names, keys and
+/// values that others chose stand in it.
+#[must_use]
+pub fn printable(text: &str) -> String {
+    let parts = text.split_inclusive(['\n', '\t']);
+    let parts = parts.flat_map(|part| {
+        let bare = part.trim_end_matches(['\n', '\t']);
+        [
+            escape(bare),
+            part.get(bare.len()..).unwrap_or_default().to_owned(),
+        ]
+    });
+    parts.collect()
+}
+
 /// `e` and its causes. An `io::Error` hides the error that it wraps.
 fn causes<'a>(e: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'static)> {
     let (mut all, mut next) = (Vec::new(), Some(e));

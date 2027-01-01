@@ -426,20 +426,39 @@ impl<T: Transport> ServerNode<T> {
     /// A caller that drops `shutdown(true)` before it ends must end the process: the server runs
     /// on, but never stands for election again, and refuses work if it leads.
     pub async fn shutdown(self, leave: bool) {
+        self.stop_work(leave).await;
+        self.0.server.clone().shutdown().await;
+        self.log("server".into());
         let steps = Arc::clone(&self.0.log);
-        let log = |step: String| {
-            steps
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(step);
+        let (clock, root) = (Arc::clone(self.0.env.clock()), self.0.root.clone());
+        let pools = if let Ok(inner) = Arc::try_unwrap(self.0) {
+            let waited = inner.membership.shutdown().await;
+            if waited { "pools" } else { "pools: shared" }
+        } else {
+            // unsu text
+            warn!("server node still shared at shutdown: the pools are stopped, not waited for");
+            "pools: shared"
         };
-        let supervisor = |name: &str, r: Result<(), ShutdownError>| match r {
-            Ok(()) => format!("{name}: drained"),
-            Err(e) => {
-                warn!(error = %e, "node shutdown");
-                format!("{name}: {e}")
-            }
-        };
+        // Cancels the pools too when they were shared.
+        let stopped = drained("root", root.shutdown(&*clock, SHUTDOWN_GRACE).await);
+        let mut steps = steps.lock().unwrap_or_else(PoisonError::into_inner);
+        steps.extend([pools.into(), stopped]);
+    }
+
+    /// The leave of [`ServerNode::shutdown`], which has to follow; the server still answers then, as far as
+    /// it can without a leader of its own.
+    pub async fn leave(&self) {
+        self.stop_work(true).await;
+    }
+
+    fn log(&self, step: String) {
+        let steps = &self.0.log;
+        let mut steps = steps.lock().unwrap_or_else(PoisonError::into_inner);
+        steps.push(step);
+    }
+
+    async fn stop_work(&self, leave: bool) {
+        let log = |step| self.log(step);
         if leave {
             log(match self.0.server.hand_over().await {
                 Ok(()) => "hand-over".into(),
@@ -450,13 +469,13 @@ impl<T: Transport> ServerNode<T> {
                 }
             });
         }
-        let (clock, root) = (Arc::clone(self.0.env.clock()), self.0.root.clone());
-        let stopped = self.0.leader.shutdown(&*clock, SHUTDOWN_GRACE).await;
-        log(supervisor("leader", stopped));
+        let clock = self.0.env.clock();
+        let stopped = self.0.leader.shutdown(&**clock, SHUTDOWN_GRACE).await;
+        log(drained("leader", stopped));
         for (name, child) in [("bootstrap", &self.0.bootstrap), ("join", &self.0.join)] {
-            log(supervisor(
+            log(drained(
                 name,
-                child.shutdown(&*clock, SHUTDOWN_GRACE).await,
+                child.shutdown(&**clock, SHUTDOWN_GRACE).await,
             ));
         }
         if leave {
@@ -468,21 +487,16 @@ impl<T: Transport> ServerNode<T> {
             }
             log(if removed { "removed" } else { "still a member" }.into());
         }
-        self.0.server.clone().shutdown().await;
-        log("server".into());
-        if let Ok(inner) = Arc::try_unwrap(self.0) {
-            let waited = inner.membership.shutdown().await;
-            log(if waited { "pools" } else { "pools: shared" }.into());
-        } else {
-            // unsu text
-            warn!("server node still shared at shutdown: the pools are stopped, not waited for");
-            log("pools: shared".into());
+    }
+}
+
+fn drained(name: &str, stopped: Result<(), ShutdownError>) -> String {
+    match stopped {
+        Ok(()) => format!("{name}: drained"),
+        Err(e) => {
+            warn!(error = %e, "node shutdown");
+            format!("{name}: {e}")
         }
-        // Cancels the pools too when they were shared.
-        log(supervisor(
-            "root",
-            root.shutdown(&*clock, SHUTDOWN_GRACE).await,
-        ));
     }
 }
 

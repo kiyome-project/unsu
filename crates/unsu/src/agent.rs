@@ -38,6 +38,7 @@ use unsu_server::{
 
 use crate::logfile::LogFile;
 use crate::logging::{self, Form, Log};
+use crate::operate::Process;
 
 /// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
 /// (unsu value).
@@ -468,7 +469,7 @@ async fn start(
     });
     drop(sources);
     let (loaded, env) = ready.map_err(|why| log.say(refused(&why))).ok()?;
-    let agent = Agent::start(loaded, env, runner).await;
+    let agent = Agent::start(loaded, env, runner, log.clone()).await;
     agent
         .map_err(|e| error!("the agent does not start: {e}"))
         .ok()
@@ -624,6 +625,32 @@ async fn listen_api(key: &str, ips: &[IpAddr], port: i32) -> anyhow::Result<Vec<
     Ok(bound)
 }
 
+/// Listens for the gossip pools; gives their sockets and the addresses of the LAN and the WAN pool.
+async fn listen_gossip(
+    config: &Config,
+    has_wan: bool,
+) -> anyhow::Result<(
+    GossipSockets<TokioTransport>,
+    SocketAddr,
+    Option<SocketAddr>,
+)> {
+    let ports = config.ports;
+    let lan = config.serf_lan.unwrap_or(config.bind_addr);
+    let lan = at("serf_lan", lan, ports.serf_lan)?;
+    let mut sockets = GossipSockets {
+        transport: TokioTransport,
+        lan: gossip("serf_lan", lan).await?,
+        wan: None,
+    };
+    let mut wan = None;
+    if has_wan {
+        let ip = config.serf_wan.unwrap_or(config.bind_addr);
+        let addr = wan.insert(at("serf_wan", ip, ports.serf_wan)?);
+        sockets.wan = Some(gossip("serf_wan", *addr).await?);
+    }
+    Ok((sockets, lan, wan))
+}
+
 /// Where `bound` listens, for the log.
 fn addresses(bound: &[TcpListener]) -> String {
     let addrs = bound.iter().filter_map(|l| l.local_addr().ok());
@@ -681,6 +708,14 @@ impl Node {
         match self {
             Self::Server(node) => node.fatal(),
             Self::Client(node) => node.fatal(),
+        }
+    }
+
+    /// Leaves, and still answers.
+    async fn leave(&self) {
+        match self {
+            Self::Server(node) => node.leave().await,
+            Self::Client(node) => node.leave().await,
         }
     }
 
@@ -789,6 +824,7 @@ pub(crate) struct Agent {
     cache: Cache,
     http: HttpServer,
     dns: DnsServer,
+    process: Process,
     /// Logs the line of the start.
     started: Box<dyn FnOnce() + Send>,
 }
@@ -800,6 +836,7 @@ impl Agent {
         loaded: Loaded,
         env: Env,
         runner: &RunnerSlot,
+        log: Log,
     ) -> anyhow::Result<Self> {
         report(&loaded);
         // Each client connection holds a file, and Raft and gossip need some, too.
@@ -820,19 +857,7 @@ impl Agent {
             RedbStore::open(of).map_err(|e| anyhow!("data directory {}: {e}", of.display()))?;
         let opts = Options::from_config(&config, &env)?;
         let ports = config.ports;
-        let lan = config.serf_lan.unwrap_or(config.bind_addr);
-        let lan = at("serf_lan", lan, ports.serf_lan)?;
-        let mut sockets = GossipSockets {
-            transport: TokioTransport,
-            lan: gossip("serf_lan", lan).await?,
-            wan: None,
-        };
-        let mut wan = None;
-        if opts.gossip().wan.is_some() {
-            let ip = config.serf_wan.unwrap_or(config.bind_addr);
-            let addr = wan.insert(at("serf_wan", ip, ports.serf_wan)?);
-            sockets.wan = Some(gossip("serf_wan", *addr).await?);
-        }
+        let (sockets, lan, wan) = listen_gossip(&config, opts.gossip().wan.is_some()).await?;
         let http = listen_api("http", &config.addresses.http, ports.http).await?;
         let https = listen_api("https", &config.addresses.https, ports.https).await?;
         let dns_tcp = listen_api("dns", &config.addresses.dns, ports.dns).await?;
@@ -890,6 +915,8 @@ impl Agent {
         });
         let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
         let cache = Cache::new(node.upstream(), Arc::clone(&config), env.clone());
+        let process = Process::new(log);
+        let api = api.with_operate(Arc::new(process.clone()));
         let api = api.with_own(own.clone()).with_cache(cache.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
         let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?.with_cache(cache.clone());
@@ -901,11 +928,12 @@ impl Agent {
             cache,
             http,
             dns,
+            process,
             started,
         })
     }
 
-    /// Runs until a signal or [`Node::fatal`] ends the agent, then stops the API, DNS and the
+    /// Runs until a signal, a leave over HTTP or [`Node::fatal`] ends the agent, then stops the API, DNS and the
     /// node; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
     pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
         // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
@@ -914,21 +942,31 @@ impl Agent {
         (self.started)();
         let kind = kind(&self.config);
         let mut fatal = self.node.fatal();
-        let leave = tokio::select! {
+        let (leave, asked) = tokio::select! {
             s = ending(&mut signals) => {
                 let leave = leaves(&self.config, s);
                 info!(signal = ?s, leaving = if leave { "yes" } else { "no" }, "stopping");
-                leave
+                (leave, false)
             }
-            _ = fatal.wait_for(Option::is_some) => false,
+            () = self.process.asked() => {
+                info!(leaving = "yes", "stopping, as the HTTP API was asked to");
+                (true, true)
+            }
+            _ = fatal.wait_for(Option::is_some) => (false, false),
         };
         // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
         // The node ends no blocked read. The services before the node, which removes them if it leaves.
         let stop = async {
+            if asked {
+                // ruling: M13-Q9: the answer says that the pools are left.
+                self.own.shutdown().await;
+                self.node.leave().await;
+                self.process.left();
+            }
             tokio::join!(self.http.shutdown(), self.dns.shutdown());
             self.cache.stop();
             self.own.shutdown().await;
-            self.node.shutdown(leave).await;
+            self.node.shutdown(leave && !asked).await;
         };
         tokio::select! {
             () = stop => {}
@@ -1572,7 +1610,14 @@ mod tests {
             let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
             args.extend(["-dev", "-hcl", hcl]);
             let loaded = configure(&sources(&args), Some(dir.to_owned())).unwrap();
-            match Agent::start(loaded, Env::system().unwrap(), &RunnerSlot::default()).await {
+            match Agent::start(
+                loaded,
+                Env::system().unwrap(),
+                &RunnerSlot::default(),
+                Log::new(io::sink()).unwrap(),
+            )
+            .await
+            {
                 Ok(agent) => return agent,
                 Err(e) if e.to_string().contains("Address already in use") => {}
                 Err(e) => panic!("{e}"),

@@ -539,3 +539,46 @@ fn only_get() {
         }
     });
 }
+
+// req: API-007 (ruling M13-Q9)
+#[test]
+fn a_stopped_pool_answers_500() {
+    let mut sim = support::sim(120);
+    let opts = NodeOpts {
+        n: 1,
+        hcl: common::DC.to_owned(),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let host = Host::new(&c, 1, common::DC);
+        let join = "/v1/agent/join/192.0.2.1";
+        c.shutdown_node(1, true).await?;
+        // unsu texts
+        for (method, path, why) in [
+            ("PUT", join, "unsu: this agent has no such gossip pool"),
+            (
+                "PUT",
+                "/v1/agent/force-leave/x",
+                "unsu: this agent has no such gossip pool",
+            ),
+            (
+                "PUT",
+                "/v1/agent/leave",
+                "unsu: this API has no process of its own",
+            ),
+            (
+                "GET",
+                "/v1/agent/monitor",
+                "unsu: this API has no process of its own",
+            ),
+        ] {
+            let a = send(&host.app, request(method, path)).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, why), "{path}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}

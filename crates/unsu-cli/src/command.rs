@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
-use crate::agent_ops::{Keygen, Maint};
+use crate::agent_ops::{ForceLeave, Join, Keygen, Leave, Maint};
 use crate::catalog;
 use crate::child::Guard;
 use crate::decode::Decode;
@@ -19,6 +19,7 @@ use crate::io::{Exit, Io, Stop};
 use crate::kv;
 use crate::lock::Lock;
 use crate::members::Members;
+use crate::monitor::Monitor;
 use crate::operator;
 use crate::rtt::Rtt;
 use crate::services;
@@ -92,10 +93,14 @@ const TREE: &[Entry] = &[
     waits("debug", CLIENTS),
     waits("event", CLIENTS),
     waits("exec", CLIENTS),
-    waits("force-leave", CLIENTS),
+    (
+        "force-leave",
+        "Take a failed agent out of the cluster",
+        leaf::<ForceLeave>(),
+    ),
     ("info", "Show the figures of an agent", leaf::<Info>()),
     waits("intention", CONNECT),
-    waits("join", CLIENTS),
+    ("join", "Let an agent join a cluster", leaf::<Join>()),
     ("keygen", "Make a key for the gossip", leaf::<Keygen>()),
     waits("keyring", CLIENTS),
     (
@@ -125,7 +130,11 @@ const TREE: &[Entry] = &[
             ("put", "Write a key", leaf::<kv::Put>()),
         ]),
     ),
-    waits("leave", CLIENTS),
+    (
+        "leave",
+        "Let an agent leave its cluster and end",
+        leaf::<Leave>(),
+    ),
     ("lock", "Run a command while a lock is held", leaf::<Lock>()),
     // `lock` starts it. No help shows it.
     ("lock-guard", "", leaf::<Guard>()),
@@ -141,7 +150,11 @@ const TREE: &[Entry] = &[
         "Show the agents that an agent knows by gossip",
         leaf::<Members>(),
     ),
-    waits("monitor", CLIENTS),
+    (
+        "monitor",
+        "Show the log of an agent as it is written",
+        leaf::<Monitor>(),
+    ),
     (
         "operator",
         "Look after the servers as a whole",

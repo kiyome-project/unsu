@@ -230,9 +230,9 @@ const KEYS: &[Key] = &[
     Key("auto_config.ip_sans", Ty::List, I),
     Key("auto_config.authorization.enabled", Ty::Bool, I),
     Key("auto_config.authorization.static", Ty::Any, I),
-    // shortcut: §5.6 lists telemetry keys with a `circonus_*` family, so the
-    // whole block is accepted; list its keys when unsu reads telemetry.
-    Key("telemetry", Ty::Obj, I),
+    // All others of the block are accepted, see `OPEN`.
+    Key("telemetry.prometheus_retention_time", Ty::Dur, U),
+    Key("telemetry.disable_hostname", Ty::Bool, U),
     // §5.7: limits and performance
     Key("limits.http_max_conns_per_client", Ty::Int, U),
     Key("limits.https_handshake_timeout", Ty::Dur, U),
@@ -308,6 +308,9 @@ const KEYS: &[Key] = &[
     Key("disable_keyring_file", Ty::Bool, U),
 ];
 
+/// The block whose other keys count as ignored, whatever they are: §5.6 has them with a `circonus_*` family.
+const OPEN: &str = "telemetry";
+
 /// What a check found besides errors.
 #[derive(Default)]
 pub(crate) struct Report {
@@ -337,7 +340,7 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
         let path = below(&name);
         // A key with a dot would pass as a dotted path and then never be read.
         if key.contains('.')
-            || !KEYS.iter().any(|k| is_under(k.0, &path))
+            || (prefix != OPEN && !KEYS.iter().any(|k| is_under(k.0, &path)))
             || (key != name && map.contains_key(&name))
         {
             return Err(ConfigError::UnknownKey(below(&key)));
@@ -350,6 +353,8 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
             if !used {
                 report.ignored.insert(path);
             }
+        } else if prefix == OPEN {
+            report.ignored.insert(path);
         } else {
             unwrap(&mut node, 1);
             match &mut node {

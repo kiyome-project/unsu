@@ -392,6 +392,7 @@ mod tests {
     use std::net::{IpAddr, SocketAddr};
     use std::os::fd::OwnedFd;
     use std::sync::Arc;
+    use std::task::{Context, Poll};
     use std::time::Duration;
 
     use axum::Router;
@@ -407,7 +408,7 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::Semaphore;
     use tokio::task::JoinHandle;
-    use tokio::time::{Instant, sleep, timeout};
+    use tokio::time::{Instant, Interval, interval, sleep, timeout};
     use tokio_rustls::TlsConnector;
     use tokio_rustls::client::TlsStream;
     use tokio_rustls::rustls::crypto::aws_lc_rs;
@@ -423,6 +424,18 @@ mod tests {
     use crate::body::tests::limits;
     use crate::body::{Cap, bytes};
     use crate::budget::{Charge, body_room};
+    use crate::operate::{Feed, endless};
+
+    /// 4 KiB each time.
+    struct Every(Interval);
+
+    impl Feed for Every {
+        fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Arc<[u8]>>> {
+            self.0
+                .poll_tick(cx)
+                .map(|_| Some(vec![b'x'; 4 << 10].into()))
+        }
+    }
 
     /// Counts the requests that wait for the stop.
     type Waiting = Arc<Semaphore>;
@@ -430,7 +443,7 @@ mod tests {
     /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, of at most
     /// 1 KiB or as a value of the KV store, or `stopped`
     /// once the token is cancelled, or `ok`. `/lifted` takes its body before the seconds and has no
-    /// deadline, `/kept` is the same with one.
+    /// deadline, `/kept` is the same with one. `/stream` gives 4 KiB at once and each time they are over.
     fn app(stopping: &CancellationToken) -> (Router, Waiting) {
         let waiting = Waiting::new(Semaphore::new(0));
         let (stopping, count) = (stopping.clone(), Arc::clone(&waiting));
@@ -453,7 +466,9 @@ mod tests {
                         body.into_response()
                     };
                 }
-                sleep(Duration::from_secs(secs)).await;
+                if uri.path() != "/stream" {
+                    sleep(Duration::from_secs(secs)).await;
+                }
                 match uri.path() {
                     "/body" => or_refusal(bytes(&limits, body, Cap::General).await),
                     "/value" => or_refusal(bytes(&limits, body, Cap::Kv).await),
@@ -474,6 +489,11 @@ mod tests {
                         std::thread::sleep(9 * S);
                         "worked".into_response()
                     }),
+                    "/stream" => endless(
+                        Box::new(Every(interval(Duration::from_secs(secs.max(1))))),
+                        Some(&no_deadline),
+                        &stopping,
+                    ),
                     "/header" => [("x-consul-knownleader", "true")].into_response(),
                     "/wait" => {
                         count.add_permits(1);

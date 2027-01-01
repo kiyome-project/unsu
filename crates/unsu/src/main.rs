@@ -4,6 +4,7 @@
 mod agent;
 mod logfile;
 mod logging;
+mod operate;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod support;

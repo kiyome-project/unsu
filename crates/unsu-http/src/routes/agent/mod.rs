@@ -4,6 +4,7 @@
 mod check;
 mod health;
 mod maintenance;
+mod operate;
 mod service;
 
 use std::collections::BTreeMap;
@@ -48,6 +49,7 @@ pub(super) fn router() -> Router<Api> {
         .merge(check::router())
         .merge(health::router())
         .merge(maintenance::router())
+        .merge(operate::router())
 }
 
 /// The services and checks of this agent.

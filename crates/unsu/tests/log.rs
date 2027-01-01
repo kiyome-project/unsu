@@ -72,6 +72,18 @@ fn no_secret_leaves() {
             send(&addr, "PUT", "/v1/kv/ready", "", "x").ends_with("true")
         });
 
+        // The same over HTTP.
+        let json = form == "-log-json";
+        let path = format!("/v1/agent/monitor?loglevel=trace&logjson={json}&token={TOKEN}");
+        let to = addr.clone();
+        let monitor = std::thread::spawn(move || {
+            let mut io = TcpStream::connect(to).unwrap();
+            write!(io, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+            let mut shown = Vec::new();
+            io.read_to_end(&mut shown).unwrap();
+            String::from_utf8_lossy(&shown).into_owned()
+        });
+
         let headers = [
             format!("X-Consul-Token: {TOKEN}\r\n"),
             format!("Authorization: Bearer {TOKEN}\r\n"),
@@ -95,6 +107,8 @@ fn no_secret_leaves() {
             ),
             ("POST", "/v1/query", query.to_string(), 200),
             ("GET", "/v1/agent/self", String::new(), 200),
+            ("PUT", "/v1/agent/join/127.0.0.1:1", String::new(), 500),
+            ("PUT", "/v1/agent/force-leave/nope", String::new(), 500),
             // What is refused can quote what it got.
             ("PUT", "/v1/txn", refused.to_string(), 409),
             ("PUT", "/v1/txn", format!("[{VALUE}"), 400),
@@ -186,6 +200,9 @@ fn no_secret_leaves() {
         assert!(log.contains(debug), "{log}");
         assert_eq!(leak(&log, &marks), None);
         assert_eq!(leak(&fs::read_to_string(&file).unwrap(), &marks), None);
+        let shown = monitor.join().unwrap();
+        assert!(shown.contains(debug), "{shown}");
+        assert_eq!(leak(&shown, &marks), None);
     }
 }
 

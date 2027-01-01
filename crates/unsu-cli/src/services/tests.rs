@@ -64,11 +64,6 @@ fn files(dir: &Path) {
 /// The recorded cases with another text on standard error, and why.
 const DIFFER: &[(&str, &str, &str)] = &[
     (
-        "-kind and -socket",
-        "line breaks of a server are escapes",
-        r"(Validation failed: 1 error occurred:\n\t* Proxy.DestinationServiceName must be",
-    ),
-    (
         "two files, the second does not parse",
         "a place only, as the text of a parser can quote a secret",
         "Error: failed to parse /tmp/w/bad.hcl: ",

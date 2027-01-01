@@ -6,6 +6,7 @@ use std::backtrace::{Backtrace, BacktraceStatus};
 use std::fmt::{self, Write as _};
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::task::{self, Poll, ready};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,7 @@ use tracing::{Event, Level, Metadata, Subscriber, callsite, error, warn};
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::time::{FormatTime as _, SystemTime};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
+use unsu_http::Feed;
 
 use crate::logfile::LogFile;
 
@@ -509,7 +511,6 @@ impl Log {
     ///
     /// # Errors
     /// [`MONITORS`] of them run already.
-    #[cfg_attr(not(test), expect(dead_code, reason = "M13 Task 5: its route"))]
     pub(crate) fn monitor(&self, level: LevelFilter, form: Form) -> Result<Lines, Busy> {
         let (queue, lines) = Queue::new();
         {
@@ -567,25 +568,33 @@ pub(crate) struct Lines {
     lost: u64,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "M13 Task 5: its route"))]
-impl Lines {
+impl Feed for Lines {
     /// The next line, once there is one; where lines were lost, one that says so.
-    pub(crate) async fn next(&mut self) -> Option<Arc<[u8]>> {
+    fn poll_next(&mut self, cx: &mut task::Context<'_>) -> Poll<Option<Arc<[u8]>>> {
         if let Some(line) = self.next.take() {
-            return Some(line);
+            return Poll::Ready(Some(line));
         }
         let mut lost = self.queue.lost_at_the_end(0);
         if lost == 0 {
-            let waiting = self.waiting.recv().await?;
+            let Some(waiting) = ready!(self.waiting.poll_recv(cx)) else {
+                return Poll::Ready(None);
+            };
             self.queue.done(&waiting.line);
             if waiting.lost == 0 {
-                return Some(waiting.line);
+                return Poll::Ready(Some(waiting.line));
             }
             lost = waiting.lost;
             self.next = Some(waiting.line);
         }
         self.lost += lost;
-        Some(dropped(self.form, lost))
+        Poll::Ready(Some(dropped(self.form, lost)))
+    }
+}
+
+#[cfg(test)]
+impl Lines {
+    pub(crate) async fn next(&mut self) -> Option<Arc<[u8]>> {
+        std::future::poll_fn(|cx| self.poll_next(cx)).await
     }
 }
 

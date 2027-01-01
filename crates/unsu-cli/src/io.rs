@@ -6,7 +6,9 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 use serde_json::ser::PrettyFormatter;
-use unsu_api::{Error, escape, os_text};
+use unsu_api::{Error, os_text};
+
+pub use unsu_api::printable;
 
 /// How `unsu` ends (cli.md §4, ruling M7-Q5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,21 +100,6 @@ pub(crate) fn go_json(value: &impl Serialize, indent: &[u8]) -> Result<Vec<u8>, 
 
 /// For [`Io::written`]. unsu text
 pub(crate) const DONE: &str = "The write was done.";
-
-/// `text` for a terminal: with the escapes of [`escape`], but newlines and tabs stay. Names, keys and
-/// values that others chose stand in it.
-#[must_use]
-pub fn printable(text: &str) -> String {
-    let parts = text.split_inclusive(['\n', '\t']);
-    let parts = parts.flat_map(|part| {
-        let bare = part.trim_end_matches(['\n', '\t']);
-        [
-            escape(bare),
-            part.get(bare.len()..).unwrap_or_default().to_owned(),
-        ]
-    });
-    parts.collect()
-}
 
 /// Standard input, output and error. A standard output that is closed (`>&-`) or cannot be written to
 /// (`1</dev/null`) loses the text without an error: Rust hides both.

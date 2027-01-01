@@ -16,6 +16,7 @@ pub mod io;
 mod kv;
 mod lock;
 mod members;
+mod monitor;
 mod operator;
 mod rtt;
 mod services;
