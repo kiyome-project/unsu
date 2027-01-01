@@ -5,15 +5,21 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use kiyome_gossip::SecretKey;
-use kiyome_rpc::CallError;
+use kiyome_gossip::{MemberStatus, Pool, SecretKey, TurmoilTransport};
+use kiyome_rpc::rustls::ClientConfig;
+use kiyome_rpc::rustls::pki_types::ServerName;
+use kiyome_rpc::{CallError, ClientTls, PoolConfig, Preamble, TurmoilNet};
 use support::{
-    Cluster, NodeOpts, Result, SERF_WAN, addr, enc, host, isolate, rpc, sim, wait_until,
+    Cluster, NodeOpts, Pki, Result, SERF_LAN, SERF_WAN, addr, enc, env, host, isolate, node_uuid,
+    rpc, sim, wait_until,
 };
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 use unsu_rpc::{KEYRING_BUSY, KEYRING_SILENT};
+use unsu_server::gossip_options;
 use unsu_structs::{KeyringRequest, KeyringResponse, KeyringResponses};
 
 const METHOD: &str = "Internal.KeyringOperation";
@@ -31,7 +37,12 @@ fn text(n: u8) -> String {
     key(n).to_base64().to_string()
 }
 
+/// Servers that let the host of the test have the keys, which is no member (ruling M13-Q19d).
 fn opts(n: usize, more: &str) -> NodeOpts {
+    strict(n, &format!("compat_mode = true\n{more}"))
+}
+
+fn strict(n: usize, more: &str) -> NodeOpts {
     NodeOpts {
         n,
         hcl: format!("encrypt = \"{}\"\n{more}\n", text(1)),
@@ -278,13 +289,13 @@ fn a_silent_node_is_named_and_stops_nothing() {
     on_three(async |c| {
         assert_eq!(said(ask(1, "install", &text(2)).await), fine());
         isolate(3, &[1, 2]);
-        let only_lan = KeyringRequest {
-            local_only: true,
-            ..request("use", &text(2))
-        };
-        // Also when s3 is failed by the time the others are asked for the change.
-        let silent = each(false, "2/3 nodes reported success", &[3], KEYRING_SILENT);
-        assert_eq!(said(send(1, &only_lan).await.unwrap()), [silent]);
+        // The LAN pool is asked for the change after the WAN pool, and by then s3 is no longer asked there.
+        let why = "2/3 nodes reported success";
+        let silent = [true, false].map(|wan| each(wan, why, &[3], KEYRING_SILENT));
+        assert_eq!(said(ask(1, "use", &text(2)).await), silent);
+        let lan = c.node(1).unwrap().membership().lan().members();
+        let s3 = lan.iter().find(|m| m.name == host(3)).unwrap();
+        assert_ne!(s3.status, MemberStatus::Alive);
         assert!(rings(&c, 1)[0][0] == key(2) && rings(&c, 2)[0][0] == key(2));
         Ok(())
     });
@@ -333,6 +344,107 @@ fn who_goes_away_stops_nothing() {
 
 // req: SEC-002
 #[test]
+fn a_change_whose_caller_is_gone_does_not_begin() {
+    on_three(async |c| {
+        isolate(3, &[1, 2]);
+        let first = tokio::spawn(async { send(1, &request("list", "")).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let (r, one) = (request("install", &text(2)), addr(1));
+        let call = enc(&r);
+        let call = rpc(&one, METHOD, &call);
+        let waits = tokio::time::timeout(Duration::from_secs(1), call).await;
+        assert!(waits.is_err());
+        first.await??;
+        // It would take its turn before this one.
+        send(1, &request("list", "")).await?;
+        assert_eq!(rings(&c, 1), [vec![key(1)], vec![key(1)]]);
+        Ok(())
+    });
+}
+
+/// All four operations as the host of the test: each is refused, and says why without a key.
+async fn refused(c: &Cluster) {
+    let before = rings(c, 1);
+    for (operation, n) in [("list", 1), ("install", 2), ("use", 1), ("remove", 2)] {
+        let why = send(1, &request(operation, &text(n))).await.unwrap_err();
+        let names_it = why.contains("tls.internal_rpc.verify_incoming");
+        assert!(names_it && !why.contains(&text(n)), "{operation}: {why}");
+    }
+    assert_eq!(rings(c, 1), before);
+}
+
+// req: SEC-002, SEC-004 (ruling M13-Q19d)
+#[test]
+fn only_members_have_the_keys_over_rpc() {
+    on(strict(1, ""), async |c| {
+        let logs = support::capture::Logs::default();
+        let _log = tracing::subscriber::set_default(logs.clone());
+        refused(&c).await;
+        let lines = logs.lines();
+        let told = lines.iter().filter(|l| l.contains("only for members"));
+        // ruling: M8-Q29: once a minute.
+        assert_eq!(told.count(), 1, "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains(&text(1))));
+
+        // The same host as a member, and after it left.
+        let (dir, ip) = (tempfile::tempdir()?, turmoil::lookup("test"));
+        std::fs::create_dir(dir.path().join("serf"))?;
+        let hcl = format!(
+            "node_name = \"c1\"\nbind_addr = \"{ip}\"\nencrypt = \"{}\"",
+            text(1)
+        );
+        let cfg = support::config(dir.path(), "", &hcl);
+        let (pool, _events) = Pool::start(
+            TurmoilTransport,
+            turmoil::net::UdpSocket::bind(("0.0.0.0", SERF_LAN)).await?,
+            turmoil::net::TcpListener::bind(("0.0.0.0", SERF_LAN)).await?,
+            gossip_options(&cfg, node_uuid(9), ip)?.lan,
+            env(9),
+            CancellationToken::new(),
+        )
+        .await?;
+        let first = format!("{}:{SERF_LAN}", turmoil::lookup(host(1)));
+        pool.join(&[first]).await?;
+        assert_eq!(said(ask(1, "list", "").await), fine());
+        assert_eq!(said(ask(1, "install", &text(2)).await), fine());
+        assert!(rings(&c, 1)[0].contains(&key(2)));
+        pool.leave().await?;
+        refused(&c).await;
+        Ok(())
+    });
+}
+
+// req: SEC-002 (ruling M13-Q19d)
+#[test]
+fn a_certificate_that_is_checked_opens_the_keys() {
+    for (verify, answers) in [(true, true), (false, false)] {
+        let pki = Pki::new();
+        let hcl = pki.hcl(&format!("verify_incoming = {verify}"));
+        on(strict(1, &hcl), async move |_| {
+            let list = async |config: Arc<ClientConfig>| {
+                let tls = ClientTls {
+                    byte: Some(0x03),
+                    config,
+                    server_name: ServerName::try_from("server.dc1.consul").unwrap(),
+                };
+                let preamble = Preamble {
+                    tls: Some(tls),
+                    byte: 0x04,
+                };
+                let pool = kiyome_rpc::Pool::new(TurmoilNet, PoolConfig::new(preamble));
+                let body = enc(&request("list", ""));
+                pool.call(&addr(1), METHOD, &body).await.map(drop)
+            };
+            let with = list(pki.client("client.dc1.consul")).await;
+            assert_eq!(with.is_ok(), answers, "{with:?}");
+            assert!(list(pki.stranger()).await.is_err());
+            Ok(())
+        });
+    }
+}
+
+// req: SEC-002
+#[test]
 fn an_operation_ends_with_its_server() {
     on_three(async |c| {
         isolate(3, &[1, 2]);
@@ -375,7 +487,7 @@ fn what_is_missing_is_named() {
     // fixtures/cli/agent/keyring-off-list.stderr
     for operation in ["list", "install", "remove"] {
         let no_key = NodeOpts {
-            hcl: String::new(),
+            hcl: "compat_mode = true\n".to_owned(),
             ..opts(1, "")
         };
         alone(no_key, operation, |rows| {

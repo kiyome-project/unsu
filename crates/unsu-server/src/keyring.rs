@@ -4,6 +4,7 @@
 //! No error text and no log line here holds a key (SEC-004).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -26,17 +27,20 @@ const KEY_SIZE: &str = "key size must be 16, 24 or 32 bytes";
 const NOT_FOUND: &str = "requested key is not in the keyring";
 const PRIMARY: &str = "removing the primary key is not allowed";
 
+/// Why an operation over RPC is refused (ruling M13-Q19d). unsu text
+pub(crate) const NOT_A_MEMBER: &str = "unsu: the gossip keys are only for members of the gossip pools, by their address there; with tls.internal_rpc.verify_incoming = true on this server they are for whoever has a certificate";
+
 /// Who may ask the pools: one operation after the other, as two at once would mix their steps.
 pub(crate) struct Turns {
     places: Arc<Semaphore>,
-    running: Mutex<()>,
+    running: Arc<Mutex<()>>,
 }
 
 impl Default for Turns {
     fn default() -> Self {
         Self {
             places: Arc::new(Semaphore::new(PLACES)),
-            running: Mutex::default(),
+            running: Arc::default(),
         }
     }
 }
@@ -47,25 +51,44 @@ impl Server {
         let _ = self.0.gossip.set(gossip);
     }
 
-    /// Goes to its end, also if nobody waits for the answer any more: a key must not be half installed for
-    /// that.
+    /// Whether `peer` may have the keys without a certificate, and change them.
+    // ruling: M13-Q19d
+    pub(crate) fn gives_keys_to(&self, peer: IpAddr) -> bool {
+        let peer = peer.to_canonical();
+        let pools = || {
+            let gossip = self.0.gossip.get();
+            [false, true].map(|wan| gossip.and_then(|g| g.pool(wan)))
+        };
+        self.0.config.compat_mode
+            || peer.is_loopback()
+            || pools().iter().flatten().any(|p| {
+                let mut members = p.members().into_iter();
+                members.any(|m| is_at(m.status, m.addr.ip(), peer))
+            })
+            || unsu_sys::is_own(peer)
+    }
+
+    /// Once it has begun it goes to its end, also if nobody waits for the answer any more: a key must not be
+    /// half installed for that. One that still waits for its turn does not begin then.
     pub(crate) async fn keyring_operation(&self, request: &KeyringRequest) -> Reply {
         let turns = Arc::clone(&self.0.keyrings);
         let place = Arc::clone(&turns.places).try_acquire_owned();
         let place = place.map_err(|_| ErrorReply::from(KEYRING_BUSY))?;
         let gossip = self.0.gossip.get().cloned().unwrap_or_default();
         let (config, request) = (Arc::clone(&self.0.config), request.clone());
+        // unsu text
+        let ends =
+            || ErrorReply::from("unsu: the server stops; the change may have been made in part");
+        let turn = Arc::clone(&turns.running).lock_owned();
+        let turn = self.0.stop.run_until_cancelled(turn).await;
+        let turn = turn.ok_or_else(ends)?;
         let work = async move {
-            let _place = place;
-            let _running = turns.running.lock().await;
+            let _held = (place, turn);
             operate(&gossip, &config, &request).await
         };
         // The pools stop after the server, which waits for these tasks.
         let work = self.0.stop.clone().run_until_cancelled_owned(work);
         let done = self.0.raft_requests.spawn(work).await;
-        // unsu text
-        let ends =
-            || ErrorReply::from("unsu: the server stops; the change may have been made in part");
         let rows = done.ok().flatten().ok_or_else(ends)?;
         let reply = KeyringResponses {
             responses: Some(rows.map_err(ErrorReply::from)?),
@@ -73,6 +96,11 @@ impl Server {
         };
         encode_reply(Method::InternalKeyringOperation, &reply)
     }
+}
+
+/// Whether a member with this state and the address `member` has not left and is at `ip`, a canonical one.
+fn is_at(status: MemberStatus, member: IpAddr, ip: IpAddr) -> bool {
+    !matches!(status, MemberStatus::None | MemberStatus::Left) && member.to_canonical() == ip
 }
 
 /// What the pools said, or why one was not asked.
@@ -324,4 +352,57 @@ fn row(said: Result<KeyReport, String>, wan: bool, dc: &str, with_keys: bool) ->
     row.primary_keys = Some(primary.into_iter().collect());
     row.messages = Some(messages.into_iter().collect());
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::support::{Cluster, NodeOpts, host, sim};
+
+    // req: SEC-002 (ruling M13-Q19d)
+    #[test]
+    fn whom_a_server_gives_keys() {
+        let mut sim = sim(60);
+        let opts = NodeOpts {
+            n: 1,
+            ..NodeOpts::default()
+        };
+        let c = Cluster::start_nodes(&mut sim, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let server = c.server(1).unwrap();
+            let member = turmoil::lookup(host(1));
+            for (ip, is) in [
+                ("127.0.0.1".to_owned(), true),
+                ("::1".to_owned(), true),
+                ("::ffff:127.0.0.1".to_owned(), true),
+                (member.to_string(), true),
+                (format!("::ffff:{member}"), true),
+                ("192.0.2.1".to_owned(), false),
+                ("::ffff:192.0.2.1".to_owned(), false),
+            ] {
+                assert_eq!(server.gives_keys_to(ip.parse()?), is, "{ip}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: SEC-002 (ruling M13-Q19d)
+    #[test]
+    fn who_is_in_a_pool() {
+        for (status, member, ip, is) in [
+            (MemberStatus::Alive, "192.0.2.1", "192.0.2.1", true),
+            (MemberStatus::Alive, "192.0.2.1", "192.0.2.2", false),
+            (MemberStatus::Alive, "::ffff:192.0.2.1", "192.0.2.1", true),
+            (MemberStatus::Alive, "2001:db8::1", "2001:db8::1", true),
+            (MemberStatus::Failed, "192.0.2.1", "192.0.2.1", true),
+            (MemberStatus::Leaving, "192.0.2.1", "192.0.2.1", true),
+            (MemberStatus::Left, "192.0.2.1", "192.0.2.1", false),
+            (MemberStatus::None, "192.0.2.1", "192.0.2.1", false),
+        ] {
+            let at = is_at(status, member.parse().unwrap(), ip.parse().unwrap());
+            assert_eq!(at, is, "{status:?} {member} {ip}");
+        }
+    }
 }

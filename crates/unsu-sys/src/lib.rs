@@ -30,6 +30,20 @@ pub fn private_ipv4() -> io::Result<Vec<Ipv4Addr>> {
     Ok(private(getifaddrs()?.filter_map(|i| ipv4(&i))))
 }
 
+/// Whether an interface of this host has `ip`. Not if the system does not list them.
+#[must_use]
+pub fn is_own(ip: IpAddr) -> bool {
+    let is_it = |i: InterfaceAddress| {
+        let Some(address) = i.address else {
+            return false;
+        };
+        let v4 = address.as_sockaddr_in().map(|a| a.ip().into());
+        let v6 = || address.as_sockaddr_in6().map(|a| a.ip().into());
+        v4.or_else(v6) == Some(ip)
+    };
+    getifaddrs().is_ok_and(|mut all| all.any(is_it))
+}
+
 /// The time since the start of this host. Unlike `std::time::Instant` it goes on while the host sleeps
 /// (`CLOCK_BOOTTIME`).
 ///
@@ -392,6 +406,18 @@ mod tests {
     }
 
     // req: DNS-006
+    #[test]
+    fn an_address_of_this_host_is_known() {
+        assert!(is_own(Ipv4Addr::LOCALHOST.into()));
+        // RFC 5737 and RFC 3849: nobody has them.
+        for ip in ["192.0.2.1", "2001:db8::1"] {
+            assert!(!is_own(ip.parse().unwrap()), "{ip}");
+        }
+        for own in getifaddrs().unwrap().filter_map(|i| ipv4(&i)) {
+            assert!(is_own(own.1.into()), "{own:?}");
+        }
+    }
+
     #[test]
     fn a_link_local_sender_keeps_its_interface() {
         let any = |i: &InterfaceAddress| {

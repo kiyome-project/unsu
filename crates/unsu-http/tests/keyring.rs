@@ -134,7 +134,8 @@ fn rows(wan: &[bool], keys: &[&str]) -> Value {
 // req: API-007, SEC-002
 #[test]
 fn a_rotation() {
-    on_ring(3, "", async |c, host| {
+    // For the client agent, whose host is no member (ruling M13-Q19d).
+    on_ring(3, "compat_mode = true", async |c, host| {
         let app = &host.app;
         let a = get(app, RING).await;
         assert_eq!(a.header("content-type"), Some("application/json"));
@@ -222,7 +223,8 @@ fn a_silent_node_hides_nothing() {
         let first = lines.find_map(|l| l.split_once("-> 500 ")).unwrap();
         let first = first.1.split_once("; '").unwrap().1.trim_end_matches('\'');
         let first = first.replace("\\n", "\n").replace("\\t", "\t");
-        let want = format!("{}\nunsu: no answer from s3", first.replace("3/4", "2/3"));
+        let silent = "unsu: no answer from s3 (an unsu agent gives none without encrypt_verify_incoming, encrypt_verify_outgoing and a data_dir)";
+        let want = format!("{}\n{silent}", first.replace("3/4", "2/3"));
         assert_eq!((a.status.as_u16(), a.text()), (500, &*want));
     });
     // Where nothing is known there is nothing to show.
@@ -262,6 +264,30 @@ fn the_ninth_that_waits_gets_429() {
 }
 
 /// `r` with these for its `Host`, `Origin` and `Sec-Fetch-Site`.
+/// Also through a client agent, whose server has one more word in front.
+// req: SEC-002
+#[test]
+fn a_client_agent_passes_the_429_on() {
+    // The host of the test is no member (ruling M13-Q19d).
+    on_ring(3, "compat_mode = true", async |c, host| {
+        isolate(3, &[1, 2]);
+        let all: Vec<_> = (0..9)
+            .map(|_| {
+                let app = host.app.clone();
+                tokio::spawn(async move { get(&app, &format!("{RING}?partial")).await.status })
+            })
+            .collect();
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let client = Host::client(&c, 1, &[1], "compat_mode = true");
+        let got = get(&client.app, RING).await;
+        let want = "unsu: too many keyring operations at once; try again";
+        assert_eq!((got.status.as_u16(), got.text()), (429, want));
+        for one in all {
+            assert_eq!(one.await.unwrap(), 200);
+        }
+    });
+}
+
 fn with(mut r: Request<Body>, headers: &[(header::HeaderName, &'static str)]) -> Request<Body> {
     for (name, value) in headers {
         r.headers_mut()

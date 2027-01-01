@@ -127,7 +127,7 @@ A web page can send requests to every address that the browser showing it can re
 
 | Set-up | What to do |
 |---|---|
-| A proxy on the same machine passes on the `Host` of its own site, such as `consul.example.com` | Let the proxy send `Host: localhost` |
+| A proxy on the same machine passes on the `Host` of its own site, such as `consul.example.com` | Let the proxy send `Host: localhost`. **Then all its clients can list and change the gossip keys**, see "The gossip keys": close `/v1/operator/keyring` in the proxy |
 | A proxy rewrites `Host`, and a browser writes through it: `Origin` is then another site. The write gets the 403 | Let the proxy pass `Host` on, serve its site over HTTPS, and connect to an address of unsu that is not loopback, with a firewall that lets in only the proxy |
 | A request on the machine to its own full name, which `/etc/hosts` points at a loopback address | Use `localhost`, an IP address or the node name |
 
@@ -405,11 +405,11 @@ More is under "Writes that fail" below.
 A key on the command line is seen by every user of the machine and stays in the history of the shell. The HTTP API takes it in the body: `POST` installs, `PUT` uses and `DELETE` removes `{"Key": "..."}`.
 
 - **unsu looks before it changes.** `-use` is refused if a node that answers does not have the key, `-remove` if one still encrypts with it, and then nothing is changed anywhere. Consul carries it out at the other nodes, which can split the cluster.
-- **A node that does not answer is named, and stops nothing.** All others have made the change by then, but the answer is a 500, as in Consul, and the command ends with exit code 1. Bring the node back, or take it out with `force-leave`, and repeat the step before you go on; to repeat one does no harm.
+- **A node that does not answer is named, and stops nothing.** All others have made the change by then, but the answer is a 500, as in Consul, and the command ends with exit code 1. Bring the node back, or take it out with `force-leave`, and repeat the step before you go on; to repeat one does no harm. A node that is alive and never answers has `encrypt_verify_incoming` or `encrypt_verify_outgoing` off or no `data_dir`, see "What it needs"; a `-use` goes on without it.
 - **A node that is `failed` is not asked, not counted and not named**, as in Consul: the change succeeds without it. That is why step 1 comes first, and why `[5/5]` must be the number of your agents. If the key was replaced while a node was down, it starts with its old one and stays outside. Stop it, remove both keyring files, set `encrypt` to the new key and start it.
 - `-list` with a node that does not answer prints the keys of the others, names the node on stderr and ends with exit code 1. Consul prints only the error. `GET /v1/operator/keyring?partial` does so over HTTP, with `Errors` and `Silent` in each pool; without `partial` it is a 500 as in Consul.
 - **One operator at a time.** A server carries out one operation after the other, and 8 can wait; the next gets a 429. But two servers do not know of each other, and a check and its change are two steps: if one operator removes the key that another just begins to use, nodes can be left without a common key. Look at `-list` and `-list-primary` before each step.
-- A change that was begun goes to its end, also if who asked goes away. After a lost answer look at `-list`. If the server stops in the middle, a part of the nodes can have the change: repeat it.
+- A change that was begun goes to its end, also if who asked goes away. One that still waits for its turn does not begin then. After a lost answer look at `-list`. If the server stops in the middle, a part of the nodes can have the change: repeat it.
 - With another datacenter in the WAN pool unsu changes the keys of the WAN pool and of its own LAN pool. The other LAN pools it does not reach yet: each has a line with an error that says so, so the answer is never a full success. Ask an agent in each datacenter. `-local-only` lists the own LAN pool alone, also with `-list-primary`, which Consul refuses.
 
 **What it needs.** unsu asks for keys, and answers with its own, only with `encrypt_verify_incoming = true` and `encrypt_verify_outgoing = true`, which are the defaults, and with a `data_dir`. Else the error names what is missing. Consul answers without them too, so during a move of a cluster to encryption, with the two off, `unsu keyring` does not work. Turn both on everywhere first.
@@ -419,9 +419,19 @@ A key on the command line is seen by every user of the machine and stays in the 
 **Who can have the keys.** Whoever has one reads and writes the gossip. So over HTTP the listing counts as a write too:
 
 - Only the machine of the agent is answered. Others need an entry in `http_config.allow_write_http_from`, which then holds for the listing too, or get a 403.
-- On every address the `Host` must be an IP address, `localhost`, a name under `.localhost` or the node name, and no web page of another site gets an answer. Behind a proxy or with a DNS name of the agent this is a 403.
+- On every address the `Host` must be an IP address, `localhost`, a name under `.localhost` or the node name, and no web page of another site gets an answer. With a DNS name of the agent this is a 403.
+- **A proxy on the same machine that sends a `Host` like `localhost` or an IP address opens the keys to all its clients**: to unsu each of them is this machine. The same holds for a proxy on another machine that `allow_write_http_from` names. Close `/v1/operator/keyring` in the proxy, or with `block_endpoints = ["/v1/operator/keyring"]`, which closes it for `unsu keyring` at this agent too.
 - `compat_mode = true` turns all of this off.
-- **Port 8300 answers everybody who reaches it**, and a client agent asks its server there. Without TLS the keys cross the network in clear text, and every machine can ask for them. Set `verify_incoming` in `tls.internal_rpc`: then it takes a certificate of your CA, and that of any client agent is enough.
+
+**Over port 8300**, where a client agent and `unsu keyring` beside it ask their server, a server gives the keys and changes them only for:
+
+- who has shown a certificate of your CA, with `verify_incoming = true` in `tls.internal_rpc`. That of any client agent is enough;
+- without it, its own machine, and the address of a member of its LAN or WAN pool that has not left;
+- everybody, with `compat_mode = true`, as Consul does.
+
+All others get an error that names `tls.internal_rpc.verify_incoming`, and the log has a line, at most one a minute. An agent behind NAT, or one with several addresses that dials from another one than it advertises, is refused too. Only its keyring command fails: run it on a server, or set `verify_incoming`.
+
+Without TLS this stays open: every process on the machine of a member can have the keys, and who can listen in on the way between a client agent and its server reads them. Run `unsu keyring` on a server then.
 
 No key is in an error text or in the log.
 

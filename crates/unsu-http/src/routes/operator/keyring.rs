@@ -103,6 +103,7 @@ fn failed(rows: &[Missing]) -> Response {
         // unsu text
         problem.push_str("\nunsu: no answer from ");
         problem.push_str(&silent.join(", "));
+        problem.push_str(" (an unsu agent gives none without encrypt_verify_incoming, encrypt_verify_outgoing and a data_dir)");
     }
     text(StatusCode::INTERNAL_SERVER_ERROR, problem)
 }
