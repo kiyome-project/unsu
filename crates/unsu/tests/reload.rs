@@ -98,6 +98,16 @@ impl Rig {
     }
 }
 
+impl Drop for Rig {
+    /// It ends by itself: a reload leaves nothing that hangs, and only so its coverage is written.
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            self.agent.signal(Signal::SIGINT);
+            self.agent.ended();
+        }
+    }
+}
+
 /// The status and the body of an answer.
 fn send(addr: &str, method: &str, path: &str, body: &str) -> (u16, String) {
     let mut io = TcpStream::connect(addr).unwrap();
@@ -336,9 +346,9 @@ fn a_file_that_does_not_answer() {
     assert_eq!(rig.services(), ["a"]);
 }
 
-// req: ARC-6, SEC-001 (ruling M13-Q13)
+// req: ARC-6, SEC-001 (rulings M13-Q13, Q20)
 #[test]
-fn https_has_the_new_certificate() {
+fn https_and_rpc_have_the_new_certificate() {
     let tmp = tempfile::tempdir().unwrap();
     let [cert, key] = ["cert.pem", "key.pem"].map(|name| tmp.path().join(name));
     let issue = || {
@@ -357,16 +367,22 @@ fn https_has_the_new_certificate() {
     let [https] = support::ports();
     let hcl = format!(
         "ports {{ https = {https} }}\n\
-         tls {{ https {{ cert_file = \"{}\", key_file = \"{}\" }} }}",
+         tls {{ defaults {{ ca_file = \"{0}\", cert_file = \"{0}\", key_file = \"{1}\" }} }}",
         cert.display(),
         key.display()
     );
     let rig = Rig::start(&[("a.hcl", &hcl)], &[]);
-    let connect = |config: &Arc<ClientConfig>| {
+    let shake = |config: &Arc<ClientConfig>, sock: TcpStream| {
         let name = ServerName::try_from("localhost").unwrap();
         let tls = ClientConnection::new(Arc::clone(config), name).unwrap();
-        let mut io = StreamOwned::new(tls, TcpStream::connect(("127.0.0.1", https)).unwrap());
+        let mut io = StreamOwned::new(tls, sock);
         io.conn.complete_io(&mut io.sock).map(|_| io)
+    };
+    let connect = |config| shake(config, TcpStream::connect(("127.0.0.1", https)).unwrap());
+    let rpc = |config| {
+        let mut sock = TcpStream::connect(("127.0.0.1", rig.agent.ports[0])).unwrap();
+        sock.write_all(&[3]).unwrap(); // TLS follows (rpc.md).
+        shake(config, sock).is_ok()
     };
     let asks = |io: &mut StreamOwned<_, _>| {
         http::ask(io, "/v1/agent/services");
@@ -377,8 +393,10 @@ fn https_has_the_new_certificate() {
     let new = issue();
     // The files alone change nothing.
     assert!(connect(&old).is_ok() && connect(&new).is_err());
+    assert!(rpc(&old) && !rpc(&new));
     assert_eq!(rig.reload(), (200, String::new()));
     assert!(asks(&mut connect(&new).unwrap()));
     assert!(connect(&old).is_err());
+    assert!(rpc(&new) && !rpc(&old));
     assert!(asks(&mut open), "a connection that is there stays");
 }
