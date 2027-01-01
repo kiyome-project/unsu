@@ -1,10 +1,12 @@
 """E2: a reload that fails half way: what has been taken before the step that fails. Every file but the first changes the same eight things and has one fault.
 And TLS: a certificate that is changed in place, a server that had none, verify_incoming. Usage: e2order.py RUN"""
-import json, subprocess, sys, time
-from ops import Lab, ask, cli, load
+import json, re, subprocess, sys, time
+from ops import UNSU, Lab, ask, cli, load, podman
 
 RUN = sys.argv[1]
-TLS = {"defaults": {"ca_file": "/tmp/ca.pem", "cert_file": "/tmp/cert.pem", "key_file": "/tmp/key.pem"}}
+# With `defaults` an agent of unsu speaks TLS to its servers, also without `verify_outgoing`; s1 has none at first.
+BLOCK = "https" if UNSU else "defaults"
+TLS = {BLOCK: {"ca_file": "/tmp/ca.pem", "cert_file": "/tmp/cert.pem", "key_file": "/tmp/key.pem"}}
 
 
 def file(i, **more):
@@ -55,8 +57,13 @@ with Lab("e2order", 220, RUN) as lab:
     load(lab)
     lab.agent("s1", 11, "-bootstrap-expect=1", server=True)
     lab.ready("s1")
-    cli(lab, "s1", "sh", "-c", "cd /tmp && consul tls ca create >/dev/null && for i in 0 1 2; do consul tls cert create -server >/dev/null; done; cat /tmp/dc1-server-consul-1.pem | wc -l", sh=True)
-    pem = {f: cli(lab, "s1", "cat", "/tmp/" + f, sh=True, note=False).stdout for f in ("consul-agent-ca.pem", *(f"dc1-server-consul-{i}{k}.pem" for i in (0, 1) for k in ("", "-key")))}
+    make = "cd /tmp && consul tls ca create >/dev/null && for i in 0 1 2; do consul tls cert create -server >/dev/null; done; "
+    if UNSU:  # which has no `tls` yet
+        pem = podman("run", "--rm", "--network", "none", "--entrypoint", "sh", lab.image, "-c", make + "for f in *.pem; do echo \"== $f\"; cat $f; done")
+        pem = dict(re.findall(r"(?ms)^== (\S+)\n(.*?)(?=^== |\Z)", pem))
+    else:
+        cli(lab, "s1", "sh", "-c", make + "cat /tmp/dc1-server-consul-1.pem | wc -l", sh=True)
+        pem = {f: cli(lab, "s1", "cat", "/tmp/" + f, sh=True, note=False).stdout for f in ("consul-agent-ca.pem", *(f"dc1-server-consul-{i}{k}.pem" for i in (0, 1) for k in ("", "-key")))}
 
     def cert(n, i):
         for name, f in (("ca", "consul-agent-ca"), ("cert", f"dc1-server-consul-{i}"), ("key", f"dc1-server-consul-{i}-key")):
@@ -84,7 +91,7 @@ with Lab("e2order", 220, RUN) as lab:
     lab.put("c1", "own.json", file(1))
     ask(lab, "c1", "PUT", "/v1/agent/reload")
     see()
-    faults = {3: ("a key file that is not there", {"tls": {"defaults": TLS["defaults"] | {"key_file": "/nofile"}}}), 5: ("a service without a name after the good one", {"services": [{"name": "file-5", "port": 1}, {"port": 2}]}),
+    faults = {3: ("a key file that is not there", {"tls": {BLOCK: TLS[BLOCK] | {"key_file": "/nofile"}}}), 5: ("a service without a name after the good one", {"services": [{"name": "file-5", "port": 1}, {"port": 2}]}),
               7: ("a check of a service that is not there", {"checks": [{"id": "check-7", "name": "c", "ttl": "10m"}, {"name": "d", "ttl": "10m", "service_id": "nosvc"}]}), 9: ("a watch of an unknown type", {"watches": [{"type": "bogus", "args": ["true"]}]})}
     for i, (what, more) in faults.items():
         lab.say(f"=== {i - 1}: no fault")
@@ -106,7 +113,7 @@ with Lab("e2order", 220, RUN) as lab:
     ask(lab, "c1", "PUT", "/v1/agent/reload")
     lab.say(f"   after it: {net(lab, 'tls')}")
     for verify in (True, False):
-        lab.put("c1", "own.json", file(0, tls={"defaults": TLS["defaults"] | {"verify_incoming": verify}}))
+        lab.put("c1", "own.json", file(0, tls={BLOCK: TLS[BLOCK] | {"verify_incoming": verify}}))
         ask(lab, "c1", "PUT", "/v1/agent/reload")
         lab.say(f"   verify_incoming {verify}, asked without a certificate: {net(lab, 'tls')}")
     lab.say("=== s1 had no TLS; it gets a certificate and the port 8501 by a reload")

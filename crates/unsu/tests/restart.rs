@@ -18,7 +18,7 @@ mod targets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, RandomState};
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -229,9 +229,91 @@ fn random() -> (u64, Random) {
     (seed, Random(seed))
 }
 
+/// Two sets of config files, and a link that goes from one to the other at once.
+struct Sets(PathBuf);
+
+impl Sets {
+    fn new(dir: &Path) -> Self {
+        let sets = Self(dir.to_owned());
+        for n in 0..2 {
+            let dir = dir.join(format!("set-{n}"));
+            std::fs::create_dir(&dir).unwrap();
+            for (id, port) in Self::services(n) {
+                let service = json!({"name": id, "port": port, "check": {"ttl": "10h"}});
+                let text = json!({"service": service}).to_string();
+                std::fs::write(dir.join(format!("{id}.json")), text).unwrap();
+            }
+        }
+        sets.take(0);
+        sets
+    }
+
+    /// The services of the set `n` and their ports: one is another in each, one the same, one in it alone.
+    fn services(n: u64) -> BTreeMap<String, u64> {
+        let own = format!("f-only-{n}");
+        [("f-both", 1 + n), ("f-same", 7), (&own, 8)]
+            .map(|(id, port)| (id.to_owned(), port))
+            .into()
+    }
+
+    fn link(&self) -> PathBuf {
+        self.0.join("conf")
+    }
+
+    fn take(&self, n: u64) {
+        let new = self.0.join("new");
+        std::os::unix::fs::symlink(format!("set-{n}"), &new).unwrap();
+        std::fs::rename(new, self.link()).unwrap();
+    }
+
+    fn taken(&self) -> u64 {
+        u64::from(std::fs::read_link(self.link()).unwrap() == Path::new("set-1"))
+    }
+
+    fn reload_until(&self, dead: &AtomicBool, addr: &str) {
+        let n = self.reload(addr);
+        assert!(dead.load(Ordering::SeqCst), "no answer from a living agent");
+        println!("{n} reloads");
+    }
+
+    /// Reloads from one set to the other until there is no answer; after each the services are those of the
+    /// new one. Returns how many were answered.
+    fn reload(&self, addr: &str) -> u32 {
+        for n in 0.. {
+            let set = 1 - self.taken();
+            self.take(set);
+            let Some((status, text)) = send(addr, "PUT", "/v1/agent/reload", "") else {
+                return n;
+            };
+            assert_eq!(status, 200, "{}", String::from_utf8_lossy(&text));
+            let Some((_, all)) = send(addr, "GET", "/v1/agent/services", "") else {
+                return n + 1;
+            };
+            let all: Value = serde_json::from_slice(&all).unwrap();
+            let all = all.as_object().unwrap().iter();
+            let all = all.map(|(id, s)| (id, s["Port"].as_u64().unwrap()));
+            assert_eq!(Self::among(all), Self::services(set));
+        }
+        unreachable!()
+    }
+
+    /// The services of a file among `all`.
+    fn among<'a>(all: impl Iterator<Item = (&'a String, u64)>) -> BTreeMap<String, u64> {
+        let own = all.filter(|(id, _)| id.starts_with("f-"));
+        own.map(|(id, port)| (id.clone(), port)).collect()
+    }
+}
+
 /// Kills the agent of `node` with `args` `rounds` times and starts it again; `server` has its catalog if
-/// it is a client. The times on the machine differ with the same seed.
-fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &Path) {
+/// it is a client, and with `sets` it reloads all the time. The times on the machine differ with the same seed.
+fn kills(
+    rounds: u32,
+    node: &str,
+    server: Option<&Agent>,
+    args: &[&str],
+    tmp: &Path,
+    sets: Option<&Sets>,
+) {
     let (seed, mut random) = random();
     let mut notes: Vec<Notes> = (0..WRITERS).map(|_| Notes::new()).collect();
     let mut agent = Agent::start(args, tmp);
@@ -255,6 +337,7 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
                     })
                 })
                 .collect();
+            let reloads = sets.map(|s| scope.spawn(|| s.reload_until(&dead, &addr)));
             std::thread::sleep(moment);
             assert!(
                 agent.exited().is_none(),
@@ -265,6 +348,9 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
             killed = Instant::now();
             agent.signal(Signal::SIGKILL);
             agent.child.wait().unwrap();
+            if let Some(reloads) = reloads {
+                reloads.join().expect(&what);
+            }
             let ended = writers.into_iter().map(|w| w.join().expect(&what));
             ended.collect()
         });
@@ -285,6 +371,10 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
         });
         assert!(agent.exited().is_none(), "{what}: {}", agent.log());
         let found = shown(&agent);
+        if let Some(sets) = sets {
+            let of_files = Sets::among(found.iter().map(|(id, (port, _))| (id, *port)));
+            assert_eq!(of_files, Sets::services(sets.taken()), "{what}");
+        }
         for (of, (answered, last)) in ended.into_iter().enumerate() {
             for id in (0..IDS).map(|n| format!("w{of}-{n}")) {
                 let known = answered.get(&id).and_then(Option::as_ref);
@@ -516,7 +606,21 @@ fn kills_of_a_client(rounds: u32) {
         &format!("-retry-join=127.0.0.1:{}", server.ports[1]),
         &format!("-data-dir={}", dir.path().join("c1").display()),
     ];
-    kills(rounds, "c1", Some(&server), &args, dir.path());
+    kills(rounds, "c1", Some(&server), &args, dir.path(), None);
+}
+
+fn kills_in_a_reload(rounds: u32) {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Agent::start(&["-dev"], dir.path());
+    let sets = Sets::new(dir.path());
+    let args = [
+        "-node=c1",
+        "-retry-interval=1s",
+        &format!("-retry-join=127.0.0.1:{}", server.ports[1]),
+        &format!("-data-dir={}", dir.path().join("c1").display()),
+        &format!("-config-dir={}", sets.link().display()),
+    ];
+    kills(rounds, "c1", Some(&server), &args, dir.path(), Some(&sets));
 }
 
 fn kills_of_a_server(rounds: u32) {
@@ -526,7 +630,7 @@ fn kills_of_a_server(rounds: u32) {
         "-bootstrap-expect=1",
         &format!("-data-dir={}", dir.path().join("n1").display()),
     ];
-    kills(rounds, "n1", None, &args, dir.path());
+    kills(rounds, "n1", None, &args, dir.path(), None);
 }
 
 // req: AGT-003, AE-001 (rulings M9-Q6 and M9-Q7)
@@ -545,6 +649,12 @@ fn a_server_that_is_killed_keeps_what_it_answered() {
 #[test]
 fn no_kill_turns_a_check_critical() {
     kills_with_checks(10);
+}
+
+// req: AGT-003 (rulings M13-Q1 and M13-Q2)
+#[test]
+fn kill_in_a_reload() {
+    kills_in_a_reload(5);
 }
 
 // req: AGT-003
@@ -566,4 +676,11 @@ fn fifty_kills_of_a_server() {
 #[ignore = "takes some minutes: the job `restart` of the nightly run"]
 fn two_hundred_kills_with_checks() {
     kills_with_checks(200);
+}
+
+// req: AGT-003 (rulings M13-Q1 and M13-Q2)
+#[test]
+#[ignore = "takes some 15 minutes: the job `restart` of the nightly run"]
+fn two_hundred_kills_in_a_reload() {
+    kills_in_a_reload(200);
 }

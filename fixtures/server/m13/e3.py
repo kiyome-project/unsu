@@ -19,7 +19,7 @@ if sys.argv[1] == "tap":
         if dport in (8301, 8302):
             print(json.dumps({"at": time.time(), "from": socket.inet_ntoa(ip[12:16]), "to": socket.inet_ntoa(ip[16:20]), "port": dport, "data": udp[8:].hex()}), flush=True)
 
-from ops import HERE, KEY, Lab, ask, cli, load  # noqa: E402
+from ops import HERE, KEY, UNSU, Lab, ask, cli, load  # noqa: E402
 sys.path.insert(0, HERE + "/../../wire/gossip/consul-2.1.1-wire")
 import gossiplib as g  # noqa: E402
 
@@ -82,14 +82,19 @@ class Wire:
 with Lab("e3", 222, RUN) as lab:
     load(lab)
     enc = f"-encrypt={KEY[1]}"
+    agents = ["s1", "s2", "s3", "c1", "t1"]
+    if UNSU:  # which gives the keys to no other machine by itself (M13-Q5), and has no other datacenter yet
+        agents.remove("t1")
+        enc = f'-hcl=encrypt = "{KEY[1]}" http_config {{ allow_write_http_from = ["{lab.p}0/24", "127.0.0.1/32"] }}'
     for i in (1, 2, 3):
         lab.agent(f"s{i}", 10 + i, "-bootstrap-expect=3", "-hcl=autopilot { cleanup_dead_servers = false }", enc, server=True, join=[11, 12, 13])
     lab.agent("c1", 31, enc, join=[11])
-    lab.agent("t1", 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", enc, server=True)
-    for n in ("s1", "s2", "s3", "c1", "t1"):
+    if "t1" in agents:
+        lab.agent("t1", 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", enc, server=True)
+    for n in agents:
         lab.ready(n)
     for _ in range(300):
-        if sum(m["Status"] == 1 for m in lab.get("s1", "/v1/agent/members?wan=1").json()) == 4 and lab.get("s1", "/v1/catalog/nodes?dc=dc2").code == 200:
+        if sum(m["Status"] == 1 for m in lab.get("s1", "/v1/agent/members?wan=1").json()) == (4 if "t1" in agents else 1) and ("t1" not in agents or lab.get("s1", "/v1/catalog/nodes?dc=dc2").code == 200):
             break
         time.sleep(0.2)
     leader = lab.get("s1", "/v1/status/leader").json()
@@ -111,14 +116,15 @@ with Lab("e3", 222, RUN) as lab:
         return a
 
     def rings():
-        for n in ("s1", "c1", "t1"):
+        for n in agents[:1] + agents[3:]:
             lab.say(named(f"   files of {n}: " + "; ".join(cli(lab, n, "sh", "-c", f"stat -c '%a %n' /consul/data/serf/{f}.keyring && cat /consul/data/serf/{f}.keyring", sh=True, note=False).stdout.replace("\n", " ") for f in ("local", "remote"))))
 
     lab.say("=== list")
     do("s1", "GET", wire_too=True, rpc=True)
     do("s2", "GET")
     do("c1", "GET", rpc=True)
-    do("t1", "GET", "?local-only=true", wire_too=True, rpc=True)
+    if "t1" in agents:
+        do("t1", "GET", "?local-only=true", wire_too=True, rpc=True)
     for q in ("?local-only", "?local-only=false", "?local-only=x", "?relay-factor=6", "?relay-factor=x", "?relay-factor=-1", "?dc=dc2", "?dc=nope", "?stale", "?list-primary"):
         do("s1", "GET", q)
     do("s1", "GET", "?relay-factor=2&local-only=true", wire_too=True)
@@ -177,7 +183,7 @@ with Lab("e3", 222, RUN) as lab:
     t = time.time()
     lab.signal("s3", "KILL")
     do("s1", "GET")
-    while status("s1", "s3") != 4 or next(m["Status"] for m in lab.get("s1", "/v1/agent/members?wan=1").json() if m["Name"] == "s3.dc1") != 4:
+    while status("s1", "s3") != 4 or next((m["Status"] for m in lab.get("s1", "/v1/agent/members?wan=1").json() if m["Name"] == "s3.dc1"), 4) != 4:
         time.sleep(0.3)
     lab.say("   s3 is failed in both pools")
     do("s1", "GET")
@@ -192,7 +198,8 @@ with Lab("e3", 222, RUN) as lab:
     do("s1", "GET")
     lab.logs("s3", "keyring|decrypt|No installed|encrypt", t, t + 4)
     lab.logs("s1", "decrypt|No installed|encrypt", t, t + 4)
-    lab.say("=== the datacenter dc2 is away (its server is stopped)")
-    lab.signal("t1", "STOP")
-    do("s1", "GET")
-    lab.signal("t1", "CONT")
+    if "t1" in agents:
+        lab.say("=== the datacenter dc2 is away (its server is stopped)")
+        lab.signal("t1", "STOP")
+        do("s1", "GET")
+        lab.signal("t1", "CONT")

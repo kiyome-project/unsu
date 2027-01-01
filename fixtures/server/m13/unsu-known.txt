@@ -1,0 +1,83 @@
+# What agents of unsu do otherwise than those of Consul in the cases of M13 (compare.py), and the ruling of docs/superpowers/plans/2026-12-31-m13-operations.md that says so, or the phase that brings it.
+# CASE @ KEY @ FIELD @ CONSUL @ UNSU @ WHY. All but the last are regular expressions; the key is searched, the others match whole.
+
+# Not built yet
+e2routes @ events, asked of @ .* @ .* @ 404|none|Invalid URL path.*|text/plain.* @ user events are M14
+e2slow @ consul exec @ code|stdout|stderr @ .* @ 1|none|unsu exec is not supported yet.* @ exec is M14
+e2keys @ watches @ what @ .* @ the handler has 'cat: /tmp/watch: No such file.* @ watches are M14
+e2broken|e2order @ watch @ .* @ .* @ .* @ watches are M14, their definitions are read over until then
+e2keys @ acl.tokens.default @ what @ tokens on the wire \{'"unsu-test-key-(old|new)"'\} @ tokens on the wire \{'""'\} @ ACL is phase 3
+e2keys @ config_entries.bootstrap @ what @ 200 .* @ 404 Invalid URL path.* @ config entries are phase 4
+
+# Routes
+e2routes @ /join/(nosuch|NET.11/x)$ @ body @ .* on NET.1:53: no such host @ .*: no such host @ the system looks it up, and does not name its server
+e2routes @ c1: .*join/.*wan(=0)?$ @ code|Content-Type|body @ .* @ .* @ Q10: a bare ?wan means yes, 0 means no
+e2routes @ s1: .*force-leave/nope.wan=1 @ body @ .*with name '' @ .*with name 'nope' @ unsu names the node it was asked for
+e2routes @ /debug/pprof/ @ Content-Type|body @ none| @ text/plain; charset=utf-8|Invalid URL path.* @ Q8: a route that is not there, with unsu's text for one
+
+# debug and pprof
+e2debug @ GET /debug/pprof/ @ .* @ .* @ 404|text/plain; charset=utf-8|some bytes @ Q8: there are no profiles
+e2keys @ http_config.block_endpoints @ what @ .*cmdline: 200.* @ .*cmdline: 404.* @ Q8: there are no profiles
+e2debug @ consul debug @ stderr @ none @ \[WARN\] Unable to capture pprof.* @ Q8: there are no profiles, as from a Consul agent without enable_debug
+e2debug @ consul debug @ stdout @ .* @ .*metrics, logs, host, agent, members.*|.*Capture: ''.*|.*Capture: 'metrics, logs'.* @ Q8: without pprof
+e2debug @ /(profile.prof|trace.out)$ @ line @ there @ none @ Q8: there are no profiles
+
+# What an archive of `debug` holds
+e2debug @ /agent.json$ @ what @ ACLEnableKeyListPolicy.* @ ACLResolverSettings.* @ agent/self of unsu shows the settings that it has (http-api.md 7.6)
+e2debug @ /members.json$ @ what @ .*segment, vsn.* @ .*segment, unsu, vsn.* @ unsu marks its servers with a tag
+e2debug @ /consul.log$ @ what @ some @ empty @ unsu logs no request, and nothing else happened (not in each run)
+e2debug @ holds the token$ @ line @ there @ none @ Q4: no secret is in a log line
+e2debug @ /metrics.json$ @ what @ .* @ .* @ one or two intervals of 10 s end in these 11 s, and two are no single JSON value (not in each run)
+e2debug @ -capture=pprof @ took @ .* @ .* @ Q8: with nothing else to collect it ends at once
+e2debug @ -capture=pprof.*files$ @ what @ .*profile.prof.* @ [^p]*index.json[^p]*|.* @ Q8: there are no profiles
+
+# What a reload changes: agent/self shows what is in effect (Q4), and what needs a start has changed after it
+e2keys @ after the reload$ @ (Cache|EnableDebug|DisableHostNodeID|DisableRemoteExec|EnableLocalScriptChecks|RPCMaxBurst|RPCRateLimit|RequestLimits|TranslateWANAddrs|Watches|ConfigEntryBootstrap|DefaultQueryTime|MaxQueryTime).* @ .* -> .* @ none @ Q13: a key without an effect at unsu, or one that agent/self does not show
+e2keys @ after the reload$ @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ .* -> .* @ none @ Q4, Q13: this needs a start, and agent/self shows what is in effect
+e2keys @ after a new start @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ none @ .* -> .* @ Q4: the start has changed what the reload did not
+e2keys @ limits .rpc_rate @ what @ .*429.* @ \{200: \d+, (429|0): \d+.* @ Q13: of the limits only http_max_conns_per_client is there, which closes the connection
+
+# Files that are refused: nothing is changed (Q1), and the error names the file
+e2broken @ . @ services @ \['mark-1[135]'\]|\[\] @ \['keep'\] @ Q1: nothing is changed
+e2broken @ . @ body|stderr @ .*(failed|Failed|check "": TTL|errors occurred: . check_update_interval).* @ .*/consul/config/own.json.*|tls.internal_rpc: ca_file.* @ Q1: refused as at a start, with its text
+e2broken @ cannot be read @ code|Content-Type|body @ 500|text/plain.*|config: failed to read.* @ 200|application/json.*| @ in the lab unsu runs as root, who reads every file
+
+# Metrics
+e2metrics @ (Gauges|PrecisionGauges|Points|Counters|Samples)$ @ what @ .* @ .* @ Q14: four names, the rest is phase 5
+e2metrics @ Samples.* @ line @ .* @ .* @ Q14: four names, the rest is phase 5
+e2slow @ metrics$ @ what @ .* @ .*memberlist.node.* @ Q14: four names, the rest is phase 5
+
+# The log
+e2monitor @ logjson=false @ levels @ json info @ text info, text warn @ Q7: logjson=false gives text
+e2monitor @ with (no parameter|.loglevel=(debug|DEBUG|trace|)|.logjson(=x|=true&loglevel=debug)?): @ levels @ .* @ (text|json) info, (text|json) warn @ each has its own lines: a reload of unsu warns about the open lab, and it has none at debug here
+e2monitor @ loglevel=warn: @ levels @  @ text warn @ each has its own lines: a reload of unsu warns about the open lab
+e2monitor @ ^ . a stream @ levels @ text info @  @ each has its own lines (not in each run)
+e2monitor @ consul monitor @ what @ code 0, .* @ code 0, .* @ each has its own lines
+e2monitor @ who does not read @ .* @ .* @ .* @ unsu logs no request, so nothing is lost; a_slow_monitor_is_told is the test
+e2slow @ log$ @ what @ .* @ \[.*\] are the levels.* @ unsu writes a level in another form, and has nothing to say here
+
+# The catalog of a client that has just started
+e2slow @ with the first file . the catalog @ Meta @ .* @ \{"consul-network-segment": "", "consul-version": "2.1.1"\} @ the leader has registered the member, and its own registration comes a moment later (not in each run)
+e2slow @ with the first file . catalog of c1 @ what @ .* @ node.Meta.gone: null -> "x"; node.Meta.m: null -> "old" @ the leader of unsu writes the tagged addresses too (not in each run)
+
+# A reload with a fault between ones without (e2order)
+e2order @ ^s1. sh -c cd /tmp && consul tls @ line @ there @ none @ unsu has no `tls` yet, so the program of Consul makes the certificates
+e2order @ . the state$ @ token @ .* @ \{''\} @ ACL is phase 3
+e2order @ . the state$ @ catalog's @ node_meta 0 @ node_meta [2468] @ Q13: the new metadata are in the catalog at once
+e2order @ 1: .* the state$ @ catalog's @ node_meta 0 @ node_meta 1 @ Q13: the new metadata are in the catalog at once
+e2order @ . the state$ @ debug lines @ True @ False @ after a fault Q1: nothing is changed; else unsu has nothing to say at debug here
+e2order @ [357]: a .* PUT @ body @ Failed .* @ Error reading /nofile.*|/consul/config/own.json: .* @ Q1: refused as at a start, with its text
+e2order @ [357]: a .*(the state|the catalog)$ @ services|checks|what @ .* @ .*(file|check)-[246].* @ Q1: nothing is changed
+
+# Keys
+e3 @ wire: WAN|t1|RPC of s1|dc2 is away @ line @ there @ none @ no datacenter dc2 in the lab of unsu, as its servers are alone in their WAN pool until federation
+e3 @ . @ LAN dc2 @ .* @ none @ as above
+e3 @ . @ WAN dc1 @ .*; [34] nodes @ .* at all; primary <K\d+> at all; 1 nodes @ as above
+e3 @ . @ body @ .*WAN error.* @ errors occurred: (. WAN error: (1/1 nodes reported failure|illegal base64 data at input byte 0) )?(. c1: .* )?. dc1 \(LAN\) error: (4/4 nodes reported failure|illegal base64 data at input byte 0)( . s1.dc1: .* . s3: .*)? @ as above
+e3 @ to _serf_list-keys|query _serf_list-keys @ line @ none @ there @ Q19b: `use` and `remove` ask for the keys first, so that nobody is left without the new one
+e3 @ use . wire: LAN answer of .. to _serf_list-keys$ @ what @ .*'PrimaryKey': '<K2>'.* @ .*'PrimaryKey': '<K1>'.* @ Q19b: this is the list before the change
+e3 @ list . wire: LAN answer of s1 to _serf_list-keys$ @ line @ there @ none @ with a relay factor the node that asks sends its answer to itself over others too, which unsu does not
+e3 @ . @ body @ .*reported success @ .*reported success\nunsu: no answer from (c1|s3) \(.*\) @ Q6, Q19b: the silent node is named
+e3 @ -list-primary -local-only$ @ code|stdout|stderr @ .* @ .* @ Q10: what the flags say is done; Consul takes a list for a change
+e3 @ c1 goes on.*local-only=true$ @ LAN dc1 @ .*primary <K3> at all; 4 nodes @ .*primary <K2> at 1, <K3> at 3; 4 nodes @ no ruling, a finding for kiyome-gossip (task-12-report.md): a `use` that waited in the socket beside its `install` can come too late: `remove` is refused then, and `use` again repairs it (not in each run)
+e3 @ s3 is killed.*keyring$ @ took @ .* @ .* @ no second wait for the WAN pool, where s3 is not a member (as above)

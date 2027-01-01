@@ -1,7 +1,7 @@
 """E2: `consul debug`: which requests it makes and when, what is in the archive, what an agent with a gossip key and tokens gives away.
 Usage: e2debug.py RUN. The contents of host.json and of the profiles are not noted: they are of the machine."""
 import datetime, json, re, subprocess, sys, time
-from ops import KEY, Lab, cli, load
+from ops import KEY, TIMEOUT, Lab, cli, load
 
 RUN = sys.argv[1]
 SECRET = "unsu-test-key-agent-token"
@@ -76,7 +76,7 @@ with Lab("e2debug", 213, RUN) as lab:
         lab.say("   files: " + ", ".join(podman_lines(lab, "s1", f"cd /tmp/one-{what} && find . -type f | sort")))
     lab.say("=== without a flag for the output; ended by SIGINT, then by SIGTERM")
     for sig in ("INT", "TERM"):
-        cli(lab, "s1", "sh", "-c", f"mkdir -p /tmp/w{sig}; cd /tmp/w{sig}; timeout -s {sig} 7 consul debug -capture=metrics -capture=logs; echo code $?; ls -l | cut -c1-10,45-", sh=True)
+        cli(lab, "s1", "sh", "-c", f"mkdir -p /tmp/w{sig}; cd /tmp/w{sig}; {TIMEOUT} -s {sig} 7 consul debug -capture=metrics -capture=logs; echo code $?; ls -l | cut -c1-10,45-", sh=True)
     lab.say("=== profiles by hand: on s1 (enable_debug) and on c1")
     for n in ("s1", "c1"):
         for path in ("", "heap", "goroutine", "cmdline", "symbol", "profile?seconds=1", "trace?seconds=1", "nosuch"):
