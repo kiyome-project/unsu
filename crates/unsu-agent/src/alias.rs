@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use unsu_checks::{State, Status, alias, alias::Seen};
-use unsu_state::fold;
+use unsu_state::{fold, folds_equal};
 use unsu_structs::{HealthCheck, IndexedNodeServices};
 
 use crate::Local;
@@ -204,10 +204,9 @@ pub(crate) struct Node {
 /// Whether the services of its node are needed to tell what the alias `check` shows: without `checks` of
 /// its service the service can be gone, and without any the node.
 pub(crate) fn lacks(check: &Check, checks: &[HealthCheck]) -> bool {
-    let of = fold(&check.def.alias_service);
-    !checks
-        .iter()
-        .any(|c| of.is_empty() || fold(&c.service_id) == of)
+    let of = &check.def.alias_service;
+    let mut checks = checks.iter();
+    !checks.any(|c| of.is_empty() || folds_equal(&c.service_id, of))
 }
 
 /// What each alias of `local` shows that is one of `node`, by [`fold`]ed ID, or why nobody knows.

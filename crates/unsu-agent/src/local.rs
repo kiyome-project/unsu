@@ -13,7 +13,7 @@ use unsu_checks::{Counter, Critical, Event, Plan, Probe, State, Status, Tls, Ttl
 use unsu_config::{CheckDefinition, Config, Definition, Secret};
 use unsu_rpc::BODY_MAX_ELEMENTS;
 use unsu_server::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
-use unsu_state::fold;
+use unsu_state::{fold, folds_equal};
 use unsu_structs::go::duration::format_go_signed;
 use unsu_structs::go::{GoZero, Opaque, quote};
 use unsu_structs::{
@@ -1081,7 +1081,7 @@ impl Local {
 
     /// The aliases of the node with this [`fold`]ed name.
     pub(crate) fn aliases_on(&self, node: &str) -> impl Iterator<Item = (&String, &Check)> {
-        let is_on = move |c: &Check| alias::node_of(c).is_some_and(|name| fold(name) == node);
+        let is_on = move |c: &Check| alias::node_of(c).is_some_and(|name| folds_equal(name, node));
         self.aliases().filter(move |(_, c)| is_on(c))
     }
 
