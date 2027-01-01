@@ -215,6 +215,7 @@ impl Stub {
     /// The answer for another node, which waits for a new index if it has to.
     async fn other(&self, method: &str, r: NodeSpecificRequest) -> Reply {
         assert!(r.allow_stale && r.max_stale_duration == 15_000_000_000);
+        assert_eq!(r.datacenter, "dc1");
         let services = method != CHECK_READ;
         let index = (!services).then_some(r.min_query_index);
         self.at(|c| c.asked.push((r.node.clone(), index)));
@@ -1391,6 +1392,19 @@ async fn a_node_that_is_not_there_is_critical() {
     set.stub.at(|c| c.asked.clear());
     sleep(S * 100).await;
     assert_eq!(set.stub.at(|c| c.asked.len()), 0);
+}
+
+// req: CHK-001
+#[tokio::test(start_paused = true)]
+async fn a_stored_alias_looks_at_the_start() {
+    let mut old = Local::default();
+    let alias = own("a", "", serde_json::json!({"AliasService": "nope"}));
+    let done = old.register(alias, false, Source::Api, ALL, at(0));
+    done.unwrap();
+    let stored = vec![old.check("a").unwrap().clone()];
+    let set = agent_that_runs(stored, "", |_| says(Status::Passing, "")).await;
+    let none = "Service nope could not be found on node ".to_owned();
+    assert_eq!(shown(&set, "a"), (Status::Critical, none));
 }
 
 /// The service `web` with a TTL check, which drops it after a minute.

@@ -32,10 +32,6 @@ impl Agent {
     /// Makes the questions agree with the aliases, of which `change` has the new ones.
     pub(super) fn follow_nodes(&self, state: &mut State, change: &Change) {
         let tasks = &mut state.nodes.0;
-        let is_idle = tasks.is_empty() && state.local.aliases().next().is_none();
-        if is_idle || change.checks.is_empty() {
-            return;
-        }
         let nodes = state.local.alias_nodes();
         tasks.retain(|node, _| nodes.contains_key(node));
         for check in change.checks.values().flatten() {

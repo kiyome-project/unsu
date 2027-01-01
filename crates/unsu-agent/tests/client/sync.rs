@@ -589,6 +589,9 @@ fn an_alias_follows_another_node() {
         let text = format!("Service web could not be found on node {}", host(1));
         assert_eq!(output, Some(text));
         // The own alias sees that one fail.
-        within(2 * S, "the own node", || is("own", Status::Critical)).await
+        within(2 * S, "the own node", || is("own", Status::Critical)).await?;
+        // And not itself, which would hold it there.
+        client.deregister_check("far").await?;
+        within(3 * S, "the own node", || is("own", Status::Passing)).await
     });
 }

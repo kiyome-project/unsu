@@ -512,6 +512,10 @@ fn critical_for_too_long() {
     // An alias; the look at the registration is its first result.
     let mut l = web("1m", json!({"AliasService": "nope"}));
     assert_eq!((reaped(&l, 59), reaped(&l, 60)), (vec![], gone(MIN)));
+    // Registered again it looks the same, but its time begins anew.
+    let again = json!({"AliasService": "nope"});
+    put(&mut l, dropped("c", "web", again, "1m"), 20);
+    assert_eq!((reaped(&l, 79), reaped(&l, 80)), (vec![], gone(MIN)));
     put(&mut l, service("", "nope", &[]), 70);
     assert_eq!(reaped(&l, 1_000), []);
     // One of a node.
