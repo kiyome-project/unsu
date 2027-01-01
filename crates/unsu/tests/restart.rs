@@ -369,8 +369,8 @@ fn of_checks(checks: &Value) -> BTreeMap<String, String> {
     all.filter(|(id, _)| id != "serfHealth").collect()
 }
 
-/// Looks at the catalog of the server at `addr` all the time, and notes each state of the checks there that
-/// is not `want`. The number of looks.
+/// Looks at the catalog of the server at `addr` until the number of looks that it returns is dropped, and
+/// notes each state of the checks there that is not `want`, and each look without an answer.
 fn watch(
     addr: String,
     want: BTreeMap<String, String>,
@@ -379,10 +379,13 @@ fn watch(
     let looks = Arc::<AtomicU64>::default();
     let count = Arc::clone(&looks);
     std::thread::spawn(move || {
-        while let Some((status, body)) = send(&addr, "GET", "/v1/health/node/c1", "") {
-            let found = serde_json::from_slice(&body).map(|c| of_checks(&c));
-            if status != 200 || !found.as_ref().is_ok_and(|found| *found == want) {
-                wrong.lock().unwrap().push(format!("{status}: {found:?}"));
+        while Arc::strong_count(&count) > 1 {
+            let answer = send(&addr, "GET", "/v1/health/node/c1", "");
+            let found = answer.map(|(status, body)| {
+                (status, serde_json::from_slice(&body).map(|c| of_checks(&c)))
+            });
+            if !matches!(&found, Some((200, Ok(found))) if *found == want) {
+                wrong.lock().unwrap().push(format!("{found:?}"));
             }
             count.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(Duration::from_millis(20));
@@ -476,6 +479,9 @@ fn kills_with_checks(rounds: u32) {
         agent.signal(Signal::SIGKILL);
         agent.child.wait().unwrap();
         agent = Agent::run(of_client(agent.ports), agent.ports);
+        let before = looks.load(Ordering::SeqCst);
+        // The second of them began after the kill.
+        wait_until("looks", BOUND, || looks.load(Ordering::SeqCst) > before + 1);
         assert_eq!(*wrong.lock().unwrap(), [""; 0], "{what}");
     }
 
@@ -487,7 +493,7 @@ fn kills_with_checks(rounds: u32) {
         more && script_runs(&log).len() > runs + 1
     });
     assert_eq!(*wrong.lock().unwrap(), [""; 0], "seed {seed}");
-    assert!(looks.load(Ordering::SeqCst) > u64::from(rounds));
+    drop(looks);
     agent.signal(Signal::SIGKILL);
     agent.child.wait().unwrap();
 

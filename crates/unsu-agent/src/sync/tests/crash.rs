@@ -146,6 +146,10 @@ async fn sequence<S>(set: &Set<S>) -> Result<(), ChangeError> {
     // Of another type: what it had stays until the first result (ruling M11-Q2).
     let other = own("grpc", "web", json!({"TCP": "h:2", "Interval": every(3)}));
     agent.register(other, false).await?;
+    // For another service: that one gets the status (ruling M11-Q22).
+    let moved = own("tcp", "file", json!({"TCP": "h:2", "Interval": every(4)}));
+    agent.register(moved, false).await?;
+    assert_eq!(statuses(set)["tcp"], Status::Passing);
     agent.update_check("d", Status::Warning, "").await?;
     // And the two that fail go.
     sleep(S * 70).await;
@@ -186,7 +190,7 @@ async fn kill(at: usize, after: bool) -> Option<usize> {
         sleep(S * 2).await;
         if done.is_ok() {
             let ids: Vec<_> = statuses(&set).into_keys().collect();
-            assert_eq!(ids, ["d", "f-http", "f-ttl"]);
+            assert_eq!(ids, ["d", "f-http", "f-ttl", "tcp"]);
             assert_eq!(in_catalog(&stub), statuses(&set));
             ended = Some(disk.lock().unwrap().commits);
         }
