@@ -94,7 +94,7 @@ Do not use these routes as a health check. `self` and `members` wait their turn 
 
 - HTTPS needs `cert_file` and `key_file`, in `tls.https` or `tls.defaults`. Without them the agent does not start; Consul would make a certificate of its own.
 - It speaks HTTP/1.1 only, not HTTP/2, over TLS 1.2 or 1.3.
-- Certificates are read once, at the start. After a renewal, restart the agent.
+- Certificates are read at the start and with each [reload](#changes-to-the-config). After a renewal run `unsu reload`: new connections have the new certificate, and those that are open keep the old one.
 - `verify_incoming = true` in `tls.https` lets in only clients with a certificate of your CA (`ca_file` or `ca_path`). **It does nothing for port 8500**, which stays open in plain text. Turn that off, or keep it on the machine:
 
 ```hcl
@@ -834,6 +834,7 @@ The directory of `log_file` should belong to the user of the agent alone: who el
 - **A service or a check that is as before is not touched**: a TTL goes on from its last beat, and a check with an interval keeps its turn. One that has changed keeps its status until its next result. What was registered over the API stays.
 - **Connections that are there keep their certificate and their rights**, whatever the new CA says. After a CA or a key has leaked, restart the agents, which closes them.
 - The files have 10 seconds to be read, then the reload fails: a dead network drive does not stop the agent.
+- If a check that has changed is `critical`, the time of its `deregister_critical_service_after` begins again.
 
 For the rest restart the servers one at a time. Before the next one, wait until all of these are true:
 

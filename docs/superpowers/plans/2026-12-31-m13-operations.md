@@ -164,6 +164,13 @@ Each one is flagged for the review of this plan. *If wrong:* says what it costs 
 - **M13-Q16a (who can apply an entry):** `build` cannot tell two builds apart, so each server has a gossip tag of its own, `unsu_log`, with a number that goes up with each new type of Raft entry, and with each new field or operation in one. No tag means older, also for a Consul server. The leader sets a gate only if every server of the datacenter has at least the number that the entry needs, also one that has failed but not left. An older server that joins after that is not refused: the leader logs an error, and the guide says what to do. *If wrong:* one more tag in `members -detailed`.
 - **M13-Q17 (usage):** As §11.1: whoever is asked answers from its own state. But **with `?consistent` a follower asks its leader**, as for all other reads, where Consul gives 500 by the luck of which server the agent has. `Global` counts one datacenter until WAN. *If wrong:* one condition.
 - **M13-Q18 (`check_output_max_size`):** Comes into use (Task 11), as in §14: agent and check, the smaller of the two, 4096 for a check from a file that names none, TTL checks keep the beginning and others the end; 0 and negative do not start; a reload does not change it (it is named in the warning). **The most is 1 MiB**; more counts as that, with a WARN: every output goes into the catalog of all servers. Memory is taken as the output comes, and the outputs count in the agent's 32 MiB. *If wrong:* a constant.
+- **M13-Q19a (key queries need both verify flags):** unsu asks for gossip keys and answers with its own only with `encrypt_verify_incoming` and `encrypt_verify_outgoing`, stricter than Consul. *If wrong:* a pool in the middle of a move to encryption cannot use `keyring`.
+- **M13-Q19b (no node is left without the key):** `use` asks for the keys first and is refused if a node that answers lacks the new one; `remove` is refused if a node has the key as its primary. Silent nodes are named and do not block, as a dead one must not stop a rotation. Two operators at once are not kept apart; documented.
+- **M13-Q19c (replay):** An empty ring asks nothing, and the clock of a change is on disk before the change. So key queries are on only with a place for the snapshot.
+- **M13-Q19d (the keys over RPC):** `Internal.KeyringOperation`, the list too, is answered only with `verify_incoming`, or `compat_mode`, or to the machine itself or the address of a member of the LAN or WAN pool that is alive or leaving. Members have the keys anyway. A failed one does not count: its address can be somebody else's by now. Consul does not check. *If wrong:* behind NAT or from an address that is not advertised, only `keyring` fails, and the error names the setting.
+- **M13-Q20 (no TLS session of the RPC port goes on):** A session that is resumed shows no certificate, so after a change of the CA an old one could get in. Each connection does the whole handshake. *If wrong:* some CPU for each new connection.
+- **M13-Q21 (TLS without `verify_outgoing`):** M4c-Q22 and Q45 stay: an agent with certificates for the RPC port speaks TLS to its servers, where Consul speaks in clear text. *If wrong:* in a move to TLS, agents that get certificates before their servers lose them; documented, servers first.
+- **M13-Q22 (a lost `use`):** A node that was stopped in a rotation can keep the old key as its primary. Assumed, not proven: the datagrams are read in another order than they were sent. `remove` is refused then, and `use` again repairs it. Open for kiyome-gossip.
 
 ## The Go `api` suite: which task brings which test
 
@@ -422,6 +429,8 @@ impl Config {
 | Metric names beyond the four of Q14, sinks, `prefix_filter`; `rpc_rate`, `request_limits` and their reload; syslog; a profiler; `auto_reload_config` | Phase 5 |
 | Keyring of other datacenters; the servers of a datacenter that join each other over WAN by themselves | Phase 4, with WAN |
 | `raft_snapshot_*` by reload | if openraft lets it |
+| A lost `use` at a stopped node (Q22) | the next kiyome-gossip |
+| An option that closes open RPC connections after a CA has leaked; until then a restart does it | Phase 5 |
 
 ## Self-review
 
