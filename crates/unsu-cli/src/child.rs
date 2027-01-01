@@ -1,4 +1,5 @@
-//! The child of `unsu lock`, and who ends it (cli.md §6.5.7; rulings M7-Q33 to Q35).
+//! The child of `unsu lock`, and who ends it (cli.md §6.5.7; rulings M7-Q33 to Q35). `unsu watch` has its
+//! programs by it too.
 //!
 //! **If `unsu lock` is killed** (SIGKILL, the OOM killer) nobody renews the lock, but the child would
 //! go on. So a second process, the [`Guard`], waits at a pipe. The kernel closes it with `unsu lock`,
@@ -21,6 +22,7 @@ use nix::sys::signal::{Signal, kill};
 use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
 use nix::unistd::{Pid, getpgid, getpgrp, getpid, getppid};
 use tokio::io::AsyncReadExt as _;
+use tokio::process::ChildStdin;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::{sleep, timeout};
 
@@ -47,6 +49,12 @@ const STOP: Duration = Duration::from_secs(5);
 const EARLY: u32 = 100;
 const EARLY_MOST: Duration = Duration::from_secs(1);
 const LEAST: u32 = 20;
+
+/// The shell that runs the words of a command line (cli.md §6.5.7).
+pub(crate) fn shell(env: Env<'_>) -> OsString {
+    let shell = env("SHELL").filter(|s| !s.is_empty());
+    shell.unwrap_or_else(|| "/bin/sh".into())
+}
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
 /// there is nothing to run.
@@ -323,6 +331,11 @@ impl Child {
         self.process.wait().await
     }
 
+    /// The end of its standard input that [`Watched::start_with`] has made.
+    pub(crate) fn input(&mut self) -> Option<ChildStdin> {
+        self.process.stdin.take()
+    }
+
     /// Lets it and all that it started go on after the terminal has stopped them.
     pub(crate) fn wake(&mut self) {
         self.tree.look();
@@ -425,15 +438,27 @@ impl Watched {
         matches!(self.guard.try_wait(), Ok(None))
     }
 
-    /// Starts `argv`. With `stdin` it has standard input and stays in the group of the terminal, as
-    /// only that may read from it; else it has none, and is in the group of the guard.
+    /// Starts `argv` for `unsu lock`, with its standard input if `stdin`.
     pub(crate) fn run(&mut self, argv: &[OsString], stdin: bool) -> io::Result<Child> {
+        let stdin = stdin.then(Stdio::inherit);
+        self.start_with(argv, stdin, ("CONSUL_LOCK_HELD", "true"))
+    }
+
+    /// Starts `argv` with a variable. With `stdin` it stays in the group of the terminal, as only that may
+    /// read from it; else it reads nothing, and is in the group of the guard.
+    pub(crate) fn start_with(
+        &mut self,
+        argv: &[OsString],
+        stdin: Option<Stdio>,
+        (name, value): (&str, &str),
+    ) -> io::Result<Child> {
         let (program, words) = argv.split_first().ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = tokio::process::Command::new(program);
-        command.args(words).env("CONSUL_LOCK_HELD", "true");
-        if !stdin {
-            command.stdin(Stdio::null()).process_group(self.id.as_raw());
-        }
+        command.args(words).env(name, value);
+        match stdin {
+            Some(stdin) => command.stdin(stdin),
+            None => command.stdin(Stdio::null()).process_group(self.id.as_raw()),
+        };
         let process = command.spawn()?;
         let pid = id_of(process.id())?;
         let mut tree = Tree::new(self.id, getpgrp());

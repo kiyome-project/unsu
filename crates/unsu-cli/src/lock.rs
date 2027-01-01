@@ -20,7 +20,7 @@ use unsu_api::{Client, Held, LockError, LockFailure, LockOptions, Lost, acquire,
 use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::go::quote;
 
-use crate::child::{Child, GRACE, Watched, argv};
+use crate::child::{Child, GRACE, Watched, argv, shell};
 use crate::command::Run;
 use crate::flags::{go_bool, go_int};
 use crate::global::{Connection, Env};
@@ -289,10 +289,7 @@ impl Lock {
             return Ok(Exit::Ok);
         }
         // cli.md §6.5.7
-        let shell = env("SHELL").filter(|s| !s.is_empty());
-        let shell = self
-            .shell
-            .then(|| shell.unwrap_or_else(|| "/bin/sh".into()));
+        let shell = self.shell.then(|| shell(env));
         let words = self.arguments.get(1..).unwrap_or_default().to_vec();
         let Some(argv) = argv(words, shell) else {
             return Ok(self.not_started(io, "exec: no command"));
@@ -455,8 +452,6 @@ pub(crate) struct Signals(Vec<(Signal, tokio::signal::unix::Signal)>);
 
 impl Signals {
     fn new() -> io::Result<Self> {
-        // If the caller ignores it, the kernel keeps no exit code of a child.
-        let _ = signal(SignalKind::child())?;
         // `nohup` and a shell script with `&` ignore some.
         Self::of(
             &[],
@@ -471,6 +466,8 @@ impl Signals {
 
     /// Hears `all` from now on, and those of `others` that the caller does not ignore.
     pub(crate) fn of(all: &[Signal], others: &[Signal]) -> io::Result<Self> {
+        // If the caller ignores it, the kernel keeps no exit code of a child.
+        let _ = signal(SignalKind::child())?;
         let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
         let ignored = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
         let ignored = ignored.and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok());
@@ -498,7 +495,7 @@ impl Signals {
     }
 
     /// The next one that is to end something.
-    async fn end(&mut self) -> Signal {
+    pub(crate) async fn end(&mut self) -> Signal {
         loop {
             match self.next().await {
                 Signal::SIGTSTP => {}
@@ -510,7 +507,7 @@ impl Signals {
 
 // unsu text
 #[expect(clippy::needless_pass_by_value, reason = "for `map_err`")]
-fn cannot_end(e: io::Error) -> Stop {
+pub(crate) fn cannot_end(e: io::Error) -> Stop {
     Stop::Failed(format!("Error running handler: {}", os_text(&e)))
 }
 
@@ -536,7 +533,7 @@ async fn until_gone(
 const KEPT: &str = ". The lock is kept until they end; a second signal gives it up";
 
 /// Who goes on.
-fn not_ended(left: &[i32], is_lost: bool) -> String {
+pub(crate) fn not_ended(left: &[i32], is_lost: bool) -> String {
     let left: Vec<_> = left.iter().map(ToString::to_string).collect();
     let lost = if is_lost {
         "The lock was lost, but "
@@ -551,7 +548,7 @@ fn not_ended(left: &[i32], is_lost: bool) -> String {
 }
 
 /// Why `program` did not start (cli.md §6.5.7).
-fn start_error(program: &OsString, e: &io::Error) -> String {
+pub(crate) fn start_error(program: &OsString, e: &io::Error) -> String {
     let name = program.to_string_lossy();
     if e.kind() == io::ErrorKind::NotFound && !program.as_bytes().contains(&b'/') {
         return format!("exec: {}: executable file not found in $PATH", quote(&name));
@@ -560,7 +557,7 @@ fn start_error(program: &OsString, e: &io::Error) -> String {
 }
 
 /// How a child ended that failed (cli.md §6.5.7).
-fn status_text(status: ExitStatus) -> String {
+pub(crate) fn status_text(status: ExitStatus) -> String {
     let Some(signal) = status.signal() else {
         return format!("exit status {}", status.code().unwrap_or_default());
     };

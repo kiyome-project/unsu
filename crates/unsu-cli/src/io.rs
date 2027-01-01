@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 use serde_json::ser::PrettyFormatter;
-use unsu_api::{Error, os_text};
+use unsu_api::{Error, go_escapes, os_text};
 
 pub use unsu_api::printable;
 
@@ -84,18 +84,8 @@ pub(crate) fn go_json(value: &impl Serialize, indent: &[u8]) -> Result<Vec<u8>, 
     // unsu text
     written.map_err(|e| Stop::Failed(format!("the JSON cannot be written: {e}")))?;
     out.push(b'\n');
-    // These stand in strings only.
-    let mut out = String::from_utf8_lossy(&out).into_owned();
-    for (c, escaped) in [
-        ('<', "\\u003c"),
-        ('>', "\\u003e"),
-        ('&', "\\u0026"),
-        ('\u{2028}', "\\u2028"),
-        ('\u{2029}', "\\u2029"),
-    ] {
-        out = out.replace(c, escaped);
-    }
-    Ok(out.into_bytes())
+    let out = String::from_utf8_lossy(&out).into_owned();
+    Ok(go_escapes(out).into_bytes())
 }
 
 /// For [`Io::written`]. unsu text

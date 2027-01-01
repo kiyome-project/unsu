@@ -25,17 +25,17 @@ const CONNECT: Duration = Duration::from_secs(10);
 /// Until the header of an ordinary answer is here, and then until its next bytes are.
 pub(crate) const ANSWER: Duration = Duration::from_secs(60);
 /// What a blocking read may take beyond its wait.
-const BEYOND_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const BEYOND_WAIT: Duration = Duration::from_secs(30);
 
 pub(crate) const SNAPSHOT: &str = "/v1/snapshot";
 
 /// Ruling M7-Q18: every other byte becomes `%XX`.
-const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+pub(crate) const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
     .remove(b'~')
     .remove(b'.');
-const KEY: &AsciiSet = &SEGMENT.remove(b'/');
+pub(crate) const KEY: &AsciiSet = &SEGMENT.remove(b'/');
 
 /// What a read asks for. A route ignores what it does not know.
 #[derive(Clone, Debug, Default)]
@@ -188,9 +188,13 @@ fn host_port(url: &Url) -> String {
     format!("{}:{port}", url.host_str().unwrap_or_default())
 }
 
-/// The address with this path and these parameters.
+/// The address with this path and these parameters. `path` may have a query of its own, encoded.
 fn at(base: &Url, path: &str, query: &Pairs) -> Url {
     let mut url = base.clone();
+    let (path, own) = path
+        .split_once('?')
+        .map_or((path, None), |(p, q)| (p, Some(q)));
+    url.set_query(own);
     // A slash at the end of the address counts for nothing; Consul would ask for another path then
     // (cli.md §3.3), which no agent has.
     url.set_path(&format!("{}{path}", base.path().trim_end_matches('/')));
@@ -499,6 +503,12 @@ impl Answer<'_> {
     pub(crate) fn index(&self) -> Option<u64> {
         let value = self.response.headers().get("X-Consul-Index")?;
         value.to_str().ok()?.parse().ok()
+    }
+
+    /// `X-Consul-ContentHash` (`http-api.md` §3.4.1).
+    pub(crate) fn hash(&self) -> Option<String> {
+        let value = self.response.headers().get("X-Consul-ContentHash")?;
+        value.to_str().ok().map(str::to_owned)
     }
 
     /// The next piece of the body; `None` after the last.

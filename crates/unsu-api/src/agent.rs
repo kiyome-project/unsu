@@ -75,6 +75,16 @@ impl Monitor<'_> {
 }
 
 impl Client {
+    /// The address of the leader; empty if there is none.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn leader(&self) -> Result<String, Error> {
+        let query = Query::default();
+        let answer = self.get("/v1/status/leader", Vec::new(), &query);
+        answer.await?.json().await
+    }
+
     /// The agent that answers.
     ///
     /// # Errors

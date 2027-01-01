@@ -32,6 +32,7 @@ use crate::table::columns;
 use crate::usage::Instances;
 use crate::validate::Validate;
 use crate::version::Version;
+use crate::watch::Watch;
 
 /// A command, with its flags and arguments as its fields. The tree replaces a comment on the struct in
 /// the help: `#[command(after_help = …)]` holds what is to stand there beside the line of the tree. All arguments are one `Vec<OsString>`: they
@@ -311,7 +312,11 @@ const TREE: &[Entry] = &[
         "Print the unsu and Consul compatibility versions",
         leaf::<Version>(),
     ),
-    waits("watch", CLIENTS),
+    (
+        "watch",
+        "Show a part of the cluster, or run a command at each change of it",
+        leaf::<Watch>(),
+    ),
 ];
 
 /// Runs the command line `args`, without the name of the program. `None` for `agent` and

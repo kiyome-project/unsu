@@ -13,7 +13,7 @@ use crate::error::{chain, escape, os_text};
 
 /// A token or a password (SEC-004): zeroized on drop. Its `Debug` shows nothing of it, and it has no
 /// `Display`.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Secret(Zeroizing<String>);
 
 impl Secret {

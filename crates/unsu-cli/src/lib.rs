@@ -29,6 +29,7 @@ pub mod table;
 mod usage;
 mod validate;
 mod version;
+mod watch;
 
 pub use command::run;
 pub use io::{Exit, Io};
