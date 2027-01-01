@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), the recorded cases of the cache with unsu's agent and an agent whose servers fail 200 times (cache), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), the recorded cases of the cache with unsu's agent and an agent whose servers fail 200 times (cache), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), the recorded cases of checks (checks), and fuzzing for longer.
 name: nightly
 
 on:
@@ -354,6 +354,35 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # The output has the seed and each round.
       - run: cargo nextest run -p unsu --locked --run-ignored only --no-capture -E 'test(no_reader_misses_the_last_state_in_two_hundred_rounds)'
+
+  # CHK-001: every type of check at the targets of the recordings, with agents of unsu beside what Consul's did, and
+  # what the lab lacks: a container behind podman's API of Docker, and targets with IPv6. A client agent with such
+  # checks at Consul's servers is in `mixed-interop`.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install what the targets need
+        run: |
+          sudo apt-get install -y nftables
+          python3 -m pip install --user --break-system-packages hpack==4.2.0
+      - name: Compare with what Consul does
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 70
+        run: fixtures/server/m11/checks.sh
+      - name: A container of podman, and IPv6
+        run: |
+          ./dev cargo nextest run -p unsu --test checks --no-run
+          image=$(sed -n 's/^image = "\(.*\)"$/\1/p' devenv/image.lock)@$(sed -n 's/^digest = "\(.*\)"$/\1/p' devenv/image.lock)
+          podman run -d --name unsu-checks --network none "$image" sleep 3600
+          podman system service --time 0 "unix://$PWD/target/checks/podman.sock" &
+          NETWORK=none ./dev cargo nextest run -p unsu --run-ignored only --offline --no-fail-fast -E 'binary(checks)'
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: checks
+          path: target/checks/logs/
 
   # SNAP-004: a snapshot of Consul in unsu, and the one of unsu in Consul.
   compat-snapshot:

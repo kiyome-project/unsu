@@ -1,0 +1,54 @@
+# Where unsu does something else than Consul in the cases of M11, on purpose: the case, the section and the kind of the facts as compare.py
+# names them (_ for a space, * for anything), the ruling of docs/superpowers/plans/2026-12-31-m11-checks.md, and what it is.
+c1 resets/* Q12 without the own address of the connection
+c1 url-resets/* Q12 without the own address of the connection, and always the same text
+c1 url-plain-to-tls/* Q12 without the own address of the connection
+c1 h2-closes/* Q12 without the own address of the connection, and always the same text
+c1 udp-closed/* Q12 without the own address of the connection
+c1 small-header/target* Q12 names of headers as X-Lower, and one Host
+c1 userinfo/* Q12 the password is ***
+c1 url-rubbish/* Q12 always the same text
+c1 url-no-name/* Q12 the text of the system, which does not name its server
+c1 tcp-no-name/* Q12 the text of the system, which does not name its server
+c1 udp-no-name/* Q12 the text of the system, which does not name its server
+c1 tls-to-h2/* Q12 the text of hyper, and at once
+c1 grpc-tls-no-alpn/* Q12 without the advice of the library
+c1 udp-late-3/* Q1 an answer after the timeout is none
+c1 connections_on_ports*/* Q12 other settings of TLS and HTTP/2
+c1time t-tcp-1ns/* Q9 sometimes: the timers of unsu count milliseconds, and a connection can be there sooner
+c1alias al-of-alias/line* Q15 a node that is not there is critical; Q3: an alias does not see itself
+c1alias w?_*/line* Q3 the output of another alias is not repeated
+c1alias a_check_of_the_node_a1,_critical/line* Q15 checks of the node are noticed at once
+c1alias it_goes/line* Q15 checks of the node are noticed at once
+c1alias maintenance_of_web1/line* Q3 the output of another alias is not repeated
+c1alias and_off/line* Q3 the output of another alias is not repeated
+c1alias web1_goes/line* Q15 a service that is gone is critical
+c1alias web1_comes_back,_warning/line* Q15 it was critical before
+c1alias a3:_an_alias_of_the_node,_no_status/line* Q3 an alias does not see itself
+c1alias a3:_w1_*/line* Q3 an alias does not see itself
+c1alias a3:_w2_*/line* Q3 an alias does not see itself
+c1alias a3:_a_check_of_the_node,_critical/line* Q3 an alias does not see itself
+c1alias a3:_the_check_of_the_node_goes/line* Q15 an alias goes back when a check of the node does
+c1alias KILL_to_s1*/line* Q15 each alias of a node says it, with the text of the connection
+c1docker d1,*/state* Q12 the output without the 8 bytes before each part
+c1docker *with-http/docker* Q12 other headers, the same requests
+c2count udp-c3/* Q12 without the own address of the connection
+c2off */line* Q12 the text of the system, which does not name its server
+c2script env/* Q11 the environment of another image
+c2script in-service/* Q11 the environment of another image
+c2script who/* Q11 the user and the directory of another image
+c2script group/* Q11 the shell of another image
+c3again to-tcp/* Q2 a new type ends the old runner
+c3again to-alias/* Q2 a new type ends the old runner
+c3again leftover-ttl/* Q2 a new type ends the old runner
+c3again slow-type/* Q2 a new type ends the old runner
+c3again tls/* Q5 the result of an old definition counts for nobody
+c3again script/* Q5 the result of an old definition counts for nobody
+c3again sent-while/* Q9 the same definition keeps its runner, and no registration waits (Q4)
+c3again counter-pass/* Q2 the old state stays without a moment in between
+c3restart cd_/consul/data*/* Q6 the states are in the database
+c3restart ?1/alias-bad_before Q21 an alias looks again at the first result
+c3restart ?1/*_after Q6 the state stays over a restart, and an output that is new can be older (Q14)
+c2gone udp-silent/* Q1 UDP without an answer is critical, and so its service goes
+c2gone restart/line* Q1 the service of udp-silent is gone
+c2gone restart/state* Q6 sometimes: the state stays over a restart, but after a kill an output can be missing (Q14)

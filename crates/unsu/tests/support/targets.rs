@@ -1,8 +1,8 @@
-//! What checks of every type are pointed at, on loopback: each target answers at once, all the time.
+//! What checks of every type are pointed at, on this host: each target answers at once, all the time.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -89,10 +89,11 @@ async fn http2(stream: tokio::net::TcpStream, asked: Asked) -> Option<()> {
 }
 
 impl Targets {
-    pub fn start() -> Self {
+    /// On ports of `host`, an address of loopback.
+    pub fn start(host: IpAddr) -> Self {
         let asked = Asked::default();
         let listen = || {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = TcpListener::bind((host, 0)).unwrap();
             let addr = listener.local_addr().unwrap();
             (listener, addr)
         };
@@ -115,7 +116,7 @@ impl Targets {
             }
         });
 
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let socket = UdpSocket::bind((host, 0)).unwrap();
         let udp = socket.local_addr().unwrap();
         let of = asked.clone();
         std::thread::spawn(move || {

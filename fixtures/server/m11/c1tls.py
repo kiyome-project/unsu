@@ -19,7 +19,8 @@ with Lab("c1tls", 134, sys.argv[1]) as lab:
     lab.agent("off", 22, join=[11], files=files | {"t.json": json.dumps({"tls": tls})})
     lab.agent("ca", 23, join=[11], files=files | {"t.json": json.dumps({"tls": {"defaults": {"ca_file": "/consul/ca.pem"}}, "enable_agent_tls_for_checks": True, "server_name": "agent.test"})})
     for a in ("on", "off", "ca"):
-        lab.ready(a)
+        # An agent of unsu with a certificate talks to servers in TLS alone, and s1 has none.
+        b.up(a)
         b.watch(a)
         lab.say(f"== agent {a}")
         for k, d in KINDS.items():

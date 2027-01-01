@@ -61,6 +61,11 @@ class Bench:
         self.lab.say(f"   in {n}: {text}" + "".join("\n           | " + l for l in out.splitlines()))
         return out
 
+    def up(self, n):
+        """Until the agent n answers; whether it has a server is no matter for its checks."""
+        while self.lab.get(n, "/v1/agent/checks", timeout=5).code != 200:
+            time.sleep(0.1)
+
     def watch(self, *agents, every=0.05):
         """Keeps every status and Output of each check of the agents, with the time."""
         def loop(n):

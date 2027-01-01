@@ -17,6 +17,7 @@ mod targets;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, RandomState};
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -394,7 +395,7 @@ fn watch(
 fn kills_with_checks(rounds: u32) {
     let (seed, mut random) = random();
     let dir = tempfile::tempdir().unwrap();
-    let targets = Targets::start();
+    let targets = Targets::start(Ipv4Addr::LOCALHOST.into());
     let log = dir.path().join("script.log");
     let server = Agent::start(&["-dev"], dir.path());
 
