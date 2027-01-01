@@ -33,7 +33,8 @@ pub(crate) struct Http2 {
 }
 
 impl Http2 {
-    pub(crate) async fn new(opened: Opened) -> Result<(Self, SendRequest<Bytes>), h2::Error> {
+    /// The error is what a check says.
+    pub(crate) async fn new(opened: Opened) -> Result<(Self, SendRequest<Bytes>), String> {
         let (seen, first) = Seen::new(opened.stream);
         let mut builder = Builder::new();
         builder
@@ -42,7 +43,13 @@ impl Http2 {
             .initial_connection_window_size(ANSWER_MAX)
             .max_frame_size(16 << 10)
             .max_header_list_size(ANSWER_MAX);
-        let (send, conn) = builder.handshake(seen).await?;
+        let (send, conn) = builder
+            .handshake(seen)
+            .await
+            .map_err(|e| match e.get_io() {
+                Some(io) => tls_error(opened.peer, io),
+                None => short(&e.to_string()).to_owned(),
+            })?;
         let http2 = Self {
             conn: Box::pin(conn),
             over: None,
@@ -149,7 +156,7 @@ async fn ping(
     let late = |_| failed("context deadline exceeded");
     let http2 = timeout_at(deadline, Http2::new(opened)).await;
     let http2 = http2.map_err(late)?;
-    let (mut http2, send) = http2.map_err(|e| failed(short(&e.to_string())))?;
+    let (mut http2, send) = http2.map_err(|why| failed(&why))?;
     let Some(mut pings) = http2.conn.ping_pong() else {
         return Err(failed("no PING"));
     };
@@ -166,6 +173,20 @@ mod tests {
     use tokio::time::sleep;
 
     use super::*;
+
+    // req: CHK-001 (ruling M11-Q12)
+    #[tokio::test]
+    async fn a_server_that_is_gone_before_the_preface() {
+        let (near, far) = tokio::io::duplex(8);
+        drop(far);
+        let opened = Opened {
+            stream: Box::new(near),
+            peer: SocketAddr::from(([127, 0, 0, 1], 1)),
+            alpn: None,
+        };
+        let why = Http2::new(opened).await.err().unwrap();
+        assert_eq!(why, "write tcp 127.0.0.1:1: write: broken pipe");
+    }
 
     // req: CHK-001
     #[tokio::test(start_paused = true)]
